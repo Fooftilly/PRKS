@@ -404,6 +404,28 @@ class DependencyTests(unittest.TestCase):
         decision = decide(gone, mod("scripts/entry.py", PULL), extra=extra)
         self.assertIn("dependency", {reason.rule for reason in decision.reasons}, decision.reasons)
 
+    def test_a_global_that_only_a_changed_version_defines_still_relates(self):
+        provider = "(function (root) {\n  root.prksExample = () => 1;\n})(this);\n"
+        gone = Changed("frontend/js/old-provider.js", MASTER, provider, None)
+        consumer = Changed("frontend/js/custom-consumer.js", PULL, None, "window.prksExample();\n")
+        decision = decide(gone, consumer)
+        self.assertIn("dependency", {reason.rule for reason in decision.reasons}, decision.reasons)
+
+        extra = {"frontend-app/src/bridge.ts": "export const run = () => window.prksExample()\n",
+                 "frontend-app/src/entry.ts": "import { run } from './bridge'\nexport const go = run\n"}
+        decision = decide(gone, mod("frontend-app/src/entry.ts", PULL), extra=extra)
+        self.assertIn("dependency", {reason.rule for reason in decision.reasons}, decision.reasons)
+        self.assertEqual(decide(gone, mod("frontend-app/src/features/folders/list.ts", PULL)).state, "success")
+
+    def test_an_event_that_only_a_changed_version_names_still_relates(self):
+        state = "frontend/js/playlist-state.js"
+        dropped = Changed(state, MASTER, "root.dispatchEvent(new CustomEvent('prks:example-saved'));\n",
+                          TEXTS[state])
+        listener = Changed("frontend/js/components/listener.js", PULL, None,
+                           "root.addEventListener('prks:example-saved', f);\n")
+        decision = decide(dropped, listener)
+        self.assertIn("dependency", {reason.rule for reason in decision.reasons}, decision.reasons)
+
     def test_a_deleted_module_still_relates_to_its_importers(self):
         gone = Changed("backend/db/database.py", MASTER, TEXTS["backend/db/database.py"], None)
         self.assertEqual(decide(gone, mod("tests/test_works.py", PULL)).state, "failure")

@@ -264,6 +264,7 @@ _GLOBAL_REF = re.compile(r"\b(?:window|globalThis|root|self)\.([A-Za-z_$][\w$]*)
 _GLOBAL_DEF = re.compile(r"\b(?:window|globalThis|root|self)\.([A-Za-z_$][\w$]*)\s*=(?!=)")
 _TOP_DECL = re.compile(r"^(?:async\s+)?(?:function\s*\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)", re.M)
 _TOKEN = re.compile(r"[A-Za-z_$][\w$]*")
+_SYMBOL_SUFFIXES = (".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".vue")
 _EVENT = re.compile(r"""(?:CustomEvent|addEventListener|removeEventListener|\$emit|\bemit)\s*\(\s*['"`]([\w.-]*:[\w:.-]+|prks[\w:.-]+)['"`]""")
 _API_USE = re.compile(r"""['"`]/api/([a-z0-9][\w-]*)""")
 _API_ROUTE = re.compile(r"""\broute\(\s*"[A-Z]+",\s*"/api/([a-z0-9][\w-]*)""")
@@ -529,6 +530,7 @@ class Universe:
         self._globals: dict[str, set[str]] | None = None
         self._events: dict[str, set[str]] | None = None
         self._routes: dict[str, set[str]] | None = None
+        self._uses: dict[str, tuple[frozenset[str], frozenset[str]]] = {}
         self.sources: frozenset[str] | None = None
         self._harness: dict[str, frozenset[str]] = {}
         self._readers: dict[str, set[str]] = {}
@@ -612,12 +614,11 @@ class Universe:
         events: dict[str, set[str]] = {}
         routes: dict[str, set[str]] = {}
         for path, text in self.texts.items():
-            if path.endswith((".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".vue")):
-                # A test that stubs a global does not define it for the product.
-                if not _is_test(path):
-                    for name in self._defines(path, text):
-                        globals_.setdefault(name, set()).add(path)
-                for name in _EVENT.findall(text):
+            if path.endswith(_SYMBOL_SUFFIXES):
+                defined, named = self.provides(path, text)
+                for name in defined:
+                    globals_.setdefault(name, set()).add(path)
+                for name in named:
                     events.setdefault(name, set()).add(path)
             elif path.startswith("backend/api/") and path.endswith(".py"):
                 for segment in _API_ROUTE.findall(text):
@@ -631,19 +632,45 @@ class Universe:
             names.update(_TOP_DECL.findall(text))
         return names
 
-    def _symbol_targets(self, path: str, text: str) -> set[str]:
-        if self._globals is None:
+    @classmethod
+    def provides(cls, path: str, text: str) -> tuple[set[str], set[str]]:
+        """Globals that the file defines for the product, and the events that it names."""
+        if not path.endswith(_SYMBOL_SUFFIXES):
+            return set(), set()
+        # A test that stubs a global does not define it for the product.
+        return (set() if _is_test(path) else cls._defines(path, text)), set(_EVENT.findall(text))
+
+    def symbols(self) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+        """The tip's files by the globals that they define and by the events that they name."""
+        if self._globals is None or self._events is None:
             self._index()
         assert self._globals is not None and self._events is not None
-        targets: set[str] = set()
+        return self._globals, self._events
+
+    def uses(self, path: str, text: str | None = None) -> tuple[frozenset[str], frozenset[str]]:
+        """Globals that the file reads and does not define, and the events that it names."""
+        tip = text is None or text is self.texts.get(path)
+        if tip and path in self._uses:
+            return self._uses[path]
+        text = self.texts.get(path) if text is None else text
+        if text is None:
+            return frozenset(), frozenset()
         refs = set(_GLOBAL_REF.findall(text))
         if path.startswith("frontend/") and not _is_es_module(text):
             refs |= set(_TOKEN.findall(text))
-        own = self._defines(path, text)
-        for name in refs - own:
-            targets |= self._globals.get(name, set())
-        for name in _EVENT.findall(text):
-            targets |= self._events.get(name, set())
+        found = frozenset(refs - self._defines(path, text)), frozenset(_EVENT.findall(text))
+        if tip:
+            self._uses[path] = found
+        return found
+
+    def _symbol_targets(self, path: str, text: str) -> set[str]:
+        globals_, events = self.symbols()
+        refs, named = self.uses(path, text)
+        targets: set[str] = set()
+        for name in refs:
+            targets |= globals_.get(name, set())
+        for name in named:
+            targets |= events.get(name, set())
         return targets
 
     def _api_targets(self, path: str, text: str) -> set[str]:
@@ -839,6 +866,10 @@ class Judge:
         self.hints: set[str] = set()
         self.pins: dict[str, set[str]] = {}
         self._reparsed: dict[str, Edges] = {}
+        # Globals and events that only a changed version defines or names, by the changed path.
+        self.globals: dict[str, set[str]] = {}
+        self.events: dict[str, set[str]] = {}
+        self._symbolic: dict[str, set[str]] = {}
         self.overlay: dict[str, Edges] = {}
         self.substance: dict[tuple[str, str], Substance] = {}
         self.dynamic: dict[tuple[str, str], str] = {}
@@ -897,6 +928,16 @@ class Judge:
             if root and posixpath.basename(path) == "package.json" and found.packages:
                 self.pins.setdefault(root, set()).update(found.packages)
                 self.hints.update(found.packages)
+        tip_globals, tip_events = self.universe.symbols()
+        for change in self.changes:
+            for name, text in ((change.previous or change.path, change.old), (change.path, change.new)):
+                defined, named = Universe.provides(name, text or "")
+                for symbol in defined:
+                    if change.path not in tip_globals.get(symbol, ()):
+                        self.globals.setdefault(symbol, set()).add(change.path)
+                for symbol in named:
+                    if change.path not in tip_events.get(symbol, ()):
+                        self.events.setdefault(symbol, set()).add(change.path)
         for change in self.changes:
             # A rename's old text is read as the file it was.
             for name, text in ((change.previous or change.path, change.old), (change.path, change.new)):
@@ -904,7 +945,7 @@ class Judge:
                     continue
                 edges = self.universe.edges(name, text, self.known, self.packages)
                 merged = self.overlay.setdefault(change.path, Edges())
-                merged.strong |= edges.strong
+                merged.strong |= edges.strong | (self._symbol_edges(name, text) - {change.path})
                 merged.weak |= edges.weak
                 if edges.dynamic:
                     self.dynamic[(change.side, change.path)] = edges.dynamic
@@ -928,10 +969,27 @@ class Judge:
 
     def neighbours(self, path: str) -> tuple[set[str], set[str]]:
         base = self._unchanged(path) if path in self.universe.files else Edges()
+        strong = base.strong
+        if path in self.universe.files and (self.globals or self.events):
+            if path not in self._symbolic:
+                self._symbolic[path] = self._symbol_edges(path) - {path}
+            strong = strong | self._symbolic[path]
         extra = self.overlay.get(path)
         if extra is None:
-            return base.strong, base.weak
-        return base.strong | extra.strong, base.weak | extra.weak
+            return strong, base.weak
+        return strong | extra.strong, base.weak | extra.weak
+
+    def _symbol_edges(self, path: str, text: str | None = None) -> set[str]:
+        """Changed files whose other version defines a global or names an event that this text uses."""
+        if path.endswith(".py") or not is_code(path):
+            return set()
+        refs, named = self.universe.uses(path, text)
+        found: set[str] = set()
+        for symbol in refs & self.globals.keys():
+            found |= self.globals[symbol]
+        for symbol in named & self.events.keys():
+            found |= self.events[symbol]
+        return found
 
     def _unchanged(self, path: str) -> Edges:
         """Master's edges of a file, read again when its text names something only the changes know."""
