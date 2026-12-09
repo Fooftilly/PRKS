@@ -114,6 +114,12 @@ export function inputFromDraft(draft: SavedViewDraft): SavedViewInput {
   }
 }
 
+/** The draft that shows a sent input again. */
+export function draftFromInput(input: SavedViewInput): SavedViewDraft {
+  const { mode, q, tag, author, publisher } = input.search
+  return { name: input.name, mode, q, tag, author, publisher }
+}
+
 export type SearchOpening = { ok: true; opening: SavedViewOpening } | { ok: false; message: string }
 
 /** Save View from a Search: that owner's hash, parsed by the one route model. */

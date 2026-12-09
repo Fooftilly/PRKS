@@ -15,6 +15,7 @@ import type { SavedViewMode } from '../../api/saved-views'
 import { newRequestId } from '../../api/request-id'
 import { focusField } from '../create-forms/keyboard'
 import {
+  draftFromInput,
   openingFromSearchHash,
   openingFromView,
   SAVED_VIEW_NAME_REQUIRED,
@@ -22,6 +23,7 @@ import {
   saveSavedView,
   stateFromOpening,
   type SavedViewCreateAttempt,
+  type SavedViewDialogState,
   type SavedViewDraft,
   type SavedViewOpening,
 } from './editor'
@@ -42,14 +44,25 @@ const saveError = ref('')
 const saving = ref(false)
 /** Each opening's number. A Save that outlives its opening changes nothing. */
 let opening = 0
-/** A create PRKS did not answer. The fields stay fixed: Save resends it with its key. */
+/**
+ * A create PRKS did not answer. The fields stay fixed: Save resends it with
+ * its key. It outlives the opening that sent it until PRKS settles it, and
+ * until then every create opening shows it again.
+ */
 const unconfirmed = ref<SavedViewCreateAttempt | null>(null)
-/** The key of the create on the wire. */
-let sending: string | null = null
+/** The create on the wire. */
+let sending: SavedViewCreateAttempt | null = null
+/** The close of a left create, while it runs. */
+let closing: { attempt: SavedViewCreateAttempt; done: Promise<void> } | null = null
+/** An opening waits for that close before it shows its own fields. */
+const checking = ref(false)
+/** A left create that PRKS committed, reported at the next opening. */
+let earlierCreated = ''
+const notice = ref('')
 
 const editing = computed(() => !!viewId.value)
 /** A create keeps its fields fixed from its send until it is answered, so a resend shows what it sends. */
-const createFixed = computed(() => !editing.value && (saving.value || unconfirmed.value !== null))
+const createFixed = computed(() => !editing.value && (saving.value || checking.value || unconfirmed.value !== null))
 const title = computed(() => (editing.value ? t('savedViews.form.editTitle') : t('savedViews.form.createTitle')))
 const helper = computed(() => (editing.value ? t('savedViews.form.editHelper') : t('savedViews.form.createHelper')))
 const saveLabel = computed(() => (editing.value ? t('savedViews.form.saveChanges') : t('savedViews.form.save')))
@@ -73,28 +86,72 @@ function recordOwner() {
 }
 
 /**
- * The dialog is left with a create it never saw answered. Closing its key
- * stops a late request from committing, and tells every Saved View reader
- * about a create that already did.
+ * Close the key of a create the dialog left unanswered. The first outcome
+ * PRKS records decides: the close stops a late request from committing, or
+ * answers the view it already made. Until PRKS answers, the create stays held.
  */
+function settleLeftCreate(attempt: SavedViewCreateAttempt): Promise<void> {
+  if (closing?.attempt === attempt) return closing.done
+  const done = recordOwner().closeCreate(attempt.key).then(
+    (view) => {
+      if (unconfirmed.value !== attempt) return
+      unconfirmed.value = null
+      if (view) earlierCreated = attempt.input.name
+    },
+    () => undefined,
+  ).finally(() => {
+    if (closing?.attempt === attempt) closing = null
+  })
+  closing = { attempt, done }
+  return done
+}
+
+/** Dismissal and replacement both leave a create this way: its answer no longer reaches the dialog. */
 function abandonCreate(): void {
-  const keys = [unconfirmed.value?.key, sending].filter((key): key is string => !!key)
-  unconfirmed.value = null
+  const attempt = sending ?? unconfirmed.value
+  if (!attempt) return
+  opening += 1
+  saving.value = false
   sending = null
-  for (const key of new Set(keys)) void recordOwner().closeCreate(key).catch(() => undefined)
+  unconfirmed.value = attempt
+  void settleLeftCreate(attempt)
+}
+
+function show(state: SavedViewDialogState): void {
+  viewId.value = state.viewId
+  baseRevision.value = state.baseRevision
+  Object.assign(draft, state.draft)
+  nameError.value = ''
+  saveError.value = ''
+  notice.value = earlierCreated ? t('savedViews.form.earlierCreated', { name: earlierCreated }) : ''
+  earlierCreated = ''
 }
 
 function openWith(next?: SavedViewOpening): void {
   if (window.prksOfflineGuardMutation?.(SAVED_VIEW_OFFLINE_MESSAGE()) === true) return
   abandonCreate()
   const state = stateFromOpening(next)
-  opening += 1
-  viewId.value = state.viewId
-  baseRevision.value = state.baseRevision
-  Object.assign(draft, state.draft)
-  nameError.value = ''
-  saveError.value = ''
+  const mine = ++opening
   saving.value = false
+  checking.value = false
+  const held = state.viewId ? null : unconfirmed.value
+  if (!held) {
+    show(state)
+  } else {
+    show({ viewId: '', baseRevision: null, draft: draftFromInput(held.input) })
+    checking.value = true
+    notice.value = t('savedViews.form.checkingEarlier', { name: held.input.name })
+    void settleLeftCreate(held).then(() => {
+      if (mine !== opening) return
+      checking.value = false
+      if (unconfirmed.value !== held) {
+        show(state)
+        return
+      }
+      notice.value = ''
+      saveError.value = t('savedViews.error.earlierUnconfirmed')
+    })
+  }
   window.openModal?.(MODAL_ID, next?.returnFocus ? { returnFocus: next.returnFocus } : undefined)
 }
 
@@ -123,8 +180,9 @@ function closeDialog(): void {
 }
 
 async function onSave(): Promise<void> {
-  if (saving.value) return
+  if (saving.value || checking.value) return
   const mine = opening
+  const creating = !viewId.value
   const still = () => mine === opening && modalShown()
   saveError.value = ''
   if (!draft.name.trim()) {
@@ -133,13 +191,14 @@ async function onSave(): Promise<void> {
     return
   }
   nameError.value = ''
+  notice.value = ''
   saving.value = true
   const records = recordOwner()
   const outcome = await saveSavedView(
     { viewId: viewId.value, baseRevision: baseRevision.value, draft: { ...draft }, unconfirmed: unconfirmed.value },
     {
       create: (input, key) => {
-        sending = key
+        sending = { key, input }
         return records.create(input, key)
       },
       closeCreate: (key) => records.closeCreate(key),
@@ -152,7 +211,7 @@ async function onSave(): Promise<void> {
   if (mine !== opening) return
   saving.value = false
   sending = null
-  unconfirmed.value = outcome.status === 'unconfirmed' ? outcome.attempt : null
+  if (creating) unconfirmed.value = outcome.status === 'unconfirmed' ? outcome.attempt : null
   if (!still()) return
   if (outcome.status === 'failed' || outcome.status === 'unconfirmed') {
     saveError.value = outcome.message
@@ -204,7 +263,12 @@ onBeforeUnmount(() => {
   }
 })
 
-useDialogLifecycle({ focusInitial, closed: abandonCreate })
+useDialogLifecycle({
+  focusInitial,
+  closed: () => {
+    if (!modalShown()) abandonCreate()
+  },
+})
 
 defineExpose({ title })
 </script>
@@ -218,6 +282,12 @@ defineExpose({ title })
       :class="{ hidden: !saveError }"
       role="alert"
     >{{ saveError }}</p>
+    <p
+      id="saved-view-modal-status"
+      class="modal-helper"
+      :class="{ hidden: !notice }"
+      role="status"
+    >{{ notice }}</p>
     <PrksField
       v-slot="{ labelledBy, describedBy }"
       :label="t('savedViews.form.name')"
@@ -304,7 +374,7 @@ defineExpose({ title })
     <PrksButton
       id="save-saved-view-btn"
       variant="primary"
-      :busy="saving"
+      :busy="saving || checking"
       :busy-label="t('common.status.saving')"
       @click="onSave"
     >{{ saveLabel }}</PrksButton>
