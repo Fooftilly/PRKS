@@ -17,7 +17,7 @@ from backend.web.http import Headers, Request
 class PostgresSyncRouteTests(unittest.TestCase):
     def answer(self, operation: str, refs) -> tuple[int, dict]:
         acked = (200, {"code": "ACKNOWLEDGED", "work_id": "W-1", "changed": True, "file_path": "x"})
-        library = SimpleNamespace(database=object())
+        library = SimpleNamespace(database=object(), storage=None)
         storage = SimpleNamespace()
         context = object()
         request = Request(

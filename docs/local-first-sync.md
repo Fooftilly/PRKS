@@ -3223,3 +3223,17 @@ and without adopting Links/widgets. Full-list
 `POST /api/works/:id/annotations` remains online-legacy compat only.
 
 New PDF binary ingestion / replacement stays connection-required.
+
+## Passages (server family)
+
+`CREATE_PASSAGE`, `SET_PASSAGE_FIELDS` and `DELETE_PASSAGE` have a server
+handler (`backend/sync/handlers/passage.py`). `docs/passages.md` gives the
+payloads and the answers. No client queues them yet.
+
+`CREATE_PASSAGE` is the first family that reads a file. A file with no saved
+page labels is opened to read its page count and its native labels. That
+read runs before the transaction (`Handler.read`). The handler compares it
+with the Asset under the Asset row lock. When the page labels moved, the
+operation runs again with a new read (`families.Reread`). After three
+overtaken reads the server answers `SOURCE_CHANGED` and records nothing, so
+the device can send the same operation again.

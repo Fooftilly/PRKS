@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 
+from backend.api import common
 from backend.api_contract.operation import Operation, body, error, ok
 from backend.api_contract.sync import RequestOutcome, SyncOperation, SyncResult
 from backend.domain.works import note_rules
@@ -28,7 +29,8 @@ def post_operation(req: Request) -> Response:
 
     data = req.data
     database, ctx = req.actor
-    status, result = process_operation(database, ctx, data, Environment())
+    env = Environment(storage=None if req.library.storage is None else common.objects(req))
+    status, result = process_operation(database, ctx, data, env)
     acknowledged = status == 200 and result.get("code") == "ACKNOWLEDGED"
     operation = data.get("operation")
     if acknowledged and operation == note_rules.RESEARCH_OPERATION:

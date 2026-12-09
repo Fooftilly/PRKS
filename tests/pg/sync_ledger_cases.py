@@ -14,7 +14,10 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
+import pymupdf
+
 from backend.domain.entity_ids import generate
+from backend.domain.page_labels import commands as page_labels
 from backend.domain.works import commands, lifecycle
 from backend.sync import envelope as rules
 from tests import works_fixtures
@@ -108,6 +111,34 @@ class World:
         work_id, annotation_id = self.pdf_work(), "ann-" + uuid.uuid4().hex[:8]
         self.acked(self.annotation_op("CREATE_PDF_ANNOTATION", work_id, annotation_id, None))
         return work_id, annotation_id
+
+    # -- Passages ----------------------------------------------------------------
+
+    def book(self) -> tuple[str, str, str]:
+        """``(work_id, asset_id, document_version)`` of a readable five-page PDF."""
+        doc = pymupdf.open()
+        for number in range(5):
+            doc.new_page().insert_text((40, 60), f"{uuid.uuid4().hex} {number}")
+        data = doc.tobytes()
+        doc.close()
+        work_id = works_fixtures.add_work_with_pdf(self.t.db, self.t.ctx, self.t.storage, uuid.uuid4().hex + ".pdf",
+                                                   lambda sink: sink.write(data), title=unique("Book"))
+        seen = page_labels.read(self.t.db, self.t.ctx, works_fixtures.objects(self.t.storage), work_id)
+        return work_id, seen["asset_id"], seen["document_version"]
+
+    def passage_op(self, asset_id: str, document: str, passage_id: Optional[str] = None,
+                   **changes: Any) -> Envelope:
+        return self.op("CREATE_PASSAGE", passage_id or generate("PS"), {
+            "asset_id": asset_id, "base_document_version": document, "page_index_start": 1, "page_index_end": 1,
+            "quote": "A quote", "prefix": "", "suffix": "", "title": "",
+            "geometry": [{"page_index": 1, "rects": [[40, 45, 120, 65]]}], "capture_method": "pdf_text",
+            "capture_detail": {}, "annotation_id": None, "corrects_passage_id": None, **changes})
+
+    def passage(self) -> str:
+        _work_id, asset_id, document = self.book()
+        data = self.passage_op(asset_id, document)
+        self.acked(data)
+        return data["entity_id"]
 
     # -- Research Projects -------------------------------------------------------
 
@@ -405,6 +436,31 @@ def _delete_annotation(*, stale: bool = False) -> Builder:
 
 def _delete_absent_annotation(w: World) -> Envelope:
     return w.annotation_op("DELETE_PDF_ANNOTATION", w.pdf_work(), "ann-absent", 0)
+
+
+def _capture(w: World) -> Envelope:
+    _work_id, asset_id, document = w.book()
+    return w.passage_op(asset_id, document)
+
+
+def _capture_again(w: World) -> Envelope:
+    data = _capture(w)
+    w.acked(data)
+    return dict(data, op_id=str(uuid.uuid4()))
+
+
+def _capture_on_no_file(w: World) -> Envelope:
+    return w.passage_op(generate("AS"), "0" * 16)
+
+
+def _passage_title(title: str, *, primed: Optional[str] = None) -> Builder:
+    def build(w: World) -> Envelope:
+        passage_id = w.passage()
+        if primed is not None:
+            w.acked(w.op("SET_PASSAGE_FIELDS", passage_id, {"fields": {"title": primed}}, 0))
+        return w.op("SET_PASSAGE_FIELDS", passage_id, {"fields": {"title": title}}, 0)
+
+    return build
 
 
 def _link(operation: str, owner: Callable[[World], str], *, linked: bool, base: int,
@@ -823,6 +879,11 @@ CASES: tuple[Case, ...] = (
          frozenset({"asset-annotation"})),
     Case("DELETE_PDF_ANNOTATION", _delete_annotation(), _delete_absent_annotation, _delete_annotation(stale=True),
          _tables("annotations", "assets", "works"), frozenset({"asset-annotation"})),
+    Case("CREATE_PASSAGE", _capture, _capture_again, _capture_on_no_file, _tables("passages")),
+    Case("SET_PASSAGE_FIELDS", _passage_title("Named"), _passage_title("Named", primed="Named"),
+         _passage_title("Late", primed="First"), _tables("passages")),
+    Case("DELETE_PASSAGE", _delete("DELETE_PASSAGE", World.passage), _delete_missing("DELETE_PASSAGE", "PS"), None,
+         _tables("passages")),
     Case("ADD_WORK_TAG", _link("ADD_WORK_TAG", World.work, linked=False, base=0),
          _link("ADD_WORK_TAG", World.work, linked=True, base=1),
          _link("ADD_WORK_TAG", World.work, linked=False, base=0, missing_tag=True),
@@ -955,6 +1016,8 @@ REFUSALS: dict[str, tuple[int, str]] = {
     "CREATE_PDF_ANNOTATION": (404, "ENTITY_NOT_FOUND"),
     "SET_PDF_ANNOTATION": (409, "REVISION_CONFLICT"),
     "DELETE_PDF_ANNOTATION": (409, "REVISION_CONFLICT"),
+    "CREATE_PASSAGE": (404, "SOURCE_NOT_FOUND"),
+    "SET_PASSAGE_FIELDS": (409, "REVISION_CONFLICT"),
     "ADD_WORK_TAG": (404, "ENTITY_NOT_FOUND"),
     "REMOVE_WORK_TAG": (404, "ENTITY_NOT_FOUND"),
     "ADD_FOLDER_TAG": (404, "ENTITY_NOT_FOUND"),

@@ -76,6 +76,8 @@ INSERT INTO prks.passages (library_id, id, asset_id, work_id, source_sha256, pag
 VALUES (%(library_id)s, %(passage_id)s, %(asset_id)s, %(work_id)s, %(source_sha256)s, %(page_index_start)s,
         %(page_index_end)s, %(page_label_start)s, %(page_label_end)s, %(quote)s, %(prefix)s, %(suffix)s,
         %(geometry)s, %(capture_method)s, %(capture_detail)s, %(annotation_id)s, %(corrects_passage_id)s, %(title)s)
+ON CONFLICT (id) DO NOTHING
+RETURNING id
 """
 _COLUMNS: LiteralString = """
 SELECT p.id, p.work_id, a.manifestation_id, p.asset_id, a.state AS asset_state, p.source_sha256,
@@ -98,10 +100,12 @@ _OF_WORK_SQL: LiteralString = _COLUMNS + """ AND p.work_id = %(work_id)s
 ORDER BY p.asset_id COLLATE "C", p.page_index_start, p.created_at, p.id COLLATE "C"
 """
 _WORK_SQL: LiteralString = "SELECT 1 FROM prks.works WHERE library_id = %(library_id)s AND id = %(work_id)s"
-_LOCK_SQL: LiteralString = """
+_HELD_SQL: LiteralString = """
 SELECT title, revision FROM prks.passages
-WHERE library_id = %(library_id)s AND id = %(passage_id)s FOR UPDATE
+WHERE library_id = %(library_id)s AND id = %(passage_id)s
 """
+_LOCK_SQL: LiteralString = _HELD_SQL + " FOR UPDATE"
+_SHARE_SQL: LiteralString = _HELD_SQL + " FOR KEY SHARE"
 _UPDATE_SQL: LiteralString = """
 UPDATE prks.passages SET title = %(title)s, revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(passage_id)s
@@ -121,6 +125,10 @@ _OWNER_READS = 3
 
 class SourceMoved(Exception):
     """The Asset's page labels changed after the pages were read: read them again."""
+
+
+class IdTaken(Exception):
+    """A Passage holds the id, in this Library or another."""
 
 
 def refuse(rule: tuple[str, str, int]) -> PassageError:
@@ -201,10 +209,10 @@ def create(scope: LibraryScope, passage_id: str, body: dict[str, Any],
         raise refuse(SOURCE_NOT_FOUND)
     if asset["kind"] != "managed_file" or asset["state"] != "active":
         raise refuse(SOURCE_UNAVAILABLE)
-    held = version(scope)
-    if held is None or held[1] != document:
+    now = version(scope)
+    if now is None or now[1] != document:
         raise refuse(SOURCE_CHANGED)
-    if seen is not None and seen != held:
+    if seen is not None and seen != now:
         raise SourceMoved()
     if pages is None:
         raise refuse(SOURCE_UNREADABLE)
@@ -222,15 +230,33 @@ def create(scope: LibraryScope, passage_id: str, body: dict[str, Any],
     assert count is not None
     if int(count["n"]) >= rules.PASSAGES_PER_ASSET_MAX:
         raise refuse(TOO_MANY)
-    scope.execute(_INSERT_SQL, {
+    made = scope.execute(_INSERT_SQL, {
         "passage_id": passage_id, "asset_id": asset_id, "work_id": asset["work_id"],
         "source_sha256": asset["ingest_sha256"], "page_index_start": first, "page_index_end": last,
         "page_label_start": label(first), "page_label_end": label(last),
         "quote": quote, "prefix": prefix, "suffix": suffix, "geometry": Jsonb(geometry),
         "capture_method": method, "capture_detail": Jsonb(detail), "annotation_id": annotation,
         "corrects_passage_id": corrects, "title": title,
-    })
+    }).fetchone()
+    if made is None:
+        raise IdTaken(passage_id)
     return row_or_refuse(scope, passage_id)
+
+
+def held(scope: LibraryScope, passage_id: str, *, write: bool = False) -> Optional[tuple[str, int]]:
+    """The Passage's title and revision under its row lock; None when this Library holds no such Passage."""
+    if not usable(passage_id):
+        return None
+    found = scope.execute(_LOCK_SQL if write else _SHARE_SQL, {"passage_id": passage_id}).fetchone()
+    return None if found is None else (str(found["title"]), int(found["revision"]))
+
+
+def set_title(scope: LibraryScope, passage_id: str, title: str) -> None:
+    scope.execute(_UPDATE_SQL, {"passage_id": passage_id, "title": title})
+
+
+def remove(scope: LibraryScope, passage_id: str) -> None:
+    scope.execute(_DELETE_SQL, {"passage_id": passage_id})
 
 
 def update(scope: LibraryScope, passage_id: str, base_revision: Any, fields: dict[str, Any]) -> dict[str, Any]:
@@ -239,19 +265,18 @@ def update(scope: LibraryScope, passage_id: str, base_revision: Any, fields: dic
     if "title" not in fields:
         raise PassageError("nothing_to_update", "Nothing to update.")
     title = rules.title(fields["title"])
-    held = scope.execute(_LOCK_SQL, {"passage_id": passage_id}).fetchone() if usable(passage_id) else None
-    if held is None:
+    stored = held(scope, passage_id, write=True)
+    if stored is None:
         raise refuse(NOT_FOUND)
-    if base != int(held["revision"]):
+    if base != stored[1]:
         raise refuse(CHANGED_ELSEWHERE)
-    if title != held["title"]:
-        scope.execute(_UPDATE_SQL, {"passage_id": passage_id, "title": title})
+    if title != stored[0]:
+        set_title(scope, passage_id, title)
     return row_or_refuse(scope, passage_id)
 
 
 def delete(scope: LibraryScope, passage_id: str) -> None:
     """Delete the Passage; a Passage that corrects it stays and names nothing."""
-    held = scope.execute(_LOCK_SQL, {"passage_id": passage_id}).fetchone() if usable(passage_id) else None
-    if held is None:
+    if held(scope, passage_id, write=True) is None:
         raise refuse(NOT_FOUND)
-    scope.execute(_DELETE_SQL, {"passage_id": passage_id})
+    remove(scope, passage_id)

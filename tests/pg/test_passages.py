@@ -90,6 +90,9 @@ class PassageTestCase(PageLabelTestCase):
     def ingested(self, asset_id: str) -> str:
         return self.sql("SELECT ingest_sha256 FROM prks.assets WHERE id = %s", (asset_id,))[0]["ingest_sha256"]
 
+    def stored(self) -> int:
+        return self.sql("SELECT count(*) AS n FROM prks.passages")[0]["n"]
+
     def source(self, passage: dict[str, Any]) -> dict[str, Any]:
         return {name: passage[name] for name in _SOURCE}
 
@@ -273,9 +276,6 @@ class CaptureRaceTests(PassageTestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         return reads
-
-    def stored(self) -> int:
-        return self.sql("SELECT count(*) AS n FROM prks.passages")[0]["n"]
 
     def test_a_file_replaced_during_the_capture_refuses_it(self) -> None:
         work_id, asset_id = self.book()

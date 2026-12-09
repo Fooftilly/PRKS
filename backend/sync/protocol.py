@@ -40,6 +40,10 @@ single writer:
    (§7.1). The whole operation runs once more: its claim was rolled back,
    and its reads now see the winner, so it ledgers the domain refusal or
    convergence instead of failing.
+5. A family that reads a file does so before the transaction
+   (``Handler.read``). When its locks show another state than that read
+   (:class:`~backend.sync.families.Reread`), the operation runs again with
+   a new read. After three overtaken reads it is refused unledgered.
 
 A ledger row records the Library, the user and the user's device. An
 ``op_id`` stored for another Library or account is ``OP_ID_REUSE`` and never
@@ -55,6 +59,7 @@ from __future__ import annotations
 
 import math
 import re
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, LiteralString, Optional
 
@@ -69,9 +74,11 @@ from backend.domain.identity.library_scope import LibraryScope, library_command,
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.works import lifecycle
 from backend.library import NotPortedError
-from backend.sync.families import Environment, Handler, Result
+from backend.sync.families import Environment, Handler, Reread, Result
 
 _HANDLERS: dict[str, Handler] = {}
+#: An operation whose every read a concurrent writer overtakes is refused after this many.
+_READS = 3
 
 
 def register(operation: str, handler: Handler) -> None:
@@ -142,21 +149,29 @@ def process_operation(database: Database, ctx: RequestContext, data: object,
     if seen is not None:
         return _replay(seen, digest)
 
-    def run(scope: LibraryScope) -> Result:
-        return _claim_and_apply(scope, ctx, op, digest, handler, received_at, env)
+    violated, reads = False, 0
+    while True:
+        reads += 1
+        attempt = replace(env, reading=handler.read(database, ctx, op, env))
 
-    for attempt in (1, 2):
+        def run(scope: LibraryScope, attempt: Environment = attempt) -> Result:
+            return _claim_and_apply(scope, ctx, op, digest, handler, received_at, attempt)
+
         try:
             return library_command(database, ctx, Capability.EDIT_LIBRARY, run,
                                    isolation=handler.isolation)
         except _NotLedgered as refusal:
             return refusal.status, refusal.result
+        except Reread as overtaken:
+            if reads == _READS:
+                return overtaken.status, overtaken.result
         except ConstraintViolationError as violation:
             # The arbiter of a race refused this transaction (§7.1); decide
             # again with the winner visible, once.
-            if attempt == 2 or violation.constraint not in handler.retry_constraints:
+            if violated or violation.constraint not in handler.retry_constraints:
                 raise
-    raise AssertionError("unreachable")  # pragma: no cover
+            violated = True
+            reads -= 1
 
 
 def validate_operation(data: object) -> dict[str, Any] | Result:
@@ -307,7 +322,8 @@ def _dependencies_satisfied(scope: LibraryScope, ctx: RequestContext, op: dict[s
 # Registration is explicit: the families the server accepts are readable in
 # one place.
 from backend.sync.handlers import (  # noqa: E402
-    argument, concept, folder, pdf_annotation, person, person_group, playlist, position, project, tag, tag_link,
+    argument, concept, folder, passage, pdf_annotation, person, person_group, playlist, position, project, tag,
+    tag_link,
     work_lifecycle, work_metadata, work_notes, work_open, work_role, work_source,
 )
 
@@ -372,3 +388,6 @@ register("DELETE_PROJECT_LINK", project.DELETE_LINK)
 register("CREATE_PDF_ANNOTATION", pdf_annotation.CREATE_HANDLER)
 register("SET_PDF_ANNOTATION", pdf_annotation.SET_HANDLER)
 register("DELETE_PDF_ANNOTATION", pdf_annotation.DELETE_HANDLER)
+register("CREATE_PASSAGE", passage.CREATE_HANDLER)
+register("SET_PASSAGE_FIELDS", passage.FIELDS_HANDLER)
+register("DELETE_PASSAGE", passage.DELETE_HANDLER)

@@ -49,6 +49,7 @@ from backend.storage.objects import LocalFilesystemStorage
 from backend.sync import envelope as rules
 from backend.sync import protocol
 from backend.sync.families import Environment, Result
+from tests import works_fixtures
 from tests.pg.facade_context import provision_actor
 from tests.pg.harness import instance_scope
 from tests.pg.sync_ledger_cases import BY_OPERATION, CASES, REFUSALS, Builder, Case, Envelope, World, unique
@@ -97,7 +98,7 @@ class Effect:
 class LedgerTestCase(SyncTestCase, OrganizationTestCase):  # pyright: ignore[reportIncompatibleMethodOverride]  # MRO picks the first base
     def setUp(self) -> None:
         super().setUp()
-        self.env = Environment()
+        self.env = Environment(storage=works_fixtures.objects(self.storage))
         names = sorted(self.catalog_tables() - _APART)
         self._rows_sql = " UNION ALL ".join(
             f"SELECT '{name}' AS t, md5(x::text) AS h FROM {name if '.' in name else 'prks.' + name} x"
@@ -254,8 +255,8 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual({case.operation for case in CASES if case.unchanged is None}, {"MERGE_TAG", "MERGE_WORKS"})
         self.assertEqual({case.operation for case in CASES if case.refused is None},
                          {"CREATE_PLAYLIST", "DELETE_PLAYLIST", "CREATE_PERSON", "DELETE_PERSON_GROUP",
-                          "CREATE_POSITION", "CREATE_PROJECT", "DELETE_PROJECT", "DELETE_PROJECT_QUESTION",
-                          "DELETE_PROJECT_LINK"})
+                          "CREATE_POSITION", "DELETE_PASSAGE", "CREATE_PROJECT", "DELETE_PROJECT",
+                          "DELETE_PROJECT_QUESTION", "DELETE_PROJECT_LINK"})
         self.assertEqual(set(REFUSALS), {case.operation for case in CASES if case.refused is not None})
 
     def test_every_retry_constraint_has_a_race(self) -> None:

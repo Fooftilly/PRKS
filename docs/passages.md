@@ -155,7 +155,48 @@ Passages on the Work's files go too.
 | `PATCH /api/passages/{id}` | Edit `title` |
 | `DELETE /api/passages/{id}` | Delete |
 
-Passages need a connection. They have no sync operations.
+## Sync operations
+
+The server accepts three durable operations (`docs/local-first-sync.md`).
+The entity type is `passage`. The entity id is the Passage id. The client
+makes the id: `PS-` and 32 upper-case hex characters.
+
+| Operation | Base revision | Payload |
+| --- | --- | --- |
+| `CREATE_PASSAGE` | none | Each field of a capture: `asset_id`, `base_document_version`, `page_index_start`, `page_index_end`, `quote`, `prefix`, `suffix`, `title`, `geometry`, `capture_method`, `capture_detail`, `annotation_id`, `corrects_passage_id`. Each key is required. `annotation_id` and `corrects_passage_id` can be `null`. |
+| `SET_PASSAGE_FIELDS` | the Passage `revision` | `{"fields": {"title": …}}` |
+| `DELETE_PASSAGE` | none | `{}` |
+
+A payload that breaks a field rule is `INVALID_ENVELOPE` (400). It is not
+recorded, and its `op_id` stays free.
+
+`CREATE_PASSAGE` applies the checks of `POST /api/passages`. The server
+derives the Work, the source hash and the page labels when it records the
+capture. A capture made without a connection takes the labels the pages show
+at that time, not the labels the device showed. The answers:
+
+| Case | Answer |
+| --- | --- |
+| The capture is recorded | `ACKNOWLEDGED`, `changed: true`, `server_revision: 0`, and `passage`: the Passage as `GET /api/passages/{id}` gives it |
+| The Library holds a Passage with this id | `ACKNOWLEDGED`, `changed: false`, its `server_revision`, no `passage`. The stored Passage keeps its text. |
+| Another Library holds the id | Refused as forbidden. Not recorded. |
+| A check of the table in "Server checks" fails on the state of the file | The code of that table in upper case: `SOURCE_NOT_FOUND` (404), `SOURCE_UNAVAILABLE`, `SOURCE_UNREADABLE`, `SOURCE_CHANGED`, `PAGE_OUT_OF_RANGE`, `TOO_MANY_PASSAGES` (409), `CORRECTED_PASSAGE_NOT_FOUND`, `ANNOTATION_NOT_FOUND` (404). Recorded. |
+| The page labels changed at each of three reads | `SOURCE_CHANGED` (409). Not recorded: the same operation can be sent again. |
+
+`SET_PASSAGE_FIELDS` answers:
+
+| Case | Answer |
+| --- | --- |
+| The Passage holds this title | `ACKNOWLEDGED`, `changed: false` |
+| `base_revision` is the Passage `revision` | `ACKNOWLEDGED`, `changed: true`, `server_revision` |
+| `base_revision` is older and the title differs | `REVISION_CONFLICT` (409) with `current_revision` and `fields` |
+| `base_revision` is newer | `FUTURE_REVISION` (400) with `current_revision` |
+| No such Passage | `ENTITY_NOT_FOUND` (404) |
+
+`DELETE_PASSAGE` answers `ACKNOWLEDGED`. `changed` is `false` when the
+Passage is not there.
+
+No client queues these operations yet.
 
 ## Backup and restore
 
