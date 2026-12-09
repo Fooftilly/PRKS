@@ -4284,7 +4284,7 @@ function prksReadPdfPassageSource(filePath, runtime) {
     runtime.passageSource = null;
     if (!assetId || typeof window.prksReadAssetPages !== 'function') return;
     runtime._passageSourceReading = true;
-    Promise.resolve(window.prksReadAssetPages(assetId)).then(function (result) {
+    void Promise.resolve(window.prksReadAssetPages(assetId)).then(function (result) {
         if (runtime._destroyed || runtime.viewer !== viewer || runtime._passageSourceRead !== read) return;
         const pages = result && result.value ? result.value : null;
         // The answer describes the bytes the server holds now. Another upload
