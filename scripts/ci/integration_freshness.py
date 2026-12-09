@@ -296,6 +296,27 @@ class Repo:
             return None
         return [os.fsdecode(part) for part in out.split(b"\0") if part]
 
+    def touched(self, base: str, head: str) -> list[str] | None:
+        """Paths that ``base..head`` or any first-parent master step in it changed.
+
+        A later step can revert an earlier one, so the net diff can grow as the
+        base advances. This set never does: a pass from an older base holds
+        from every newer one.
+        """
+        if not (_SHA.fullmatch(base) and _SHA.fullmatch(head)):
+            return None
+        chain = self._git("rev-list", "--first-parent", "--parents", f"{base}..{head}")
+        if chain is None:
+            return None
+        lines = chain.decode("ascii", "replace").strip().splitlines()
+        if not lines or lines[-1].split()[1:2] != [base]:
+            return None
+        out = self._git("log", "--first-parent", "--diff-merges=first-parent", "--no-renames",
+                        "--name-only", "-z", "--format=", f"{base}..{head}", "--")
+        if out is None:
+            return None
+        return sorted({os.fsdecode(part) for part in out.split(b"\0") if part})
+
     def read(self, sha: str, path: str) -> str:
         out = self._git("show", f"{sha}:{path}")
         if out is None:
@@ -446,9 +467,9 @@ def evaluate(client: Client, repo: Repo, pr: dict[str, Any], base: str, tip: str
         return Verdict("error", "Pull request base or head unreadable")
     if base == tip:
         return Verdict("success", "Tested on the current master")
-    intervening = repo.changed(base, tip)
+    intervening = repo.touched(base, tip)
     if intervening is None:
-        return Verdict("error", f"Cannot diff master {base[:12]}..{tip[:12]}; update branch")
+        return Verdict("error", f"Cannot diff master {base[:12]}..{tip[:12]} along its first parents; update branch")
     listed = repo.pr_changes(tip, head)
     local = listed is not None
     if listed is None:

@@ -741,8 +741,32 @@ class RecordTests(GitRepoCase):
         fresh.check(client, self.repo, None, "")
         self.assertEqual(len(client.statuses), count)
 
-    def test_a_success_written_over_a_record_by_an_interrupted_sweep_is_judged_again(self):
-        # A net diff is not monotonic: B adds lib.py and the tip reverts it, so A..T is empty and B..T is not.
+    def test_master_changes_never_grow_as_the_tested_base_advances(self):
+        a = self.t1
+        self._write("backend/jobs/lib.py", "def new(): pass\n")
+        b = self._commit()
+        _git(self.root, "rm", "-q", "backend/jobs/lib.py")
+        tip = self._commit()
+        self.assertEqual(self.repo.changed(a, tip), [])
+        self.assertEqual(self.repo.touched(a, tip), ["backend/jobs/lib.py"])
+        self.assertEqual(self.repo.touched(b, tip), ["backend/jobs/lib.py"])
+
+    def test_a_base_off_masters_first_parents_is_an_error(self):
+        _git(self.root, "checkout", "-q", "-b", "side", self.t1)
+        self._write("backend/jobs/side.py", "x = 1\n")
+        side = self._commit()
+        _git(self.root, "checkout", "-q", "master")
+        self._write("backend/api/other.py", "x = 1\n")
+        self._commit()
+        _git(self.root, "merge", "-q", "--no-ff", "--no-edit", "side")
+        tip = _git(self.root, "rev-parse", "HEAD")
+        self.assertIsNone(self.repo.touched(side, tip))
+        self.assertEqual(self.repo.touched(self.t1, tip), ["backend/api/other.py", "backend/jobs/side.py"])
+        client = FakeClient([tip], {}, {7: [{"filename": "backend/api/works.py"}]})
+        self.assertEqual(fresh.evaluate(client, self.repo, self._pr(side), side, tip).state, "error")
+
+    def test_no_sweep_publishes_a_success_that_a_newer_record_refutes(self):
+        # B adds lib.py and the tip reverts it: the net diff A..T is empty, B..T is not.
         a = self.t1
         self._write("backend/jobs/lib.py", "def new(): pass\n")
         b = self._commit()
@@ -751,31 +775,32 @@ class RecordTests(GitRepoCase):
         tip = self._commit()
         client = FakeClient([tip], {7: self._real_pr(a, head)}, {7: [{"filename": "backend/jobs/use.py"}]},
                             {"backend/jobs/use.py": "from backend.jobs.lib import new\n"})
-        self.assertEqual(fresh.evaluate(client, self.repo, self._real_pr(a, head), a, tip).state, "success")
         self.assertEqual(fresh.evaluate(client, self.repo, self._real_pr(a, head), b, tip).state, "failure")
         original = client.request
         recorded: list[bool] = []
         written: list[bool] = []
+        limited: list[bool] = []
 
         def record_then_stop_after_the_write(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+            self.assertFalse(limited, f"{method} {path} after the rate limit")
             if method == "POST" and not recorded:
                 recorded.append(True)
                 with self._event(head, merge):
                     fresh.record(client, self.repo)
                 written.append(True)
             elif method == "GET" and "/statuses" in path and written:
+                limited.append(True)
                 raise github_api.RateLimited(403, method, path, kind="primary-rate-limit", retry_at=1.0)
             return original(method, path, body)
 
         client.request = record_then_stop_after_the_write  # type: ignore[method-assign]
         with self.assertRaises(github_api.RateLimited):
             fresh.check(client, self.repo, None, "")
-        self.assertEqual(client.statuses[-1][1]["state"], "success")
         client.request = original  # type: ignore[method-assign]
         fresh.check(client, self.repo, None, "")
-        last = client.statuses[-1][1]
-        self.assertEqual(last["state"], "failure", last["description"])
-        self.assertIn(f"[{b[:7]}..{tip[:7]}/", last["description"])
+        published = [body for _, body in client.statuses if body["state"] != "pending"]
+        self.assertEqual([body["state"] for body in published], ["failure", "failure"])
+        self.assertIn(f"[{b[:7]}..{tip[:7]}/", published[-1]["description"])
 
     def test_a_failed_history_read_is_an_error_for_that_head_only(self):
         head, _ = self._merge(self.t0, "backend/api/folders.py")
