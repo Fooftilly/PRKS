@@ -1306,6 +1306,54 @@ class Judge:
 _RULE_ORDER = ("evidence", "shared", "same-file", "module", "dependency", "fallback")
 
 
+_NPM_COMMAND = re.compile(r"""\bnpm\s+([^;&|"'\\]*)""")
+_WORKING_DIRECTORY = re.compile(r'"working-directory":\s*"([^"]+)"')
+
+
+def npm_scripts(chunk: str, texts: dict[str, str]) -> list[tuple[str, str]]:
+    """The package scripts, with their ``pre`` and ``post`` scripts, that the npm commands in ``chunk`` run.
+
+    Each entry is the manifest path and the script's command. A script's own
+    ``npm run`` commands are followed too.
+    """
+    folder = next(iter(_WORKING_DIRECTORY.findall(chunk)), "")
+    found: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    pending = [(folder, command) for command in _NPM_COMMAND.findall(chunk)]
+    while pending:
+        folder, command = pending.pop()
+        words = command.split()
+        prefix = folder
+        for index, word in enumerate(words):
+            if word == "--prefix" and index + 1 < len(words):
+                prefix = posixpath.join(folder, words[index + 1])
+            elif word.startswith("--prefix="):
+                prefix = posixpath.join(folder, word.split("=", 1)[1])
+        verbs = [word for word in words if not word.startswith("-")]
+        if verbs[:1] in (["run"], ["run-script"]) and len(verbs) > 1:
+            name = verbs[1]
+        elif verbs[:1] in (["test"], ["t"]):
+            name = "test"
+        else:
+            continue
+        manifest = posixpath.normpath(posixpath.join(prefix, "package.json"))
+        if (manifest, name) in seen:
+            continue
+        seen.add((manifest, name))
+        try:
+            scripts = json.loads(texts.get(manifest) or "{}").get("scripts")
+        except (ValueError, AttributeError):
+            continue
+        if not isinstance(scripts, dict):
+            continue
+        for key in (f"pre{name}", name, f"post{name}"):
+            script = scripts.get(key)
+            if isinstance(script, str):
+                found.append((manifest, script))
+                pending += [(posixpath.dirname(manifest), inner) for inner in _NPM_COMMAND.findall(script)]
+    return found
+
+
 def harness(universe: Universe, workflow: str, exists: Callable[[str], bool] | None = None,
             reaches: Callable[[str], set[str]] | None = None) -> frozenset[str]:
     """Files that a gate workflow's steps run, outside ``continue-on-error`` steps that nothing reads.
@@ -1328,6 +1376,8 @@ def harness(universe: Universe, workflow: str, exists: Callable[[str], bool] | N
             module_path = dotted.replace(".", "/") + ".py"
             if exists(module_path):
                 roots.add(module_path)
+        for manifest, script in npm_scripts(chunk, universe.texts):
+            roots |= {path for path in named_paths(manifest, script, exists) if is_code(path) or names_paths(path)}
     seen: set[str] = set()
     queue = deque(sorted(roots))
     while queue:

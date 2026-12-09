@@ -680,6 +680,37 @@ class SharedAndEvidenceTests(unittest.TestCase):
         self.assertIn("scripts/ci/ci_timing.py", harness)
 
 
+    def test_a_package_script_that_a_gate_runs_is_evidence(self):
+        manifest = json.dumps({**MANIFEST, "scripts": {
+            "preopenapi:check": "node scripts/fetch.mjs",
+            "openapi:check": "node scripts/gen.mjs --check && npm run lint",
+            "lint": "node scripts/lint.mjs", "dev": "node scripts/dev.mjs"}})
+        step = "      - run: npm run openapi:check --prefix frontend-app\n"
+        extra = {".github/workflows/test-gate.yml": TEST_GATE.replace("      - name: Report timing", step + "      - name: Report timing"),
+                 "frontend-app/package.json": manifest,
+                 **{f"frontend-app/scripts/{name}.mjs": "x = 1\n" for name in ("fetch", "gen", "lint", "dev")}}
+        harness = universe(extra).harness(".github/workflows/test-gate.yml")
+        self.assertLessEqual({f"frontend-app/scripts/{name}.mjs" for name in ("fetch", "gen", "lint")}, harness)
+        self.assertNotIn("frontend-app/scripts/dev.mjs", harness)
+        decision = decide(mod("frontend-app/scripts/gen.mjs", MASTER), mod("backend/jobs/worker.py", PULL), extra=extra)
+        self.assertEqual([reason.rule for reason in decision.reasons], ["evidence"], decision.reasons)
+        self.assertEqual(decide(mod("frontend-app/scripts/dev.mjs", MASTER), mod("backend/jobs/worker.py", PULL),
+                                extra=extra).state, "success")
+
+    def test_npm_commands_name_the_package_scripts_they_run(self):
+        texts = {"app/package.json": json.dumps({"scripts": {"test": "vitest run", "pretest": "node a.mjs"}}),
+                 "package.json": json.dumps({"scripts": {"check": "npm run check --prefix app"}}),
+                 "app/sub/package.json": "[]"}
+        self.assertEqual(fp.npm_scripts('{"run": "npm test --prefix app --"}', texts),
+                         [("app/package.json", "node a.mjs"), ("app/package.json", "vitest run")])
+        self.assertEqual(fp.npm_scripts('{"run": "npm t", "working-directory": "app"}', texts),
+                         [("app/package.json", "node a.mjs"), ("app/package.json", "vitest run")])
+        self.assertEqual(fp.npm_scripts('{"run": "npm run check"}', texts),
+                         [("package.json", "npm run check --prefix app")])
+        for command in ("npm ci --prefix app", "npm run missing --prefix app", "npm run x --prefix=app/sub"):
+            self.assertEqual(fp.npm_scripts(json.dumps({"run": command}), texts), [], command)
+
+
 class FallbackTests(unittest.TestCase):
     def test_a_dynamic_import_falls_back_to_its_folder(self):
         decision = decide(mod("backend/plugins.py", MASTER), mod("backend/jobs/worker.py", PULL))
@@ -763,6 +794,7 @@ class SourceOfTruthTests(unittest.TestCase):
                    if path not in evidence and path not in imported and path != "tests/conftest.py"]
         self.assertEqual(missing, [])
         self.assertNotIn("tests/pg/sync_ledger_cases.py", evidence)
+        self.assertIn("frontend-app/scripts/generate-openapi-types.mjs", evidence)
 
 
 if __name__ == "__main__":
