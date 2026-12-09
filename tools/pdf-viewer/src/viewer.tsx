@@ -589,6 +589,11 @@ function ViewerTree({
                                                                 onDeleteRequest={
                                                                     options.onAnnotationDeleteRequest
                                                                 }
+                                                                onPassageCaptureRequest={
+                                                                    options.onPassageCaptureRequest
+                                                                }
+                                                                passageCaptureLabel={options.passageCaptureLabel}
+                                                                passageCaptureBusyLabel={options.passageCaptureBusyLabel}
                                                             />
                                                         )}
                                                     />

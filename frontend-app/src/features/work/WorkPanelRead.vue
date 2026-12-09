@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import WorkPassagesSection from '../passages/WorkPassagesSection.vue'
+import { assetIdOf } from '../passages/model'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
@@ -22,6 +24,7 @@ const props = defineProps<{
     playlist: boolean
     citation: boolean
     projects: boolean
+    passages: boolean
   }
 }>()
 
@@ -171,6 +174,15 @@ function publisherHref(value: string): string {
 
   <Teleport v-if="slots.citation" to="[data-prks-role='work-panel-citation']">
     <WorkCitation :work-id="model.workId" :work-style="model.display.citationStyle" :revision="citationRevision" />
+  </Teleport>
+
+  <Teleport v-if="slots.passages" to="[data-prks-role='work-panel-passages']">
+    <WorkPassagesSection
+      :work-id="model.workId"
+      :owner-tab-id="model.ownerTabId"
+      :owner-generation="model.ownerGeneration"
+      :pdf-asset-id="assetIdOf(model.editor.filePath)"
+    />
   </Teleport>
 
   <Teleport v-if="slots.projects" to="[data-prks-role='work-panel-projects']">

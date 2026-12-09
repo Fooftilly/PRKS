@@ -60,6 +60,7 @@ global.document = {
     visibilityState: 'visible',
     getElementById: function () { return null; },
 };
+global.prksI18n = { t: function (key) { return key; } };
 global.prksPdfCacheInstallOutcome = function () { return null; };
 global.prksPostPdfCacheInstall = function () {};
 global.__prksPdfCacheInstallOutcome = global.prksPdfCacheInstallOutcome;
@@ -181,10 +182,15 @@ function sliceBetween(source, startMarker, endMarker) {
     return source.slice(start, end);
 }
 
-const initPdfViewerForWork = loadScript(
-    pdfSource + '\nmodule.exports = { initPdfViewerForWork: initPdfViewerForWork };\n',
+const worksPdf = loadScript(
+    pdfSource + '\nmodule.exports = { initPdfViewerForWork: initPdfViewerForWork, ' +
+        'prksReadPdfPassageSource: prksReadPdfPassageSource, ' +
+        'prksPdfPassageCaptureRequest: prksPdfPassageCaptureRequest };\n',
     'works-pdf.cjs'
-).initPdfViewerForWork;
+);
+const initPdfViewerForWork = worksPdf.initPdfViewerForWork;
+const prksReadPdfPassageSource = worksPdf.prksReadPdfPassageSource;
+const prksPdfPassageCaptureRequest = worksPdf.prksPdfPassageCaptureRequest;
 
 function loadRouteFlush(app) {
     const body = sliceBetween(
@@ -873,9 +879,123 @@ async function scenarioWarmPendingLeave() {
     assert('denied warm leave keeps the pdf', leaving.ctx.getResource('pdf') === pendingRuntime && leaving.ctx.suspended === true);
 }
 
+async function scenarioPassagePageNeedsTheDocumentOfThePassage() {
+    resetWorld();
+    const pane = openTab('passage');
+    initPdfViewerForWork(pane.ctx, { id: 'work-passage', file_path: '/api/assets/AS-passage/content' });
+    flushLiveTimers();
+    await settle();
+    const runtime = pane.ctx.getResource('pdf');
+    const went = [];
+    runtime.viewer.goToPage = function (page) { went.push(page); };
+    const show = function (source) {
+        return window.prksShowWorkPdfPage('passage', pane.ctx.generation, 'work-passage', 'AS-passage', 3, source);
+    };
+    runtime.passageSource = null;
+    assertEq('no page while the document of the viewer is unknown', show({ source_sha256: 'hash-b' }), false);
+    runtime.passageSource = { asset_id: 'AS-passage', document_version: 'doc-b', source_sha256: 'hash-b' };
+    assertEq('no page for a Passage of the replaced document', show({ source_sha256: 'hash-a' }), false);
+    assertEq('no page for a waiting capture of the replaced document', show({ base_document_version: 'doc-a' }), false);
+    assertEq('no page for a Passage that names no document', show({}), false);
+    assertEq('no page without a source', show(undefined), false);
+    assertEq('nothing moved', went.length, 0);
+    assertEq('a Passage of the document shown goes to its page', show({ source_sha256: 'hash-b' }), true);
+    assertEq('a waiting capture of the document shown goes to its page', show({ base_document_version: 'doc-b' }), true);
+    assertEq('pages shown', went.join(','), '4,4');
+    runtime.passageSource = { asset_id: 'AS-other', document_version: 'doc-b', source_sha256: 'hash-b' };
+    assertEq('no page when the source read is of another file', show({ source_sha256: 'hash-b' }), false);
+}
+
+async function scenarioGoToPageReadsAMissingDocumentAgain() {
+    const previous = window.prksReadAssetPages;
+    let reads = 0;
+    let fail = true;
+    window.prksReadAssetPages = function (id) {
+        reads += 1;
+        if (fail) return Promise.reject(new Error('offline'));
+        return Promise.resolve({ value: { asset_id: id, document_version: 'doc-b', source_sha256: 'hash-b',
+            content_url: '/api/assets/' + id + '/content' } });
+    };
+    resetWorld();
+    const pane = openTab('passage');
+    initPdfViewerForWork(pane.ctx, { id: 'work-passage', file_path: '/api/assets/AS-passage/content' });
+    flushLiveTimers();
+    await settle();
+    const runtime = pane.ctx.getResource('pdf');
+    const went = [];
+    runtime.viewer.goToPage = function (page) { went.push(page); };
+    const show = function () {
+        return window.prksShowWorkPdfPage('passage', pane.ctx.generation, 'work-passage', 'AS-passage', 3, { source_sha256: 'hash-b' });
+    };
+    assertEq('the first read of the document failed', JSON.stringify([reads, runtime.passageSource]), '[1,null]');
+    fail = false;
+    assertEq('no page while the document is unknown', show(), false);
+    assertEq('a second click while that read runs starts no other one', show(), false);
+    await settle();
+    assertEq('Go to page read the document again', reads, 2);
+    assertEq('the next Go to page shows the page', show(), true);
+    assertEq('page shown', went.join(','), '4');
+    window.prksReadAssetPages = previous;
+}
+
+async function scenarioARefusedCaptureOfALeftPaneAlertsNobody() {
+    const saved = {
+        create: window.prksCreatePassageDurably, from: window.prksPassageCaptureFromSelection,
+        key: window.prksPassageRefusalKey, alert: global.prksAlertDialog,
+    };
+    const alerts = [];
+    let refuse = null;
+    window.prksPassageCaptureFromSelection = function () { return { passage_id: 'PS-left' }; };
+    window.prksPassageRefusalKey = function (err, fallback) { return fallback; };
+    window.prksCreatePassageDurably = function () { return new Promise(function (_, reject) { refuse = reject; }); };
+    global.prksAlertDialog = function (options) { alerts.push(options.message); return Promise.resolve(); };
+    let current = true;
+    const ctx = { isCurrent: function () { return current; } };
+    const runtime = { mode: 'work', passageSource: { asset_id: 'AS-left' }, pageLabels: null };
+    const answer = prksPdfPassageCaptureRequest(ctx, { id: 'work-left' }, runtime, 1)({ text: 'words' });
+    current = false;
+    refuse(new Error('write_failed'));
+    assertEq('the refused capture answers false', await answer, false);
+    assertEq('no alert over the route that replaced it', alerts.length, 0);
+    current = true;
+    const shown = prksPdfPassageCaptureRequest(ctx, { id: 'work-left' }, runtime, 1)({ text: 'words' });
+    refuse(new Error('write_failed'));
+    await shown;
+    assertEq('the pane that still shows the Work hears the refusal', alerts.join(), 'passages.capture.refused');
+    window.prksCreatePassageDurably = saved.create;
+    window.prksPassageCaptureFromSelection = saved.from;
+    window.prksPassageRefusalKey = saved.key;
+    global.prksAlertDialog = saved.alert;
+}
+
+async function scenarioOnlyTheLatestDocumentReadDecides() {
+    const answers = {};
+    const previous = window.prksReadAssetPages;
+    window.prksReadAssetPages = function (id) {
+        return new Promise(function (resolve) { answers[id] = resolve; });
+    };
+    const viewer = {};
+    const runtime = { viewer: viewer, viewerFilePath: '/api/assets/AS-a/content' };
+    const pages = function (id) { return { value: { asset_id: id, content_url: '/api/assets/' + id + '/content' } }; };
+    // Two exports rebind the same viewer to new keys; their reads answer in reverse order.
+    runtime.viewerStoredExport = { viewer: viewer, path: '/api/assets/AS-b/content' };
+    prksReadPdfPassageSource('/api/assets/AS-b/content', runtime);
+    runtime.viewerStoredExport = { viewer: viewer, path: '/api/assets/AS-c/content' };
+    prksReadPdfPassageSource('/api/assets/AS-c/content', runtime);
+    answers['AS-c'](pages('AS-c'));
+    await settle();
+    assertEq('the latest read gives the document', runtime.passageSource && runtime.passageSource.asset_id, 'AS-c');
+    answers['AS-b'](pages('AS-b'));
+    await settle();
+    assertEq('an earlier read answering later changes nothing',
+        runtime.passageSource && runtime.passageSource.asset_id, 'AS-c');
+    window.prksReadAssetPages = previous;
+}
+
 async function main() {
     assertPdfSourceContract();
     const app = fs.readFileSync(path.join(rootDir, 'frontend/js/app.js'), 'utf8');
+    await scenarioOnlyTheLatestDocumentReadDecides();
     await scenarioCurrentMount();
     await scenarioCancelledDeferredSetup();
     await scenarioStaleCallback();
@@ -894,6 +1014,9 @@ async function main() {
     await scenarioRoleSwap();
     await scenarioStaleCompletion();
     await scenarioWarmPendingLeave();
+    await scenarioPassagePageNeedsTheDocumentOfThePassage();
+    await scenarioGoToPageReadsAMissingDocumentAgain();
+    await scenarioARefusedCaptureOfALeftPaneAlertsNobody();
     console.log((failed ? 'FAILED ' : 'OK ') + passed + ' passed, ' + failed + ' failed');
     process.exit(failed ? 1 : 0);
 }

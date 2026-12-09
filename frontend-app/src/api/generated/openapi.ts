@@ -2879,6 +2879,11 @@ export interface components {
             /** Asset Id */
             asset_id: string;
             /**
+             * Content Url
+             * @description Serves the bytes that hold this document now. A reader that shows other bytes MUST NOT capture with this `document_version`.
+             */
+            content_url: string;
+            /**
              * Document Version
              * @description Names the document the file holds now; a capture sends it back as `base_document_version`.
              */
@@ -2890,6 +2895,11 @@ export interface components {
              * @description The label each page shows now, by page index. Empty when the labels together are longer than 1,000,000 characters; a capture still stores the labels of its pages.
              */
             page_labels: string[];
+            /**
+             * Source Sha256
+             * @description The `source_sha256` of a Passage captured on this document.
+             */
+            source_sha256: string;
         };
         AssignedTag: {
             /** Relation Revision */

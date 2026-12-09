@@ -1,0 +1,417 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import PrksButton from '../../components/PrksButton.vue'
+import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import { t } from '../../i18n'
+import { useConnected } from '../projects/connected'
+import { excerpt, pageReference, passageName, refusalMessage, titleTooLong, type PassageRow } from './model'
+import {
+  type TitleDraft,
+  deletePassage,
+  heldTitleDraft,
+  holdStrandedTitles,
+  holdTitleDraft,
+  keepShown,
+  panelShows,
+  readWorkPassages,
+  runningTitleSave,
+  saveTitleOfPane,
+  settleTitleDraft,
+  showPage,
+  strandedTitles,
+  unsettledOf,
+  watchQueue,
+  type TitleBase,
+} from './records'
+
+/**
+ * "Passages" in the Work panel: the Passages on the Work's files and the
+ * captures that wait for the server.
+ */
+const props = defineProps<{
+  workId: string
+  ownerTabId: string
+  ownerGeneration: number
+  /** The file the owning pane's reader shows: a Passage can be captured on it and its pages shown. Empty without a PDF. */
+  pdfAssetId: string
+}>()
+
+const rows = ref<PassageRow[]>([])
+const unread = ref(false)
+const queueUnread = ref(false)
+const editing = ref<string | null>(null)
+const draft = ref('')
+const busy = ref<string | null>(null)
+const failure = ref<{ id: string; message: string } | null>(null)
+const titleField = ref<HTMLInputElement[]>([])
+const stranded = ref<TitleDraft[]>([])
+const copied = ref<{ passageId: string; ok: boolean } | null>(null)
+
+let held: PassageRow[] | null = null
+let waiting: string[] = []
+let reads = 0
+/** A whole read is due until one shows: a later queue change must not replace it with the held list. */
+let owed = true
+let stop: (() => void) | null = null
+let mounted = true
+let base: TitleBase | null = null
+
+function keepDraft(): void {
+  const passageId = editing.value
+  holdTitleDraft(props.ownerTabId, props.ownerGeneration,
+    passageId && base ? { workId: props.workId, passageId, value: draft.value, base } : null)
+}
+
+function resumeDraft(): void {
+  stranded.value = strandedTitles(props.ownerTabId, props.ownerGeneration, props.workId)
+  const held = heldTitleDraft(props.ownerTabId, props.ownerGeneration, props.workId)
+  if (!held) return
+  editing.value = held.passageId
+  draft.value = held.value
+  base = held.base
+  const running = runningTitleSave(props.ownerTabId, props.ownerGeneration, held.passageId)
+  if (running) void settleSave(running.draft, running.done)
+}
+
+watch([editing, draft], keepDraft)
+watch(stranded, (drafts) => holdStrandedTitles(props.ownerTabId, props.ownerGeneration, props.workId, drafts))
+
+/** A changed title whose Passage left the list stays until the user discards it. */
+function closeGoneEditor(): void {
+  const passageId = editing.value
+  if (passageId && base && draft.value !== base.title) {
+    stranded.value = [...stranded.value, { workId: props.workId, passageId, value: draft.value, base }]
+  }
+  editing.value = null
+}
+
+/** A dialog or an editor that outlives the panel's Work must not write. */
+function owned(workId: string): boolean {
+  return mounted && workId === props.workId && panelShows(props.ownerTabId, props.ownerGeneration, workId)
+}
+
+/** Reads the list again when it was never read or when the server answered one of the Work's operations. */
+async function refresh(full: boolean): Promise<void> {
+  if (full) owed = true
+  const mine = ++reads
+  const workId = props.workId
+  let whole = owed || held === null
+  let answer = await readWorkPassages(workId, whole ? undefined : (held ?? undefined))
+  if (mine !== reads) return
+  if (!whole && answer.queueRead) {
+    const now = unsettledOf(answer.operations, workId)
+    if (waiting.some((id) => !now.includes(id))) {
+      owed = true
+      whole = true
+      answer = await readWorkPassages(workId)
+      if (mine !== reads) return
+    }
+  }
+  if (answer.unread && held !== null) {
+    // A failed read proves nothing about the list: keep the last one under the current queue.
+    const kept = await readWorkPassages(workId, held)
+    if (mine !== reads) return
+    if (kept.queueRead) answer = { ...kept, rows: keepShown(rows.value, kept.rows, kept.operations, workId), unread: true }
+  }
+  queueUnread.value = !answer.queueRead
+  if (!answer.queueRead) {
+    // Without the queue the overlay is unknown: keep what is shown; the next queue change reads again.
+    if (held === null && rows.value.length === 0) {
+      rows.value = answer.rows
+      unread.value = answer.unread
+    }
+    return
+  }
+  if (whole && !answer.unread) owed = false
+  held = answer.read
+  waiting = unsettledOf(answer.operations, workId)
+  rows.value = answer.rows
+  unread.value = answer.unread
+  if (editing.value && !answer.unread && !answer.rows.some((row) => row.id === editing.value)) closeGoneEditor()
+}
+
+// Changes made elsewhere during an outage reach this page only through a new read.
+useConnected(() => void refresh(true))
+
+onMounted(() => {
+  resumeDraft()
+  stop = watchQueue((answered) => void refresh(answered))
+  void refresh(true)
+})
+
+watch(
+  () => props.workId,
+  () => {
+    held = null
+    waiting = []
+    rows.value = []
+    queueUnread.value = false
+    editing.value = null
+    stranded.value = []
+    failure.value = null
+    void refresh(true)
+  },
+)
+
+onBeforeUnmount(() => {
+  mounted = false
+  reads += 1
+  stop?.()
+})
+
+const visible = computed(() => rows.value.length > 0 || stranded.value.length > 0 || props.pdfAssetId !== '')
+const QUOTE_PREVIEW = 280
+const headingId = computed(() => `prks-work-passages-h-${props.ownerTabId}`)
+
+function meta(row: PassageRow): string[] {
+  const parts = [pageReference(row)]
+  if (row.capture_method === 'transcription') parts.push(t('passages.transcription'))
+  if (row.source_state === 'replaced') parts.push(t('passages.replaced'))
+  if (row.pending) parts.push(t('passages.waiting'))
+  return parts
+}
+
+function goTo(row: PassageRow): void {
+  const shown = showPage(props.ownerTabId, props.ownerGeneration, props.workId, row)
+  failure.value = shown ? null : { id: row.id, message: t('passages.notShown') }
+}
+
+/** A changed title of another row gives way only after the user agrees to discard it. */
+async function discardOpenTitle(): Promise<boolean> {
+  const open = editing.value
+  if (!open || !base || draft.value === base.title) return true
+  const confirm = window.prksConfirmUnsavedRouteLeave
+  if (typeof confirm !== 'function') return false
+  const ok = await confirm({ title: t('passages.discardTitle'), message: t('passages.discardBody') })
+  return ok && mounted && editing.value === open && !busy.value
+}
+
+async function startEdit(row: PassageRow): Promise<void> {
+  if (busy.value || !(await discardOpenTitle())) return
+  editing.value = row.id
+  draft.value = row.title
+  base = { title: row.title, revision: row.revision }
+  failure.value = null
+  await nextTick()
+  titleField.value[0]?.focus()
+}
+
+function cancelEdit(): void {
+  if (busy.value) return
+  editing.value = null
+  failure.value = null
+}
+
+const tooLong = computed(() => editing.value !== null && titleTooLong(draft.value))
+
+async function save(row: PassageRow): Promise<void> {
+  const workId = props.workId
+  if (busy.value || !base || !owned(workId) || titleTooLong(draft.value)) return
+  const submitted = { workId, passageId: row.id, value: draft.value, base }
+  await settleSave(submitted, saveTitleOfPane(props.ownerTabId, props.ownerGeneration, submitted))
+}
+
+/** Ends a Save of this pane, also one that a panel unmounted since then started. */
+async function settleSave(submitted: TitleDraft, done: Promise<void>): Promise<void> {
+  busy.value = submitted.passageId
+  failure.value = null
+  try {
+    await done
+    // The panel may be gone: the pane still holds the draft.
+    settleTitleDraft(props.ownerTabId, props.ownerGeneration, submitted)
+    if (editing.value === submitted.passageId && draft.value === submitted.value) editing.value = null
+  } catch (error) {
+    if (mounted) failure.value = { id: submitted.passageId, message: refusalMessage(error, 'passages.notSaved') }
+  } finally {
+    if (busy.value === submitted.passageId) busy.value = null
+  }
+}
+
+async function copyStranded(held: TitleDraft): Promise<void> {
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable')
+    await navigator.clipboard.writeText(held.value)
+    copied.value = { passageId: held.passageId, ok: true }
+  } catch {
+    copied.value = { passageId: held.passageId, ok: false }
+  }
+}
+
+async function discardStranded(held: TitleDraft): Promise<void> {
+  if (!window.prksConfirmDestructive) return
+  const confirmed = await window.prksConfirmDestructive({
+    title: t('passages.stranded.discardConfirm.title'),
+    message: t('passages.stranded.discardConfirm.message'),
+    confirmLabel: t('passages.stranded.discard'),
+  })
+  if (confirmed && mounted) stranded.value = stranded.value.filter((item) => item !== held)
+}
+
+async function remove(row: PassageRow): Promise<void> {
+  if (busy.value || !window.prksConfirmDestructive) return
+  const workId = props.workId
+  const confirmed = await window.prksConfirmDestructive({
+    title: t('passages.deleteDialog.title'),
+    message: t('passages.deleteDialog.message', { quote: excerpt(row.quote, 120) }),
+    confirmLabel: t('passages.deleteDialog.confirm'),
+  })
+  if (!confirmed || !owned(workId)) return
+  busy.value = row.id
+  failure.value = null
+  try {
+    await deletePassage(row, workId)
+  } catch (error) {
+    failure.value = { id: row.id, message: refusalMessage(error, 'passages.notDeleted') }
+  } finally {
+    busy.value = null
+  }
+}
+</script>
+
+<template>
+  <div v-if="visible" class="doc-meta-card" data-prks-work-passages>
+    <div class="card-heading-row card-heading-row--wrap">
+      <h3 :id="headingId">{{ t('passages.title') }}</h3>
+    </div>
+    <PrksInlineMessage v-if="unread" tone="warning">{{ t('passages.unread') }}</PrksInlineMessage>
+    <PrksInlineMessage v-if="queueUnread" tone="warning">{{ t('passages.queueUnread') }}</PrksInlineMessage>
+    <div
+      v-for="held in stranded"
+      :key="`${held.passageId}:${held.base.revision}:${held.value}`"
+      class="prks-work-passages__row"
+      data-prks-role="stranded-title"
+    >
+      <PrksInlineMessage tone="warning">{{ t('passages.stranded.gone') }}</PrksInlineMessage>
+      <p class="meta-row">{{ t('passages.titleLabel') }}</p>
+      <p class="prks-work-passages__title">{{ held.value }}</p>
+      <div class="prks-work-passages__actions">
+        <PrksButton variant="secondary" size="sm" data-prks-role="stranded-title-copy" @click="copyStranded(held)">
+          {{ t('passages.stranded.copy') }}
+        </PrksButton>
+        <PrksButton variant="quiet-danger" size="sm" data-prks-role="stranded-title-discard" @click="discardStranded(held)">
+          {{ t('passages.stranded.discard') }}
+        </PrksButton>
+        <span v-if="copied?.passageId === held.passageId" class="meta-row" role="status">
+          {{ copied.ok ? t('common.status.copied') : t('common.status.copyFailed') }}
+        </span>
+      </div>
+    </div>
+    <p v-if="rows.length === 0 && !unread" class="meta-row">{{ t('passages.hint') }}</p>
+    <ul v-if="rows.length" class="prks-work-passages" :aria-labelledby="headingId">
+      <li v-for="row in rows" :key="row.id" class="prks-work-passages__row" data-prks-role="work-passage">
+        <p v-if="row.title && editing !== row.id" class="prks-work-passages__title">{{ row.title }}</p>
+        <blockquote class="prks-work-passages__quote">{{ excerpt(row.quote, QUOTE_PREVIEW) }}</blockquote>
+        <details v-if="excerpt(row.quote, QUOTE_PREVIEW) !== row.quote" class="prks-work-passages__whole">
+          <summary class="meta-row">{{ t('passages.wholeQuote') }}</summary>
+          <blockquote class="prks-work-passages__quote prks-work-passages__quote--whole" data-prks-role="whole-quote">{{ row.quote }}</blockquote>
+        </details>
+        <p class="meta-row prks-work-passages__meta">{{ meta(row).join(' · ') }}</p>
+        <form v-if="editing === row.id" class="prks-work-passages__edit" @submit.prevent="save(row)">
+          <label class="meta-row" :for="`prks-passage-title-${row.id}`">{{ t('passages.titleLabel') }}</label>
+          <input
+            :id="`prks-passage-title-${row.id}`"
+            ref="titleField"
+            v-model="draft"
+            class="prks-input"
+            type="text"
+            :aria-invalid="tooLong ? 'true' : undefined"
+            :readonly="busy === row.id"
+            autocomplete="off"
+            @keydown.esc.stop.prevent="cancelEdit"
+          />
+          <PrksInlineMessage v-if="tooLong" tone="warning" data-prks-role="title-too-long">{{ t('passages.titleTooLong') }}</PrksInlineMessage>
+          <div class="prks-work-passages__actions">
+            <PrksButton variant="primary" size="sm" type="submit" :disabled="tooLong" :busy="busy === row.id" :busy-label="t('passages.saving')">
+              {{ t('passages.save') }}
+            </PrksButton>
+            <PrksButton variant="ghost" size="sm" :disabled="busy === row.id" @click="cancelEdit">
+              {{ t('passages.cancel') }}
+            </PrksButton>
+          </div>
+        </form>
+        <div v-else class="prks-work-passages__actions">
+          <PrksButton
+            v-if="row.asset_id === pdfAssetId && row.source_state === 'current'"
+            variant="ghost"
+            size="sm"
+            :aria-label="t('passages.goToNamed', { name: passageName(row) })"
+            @click="goTo(row)"
+          >
+            {{ t('passages.goTo') }}
+          </PrksButton>
+          <PrksButton
+            variant="ghost"
+            size="sm"
+            :disabled="busy !== null"
+            :aria-label="t('passages.renameNamed', { name: passageName(row) })"
+            @click="startEdit(row)"
+          >
+            {{ t('passages.rename') }}
+          </PrksButton>
+          <PrksButton
+            variant="quiet-danger"
+            size="sm"
+            :disabled="busy === row.id"
+            :aria-label="t('passages.deleteNamed', { name: passageName(row) })"
+            @click="remove(row)"
+          >
+            {{ t('passages.delete') }}
+          </PrksButton>
+        </div>
+        <PrksInlineMessage v-if="failure && failure.id === row.id" tone="error" status>{{ failure.message }}</PrksInlineMessage>
+      </li>
+    </ul>
+  </div>
+</template>
+
+<style scoped>
+.prks-work-passages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.prks-work-passages__row {
+  padding: var(--space-sm) 0;
+  border-top: 1px solid var(--border);
+}
+
+.prks-work-passages__title {
+  margin: 0 0 var(--space-xs);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.prks-work-passages__quote {
+  margin: 0;
+  padding-left: var(--space-sm);
+  border-left: 2px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.prks-work-passages__quote--whole {
+  margin-top: var(--space-xs);
+  white-space: pre-wrap;
+}
+
+.prks-work-passages__whole summary {
+  cursor: pointer;
+}
+
+.prks-work-passages__meta {
+  margin: var(--space-xs) 0 0;
+}
+
+.prks-work-passages__edit {
+  display: grid;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+
+.prks-work-passages__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+</style>
