@@ -169,7 +169,7 @@ class EngineeringInvariantTests(unittest.TestCase):
         self.assertEqual(checker.check_source(derived, "backend/domain/new_feature.py"), [])
 
     def test_research_state_and_jobs_are_written_only_by_their_owners(self):
-        """INV-OWNER-001: each Research table and the job queue have one writing module."""
+        """INV-OWNER-001: each Research table, the job queue and draft Tags have one writing module."""
         cases = {
             "concept": ("UPDATE prks.concepts SET name = 'x' WHERE id = 1", "backend/domain/research/concepts.py"),
             "concept alias": ("DELETE FROM prks.concept_aliases WHERE true", "backend/domain/research/concepts.py"),
@@ -183,18 +183,26 @@ class EngineeringInvariantTests(unittest.TestCase):
             "argument target argument": (
                 "INSERT INTO prks.argument_target_arguments (argument_id) VALUES (1)",
                 "backend/domain/research/arguments.py"),
+            "draft tag insert": (
+                "INSERT INTO prks.processing_item_tags (item_id, tag_id) VALUES (1, 2)",
+                "backend/domain/processing/items.py"),
+            "draft tag delete": (
+                "DELETE FROM prks.processing_item_tags WHERE tag_id = 2", "backend/domain/processing/items.py"),
             "job": ("UPDATE prks.jobs SET state = 'done'", "backend/jobs/queue.py"),
             "job prune": ("DELETE FROM prks.jobs WHERE true", "backend/jobs/prune.py"),
         }
         for label, (statement, owner) in cases.items():
             with self.subTest(case=label):
                 source = "X = %r\n" % statement
-                for elsewhere in ("backend/domain/works/merge.py", "backend/jobs/worker.py"):
+                for elsewhere in ("backend/domain/works/merge.py", "backend/jobs/worker.py",
+                                  "backend/domain/organization/tags.py"):
                     codes = [f.code for f in checker.check_source(source, elsewhere)]
                     self.assertEqual(codes, ["INV-OWNER-001"])
                 self.assertEqual(checker.check_source(source, owner), [])
         reads = "X = 'SELECT id FROM prks.arguments WHERE id = 1 FOR NO KEY UPDATE'\n"
         self.assertEqual(checker.check_source(reads, "backend/domain/works/merge.py"), [])
+        draft_reads = "X = 'SELECT tag_id FROM prks.processing_item_tags WHERE item_id = 1'\n"
+        self.assertEqual(checker.check_source(draft_reads, "backend/domain/organization/tags.py"), [])
 
     def test_blocks_banned_callables_stored_on_attributes(self):
         """``self.cp = shutil.copy2; self.cp(...)`` keeps the callable's identity."""
