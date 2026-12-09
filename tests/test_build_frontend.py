@@ -240,6 +240,53 @@ class CheckTests(unittest.TestCase):
         self.assertIn("python scripts/build_frontend.py", err.getvalue())
 
 
+class ServerStartTests(unittest.TestCase):
+    """``prks_app.py`` refuses to serve a frontend build that does not match the checkout."""
+
+    def setUp(self) -> None:
+        self.repo = FakeRepo(self)
+        patcher = mock.patch("backend.web.app.FRONTEND_DIR", str(self.repo.root / "frontend"))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _refusal(self) -> str | None:
+        import prks_app
+
+        err = io.StringIO()
+        with mock.patch("sys.stderr", err):
+            try:
+                prks_app.refuse_unbuilt_frontend()
+            except SystemExit as exit_:
+                self.assertEqual(exit_.code, 2)
+                return err.getvalue()
+        return None
+
+    def test_a_current_build_serves(self) -> None:
+        self.repo.build()
+        self.assertIsNone(self._refusal())
+
+    def test_a_checkout_with_changed_sources_is_refused(self) -> None:
+        self.repo.build()
+        self.repo.write("tools/two/package-lock.json", '{"changed": true}')
+        refusal = self._refusal()
+        self.assertIsNotNone(refusal)
+        self.assertIn("stale: the inputs of island two changed after the build", refusal)
+        self.assertIn("python scripts/build_frontend.py", refusal)
+
+    def test_a_partial_island_build_is_refused(self) -> None:
+        build_frontend.build(self.repo.root, self.repo.islands[:1], "npm", "node", clean=False)
+        self.assertIn("missing: island two was not built", self._refusal() or "")
+
+    def test_a_distribution_without_a_stamp_needs_every_built_file(self) -> None:
+        manifest = {"dependencies": [{"runtime_files": [{"path": "/vendor/one/lib.js"}]}]}
+        for rel, text in {"sw.js": "worker", "vue/prks-vue.js": "vue", "vendor/one/lib.js": "one",
+                          "vendor/DEPENDENCY-MANIFEST.json": json.dumps(manifest)}.items():
+            self.repo.write(f"frontend/{rel}", text)
+        self.assertIsNone(self._refusal())
+        (self.repo.root / "frontend/vendor/one/lib.js").unlink()
+        self.assertIn("missing: frontend/vendor/one/lib.js", self._refusal() or "")
+
+
 class TrackedFileGuardTests(unittest.TestCase):
     def setUp(self) -> None:
         self.repo = FakeRepo(self)

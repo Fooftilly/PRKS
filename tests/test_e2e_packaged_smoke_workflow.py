@@ -57,7 +57,8 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
         )
         self.assertIn("needs: [packaged-plan, frontend-build]", full)
         # A smoke plan has no matrix: the shard job must be skipped, never expanded.
-        self.assertRegex(full, r"(?m)^    if: \$\{\{ !cancelled\(\) && needs\.packaged-plan\.result == 'success' "
+        self.assertRegex(full, r"(?m)^    if: \$\{\{ !cancelled\(\) && needs\.frontend-build\.result == 'success' "
+            r"&& needs\.packaged-plan\.result == 'success' "
             r"&& needs\.packaged-plan\.outputs\.mode == 'full' \}\}$")
         self.assertIn("matrix: ${{ fromJSON(needs.packaged-plan.outputs.matrix) }}", full)
         self.assertIn("PRKS_E2E_SHARD_INDEX: ${{ matrix.shard }}", full)
@@ -69,6 +70,8 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
         self.assertNotIn("--packaged-routine", workflow)
         smoke = job_source(workflow, "packaged-smoke")
         self.assertIn("needs: [packaged-plan, frontend-build]", smoke)
+        # A failed frontend build holds smoke in every mode, manual smoke (no plan) included.
+        self.assertIn("      !cancelled() && needs.frontend-build.result == 'success' &&\n", smoke)
         self.assertIn(
             "(github.event_name == 'pull_request' && needs.packaged-plan.outputs.mode == 'smoke')",
             smoke,

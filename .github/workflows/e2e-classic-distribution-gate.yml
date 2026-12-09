@@ -173,8 +173,8 @@ jobs:
   frontend-build:
     name: Frontend build
     # The browser jobs below restore this build by its input digest and
-    # check it. A job that finds no valid build builds it itself, so a
-    # failure here fails those jobs instead of skipping them.
+    # check it. They run only when this job passes. None of them is a
+    # required check, and a failure here fails the run.
     needs: review-gate
     if: ${{ !cancelled() && needs.review-gate.outputs.defer != 'true' }}
     runs-on: ubuntu-latest
@@ -336,7 +336,7 @@ jobs:
     needs: [packaged-plan, frontend-build]
     # Explicit status check: implicit success() also requires the skipped
     # review gate, which would skip these shards whenever the gate is off.
-    if: ${{ !cancelled() && needs.packaged-plan.result == 'success' && needs.packaged-plan.outputs.mode == 'full' }}
+    if: ${{ !cancelled() && needs.frontend-build.result == 'success' && needs.packaged-plan.result == 'success' && needs.packaged-plan.outputs.mode == 'full' }}
     runs-on: ubuntu-latest
     # Every E2E server runs PRKS_AUTH=loopback-owner on its own disposable
     # database of this PostgreSQL 18 server (tests/e2e/postgres_identity.py).
@@ -404,6 +404,8 @@ jobs:
           python -m scripts.build_classic_distribution --root . --output .tests/classic-distribution
           mv frontend .tests/classic-original
           mv .tests/classic-distribution frontend
+          # The checkout now serves a distribution: the server checks its files, not the source build stamp.
+          mv .frontend-build.json .tests/classic-original.frontend-build.json
           node --check frontend/js/prks-classic-head.bundle.js
           node --check frontend/js/prks-classic-body.bundle.js
           node --check frontend/sw.js
@@ -455,7 +457,7 @@ jobs:
     # dispatches full, so every test still runs packaged once per night.
     needs: [packaged-plan, frontend-build]
     if: >-
-      !cancelled() &&
+      !cancelled() && needs.frontend-build.result == 'success' &&
       ((github.event_name == 'pull_request' && needs.packaged-plan.outputs.mode == 'smoke') ||
       (github.event_name == 'workflow_dispatch' &&
       (inputs.packaged_mode == 'smoke' || inputs.packaged_mode == 'compare')))
@@ -523,6 +525,8 @@ jobs:
           python -m scripts.build_classic_distribution --root . --output .tests/classic-distribution
           mv frontend .tests/classic-original
           mv .tests/classic-distribution frontend
+          # The checkout now serves a distribution: the server checks its files, not the source build stamp.
+          mv .frontend-build.json .tests/classic-original.frontend-build.json
           node --check frontend/js/prks-classic-head.bundle.js
           node --check frontend/js/prks-classic-body.bundle.js
           node --check frontend/sw.js

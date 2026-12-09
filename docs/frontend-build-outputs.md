@@ -21,7 +21,7 @@ This is the one build entry point. It needs Node 24 and npm on `PATH` and the np
 | `python scripts/build_frontend.py --fingerprint` | Prints the digest of every build input and the pinned Node version. CI uses it as the cache key. |
 | `python scripts/build_frontend.py --outputs` | Prints every path that the build writes. |
 
-`python run_tests.py` and `scripts/e2e` refuse to start when the build is missing or stale. `python prks_app.py` refuses to serve when a built file is missing. Each message names the build command.
+`python run_tests.py` and `scripts/e2e` refuse to start when the build is missing or stale. `python prks_app.py` also refuses to serve an unusable build. In a source tree that holds the build stamp, the build MUST match the stamp and the current sources, so a changed checkout or a partial `--island` build stops the server. A distribution has no stamp: there every built file MUST exist. Each message names the build command.
 
 ## Classes
 
@@ -91,7 +91,7 @@ The same inputs give the same outputs. `.gitattributes` checks out `frontend/`, 
 3. On a hit it runs `--check`. A restored build that fails the check is replaced by a clean build, with a warning.
 4. On a miss it sets up the pinned Node, runs `--clean` and saves the entry.
 
-The digest covers every input, so an entry can only hold the build of the same inputs. `Full E2E Gate` and `E2E Classic Production Distribution Gate` build in one `Frontend build` job beside their plan job. Their browser jobs then restore that entry. The `Unit / API / contract tests` job and the `Vue typecheck, test, and build` job use the same action. A pull request that changes no frontend input restores the build that master already made.
+The digest covers every input, so an entry can only hold the build of the same inputs. `Full E2E Gate` and `E2E Classic Production Distribution Gate` build in one `Frontend build` job beside their plan job. Their browser jobs run only after that job passes, and restore its entry. The `Unit / API / contract tests` job and the `Vue typecheck, test, and build` job use the same action. A pull request that changes no frontend input restores the build that master already made.
 
 Pull request selection treats a change to the build recipe (`scripts/build_frontend.py`, `scripts/dependency_gate.py`), an npm island or the service worker source as a packaging change: the packaged E2E gate runs all of its shards.
 

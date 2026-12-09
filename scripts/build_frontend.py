@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -126,16 +127,18 @@ def _digest(entries: dict[str, str]) -> str:
 def _input_files(root: Path, directory: str) -> dict[str, str]:
     base = root / directory
     found: dict[str, str] = {}
-    if not base.is_dir():
-        return found
-    for path in base.rglob("*"):
-        rel_parts = path.relative_to(base).parts
-        if any(part in _SKIPPED_DIRS for part in rel_parts):
-            continue
-        if rel_parts[0] in _SKIPPED_TOP or _STAGING_DIR.match(rel_parts[0]):
-            continue
-        if path.is_file() and path.suffix != ".log":
-            found[path.relative_to(root).as_posix()] = _sha256(path)
+    # os.walk prunes node_modules; the server start check walks these trees.
+    for current, dirs, files in os.walk(base):
+        top = current == str(base)
+
+        def skipped(name: str, top: bool = top) -> bool:
+            return name in _SKIPPED_DIRS or (top and (name in _SKIPPED_TOP or bool(_STAGING_DIR.match(name))))
+
+        dirs[:] = [name for name in dirs if not skipped(name)]
+        for name in files:
+            path = Path(current, name)
+            if not skipped(name) and path.is_file() and path.suffix != ".log":
+                found[path.relative_to(root).as_posix()] = _sha256(path)
     return found
 
 
@@ -289,6 +292,15 @@ def _git_status(root: Path) -> dict[str, str | None] | None:
 
 def check(root: Path) -> list[str]:
     """Every problem that makes the build in ``root`` unusable. Needs no Node."""
+    problems = stamp_problems(root)
+    if not problems:
+        gate = dependency_gate.run_artifact_gate(root)
+        problems.extend(f"artifact gate: {issue.message}" for issue in gate.issues)
+    return problems
+
+
+def stamp_problems(root: Path) -> list[str]:
+    """The ways the build in ``root`` differs from its stamp and its current inputs."""
     stamp = read_stamp(root)
     if stamp is None:
         return [f"missing: {STAMP} (no complete frontend build)"]
@@ -319,9 +331,6 @@ def check(root: Path) -> list[str]:
             elif path.read_bytes() != text.encode("utf-8"):
                 problems.append(f"changed: {rel} does not match the built assets")
         problems.extend(differences(final.get("files") or {}, {rel: _sha256(root / rel) for rel in FINAL_OUTPUTS if (root / rel).is_file()}))
-    if not problems:
-        gate = dependency_gate.run_artifact_gate(root)
-        problems.extend(f"artifact gate: {issue.message}" for issue in gate.issues)
     return problems
 
 
