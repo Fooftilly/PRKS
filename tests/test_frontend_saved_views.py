@@ -296,7 +296,7 @@ class FrontendSavedViewsTests(unittest.TestCase):
         self.assertIn("savedViewRef.value?.title", host)
         form = _read(_SV)
         self.assertNotIn("<Teleport", form)
-        self.assertIn("useDialogLifecycle({ focusInitial, closed: abandonCreate })", form)
+        self.assertIn("useDialogLifecycle({ focusInitial, closed: dialogClosed })", form)
         self.assertIn("defineExpose({ title })", form)
         for name in (
             "window.prksOpenSavedViewModal = openWith",

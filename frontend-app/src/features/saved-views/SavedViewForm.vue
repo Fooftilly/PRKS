@@ -117,6 +117,11 @@ function abandonCreate(): void {
   void settleLeftCreate(attempt)
 }
 
+/** `closeModals` also reaches a dialog that is only covered: it keeps its create. */
+function dialogClosed(): void {
+  if (!modalShown()) abandonCreate()
+}
+
 function show(state: SavedViewDialogState): void {
   viewId.value = state.viewId
   baseRevision.value = state.baseRevision
@@ -263,12 +268,7 @@ onBeforeUnmount(() => {
   }
 })
 
-useDialogLifecycle({
-  focusInitial,
-  closed: () => {
-    if (!modalShown()) abandonCreate()
-  },
-})
+useDialogLifecycle({ focusInitial, closed: dialogClosed })
 
 defineExpose({ title })
 </script>
