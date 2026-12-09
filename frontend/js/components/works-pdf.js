@@ -4690,9 +4690,11 @@ function prksTakePendingPassagePage(ctx, generation, runtime) {
     const jump = ctx.ui && ctx.ui.passageJump;
     if (!jump || jump.workId !== String(runtime.workId) || jump.generation !== generation ||
         (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation))) return;
+    const expired = Date.now() - jump.at > PRKS_PASSAGE_JUMP_MS;
+    // Until a read proves the document, a later read (such as on reconnect) may still take the jump.
+    if (!expired && !runtime.passageSource) return;
     ctx.ui.passageJump = null;
-    if (Date.now() - jump.at > PRKS_PASSAGE_JUMP_MS || !runtime.viewer ||
-        typeof runtime.viewer.goToPage !== 'function' ||
+    if (expired || !runtime.viewer || typeof runtime.viewer.goToPage !== 'function' ||
         prksPdfAssetId(runtime.viewerFilePath) !== jump.assetId) return;
     prksShowPassagePageIn(runtime, jump.assetId, jump.pageIndex, jump.source);
 }

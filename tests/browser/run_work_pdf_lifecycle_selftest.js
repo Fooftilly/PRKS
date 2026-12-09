@@ -1044,6 +1044,24 @@ async function scenarioAJumpFromAnotherPageShowsThePassageOnceItsDocumentIsKnown
             (await show(main, 'hash-b')).length, 0);
         release(true);
         await settle();
+
+        answer = rendered;
+        jump('hash-b');
+        await settle();
+        initPdfViewerForWork(main.ctx, { id: 'work-jump', file_path: '/api/assets/AS-jump/content' });
+        flushLiveTimers();
+        await settle();
+        const runtime = main.ctx.getResource('pdf');
+        const went = [];
+        runtime.viewer.goToPage = function (page) { went.push(page); };
+        pages({ value: null, source: 'unavailable' });
+        await settle();
+        assertEq('an unknown document moves nothing', went.length, 0);
+        prksReadPdfPassageSource(runtime.viewerFilePath, runtime);
+        pages({ value: { asset_id: 'AS-jump', document_version: 'doc-b', source_sha256: 'hash-b',
+            content_url: runtime.viewerFilePath } });
+        await settle();
+        assertEq('the jump waits for a later read of the document', went.join(','), '7');
     } finally {
         window.prksNavigate = beforeNavigate;
         window.prksReadAssetPages = beforeRead;
