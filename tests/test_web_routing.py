@@ -100,7 +100,7 @@ _UNPROTECTED = frozenset({
     "POST /api/persons", "POST /api/playlists", "POST /api/playlists/{playlist_id}/items", "POST /api/positions",
     "POST /api/processing-items", "POST /api/processing-items/import",
     "POST /api/processing-items/{item_id}/import", "POST /api/publishers/{publisher_id}/aliases",
-    "POST /api/roles", "POST /api/saved-views", "POST /api/tags/merge", "POST /api/tags/{tag_id}/aliases",
+    "POST /api/roles", "POST /api/tags/merge", "POST /api/tags/{tag_id}/aliases",
     "POST /api/works/bulk", "POST /api/works/linearize-existing-pdfs", "POST /api/works/reindex-pdf-text",
     "POST /api/works/{owner_id}/tags", "POST /api/works/{work_id}/annotations/adopt",
     "POST /api/works/{work_id}/opened", "POST /api/works/{work_id}/pdf",
@@ -108,7 +108,7 @@ _UNPROTECTED = frozenset({
 _KEYED = frozenset({
     "POST /api/works", "POST /api/works/import", "POST /api/works/{work_id}/merge",
     "POST /api/persons/{person_id}/merge", "POST /api/projects", "POST /api/projects/{project_id}/questions",
-    "POST /api/passages",
+    "POST /api/passages", "POST /api/saved-views",
 })
 
 

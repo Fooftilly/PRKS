@@ -17,7 +17,7 @@ ProjectState = Literal["active", "paused", "completed", "archived"]
 QuestionKind = Literal["question", "open_problem"]
 QuestionState = Literal["open", "partly_answered", "resolved", "deferred"]
 LinkRole = Literal["related", "supports", "contrary", "answer"]
-TargetType = Literal["work", "person", "concept", "position", "argument", "question"]
+TargetType = Literal["work", "person", "concept", "position", "argument", "question", "passage"]
 
 _REVISION = "Advanced by every change of this record's own fields; an edit sends it back as `base_revision`."
 
@@ -58,6 +58,22 @@ class ProjectQuestion(BaseModel):
     updated_at: str
 
 
+class LinkedPassage(BaseModel):
+    """What a Passage link shows of its Passage: the quote and its place in the Work."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    quote: str
+    work_id: str
+    work_title: str
+    asset_id: str
+    page_index_start: int = Field(..., ge=0)
+    page_index_end: int = Field(..., ge=0)
+    page_label_start: str = Field(..., description="The label the first page showed at capture.")
+    page_label_end: str
+
+
 class LinkTarget(BaseModel):
     """The record a link names, with its current label. The record is never copied."""
 
@@ -69,6 +85,7 @@ class LinkTarget(BaseModel):
     kind: Optional[str] = Field(default=None, description="An Argument's kind, or a linked question's kind.")
     project_id: Optional[str] = Field(default=None, description="A linked question's Research Project.")
     project_title: Optional[str] = None
+    passage: Optional[LinkedPassage] = Field(default=None, description="Present on a link to a Passage.")
 
 
 class ProjectLink(BaseModel):
@@ -234,7 +251,7 @@ class QuestionOrderRequest(BaseModel):
 class LinkTargetInput(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    type: str = Field(..., description="`work`, `person`, `concept`, `position`, `argument` or `question`.")
+    type: str = Field(..., description="`work`, `person`, `concept`, `position`, `argument`, `question` or `passage`.")
     id: str
 
 

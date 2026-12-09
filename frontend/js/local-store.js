@@ -840,6 +840,44 @@
         return utf8ByteLength(json);
     }
 
+    /**
+     * The longest start of `text` whose JSON takes at most `bytes`.
+     * @param {string} text
+     * @param {number} bytes
+     * @returns {string}
+     */
+    function jsonPrefix(text, bytes) {
+        let out = '';
+        for (const char of text) {
+            if (jsonByteLength(out + char) > bytes) break;
+            out += char;
+        }
+        return out;
+    }
+
+    /**
+     * What a Project page shows of a Passage until the server names it. A
+     * quote, a Work title and page labels can each be longer than the
+     * 4,096 bytes of a local context; the page shows less of each.
+     * @param {Record<string, unknown>} place
+     * @returns {Record<string, unknown>}
+     */
+    function passagePlaceHint(place) {
+        const out = Object.assign({}, place);
+        if (typeof out.quote === 'string') {
+            // A Project page shows 280 characters of a quote: one more keeps its ellipsis.
+            out.quote = Array.from(out.quote.replace(/\s+/g, ' ').trim()).slice(0, 282).join('');
+        }
+        if (typeof out.work_title === 'string' && jsonByteLength(out.work_title) > 300) {
+            out.work_title = jsonPrefix(out.work_title, 290).trimEnd() + '\u2026';
+        }
+        if (jsonByteLength([out.page_label_start, out.page_label_end]) > 256) {
+            out.page_label_start = '';
+            out.page_label_end = '';
+        }
+        return out;
+    }
+
     /** UTF-8 bytes of a string as it stands -- no JSON escaping applied.
      * @param {unknown} json
      * @returns {number}
@@ -4751,8 +4789,11 @@
                         row.status !== STATUS_ACKNOWLEDGED && row.status !== STATUS_CONFLICT &&
                         row.payload.corrects_passage_id === passageId);
                     const creation = mine.find(row => row.operation === 'CREATE_PASSAGE');
-                    if (creation && mine.every(neverSent) && !corrections.length) {
-                        for (const row of mine) await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+                    /* Project links that wait for the capture go with it. */
+                    const doomed = creation ? mine.concat(unresolvedDependentClosure(rows, creation.op_id)
+                        .filter(row => mine.indexOf(row) === -1)) : mine;
+                    if (creation && doomed.every(neverSent) && !corrections.length) {
+                        for (const row of doomed) await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                         for (const row of keptAnnotationWrites(rows, creation)) {
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                         }
@@ -4809,6 +4850,7 @@
             work: ['CREATE_WORK', 'work'], person: ['CREATE_PERSON', 'person'],
             concept: ['CREATE_CONCEPT', 'concept'], position: ['CREATE_POSITION', 'position'],
             argument: ['CREATE_ARGUMENT', 'argument'], question: ['CREATE_PROJECT_QUESTION', 'project-question'],
+            passage: ['CREATE_PASSAGE', 'passage'],
         });
 
         /** @param {PrksStoredOperation} row */
@@ -5072,7 +5114,8 @@
             const questionId = src.question_id == null ? null : src.question_id;
             if (!isNonBlankString(projectId) || !isNonBlankString(targetId) || typeof targetType !== 'string' ||
                 !Object.prototype.hasOwnProperty.call(LINK_TARGET_CREATES, targetType) ||
-                (questionId !== null && !isNonBlankString(questionId)) || targetId === questionId) {
+                (questionId !== null && !isNonBlankString(questionId)) || targetId === questionId ||
+                (targetType === 'passage' && !(isPlainObject(context) && isPlainObject(context.passage)))) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid link.'));
             }
             /** @type {Record<string, string>} */
@@ -5115,7 +5158,8 @@
                     operation: 'CREATE_PROJECT_LINK', entity_type: 'project-link',
                     entity_id: generateEntityId('RL', uuid), payload: payload, base_revision: null,
                     depends_on: waitFor,
-                }, isPlainObject(context) ? context : null));
+                }, !isPlainObject(context) ? null : !isPlainObject(context.passage) ? context
+                    : Object.assign({}, context, { passage: passagePlaceHint(context.passage) })));
             });
         }
 

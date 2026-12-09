@@ -1,12 +1,18 @@
-import { nextTick } from 'vue'
+import { defineComponent, h as render, nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PrksApiError } from '../../api/http'
 import SavedViewForm from './SavedViewForm.vue'
 import { savedViewActionMessage, type SavedViewRecords } from './records'
+import { dialogsClosed, provideDialogId, resetDialogsForTest } from '../../modal/dialogs'
 
 interface Harness {
-  records: { create: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn>; get: ReturnType<typeof vi.fn> }
+  records: {
+    create: ReturnType<typeof vi.fn>
+    closeCreate: ReturnType<typeof vi.fn>
+    update: ReturnType<typeof vi.fn>
+    get: ReturnType<typeof vi.fn>
+  }
   opened: string[]
   navigations: Array<{ hash: string; options?: unknown }>
   closes: number
@@ -16,6 +22,7 @@ interface Harness {
 
 let h: Harness
 let wrapper: { unmount: () => void } | null = null
+let form: { vm?: { title?: string } } | null = null
 
 function shell(): HTMLElement {
   return document.getElementById('saved-view-modal') as HTMLElement
@@ -55,6 +62,7 @@ beforeEach(() => {
   h = {
     records: {
       create: vi.fn(async () => ({ id: 'SV-NEW' })),
+      closeCreate: vi.fn(async () => null),
       update: vi.fn(async () => ({})),
       get: vi.fn(async () => null),
     },
@@ -84,13 +92,20 @@ beforeEach(() => {
     h.alerts.push(opts)
   }
   // Mounted inside a dialog body, as ModalDialog renders it.
-  wrapper = mount(SavedViewForm, { attachTo: '#saved-view-modal-vue' })
+  wrapper = mount(defineComponent({
+    setup() {
+      provideDialogId('saved-view-modal')
+      return () => render(SavedViewForm)
+    },
+  }), { attachTo: '#saved-view-modal-vue' })
+  form = (wrapper as unknown as { findComponent: (c: unknown) => { vm?: { title?: string } } }).findComponent(SavedViewForm)
 })
 
 afterEach(() => {
   wrapper?.unmount()
   wrapper = null
   document.body.innerHTML = ''
+  resetDialogsForTest()
   delete window.prksSavedViewRecords
   delete window.openModal
   delete window.requestModalClose
@@ -118,7 +133,7 @@ describe('Saved View form', () => {
     window.prksOpenSavedViewModalFromCurrentSearch?.('#/search?q=critical%20theory&author=Adorno')
     await flush()
     expect(h.opened).toEqual(['saved-view-modal'])
-    expect((wrapper as unknown as { vm?: { title?: string } } | undefined)?.vm?.title).toBe('Save View')
+    expect(form?.vm?.title).toBe('Save View')
     expect(input('saved-view-q').value).toBe('critical theory')
     expect(input('saved-view-author').value).toBe('Adorno')
     expect(document.getElementById('saved-view-q-label')?.textContent?.trim()).toBe('Keywords')
@@ -127,7 +142,8 @@ describe('Saved View form', () => {
     expect(h.records.create).toHaveBeenCalledWith({
       name: 'Adorno — Culture Industry',
       search: { mode: 'advanced', q: 'critical theory', tag: '', author: 'Adorno', publisher: '' },
-    })
+    }, expect.any(String))
+    expect(h.records.closeCreate).not.toHaveBeenCalled()
     expect(h.closes).toBe(1)
     expect(h.navigations).toEqual([{ hash: '#/views/SV-NEW', options: undefined }])
   })
@@ -227,7 +243,7 @@ describe('Saved View form', () => {
     window.location.hash = '#/views/SV-MAIN'
     window.prksOpenSavedViewModalForCurrentView?.()
     await flush()
-    expect((wrapper as unknown as { vm?: { title?: string } } | undefined)?.vm?.title).toBe('Edit Saved View')
+    expect(form?.vm?.title).toBe('Edit Saved View')
     expect(document.getElementById('save-saved-view-btn')?.textContent?.trim()).toBe('Save changes')
     expect(input('saved-view-name').value).toBe('Main View')
     expect(input('saved-view-tag').value).toBe('T')
@@ -279,6 +295,8 @@ describe('Saved View form', () => {
     window.prksOpenSavedViewModal?.({ name: 'Late', definition: { mode: 'all', q: 'x' } })
     await flush()
     await clickSave()
+    expect(input('saved-view-name').readOnly).toBe(true)
+    expect((document.querySelector('input[name="saved-view-mode"]') as HTMLInputElement).disabled).toBe(true)
     shell().classList.add('hidden')
     resolve({ id: 'SV-LATE' })
     await flush()
@@ -300,5 +318,130 @@ describe('Saved View form', () => {
     await flush()
     expect(h.closes).toBe(0)
     expect(h.navigations).toEqual([])
+    expect(h.records.closeCreate).toHaveBeenCalledWith(h.records.create.mock.calls[0][1])
+  })
+
+  it('holds a create PRKS did not answer and resends it under the same key (#822)', async () => {
+    h.records.create.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    window.prksOpenSavedViewModal?.({ name: 'Once', definition: { mode: 'all', q: 'x' } })
+    await flush()
+    await clickSave()
+    expect(h.closes).toBe(0)
+    expect(document.getElementById('saved-view-modal-error')?.textContent).toBe(
+      'PRKS did not confirm the save. Save again: PRKS creates this view only once.',
+    )
+    expect(input('saved-view-name').readOnly).toBe(true)
+    expect(input('saved-view-q').readOnly).toBe(true)
+    expect((document.querySelector('input[name="saved-view-mode"]') as HTMLInputElement).disabled).toBe(true)
+    await clickSave()
+    const [first, again] = h.records.create.mock.calls
+    expect(again).toEqual(first)
+    expect(h.records.closeCreate).not.toHaveBeenCalled()
+    expect(h.navigations).toEqual([{ hash: '#/views/SV-NEW', options: undefined }])
+  })
+
+  it('closes the key of an unanswered create when the dialog opens again', async () => {
+    h.records.create.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    window.prksOpenSavedViewModal?.({ name: 'Left', definition: { mode: 'all', q: 'x' } })
+    await flush()
+    await clickSave()
+    window.prksOpenSavedViewModal?.({ name: 'Next', definition: { mode: 'all', q: 'y' } })
+    await flush()
+    expect(h.records.closeCreate).toHaveBeenCalledWith(h.records.create.mock.calls[0][1])
+    expect(input('saved-view-name').readOnly).toBe(false)
+    await clickSave()
+    expect(h.records.create.mock.calls[1][1]).not.toBe(h.records.create.mock.calls[0][1])
+  })
+
+  describe('a create left unanswered (#822)', () => {
+    const offline = () => new TypeError('Failed to fetch')
+    const status = () => document.getElementById('saved-view-modal-status')?.textContent
+    const error = () => document.getElementById('saved-view-modal-error')?.textContent
+
+    async function leaveUnanswered(name: string): Promise<string> {
+      h.records.create.mockRejectedValueOnce(offline())
+      window.prksOpenSavedViewModal?.({ name, definition: { mode: 'all', q: 'x' } })
+      await flush()
+      await clickSave()
+      shell().classList.add('hidden')
+      dialogsClosed()
+      await flush()
+      return h.records.create.mock.calls[0][1] as string
+    }
+
+    it('keeps a create whose close failed and resends it under its key at the next opening', async () => {
+      h.records.closeCreate.mockRejectedValue(offline())
+      const key = await leaveUnanswered('Left')
+      expect(h.records.closeCreate).toHaveBeenCalledWith(key)
+      window.prksOpenSavedViewModal?.({ name: 'Edited', definition: { mode: 'all', q: 'y' } })
+      await flush()
+      expect(h.records.closeCreate).toHaveBeenCalledTimes(2)
+      expect(input('saved-view-name').value).toBe('Left')
+      expect(input('saved-view-name').readOnly).toBe(true)
+      expect(error()).toBe('PRKS did not confirm an earlier save of this view. Save again: PRKS creates it only once.')
+      await clickSave()
+      expect(h.records.create).toHaveBeenCalledTimes(2)
+      expect(h.records.create.mock.calls[1]).toEqual(h.records.create.mock.calls[0])
+      expect(h.navigations).toEqual([{ hash: '#/views/SV-NEW', options: undefined }])
+    })
+
+    it('waits for a held close before the next opening may save', async () => {
+      let answer: (view: { id: string } | null) => void = () => {}
+      h.records.closeCreate.mockImplementationOnce(() => new Promise((r) => (answer = r)))
+      const key = await leaveUnanswered('Left')
+      window.prksOpenSavedViewModal?.({ name: 'Next', definition: { mode: 'all', q: 'y' } })
+      await flush()
+      expect(h.records.closeCreate).toHaveBeenCalledTimes(1)
+      expect(input('saved-view-name').value).toBe('Left')
+      expect(status()).toBe('Checking whether PRKS saved “Left”…')
+      await clickSave()
+      expect(h.records.create).toHaveBeenCalledTimes(1)
+      answer(null)
+      await flush()
+      expect(input('saved-view-name').value).toBe('Next')
+      expect(input('saved-view-name').readOnly).toBe(false)
+      expect(status()).toBe('')
+      await clickSave()
+      expect(h.records.create.mock.calls[1][1]).not.toBe(key)
+    })
+
+    it('reports a left create that PRKS committed', async () => {
+      h.records.closeCreate.mockResolvedValueOnce({ id: 'SV-LEFT' })
+      await leaveUnanswered('Left')
+      window.prksOpenSavedViewModal?.({ name: 'Next', definition: { mode: 'all', q: 'y' } })
+      await flush()
+      expect(status()).toBe('An earlier save created “Left”.')
+      expect(input('saved-view-name').value).toBe('Next')
+      expect(input('saved-view-name').readOnly).toBe(false)
+    })
+
+    it('reports a create left while it was on the wire once its close answers committed', async () => {
+      h.records.create.mockImplementationOnce(() => new Promise(() => {}))
+      h.records.closeCreate.mockResolvedValueOnce({ id: 'SV-LEFT' })
+      window.prksOpenSavedViewModal?.({ name: 'Sent', definition: { mode: 'all', q: 'x' } })
+      await flush()
+      await clickSave()
+      shell().classList.add('hidden')
+      dialogsClosed()
+      await flush()
+      window.prksOpenSavedViewModal?.({ name: 'Next', definition: { mode: 'all', q: 'y' } })
+      await flush()
+      expect(h.records.closeCreate).toHaveBeenCalledTimes(1)
+      expect(status()).toBe('An earlier save created “Sent”.')
+      expect(input('saved-view-name').value).toBe('Next')
+    })
+
+    it('an edit neither shows nor drops a held create', async () => {
+      h.records.closeCreate.mockRejectedValue(offline())
+      await leaveUnanswered('Left')
+      window.prksOpenSavedViewModal?.({ viewId: 'SV-2', baseRevision: 0, name: 'Second' })
+      await flush()
+      expect(input('saved-view-name').value).toBe('Second')
+      await clickSave()
+      expect(h.records.update).toHaveBeenCalled()
+      window.prksOpenSavedViewModal?.({ name: 'Next' })
+      await flush()
+      expect(input('saved-view-name').value).toBe('Left')
+    })
   })
 })

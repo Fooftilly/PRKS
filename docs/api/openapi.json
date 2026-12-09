@@ -7799,7 +7799,8 @@
                 "concept",
                 "position",
                 "argument",
-                "question"
+                "question",
+                "passage"
               ]
             }
           },
@@ -9615,18 +9616,28 @@
         "tags": [
           "saved-views"
         ],
-        "x-prks-outcome": "unprotected",
+        "x-prks-outcome": "keyed",
         "parameters": [
           {
             "name": "PRKS-Library-Epoch",
             "in": "header",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "pattern": "^[1-9][0-9]{0,18}$",
               "description": "1 to 9223372036854775807, in decimal."
             },
-            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+            "description": "The Library epoch the client acted on. A request without it, or with another epoch, is refused unless its key has a recorded outcome, which is answered in any epoch."
+          },
+          {
+            "name": "PRKS-Request-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "A UUID the client makes for this request and keeps across retries. The same key and body answer the recorded outcome and change nothing; another body is refused REQUEST_KEY_REUSED; a closed key is refused REQUEST_CLOSED (POST /api/request-outcomes/{request_key}/close)."
           }
         ],
         "requestBody": {
@@ -9640,6 +9651,16 @@
           }
         },
         "responses": {
+          "200": {
+            "description": "The same request key and body again: the recorded Saved View; nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedView"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Created.",
             "content": {
@@ -9651,7 +9672,7 @@
             }
           },
           "400": {
-            "description": "Domain refusal: wrong type, empty or too long name, or an incomplete or invalid search definition. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "Missing or invalid PRKS-Request-Key, or a domain refusal: wrong type, empty or too long name, or an incomplete or invalid search definition. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -9667,7 +9688,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "409": {
-            "description": "Name already used, or the library has the maximum number of Saved Views. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "Request key already used for another request (REQUEST_KEY_REUSED), name already used, or the library has the maximum number of Saved Views. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -18502,7 +18523,8 @@
               "concept",
               "position",
               "argument",
-              "question"
+              "question",
+              "passage"
             ],
             "title": "Type",
             "type": "string"
@@ -18552,6 +18574,18 @@
             ],
             "default": null,
             "title": "Project Title"
+          },
+          "passage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LinkedPassage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Present on a link to a Passage."
           }
         },
         "required": [
@@ -18564,7 +18598,7 @@
       "LinkTargetInput": {
         "properties": {
           "type": {
-            "description": "`work`, `person`, `concept`, `position`, `argument` or `question`.",
+            "description": "`work`, `person`, `concept`, `position`, `argument`, `question` or `passage`.",
             "title": "Type",
             "type": "string"
           },
@@ -18602,6 +18636,63 @@
         },
         "required": [
           "base_revision"
+        ],
+        "type": "object"
+      },
+      "LinkedPassage": {
+        "additionalProperties": false,
+        "description": "What a Passage link shows of its Passage: the quote and its place in the Work.",
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "work_id": {
+            "title": "Work Id",
+            "type": "string"
+          },
+          "work_title": {
+            "title": "Work Title",
+            "type": "string"
+          },
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "page_index_start": {
+            "minimum": 0,
+            "title": "Page Index Start",
+            "type": "integer"
+          },
+          "page_index_end": {
+            "minimum": 0,
+            "title": "Page Index End",
+            "type": "integer"
+          },
+          "page_label_start": {
+            "description": "The label the first page showed at capture.",
+            "title": "Page Label Start",
+            "type": "string"
+          },
+          "page_label_end": {
+            "title": "Page Label End",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "quote",
+          "work_id",
+          "work_title",
+          "asset_id",
+          "page_index_start",
+          "page_index_end",
+          "page_label_start",
+          "page_label_end"
         ],
         "type": "object"
       },

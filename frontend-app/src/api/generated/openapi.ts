@@ -4100,6 +4100,30 @@ export interface components {
             role?: string;
             target: components["schemas"]["LinkTargetInput"];
         };
+        /** @description What a Passage link shows of its Passage: the quote and its place in the Work. */
+        LinkedPassage: {
+            /** Asset Id */
+            asset_id: string;
+            /** Page Index End */
+            page_index_end: number;
+            /** Page Index Start */
+            page_index_start: number;
+            /** Page Label End */
+            page_label_end: string;
+            /**
+             * Page Label Start
+             * @description The label the first page showed at capture.
+             */
+            page_label_start: string;
+            /** Quote */
+            quote: string;
+            /** Title */
+            title: string;
+            /** Work Id */
+            work_id: string;
+            /** Work Title */
+            work_title: string;
+        };
         /** @description One credit of the Work's primary Manifestation, in role order. */
         LinkedPerson: {
             /**
@@ -4137,6 +4161,11 @@ export interface components {
             /** Label */
             label: string;
             /**
+             * @description Present on a link to a Passage.
+             * @default null
+             */
+            passage?: components["schemas"]["LinkedPassage"] | null;
+            /**
              * Project Id
              * @description A linked question's Research Project.
              * @default null
@@ -4151,14 +4180,14 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "work" | "person" | "concept" | "position" | "argument" | "question";
+            type: "work" | "person" | "concept" | "position" | "argument" | "question" | "passage";
         };
         LinkTargetInput: {
             /** Id */
             id: string;
             /**
              * Type
-             * @description `work`, `person`, `concept`, `position`, `argument` or `question`.
+             * @description `work`, `person`, `concept`, `position`, `argument`, `question` or `passage`.
              */
             type: string;
         };
@@ -8445,6 +8474,7 @@ export type JobDiagnostics = components['schemas']['JobDiagnostics'];
 export type JobQueueDepth = components['schemas']['JobQueueDepth'];
 export type JobWorkerCounters = components['schemas']['JobWorkerCounters'];
 export type LinkCreateRequest = components['schemas']['LinkCreateRequest'];
+export type LinkedPassage = components['schemas']['LinkedPassage'];
 export type LinkedPerson = components['schemas']['LinkedPerson'];
 export type LinkTarget = components['schemas']['LinkTarget'];
 export type LinkTargetInput = components['schemas']['LinkTargetInput'];
@@ -13625,7 +13655,7 @@ export interface operations {
         parameters: {
             query: {
                 id: string;
-                type: "work" | "person" | "concept" | "position" | "argument" | "question";
+                type: "work" | "person" | "concept" | "position" | "argument" | "question" | "passage";
             };
             header?: never;
             path?: never;
@@ -14123,8 +14153,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
-                "PRKS-Library-Epoch": string;
+                /** @description The Library epoch the client acted on. A request without it, or with another epoch, is refused unless its key has a recorded outcome, which is answered in any epoch. */
+                "PRKS-Library-Epoch"?: string;
+                /** @description A UUID the client makes for this request and keeps across retries. The same key and body answer the recorded outcome and change nothing; another body is refused REQUEST_KEY_REUSED; a closed key is refused REQUEST_CLOSED (POST /api/request-outcomes/{request_key}/close). */
+                "PRKS-Request-Key": string;
             };
             path?: never;
             cookie?: never;
@@ -14135,6 +14167,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same request key and body again: the recorded Saved View; nothing changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedView"];
+                };
+            };
             /** @description Created. */
             201: {
                 headers: {
@@ -14144,7 +14185,7 @@ export interface operations {
                     "application/json": components["schemas"]["SavedView"];
                 };
             };
-            /** @description Domain refusal: wrong type, empty or too long name, or an incomplete or invalid search definition. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description Missing or invalid PRKS-Request-Key, or a domain refusal: wrong type, empty or too long name, or an incomplete or invalid search definition. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -14155,7 +14196,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description Name already used, or the library has the maximum number of Saved Views. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description Request key already used for another request (REQUEST_KEY_REUSED), name already used, or the library has the maximum number of Saved Views. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

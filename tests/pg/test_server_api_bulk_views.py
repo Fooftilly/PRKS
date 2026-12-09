@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import uuid
 from contextlib import contextmanager
 from typing import Any, Iterator, Optional
 from urllib.parse import quote, urlsplit
@@ -100,7 +101,7 @@ class BulkTests(ServerApiTestCase):
 
 class SavedViewTests(ServerApiTestCase):
     def views(self, method: str, path: str, payload: Optional[Any] = None, *,
-              schema_valid: bool = True) -> tuple[int, Any]:
+              schema_valid: bool = True, key: Optional[str] = None) -> tuple[int, Any]:
         """Send one Saved Views request and check it against the OpenAPI slice.
 
         ``schema_valid=False`` sends a body the schema refuses; only the
@@ -111,11 +112,14 @@ class SavedViewTests(ServerApiTestCase):
         from tests.openapi_api import served_openapi
 
 
-        res = self.get(path) if method == "GET" else self.send(method, path, payload)
+        key = key or (str(uuid.uuid4()) if method == "POST" else None)
+        res = (self.get(path) if method == "GET" else
+               self.send(method, path, payload, headers=[("PRKS-Request-Key", key)] if key else None))
         data = None if payload is None else json.dumps(payload).encode()
         api = served_openapi()
         request = MockRequest(cookies={"prks_session": "token"}, host_url="http://127.0.0.1", method=method.lower(), path=urlsplit(path).path,
-                              headers={"PRKS-Library-Epoch": "1"}, data=data)
+                              headers={"PRKS-Library-Epoch": "1", **({"PRKS-Request-Key": key} if key else {})},
+                              data=data)
         if schema_valid:
             api.validate_request(request)
         api.validate_response(request, MockResponse(data=res.raw, status_code=res.status,
@@ -126,6 +130,13 @@ class SavedViewTests(ServerApiTestCase):
         status, body = self.views("POST", "/api/saved-views", {"name": name, "search": {**SEARCH, **search}})
         self.assertEqual(status, 201, body)
         return body
+
+    def test_a_replayed_create_answers_the_declared_recorded_view(self) -> None:
+        key = str(uuid.uuid4())
+        payload = {"name": "Replayed", "search": {**SEARCH, "mode": "advanced", "author": "Adorno"}}
+        status, first = self.views("POST", "/api/saved-views", payload, key=key)
+        self.assertEqual(status, 201, first)
+        self.assertEqual(self.views("POST", "/api/saved-views", payload, key=key), (200, first))
 
     def test_a_view_is_created_listed_read_renamed_and_deleted(self) -> None:
         created = self.create("Adorno — culture industry", mode="advanced", q="culture industry", author="Adorno")
@@ -177,6 +188,7 @@ class SavedViewTests(ServerApiTestCase):
     def test_the_request_schema_matches_the_live_endpoint(self) -> None:
         """Inputs the schema accepts, the server accepts, and the reverse."""
         from openapi_core.testing import MockRequest
+        from openapi_core.validation.request.exceptions import InvalidRequestBody
 
         from tests.openapi_api import served_openapi
 
@@ -200,9 +212,10 @@ class SavedViewTests(ServerApiTestCase):
         self.assertEqual(self.views("POST", "/api/saved-views", short, schema_valid=False),
                          (400, {"error": "Search definition is incomplete."}))
         api = served_openapi()
-        with self.assertRaises(Exception):
+        with self.assertRaises(InvalidRequestBody):
             api.validate_request(MockRequest(cookies={"prks_session": "token"}, host_url="http://127.0.0.1", method="post", path="/api/saved-views",
-                                             headers={"PRKS-Library-Epoch": "1"}, data=json.dumps(short).encode()))
+                                             headers={"PRKS-Library-Epoch": "1", "PRKS-Request-Key": str(uuid.uuid4())},
+                                             data=json.dumps(short).encode()))
 
     def test_a_stale_edit_answers_409_revision_conflict(self) -> None:
         """#873: tab A changes the search, then tab B (still at revision 0) renames."""

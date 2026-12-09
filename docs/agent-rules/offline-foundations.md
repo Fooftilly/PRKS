@@ -53,6 +53,14 @@ when this file and it disagree. Anything not listed there still calls a
 canonical endpoint and is refused while PRKS is unreachable; do not assume a
 surface is durable because a neighbouring one is.
 
+The close of a keyed request (`POST /api/request-outcomes/{key}/close`) is the
+one write that skips that refusal (`prksOfflineGuardMutation`). It answers a
+request PRKS may already have committed, so it MUST be sent whenever it can
+reach PRKS. A close that does not reach PRKS leaves the key open: the caller
+keeps the request held until a close or a same-key resend is answered. Pinned
+by `records.test.ts` "sends a create under its request key and closes that key
+past the offline guard".
+
 The read layer currently covers:
 
 - Work detail pages and their managed PDFs
