@@ -429,7 +429,7 @@ OWNED_SQL_WRITES = (
     ),
     (
         r"\bUPDATE\s+prks\.works(?:\s+(?:AS\s+)?(?!SET\b)\w+)?\s+SET\s+"
-        r"(?:(?:(?!\bWHERE\b).)*?,\s*)?(?:\w+\.)?updated_at\s*=",
+        r"(?:(?:(?!\bWHERE\b).)*?,\s*)?(?:updated_at\s*=|\([^()]*\bupdated_at\b[^()]*\)\s*=)",
         frozenset({
             "backend/domain/works/revisions.py",
             "backend/domain/works/metadata.py",

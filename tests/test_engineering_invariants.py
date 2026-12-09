@@ -60,8 +60,12 @@ class EngineeringInvariantTests(unittest.TestCase):
                 "backend/domain/works/metadata.py",
             ),
             "work touch through an alias": (
-                "X = 'UPDATE prks.works AS w SET w.updated_at = now() WHERE w.id = 1'\n",
+                "X = 'UPDATE prks.works AS w SET updated_at = now() WHERE w.id = 1'\n",
                 "backend/domain/works/revisions.py",
+            ),
+            "work touch in a grouped target": (
+                "X = \"UPDATE prks.works SET (title, updated_at) = ('New', now()) WHERE id = 1\"\n",
+                "backend/domain/works/metadata.py",
             ),
             "work touch built with +": (
                 "X = {c: 'UPDATE prks.works SET ' + c + ' = 1, updated_at = now() WHERE id = 1' for c in C}\n",
@@ -79,6 +83,7 @@ class EngineeringInvariantTests(unittest.TestCase):
             "B = 'UPDATE prks.works SET last_opened_at = now() WHERE updated_at < now()'\n"
             "D = 'UPDATE prks.works SET last_opened_at = GREATEST(last_opened_at, updated_at) WHERE id = 1'\n"
             "E = 'UPDATE prks.works SET ' + c + ' = 1 WHERE id = 1'\n"
+            "F = 'UPDATE prks.works SET (title, abstract) = (updated_at::text, NULL) WHERE id = 1'\n"
             "C = 'UPDATE prks.assets SET updated_at = now()'\n"
         )
         self.assertEqual(checker.check_source(allowed, "backend/domain/new_feature.py"), [])

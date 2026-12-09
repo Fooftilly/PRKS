@@ -323,12 +323,17 @@ class SettingsDesignDocTests(unittest.TestCase):
 _SETTINGS_PATCH = re.compile(r"""['"`]/api/settings['"`]\s*,\s*\{[^}]*method:\s*['"]PATCH['"]""",
                              re.DOTALL | re.IGNORECASE)
 _SETTINGS_PATH = re.compile(r"""['"`]/api/settings['"`?]""")
-_COMMENT = re.compile(r"""/\*.*?\*/|(?<![:'"`])//[^\n]*""", re.DOTALL)
+_COMMENT_LINE = re.compile(r"^\s*(?://|/\*|\*)")
 _FRONTEND_APP_SRC = os.path.join(_PROJECT_DIR, "frontend-app", "src")
 
 
+def _code_lines(src: str) -> str:
+    """The source without whole comment lines; a line of code stays whole."""
+    return "\n".join(line for line in src.splitlines() if not _COMMENT_LINE.match(line))
+
+
 def _frontend_sources() -> dict[str, str]:
-    """Every frontend source, without comments."""
+    """Every frontend source, without whole comment lines."""
     sources = {}
     for base in (os.path.join(_FRONTEND, "js"), _FRONTEND_APP_SRC):
         for root, dirs, files in os.walk(base):
@@ -336,7 +341,7 @@ def _frontend_sources() -> dict[str, str]:
             for name in files:
                 if name.endswith((".js", ".ts", ".vue")) and not name.endswith(".test.ts"):
                     path = os.path.join(root, name)
-                    sources[os.path.relpath(path, _PROJECT_DIR)] = _COMMENT.sub("", _read(path))
+                    sources[os.path.relpath(path, _PROJECT_DIR)] = _code_lines(_read(path))
     return sources
 
 
@@ -366,4 +371,6 @@ class SettingsWriterTests(unittest.TestCase):
         self.assertEqual(len(_SETTINGS_PATCH.findall(source.replace("'PATCH'", "'patch'"))), 1)
         self.assertEqual(_SETTINGS_PATCH.findall("prksRequest('/api/settings')"), [])
         self.assertTrue(_SETTINGS_PATH.search("const SETTINGS = '/api/settings';"))
-        self.assertIsNone(_SETTINGS_PATH.search(_COMMENT.sub("", "// reads `/api/settings` once\n")))
+        self.assertIsNone(_SETTINGS_PATH.search(_code_lines(" * reads `/api/settings` once\n")))
+        glob_then_call = "load('./locales/*.json')\nprksRequest('/api/settings', { method: 'PATCH' })\n/** doc */\n"
+        self.assertEqual(len(_SETTINGS_PATCH.findall(_code_lines(glob_then_call))), 1)
