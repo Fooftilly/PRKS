@@ -18,15 +18,12 @@ from scripts.dependency_pr_report import (
 
 class ImpactReportTests(unittest.TestCase):
     def test_runtime_and_vue(self) -> None:
-        selected = classify({"requirements.txt", "frontend-app/package-lock.json",
-                             "frontend/vue/prks-vue.js"})
+        selected = classify({"requirements.txt", "frontend-app/package-lock.json"})
         self.assertEqual([x[0] for x in selected], ["Python runtime", "Vue app"])
-        self.assertTrue(selected[1][3])
 
-    def test_missing_generated_assets_are_advisory_only(self) -> None:
+    def test_npm_island_lane_names_the_build_entry_point(self) -> None:
         output = render({"tools/research-graph/package-lock.json"})
-        self.assertIn("npm run build --prefix tools/research-graph", output)
-        self.assertIn("No derived assets in diff", output)
+        self.assertIn("python scripts/build_frontend.py --island research-graph", output)
 
     def test_workflow_changes_select_lint(self) -> None:
         self.assertIn("actionlint", render({".github/workflows/codeql.yml"}))
@@ -60,14 +57,17 @@ class ImpactReportTests(unittest.TestCase):
         ])
         self.assertTrue(run.call_args.kwargs["check"])
 
-    def test_advised_npm_commands_refer_to_tracked_build_scripts(self) -> None:
-        for _name, _patterns, _checks, command in (
-            item for item in RULES
-            if item[0] in {"Vue app", "Frontend vendor", "PDF viewer", "Research graph"}
-        ):
-            self.assertIn("npm ci ", command)
-            self.assertIn("npm run build --prefix ", command)
-            self.assertNotIn("refresh_dependency_artifacts.sh", command)
+    def test_advised_npm_commands_use_the_one_build_entry_point(self) -> None:
+        from scripts.build_frontend import ISLANDS
+
+        islands = {
+            "Vue app": "frontend-app", "Frontend vendor": "frontend-vendor",
+            "PDF viewer": "pdf-viewer", "Research graph": "research-graph",
+        }
+        self.assertEqual(set(islands.values()), {island.name for island in ISLANDS})
+        for name, _patterns, _checks, command in RULES:
+            if name in islands:
+                self.assertEqual(command, f"python scripts/build_frontend.py --island {islands[name]}")
 
 
 class UpdateTypeTests(unittest.TestCase):

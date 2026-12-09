@@ -432,7 +432,6 @@ async function cachedRead<T>(
   if (answer.source === 'server') fromServer?.()
   if (answer.value === null) {
     if (answer.source === 'server') {
-      void window.prksOfflineInvalidateEntity?.(kind, id)
       if (kind === 'project') {
         const store = window.prksSync?.store as Partial<ProjectStore> | undefined
         void store?.noteProjectReadAbsent?.(id).catch(() => undefined)

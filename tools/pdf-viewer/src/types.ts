@@ -2,7 +2,7 @@ export type ViewerMode = 'work' | 'preview';
 export type InteractionMode = 'pointer' | 'pan';
 export type MarkupTool = 'highlight' | 'underline';
 
-import type { PrksPassageMarker, PrksPassageRegion, PrksPassageSelection } from './passage-selection';
+import type { CaptureStart, PrksPassageMarker, PrksPassageRegion, PrksPassageSelection } from './passage-selection';
 
 export type { PrksPassageMarker, PrksPassageRegion, PrksPassageSelection };
 
@@ -35,10 +35,11 @@ export interface PrksPdfViewerOptions {
     }) => void;
     onAnnotationCommentDismiss?: (info: { annotationId: string }) => void;
     onAnnotationDeleteRequest?: (info: { annotationId: string; pageIndex: number }) => void;
-    /** The reader asked to save the selected text as a Passage. The host owns the save. */
-    onPassageCaptureRequest?: (selection: PrksPassageSelection) => void;
+    /** The reader activated Save as Passage. The host owns the save. */
+    onPassageCaptureRequest?: CaptureStart;
     /** The name of that control, in the interface language. Without it the control is absent. */
     passageCaptureLabel?: string;
+    passageCaptureBusyLabel?: string;
     /** Toolbar control. Does not own the drawer session. */
     onAnnotationDrawerToggle?: () => void;
     /** Toolbar control. The host owns the page numbering editor. */
@@ -141,6 +142,8 @@ export interface PrksPdfViewerHandle {
      * Escape, when another pick started, or when the viewer was destroyed.
      */
     pickPassageRegion(): Promise<PrksPassageRegion | null>;
+    /** Ends a waiting region pick with null. */
+    cancelPassageRegion(): void;
 }
 
 export interface PrksPdfSearchDriver {

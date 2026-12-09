@@ -40,6 +40,162 @@ class EngineeringInvariantTests(unittest.TestCase):
         )
         self.assertEqual(checker.check_source(allowed, "backend/new_feature.py"), [])
 
+    def test_owned_state_is_written_only_by_its_owner(self):
+        """INV-OWNER-001: Library settings and a Work's updated_at have one writer each."""
+        settings = "backend/domain/settings/app_settings.py"
+        revisions = "backend/domain/works/revisions.py"
+        metadata = "backend/domain/works/metadata.py"
+        cases = {
+            "settings delete": ("DELETE FROM prks.library_settings WHERE key = 'citation_style'", settings),
+            "settings upsert": ("INSERT INTO prks.library_settings (library_id, key) VALUES (1, 2)", settings),
+            "settings update": ("UPDATE prks.library_settings SET value = 1", settings),
+            "settings quoted": ('DELETE FROM "prks"."library_settings" WHERE true', settings),
+            "settings ONLY": ("DELETE FROM ONLY prks.library_settings WHERE true", settings),
+            "settings comment": ("INSERT /* x */ INTO /* y */ prks.library_settings VALUES (1)", settings),
+            "settings lower case": ("delete from library_settings where true", settings),
+            "settings truncate list": ("TRUNCATE prks.tags, prks.library_settings", settings),
+            "settings merge": ("MERGE INTO prks.library_settings s USING t ON true WHEN MATCHED THEN DELETE", settings),
+            "work touch": ("UPDATE prks.works SET updated_at = now() WHERE id = 1", revisions),
+            "work touch over lines": ("\nUPDATE prks.works\nSET title = 1,\n    updated_at = now()\nWHERE id = 1", metadata),
+            "work touch through an alias": ("UPDATE prks.works AS w SET updated_at = now() WHERE w.id = 1", revisions),
+            "work touch in a grouped target": ("UPDATE prks.works SET (title, updated_at) = ('New', now()) WHERE id = 1", metadata),
+            "work touch ONLY": ("UPDATE ONLY prks.works SET updated_at = now() WHERE id = 1", revisions),
+            "work touch quoted column": ('UPDATE prks.works SET "updated_at" = now() WHERE id = 1', revisions),
+            "work touch quoted table": ('UPDATE "prks"."works" SET updated_at = now() WHERE id = 1', revisions),
+            "work touch comment": ("UPDATE prks.works SET /* comment */ updated_at = now() WHERE id = 1", revisions),
+            "work touch after a subquery": (
+                "UPDATE prks.works SET seen = (SELECT max(x) FROM t WHERE a = 1), updated_at = now()", revisions),
+            "work touch in an upsert": (
+                "INSERT INTO prks.works (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET updated_at = now()", revisions),
+            "work column composed": ("UPDATE prks.works SET {} = 1 WHERE id = 1", metadata),
+            "work touch in a merge": (
+                "merge into prks.works w using (select 1 as id) s on w.id = s.id "
+                "when matched then update set updated_at = now()", revisions),
+            "work touch in a later merge action": (
+                "MERGE INTO prks.works w USING s ON true WHEN MATCHED AND w.x THEN UPDATE SET title = 1 "
+                "WHEN MATCHED THEN UPDATE SET updated_at = now() WHEN NOT MATCHED THEN INSERT (a, b) VALUES (1, 2)",
+                metadata),
+            "work touch after a quoted semicolon": (
+                "INSERT INTO prks.works (id, t) VALUES (1, 'a;b') ON CONFLICT (id) DO UPDATE SET updated_at = now()",
+                revisions),
+            "settings after an inheritance marker": ("TRUNCATE prks.tags *, prks.library_settings", settings),
+            "settings through a quoted alias": ('update prks.library_settings as "s" set value = 1', settings),
+            "work touch after a literal comment marker": (
+                "INSERT INTO prks.works (id, title) VALUES (1, 'Title -- revised') "
+                "ON CONFLICT (id) DO UPDATE SET updated_at = now()", revisions),
+            "work touch after a literal block comment marker": (
+                "INSERT INTO prks.works (id, title) VALUES (1, 'a /* b') "
+                "ON CONFLICT (id) DO UPDATE SET title = 1 /* real */, updated_at = now()", revisions),
+            "work touch in the outer upsert of a CTE": (
+                "WITH t AS (INSERT INTO prks.tags (id) VALUES (1) ON CONFLICT (id) DO NOTHING RETURNING id) "
+                "INSERT INTO prks.works (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET updated_at = now()", revisions),
+            "work touch in a CTE": ("WITH u AS (UPDATE prks.works SET updated_at = now() RETURNING id) SELECT 1", revisions),
+            "settings delete in a CTE": ("WITH d AS (DELETE FROM prks.library_settings RETURNING key) SELECT 1", settings),
+            "settings copy": ("COPY prks.library_settings (key, value) FROM STDIN", settings),
+            "work touch after IS DISTINCT FROM": (
+                "UPDATE prks.works SET hidden = title IS DISTINCT FROM '', updated_at = now()", revisions),
+            "work touch through a quoted alias": (
+                'update prks.works as "w" set updated_at = now() where "w".library_id = %(library_id)s', revisions),
+            "settings after a quoted row verb": (
+                'WITH q AS (SELECT 1 AS "INSERT INTO prks.library_settings") '
+                'DELETE FROM "prks"."library_settings" WHERE true', settings),
+            "work touch after a $ inside a name": (
+                "WITH t AS (SELECT 1 AS marker$$tag$) UPDATE prks.works SET updated_at = now()", revisions),
+        }
+        for label, (statement, owner) in cases.items():
+            with self.subTest(case=label):
+                source = "X = %r\n" % statement
+                codes = [f.code for f in checker.check_source(source, "backend/domain/new_feature.py")]
+                self.assertEqual(codes, ["INV-OWNER-001"])
+                self.assertEqual(checker.check_source(source, owner), [])
+        composed = {
+            "f-string": 'X = f"UPDATE prks.works SET {column} = now()"\n',
+            "plus chain": "X = {c: 'UPDATE prks.works SET ' + c + ' = 1, updated_at = now() WHERE id = 1' for c in C}\n",
+            "psycopg": 'X = sql.SQL("UPDATE {} SET updated_at = now()").format(sql.Identifier("prks", "works"))\n',
+            "psycopg delete": 'X = sql.SQL("DELETE FROM {} WHERE true").format(target)\n',
+            "unreadable": "X = 'UPDATE prks.works SET updated_at + 1'\n",
+            "unreadable lower case": "X = 'update prks.works w x set title = 1'\n",
+            "table name composed in part": "X = f'DELETE FROM prks.library_{suffix} WHERE true'\n",
+            "quoted composed table name": 'X = f\'DELETE FROM prks."{table}" WHERE true\'\n',
+            "composed schema": "X = f'DELETE FROM {schema}.library_settings WHERE true'\n",
+            "composed member of a grouped target": (
+                'X = f"UPDATE prks.works SET (last_opened_at, {column}) = (now(), now()) WHERE true"\n'),
+            "quoted composed member of a grouped target": (
+                'X = f\'UPDATE prks.works SET (last_opened_at, "{column}") = (now(), now()) WHERE true\'\n'),
+        }
+        for label, source in composed.items():
+            with self.subTest(case=label):
+                codes = {f.code for f in checker.check_source(source, "backend/domain/new_feature.py")}
+                self.assertEqual(codes, {"INV-OWNER-001"})
+        restore = 'X = sql.SQL("DELETE FROM {} WHERE library_id = {}").format(target, lib)\n'
+        self.assertEqual(checker.check_source(restore, "backend/domain/maintenance/restore.py"), [])
+        allowed = (
+            '"""UPDATE prks.works SET updated_at = now() in a docstring."""\n'
+            "A = 'SELECT value FROM prks.library_settings'\n"
+            "B = 'UPDATE prks.works SET last_opened_at = now() WHERE updated_at < now()'\n"
+            "D = 'UPDATE prks.works SET last_opened_at = GREATEST(last_opened_at, updated_at) WHERE id = 1'\n"
+            "F = 'UPDATE prks.works SET (title, abstract) = (updated_at::text, NULL) WHERE id = 1'\n"
+            "C = 'UPDATE prks.assets SET updated_at = now()'\n"
+            "G = 'INSERT INTO prks.works (id, updated_at) VALUES (1, now())'\n"
+            "H = f'DELETE FROM derived.{table} WHERE true'\n"
+            "I = 'SELECT 1 FROM prks.library_settings FOR UPDATE'\n"
+            "J = 'Update the settings, then insert into the list'\n"
+            "K = 'MERGE INTO prks.works w USING s ON true WHEN MATCHED THEN UPDATE SET title = 1'\n"
+            "L = \"INSERT INTO prks.works (id, t) VALUES (1, 'a;b') ON CONFLICT (id) DO UPDATE SET title = 1\"\n"
+            "M = 'INSERT INTO prks.works (id) VALUES (1); "
+            "INSERT INTO prks.tags (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET updated_at = now()'\n"
+            "N = 'TRUNCATE prks.tags *, prks.people'\n"
+            "O = 'update prks.works as \"w\" set title = 1 where \"w\".id = 1'\n"
+            "P = 'Could not update the Work; set it again'\n"
+        )
+        self.assertEqual(checker.check_source(allowed, "backend/domain/new_feature.py"), [])
+        for statement in (
+            "SELECT 'DELETE FROM prks.library_settings' AS example",
+            "SELECT $q$UPDATE prks.works SET updated_at = now()$q$, E'it\\'s; DELETE FROM prks.library_settings'",
+            "WITH inserted AS (INSERT INTO prks.works (id) VALUES (1) ON CONFLICT (id) DO NOTHING RETURNING id) "
+            "INSERT INTO prks.playlists (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET updated_at = now()",
+            "INSERT INTO prks.works (id, title) VALUES (1, 'Title -- revised') ON CONFLICT (id) DO UPDATE SET title = 'x'",
+            "UPDATE prks.works SET title = 'set updated_at = now()' WHERE id = 1",
+            "UPDATE prks.tags SET last_error = ARRAY[1, 2]::text",
+            "COPY prks.library_settings TO STDOUT",
+            'COPY "%s" TO STDOUT' % ('a""' * 40),
+            'SELECT 1 AS "UPDATE", 2 AS "INSERT INTO prks.library_settings"',
+            'UPDATE prks.works SET ("last,opened", title) = (now(), 1)',
+            "Update",
+        ):
+            with self.subTest(allowed=statement):
+                self.assertEqual(checker.check_source("X = %r\n" % statement, "backend/domain/new_feature.py"), [])
+        derived = "X = f'UPDATE derived.{table} SET refreshed_at = now()'\n"
+        self.assertEqual(checker.check_source(derived, "backend/domain/new_feature.py"), [])
+
+    def test_research_state_and_jobs_are_written_only_by_their_owners(self):
+        """INV-OWNER-001: each Research table and the job queue have one writing module."""
+        cases = {
+            "concept": ("UPDATE prks.concepts SET name = 'x' WHERE id = 1", "backend/domain/research/concepts.py"),
+            "concept alias": ("DELETE FROM prks.concept_aliases WHERE true", "backend/domain/research/concepts.py"),
+            "concept key": ("INSERT INTO prks.concept_keys (key) VALUES (1)", "backend/domain/research/concepts.py"),
+            "concept parent": ("DELETE FROM prks.concept_parents WHERE true", "backend/domain/research/concepts.py"),
+            "position": ("UPDATE prks.positions SET name = 'x'", "backend/domain/research/positions.py"),
+            "argument": ("UPDATE prks.arguments SET kind = 'stance'", "backend/domain/research/arguments.py"),
+            "argument source": ("UPDATE prks.argument_sources SET work_id = 'W'", "backend/domain/research/arguments.py"),
+            "argument target position": (
+                "DELETE FROM prks.argument_target_positions WHERE true", "backend/domain/research/arguments.py"),
+            "argument target argument": (
+                "INSERT INTO prks.argument_target_arguments (argument_id) VALUES (1)",
+                "backend/domain/research/arguments.py"),
+            "job": ("UPDATE prks.jobs SET state = 'done'", "backend/jobs/queue.py"),
+            "job prune": ("DELETE FROM prks.jobs WHERE true", "backend/jobs/prune.py"),
+        }
+        for label, (statement, owner) in cases.items():
+            with self.subTest(case=label):
+                source = "X = %r\n" % statement
+                for elsewhere in ("backend/domain/works/merge.py", "backend/jobs/worker.py"):
+                    codes = [f.code for f in checker.check_source(source, elsewhere)]
+                    self.assertEqual(codes, ["INV-OWNER-001"])
+                self.assertEqual(checker.check_source(source, owner), [])
+        reads = "X = 'SELECT id FROM prks.arguments WHERE id = 1 FOR NO KEY UPDATE'\n"
+        self.assertEqual(checker.check_source(reads, "backend/domain/works/merge.py"), [])
+
     def test_blocks_banned_callables_stored_on_attributes(self):
         """``self.cp = shutil.copy2; self.cp(...)`` keeps the callable's identity."""
         cases = {

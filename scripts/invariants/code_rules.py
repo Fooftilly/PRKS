@@ -6,12 +6,15 @@ import re
 from pathlib import Path
 from typing import Iterable, Sequence
 
+from . import sql_writes
 from .dynamic_imports import dynamic_import_findings
 from .findings import Finding, REPO_ROOT
 from .boundaries import (
     BANNED_SHUTIL_COPY_CALLS,
     BANNED_ZIPFILE_METHOD,
     LIBRARY_ISOLATION_SETTING_HOMES,
+    COMPOSED_SQL_WRITERS,
+    OWNED_SQL_WRITES,
     MANAGED_PATH_FS_CALLS,
     MANAGED_PATH_FS_METHODS,
     MANAGED_PATH_UNBOUND_FS,
@@ -1093,11 +1096,7 @@ def _isolation_setting_findings(tree: ast.AST, relpath: str) -> list[Finding]:
     """INV-RLS-001: a string (not a docstring) that sets a Library isolation setting."""
     if relpath in LIBRARY_ISOLATION_SETTING_HOMES:
         return []
-    docstrings = {
-        id(node.value)
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
-    }
+    docstrings = _docstring_ids(tree)
     return [
         Finding(
             "INV-RLS-001",
@@ -1110,6 +1109,44 @@ def _isolation_setting_findings(tree: ast.AST, relpath: str) -> list[Finding]:
         if isinstance(node, ast.Constant) and isinstance(node.value, str)
         and id(node) not in docstrings and _ISOLATION_SETTING.search(node.value)
     ]
+
+
+def _owned_write_findings(tree: ast.AST, relpath: str) -> list[Finding]:
+    """INV-OWNER-001: SQL text (not a docstring) that writes owned state outside its owners."""
+    findings = []
+    for line, text in sql_writes.sql_expressions(tree):
+        try:
+            found = sql_writes.writes(text)
+        except ValueError as error:
+            findings.append(Finding("INV-OWNER-001", relpath, line, "unreadable SQL write: %s" % error))
+            continue
+        for write in found:
+            for table, columns, owners, message in OWNED_SQL_WRITES:
+                if relpath in owners:
+                    continue
+                if write.table == table and _assigns(write, columns):
+                    findings.append(Finding("INV-OWNER-001", relpath, line, message))
+                elif write.table != table and sql_writes.may_name(write.table, table) \
+                        and relpath not in COMPOSED_SQL_WRITERS:
+                    findings.append(Finding(
+                        "INV-OWNER-001", relpath, line,
+                        "a composed %s target may be %s: %s" % (write.verb, table, message),
+                    ))
+    return findings
+
+
+def _assigns(write: sql_writes.Write, columns: frozenset[str] | None) -> bool:
+    if columns is None:
+        return True
+    return write.columns is not None and bool(write.columns & (columns | {sql_writes.DYNAMIC}))
+
+
+def _docstring_ids(tree: ast.AST) -> set[int]:
+    return {
+        id(node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+    }
 
 
 def check_source(source: str, relpath: str) -> list[Finding]:
@@ -1140,7 +1177,7 @@ def check_source(source: str, relpath: str) -> list[Finding]:
         if snapshot == previous:
             break
         previous = snapshot
-    return findings + _isolation_setting_findings(tree, relpath)
+    return findings + _isolation_setting_findings(tree, relpath) + _owned_write_findings(tree, relpath)
 
 
 _MAX_ANALYSIS_PASSES = 10

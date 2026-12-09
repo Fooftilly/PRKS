@@ -515,6 +515,8 @@
                 /* The server kept an equal link this copy has not read: its
                  * note and revision are unknown, so the page shows none. */
                 if (answer.changed !== true) return { action: DROP, value: held, before: null };
+                /* The queued place of a Passage is shortened to fit the queue. */
+                if (op.payload && op.payload.target && op.payload.target.type === 'passage') return unproven();
                 break;
             }
             case 'MOVE_PROJECT_QUESTION': {

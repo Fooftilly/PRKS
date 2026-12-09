@@ -14,6 +14,7 @@ let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },
     { get: (_t, k) => (...args) => { checks += 1; return strict[k](...args); } });
 const { createFakeIndexedDBFactory } = require("./lib/fake_indexeddb.js");
+const { editBaseCache } = require("./lib/edit_base_cache.js");
 const { createPrksLocalStore } = require("../../frontend/js/local-store.js");
 require("../../frontend/js/sync-runtime.js");
 require("../../frontend/js/playlist-state.js");
@@ -34,15 +35,10 @@ globalThis.window = globalThis;
     ]);
 }
 
-/* The disposable cache behind prksOfflinePeekEntity / prksOfflineCacheEntity. */
+/* The disposable cache behind prksOfflinePeekEntity and the edit-base commands. */
 const heldEntities = new Map();
 globalThis.prksOfflinePeekEntity = async (kind, id) => heldEntities.get(kind + ":" + id) || null;
-globalThis.prksOfflineCacheEntity = async (kind, id, value) => { heldEntities.set(kind + ":" + id, value); return true; };
-globalThis.prksOfflineMergeEntity = async (kind, id, merge) => {
-    const next = merge(heldEntities.get(kind + ":" + id) || null);
-    if (next != null) heldEntities.set(kind + ":" + id, next);
-    return true;
-};
+Object.assign(globalThis, editBaseCache(heldEntities));
 
 let sequence = 0;
 const uuid = () => "00000000-0000-4000-8000-" + (++sequence).toString(16).padStart(12, "0");
@@ -703,7 +699,6 @@ async function theBaseIsAcknowledgedAndNeverGuessed() {
         { work_ids: [], revision: 0 });
 
     globalThis.prksOfflineReadEntity = async () => ({ value: null, source: "unavailable" });
-    globalThis.prksOfflineInvalidateEntity = async () => true;
     assert.equal(await globalThis.prksAcknowledgedPlaylistBase("PL-UNKNOWN", ops), null,
         "guessing a revision would silently overwrite another device");
     assert.equal(await globalThis.prksAcknowledgedPlaylistOrder("PL-UNKNOWN", ops), null);
@@ -770,16 +765,16 @@ async function theBaseIsAcknowledgedAndNeverGuessed() {
         ? { value: globalThis.prksNewPlaylistState(id), source: "server" }
         : { value: { id, title: "Read", description: "Read", original_url: "", items: [] }, source: "server" });
     /* Another tab commits its ACK after this read and before this tab's write. */
-    const merge = globalThis.prksOfflineMergeEntity;
-    globalThis.prksOfflineMergeEntity = async (kind, id, fn) => {
+    const merge = globalThis.prksOfflineCacheEditBase;
+    globalThis.prksOfflineCacheEditBase = async (kind, id, read) => {
         heldEntities.set(kind + ":" + id, { playlist_id: known, fields: {
             title: { value: "Theirs", revision: 4 }, description: { value: "", revision: 0 }, original_url: { value: "", revision: 0 } } });
-        return merge(kind, id, fn);
+        return merge(kind, id, read);
     };
     try {
         await globalThis.prksAcknowledgedPlaylistBase(known, []);
     } finally {
-        globalThis.prksOfflineMergeEntity = merge;
+        globalThis.prksOfflineCacheEditBase = merge;
     }
     assert.deepEqual(heldEntities.get("playlist-edit-base:" + known).fields.title, { value: "Theirs", revision: 4 },
         "a delayed write merges against the pair another tab committed");
@@ -958,7 +953,6 @@ async function playlistApiCancellationOrderMembershipAndDeleteContract() {
         };
         return { value: null, source: "unavailable" };
     };
-    globalThis.prksOfflineInvalidateEntity = async () => true;
     // Offline, the order base is the pair an earlier online read held together.
     heldEntities.set("playlist-order-base:" + existing, { playlist_id: existing, work_ids: ["W-1", "W-2"], revision: 2 });
     // Offline, the base is the pair an earlier online Edit read together.

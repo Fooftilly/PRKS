@@ -387,7 +387,7 @@
      * snapshot; without it the cache takes the snapshot only where no write
      * fenced it. */
     async function publishAcknowledgedAnnotations(workId, snapshotOrList, maybeState, mark) {
-        if (!workId || typeof root.prksOfflineCacheEntity !== 'function') return;
+        if (!workId || typeof root.prksOfflineCacheServerEntity !== 'function') return;
         try {
             let snap = null;
             if (isAnnotationsSnapshotShape(snapshotOrList)) {
@@ -409,9 +409,7 @@
                 };
             }
             if (snap) {
-                const publish = typeof root.prksOfflineCacheServerEntity === 'function'
-                    ? root.prksOfflineCacheServerEntity : root.prksOfflineCacheEntity;
-                await publish('work-annotations-snapshot', workId, snap, mark || null);
+                await root.prksOfflineCacheServerEntity('work-annotations-snapshot', workId, snap, mark || null);
             }
         } catch (_e) { /* disposable cache best-effort */ }
     }
@@ -888,9 +886,24 @@
         return { conflict: out };
     }
 
+    const waitsForServer = op => op.status === 'pending' || op.status === 'syncing';
+
     const handler = {
         isResult: isResult,
         terminal: terminal,
+        /* A Passage captured from the annotation before its deletion is sent
+         * first: the server keeps the Passage and clears its annotation. */
+        readyToSend: function (op, byId) {
+            if (op.operation !== 'DELETE_PDF_ANNOTATION') return true;
+            const annotation = op.payload && op.payload.annotation_id;
+            for (const other of byId.values()) {
+                if (other.operation === 'CREATE_PASSAGE' && other.payload &&
+                    other.payload.annotation_id === annotation && waitsForServer(other) &&
+                    other.local_context && other.local_context.work_id === op.entity_id &&
+                    (other.sequence || 0) < (op.sequence || 0)) return false;
+            }
+            return true;
+        },
         reconcile: function (data, op) {
             function afterAck() {
                 applyAckToLiveRuntimes(data, op);

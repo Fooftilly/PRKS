@@ -5,6 +5,20 @@ These rules apply to browser E2E work in addition to the repository-root
 They are intentionally scoped here so ordinary implementation workers do not
 carry the full Playwright policy in every task.
 
+## Code Review Rules
+
+- For added, removed or moved scenarios, apply KEEP / SPLIT / MOVE below
+  and the coverage maps in `docs/e2e-coverage-maps.md`. Flag lost browser
+  lifecycle or user-visible coverage and replacements that do not prove
+  the same contract. A similar test name is not evidence of equivalence.
+- Check isolation, deterministic waits and assertions against the policy
+  below. Flag shared mutable state, arbitrary sleeps, retries or timeout
+  increases that mask a defect, and assertions that can pass without
+  exercising the intended browser behavior.
+- For runner, sharding and selection changes, verify required scenarios
+  still run, failures and cancellations reach the correct gate, and
+  performance improvements do not reduce coverage or isolation.
+
 ## E2E TESTING POLICY
 
 PRKS E2E is Python unittest + Playwright Chromium via `tests/e2e/run.py`

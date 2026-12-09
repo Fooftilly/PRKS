@@ -114,6 +114,15 @@ class PersonMetadataSyncFrontendTests(unittest.TestCase):
         self.assertLess(peek_at, fetch_at,
                         'cache peek must precede the read-through fallback')
 
+    def test_person_record_for_refuses_a_merge_redirect(self):
+        """The person key of a merged-away Person holds a redirect to the
+        Person kept. A profile save MUST NOT paint that Person in this tab."""
+        app = (FRONTEND / 'app.js').read_text()
+        at = app.index('async function prksPersonRecordFor(')
+        body = app[at: app.index('\nasync function ', at + 1)]
+        refuse = body.index('prksMergedPersonTarget(personId, cached)) return null')
+        self.assertLess(refuse, body.index('prksEffectivePersonRecord(cached)'))
+
     def test_unknown_profile_state_is_not_treated_as_empty(self):
         """G5. Guessing revision 0 for a Person whose revisions this device has
         never read would silently overwrite whatever another device wrote --

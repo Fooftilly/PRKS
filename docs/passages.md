@@ -141,16 +141,20 @@ to Passages.
 | The Passage is deleted | Its Research Project links are deleted |
 
 A confirmation for a permanent delete of a Work MUST state how many
-Passages the delete removes. `GET /api/works/{work_id}/passages` gives them;
-captures that wait are added and deletions that wait are taken away. When
-only a cached list or no list can be read, the confirmation says that any
-Passages on the Work's files go too.
+Passages the delete removes. `GET /api/works/{work_id}/passage-ids` gives
+their ids without their text; captures that wait are added and deletions
+that wait are taken away. A waiting deletion is sent before the Work
+deletion, so it removes that Passage by itself. When
+the delete removes no Passage, the confirmation says nothing about
+Passages. When only a cached list or no list can be read, the confirmation
+says that any Passages on the Work's files go too.
 
 ## API
 
 | Route | Use |
 | --- | --- |
-| `GET /api/works/{work_id}/passages` | The Passages on the Work's files, by file and first page |
+| `GET /api/works/{work_id}/passages` | The Passages on the Work's files, by file, first page, `created_at` second and id |
+| `GET /api/works/{work_id}/passage-ids` | The ids of the Passages on the Work's files, for the delete confirmation |
 | `POST /api/passages` | Capture (keyed) |
 | `GET /api/passages/{id}` | Read |
 | `PATCH /api/passages/{id}` | Edit `title` |
@@ -172,13 +176,17 @@ The comment popup of a highlight or another text markup has **Save as
 Passage** too. The quote is the text of the page under the rectangles of the
 annotation (`readTextUnder` of the viewer), the geometry is those rectangles,
 and `annotation_id` names the annotation. The popup stays open. An annotation
-that PRKS has not sent yet is sent before the capture.
+that PRKS has not sent yet is sent before the capture. A shape, ink or a note
+marks no text, so its popup has no Save as Passage. A highlight that PRKS
+could not save on the device is refused with a message: no row names it.
+A refusal that comes after the tab was parked or left opens no alert.
 
 The Work panel lists the Work's Passages under **Passages**: the title, the
 quote, the captured page label with the PDF position, and whether the text is
 a transcription, the file was replaced, or the capture waits for the server.
 A row names the page by the label it had at capture. When the page shows
-another label now, the row adds **Now page** with that label. The list reads
+another label now, the row adds **Now page** with that label. An end of a
+range with no label now shows its PDF position. The list reads
 again after a page-label save and after the reader loads other bytes of the
 file.
 
@@ -197,15 +205,31 @@ The reader marks each Passage of the file it shows: a line under the captured
 rectangles, also for a capture that waits for the server. The marks take no
 pointer input, so selection and annotations work as before. The host gives
 them to the viewer (`setPassageMarkers`) from `prksWatchPassageMarkers`,
-which reads the Work's list once and again when the server answered a
-Passage operation or a file changed.
+which reads the Work's list once, then again when a file changed, the
+connection returned, or the server answered a capture or a deletion of this
+Work, this file or a Passage in the list. A Work merge moves Passages, so a
+waiting deletion can still name the Work they came from. While the list is
+unread or a read is on its way, any capture or deletion answer reads it again. The read
+after an answer does not share an earlier request. A queue change alone
+starts no read: it waits for the read on its way. A title answer moves no
+mark and reads nothing, but a title refused with `ENTITY_NOT_FOUND` reads the
+list again: another device deleted the Passage. The marks need the document
+of the reader (`prksReadAssetPages`): a read of it that failed is tried again
+when the connection returns.
 
 **Transcribe a region** in the Passages card saves a part of a page that has
-no text layer. The reader lets the user drag one rectangle
-(`pickPassageRegion` of the viewer); Escape ends that. PRKS then asks for
-the text in a dialog and saves the capture with `capture_method`
-`transcription`, the typed text as the quote and the rectangle as the
-geometry. PRKS reads no text from the page for it.
+no text layer. The reader takes the focus and lets the user drag one
+rectangle with one pointer on one page (`pickPassageRegion` of the viewer).
+A page that scrolls out of the reader during the drag ends that drag.
+Escape in the reader, Cancel in the card (`cancelPassageRegion`) or parking
+the pane ends that. The card offers Cancel only until the rectangle is
+picked. PRKS then asks for the text in a dialog and saves the capture with
+`capture_method` `transcription`, the typed text as the quote and the
+rectangle as the geometry. PRKS reads no text from the page for it. When the
+device refuses the capture, the dialog opens again with the typed text and
+the reason, unless the pane was parked. When the refusal also ended the
+correction that the capture carried, the confirm control of that dialog is
+`Save as a new Passage`.
 
 **Capture again** on a Passage of the file that the reader shows starts a
 correction, also when that file was replaced: the new capture is made on the
@@ -240,7 +264,9 @@ recorded, and its `op_id` stays free.
 `CREATE_PASSAGE` applies the checks of `POST /api/passages`. The server
 derives the Work, the source hash and the page labels when it records the
 capture. A capture made without a connection takes the labels the pages show
-at that time, not the labels the device showed. The answers:
+at that time, not the labels the device showed. Until the answer, the device
+shows its own labels. When those two labels take more than 1,024 JSON bytes,
+it shows PDF page numbers. The answers:
 
 | Case | Answer |
 | --- | --- |

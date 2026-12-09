@@ -46,6 +46,7 @@ from scripts.dependency_gate import (
     validate_runtime_lock,
     parse_runtime_lock,
     validate_vue_production,
+    validate_vue_source,
 )
 
 # Exact pins only for the CI test-gate install argv (see RepoGateLiveTests).
@@ -1159,64 +1160,6 @@ class RemediationMessageTests(unittest.TestCase):
             assert_remediation_is_safe("pip install --break-system-packages foo")
         # Negated warnings are fine.
         assert_remediation_is_safe("Do not use sudo pip or pip --break-system-packages.")
-
-
-class ResolvePythonTests(unittest.TestCase):
-    def test_builders_use_resolve_python_not_bare_python3(self):
-        for rel in (
-            "tools/frontend-vendor/build.mjs",
-            "tools/pdf-viewer/build.mjs",
-            "tools/research-graph/build.mjs",
-            "frontend-app/scripts/build.mjs",
-        ):
-            text = (_PROJECT / rel).read_text(encoding="utf-8")
-            self.assertIn("resolvePython()", text)
-            self.assertNotIn('spawnSync(\n  "python3"', text)
-            self.assertNotIn("spawnSync('python3'", text)
-            self.assertNotIn('spawnSync("python3"', text)
-
-    def test_resolve_python_module_windows_candidates(self):
-        script = r"""
-import { createRequire } from "node:module";
-const require = createRequire(import.meta.url);
-const path = require("node:path");
-const fs = require("node:fs");
-const src = fs.readFileSync(path.resolve("tools/resolve-python3.mjs"), "utf8");
-if (!src.includes("Windows") || !src.includes("py.exe")) {
-  throw new Error("missing Windows py launcher candidate");
-}
-if (!src.includes("resolvePython")) throw new Error("missing resolvePython export");
-if (src.includes('spawnSync("python3"')) throw new Error("bare python3 spawn");
-console.log("ok");
-"""
-        proc = subprocess.run(
-            ["node", "--input-type=module", "-e", script],
-            cwd=str(_PROJECT),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("ok", proc.stdout)
-
-    def test_resolve_python_runs_on_host(self):
-        proc = subprocess.run(
-            [
-                "node",
-                "--input-type=module",
-                "-e",
-                "import { resolvePython } from './tools/resolve-python3.mjs'; "
-                "const p = resolvePython(); "
-                "if (!p.executable.startsWith('/')) process.exit(2); "
-                "console.log(p.executable);",
-            ],
-            cwd=str(_PROJECT),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertTrue(proc.stdout.strip().startswith("/"))
 
 
 class NpmIslandTests(unittest.TestCase):
@@ -2523,7 +2466,7 @@ def _vue_gate_fixture(tmp: str | Path) -> Path:
         "frontend/vue/BUILD-MANIFEST.json",
         "frontend/vue/prks-vue.js",
         "frontend/index.html",
-        "frontend/sw.js",
+        "frontend/sw.source.js",
     ):
         dest = root / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -2532,7 +2475,7 @@ def _vue_gate_fixture(tmp: str | Path) -> Path:
 
 
 class VueProductionGateTests(unittest.TestCase):
-    def test_committed_vue_bundle_passes(self):
+    def test_built_vue_bundle_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
             result = validate_vue_production(_vue_gate_fixture(tmp))
         self.assertTrue(result.ok, result.issues)
@@ -2578,7 +2521,7 @@ class VueProductionGateTests(unittest.TestCase):
             pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
             pkg["engines"]["node"] = ">=24 <25"
             pkg_path.write_text(json.dumps(pkg), encoding="utf-8")
-            result = validate_vue_production(root)
+            result = validate_vue_source(root)
         self.assertFalse(result.ok)
         self.assertTrue(any(issue.code == "vue_node_toolchain" for issue in result.issues))
 
@@ -2589,7 +2532,7 @@ class VueProductionGateTests(unittest.TestCase):
             lock = json.loads(lock_path.read_text(encoding="utf-8"))
             lock["packages"][""]["engines"]["node"] = ">=24 <25"
             lock_path.write_text(json.dumps(lock), encoding="utf-8")
-            result = validate_vue_production(root)
+            result = validate_vue_source(root)
         self.assertFalse(result.ok)
         self.assertTrue(any(issue.code == "vue_lock_engines" for issue in result.issues))
 

@@ -198,7 +198,8 @@
     /**
      * Gives `show` the marks of the Work's Passages on one file, and again
      * when they change. The list is read from the server once, then only
-     * when the server answered a Passage operation or a file changed.
+     * when the server answered a Passage operation, a file changed or the
+     * connection returned.
      * `shown()` gives the document of the reader; call `repaint` on the
      * returned stop function when it changes.
      */
@@ -207,35 +208,78 @@
         let waiting = [];
         let run = 0;
         let owed = true;
+        let fresh = false;
+        let reading = 0;
         let stopped = false;
         const queued = () => Promise.resolve()
             .then(() => root.prksSync.store.listOperations())
             .then(rows => (Array.isArray(rows) ? rows : []), () => []);
+        /* Only the title is editable, so a title write moves no mark. */
+        const movesMarks = op => !!op && op.entity_type === 'passage' && op.operation !== 'SET_PASSAGE_FIELDS';
+        /* A Work merge moves Passages without changing the Work their waiting writes name. */
+        const names = op => !!op && op.entity_type === 'passage' && (workOf(op) === workId ||
+            (!!op.payload && op.payload.asset_id === assetId) ||
+            (Array.isArray(held) && held.some(row => row && row.id === op.entity_id)));
+        const ours = op => movesMarks(op) && names(op);
+        /* A title refused because the Passage is gone: another device deleted it. */
+        const goneBy = op => !!op && !!op.server_result && op.server_result.code === 'ENTITY_NOT_FOUND' &&
+            (names(op) || held === null || reading > 0);
         const unsettledIds = queue => queue
-            .filter(op => op && op.entity_type === 'passage' && workOf(op) === workId &&
-                (op.status === 'pending' || op.status === 'syncing'))
+            .filter(op => ours(op) && (op.status === 'pending' || op.status === 'syncing'))
             .map(op => op.op_id);
-        async function refresh(whole) {
+        /* One list read per piece of evidence: a queue change alone waits for the read on its way. */
+        let evidence = 0;
+        let reader = null;
+        function load(queue) {
+            if (reader && reader.evidence === evidence) return reader.read;
+            // A shared request can be one that started before the answer.
+            const newer = fresh;
+            const unrecorded = queue.some(op => op && op.operation === 'CREATE_WORK' &&
+                op.entity_id === workId && op.status !== 'acknowledged');
+            const read = unrecorded ? Promise.resolve([]) : (async () => {
+                reading += 1;
+                try {
+                    const result = await readWorkPassages(workId, newer ? { requestPolicy: { dedupe: false } } : undefined);
+                    return result && Array.isArray(result.value) ? result.value : null;
+                } catch (_) {
+                    return null;
+                } finally {
+                    reading -= 1;
+                }
+            })();
+            const entry = { evidence, read };
+            reader = entry;
+            // A failed read is tried again on the next queue change.
+            void read.then(list => { if (list === null && reader === entry) reader = null; });
+            return read;
+        }
+        async function refresh(whole, answered) {
             if (whole) owed = true;
+            if (answered) fresh = true;
+            if (whole || answered) evidence += 1;
             const mine = ++run;
             let queue = await queued();
             if (stopped || mine !== run) return;
             const now = unsettledIds(queue);
-            if (owed || held === null || waiting.some(id => now.indexOf(id) === -1)) {
-                const unrecorded = queue.some(op => op && op.operation === 'CREATE_WORK' &&
-                    op.entity_id === workId && op.status !== 'acknowledged');
-                let read = [];
-                if (!unrecorded) {
-                    read = await Promise.resolve().then(() => readWorkPassages(workId))
-                        .then(result => (result && Array.isArray(result.value) ? result.value : null), () => null);
-                }
+            if (waiting.some(id => now.indexOf(id) === -1)) {
+                owed = true;
+                fresh = true;
+                evidence += 1;
+            }
+            waiting = now;
+            if (owed || held === null) {
+                const basis = evidence;
+                const read = await load(queue);
                 if (stopped || mine !== run) return;
-                if (read !== null) owed = false;
+                if (read !== null && basis === evidence) {
+                    owed = false;
+                    fresh = false;
+                }
                 held = read;
                 queue = await queued();
                 if (stopped || mine !== run) return;
+                waiting = unsettledIds(queue);
             }
-            waiting = unsettledIds(queue);
             show(markersOf(effectiveWorkPassages(held || [], queue, workId), assetId,
                 typeof shown === 'function' ? shown() : null));
         }
@@ -244,7 +288,21 @@
             stops.push(root.prksSync.subscribe(function (event) {
                 /* An answer from this tab or another one: a queue read that raced it may never have seen the operation. */
                 const answer = event && (event.relayed || event);
-                void refresh(!!(answer && answer.acknowledged && answer.op && answer.op.entity_type === 'passage'));
+                const op = answer && answer.acknowledged ? answer.op : null;
+                // A list still on its way may hold a Passage that this answer names.
+                const marked = ours(op) || (movesMarks(op) && (held === null || reading > 0)) ||
+                    goneBy(event && event.refused);
+                void refresh(marked, marked);
+            }));
+        }
+        if (typeof root.prksOfflineRuntimeSubscribe === 'function') {
+            /* Another device may have changed the list while this one was offline. */
+            const online = state => state === undefined || state === 'online';
+            let connected = online(typeof root.prksOfflineRuntimeState === 'function' ? root.prksOfflineRuntimeState() : undefined);
+            stops.push(root.prksOfflineRuntimeSubscribe(function (state) {
+                const was = connected;
+                connected = online(state);
+                if (!was && connected) void refresh(true, true);
             }));
         }
         void refresh(true);
@@ -294,6 +352,18 @@
         return capture;
     }
 
+    // PDF text markup subtypes: highlight, underline, squiggly, strikeout.
+    const TEXT_MARKUP_TYPES = [9, 10, 11, 12];
+    const TEXT_MARKUP_NAMES = /^(highlight|underline|squiggly|strike(out)?)$/;
+
+    /* Whether the annotation marks text. A shape or ink only covers an area of the page. */
+    function quotableAnnotation(raw) {
+        if (!raw || typeof raw !== 'object') return false;
+        if (Array.isArray(raw.segmentRects) && raw.segmentRects.length) return true;
+        if (TEXT_MARKUP_TYPES.indexOf(Number(raw.type)) !== -1) return true;
+        return [raw.type, raw.subtype].some(name => typeof name === 'string' && TEXT_MARKUP_NAMES.test(name.toLowerCase()));
+    }
+
     /* The rectangles of a markup annotation as the viewer stores it, each as two corners. */
     function rectsOfAnnotation(raw) {
         if (!raw || typeof raw !== 'object') return [];
@@ -316,17 +386,32 @@
 
     /**
      * How many Passages a delete of the Work removes, or null when only the
-     * server can tell: a cached list can miss captures made elsewhere.
+     * server can tell: a cached list can miss captures made elsewhere. The
+     * server names their ids only, so no file of the Work is read.
      */
     async function countWorkPassages(workId) {
         try {
-            const read = await readWorkPassages(workId);
-            if (!read || read.source !== 'server' || !Array.isArray(read.value)) return null;
-            const operations = await sync().store.listOperations();
-            return effectiveWorkPassages(read.value, operations, workId).length;
+            const store = sync().store;
+            const before = waitingPassageOps(await store.listOperations());
+            const res = await root.prksRequest('/api/works/' + encodeURIComponent(workId) + '/passage-ids');
+            const body = res && res.ok ? await res.json() : null;
+            if (!body || !Array.isArray(body.ids) || !body.ids.every(id => typeof id === 'string')) return null;
+            const operations = await store.listOperations();
+            // An operation the server answered during the read may be in neither the list nor the queue.
+            if (waitingPassageOps(operations) !== before) return null;
+            const ids = new Set(body.ids);
+            unsettled(operations, 'CREATE_PASSAGE').filter(awaitsServer)
+                .forEach(op => { if (workOf(op) === workId) ids.add(op.entity_id); });
+            unsettled(operations, 'DELETE_PASSAGE').filter(awaitsServer).forEach(op => ids.delete(op.entity_id));
+            return ids.size;
         } catch (_) {
             return null;
         }
+    }
+
+    function waitingPassageOps(operations) {
+        return (operations || []).filter(op => op && op.entity_type === 'passage' && awaitsServer(op))
+            .map(op => op.op_id).sort().join(' ');
     }
 
     async function write(run) {
@@ -351,13 +436,17 @@
     const waits = op => op.status === 'pending' || op.status === 'syncing';
 
     /* An edit of an unsent annotation write replaces it under another
-     * operation id, so the capture is ordered by the annotation, not by an id. */
+     * operation id, so the capture is ordered by the annotation, not by an id.
+     * A deletion queued after the capture waits for it instead. */
     function createReadyToSend(capture, byId) {
         const annotation = capture.payload && capture.payload.annotation_id;
         if (!annotation) return true;
+        const workId = capture.local_context && capture.local_context.work_id;
         for (const other of byId.values()) {
-            if (other.entity_type === 'work' && other.payload &&
-                other.payload.annotation_id === annotation && waits(other)) return false;
+            if (other.entity_type !== 'work' || other.entity_id !== workId || !other.payload ||
+                other.payload.annotation_id !== annotation || !waits(other)) continue;
+            if (other.operation === 'DELETE_PDF_ANNOTATION' && (other.sequence || 0) > (capture.sequence || 0)) continue;
+            return false;
         }
         return true;
     }
@@ -447,6 +536,7 @@
         prksWatchPassageMarkers: watchPassageMarkers,
         prksPassageCaptureFromSelection: captureFromSelection,
         prksPassageRectsOfAnnotation: rectsOfAnnotation,
+        prksPassageQuotableAnnotation: quotableAnnotation,
         prksCountWorkPassages: countWorkPassages,
         prksCreatePassageDurably: createPassageDurably,
         prksSavePassageTitleDurably: savePassageTitleDurably,

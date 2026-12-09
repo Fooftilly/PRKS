@@ -74,6 +74,15 @@ jobs:
           set -o pipefail
           python3 scripts/formal/dafny_mutants.py | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      # The differential tests read the built frontend/js/sync-reconcile.js.
+      - name: Build the frontend from the lockfiles
+        uses: ./.github/actions/frontend-build
+
       - name: Compile the model to JS
         id: compile
         if: always()

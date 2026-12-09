@@ -48,7 +48,7 @@ ADVISORY: dict[str, dict[str, list[str]]] = {
         "Export SPDX SBOM from built image", "Scan the exported SBOM with Grype (advisory vulnerabilities)",
         "Validate and summarize runtime vulnerability signals"]},
     "visual-regression-pilot.yml": {"visual": [
-        "Verify fresh Vue build matches checked-in runtime assets", "Capture and compare five synthetic app surfaces"]},
+        "Build the frontend from the lockfiles", "Capture and compare five synthetic app surfaces"]},
     "e2e-selection-shadow.yml": {"shadow": [
         "Compute the gate plan", "Compare the coverage-map selection with the gate plan"]},
     "static-analysis.yml": {
