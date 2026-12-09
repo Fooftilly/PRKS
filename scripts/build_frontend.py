@@ -290,7 +290,7 @@ def check(root: Path) -> list[str]:
         problems.extend(differences(record.get("files") or {}, output_files(root, island)))
     final = stamp.get("final") or {}
     if final.get("inputs") != final_inputs(root):
-        problems.append(f"stale: {', '.join(FINAL_INPUTS)} changed after the build")
+        problems.append(f"stale: the final-step inputs ({', '.join(FINAL_INPUTS)}) changed after the build")
     if not problems:
         for rel, text in final_outputs(root).items():
             path = root / rel
