@@ -129,9 +129,11 @@ ROUTES = (
     route("POST", "/api/saved-views", create, outcome=Outcome.KEYED, contract=Operation(
         "createSavedView", "Save a named search definition", _TAG,
         {201: ok(SavedView, "Created."),
-         400: error("Domain refusal: wrong type, empty or too long name, or an incomplete or invalid "
-                    "search definition."),
-         409: error("Name already used, or the library has the maximum number of Saved Views.")},
+         200: ok(SavedView, "The same request key and body again: the recorded Saved View; nothing changed."),
+         400: error("Missing or invalid PRKS-Request-Key, or a domain refusal: wrong type, empty or too "
+                    "long name, or an incomplete or invalid search definition."),
+         409: error("Request key already used for another request (REQUEST_KEY_REUSED), name already "
+                    "used, or the library has the maximum number of Saved Views.")},
         request=body(SavedViewCreateRequest))),
     route("GET", _ID, view, contract=Operation(
         "getSavedView", "Read one Saved View", _TAG,

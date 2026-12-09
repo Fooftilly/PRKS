@@ -14167,6 +14167,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same request key and body again: the recorded Saved View; nothing changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedView"];
+                };
+            };
             /** @description Created. */
             201: {
                 headers: {
@@ -14176,7 +14185,7 @@ export interface operations {
                     "application/json": components["schemas"]["SavedView"];
                 };
             };
-            /** @description Domain refusal: wrong type, empty or too long name, or an incomplete or invalid search definition. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description Missing or invalid PRKS-Request-Key, or a domain refusal: wrong type, empty or too long name, or an incomplete or invalid search definition. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -14187,7 +14196,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description Name already used, or the library has the maximum number of Saved Views. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description Request key already used for another request (REQUEST_KEY_REUSED), name already used, or the library has the maximum number of Saved Views. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -9651,6 +9651,16 @@
           }
         },
         "responses": {
+          "200": {
+            "description": "The same request key and body again: the recorded Saved View; nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedView"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Created.",
             "content": {
@@ -9662,7 +9672,7 @@
             }
           },
           "400": {
-            "description": "Domain refusal: wrong type, empty or too long name, or an incomplete or invalid search definition. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "Missing or invalid PRKS-Request-Key, or a domain refusal: wrong type, empty or too long name, or an incomplete or invalid search definition. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -9678,7 +9688,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "409": {
-            "description": "Name already used, or the library has the maximum number of Saved Views. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "Request key already used for another request (REQUEST_KEY_REUSED), name already used, or the library has the maximum number of Saved Views. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
