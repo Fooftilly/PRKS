@@ -952,13 +952,13 @@ async function scenarioARefusedCaptureOfALeftPaneAlertsNobody() {
     let current = true;
     const ctx = { isCurrent: function () { return current; } };
     const runtime = { mode: 'work', passageSource: { asset_id: 'AS-left' }, pageLabels: null };
-    const answer = prksPdfPassageCaptureRequest(ctx, { id: 'work-left' }, runtime, 1)({ text: 'words' });
+    const answer = prksPdfPassageCaptureRequest(ctx, { id: 'work-left' }, runtime, 1)()({ text: 'words' });
     current = false;
     refuse(new Error('write_failed'));
     assertEq('the refused capture answers false', await answer, false);
     assertEq('no alert over the route that replaced it', alerts.length, 0);
     current = true;
-    const shown = prksPdfPassageCaptureRequest(ctx, { id: 'work-left' }, runtime, 1)({ text: 'words' });
+    const shown = prksPdfPassageCaptureRequest(ctx, { id: 'work-left' }, runtime, 1)()({ text: 'words' });
     refuse(new Error('write_failed'));
     await shown;
     assertEq('the pane that still shows the Work hears the refusal', alerts.join(), 'passages.capture.refused');
@@ -1124,6 +1124,66 @@ async function scenarioACorrectionBelongsToTheCaptureThatStartedIt() {
     moved.restore();
 }
 
+async function scenarioASelectionKeepsTheCorrectionHeldWhenItStarted() {
+    const captures = [];
+    const h = annotationQuoteHarness({
+        create: function (capture) { captures.push(capture); return Promise.resolve(); },
+    });
+    const request = prksPdfPassageCaptureRequest(h.owner, { id: 'work-q' }, h.pdf, 1);
+    const deliver = request();
+    const chosen = { passageId: 'PS-old', assetId: 'AS-q' };
+    h.pdf.passageCorrection = chosen;
+    assertEq('the selection read after the choice is saved', await answered(deliver({ text: 'words' })), true);
+    assertEq('a selection started before the choice corrects nothing', captures[0].corrects_passage_id, undefined);
+    assertEq('the chosen correction stays for the next capture', h.pdf.passageCorrection, chosen);
+    const next = request();
+    assertEq('the next selection is saved', await answered(next({ text: 'words' })), true);
+    assertEq('the next selection corrects the chosen Passage', captures[1].corrects_passage_id, 'PS-old');
+    h.restore();
+}
+
+async function scenarioAnOlderRefusedCaptureDoesNotTakeBackALaterCorrection() {
+    const savedSync = window.prksSync;
+    const savedTabs = global.prksGetTabContext;
+    window.prksSync = { changed: function () {} };
+    const writes = [];
+    const h = annotationQuoteHarness({
+        create: function (capture) {
+            return new Promise(function (resolve, reject) { writes.push({ capture: capture, resolve: resolve, reject: reject }); });
+        },
+    });
+    h.pdf.viewerFilePath = '/api/assets/AS-q/content';
+    global.prksGetTabContext = function () { return h.owner; };
+    const choose = function (passageId) {
+        return window.prksSetPdfPassageCorrection('tab-q', 1, 'work-q', 'AS-q', passageId);
+    };
+    assertEq('the reader takes the first correction', choose('PS-a'), true);
+    const older = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
+    h.read(['words']);
+    await settle();
+    choose('PS-b');
+    const newer = prksPdfPassageCaptureRequest(h.owner, { id: 'work-q' }, h.pdf, 1)()({ text: 'words' });
+    writes[0].reject({ prksLocalStoreCode: 'write_failed' });
+    writes[1].resolve();
+    await answered(older);
+    await answered(newer);
+    assertEq('the older capture named the first correction', writes[0].capture.corrects_passage_id, 'PS-a');
+    assertEq('the newer capture named the second correction', writes[1].capture.corrects_passage_id, 'PS-b');
+    assertEq('an older refusal does not take back a correction after a later one was used', h.pdf.passageCorrection, null);
+
+    choose('PS-c');
+    const cancelled = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
+    h.read(['words']);
+    await settle();
+    choose('');
+    writes[2].reject({ prksLocalStoreCode: 'write_failed' });
+    await answered(cancelled);
+    assertEq('a refusal after the reader ended the correction does not take it back', h.pdf.passageCorrection, null);
+    h.restore();
+    global.prksGetTabContext = savedTabs;
+    window.prksSync = savedSync;
+}
+
 async function scenarioALocallyRefusedCorrectionStaysForTheRetry() {
     const savedSync = window.prksSync;
     let published = 0;
@@ -1204,7 +1264,7 @@ async function scenarioAParkedPaneFinishesItsQuoteWithoutAlerts() {
     window.prksCreatePassageDurably = function () { return new Promise(function (_, reject) { refuseShown = reject; }); };
     global.prksAlertDialog = function (o) { alerts.push(o.message); return Promise.resolve(); };
     const runtime = { mode: 'work', passageSource: { asset_id: 'AS-s' }, pageLabels: null };
-    const selection = prksPdfPassageCaptureRequest(shown, { id: 'work-s' }, runtime, 1)({ text: 'words' });
+    const selection = prksPdfPassageCaptureRequest(shown, { id: 'work-s' }, runtime, 1)()({ text: 'words' });
     shown.suspended = true;
     refuseShown(new Error('write_failed'));
     await answered(selection);
@@ -1246,6 +1306,8 @@ async function main() {
     await scenarioAParkedPaneFinishesItsQuoteWithoutAlerts();
     await scenarioACorrectionBelongsToTheCaptureThatStartedIt();
     await scenarioALocallyRefusedCorrectionStaysForTheRetry();
+    await scenarioASelectionKeepsTheCorrectionHeldWhenItStarted();
+    await scenarioAnOlderRefusedCaptureDoesNotTakeBackALaterCorrection();
     console.log((failed ? 'FAILED ' : 'OK ') + passed + ' passed, ' + failed + ' failed');
     process.exit(failed ? 1 : 0);
 }

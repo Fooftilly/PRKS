@@ -4337,26 +4337,40 @@ function prksSavePdfPassage(workId, runtime, selection, annotationId, stillShown
     }
     const target = correction && correction.assetId === capture.asset_id &&
         runtime.passageCorrection === correction ? correction : null;
+    let turn = 0;
     if (target) {
         capture.corrects_passage_id = target.passageId;
         // The queue tells the Work panel about the capture before the write settles.
-        runtime.passageCorrection = null;
+        turn = prksHoldPdfPassageCorrection(runtime, null);
     }
     return window.prksCreatePassageDurably(capture).then(function () { return true; }, function (err) {
-        if (target) prksKeepRefusedPdfPassageCorrection(runtime, target, err);
+        if (target) prksKeepRefusedPdfPassageCorrection(runtime, target, turn, err);
         refuse(prksI18n.t(window.prksPassageRefusalKey(err, 'passages.capture.refused')));
         return false;
     });
 }
 
 /**
- * The device refused the capture, so the correction was not used: the reader
- * holds it again unless another one took its place or its Passage is being
- * deleted. The panel reads the reader's correction again on a queue change.
+ * Sets the correction the reader holds. The answer counts every change, so a
+ * refused capture can tell whether the reader changed it since.
  */
-function prksKeepRefusedPdfPassageCorrection(runtime, target, err) {
+function prksHoldPdfPassageCorrection(runtime, correction) {
+    runtime.passageCorrection = correction;
+    runtime._passageCorrectionTurn = (runtime._passageCorrectionTurn || 0) + 1;
+    return runtime._passageCorrectionTurn;
+}
+
+/**
+ * The device refused the capture, so the correction was not used: the reader
+ * holds it again unless the reader changed its correction since `turn` or the
+ * Passage is being deleted. The panel reads the reader's correction again on
+ * a queue change.
+ */
+function prksKeepRefusedPdfPassageCorrection(runtime, target, turn, err) {
     const gone = !!err && err.prksLocalStoreCode === 'entity_deleted';
-    if (!runtime._destroyed && runtime.passageCorrection === null && !gone) runtime.passageCorrection = target;
+    if (!runtime._destroyed && runtime._passageCorrectionTurn === turn && !gone) {
+        prksHoldPdfPassageCorrection(runtime, target);
+    }
     if (window.prksSync && typeof window.prksSync.changed === 'function') window.prksSync.changed();
 }
 
@@ -4366,14 +4380,21 @@ function prksPdfPaneShown(ctx, generation) {
     return typeof ctx.isCurrent !== 'function' || ctx.isCurrent(generation);
 }
 
-/** Saves the reader's text selection as a Passage of the file the viewer shows. */
+/**
+ * Starts a capture of the reader's text selection when the user activates
+ * Save as Passage. The answer saves the selection once the viewer has read
+ * it, with the correction the reader held at activation.
+ */
 function prksPdfPassageCaptureRequest(ctx, work, runtime, generation) {
-    return function (selection) {
-        if (!runtime || runtime._destroyed || runtime.mode !== 'work') return false;
-        if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation)) return false;
-        return prksSavePdfPassage(work.id, runtime, selection, undefined, function () {
-            return prksPdfPaneShown(ctx, generation);
-        }, runtime.passageCorrection);
+    return function () {
+        const correction = runtime ? runtime.passageCorrection : null;
+        return function (selection) {
+            if (!runtime || runtime._destroyed || runtime.mode !== 'work') return false;
+            if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation)) return false;
+            return prksSavePdfPassage(work.id, runtime, selection, undefined, function () {
+                return prksPdfPaneShown(ctx, generation);
+            }, correction);
+        };
     };
 }
 
@@ -4462,7 +4483,7 @@ function prksPdfRuntimeShowing(tabId, generation, workId, assetId) {
 window.prksSetPdfPassageCorrection = function (tabId, generation, workId, assetId, passageId) {
     const runtime = prksPdfRuntimeShowing(tabId, generation, workId, assetId || '');
     if (!runtime) return false;
-    runtime.passageCorrection = passageId ? { passageId: String(passageId), assetId: String(assetId) } : null;
+    prksHoldPdfPassageCorrection(runtime, passageId ? { passageId: String(passageId), assetId: String(assetId) } : null);
     return true;
 };
 

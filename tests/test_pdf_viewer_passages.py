@@ -101,10 +101,16 @@ class PdfViewerPassageTests(unittest.TestCase):
         self.assertIn("correction.assetId === capture.asset_id", save)
         self.assertIn("runtime.passageCorrection === correction", save)
         self.assertIn("capture.corrects_passage_id = target.passageId", save)
-        self.assertLess(save.index("runtime.passageCorrection = null"), save.index("prksCreatePassageDurably(capture)"))
-        self.assertNotIn("runtime.passageCorrection = target", save)
+        self.assertLess(
+            save.index("turn = prksHoldPdfPassageCorrection(runtime, null)"),
+            save.index("prksCreatePassageDurably(capture)"),
+        )
+        keep = source[source.index("function prksKeepRefusedPdfPassageCorrection("):]
+        self.assertIn("runtime._passageCorrectionTurn === turn", keep[: keep.index("\n}\n")])
         request = source[source.index("function prksPdfPassageCaptureRequest("):]
-        self.assertIn("}, runtime.passageCorrection);", request[: request.index("\n}\n")])
+        request = request[: request.index("\n}\n")]
+        self.assertLess(request.index("const correction = runtime ? runtime.passageCorrection : null;"),
+                        request.index("return function (selection) {"))
         setter = source[source.index("window.prksSetPdfPassageCorrection = function"):]
         setter = setter[: setter.index("\n};\n")]
         self.assertIn("prksPdfRuntimeShowing(tabId, generation, workId, assetId || '')", setter)
