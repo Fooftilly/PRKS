@@ -74,6 +74,7 @@ type PdfWindow = Window & {
       annId: string
       comment?: string
       pageIndex?: number
+      quotable?: boolean
       generation?: number
     }) => boolean
     destroy: () => void
@@ -379,7 +380,10 @@ describe('work PDF adapter', () => {
       annId: 'A',
       comment: 'from A',
       epoch: ticketA.epoch,
+      quotable: false,
     })
+    runtime.openAnnotationPopup?.({ annId: 'A', quotable: true })
+    expect(readWorkPdfAnnotationPopup(ctx).quotable).toBe(true)
     const saves: string[] = []
     const closes: string[] = []
     pdfWindow.savePdfAnnotationComment = (_owner, text) => {
@@ -587,12 +591,20 @@ describe('Passage from the annotation popup', () => {
     delete host.savePdfAnnotationAsPassage
   })
 
-  it('hands the popup ticket to the classic writer', () => {
+  it('hands the popup ticket to the classic writer and gives its answer', async () => {
     const calls: unknown[][] = []
-    host.savePdfAnnotationAsPassage = (...args: unknown[]) => calls.push(args)
+    host.savePdfAnnotationAsPassage = (...args: unknown[]) => {
+      calls.push(args)
+      return Promise.resolve(true)
+    }
     const ctx = owner(true)
-    expect(intentQuoteWorkPdfAnnotationPopup(ctx, ticket)).toBe(true)
+    expect(await intentQuoteWorkPdfAnnotationPopup(ctx, ticket)).toBe(true)
     expect(calls).toEqual([[ctx, ticket]])
+  })
+
+  it('answers false when the classic writer fails', async () => {
+    host.savePdfAnnotationAsPassage = () => Promise.reject(new Error('lost'))
+    expect(await intentQuoteWorkPdfAnnotationPopup(owner(true), ticket)).toBe(false)
   })
 
   it('does nothing for a popup that is gone or another generation', () => {

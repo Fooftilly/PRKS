@@ -2,6 +2,22 @@
 
 This file governs the shipped `frontend/` runtime. It applies on top of the root `AGENTS.md`. Vue/TypeScript source in `frontend-app/` has its own `frontend-app/AGENTS.md`; load both only when a change crosses the bridge, shared workspace/runtime ownership, or offline/sync behavior. Classic/Vue window crossings are declared in `frontend-app/env.d.ts` and checked by `frontend-app/src/bridge-crossings.test.ts`; their owners are in `docs/frontend-migration-boundaries.md`. A new crossing gets its declaration there. `DESIGN.md` is authoritative for UI and interaction; read the sections for the component you change.
 
+## Code Review Rules
+
+- Trace changed navigation, editor, PDF and workspace behavior through the
+  owning TabContext. Check late completions, changed generations, unmount,
+  split views, unsaved edits and leave guards. Flag writes or repainting
+  against a replaced owner, lost drafts or unreleased owner resources.
+- Follow a changed mutation from user intent to durable enqueue, server
+  outcome, acknowledgement and reload/reconnect. Check retry, conflict,
+  multi-tab ordering and overlay convergence against the applicable
+  Offline / PWA contracts. Flag duplicate writes, premature success, lost
+  intent, stale bases or caches treated as canonical.
+- For route, request, cache and Vue bridge changes, check the canonical
+  owners defined below. Flag parallel state or request paths that diverge
+  from the owner contract. For user-visible changes, verify the affected
+  workflow against `DESIGN.md`, including loading, refusal and recovery.
+
 ## Vue application
 
 ### Build and ownership
@@ -129,7 +145,7 @@ Use the transactional backend bulk mutation wherever one exists; never substitut
 
 ### Leave guards and drafts
 
-- Person profile and Work metadata editor drafts are TabContext runtime state, never persisted. Research Project editor drafts are page state that `features/projects/drafts.ts` also writes to editor recovery storage (kind `project-record`). Focusing another pane never prompts. Anything that replaces, unmounts, parks or destroys a context with a dirty draft preflights through `prksTabLeave` (`frontend/js/tab-leave.js`). Rejection is an atomic no-op. Batch operations preflight all affected contexts first; concurrent attempts on one owner are serialized; `prksRenderTabRoute` does not ask again after approval.
+- Person profile, Work metadata and Passage title (`ctx.ui.passageTitleDraft`) editor drafts are TabContext runtime state, never persisted. Research Project editor drafts are page state that `features/projects/drafts.ts` also writes to editor recovery storage (kind `project-record`). Focusing another pane never prompts. Anything that replaces, unmounts, parks or destroys a context with a dirty draft preflights through `prksTabLeave` (`frontend/js/tab-leave.js`). Rejection is an atomic no-op. Batch operations preflight all affected contexts first; concurrent attempts on one owner are serialized; `prksRenderTabRoute` does not ask again after approval.
 - Person and Person Group editor state lives on the owning TabContext (`ctx.ui.personGroupIndex`, `personGroupEditing` / `personGroupMembersEditing`, which are mutually exclusive), never in a `window` singleton or module map. People-library search is the Vue index's local state plus sessionStorage `prks-people-library-filter`.
 
 ### Persistence

@@ -8,9 +8,12 @@ files:
 
 # Library-scoped SQL filters every row by its Library
 
-One PostgreSQL database and one data root serve every Library. Row-level
-security is not enabled (`docs/postgresql-architecture.md`), so nothing in
-PostgreSQL stops a statement from reading or changing another Library's rows.
+One PostgreSQL database and one data root serve every Library. PostgreSQL
+forces row-level security on tables with a `library_id` column
+(`docs/postgresql-architecture.md` §9.4 and `backend/AGENTS.md`, Library
+isolation). A correctly scoped transaction has that additional protection.
+Explicit Library predicates remain required; do not treat their omission as
+proof of a cross-Library disclosure without tracing the actual scope.
 `library_command` (`backend/domain/identity/library_scope.py`) checks the
 actor, the capability, maintenance and the acted-on epoch. `library_query`
 checks the actor and `READ_LIBRARY` and reads the current epoch. It does not
@@ -64,9 +67,10 @@ Exceptions:
   and instance-level maintenance (for example the search rebuild's walk over
   every row of `prks.libraries`).
 
-Any other cross-Library statement is a violation unless the PR says why
-next to it, in a comment or the docstring. Ordinary Library domain reads and
-writes have no exception.
+Use the reviewed instance-scope boundary and caller registry when a block
+must see other Libraries or NULL-Library rows, as specified in
+`backend/AGENTS.md`. A comment alone is not authorization to widen scope.
+Ordinary Library domain reads and writes have no exception.
 
 ## What satisfies it
 
@@ -83,7 +87,8 @@ rows unchanged afterwards). Existing tests show the pattern:
 
 ## Example
 
-Incorrect: the join and the subquery read every Library's rows.
+Incorrect: the join and subquery omit the required explicit Library
+predicates. Row-level security still applies in a correctly scoped transaction.
 
 ```python
 _OWNER_SQL: LiteralString = """
@@ -110,8 +115,8 @@ WHERE k.library_id = %(library_id)s
 
 ## Why it matters
 
-Library data is private to its members (#310). A missing predicate leaks
-another Library's titles, notes or names, or lets an editor of one Library
-change or delete rows in another. Tests that use only one Library still pass.
+Library data is private to its members (#310). Explicit predicates and
+row-level security are complementary isolation controls. Tests that use
+only one Library cannot establish the cross-Library isolation contract.
 `AGENTS.md` ("Layout", `backend/domain/identity/`) asks for the predicate and
 the negative test on every command and query.

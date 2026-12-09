@@ -602,6 +602,7 @@ function ViewerTree({
                                                                     options.onPassageCaptureRequest
                                                                 }
                                                                 passageCaptureLabel={options.passageCaptureLabel}
+                                                                passageCaptureBusyLabel={options.passageCaptureBusyLabel}
                                                             />
                                                         )}
                                                     />

@@ -182,10 +182,15 @@ function sliceBetween(source, startMarker, endMarker) {
     return source.slice(start, end);
 }
 
-const initPdfViewerForWork = loadScript(
-    pdfSource + '\nmodule.exports = { initPdfViewerForWork: initPdfViewerForWork };\n',
+const worksPdf = loadScript(
+    pdfSource + '\nmodule.exports = { initPdfViewerForWork: initPdfViewerForWork, ' +
+        'prksReadPdfPassageSource: prksReadPdfPassageSource, ' +
+        'prksPdfPassageCaptureRequest: prksPdfPassageCaptureRequest };\n',
     'works-pdf.cjs'
-).initPdfViewerForWork;
+);
+const initPdfViewerForWork = worksPdf.initPdfViewerForWork;
+const prksReadPdfPassageSource = worksPdf.prksReadPdfPassageSource;
+const prksPdfPassageCaptureRequest = worksPdf.prksPdfPassageCaptureRequest;
 
 function loadRouteFlush(app) {
     const body = sliceBetween(
@@ -901,9 +906,247 @@ async function scenarioPassagePageNeedsTheDocumentOfThePassage() {
     assertEq('no page when the source read is of another file', show({ source_sha256: 'hash-b' }), false);
 }
 
+async function scenarioGoToPageReadsAMissingDocumentAgain() {
+    const previous = window.prksReadAssetPages;
+    let reads = 0;
+    let fail = true;
+    window.prksReadAssetPages = function (id) {
+        reads += 1;
+        if (fail) return Promise.reject(new Error('offline'));
+        return Promise.resolve({ value: { asset_id: id, document_version: 'doc-b', source_sha256: 'hash-b',
+            content_url: '/api/assets/' + id + '/content' } });
+    };
+    resetWorld();
+    const pane = openTab('passage');
+    initPdfViewerForWork(pane.ctx, { id: 'work-passage', file_path: '/api/assets/AS-passage/content' });
+    flushLiveTimers();
+    await settle();
+    const runtime = pane.ctx.getResource('pdf');
+    const went = [];
+    runtime.viewer.goToPage = function (page) { went.push(page); };
+    const show = function () {
+        return window.prksShowWorkPdfPage('passage', pane.ctx.generation, 'work-passage', 'AS-passage', 3, { source_sha256: 'hash-b' });
+    };
+    assertEq('the first read of the document failed', JSON.stringify([reads, runtime.passageSource]), '[1,null]');
+    fail = false;
+    assertEq('no page while the document is unknown', show(), false);
+    assertEq('a second click while that read runs starts no other one', show(), false);
+    await settle();
+    assertEq('Go to page read the document again', reads, 2);
+    assertEq('the next Go to page shows the page', show(), true);
+    assertEq('page shown', went.join(','), '4');
+    window.prksReadAssetPages = previous;
+}
+
+async function scenarioARefusedCaptureOfALeftPaneAlertsNobody() {
+    const saved = {
+        create: window.prksCreatePassageDurably, from: window.prksPassageCaptureFromSelection,
+        key: window.prksPassageRefusalKey, alert: global.prksAlertDialog,
+    };
+    const alerts = [];
+    let refuse = null;
+    window.prksPassageCaptureFromSelection = function () { return { passage_id: 'PS-left' }; };
+    window.prksPassageRefusalKey = function (err, fallback) { return fallback; };
+    window.prksCreatePassageDurably = function () { return new Promise(function (_, reject) { refuse = reject; }); };
+    global.prksAlertDialog = function (options) { alerts.push(options.message); return Promise.resolve(); };
+    let current = true;
+    const ctx = { isCurrent: function () { return current; } };
+    const runtime = { mode: 'work', passageSource: { asset_id: 'AS-left' }, pageLabels: null };
+    const answer = prksPdfPassageCaptureRequest(ctx, { id: 'work-left' }, runtime, 1)({ text: 'words' });
+    current = false;
+    refuse(new Error('write_failed'));
+    assertEq('the refused capture answers false', await answer, false);
+    assertEq('no alert over the route that replaced it', alerts.length, 0);
+    current = true;
+    const shown = prksPdfPassageCaptureRequest(ctx, { id: 'work-left' }, runtime, 1)({ text: 'words' });
+    refuse(new Error('write_failed'));
+    await shown;
+    assertEq('the pane that still shows the Work hears the refusal', alerts.join(), 'passages.capture.refused');
+    window.prksCreatePassageDurably = saved.create;
+    window.prksPassageCaptureFromSelection = saved.from;
+    window.prksPassageRefusalKey = saved.key;
+    global.prksAlertDialog = saved.alert;
+}
+
+async function scenarioOnlyTheLatestDocumentReadDecides() {
+    const answers = {};
+    const previous = window.prksReadAssetPages;
+    window.prksReadAssetPages = function (id) {
+        return new Promise(function (resolve) { answers[id] = resolve; });
+    };
+    const viewer = {};
+    const runtime = { viewer: viewer, viewerFilePath: '/api/assets/AS-a/content' };
+    const pages = function (id) { return { value: { asset_id: id, content_url: '/api/assets/' + id + '/content' } }; };
+    // Two exports rebind the same viewer to new keys; their reads answer in reverse order.
+    runtime.viewerStoredExport = { viewer: viewer, path: '/api/assets/AS-b/content' };
+    prksReadPdfPassageSource('/api/assets/AS-b/content', runtime);
+    runtime.viewerStoredExport = { viewer: viewer, path: '/api/assets/AS-c/content' };
+    prksReadPdfPassageSource('/api/assets/AS-c/content', runtime);
+    answers['AS-c'](pages('AS-c'));
+    await settle();
+    assertEq('the latest read gives the document', runtime.passageSource && runtime.passageSource.asset_id, 'AS-c');
+    answers['AS-b'](pages('AS-b'));
+    await settle();
+    assertEq('an earlier read answering later changes nothing',
+        runtime.passageSource && runtime.passageSource.asset_id, 'AS-c');
+    window.prksReadAssetPages = previous;
+}
+
+// A promise that never settles lets node exit 0 before the summary: race it.
+// The real timer: this file stubs the global one.
+function answered(promise) {
+    return Promise.race([promise, new Promise(function (resolve) { require('timers').setTimeout(resolve, 3000, 'stalled'); })]);
+}
+
+function annotationQuoteHarness(options) {
+    const opts = options || {};
+    const saved = {
+        create: window.prksCreatePassageDurably, from: window.prksPassageCaptureFromSelection,
+        rects: window.prksPassageRectsOfAnnotation, quotable: window.prksPassageQuotableAnnotation,
+        key: window.prksPassageRefusalKey, alert: global.prksAlertDialog,
+    };
+    const created = [];
+    const alerts = [];
+    const reads = [];
+    const read = function (text) { reads.splice(0).forEach(function (resolve) { resolve(text); }); };
+    let annotations = [{ id: 'ann-q', pageIndex: 0, raw: {} }];
+    window.prksPassageRectsOfAnnotation = function () { return [{ x: 1, y: 1, width: 2, height: 2 }]; };
+    window.prksPassageQuotableAnnotation = function () { return opts.quotable !== false; };
+    window.prksPassageCaptureFromSelection = function (_work, _source, selection) {
+        return selection.text.length ? { passage_id: 'PS-' + (created.length + 1) } : null;
+    };
+    window.prksPassageRefusalKey = function (err, fallback) { return fallback; };
+    window.prksCreatePassageDurably = opts.create || function (capture) {
+        created.push(capture.passage_id);
+        return Promise.resolve();
+    };
+    global.prksAlertDialog = function (o) { alerts.push(o.message); return Promise.resolve(); };
+    const viewer = {
+        getAnnotations: function () { return annotations; },
+        readTextUnder: function () { return new Promise(function (resolve) { reads.push(resolve); }); },
+    };
+    const pdf = {
+        mode: 'work', workId: 'work-q', viewer: viewer, passageSource: { asset_id: 'AS-q' }, pageLabels: null,
+        captureAnnotationPopupTicket: function (captured) { return captured; },
+        annotationUnsaved: function () { return opts.unsaved === true; },
+    };
+    const owner = {
+        destroyed: false, suspended: false,
+        isCurrent: function () { return true; }, getResource: function () { return pdf; },
+    };
+    return {
+        created: created, alerts: alerts, read: read, pdf: pdf, owner: owner,
+        ticket: { generation: 1, annId: 'ann-q', epoch: 1 },
+        removeAnnotation: function () { annotations = []; },
+        restore: function () {
+            window.prksCreatePassageDurably = saved.create;
+            window.prksPassageCaptureFromSelection = saved.from;
+            window.prksPassageRectsOfAnnotation = saved.rects;
+            window.prksPassageQuotableAnnotation = saved.quotable;
+            window.prksPassageRefusalKey = saved.key;
+            global.prksAlertDialog = saved.alert;
+        },
+    };
+}
+
+async function scenarioARepeatedAnnotationQuoteSavesOnePassage() {
+    const h = annotationQuoteHarness();
+    const first = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
+    const second = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
+    h.read(['words']);
+    assertEq('the first activation saves the Passage', await answered(first), true);
+    assertEq('an activation while it runs is refused', await answered(second), false);
+    assertEq('one Passage is queued', h.created.join(), 'PS-1');
+    const again = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
+    h.read(['words']);
+    assertEq('a later activation saves again', await answered(again), true);
+    h.restore();
+}
+
+async function scenarioOnlyTextMarkupIsQuoted() {
+    const h = annotationQuoteHarness({ quotable: false });
+    assertEq('a shape is not quoted', await answered(window.savePdfAnnotationAsPassage(h.owner, h.ticket)), false);
+    assertEq('no Passage for a shape', h.created.length, 0);
+    h.restore();
+}
+
+async function scenarioAHighlightThatFailedToSaveIsNotQuoted() {
+    const rolledBack = annotationQuoteHarness();
+    let failWrite = null;
+    rolledBack.pdf._annotationDurableWriteChain = new Promise(function (resolve) { failWrite = resolve; });
+    const answer = window.savePdfAnnotationAsPassage(rolledBack.owner, rolledBack.ticket);
+    rolledBack.read(['words']);
+    await settle();
+    // The failed create rolls the highlight off the page, then the chain settles.
+    rolledBack.removeAnnotation();
+    failWrite();
+    assertEq('a rolled-back highlight is not quoted', await answered(answer), false);
+    assertEq('no Passage names it', rolledBack.created.length, 0);
+    assertEq('the reader hears why', rolledBack.alerts.join(), 'passages.capture.annotationUnsaved');
+    rolledBack.restore();
+
+    const unsaved = annotationQuoteHarness({ unsaved: true });
+    const kept = window.savePdfAnnotationAsPassage(unsaved.owner, unsaved.ticket);
+    unsaved.read(['words']);
+    assertEq('a highlight left unsaved on the page is not quoted', await answered(kept), false);
+    assertEq('no Passage names the unsaved highlight', unsaved.created.length, 0);
+    assertEq('the reader hears why it was not saved', unsaved.alerts.join(), 'passages.capture.annotationUnsaved');
+    unsaved.restore();
+}
+
+async function scenarioAParkedPaneFinishesItsQuoteWithoutAlerts() {
+    const h = annotationQuoteHarness();
+    const answer = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
+    h.owner.suspended = true;
+    h.read(['words']);
+    assertEq('a valid quote of a parked pane is saved', await answered(answer), true);
+    assertEq('its Passage is queued', h.created.join(), 'PS-1');
+    const empty = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
+    h.read([]);
+    assertEq('a refused quote of a parked pane answers false', await answered(empty), false);
+    assertEq('no alert over the tab that replaced it', h.alerts.length, 0);
+    h.restore();
+
+    let refuse = null;
+    const late = annotationQuoteHarness({
+        create: function () { return new Promise(function (_, reject) { refuse = reject; }); },
+    });
+    const refused = window.savePdfAnnotationAsPassage(late.owner, late.ticket);
+    late.read(['words']);
+    await settle();
+    late.owner.suspended = true;
+    refuse(new Error('write_failed'));
+    assertEq('a late refusal answers false', await answered(refused), false);
+    assertEq('a late refusal opens no alert over another tab', late.alerts.length, 0);
+    late.restore();
+
+    const shown = { suspended: false, isCurrent: function () { return true; } };
+    let refuseShown = null;
+    const savedCreate = window.prksCreatePassageDurably;
+    const savedFrom = window.prksPassageCaptureFromSelection;
+    const savedAlert = global.prksAlertDialog;
+    const savedKey = window.prksPassageRefusalKey;
+    const alerts = [];
+    window.prksPassageRefusalKey = function (err, fallback) { return fallback; };
+    window.prksPassageCaptureFromSelection = function () { return { passage_id: 'PS-s' }; };
+    window.prksCreatePassageDurably = function () { return new Promise(function (_, reject) { refuseShown = reject; }); };
+    global.prksAlertDialog = function (o) { alerts.push(o.message); return Promise.resolve(); };
+    const runtime = { mode: 'work', passageSource: { asset_id: 'AS-s' }, pageLabels: null };
+    const selection = prksPdfPassageCaptureRequest(shown, { id: 'work-s' }, runtime, 1)({ text: 'words' });
+    shown.suspended = true;
+    refuseShown(new Error('write_failed'));
+    await answered(selection);
+    assertEq('a selection refused after the pane parked opens no alert', alerts.length, 0);
+    window.prksCreatePassageDurably = savedCreate;
+    window.prksPassageCaptureFromSelection = savedFrom;
+    global.prksAlertDialog = savedAlert;
+    window.prksPassageRefusalKey = savedKey;
+}
+
 async function main() {
     assertPdfSourceContract();
     const app = fs.readFileSync(path.join(rootDir, 'frontend/js/app.js'), 'utf8');
+    await scenarioOnlyTheLatestDocumentReadDecides();
     await scenarioCurrentMount();
     await scenarioCancelledDeferredSetup();
     await scenarioStaleCallback();
@@ -923,6 +1166,12 @@ async function main() {
     await scenarioStaleCompletion();
     await scenarioWarmPendingLeave();
     await scenarioPassagePageNeedsTheDocumentOfThePassage();
+    await scenarioGoToPageReadsAMissingDocumentAgain();
+    await scenarioARefusedCaptureOfALeftPaneAlertsNobody();
+    await scenarioARepeatedAnnotationQuoteSavesOnePassage();
+    await scenarioOnlyTextMarkupIsQuoted();
+    await scenarioAHighlightThatFailedToSaveIsNotQuoted();
+    await scenarioAParkedPaneFinishesItsQuoteWithoutAlerts();
     console.log((failed ? 'FAILED ' : 'OK ') + passed + ' passed, ' + failed + ' failed');
     process.exit(failed ? 1 : 0);
 }

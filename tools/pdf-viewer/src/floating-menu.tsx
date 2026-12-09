@@ -28,12 +28,14 @@ export function MenuButton({
     className,
     title,
     'aria-label': ariaLabel,
+    busy = false,
     children,
 }: {
     onActivate: () => void;
     className?: string;
     title: string;
     'aria-label': string;
+    busy?: boolean;
     children: ReactNode;
 }) {
     const skipClick = useRef(false);
@@ -46,6 +48,8 @@ export function MenuButton({
             className={className}
             title={title}
             aria-label={ariaLabel}
+            disabled={busy}
+            aria-busy={busy || undefined}
             onPointerDownCapture={(event) => {
                 skipClick.current = false;
                 event.preventDefault();

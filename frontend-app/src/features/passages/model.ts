@@ -55,18 +55,30 @@ export function pageReference(row: PassageRow): string {
 
 /** The labels the pages show now, when PRKS knows them and they are not the captured labels. */
 export function currentReference(row: PassageRow): string {
-  const first = row.current_page_label_start
-  const last = row.current_page_label_end
-  if (row.source_state !== 'current' || !first || !last) return ''
+  const first = row.current_page_label_start ?? ''
+  const last = row.current_page_label_end ?? ''
+  // Both empty is also the answer for a file the server could not read.
+  if (row.source_state !== 'current' || (!first && !last)) return ''
   if (first === row.page_label_start && last === row.page_label_end) return ''
-  return row.page_index_start === row.page_index_end
-    ? t('passages.nowPage', { label: first })
-    : t('passages.nowPages', { first, last })
+  if (row.page_index_start === row.page_index_end) return t('passages.nowPage', { label: first })
+  return t('passages.nowPages', {
+    first: first || t('passages.unlabeledPage', { page: row.page_index_start + 1 }),
+    last: last || t('passages.unlabeledPage', { page: row.page_index_end + 1 }),
+  })
 }
 
 /** What a control or a dialog calls the Passage. */
 export function passageName(row: PassageRow): string {
   return row.title || t('passages.untitled', { quote: excerpt(row.quote, 60) })
+}
+
+export const TITLE_MAX = 240
+/** Python's `str.split()` whitespace, as local-store.js `PY_SPACE` reads a title before it counts it. */
+const STORED_SPACES = /[\t\n\v\f\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/
+
+/** Whether the store refuses the title as too long: it counts characters after it joins the words with one space. */
+export function titleTooLong(text: string): boolean {
+  return Array.from(text.split(STORED_SPACES).filter(Boolean).join(' ')).length > TITLE_MAX
 }
 
 /** The Asset that a managed PDF path names; empty for any other path. */

@@ -25,7 +25,16 @@ async function main() {
         'an unknown count still warns');
     delete global.prksCountWorkPassages;
     assert.equal(await asked(undefined), base + ' It also deletes any Passages on its files.');
-    console.log('5 passed, 0 failed');
+
+    let current = true;
+    const opened = [];
+    global.prksTabContextOwnsEntityRoute = () => current;
+    global.prksCountWorkPassages = async () => { current = false; return 2; };
+    global.prksConfirmDestructive = async options => { opened.push(options); return true; };
+    await deleteWork('W-1', { generation: 1, isCurrent: () => current });
+    assert.deepEqual(opened, [], 'a count read after the user left the Work opens no confirmation');
+    delete global.prksTabContextOwnsEntityRoute;
+    console.log('6 passed, 0 failed');
 }
 
 main().catch(error => { console.error(error); process.exit(1); });

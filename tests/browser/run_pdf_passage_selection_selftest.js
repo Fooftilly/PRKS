@@ -8,7 +8,7 @@ const rootDir = path.resolve(__dirname, '../..');
 const modulePath = path.join(rootDir, 'tools/pdf-viewer/src/passage-selection.ts');
 
 const runner = `
-import { passageSelection, textSlicesUnder } from ${JSON.stringify(modulePath)};
+import { passageSelection, oneCaptureAtATime, sameSelection, textSlicesUnder } from ${JSON.stringify(modulePath)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
 const rect = (x, y, width, height) => ({ origin: { x, y }, size: { width, height } });
@@ -50,6 +50,63 @@ check('a character under two rectangles is read once',
 check('a rectangle over no text gives no slice', textSlicesUnder(4, geometry, [[200, 200, 300, 300]]), []);
 check('a rectangle that is not four numbers is left out', textSlicesUnder(4, geometry, [[1, 2, 3], null]), []);
 check('a page without geometry gives no slice', textSlicesUnder(4, null, [[0, 0, 500, 500]]), []);
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const place = [{ pageIndex: 0, rect: rect(1, 2, 3, 4), segmentRects: [] }];
+const heard = [];
+const pending = [];
+const capture = oneCaptureAtATime();
+const read = (done, failed) => pending.push({ done, failed });
+check('a capture starts', capture(read, place, (selection) => heard.push(selection)), true);
+check('a second activation while the text is read starts nothing', capture(read, place, (selection) => heard.push(selection)), false);
+pending[0].done(['words']);
+await settle();
+check('the host hears the one selection', heard.slice(), [{ text: ['words'], pages: [{ pageIndex: 0, rects: [[1, 2, 4, 6]] }] }]);
+check('after the answer a new capture starts', capture(read, place, (selection) => heard.push(selection)), true);
+pending[1].done(['  ']);
+await settle();
+check('the host hears that a selection without text cannot be saved', heard[1], null);
+capture(read, place, (selection) => heard.push(selection));
+pending[2].failed();
+await settle();
+check('the host hears that the text could not be read', heard[2], null);
+check('after a failure a new capture starts', capture(read, place, () => undefined), true);
+
+const states = [];
+const shown = oneCaptureAtATime((busy) => states.push(busy));
+const waiting = [];
+let answer = null;
+const saved = [];
+shown((done, failed) => waiting.push({ done, failed }), place, (selection) => {
+    states.push(selection === null ? 'none' : 'heard');
+    return new Promise((resolve) => { answer = resolve; });
+}, (ok) => saved.push(ok));
+check('the control is busy while the text is read', states.slice(), [true]);
+waiting[0].done(['words']);
+await settle();
+check('the control stays busy while the host saves', states.slice(), [true, 'heard']);
+check('a second activation while the host saves starts nothing', shown(read, place, () => true), false);
+answer(true);
+await settle();
+check('the control is idle once the host saved', states.slice(), [true, 'heard', false]);
+check('the menu hears that the capture was saved', saved.slice(), [true]);
+shown((done, failed) => waiting.push({ done, failed }), place, () => false, (ok) => saved.push(ok));
+waiting[1].done(['words']);
+await settle();
+check('the menu hears that the host refused the capture', saved.slice(), [true, false]);
+shown((done, failed) => waiting.push({ done, failed }), place, () => Promise.reject(new Error('quota')), (ok) => saved.push(ok));
+waiting[2].done(['words']);
+await settle();
+check('a failed save is no saved capture', saved.slice(), [true, false, false]);
+shown((done, failed) => waiting.push({ done, failed }), place, () => { states.push('none'); }, (ok) => saved.push(ok));
+waiting[3].failed();
+await settle();
+check('a failed read leaves the control idle and saves nothing', [states.slice(-2), saved.slice(-1)], [['none', false], [false]]);
+
+const box = (x) => ({ pageIndex: 0, rect: rect(x, 2, 3, 4), segmentRects: [rect(x, 2, 3, 4)] });
+check('the same place is the same selection', sameSelection([box(1)], [box(1)]), true);
+check('another place is another selection', sameSelection([box(1)], [box(5)]), false);
+check('no selection is not the one that was saved', sameSelection([], [box(1)]), false);
 
 console.log(JSON.stringify(rows));
 `;

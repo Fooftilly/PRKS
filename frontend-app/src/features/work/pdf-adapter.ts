@@ -85,6 +85,8 @@ export interface WorkPdfAnnotationPopupRead {
   meta: string
   epoch: number
   deletable: boolean
+  /** The annotation marks text, so the popup can save that text as a Passage. */
+  quotable: boolean
 }
 
 export interface WorkPdfAnnotationDrawerItem {
@@ -314,6 +316,7 @@ const EMPTY_ANNOTATION_POPUP: WorkPdfAnnotationPopupRead = {
   meta: '',
   epoch: 0,
   deletable: false,
+  quotable: false,
 }
 
 /** Reflects the pdf runtime's comment popup. Does not keep a copy. */
@@ -335,6 +338,7 @@ export function readWorkPdfAnnotationPopup(
     meta: read.open && read.meta != null ? String(read.meta) : '',
     epoch: typeof read.epoch === 'number' ? read.epoch : 0,
     deletable: !!(read.open && read.deletable),
+    quotable: !!(read.open && read.quotable),
   }
 }
 
@@ -362,7 +366,7 @@ type AnnotationPopupWindow = PdfWindow & {
     options: { annId: string; generation: number; reason: string },
   ) => void
   deletePdfAnnotationFromEditor?: (ctx: WorkPdfOwner, captured: WorkPdfAnnotationPopupCapture) => void
-  savePdfAnnotationAsPassage?: (ctx: WorkPdfOwner, captured: WorkPdfAnnotationPopupCapture) => void
+  savePdfAnnotationAsPassage?: (ctx: WorkPdfOwner, captured: WorkPdfAnnotationPopupCapture) => Promise<boolean>
 }
 
 export function intentSaveWorkPdfAnnotationComment(
@@ -399,16 +403,20 @@ export function intentDeleteWorkPdfAnnotationPopup(
   return true
 }
 
-/** Saves the text under the popup's annotation as a Passage. The popup stays open. */
+/**
+ * Saves the text under the popup's annotation as a Passage. The popup stays
+ * open. Resolves true once the Passage waits to be sent.
+ */
 export function intentQuoteWorkPdfAnnotationPopup(
   ctx: WorkPdfOwner | null | undefined,
   captured: WorkPdfAnnotationPopupCapture | null | undefined,
-): boolean {
+): false | Promise<boolean> {
   if (!ctx || !popupRuntime(ctx, captured) || !captured) return false
   const quote = (globalThis as AnnotationPopupWindow).savePdfAnnotationAsPassage
   if (typeof quote !== 'function') return false
-  void quote(ctx, captured)
-  return true
+  return Promise.resolve()
+    .then(() => quote(ctx, captured))
+    .then((saved) => saved === true, () => false)
 }
 
 const EMPTY_ANNOTATION_DRAWER: WorkPdfAnnotationDrawerRead = {

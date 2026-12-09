@@ -228,12 +228,19 @@ class CommandLineTests(RootPairingTestCase):
         proc = self.spawn("worker", "--testing", "--storage-root", root, conninfo=self.harness.conninfo(name))
         try:
             deadline = time.monotonic() + 60
-            while self.db_state(name).generation < 2:
+            # The database commits before the marker is replaced (§11.1).
+            # Wait for the second write before comparing the two states.
+            while self.marker(root).start_state.generation < 2:
                 self.assertIsNone(proc.poll(), "the worker exited before it started")
-                self.assertLess(time.monotonic(), deadline, "the worker never bumped")
+                self.assertLess(time.monotonic(), deadline, "the worker never bumped the root marker")
                 time.sleep(0.2)
-            self.assertEqual(self.db_state(name), self.marker(root).start_state)
+            self.assertIsNone(proc.poll(), "the worker exited before it started")
+            state = self.db_state(name)
+            self.assertEqual(state.generation, 2)
+            self.assertEqual(state, self.marker(root).start_state)
         finally:
             proc.send_signal(signal.SIGTERM)
             _out, err = proc.communicate(timeout=60)
         self.assertEqual(proc.returncode, 0, err)
+        self.assertEqual(self.db_state(name), state)
+        self.assertEqual(self.marker(root).start_state, state)
