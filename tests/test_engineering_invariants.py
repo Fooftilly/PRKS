@@ -79,6 +79,9 @@ class EngineeringInvariantTests(unittest.TestCase):
                 "INSERT INTO prks.works (id, t) VALUES (1, 'a;b') ON CONFLICT (id) DO UPDATE SET updated_at = now()",
                 revisions),
             "settings after an inheritance marker": ("TRUNCATE prks.tags *, prks.library_settings", settings),
+            "settings through a quoted alias": ('update prks.library_settings as "s" set value = 1', settings),
+            "work touch through a quoted alias": (
+                'update prks.works as "w" set updated_at = now() where "w".library_id = %(library_id)s', revisions),
         }
         for label, (statement, owner) in cases.items():
             with self.subTest(case=label):
@@ -92,6 +95,9 @@ class EngineeringInvariantTests(unittest.TestCase):
             "psycopg": 'X = sql.SQL("UPDATE {} SET updated_at = now()").format(sql.Identifier("prks", "works"))\n',
             "psycopg delete": 'X = sql.SQL("DELETE FROM {} WHERE true").format(target)\n',
             "unreadable": "X = 'UPDATE prks.works SET updated_at + 1'\n",
+            "unreadable lower case": "X = 'update prks.works w x set title = 1'\n",
+            "composed member of a grouped target": (
+                'X = f"UPDATE prks.works SET (last_opened_at, {column}) = (now(), now()) WHERE true"\n'),
         }
         for label, source in composed.items():
             with self.subTest(case=label):
@@ -115,6 +121,8 @@ class EngineeringInvariantTests(unittest.TestCase):
             "M = 'INSERT INTO prks.works (id) VALUES (1); "
             "INSERT INTO prks.tags (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET updated_at = now()'\n"
             "N = 'TRUNCATE prks.tags *, prks.people'\n"
+            "O = 'update prks.works as \"w\" set title = 1 where \"w\".id = 1'\n"
+            "P = 'Could not update the Work; set it again'\n"
         )
         self.assertEqual(checker.check_source(allowed, "backend/domain/new_feature.py"), [])
 

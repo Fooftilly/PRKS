@@ -1,10 +1,22 @@
 """Read the tables and columns that SQL text in Python source writes.
 
-The reader works on text, not on a full SQL grammar. It reads every form
-PostgreSQL accepts for the statements it knows: any keyword case, comments,
-quoted names, ``ONLY``, aliases, grouped ``SET`` targets and subqueries
-inside ``SET`` items. A statement it cannot read raises ``ValueError``, so a
-check built on it fails closed.
+The reader works on text, not on a full SQL grammar. It reads this subset,
+in any keyword case, with comments and quoted names anywhere:
+
+- ``UPDATE [ONLY] table [*] [[AS] alias] SET ...``: single and grouped
+  targets, subqueries inside SET items. A target Python composes, alone or
+  inside a group, may be any column (``DYNAMIC``).
+- ``INSERT INTO``, ``DELETE FROM [ONLY]``, ``MERGE INTO`` and ``TRUNCATE``
+  lists (with ``*``): the target table. ``ON CONFLICT DO UPDATE`` and each
+  MERGE ``THEN UPDATE`` also name the columns they assign.
+- Text Python assembles in one expression: f-strings, ``+``, ``%``,
+  ``.format``, ``.join`` over a literal list and ``psycopg.sql``.
+
+An UPDATE that reads as a statement but not as this subset raises
+``ValueError``, so a check built on it fails closed. Limits: dollar-quoted
+strings, SQL kept in database functions, and statements whose pieces live
+in separate Python expressions are not read; a fragment that ends at
+UPDATE is refused instead.
 """
 
 from __future__ import annotations
@@ -19,13 +31,15 @@ from typing import NamedTuple, TypeGuard
 # RETURNING are all optional.
 _UPDATE = re.compile(r"""\bUPDATE\s+(?:ONLY\s+)?(?:"?(?P<schema>\w+)"?\s*\.\s*)?"""
                      r"""(?:"?(?P<table>\w+)"?|(?P<composed>\{\w*\}|%s|%\(\w+\)s))"""
-                     r"""(?:\s*\*)?(?:\s+(?:AS\s+)?(?!SET\b)\w+)?\s+SET\b\s*""", re.IGNORECASE)
+                     r"""(?:\s*\*)?(?:\s+(?:AS\s+)?(?!SET\b)(?:\w+|"[^"]+"))?\s+SET\b\s*""", re.IGNORECASE)
 # Every UPDATE that is not part of FOR UPDATE, ON CONFLICT DO UPDATE, a
-# trigger event or a foreign key action must be a statement _UPDATE reads.
-# Any case: PostgreSQL keywords are case-insensitive. An upper-case UPDATE
-# the parser cannot read fails the audit; in another case it may be prose
-# ("Update the fields"), so it counts only when it reads as a statement.
+# MERGE action, a trigger event or a foreign key action must be a statement
+# _UPDATE reads. Keywords are case-insensitive, so case does not tell a
+# statement from prose ("Update the fields"): an UPDATE followed by a name and
+# then SET in the same statement is a statement, and so is any upper-case
+# UPDATE. One of those that _UPDATE cannot read fails the audit.
 _UPDATE_WORD = re.compile(r"\bUPDATE\b", re.IGNORECASE)
+_UPDATE_STATEMENT = re.compile(r"""UPDATE\s+(?:ONLY\s+)?["\w{%][^;]*?\bSET\b""", re.IGNORECASE | re.DOTALL)
 _NOT_A_STATEMENT_BEFORE = re.compile(r"\b(?:FOR|DO|OR|ON|BEFORE|AFTER|KEY|INSTEAD\s+OF|THEN)\s*$", re.IGNORECASE)
 _NOT_A_STATEMENT_AFTER = re.compile(r"\s+(?:OF|NOTHING|CASCADE|RESTRICT|NO\s+ACTION|SET\s+(?:NULL|DEFAULT))\b"
                                     r"""|\s*[^\s\w"{%]""", re.IGNORECASE)  # or prose: "UPDATE … SET"
@@ -35,6 +49,7 @@ _CLAUSE_END = re.compile(r"(?:FROM|WHERE|RETURNING)\b", re.IGNORECASE)
 _SINGLE_TARGET = re.compile(r'\s*"?(\w+)"?\s*=', re.DOTALL)
 _COMPOSED_COLUMN = re.compile(r"\s*(?:\{\w*\}|%s|%\(\w+\)s)\s*(?:=|$)")  # a column or a whole list
 _TUPLE_TARGET = re.compile(r'\s*\(([^()]*)\)\s*=', re.DOTALL)
+_COMPOSED_MEMBER = re.compile(r"\{\w*\}|%s|%\(\w+\)s")
 DYNAMIC = "*"  # a SET list the code appends at run time: it may write any column
 
 
@@ -85,7 +100,7 @@ def updates(sql: str) -> list[tuple[str, set[str]]]:
         if _NOT_A_STATEMENT_AFTER.match(sql, word.end()):
             continue
         update = _UPDATE.match(sql, word.start())
-        if update is None and word.group(0) != "UPDATE":
+        if update is None and word.group(0) != "UPDATE" and not _UPDATE_STATEMENT.match(sql, word.start()):
             continue
         if update is None:
             raise ValueError("unresolved UPDATE: %r" % sql[word.start(): word.start() + 80])
@@ -202,7 +217,8 @@ def set_columns(item: str) -> frozenset[str]:
     if single:
         return frozenset({single.group(1).lower()})
     if many:
-        return frozenset(part.strip().strip('"').lower() for part in many.group(1).split(","))
+        return frozenset(DYNAMIC if _COMPOSED_MEMBER.fullmatch(part.strip()) else part.strip().strip('"').lower()
+                         for part in many.group(1).split(","))
     raise ValueError("unparsed SET item: %r" % item)
 
 
