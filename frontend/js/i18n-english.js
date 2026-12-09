@@ -1515,6 +1515,7 @@ var prksI18nEnglish = (function() {
 			pages: "Pages {{first}}–{{last}} (PDF {{page}}–{{lastPage}})",
 			nowPage: "Now page {{label}}",
 			nowPages: "Now pages {{first}}–{{last}}",
+			unlabeledPage: "PDF {{page}}",
 			pdfPage: "PDF page {{page}}",
 			pdfPages: "PDF pages {{page}}–{{lastPage}}",
 			wholeQuote: "Show the whole quote",
@@ -1559,7 +1560,8 @@ var prksI18nEnglish = (function() {
 				"failed": "The Passage was not saved",
 				"refused": "PRKS could not save this Passage.",
 				"nothing": "The selection has no text that PRKS can save.",
-				"noDocument": "PRKS has not read this file yet. Connect to the server and open the Work again."
+				"noDocument": "PRKS has not read this file yet. Connect to the server and open the Work again.",
+				"annotationUnsaved": "The annotation was not saved, so PRKS cannot save its text as a Passage."
 			}
 		},
 		"./locales/en/people.json": {

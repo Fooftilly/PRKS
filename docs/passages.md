@@ -175,13 +175,17 @@ The comment popup of a highlight or another text markup has **Save as
 Passage** too. The quote is the text of the page under the rectangles of the
 annotation (`readTextUnder` of the viewer), the geometry is those rectangles,
 and `annotation_id` names the annotation. The popup stays open. An annotation
-that PRKS has not sent yet is sent before the capture.
+that PRKS has not sent yet is sent before the capture. A shape, ink or a note
+marks no text, so its popup has no Save as Passage. A highlight that PRKS
+could not save on the device is refused with a message: no row names it.
+A refusal that comes after the tab was parked or left opens no alert.
 
 The Work panel lists the Work's Passages under **Passages**: the title, the
 quote, the captured page label with the PDF position, and whether the text is
 a transcription, the file was replaced, or the capture waits for the server.
 A row names the page by the label it had at capture. When the page shows
-another label now, the row adds **Now page** with that label. The list reads
+another label now, the row adds **Now page** with that label. An end of a
+range with no label now shows its PDF position. The list reads
 again after a page-label save and after the reader loads other bytes of the
 file.
 

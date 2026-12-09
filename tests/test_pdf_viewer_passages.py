@@ -95,6 +95,13 @@ class PdfViewerPassageTests(unittest.TestCase):
         self.assertLess(stored, quote.index("prksSavePdfPassage("))
 
 
+    def test_the_runtime_names_a_highlight_whose_create_failed(self):
+        source = WORKS_PDF.read_text(encoding="utf-8")
+        hook = source[source.index("runtime.annotationUnsaved = function (annId) {"):]
+        hook = hook[: hook.index("};")]
+        self.assertIn("localSaveFailures.get(", hook)
+        self.assertIn("failure.created", hook)
+
     def test_a_saved_export_reads_the_document_again(self):
         # The export changes the bytes and can move them to a new key: the held
         # and cached document must follow, or a capture names the old one.

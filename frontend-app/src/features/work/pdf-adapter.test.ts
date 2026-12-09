@@ -74,6 +74,7 @@ type PdfWindow = Window & {
       annId: string
       comment?: string
       pageIndex?: number
+      quotable?: boolean
       generation?: number
     }) => boolean
     destroy: () => void
@@ -379,7 +380,10 @@ describe('work PDF adapter', () => {
       annId: 'A',
       comment: 'from A',
       epoch: ticketA.epoch,
+      quotable: false,
     })
+    runtime.openAnnotationPopup?.({ annId: 'A', quotable: true })
+    expect(readWorkPdfAnnotationPopup(ctx).quotable).toBe(true)
     const saves: string[] = []
     const closes: string[] = []
     pdfWindow.savePdfAnnotationComment = (_owner, text) => {

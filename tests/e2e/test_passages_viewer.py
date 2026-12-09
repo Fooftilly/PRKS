@@ -179,8 +179,8 @@ class PassageViewerTests(unittest.TestCase):
         self.assertEqual(len(stored), 1)
         self.assertEqual(stored[0]["annotation_id"], annotation_id)
         self.assertEqual(stored[0]["capture_method"], "pdf_text")
-        self.assertTrue(stored[0]["quote"].strip())
-        self.assertIn(stored[0]["quote"].split()[0], row.locator("blockquote").inner_text())
+        # The drag marks words 0..2 of the fixture: the quote is that text, not text near it.
+        self.assertEqual(" ".join(stored[0]["quote"].split()), "Hello page one")
         self.assertTrue(popup.is_visible(), "saving a Passage keeps the comment popup")
 
     def test_a_passage_keeps_its_captured_label_and_names_the_label_the_page_shows_now(self):

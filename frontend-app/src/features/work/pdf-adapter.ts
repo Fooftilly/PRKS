@@ -85,6 +85,8 @@ export interface WorkPdfAnnotationPopupRead {
   meta: string
   epoch: number
   deletable: boolean
+  /** The annotation marks text, so the popup can save that text as a Passage. */
+  quotable: boolean
 }
 
 export interface WorkPdfAnnotationDrawerItem {
@@ -314,6 +316,7 @@ const EMPTY_ANNOTATION_POPUP: WorkPdfAnnotationPopupRead = {
   meta: '',
   epoch: 0,
   deletable: false,
+  quotable: false,
 }
 
 /** Reflects the pdf runtime's comment popup. Does not keep a copy. */
@@ -335,6 +338,7 @@ export function readWorkPdfAnnotationPopup(
     meta: read.open && read.meta != null ? String(read.meta) : '',
     epoch: typeof read.epoch === 'number' ? read.epoch : 0,
     deletable: !!(read.open && read.deletable),
+    quotable: !!(read.open && read.quotable),
   }
 }
 

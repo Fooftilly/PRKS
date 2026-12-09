@@ -206,6 +206,18 @@
         return capture;
     }
 
+    // PDF text markup subtypes: highlight, underline, squiggly, strikeout.
+    const TEXT_MARKUP_TYPES = [9, 10, 11, 12];
+    const TEXT_MARKUP_NAMES = /^(highlight|underline|squiggly|strike(out)?)$/;
+
+    /* Whether the annotation marks text. A shape or ink only covers an area of the page. */
+    function quotableAnnotation(raw) {
+        if (!raw || typeof raw !== 'object') return false;
+        if (Array.isArray(raw.segmentRects) && raw.segmentRects.length) return true;
+        if (TEXT_MARKUP_TYPES.indexOf(Number(raw.type)) !== -1) return true;
+        return [raw.type, raw.subtype].some(name => typeof name === 'string' && TEXT_MARKUP_NAMES.test(name.toLowerCase()));
+    }
+
     /* The rectangles of a markup annotation as the viewer stores it, each as two corners. */
     function rectsOfAnnotation(raw) {
         if (!raw || typeof raw !== 'object') return [];
@@ -376,6 +388,7 @@
         prksWatchPassageSources: watchPassageSources,
         prksPassageCaptureFromSelection: captureFromSelection,
         prksPassageRectsOfAnnotation: rectsOfAnnotation,
+        prksPassageQuotableAnnotation: quotableAnnotation,
         prksCountWorkPassages: countWorkPassages,
         prksCreatePassageDurably: createPassageDurably,
         prksSavePassageTitleDurably: savePassageTitleDurably,

@@ -476,6 +476,17 @@ async function aMarkupAnnotationBecomesACaptureThatNamesIt() {
     assert.deepEqual(globalThis.prksPassageRectsOfAnnotation({ segmentRects: [box(1, 2, 0, 4)] }), []);
     assert.deepEqual(globalThis.prksPassageRectsOfAnnotation(null), []);
 
+    // Only text markup marks text: a shape around a paragraph never did.
+    const quotable = globalThis.prksPassageQuotableAnnotation;
+    assert.equal(quotable(raw), true, "segments are text markup");
+    assert.equal(quotable({ type: 9, rect: box(1, 2, 3, 4) }), true, "a highlight");
+    assert.equal(quotable({ type: 12, rect: box(1, 2, 3, 4) }), true, "a strikeout");
+    assert.equal(quotable({ subtype: "Underline", rect: box(1, 2, 3, 4) }), true);
+    assert.equal(quotable({ type: 5, rect: box(1, 2, 300, 400) }), false, "a square");
+    assert.equal(quotable({ type: "circle", rect: box(1, 2, 300, 400) }), false);
+    assert.equal(quotable({ type: 15, inkList: [[1, 2]] }), false, "ink");
+    assert.equal(quotable(null), false);
+
     const made = globalThis.prksPassageCaptureFromSelection(WORK, SOURCE,
         { text: ["under the", "highlight"], pages: [{ pageIndex: 2, rects: rects }] }, "ann-1");
     assert.equal(made.annotation_id, "ann-1");

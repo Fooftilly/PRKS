@@ -19,6 +19,7 @@ export interface AnnotationPopupView {
   pageIndex: number | null
   generation: number | null
   deletable: boolean
+  quotable: boolean
 }
 
 const props = defineProps<{
@@ -57,15 +58,14 @@ function ticket() {
   }
 }
 
-const quoting = shallowRef<{ annId: string; epoch: number } | null>(null)
-const quoteBusy = computed(
-  () => quoting.value?.annId === props.state.annId && quoting.value.epoch === props.state.epoch,
-)
+// Per annotation, not per popup session: the writer refuses a second save of the same annotation.
+const quoting = shallowRef<{ annId: string } | null>(null)
+const quoteBusy = computed(() => quoting.value?.annId === props.state.annId)
 
 function quote() {
   const onPassage = props.onPassage
   if (!onPassage || quoteBusy.value) return
-  const current = { annId: props.state.annId, epoch: props.state.epoch }
+  const current = { annId: props.state.annId }
   quoting.value = current
   let answer: unknown
   try {
@@ -258,7 +258,7 @@ onBeforeUnmount(() => {
     <div class="pdf-annotation-popup__actions">
       <PrksButton @click="onClose(ticket())">{{ t('common.action.cancel') }}</PrksButton>
       <PrksButton
-        v-if="onPassage"
+        v-if="onPassage && state.quotable"
         data-prks-role="pdf-annotation-popup-passage"
         :busy="quoteBusy"
         :busy-label="t('passages.capture.busy')"

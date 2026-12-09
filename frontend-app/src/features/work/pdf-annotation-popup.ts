@@ -51,6 +51,7 @@ function emptyView(): AnnotationPopupView {
     pageIndex: null,
     generation: null,
     deletable: false,
+    quotable: false,
   }
 }
 
@@ -140,6 +141,7 @@ function applyRead(state: AnnotationPopupView, ctx: AnnotationPopupOwner): void 
   state.pageIndex = read.pageIndex
   state.generation = typeof ctx.generation === 'number' ? ctx.generation : null
   state.deletable = read.deletable
+  state.quotable = read.quotable
 }
 
 export function syncWorkPdfAnnotationPopup(ctx: AnnotationPopupOwner | null | undefined): boolean {

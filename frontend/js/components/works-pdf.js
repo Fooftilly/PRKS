@@ -958,6 +958,8 @@ function prksOpenAnnotationPopupSession(owner, annId, item, opts) {
         docId: viewer && typeof viewer.getDocumentId === 'function' ? viewer.getDocumentId() : null,
         generation: owner && typeof owner.generation === 'number' ? owner.generation : null,
         deletable: opts && typeof opts.deletable === 'boolean' ? opts.deletable : undefined,
+        quotable: typeof window.prksPassageQuotableAnnotation === 'function' &&
+            window.prksPassageQuotableAnnotation(source.raw && typeof source.raw === 'object' ? source.raw : source),
     });
     if (!opened) return false;
     prksSyncAnnotationPopup(owner);
@@ -3770,6 +3772,11 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 noteLocalSaveFailure(annId, comment);
                 renderSyncIndicator();
             };
+            // A failed create has no stored row: no Passage can name it yet.
+            runtime.annotationUnsaved = function (annId) {
+                const failure = localSaveFailures.get(String(annId || ''));
+                return !!(failure && failure.created);
+            };
             runtime.noteAnnotationEditAttempt = function (annId, comment) {
                 noteLocalSaveAttempt(annId, comment);
                 // An update to the comment it already has commits nothing.
@@ -4313,6 +4320,8 @@ function prksReadPdfPassageSource(filePath, runtime, sameBytes) {
  */
 function prksSavePdfPassage(workId, runtime, selection, annotationId, stillShown) {
     const refuse = function (message) {
+        // A refusal must not open its alert over the route or tab that replaced the pane.
+        if (runtime._destroyed || (typeof stillShown === 'function' && !stillShown())) return;
         void prksAlertDialog({ title: prksI18n.t('passages.capture.failed'), message: message });
     };
     const held = runtime.passageSource;
@@ -4325,11 +4334,15 @@ function prksSavePdfPassage(workId, runtime, selection, annotationId, stillShown
         return false;
     }
     return window.prksCreatePassageDurably(capture).then(function () { return true; }, function (err) {
-        // A later refusal must not open its alert over the route that replaced the pane.
-        if (runtime._destroyed || (typeof stillShown === 'function' && !stillShown())) return false;
         refuse(prksI18n.t(window.prksPassageRefusalKey(err, 'passages.capture.refused')));
         return false;
     });
+}
+
+/** Whether the pane of the generation is on screen: a warm-parked tab keeps its runtime but is not. */
+function prksPdfPaneShown(ctx, generation) {
+    if (!ctx || ctx.destroyed || ctx.suspended) return false;
+    return typeof ctx.isCurrent !== 'function' || ctx.isCurrent(generation);
 }
 
 /** Saves the reader's text selection as a Passage of the file the viewer shows. */
@@ -4338,7 +4351,7 @@ function prksPdfPassageCaptureRequest(ctx, work, runtime, generation) {
         if (!runtime || runtime._destroyed || runtime.mode !== 'work') return false;
         if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation)) return false;
         return prksSavePdfPassage(work.id, runtime, selection, undefined, function () {
-            return typeof ctx.isCurrent !== 'function' || ctx.isCurrent(generation);
+            return prksPdfPaneShown(ctx, generation);
         });
     };
 }
@@ -4367,11 +4380,15 @@ window.savePdfAnnotationAsPassage = async function (ctx, captured) {
 };
 
 async function prksQuotePdfAnnotation(owner, pdf, viewer, ticket) {
-    const found = (viewer.getAnnotations() || []).find(function (item) {
-        return item && String(item.id) === String(ticket.annId);
-    });
-    const rects = window.prksPassageRectsOfAnnotation(found && found.raw);
-    const pageIndex = found ? Number(found.pageIndex) : NaN;
+    const marked = function () {
+        return (viewer.getAnnotations() || []).find(function (item) {
+            return item && String(item.id) === String(ticket.annId);
+        }) || null;
+    };
+    const found = marked();
+    if (!found || !window.prksPassageQuotableAnnotation(found.raw)) return false;
+    const rects = window.prksPassageRectsOfAnnotation(found.raw);
+    const pageIndex = Number(found.pageIndex);
     let text = [];
     if (rects.length && Number.isSafeInteger(pageIndex)) {
         try {
@@ -4389,8 +4406,22 @@ async function prksQuotePdfAnnotation(owner, pdf, viewer, ticket) {
     } while (queued !== pdf._annotationDurableWriteChain);
     if ((owner && owner.destroyed) || pdf._destroyed || pdf.viewer !== viewer) return false;
     if (!prksAnnotationPopupGenerationCurrent(owner, ticket)) return false;
+    const shown = function () {
+        return !pdf._destroyed && prksPdfPaneShown(owner, ticket.generation);
+    };
+    // A failed create leaves no annotation for the server to find: the
+    // rollback took it off the page, or it stays on the page unsaved.
+    if (!marked() || (typeof pdf.annotationUnsaved === 'function' && pdf.annotationUnsaved(ticket.annId))) {
+        if (shown()) {
+            void prksAlertDialog({
+                title: prksI18n.t('passages.capture.failed'),
+                message: prksI18n.t('passages.capture.annotationUnsaved'),
+            });
+        }
+        return false;
+    }
     return prksSavePdfPassage(pdf.workId, pdf, { text: text, pages: [{ pageIndex: pageIndex, rects: rects }] }, ticket.annId,
-        function () { return !(owner && owner.destroyed) && prksAnnotationPopupGenerationCurrent(owner, ticket); });
+        shown);
 }
 
 /**

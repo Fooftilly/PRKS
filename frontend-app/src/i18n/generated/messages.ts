@@ -1204,6 +1204,7 @@ export interface MessageParams {
   'passages.blocked.invalid': never
   'passages.cancel': never
   'passages.capture.action': never
+  'passages.capture.annotationUnsaved': never
   'passages.capture.busy': never
   'passages.capture.failed': never
   'passages.capture.noDocument': never
@@ -1243,6 +1244,7 @@ export interface MessageParams {
   'passages.titleLabel': never
   'passages.titleTooLong': never
   'passages.transcription': never
+  'passages.unlabeledPage': { page: string | number }
   'passages.unread': never
   'passages.untitled': { quote: string | number }
   'passages.waiting': never
