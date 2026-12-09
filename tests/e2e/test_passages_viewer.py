@@ -1,0 +1,189 @@
+"""Passages in a real browser: capture from a text selection, the Work panel list, offline and reload (#50)."""
+from __future__ import annotations
+
+import os
+import unittest
+
+from tests.e2e import test_offline as o
+from tests.e2e.fixtures import WORK_A_TITLE, seed_library
+from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
+from tests.e2e.pdf_readiness import _wait_pdf_viewer
+from tests.e2e.test_app import _open_details_drawer_if_tiled, _pdf_selection_geometry
+
+
+def load_tests(loader, standard_tests, pattern):
+    return standard_tests if os.environ.get("PRKS_E2E") == "1" else unittest.TestSuite()
+
+
+def setUpModule():
+    global _PW, _BROWSER
+    _PW, _BROWSER = require_chromium()
+
+
+def tearDownModule():
+    _BROWSER.close()
+    _PW.stop()
+
+
+_CARD = "[data-prks-work-passages]"
+_ROW = _CARD + ' [data-prks-role="work-passage"]'
+_PASSAGE_SOURCE_READ = "() => { const pdf = prksGetFocusedTabContext().getResource('pdf'); return !!(pdf && pdf.passageSource); }"
+
+_SERVER_ROWS = """async (id) => {
+    const answer = await fetch('/api/works/' + encodeURIComponent(id) + '/passages');
+    return answer.ok ? answer.json() : null;
+}"""
+
+_WAITING = """() => prksSync.store.listOperations().then(rows =>
+    rows.filter(r => r.entity_type === 'passage' && r.status !== 'acknowledged').length)"""
+
+
+class PassageViewerTests(unittest.TestCase):
+    def start(self, before_open=None):
+        server = AppServer(seed_fn=seed_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin, service_workers="allow")
+        self.addCleanup(context.close)
+        # A route handler still running when the context closes fails in the next module's setup.
+        self.addCleanup(lambda: page.unroute_all(behavior="ignoreErrors"))
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        o._wait_sw_active(page)
+        if before_open is not None:
+            before_open(page)
+            o._open_work_from_home(page, WORK_A_TITLE)
+            _wait_pdf_viewer(page)
+            return server, page, context
+        o._open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _open_details_drawer_if_tiled(page)
+        page.locator(_CARD).wait_for()
+        # A capture names the document the reader shows.
+        page.wait_for_function(_PASSAGE_SOURCE_READ)
+        return server, page, context
+
+    def capture(self, page):
+        """Real mouse text selection, then Save as Passage in the selection menu."""
+        pointer = page.locator('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar [aria-label="Pointer"]')
+        pointer.click()
+        geo = _pdf_selection_geometry(page)
+        page.mouse.move(geo["sx"], geo["sy"])
+        page.mouse.down()
+        page.mouse.move(geo["ex"], geo["ey"], steps=12)
+        page.mouse.up()
+        save = page.locator(".prks-pdf-selection-popup [aria-label='Save as Passage']")
+        save.wait_for(state="visible", timeout=8000)
+        save.click()
+
+    def settled(self, page):
+        wait_for_async(page, "() => (" + _WAITING + ")().then(n => n === 0)", timeout=20000,
+                       message="The Passage operations did not settle")
+
+    def test_capture_rename_show_and_delete_a_passage(self):
+        server, page, _context = self.start()
+        work_id = server.ids["work_a"]
+        self.assertIn("Select text in the PDF and choose Save as Passage.", page.locator(_CARD).inner_text())
+
+        self.capture(page)
+        row = page.locator(_ROW)
+        row.wait_for()
+        self.settled(page)
+        stored = page.evaluate(_SERVER_ROWS, work_id)
+        self.assertEqual(len(stored), 1)
+        self.assertEqual(stored[0]["capture_method"], "pdf_text")
+        self.assertTrue(stored[0]["quote"].strip())
+        self.assertEqual(stored[0]["page_index_start"], 0)
+        self.assertTrue(stored[0]["geometry"][0]["rects"])
+        self.assertIn(stored[0]["quote"].split()[0], row.locator("blockquote").inner_text())
+        page.wait_for_function("sel => !document.querySelector(sel).innerText.includes('Waiting to sync')", arg=_ROW)
+
+        row.get_by_role("button", name="Edit the title of").click()
+        field = row.locator("input")
+        field.fill("On method")
+        field.press("Enter")
+        row.locator(".prks-work-passages__title", has_text="On method").wait_for()
+        self.settled(page)
+        self.assertEqual(page.evaluate(_SERVER_ROWS, work_id)[0]["title"], "On method")
+
+        page.reload(wait_until="domcontentloaded")
+        _wait_pdf_viewer(page)
+        _open_details_drawer_if_tiled(page)
+        row = page.locator(_ROW)
+        row.locator(".prks-work-passages__title", has_text="On method").wait_for()
+        page.wait_for_function(_PASSAGE_SOURCE_READ)
+        # How the viewer scrolls to a page is its own behavior: here the jump must name the Passage's page.
+        page.evaluate("""() => {
+            const viewer = prksGetFocusedTabContext().getResource('pdf').viewer;
+            const goToPage = viewer.goToPage;
+            window.__passageJumps = [];
+            viewer.goToPage = function (number) { window.__passageJumps.push(number); return goToPage.apply(this, arguments); };
+        }""")
+        row.get_by_role("button", name="Go to the page of On method").click()
+        page.wait_for_function("() => window.__passageJumps.join() === '1'")
+        self.assertNotIn("The reader does not show this file now.", page.locator(_CARD).inner_text())
+
+        row.get_by_role("button", name="Delete On method").click()
+        page.locator("#prks-modal-confirm-ok", has_text="Delete Passage").click()
+        row.wait_for(state="detached")
+        self.settled(page)
+        self.assertEqual(page.evaluate(_SERVER_ROWS, work_id), [])
+
+    def test_a_capture_is_refused_when_the_file_changed_after_the_reader_loaded_it(self):
+        # Another upload lands between the reader's bytes and its read of the document:
+        # the answer then describes bytes that the reader does not show.
+        answers = []
+
+        def other_bytes(route):
+            answer = route.fetch()
+            body = answer.json()
+            body["content_url"] = body["content_url"].split("?v=")[0] + "?v=" + "0" * 16
+            answers.append(body)
+            route.fulfill(response=answer, json=body)
+
+        _server, page, _context = self.start(
+            lambda page: page.route("**/api/assets/*/pages", other_bytes))
+        page.wait_for_function(
+            "() => performance.getEntriesByType('resource').some(e => /\\/api\\/assets\\/[^/]+\\/pages/.test(e.name))",
+            timeout=10000)
+        self.assertTrue(answers, "the reader never read the document")
+        # The reader's own read settles before this second one does.
+        page.evaluate("id => prksReadAssetPages(id).then(() => new Promise(done => setTimeout(done, 0)))",
+                      answers[0]["asset_id"])
+
+        self.capture(page)
+        page.get_by_text("PRKS has not read this file yet.").wait_for()
+        self.assertEqual(page.evaluate("(" + _WAITING + ")()"), 0)
+
+    def test_a_capture_made_offline_survives_a_reload_and_reaches_the_server(self):
+        server, page, context = self.start()
+        work_id = server.ids["work_a"]
+        o._wait_entity_cached(page, "work", work_id)
+        context.set_offline(True)
+        page.evaluate("() => prksOfflineNoteRequestFailure()")
+        page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'")
+
+        self.capture(page)
+        row = page.locator(_ROW)
+        row.wait_for()
+        self.assertIn("Waiting to sync", row.inner_text())
+        quote = row.locator("blockquote").inner_text()
+
+        page.reload(wait_until="domcontentloaded")
+        _wait_pdf_viewer(page)
+        _open_details_drawer_if_tiled(page)
+        row = page.locator(_ROW)
+        row.wait_for()
+        self.assertEqual(row.locator("blockquote").inner_text(), quote)
+        self.assertIn("Waiting to sync", row.inner_text())
+
+        context.set_offline(False)
+        page.evaluate("() => window.dispatchEvent(new Event('online'))")
+        page.wait_for_function("() => prksOfflineRuntimeState() === 'online'")
+        self.settled(page)
+        stored = page.evaluate(_SERVER_ROWS, work_id)
+        self.assertEqual([entry["quote"] for entry in stored], [quote])
+        page.wait_for_function("sel => !document.querySelector(sel).innerText.includes('Waiting to sync')", arg=_ROW)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -275,6 +275,10 @@ FEATURES = {
         "description": "PDF viewer navigation: outline panel, find in document and page labels",
         "selectors": ("tests.e2e.test_pdf_viewer_navigation", "tests.e2e.test_pdf_page_labels"),
     },
+    "passages": {
+        "description": "Passages: capture from a PDF text selection, the Work panel list, offline and reload",
+        "selectors": ("tests.e2e.test_passages_viewer",),
+    },
     "work-detail": {
         "description": (
             "Work detail UI: metadata, PDF/video viewer, people panel, notes chrome"
@@ -612,6 +616,22 @@ AFFECTED_RULES = (
             "backend/api/page_labels.py",
         ),
         "features": ("pdf-viewer",),
+    },
+    {
+        "name": "passages",
+        "paths": (
+            "frontend/js/passage-state.js",
+            "frontend/js/components/works-pdf.js",
+            "frontend-app/src/features/passages/**",
+            "tools/pdf-viewer/src/passage-selection.ts",
+            "tools/pdf-viewer/src/selection-menu.tsx",
+            "tools/pdf-viewer/src/viewer.tsx",
+            "tools/pdf-viewer/src/page-view.tsx",
+            "backend/domain/passages/**",
+            "backend/api/passages.py",
+            "backend/sync/handlers/passage.py",
+        ),
+        "features": ("passages",),
     },
     {
         "name": "work-detail",

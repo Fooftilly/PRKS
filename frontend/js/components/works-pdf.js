@@ -2404,6 +2404,9 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 onAnnotationCommentDismiss: popupCallbacks.onAnnotationCommentDismiss,
                 onAnnotationDeleteRequest: popupCallbacks.onAnnotationDeleteRequest,
                 onPageLabelsRequest: prksPdfPageLabelsRequest(work, runtime),
+                onPassageCaptureRequest: prksPdfPassageCaptureRequest(ctx, work, runtime, ctx.generation),
+                passageCaptureLabel: prksI18n.t('passages.capture.action'),
+                passageCaptureBusyLabel: prksI18n.t('passages.capture.busy'),
                 onError: (err) => console.error('PDF viewer failed', err),
             });
             popupViewer.current = newViewer;
@@ -2450,6 +2453,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         viewer = newViewer;
         runtime.viewer = newViewer;
         prksShowPdfPageLabels(runtime);
+        prksReadPdfPassageSource(newPath, runtime);
         runtime.viewerFilePath = managedPdfApiPath(newPath) || String(newPath || '');
         runtime.viewerStoredExport = null;
         runtime._cowRemountPendingPath = '';
@@ -2636,6 +2640,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         if (cowRemountFailed) {
             throw cowRemountFailed;
         }
+        // The export changed the document a capture names; this read also caches it for an offline reload.
+        if (stillLive()) prksReadPdfPassageSource(runtime.filePath, runtime);
         if (typeof prksOfflineMarkEntityChanged === 'function') {
             prksOfflineMarkEntityChanged('work', workId, { refill: true });
         }
@@ -4263,6 +4269,86 @@ function prksWatchPdfPageLabels(ctx, work, runtime) {
     });
 }
 
+function prksPdfAssetId(filePath) {
+    const found = /^\/api\/assets\/(AS-[0-9A-Za-z-]+)\/content/.exec(prksManagedPdfApiPath(filePath));
+    return found ? found[1] : '';
+}
+
+/** Reads the document the viewer shows. A capture names that document, not a later upload. */
+function prksReadPdfPassageSource(filePath, runtime) {
+    const viewer = runtime.viewer;
+    const assetId = prksPdfAssetId(filePath);
+    // An export keeps the viewer and moves its key: only the latest read may set the source.
+    const read = (runtime._passageSourceRead || 0) + 1;
+    runtime._passageSourceRead = read;
+    runtime.passageSource = null;
+    if (!assetId || typeof window.prksReadAssetPages !== 'function') return;
+    runtime._passageSourceReading = true;
+    void Promise.resolve(window.prksReadAssetPages(assetId)).then(function (result) {
+        if (runtime._destroyed || runtime.viewer !== viewer || runtime._passageSourceRead !== read) return;
+        const pages = result && result.value ? result.value : null;
+        // The answer describes the bytes the server holds now. Another upload
+        // can land after the viewer loaded its own bytes.
+        runtime.passageSource = pages && prksViewerBoundToManagedPath(runtime, pages.content_url) ? pages : null;
+    }).catch(function () {}).then(function () {
+        if (runtime._passageSourceRead === read) runtime._passageSourceReading = false;
+    });
+}
+
+/** Saves the reader's text selection as a Passage of the file the viewer shows. */
+function prksPdfPassageCaptureRequest(ctx, work, runtime, generation) {
+    return function (selection) {
+        if (!runtime || runtime._destroyed || runtime.mode !== 'work') return false;
+        if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation)) return false;
+        const refuse = function (message) {
+            void prksAlertDialog({ title: prksI18n.t('passages.capture.failed'), message: message });
+        };
+        const held = runtime.passageSource;
+        const source = held && Array.isArray(runtime.pageLabels)
+            ? Object.assign({}, held, { page_labels: runtime.pageLabels }) : held;
+        const capture = window.prksPassageCaptureFromSelection(String(work.id), source, selection);
+        if (!capture) {
+            refuse(prksI18n.t(held ? 'passages.capture.nothing' : 'passages.capture.noDocument'));
+            if (!held) prksReadPdfPassageSource(runtime.filePath || work.file_path, runtime);
+            return false;
+        }
+        return window.prksCreatePassageDurably(capture).then(function () { return true; }, function (err) {
+            if (runtime._destroyed || (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation))) return false;
+            refuse(prksI18n.t(window.prksPassageRefusalKey(err, 'passages.capture.refused')));
+            return false;
+        });
+    };
+}
+
+/**
+ * Shows a page of one file of the Work in the pane that owns it. `source`
+ * names the document of the Passage: `source_sha256` of a recorded Passage,
+ * `base_document_version` of a capture that waits. False when that pane does
+ * not show that document: a replacement keeps the Asset and changes the pages.
+ */
+window.prksShowWorkPdfPage = function (tabId, generation, workId, assetId, pageIndex, source) {
+    const ctx = typeof prksGetTabContext === 'function' ? prksGetTabContext(tabId) : null;
+    if (!ctx || (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation))) return false;
+    const runtime = typeof ctx.getResource === 'function' ? ctx.getResource('pdf') : null;
+    const viewer = runtime && !runtime._destroyed ? runtime.viewer : null;
+    if (!viewer || String(runtime.workId) !== String(workId) || typeof viewer.goToPage !== 'function') return false;
+    if (!assetId || prksPdfAssetId(runtime.viewerFilePath) !== String(assetId)) return false;
+    const shown = runtime.passageSource;
+    if (!shown) {
+        // A failed read is not tried again on its own: Go to page asks once more.
+        if (!runtime._passageSourceReading) prksReadPdfPassageSource(runtime.viewerFilePath, runtime);
+        return false;
+    }
+    if (shown.asset_id !== String(assetId) || !source) return false;
+    const recorded = typeof source.source_sha256 === 'string' && source.source_sha256 !== '';
+    const named = recorded ? source.source_sha256 : source.base_document_version;
+    if (typeof named !== 'string' || !named ||
+        named !== (recorded ? shown.source_sha256 : shown.document_version)) return false;
+    if (!Number.isSafeInteger(pageIndex) || pageIndex < 0) return false;
+    viewer.goToPage(pageIndex + 1);
+    return true;
+};
+
 function prksPdfPageLabelsRequest(work, runtime) {
     return function (info) {
         const bridge = window.prksPageLabels;
@@ -4312,6 +4398,9 @@ async function prksMountPdfViewer(ctx, work, runtime, targetNode, initialPage, m
             prksToggleAnnotationDrawer(ctx);
         },
         onPageLabelsRequest: prksPdfPageLabelsRequest(work, runtime),
+        onPassageCaptureRequest: prksPdfPassageCaptureRequest(ctx, work, runtime, generation),
+        passageCaptureLabel: prksI18n.t('passages.capture.action'),
+        passageCaptureBusyLabel: prksI18n.t('passages.capture.busy'),
         onError: (err) => console.error('PDF viewer failed', err),
     });
     popupViewer.current = viewer;
@@ -4327,6 +4416,7 @@ async function prksMountPdfViewer(ctx, work, runtime, targetNode, initialPage, m
     runtime.viewerStoredExport = null;
     prksShowPdfPageLabels(runtime);
     prksWatchPdfPageLabels(ctx, work, runtime);
+    prksReadPdfPassageSource(work.file_path, runtime);
     if (
         runtime.annotationDrawer &&
         runtime.annotationDrawer.open &&

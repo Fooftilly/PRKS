@@ -52,6 +52,7 @@
             id: op.entity_id, pending: true,
             work_id: workOf(op), manifestation_id: null, asset_id: payload.asset_id,
             asset_state: 'active', source_sha256: null, source_state: 'current',
+            base_document_version: payload.base_document_version,
             page_index_start: payload.page_index_start, page_index_end: payload.page_index_end,
             page_label_start: label('page_label_start'), page_label_end: label('page_label_end'),
             current_page_label_start: label('page_label_start'),
@@ -126,6 +127,56 @@
         return root.prksOfflineReadEntity('work-passages', workId,
             '/api/works/' + encodeURIComponent(workId) + '/passages',
             Object.assign({}, options || {}, { validate: isPassageList }));
+    }
+
+    function isAssetPages(value) {
+        return !!value && typeof value === 'object' && !Array.isArray(value) &&
+            typeof value.asset_id === 'string' &&
+            typeof value.document_version === 'string' && value.document_version !== '' &&
+            typeof value.content_url === 'string' &&
+            Array.isArray(value.page_labels) && value.page_labels.every(label => typeof label === 'string');
+    }
+
+    /** The document a PDF file holds and its page labels, or the last answer offline. */
+    function readAssetPages(assetId, options) {
+        return root.prksOfflineReadEntity('asset-pages', assetId,
+            '/api/assets/' + encodeURIComponent(assetId) + '/pages',
+            Object.assign({}, options || {}, { validate: isAssetPages }));
+    }
+
+    /* A rectangle with its first corner before its second, as the server asks. */
+    function cornered(rect) {
+        if (!Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isFinite)) return null;
+        return [Math.min(rect[0], rect[2]), Math.min(rect[1], rect[3]),
+            Math.max(rect[0], rect[2]), Math.max(rect[1], rect[3])];
+    }
+
+    /**
+     * The capture of a text selection in the reader, for `createPassage`.
+     * `pages` is what `readAssetPages` gave for the file. `selection` holds
+     * the selected text and, per page, its rectangles in the space that
+     * annotations use. Null when there is no text or no place to anchor it.
+     */
+    function captureFromSelection(workId, pages, selection) {
+        if (!isAssetPages(pages) || !selection || !Array.isArray(selection.pages)) return null;
+        const quote = (Array.isArray(selection.text) ? selection.text : [selection.text])
+            .filter(part => typeof part === 'string' && part.trim()).join(' ');
+        const geometry = [];
+        for (const page of selection.pages.slice().sort((a, b) => a.pageIndex - b.pageIndex)) {
+            const rects = (page && Array.isArray(page.rects) ? page.rects : []).map(cornered).filter(Boolean);
+            if (!page || !Number.isSafeInteger(page.pageIndex) || page.pageIndex < 0 || !rects.length) return null;
+            if (Number.isSafeInteger(pages.page_count) && page.pageIndex >= pages.page_count) return null;
+            geometry.push({ page_index: page.pageIndex, rects: rects });
+        }
+        if (!quote || !geometry.length) return null;
+        const first = geometry[0].page_index;
+        const last = geometry[geometry.length - 1].page_index;
+        const label = index => pages.page_labels[index] || '';
+        return {
+            work_id: workId, asset_id: pages.asset_id, base_document_version: pages.document_version,
+            page_index_start: first, page_index_end: last, quote: quote, geometry: geometry,
+            capture_method: 'pdf_text', page_label_start: label(first), page_label_end: label(last),
+        };
     }
 
     /* ---- durable writers ---- */
@@ -258,12 +309,31 @@
         reconcile: (data, op) => root.prksOfflineReconcileDeletedPassage(data, op),
     };
 
+    /* `refusalMessage` in frontend-app/src/features/passages/model.ts holds the same table. */
+    const REFUSAL_KEYS = {
+        scope_busy: 'passages.blocked.busy',
+        entity_deleted: 'passages.blocked.deleting',
+        dependency_failed: 'passages.blocked.dependency',
+        invalid_envelope: 'passages.blocked.invalid',
+        invalid_base: 'passages.blocked.invalid',
+    };
+
+    /** The catalog key that tells the user why the durable store refused a change; `fallback` when it named no reason. */
+    function refusalKey(error, fallback) {
+        const code = error && error.prksLocalStoreCode;
+        return typeof code === 'string' && Object.prototype.hasOwnProperty.call(REFUSAL_KEYS, code)
+            ? REFUSAL_KEYS[code] : fallback;
+    }
+
     Object.assign(root, {
+        prksPassageRefusalKey: refusalKey,
         prksPassageRowFromOp: rowFromOp,
         prksPassagesInServerOrder: inServerOrder,
         prksEffectiveWorkPassages: effectiveWorkPassages,
         prksIsPassageList: isPassageList,
         prksReadWorkPassages: readWorkPassages,
+        prksReadAssetPages: readAssetPages,
+        prksPassageCaptureFromSelection: captureFromSelection,
         prksCountWorkPassages: countWorkPassages,
         prksCreatePassageDurably: createPassageDurably,
         prksSavePassageTitleDurably: savePassageTitleDurably,
