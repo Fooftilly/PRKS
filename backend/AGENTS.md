@@ -2,6 +2,26 @@
 
 These rules apply to backend work on top of the root `AGENTS.md`.
 
+## Code Review Rules
+
+- Trace changed writes from HTTP, durable sync, jobs and maintenance to the
+  owning domain command. Flag duplicate mutation rules or bypassed owners
+  that break validation, revisions, transaction boundaries, durable outcomes
+  or derived-state updates. A retry or lost response must not repeat a
+  committed effect; a refusal must not leave a partial canonical write.
+- Check lock order, competing mutations, restore epochs and job recovery
+  wherever the change affects them. Verify Library scope and its negative
+  coverage under the isolation rules below; review logs and metrics against
+  the metadata-only contract, including error paths.
+- For managed files, PDF annotations and page labels, check the complete
+  database/file lifecycle against the Storage, Backup and restore, PDF and
+  cleanup sections below. Flag loss of an original that must be preserved,
+  publication of mismatched metadata and bytes, or removal of still-needed
+  bytes. Check interrupted writes, cleanup and rebuildable derived state.
+- For schema and API changes, check the current database and wire-contract
+  rules, including all affected producers and consumers. Do not require
+  prerelease compatibility merely for its own sake.
+
 ## Current persistence vs target architecture
 
 PostgreSQL is the only Library store; do not reintroduce a SQLite path. The current storage tree and sync protocol are correctness constraints, not permanent architecture: #310 targets authenticated multi-user, multi-Library operation and #311 a storage-backend abstraction with a configurable data root. Preserve current behavior unless the task is an approved migration slice, and do not add boundaries that encode single-owner, absolute-path or process-local assumptions.

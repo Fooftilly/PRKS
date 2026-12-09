@@ -4,6 +4,21 @@ These rules apply to `frontend-app/` on top of the root `AGENTS.md`.
 
 `frontend-app/` is the Vue 3 + TypeScript source. Node/npm are maintainer build tools; the Python runtime serves committed build output. The sibling `frontend/` tree holds the shipped shell, classic runtime, offline/sync machinery and the built Vue bundle. Load `frontend/AGENTS.md` only when a change crosses that bridge or depends on its runtime contracts.
 
+## Code Review Rules
+
+- Check changed components and services against the existing owner and
+  bridge contracts below. Flag duplicate route, workspace, save, query or
+  durable-operation state that can diverge, or a service bypass that skips
+  validation, owner checks or required cache invalidation.
+- Trace async results and resource cleanup through route ownership, edit
+  generations and component unmount. A late completion must not mutate
+  a replaced owner or lose an edit. Load the shared runtime contracts
+  when the change crosses the classic/Vue boundary.
+- Verify changed user-visible workflows against `DESIGN.md` and the
+  authoritative feature contracts, including refusal and recovery states.
+  Check regression tests at the boundary that owns the behavior; do not
+  require duplicate coverage of generated code or mechanical checks.
+
 ## Ownership
 
 - `env.d.ts` declares every classic/Vue window crossing (`PrksClassicGlobals`, `PrksVueGlobals`, `PrksVendorGlobals`); `src/bridge-crossings.test.ts` fails an undeclared Vue read or publication and a declaration without its reader or publisher. `docs/frontend-migration-boundaries.md` gives each family's owner and reason. A new crossing gets its declaration, or it is migration debt. Delete compatibility code once its last consumer has crossed.
