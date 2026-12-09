@@ -58,9 +58,6 @@ class _Pages:
         return self.pulls if path.endswith("page=1") else []
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class RecordedBaseTests(GitRepoCase):
     def test_a_newer_tested_master_in_an_older_status_is_recovered(self):
@@ -74,3 +71,15 @@ class RecordedBaseTests(GitRepoCase):
         self.assertEqual(replay.recorded_base(client, self.repo, head, self.t1), self.t1)
         del client.statuses[1:]
         self.assertEqual(replay.recorded_base(client, self.repo, head, self.t1), self.t0)
+        client.statuses.append(("statuses/" + head, {"context": fresh.CONTEXT, "state": "error",
+                                                     "description": "Freshness check failed: status history not read"}))
+        self.assertIsNone(replay.recorded_base(client, self.repo, head, self.t1))
+
+    def test_commits_that_cannot_be_fetched_stop_the_replay(self):
+        point = {"pr": 7, "head": self.t1, "base": self.t0, "tip": self.t1}
+        self.assertEqual(replay.prepare(self.repo, [point]), [])
+        self.assertEqual(replay.prepare(self.repo, [{**point, "tip": "e" * 40}]), ["e" * 40])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -72,16 +72,20 @@ def open_pulls(client: Client) -> list[dict[str, Any]]:
 def recorded_base(client: Client, repo: fresh.Repo, head: str, tip: str) -> str | None:
     """The tested master that the head's newest freshness status names, or a newer one an older status names."""
     history = fresh.status_history(client, head)
-    for status in history:
-        stamp = fresh._STAMP.search(str(status.get("description") or "")) \
-            if status.get("context") == fresh.CONTEXT else None
-        if not stamp:
-            continue
-        base = repo.master_commit(stamp.group(1), tip)
-        newer = fresh.newer_evidence(client, repo, head, base, tip, history) if base else None
-        recovered = fresh._STAMP.search(str((newer or {}).get("description") or ""))
-        return (repo.master_commit(recovered.group(1), tip) if recovered else None) or base
-    return None
+    # The live check reads only the newest status: one without a stamp sends it to base.sha.
+    stamp = fresh._STAMP.search(str((fresh.latest(history) or {}).get("description") or ""))
+    if not stamp:
+        return None
+    base = repo.master_commit(stamp.group(1), tip)
+    newer = fresh.newer_evidence(client, repo, head, base, tip, history) if base else None
+    recovered = fresh._STAMP.search(str((newer or {}).get("description") or ""))
+    return (repo.master_commit(recovered.group(1), tip) if recovered else None) or base
+
+
+def prepare(repo: fresh.Repo, items: list[dict[str, Any]]) -> list[str]:
+    """Fetch the commits that the cases name, so that a missing commit is never counted as a classifier error."""
+    shas = sorted({str(item[key]) for item in items for key in ("head", "base", "tip")})
+    return [sha for sha in shas if repo.parents(sha) is None]
 
 
 def case(client: Client, repo: fresh.Repo, pr: dict[str, Any], tip: str | None) -> dict[str, Any] | None:
@@ -214,6 +218,10 @@ def main(argv: list[str] | None = None) -> int:
                 items.append(item)
     if args.save_points:
         Path(args.save_points).write_text(json.dumps(items, indent=0), encoding="utf-8")  # NOSONAR pythonsecurity:S8707 -- operator's file
+    missing = prepare(repo, items)
+    if missing:
+        print("Commits that this checkout cannot fetch: " + ", ".join(sha[:12] for sha in missing), file=sys.stderr)
+        return 2
     # Workers keep one master tip's graph: group the pull requests by tip.
     items.sort(key=lambda item: item["tip"])
     with ProcessPoolExecutor(max_workers=args.jobs) as pool:

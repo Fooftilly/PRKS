@@ -75,6 +75,9 @@ def read_many(repo: fresh.Repo, sha: str, paths: Iterable[str], budget: Budget) 
     sizes: dict[str, int] = {}
     for path, line in zip(wanted, _cat_file(repo, "--batch-check", [f"{sha}:{path}" for path in wanted])
                           .split(b"\0")[:-1], strict=True):
+        # A reply that echoes the request ("missing", "ambiguous") is no header, whatever the path holds.
+        if line.startswith(os.fsencode(f"{sha}:{path} ")):
+            continue
         header = line.split()
         if len(header) == 3 and header[1] == b"blob":
             sizes[path] = int(header[2])
