@@ -174,8 +174,18 @@ function goTo(row: PassageRow): void {
   failure.value = shown ? null : { id: row.id, message: t('passages.notShown') }
 }
 
+/** A changed title of another row gives way only after the user agrees to discard it. */
+async function discardOpenTitle(): Promise<boolean> {
+  const open = editing.value
+  if (!open || !base || draft.value === base.title) return true
+  const confirm = window.prksConfirmUnsavedRouteLeave
+  if (typeof confirm !== 'function') return false
+  const ok = await confirm({ title: t('passages.discardTitle'), message: t('passages.discardBody') })
+  return ok && mounted && editing.value === open && !busy.value
+}
+
 async function startEdit(row: PassageRow): Promise<void> {
-  if (busy.value) return
+  if (busy.value || !(await discardOpenTitle())) return
   editing.value = row.id
   draft.value = row.title
   base = { title: row.title, revision: row.revision }

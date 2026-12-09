@@ -73,6 +73,7 @@ afterEach(() => {
   delete window.prksOfflineRuntimeState
   delete window.prksOfflineRuntimeSubscribe
   delete window.prksGetTabContext
+  delete window.prksConfirmUnsavedRouteLeave
   Reflect.deleteProperty(navigator, 'clipboard')
   resetPageLeaveGuardForTests()
 })
@@ -569,6 +570,26 @@ describe('Passages in the Work panel', () => {
     expect(whole.get('summary').text()).toBe('Show the whole quote')
     expect((whole.get('[data-prks-role="whole-quote"]').element as HTMLElement).textContent).toBe(quote)
     expect(short.find('details').exists()).toBe(false)
+  })
+
+  it('asks before a changed title gives way to the editor of another Passage', async () => {
+    world([row({ title: 'Old' }), row({ id: 'PS-2', title: 'Other' })])
+    const view = open()
+    await flushPromises()
+    await view.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await view.get('input').setValue('Mine')
+    window.prksConfirmUnsavedRouteLeave = vi.fn(async () => false)
+    await view.get('button[aria-label="Edit the title of Other"]').trigger('click')
+    await flushPromises()
+    expect(window.prksConfirmUnsavedRouteLeave).toHaveBeenCalledWith({
+      title: 'Discard the title?',
+      message: 'Your unsaved Passage title will be discarded.',
+    })
+    expect((view.get('input').element as HTMLInputElement).value).toBe('Mine')
+    window.prksConfirmUnsavedRouteLeave = vi.fn(async () => true)
+    await view.get('button[aria-label="Edit the title of Other"]').trigger('click')
+    await flushPromises()
+    expect((view.get('input').element as HTMLInputElement).value).toBe('Other')
   })
 
   it('keeps the title editor fixed while its Save waits', async () => {
