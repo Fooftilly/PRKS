@@ -5,6 +5,7 @@ export interface PassageRow {
   id: string
   work_id: string | null
   asset_id: string
+  asset_state?: string
   /** The document a recorded Passage was captured on; null while the capture waits. */
   source_sha256?: string | null
   source_state: string

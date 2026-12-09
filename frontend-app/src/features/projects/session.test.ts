@@ -36,6 +36,7 @@ afterEach(() => {
   delete window.prksAlertDialog
   delete window.prksNavigate
   delete window.prksOfflineReadEntity
+  delete window.prksOpenPassagePage
   delete window.prksOpenResearchPicker
   delete (window as { prksOfflineWorksBrowseFetch?: unknown }).prksOfflineWorksBrowseFetch
   delete window.prksConfirmUnsavedRouteLeave
@@ -530,6 +531,30 @@ describe('Research Projects session', () => {
     await flush()
     expect(window.prksOpenResearchPicker).not.toHaveBeenCalled()
     expect(requests.some((request) => request.init.method === 'POST')).toBe(false)
+  })
+
+  it('opens the page of a linked Passage while the file still holds its document', async () => {
+    const passage = (id: string, state: 'current' | 'replaced') => ({
+      id: `RL-${id}`, question_id: null, role: 'related', locator: '', note: '', revision: 0, created_at: NOW, updated_at: NOW,
+      target: {
+        type: 'passage', id, label: id, kind: null, project_id: null, project_title: null,
+        passage: {
+          title: '', quote: id, work_id: 'W-7', work_title: 'Prisms', asset_id: 'AS-1', asset_primary: true, asset_state: 'active',
+          source_sha256: 'hash-1', source_state: state, page_index_start: 4, page_index_end: 4,
+          page_label_start: '3', page_label_end: '3',
+        },
+      },
+    })
+    fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: { ...detail(), links: [passage('PS-1', 'current'), passage('PS-2', 'replaced')] } }) })
+    window.prksOpenPassagePage = vi.fn()
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    const opens = el.querySelectorAll<HTMLButtonElement>('[data-prks-role="project-link-show-page"]')
+    expect(opens).toHaveLength(1)
+    expect(opens[0].closest('[data-prks-project-link]')?.getAttribute('data-prks-project-link')).toBe('RL-PS-1')
+    opens[0].click()
+    expect(window.prksOpenPassagePage).toHaveBeenCalledWith('W-7', 'AS-1', 4, { source_sha256: 'hash-1' })
   })
 
   it('counts the Projects that link a record with the links this device still sends', async () => {
@@ -1278,7 +1303,8 @@ describe('Research Projects session', () => {
     expect(link.local_context).toEqual({
       label: 'the devil speaks',
       passage: {
-        title: '', quote: 'the devil speaks', work_id: 'W-2', work_title: 'Doktor Faustus', asset_id: 'AS-1',
+        title: '', quote: 'the devil speaks', work_id: 'W-2', work_title: 'Doktor Faustus', asset_id: 'AS-1', asset_primary: false,
+        asset_state: 'active', source_sha256: null, source_state: 'current',
         page_index_start: 4, page_index_end: 4, page_label_start: '3', page_label_end: '3',
       },
     })

@@ -133,6 +133,9 @@ function parseQuestion(payload: unknown): ProjectQuestion {
   }
 }
 
+const ASSET_STATES = ['active', 'trashed'] as const
+const SOURCE_STATES = ['current', 'replaced'] as const
+
 function parsePassage(payload: unknown): NonNullable<LinkTarget['passage']> {
   const r = record(payload)
   return {
@@ -141,6 +144,10 @@ function parsePassage(payload: unknown): NonNullable<LinkTarget['passage']> {
     work_id: text(r.work_id),
     work_title: text(r.work_title),
     asset_id: text(r.asset_id),
+    asset_primary: r.asset_primary === true,
+    asset_state: oneOf(r.asset_state, ASSET_STATES),
+    source_sha256: nullableText(r.source_sha256),
+    source_state: oneOf(r.source_state, SOURCE_STATES),
     page_index_start: count(r.page_index_start),
     page_index_end: count(r.page_index_end),
     page_label_start: text(r.page_label_start),

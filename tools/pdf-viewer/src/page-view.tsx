@@ -22,6 +22,8 @@ export function PageView({
     onPassageCaptureRequest,
     passageCaptureLabel,
     passageCaptureBusyLabel,
+    onPassageProjectRequest,
+    passageProjectLabel,
 }: {
     documentId: string;
     layout: PageLayout;
@@ -36,6 +38,8 @@ export function PageView({
     onPassageCaptureRequest?: CaptureStart;
     passageCaptureLabel?: string;
     passageCaptureBusyLabel?: string;
+    onPassageProjectRequest?: CaptureStart;
+    passageProjectLabel?: string;
 }) {
     const pageSize = useDocumentState(documentId)?.document?.pages[layout.pageIndex]?.size;
     const marks = markerBoxes(usePassageMarkers(), layout.pageIndex, pageSize);
@@ -90,6 +94,8 @@ export function PageView({
                                       onPassageCaptureRequest={onPassageCaptureRequest}
                                       passageCaptureLabel={passageCaptureLabel}
                                       passageCaptureBusyLabel={passageCaptureBusyLabel}
+                                      onPassageProjectRequest={onPassageProjectRequest}
+                                      passageProjectLabel={passageProjectLabel}
                                   />
                               )
                             : undefined

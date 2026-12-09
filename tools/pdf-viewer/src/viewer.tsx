@@ -609,6 +609,10 @@ function ViewerTree({
                                                                 }
                                                                 passageCaptureLabel={options.passageCaptureLabel}
                                                                 passageCaptureBusyLabel={options.passageCaptureBusyLabel}
+                                                                onPassageProjectRequest={
+                                                                    options.onPassageProjectRequest
+                                                                }
+                                                                passageProjectLabel={options.passageProjectLabel}
                                                             />
                                                         )}
                                                     />

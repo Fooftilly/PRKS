@@ -82,6 +82,10 @@ export function projectPickerItems(
 export function passagePlace(row: PassageRow, workTitle: string): PassagePlace {
   return {
     title: row.title, quote: row.quote, work_id: row.work_id ?? '', work_title: workTitle, asset_id: row.asset_id,
+    // Unknown until the server answers: the Work may open another file.
+    asset_primary: false,
+    asset_state: row.asset_state === 'trashed' ? 'trashed' : 'active', source_sha256: row.source_sha256 ?? null,
+    source_state: row.source_state === 'replaced' ? 'replaced' : 'current',
     page_index_start: row.page_index_start, page_index_end: row.page_index_end,
     page_label_start: row.page_label_start, page_label_end: row.page_label_end,
   }
@@ -133,10 +137,10 @@ export async function loadPickerCatalogs(): Promise<PickerCatalogs> {
 }
 
 /** Opens the shared research picker; resolves with the pick, or null on close. */
-export function pickRecord(
+export function pickRecord<T extends { id: string; label: string; kind: string; pickType: string; haystack: string }>(
   title: string,
-  items: readonly PickerItem[],
-): Promise<PickerItem | null> {
+  items: readonly T[],
+): Promise<T | null> {
   const open = window.prksOpenResearchPicker
   if (typeof open !== 'function') return Promise.resolve(null)
   return new Promise((resolve) => {

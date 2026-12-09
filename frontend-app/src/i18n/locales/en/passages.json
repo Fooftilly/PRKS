@@ -61,6 +61,9 @@
   },
   "capture": {
     "action": "Save as Passage",
+    "toProject": "Add to Project",
+    "noProject": "There is no Research Project yet. Create one, then add the Passage to it.",
+    "projectsUnavailable": "PRKS could not read the Research Projects. Try again when the connection returns.",
     "busy": "Saving as Passage…",
     "failed": "The Passage was not saved",
     "refused": "PRKS could not save this Passage.",

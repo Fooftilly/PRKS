@@ -18663,6 +18663,40 @@
             "title": "Asset Id",
             "type": "string"
           },
+          "asset_state": {
+            "enum": [
+              "active",
+              "trashed"
+            ],
+            "title": "Asset State",
+            "type": "string"
+          },
+          "asset_primary": {
+            "description": "The Work opens this file: its page can be shown.",
+            "title": "Asset Primary",
+            "type": "boolean"
+          },
+          "source_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The document the Passage was captured on.",
+            "title": "Source Sha256"
+          },
+          "source_state": {
+            "description": "`replaced`: the file holds another document; the page no longer applies.",
+            "enum": [
+              "current",
+              "replaced"
+            ],
+            "title": "Source State",
+            "type": "string"
+          },
           "page_index_start": {
             "minimum": 0,
             "title": "Page Index Start",
@@ -18689,6 +18723,10 @@
           "work_id",
           "work_title",
           "asset_id",
+          "asset_state",
+          "asset_primary",
+          "source_sha256",
+          "source_state",
           "page_index_start",
           "page_index_end",
           "page_label_start",
