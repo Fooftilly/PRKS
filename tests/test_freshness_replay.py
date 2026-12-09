@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import unittest
+from unittest import mock
 
 from scripts.ci import freshness_replay as replay
 
@@ -31,6 +33,19 @@ class SummaryTests(unittest.TestCase):
         client = _Pages([{"merged_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-01T00:00:00Z"}])
         found = replay.merged_pulls(client, "2026-11-10", "9999-12-31")  # type: ignore[arg-type]
         self.assertEqual(len(found), 1)
+
+    def test_the_command_line_default_has_no_upper_date(self):
+        seen: list[str] = []
+
+        def stop(client: object, since: str, until: str) -> list[dict[str, str]]:
+            seen.append(until)
+            raise SystemExit(0)
+
+        env = {"GITHUB_TOKEN": "t", "GITHUB_REPOSITORY": "o/r"}
+        with mock.patch.dict(os.environ, env), mock.patch.object(replay, "merged_pulls", stop), \
+                self.assertRaises(SystemExit):
+            replay.main(["--since", "2026-11-10", "--out", os.devnull])
+        self.assertEqual(seen, ["9999-12-31"])
 
 
 class _Pages:

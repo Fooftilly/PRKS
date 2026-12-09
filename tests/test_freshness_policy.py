@@ -361,6 +361,9 @@ class DependencyTests(unittest.TestCase):
             with self.subTest(added=added):
                 decision = decide(configured, Changed(added, PULL, None, "export {};\n"), extra=extra)
                 self.assertEqual(decision.state, state, decision.reasons)
+                reverse = decide(Changed(added, MASTER, None, "export {};\n"),
+                                 Changed("frontend-app/tsconfig.classic.json", PULL, config, stricter), extra=extra)
+                self.assertEqual(reverse.state, state, reverse.reasons)
 
     def test_renames_count_at_both_names(self):
         decision = decide(mod("backend/db/database.py", MASTER),
