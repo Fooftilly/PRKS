@@ -211,11 +211,15 @@ describe('annotation popup Passage action', () => {
 
   it('keeps each annotation busy until its own save answers', async () => {
     const answers = new Map<string, (saved: boolean) => void>()
+    const calls: string[] = []
     const wrapper = mount(WorkPdfAnnotationPopup, {
       props: {
         state, tabId: 'tab-a', anchor: () => null, boundary: () => null,
         onSave: () => {}, onClose: () => {}, onDelete: () => {},
-        onPassage: (ticket: { annId: string }) => new Promise<boolean>((resolve) => { answers.set(ticket.annId, resolve) }),
+        onPassage: (ticket: { annId: string }) => {
+          calls.push(ticket.annId)
+          return new Promise<boolean>((resolve) => { answers.set(ticket.annId, resolve) })
+        },
       },
     })
     await flushPromises()
@@ -228,7 +232,7 @@ describe('annotation popup Passage action', () => {
     await show('A', 3)
     expect(busy()).toBe('true')
     await click()
-    expect([...answers.keys()]).toEqual(['A', 'B'])
+    expect(calls).toEqual(['A', 'B'])
     answers.get('B')?.(true)
     await flushPromises()
     expect(busy()).toBe('true')
