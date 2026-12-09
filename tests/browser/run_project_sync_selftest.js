@@ -1092,6 +1092,38 @@ async function aMovedLinkIsListedWithoutItsProjectAndANewLinkToTheOldPassageIsQu
     assert.equal(onward.op_id, sent.op_id, 'the moved link already names the correction');
 }
 
+/* Each display text of a move can be longer than the 4,096 bytes of a local
+ * context; the page shows less of each. */
+async function aMoveWithLongDisplayTextsIsQueued() {
+    const server = createServer(new Set(['PS-A', 'PS-B']), [], [['PS-B', 'PS-A']]);
+    const device = createDevice(server, 49);
+    const id = (await device.store.createProject({ title: 'Long' })).entity_id;
+    const sent = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, { passage: PLACE });
+    const wide = '\u{1F600}';
+    const statement = '法'.repeat(1500);
+    const reference = { role: 'supports', question_id: 'RQ-' + 'f'.repeat(32), question_statement: statement,
+        question_kind: 'hypothesis', project_title: wide.repeat(240), project_state: 'archived' };
+    const passage = Object.assign({}, PLACE, { title: wide.repeat(240), quote: wide.repeat(10000),
+        work_title: wide.repeat(5000), asset_id: 'A-' + 'f'.repeat(32), source_sha256: 'f'.repeat(64),
+        page_index_start: 100000, page_index_end: 100000,
+        page_label_start: 'x'.repeat(120), page_label_end: 'x'.repeat(120) });
+    const move = await device.store.moveProjectLink(id, sent.entity_id, 'PS-B',
+        { label: wide.repeat(240), kind: null, reference: reference, passage: passage });
+    const shown = move.local_context.reference;
+    assert(shown.question_statement.endsWith('…') && statement.startsWith(shown.question_statement.slice(0, -1)),
+        'a long statement is shown in part');
+    assert(shown.project_title.endsWith('…') && shown.project_title.length < reference.project_title.length);
+    assert.deepEqual([shown.role, shown.question_id, shown.question_kind, shown.project_state],
+        ['supports', reference.question_id, 'hypothesis', 'archived']);
+
+    const short = { role: 'related', question_id: null, question_statement: null, question_kind: null,
+        project_title: 'Long', project_state: 'active' };
+    const kept = await device.store.moveProjectLink(id, sent.entity_id, 'PS-A',
+        { label: 'A', reference: short, passage: PLACE });
+    assert.deepEqual(kept.local_context.reference, short, 'a reference that fits is kept as it is');
+    assert.equal(kept.local_context.label, 'A');
+}
+
 /* A Save after a waiting move names the revision the move makes, so this
  * device's own move is no change elsewhere. */
 async function aRepeatedMoveIsQueuedOnce() {
@@ -1411,6 +1443,7 @@ async function main() {
     await aMovedLinkIsListedWithoutItsProjectAndANewLinkToTheOldPassageIsQueued();
     await anEditAfterAWaitingMoveAppliesAfterIt();
     await aRepeatedMoveIsQueuedOnce();
+    await aMoveWithLongDisplayTextsIsQueued();
     await aLinkToAWorkMergedAwayIsRefusedWithItsText();
     await aLinkEditMadeBeforeAMergeConflictsAndAppliesToTheMovedLink();
     await changesToALinkOfADeletedRecordKeepTheirText();

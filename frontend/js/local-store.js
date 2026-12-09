@@ -841,6 +841,15 @@
     }
 
     /**
+     * @param {string} text
+     * @param {number} bytes
+     * @returns {string}
+     */
+    function shownPart(text, bytes) {
+        return jsonByteLength(text) > bytes ? jsonPrefix(text, bytes - 10).trimEnd() + '\u2026' : text;
+    }
+
+    /**
      * What a Project page shows of a Passage until the server names it. A
      * quote, a Work title and page labels can each be longer than the
      * 4,096 bytes of a local context; the page shows less of each.
@@ -854,12 +863,33 @@
             const shown = Array.from(out.quote.replace(/\s+/g, ' ').trim());
             if (shown.length > 282) out.quote = shown.slice(0, 282).join('');
         }
-        if (typeof out.work_title === 'string' && jsonByteLength(out.work_title) > 300) {
-            out.work_title = jsonPrefix(out.work_title, 290).trimEnd() + '\u2026';
-        }
+        if (typeof out.work_title === 'string') out.work_title = shownPart(out.work_title, 300);
         if (jsonByteLength([out.page_label_start, out.page_label_end]) > 256) {
             out.page_label_start = '';
             out.page_label_end = '';
+        }
+        return out;
+    }
+
+    /**
+     * What a Project page shows of a moved link until the server names it.
+     * The texts of the link, its Passage and its Project share the 4,096
+     * bytes of a local context.
+     * @param {Record<string, unknown>} context
+     * @returns {Record<string, unknown>}
+     */
+    function movedLinkHint(context) {
+        const passage = passagePlaceHint(/** @type {Record<string, unknown>} */ (context.passage));
+        if (typeof passage.title === 'string') passage.title = shownPart(passage.title, 300);
+        const out = Object.assign({}, context, { passage });
+        if (typeof out.label === 'string') out.label = shownPart(out.label, 300);
+        if (isPlainObject(out.reference)) {
+            const reference = Object.assign({}, out.reference);
+            if (typeof reference.project_title === 'string') reference.project_title = shownPart(reference.project_title, 300);
+            if (typeof reference.question_statement === 'string') {
+                reference.question_statement = shownPart(reference.question_statement, 900);
+            }
+            out.reference = reference;
         }
         return out;
     }
@@ -5026,9 +5056,7 @@
                     operation: 'MOVE_PROJECT_LINK', entity_type: 'project-link', entity_id: recordId,
                     payload: { project_id: projectId, passage_id: passageId }, base_revision: null,
                     depends_on: waitFor,
-                }, Object.assign({}, context, {
-                    passage: passagePlaceHint(/** @type {Record<string, unknown>} */ (/** @type {Record<string, unknown>} */ (context).passage)),
-                })));
+                }, movedLinkHint(/** @type {Record<string, unknown>} */ (context))));
             });
         }
 
