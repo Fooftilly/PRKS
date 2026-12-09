@@ -2898,6 +2898,12 @@ keeps the reference the page moved (role, question, Project title and
 state), so the correction lists the link before this page reads its Project.
 A waiting link creation is compared by the Passage its queued moves name: a
 new link to the earlier Passage is queued, not merged into the moved one.
+A link, its question or its Project that waits for deletion cannot move
+(`entity_deleted`). A move queued before such a deletion lists nothing.
+A link edit queued after waiting moves names the revision the page read plus
+one per move. Each move's answer sets that base again from its
+`server_revision`: a move to the Passage the link already names does not
+raise the revision.
 
 ### Ids are permanent, and dependencies are the generic DAG
 

@@ -376,14 +376,21 @@
     function effectiveReferences(rows, target, operations, titles) {
         if (!Array.isArray(rows) || !target) return rows;
         let out = rows.slice();
+        /* What a later move must not bring back. */
+        const removed = new Set();
         (operations || []).filter(awaitsServer).slice().sort(bySequence).forEach(function (op) {
             const p = op.payload || {};
-            if (op.operation === 'DELETE_PROJECT') out = out.filter(row => row.project_id !== op.entity_id);
-            else if (op.operation === 'DELETE_PROJECT_LINK') out = out.filter(row => row.link_id !== op.entity_id);
-            else if (op.operation === 'DELETE_PROJECT_QUESTION') {
+            if (op.operation === 'DELETE_PROJECT') {
+                removed.add(op.entity_id);
+                out = out.filter(row => row.project_id !== op.entity_id);
+            } else if (op.operation === 'DELETE_PROJECT_LINK') {
+                removed.add(op.entity_id);
+                out = out.filter(row => row.link_id !== op.entity_id);
+            } else if (op.operation === 'DELETE_PROJECT_QUESTION') {
                 const known = titles && (typeof titles.before === 'function'
                     ? titles.before(p.project_id, op) : titles.get(p.project_id));
                 const gone = subtree((known && known.questions) || [], op.entity_id);
+                gone.forEach(id => removed.add(id));
                 out = out.filter(row => !gone.has(row.question_id));
             } else if (op.operation === 'SET_PROJECT_LINK_FIELDS' && p.fields && typeof p.fields.role === 'string') {
                 out = out.map(row => (row.link_id === op.entity_id ? Object.assign({}, row, { role: p.fields.role }) : row));
@@ -404,7 +411,9 @@
                 const known = titles && titles.get(p.project_id);
                 const link = known && (known.links || []).find(held => held.id === op.entity_id);
                 const row = link ? referenceOf(link, known, op.entity_id, p.project_id) : movedReference(op);
-                if (row) out.push(row);
+                if (row && !removed.has(row.link_id) && !removed.has(row.project_id) && !removed.has(row.question_id)) {
+                    out.push(row);
+                }
             } else if (op.operation === 'CREATE_PROJECT_LINK' && p.target && p.target.type === target.type &&
                 p.target.id === target.id && !out.some(row => row.link_id === keptLinkId(op, {}))) {
                 const known = titles && titles.get(p.project_id);
@@ -694,6 +703,9 @@
     async function reconcile(data, op) {
         if (projectIdOf(op) === null) return true;
         await noteAbsence(data, op);
+        if (op.operation === 'MOVE_PROJECT_LINK' && isRevision(data.server_revision)) {
+            await sync().store.rebaseLinkEditsAfterMove(op.op_id, data.server_revision);
+        }
         return await adoptStoredLink(data, op) && root.prksOfflineReconcileProjectOperation(data, op);
     }
 

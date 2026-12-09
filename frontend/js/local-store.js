@@ -5129,6 +5129,35 @@
         }
 
         /**
+         * After a link move is answered: each never-sent edit that waits for it
+         * names the revision the server gave, raised once per move still waiting.
+         * A move to the Passage the link already names leaves the revision as it was.
+         * @param {unknown} moveOpId
+         * @param {unknown} serverRevision
+         * @returns {Promise<void>}
+         */
+        function rebaseLinkEditsAfterMove(moveOpId, serverRevision) {
+            if (!isNonBlankString(moveOpId) || typeof serverRevision !== 'number' ||
+                !Number.isSafeInteger(serverRevision) || serverRevision < 0) {
+                return Promise.reject(localStoreError('invalid_envelope', 'Invalid link move answer.'));
+            }
+            return runTransaction([STORE_OPERATIONS], 'readwrite', async (request, setResult) => {
+                const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                const waiting = new Set(rows.filter(r => r.operation === 'MOVE_PROJECT_LINK' && r.op_id !== moveOpId &&
+                    r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT).map(r => r.op_id));
+                for (const row of rows) {
+                    if (row.operation !== 'SET_PROJECT_LINK_FIELDS' || !neverSent(row) ||
+                        !Array.isArray(row.depends_on) || row.depends_on.indexOf(moveOpId) === -1) continue;
+                    const base = serverRevision + row.depends_on.filter(opId => waiting.has(opId)).length;
+                    if (row.base_revision !== base) {
+                        await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, { base_revision: base })));
+                    }
+                }
+                setResult(undefined);
+            });
+        }
+
+        /**
          * Put a question after another of its list, or first.
          * @param {unknown} projectId
          * @param {unknown} questionId
@@ -5172,7 +5201,12 @@
             return runIntent(async (request, setResult) => {
                 const rows = await request(STORE_OPERATIONS, s => s.getAll());
                 const recordId = keptProjectLink(rows, linkId);
-                assertProjectRecordsLive(rows, projectId, [], 'changed');
+                const shown = isPlainObject(context.reference) ? context.reference.question_id : null;
+                assertProjectRecordsLive(rows, projectId, isNonBlankString(shown) ? [shown] : [], 'moved');
+                if (rows.some(r => r.operation === 'DELETE_PROJECT_LINK' && r.status !== STATUS_ACKNOWLEDGED &&
+                    r.status !== STATUS_CONFLICT && keptProjectLink(rows, r.entity_id) === recordId)) {
+                    throw localStoreError('entity_deleted', 'This link is being deleted, so it cannot be moved.');
+                }
                 const waiting = rows.filter(r => r.operation === 'MOVE_PROJECT_LINK' && r.entity_id === recordId &&
                     r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT)
                     .sort((a, b) => (a.sequence || 0) - (b.sequence || 0));
@@ -7989,6 +8023,7 @@
             deletePosition: deletePosition,
             createPassage, createPassageWithProjectLink, savePassageTitle, deletePassage,
             createProject, createProjectQuestion, saveProjectRecord, moveProjectQuestion, createProjectLink, moveProjectLink,
+            rebaseLinkEditsAfterMove,
             deleteProjectRecord, renameProjectLink, noteProjectReadAbsent, projectFieldReading,
             createArgument: createArgument,
             saveArgumentFields: saveArgumentFields,

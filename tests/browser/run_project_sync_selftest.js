@@ -1171,6 +1171,71 @@ async function anEditAfterAWaitingMoveAppliesAfterIt() {
         /syncing or needs resolution/, 'a sent move has no known revision yet');
 }
 
+async function anEditAfterAMoveTheServerAlreadyMadeKeepsItsBase() {
+    const server = createServer(new Set(['PS-A', 'PS-B', 'PS-C']), [], [['PS-B', 'PS-A'], ['PS-C', 'PS-B']]);
+    const device = createDevice(server, 48);
+    const other = createDevice(server, 49);
+    const id = (await device.store.createProject({ title: 'Evidence' })).entity_id;
+    const link = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, { passage: PLACE });
+    await device.drain();
+    await other.store.moveProjectLink(id, link.entity_id, 'PS-B', { label: 'B', passage: PLACE });
+    await other.drain();
+    await device.read(id);
+    assert.deepEqual(device.cached(id).links.map(row => [row.target.id, row.revision]), [['PS-B', 1]]);
+    // A chooser opened before that read still moves the link to the same Passage.
+    await device.store.moveProjectLink(id, link.entity_id, 'PS-B', { label: 'B', passage: PLACE });
+    await device.store.moveProjectLink(id, link.entity_id, 'PS-C', { label: 'C', passage: PLACE });
+    const edit = await device.store.saveProjectRecord('link', id, link.entity_id, { note: 'After the moves' }, 1);
+    assert.equal(edit.base_revision, 3);
+    await device.drain();
+    assert.deepEqual(await device.operations(), [], 'the move that changed nothing does not refuse the edit');
+    assert.deepEqual(server.detail(id).links.map(row => [row.target.id, row.note, row.revision]),
+        [['PS-C', 'After the moves', 3]]);
+}
+
+async function aMoveOfALinkBeingDeletedIsRefusedAndNotListed() {
+    const server = createServer(new Set(['PS-A', 'PS-B']), [], [['PS-B', 'PS-A']]);
+    const device = createDevice(server, 50);
+    const id = (await device.store.createProject({ title: 'Evidence' })).entity_id;
+    const parent = await device.store.createProjectQuestion(id, { statement: 'Why?' });
+    const question = await device.store.createProjectQuestion(id,
+        { statement: 'Said?', parent_question_id: parent.entity_id });
+    const plain = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, { passage: PLACE });
+    const asked = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' },
+        question_id: question.entity_id, role: 'supports' }, { passage: PLACE });
+    await device.drain();
+    await device.read(id);
+    const reference = questionId => ({ role: questionId ? 'supports' : 'related', question_id: questionId,
+        question_statement: questionId ? 'Said?' : null, question_kind: questionId ? 'question' : null,
+        project_title: 'Evidence', project_state: 'active' });
+    const context = questionId => ({ label: 'B', passage: PLACE, reference: reference(questionId) });
+
+    await device.store.deleteProjectRecord('link', id, plain.entity_id, 'quote');
+    await assert.rejects(device.store.moveProjectLink(id, plain.entity_id, 'PS-B', context(null)),
+        /being deleted/, 'a removed link cannot move');
+    await device.store.deleteProjectRecord('question', id, question.entity_id, 'Said?');
+    await assert.rejects(device.store.moveProjectLink(id, asked.entity_id, 'PS-B', context(question.entity_id)),
+        /being deleted/, 'a link of a removed question cannot move');
+
+    /* A move queued before this device saw the deletion: the projection keeps the deletion. */
+    const move = (linkId, questionId, sequence) => ({ op_id: 'move-' + sequence, operation: 'MOVE_PROJECT_LINK',
+        entity_type: 'project-link', entity_id: linkId, status: 'pending', sequence,
+        payload: { project_id: id, passage_id: 'PS-B' }, local_context: context(questionId) });
+    const removal = (operation, entityId, sequence) => ({ op_id: 'delete-' + sequence, operation,
+        entity_type: operation === 'DELETE_PROJECT_LINK' ? 'project-link' : 'project-question', entity_id: entityId,
+        status: 'pending', sequence, payload: { project_id: id } });
+    const before = device.cached(id);
+    const titles = { get: projectId => (projectId === id ? before : null), before: () => before };
+    const target = { type: 'passage', id: 'PS-B' };
+    assert.deepEqual(state.prksEffectiveProjectReferences([], target,
+        [removal('DELETE_PROJECT_LINK', plain.entity_id, 1), move(plain.entity_id, null, 2)], null), []);
+    assert.deepEqual(state.prksEffectiveProjectReferences([], target,
+        [removal('DELETE_PROJECT_QUESTION', parent.entity_id, 1), move(asked.entity_id, question.entity_id, 2)],
+        titles), [], 'a link under a removed parent question stays removed');
+    assert.deepEqual(state.prksEffectiveProjectReferences([], target,
+        [removal('DELETE_PROJECT', id, 1), move(plain.entity_id, null, 2)], null), []);
+}
+
 async function aLinkToAWorkMergedAwayIsRefusedWithItsText() {
     const server = createServer(RECORDS);
     const device = createDevice(server, 31);
@@ -1442,6 +1507,8 @@ async function main() {
     await aLinkMovesToACorrectingPassage();
     await aMovedLinkIsListedWithoutItsProjectAndANewLinkToTheOldPassageIsQueued();
     await anEditAfterAWaitingMoveAppliesAfterIt();
+    await anEditAfterAMoveTheServerAlreadyMadeKeepsItsBase();
+    await aMoveOfALinkBeingDeletedIsRefusedAndNotListed();
     await aRepeatedMoveIsQueuedOnce();
     await aMoveWithLongDisplayTextsIsQueued();
     await aLinkToAWorkMergedAwayIsRefusedWithItsText();
