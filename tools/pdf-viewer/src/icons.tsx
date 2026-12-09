@@ -36,6 +36,7 @@ export const ICONS = {
     chevronDown: 'M6 9l6 6 6-6',
     highlight: 'M15 5l4 4-9.5 9.5H5.5v-4L15 5zM13.2 6.8l4 4M4 20h8',
     underline: 'M6 4v7a6 6 0 0 0 12 0V4M4 20h16',
+    passage: 'M10 7H6v5h4v1a3 3 0 0 1-3 3M19 7h-4v5h4v1a3 3 0 0 1-3 3',
     copy: 'M8 8h12v12H8zM4 16V4h12',
     search: 'M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM21 21l-4.3-4.3',
     list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',

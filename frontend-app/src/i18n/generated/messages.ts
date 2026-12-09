@@ -1198,6 +1198,57 @@ export interface MessageParams {
   'panel.roles.unlinkMessage': { file: string | number; role: string | number }
   'panel.roles.unlinkTitle': never
   'panel.useDetails': never
+  'passages.blocked.busy': never
+  'passages.blocked.deleting': never
+  'passages.blocked.dependency': never
+  'passages.blocked.invalid': never
+  'passages.cancel': never
+  'passages.capture.action': never
+  'passages.capture.annotationUnsaved': never
+  'passages.capture.busy': never
+  'passages.capture.failed': never
+  'passages.capture.noDocument': never
+  'passages.capture.nothing': never
+  'passages.capture.refused': never
+  'passages.delete': never
+  'passages.deleteDialog.confirm': never
+  'passages.deleteDialog.message': { quote: string | number }
+  'passages.deleteDialog.title': never
+  'passages.deleteNamed': { name: string | number }
+  'passages.discardBody': never
+  'passages.discardTitle': never
+  'passages.goTo': never
+  'passages.goToNamed': { name: string | number }
+  'passages.hint': never
+  'passages.notDeleted': never
+  'passages.notSaved': never
+  'passages.notShown': never
+  'passages.nowPage': { label: string | number }
+  'passages.nowPages': { first: string | number; last: string | number }
+  'passages.page': { label: string | number; page: string | number }
+  'passages.pages': { first: string | number; last: string | number; lastPage: string | number; page: string | number }
+  'passages.pdfPage': { page: string | number }
+  'passages.pdfPages': { lastPage: string | number; page: string | number }
+  'passages.queueUnread': never
+  'passages.rename': never
+  'passages.renameNamed': { name: string | number }
+  'passages.replaced': never
+  'passages.save': never
+  'passages.saving': never
+  'passages.stranded.copy': never
+  'passages.stranded.discard': never
+  'passages.stranded.discardConfirm.message': never
+  'passages.stranded.discardConfirm.title': never
+  'passages.stranded.gone': never
+  'passages.title': never
+  'passages.titleLabel': never
+  'passages.titleTooLong': never
+  'passages.transcription': never
+  'passages.unlabeledPage': { page: string | number }
+  'passages.unread': never
+  'passages.untitled': { quote: string | number }
+  'passages.waiting': never
+  'passages.wholeQuote': never
   'people.date.bc': { year: string | number }
   'people.date.long': { day: string | number; month: string | number; year: string | number }
   'people.delete.alreadyDeleting': never

@@ -52,6 +52,7 @@
             id: op.entity_id, pending: true,
             work_id: workOf(op), manifestation_id: null, asset_id: payload.asset_id,
             asset_state: 'active', source_sha256: null, source_state: 'current',
+            base_document_version: payload.base_document_version,
             page_index_start: payload.page_index_start, page_index_end: payload.page_index_end,
             page_label_start: label('page_label_start'), page_label_end: label('page_label_end'),
             current_page_label_start: label('page_label_start'),
@@ -126,6 +127,107 @@
         return root.prksOfflineReadEntity('work-passages', workId,
             '/api/works/' + encodeURIComponent(workId) + '/passages',
             Object.assign({}, options || {}, { validate: isPassageList }));
+    }
+
+    function isAssetPages(value) {
+        return !!value && typeof value === 'object' && !Array.isArray(value) &&
+            typeof value.asset_id === 'string' &&
+            typeof value.document_version === 'string' && value.document_version !== '' &&
+            typeof value.content_url === 'string' &&
+            Array.isArray(value.page_labels) && value.page_labels.every(label => typeof label === 'string');
+    }
+
+    /** The document a PDF file holds and its page labels, or the last answer offline. */
+    function readAssetPages(assetId, options) {
+        return root.prksOfflineReadEntity('asset-pages', assetId,
+            '/api/assets/' + encodeURIComponent(assetId) + '/pages',
+            Object.assign({}, options || {}, { validate: isAssetPages }));
+    }
+
+    /** @type {Set<(workId: string) => void>} */
+    const sourceWatchers = new Set();
+
+    /**
+     * A file of the Work changed: its page labels, its bytes or an annotation
+     * that a Passage names. What was read of them is dropped and each list of
+     * the Work reads again. `assetId` names the file when its bytes changed.
+     */
+    function passageSourceChanged(workId, assetId) {
+        const mark = root.prksOfflineMarkEntityChanged;
+        if (typeof mark === 'function') {
+            mark('work-passages', String(workId));
+            if (assetId) mark('asset-pages', String(assetId));
+        }
+        Array.from(sourceWatchers).forEach(listener => {
+            try { listener(String(workId)); } catch (_e) {}
+        });
+    }
+
+    function watchPassageSources(listener) {
+        sourceWatchers.add(listener);
+        return () => { sourceWatchers.delete(listener); };
+    }
+
+    /* A rectangle with its first corner before its second, as the server asks. */
+    function cornered(rect) {
+        if (!Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isFinite)) return null;
+        return [Math.min(rect[0], rect[2]), Math.min(rect[1], rect[3]),
+            Math.max(rect[0], rect[2]), Math.max(rect[1], rect[3])];
+    }
+
+    /**
+     * The capture of a text selection in the reader, for `createPassage`.
+     * `pages` is what `readAssetPages` gave for the file. `selection` holds
+     * the selected text and, per page, its rectangles in the space that
+     * annotations use. `annotationId` names the annotation that marks the
+     * text. Null when there is no text or no place to anchor it.
+     */
+    function captureFromSelection(workId, pages, selection, annotationId) {
+        if (!isAssetPages(pages) || !selection || !Array.isArray(selection.pages)) return null;
+        const quote = (Array.isArray(selection.text) ? selection.text : [selection.text])
+            .filter(part => typeof part === 'string' && part.trim()).join(' ');
+        const geometry = [];
+        for (const page of selection.pages.slice().sort((a, b) => a.pageIndex - b.pageIndex)) {
+            const rects = (page && Array.isArray(page.rects) ? page.rects : []).map(cornered).filter(Boolean);
+            if (!page || !Number.isSafeInteger(page.pageIndex) || page.pageIndex < 0 || !rects.length) return null;
+            if (Number.isSafeInteger(pages.page_count) && page.pageIndex >= pages.page_count) return null;
+            geometry.push({ page_index: page.pageIndex, rects: rects });
+        }
+        if (!quote || !geometry.length) return null;
+        const first = geometry[0].page_index;
+        const last = geometry[geometry.length - 1].page_index;
+        const label = index => pages.page_labels[index] || '';
+        const capture = {
+            work_id: workId, asset_id: pages.asset_id, base_document_version: pages.document_version,
+            page_index_start: first, page_index_end: last, quote: quote, geometry: geometry,
+            capture_method: 'pdf_text', page_label_start: label(first), page_label_end: label(last),
+        };
+        if (annotationId) capture.annotation_id = String(annotationId);
+        return capture;
+    }
+
+    // PDF text markup subtypes: highlight, underline, squiggly, strikeout.
+    const TEXT_MARKUP_TYPES = [9, 10, 11, 12];
+    const TEXT_MARKUP_NAMES = /^(highlight|underline|squiggly|strike(out)?)$/;
+
+    /* Whether the annotation marks text. A shape or ink only covers an area of the page. */
+    function quotableAnnotation(raw) {
+        if (!raw || typeof raw !== 'object') return false;
+        if (Array.isArray(raw.segmentRects) && raw.segmentRects.length) return true;
+        if (TEXT_MARKUP_TYPES.indexOf(Number(raw.type)) !== -1) return true;
+        return [raw.type, raw.subtype].some(name => typeof name === 'string' && TEXT_MARKUP_NAMES.test(name.toLowerCase()));
+    }
+
+    /* The rectangles of a markup annotation as the viewer stores it, each as two corners. */
+    function rectsOfAnnotation(raw) {
+        if (!raw || typeof raw !== 'object') return [];
+        const segments = Array.isArray(raw.segmentRects) && raw.segmentRects.length ? raw.segmentRects : [raw.rect];
+        return segments.map(box => {
+            const at = box && box.origin;
+            const size = box && box.size;
+            if (!at || !size || ![at.x, at.y, size.width, size.height].every(Number.isFinite)) return null;
+            return size.width > 0 && size.height > 0 ? [at.x, at.y, at.x + size.width, at.y + size.height] : null;
+        }).filter(Boolean);
     }
 
     /* ---- durable writers ---- */
@@ -258,12 +360,35 @@
         reconcile: (data, op) => root.prksOfflineReconcileDeletedPassage(data, op),
     };
 
+    /* `refusalMessage` in frontend-app/src/features/passages/model.ts holds the same table. */
+    const REFUSAL_KEYS = {
+        scope_busy: 'passages.blocked.busy',
+        entity_deleted: 'passages.blocked.deleting',
+        dependency_failed: 'passages.blocked.dependency',
+        invalid_envelope: 'passages.blocked.invalid',
+        invalid_base: 'passages.blocked.invalid',
+    };
+
+    /** The catalog key that tells the user why the durable store refused a change; `fallback` when it named no reason. */
+    function refusalKey(error, fallback) {
+        const code = error && error.prksLocalStoreCode;
+        return typeof code === 'string' && Object.prototype.hasOwnProperty.call(REFUSAL_KEYS, code)
+            ? REFUSAL_KEYS[code] : fallback;
+    }
+
     Object.assign(root, {
+        prksPassageRefusalKey: refusalKey,
         prksPassageRowFromOp: rowFromOp,
         prksPassagesInServerOrder: inServerOrder,
         prksEffectiveWorkPassages: effectiveWorkPassages,
         prksIsPassageList: isPassageList,
         prksReadWorkPassages: readWorkPassages,
+        prksReadAssetPages: readAssetPages,
+        prksPassageSourceChanged: passageSourceChanged,
+        prksWatchPassageSources: watchPassageSources,
+        prksPassageCaptureFromSelection: captureFromSelection,
+        prksPassageRectsOfAnnotation: rectsOfAnnotation,
+        prksPassageQuotableAnnotation: quotableAnnotation,
         prksCountWorkPassages: countWorkPassages,
         prksCreatePassageDurably: createPassageDurably,
         prksSavePassageTitleDurably: savePassageTitleDurably,

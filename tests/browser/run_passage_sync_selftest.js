@@ -444,7 +444,115 @@ async function aDeletionIsSentAfterARefusedTitle() {
     assert.equal(ready([op, Object.assign({}, sentTitle, { entity_id: "PS-OTHER" })]), true);
 }
 
+/* ---- a capture from a text selection ---- */
+
+const SOURCE = { asset_id: ASSET, document_version: "0123456789abcdef", content_url: "/api/assets/" + ASSET + "/content?v=0123456789abcdef",
+    page_count: 4, page_labels: ["i", "ii", "1", "2"] };
+
+async function aSelectionBecomesACapture() {
+    const made = globalThis.prksPassageCaptureFromSelection(WORK, SOURCE, {
+        text: ["end of one page", "start of the next"],
+        pages: [{ pageIndex: 2, rects: [[20, 30, 5, 40], [10, 20, 110, 32]] }, { pageIndex: 1, rects: [[1, 2, 3, 4]] }],
+    });
+    assert.deepEqual(made, {
+        work_id: WORK, asset_id: ASSET, base_document_version: "0123456789abcdef",
+        page_index_start: 1, page_index_end: 2, quote: "end of one page start of the next",
+        geometry: [{ page_index: 1, rects: [[1, 2, 3, 4]] },
+            { page_index: 2, rects: [[5, 30, 20, 40], [10, 20, 110, 32]] }],
+        capture_method: "pdf_text", page_label_start: "ii", page_label_end: "1",
+    });
+    const store = newStore();
+    const op = await store.createPassage(made);
+    assert.deepEqual(op.local_context, { work_id: WORK, page_label_start: "ii", page_label_end: "1" });
+}
+
+async function aMarkupAnnotationBecomesACaptureThatNamesIt() {
+    const box = (x, y, width, height) => ({ origin: { x, y }, size: { width, height } });
+    const raw = { id: "ann-1", pageIndex: 2, rect: box(10, 20, 100, 24), segmentRects: [box(10, 20, 100, 12), box(10, 32, 40, 12)] };
+    const rects = globalThis.prksPassageRectsOfAnnotation(raw);
+    assert.deepEqual(rects, [[10, 20, 110, 32], [10, 32, 50, 44]]);
+    assert.deepEqual(globalThis.prksPassageRectsOfAnnotation({ rect: box(1, 2, 3, 4) }), [[1, 2, 4, 6]],
+        "an annotation without segments has its bounding rectangle");
+    assert.deepEqual(globalThis.prksPassageRectsOfAnnotation({ segmentRects: [box(1, 2, 0, 4)] }), []);
+    assert.deepEqual(globalThis.prksPassageRectsOfAnnotation(null), []);
+
+    // Only text markup marks text: a shape around a paragraph never did.
+    const quotable = globalThis.prksPassageQuotableAnnotation;
+    assert.equal(quotable(raw), true, "segments are text markup");
+    assert.equal(quotable({ type: 9, rect: box(1, 2, 3, 4) }), true, "a highlight");
+    assert.equal(quotable({ type: 12, rect: box(1, 2, 3, 4) }), true, "a strikeout");
+    assert.equal(quotable({ subtype: "Underline", rect: box(1, 2, 3, 4) }), true);
+    assert.equal(quotable({ type: 5, rect: box(1, 2, 300, 400) }), false, "a square");
+    assert.equal(quotable({ type: "circle", rect: box(1, 2, 300, 400) }), false);
+    assert.equal(quotable({ type: 15, inkList: [[1, 2]] }), false, "ink");
+    assert.equal(quotable(null), false);
+
+    const made = globalThis.prksPassageCaptureFromSelection(WORK, SOURCE,
+        { text: ["under the", "highlight"], pages: [{ pageIndex: 2, rects: rects }] }, "ann-1");
+    assert.equal(made.annotation_id, "ann-1");
+    assert.equal(made.quote, "under the highlight");
+    const store = newStore();
+    const op = await store.createPassage(made);
+    assert.equal(op.payload.annotation_id, "ann-1");
+    assert.equal(globalThis.prksPassageCaptureFromSelection(WORK, SOURCE,
+        { text: ["words"], pages: [{ pageIndex: 2, rects: rects }] }).annotation_id, undefined);
+}
+
+async function aSelectionWithoutTextOrPlaceIsNoCapture() {
+    const from = selection => globalThis.prksPassageCaptureFromSelection(WORK, SOURCE, selection);
+    assert.equal(from({ text: ["  ", ""], pages: [{ pageIndex: 0, rects: [[1, 2, 3, 4]] }] }), null);
+    assert.equal(from({ text: ["words"], pages: [] }), null);
+    assert.equal(from({ text: ["words"], pages: [{ pageIndex: 0, rects: [] }] }), null);
+    assert.equal(from(null), null, "a selection the viewer could not read is no capture");
+    assert.equal(from({ text: ["words"], pages: [{ pageIndex: 4, rects: [[1, 2, 3, 4]] }] }), null,
+        "a page the document does not have");
+    assert.equal(from(null), null);
+    assert.equal(globalThis.prksPassageCaptureFromSelection(WORK, null,
+        { text: ["words"], pages: [{ pageIndex: 0, rects: [[1, 2, 3, 4]] }] }), null);
+    const unlabelled = globalThis.prksPassageCaptureFromSelection(WORK,
+        Object.assign({}, SOURCE, { page_labels: [] }),
+        { text: ["words"], pages: [{ pageIndex: 3, rects: [[1, 2, 3, 4]] }] });
+    assert.equal(unlabelled.page_label_start, "");
+}
+
+async function theDocumentOfAFileIsReadThroughTheCache() {
+    const calls = [];
+    const before = globalThis.prksOfflineReadEntity;
+    globalThis.prksOfflineReadEntity = (kind, id, path, options) => { calls.push([kind, id, path]); return options.validate; };
+    try {
+        const validate = globalThis.prksReadAssetPages(ASSET);
+        assert.deepEqual(calls, [["asset-pages", ASSET, "/api/assets/" + ASSET + "/pages"]]);
+        assert.equal(validate(SOURCE), true);
+        assert.equal(validate(Object.assign({}, SOURCE, { document_version: "" })), false);
+        assert.equal(validate(Object.assign({}, SOURCE, { content_url: undefined })), false);
+        assert.equal(validate(Object.assign({}, SOURCE, { page_labels: null })), false);
+        assert.equal(validate([]), false);
+    } finally {
+        globalThis.prksOfflineReadEntity = before;
+    }
+}
+
 /* ---- title ---- */
+
+async function aChangedSourceDropsWhatWasReadAndTellsTheLists() {
+    const marks = [];
+    const heard = [];
+    const before = globalThis.prksOfflineMarkEntityChanged;
+    globalThis.prksOfflineMarkEntityChanged = (kind, id) => { marks.push([kind, id]); };
+    const stop = globalThis.prksWatchPassageSources(workId => heard.push(workId));
+    try {
+        globalThis.prksPassageSourceChanged(WORK, ASSET);
+        assert.deepEqual(marks, [["work-passages", WORK], ["asset-pages", ASSET]]);
+        assert.deepEqual(heard, [WORK]);
+        globalThis.prksPassageSourceChanged(WORK);
+        assert.deepEqual(marks.slice(2), [["work-passages", WORK]], "a change of the labels alone names no file");
+        stop();
+        globalThis.prksPassageSourceChanged(WORK, ASSET);
+        assert.deepEqual(heard, [WORK, WORK], "a stopped watcher hears nothing");
+    } finally {
+        globalThis.prksOfflineMarkEntityChanged = before;
+    }
+}
 
 async function aTitleIsOneFieldOnTheRevision() {
     const store = newStore();
@@ -597,6 +705,18 @@ async function aWaitingDeletionAlsoHidesWhatNamedThePassage() {
     assert.deepEqual(shown(deletion(original, "conflict")),
         [[original, null, [correction]], [correction, original, []]], "a refused deletion shows what the server holds");
     assert.equal(JSON.stringify(rows), frozen, "the rows read are not changed");
+}
+
+async function aRefusalOfTheStoreIsNamedByACatalogKey() {
+    const catalog = require("../../frontend-app/src/i18n/locales/en/passages.json");
+    const text = key => key.split(".").slice(1).reduce((node, part) => node && node[part], catalog);
+    const key = code => globalThis.prksPassageRefusalKey(
+        Object.assign(new Error("text of the store"), code ? { prksLocalStoreCode: code } : {}), "passages.capture.refused");
+    const keys = ["scope_busy", "entity_deleted", "dependency_failed", "invalid_envelope", "invalid_base", "toString", ""].map(key);
+    assert.deepEqual(keys, ["passages.blocked.busy", "passages.blocked.deleting", "passages.blocked.dependency",
+        "passages.blocked.invalid", "passages.blocked.invalid", "passages.capture.refused", "passages.capture.refused"]);
+    keys.forEach(each => assert.equal(typeof text(each), "string", each));
+    assert.equal(globalThis.prksPassageRefusalKey(null, "passages.capture.refused"), "passages.capture.refused");
 }
 
 async function theListKeepsTheServerOrder() {
@@ -852,11 +972,13 @@ async function aWorkThatGoesTakesItsCachedPassages() {
         theSameAnnotationIdOnAnotherWorkIsAnotherAnnotation,
         aWorkDeletionIsSentAfterThePassageWritesOfTheWork, aWorkThatNeverReachedTheServerDropsItsPassageWrites,
         aDeletionIsSentAfterARefusedTitle,
+        aSelectionBecomesACapture, aMarkupAnnotationBecomesACaptureThatNamesIt, aSelectionWithoutTextOrPlaceIsNoCapture, theDocumentOfAFileIsReadThroughTheCache,
+        aChangedSourceDropsWhatWasReadAndTellsTheLists,
         aTitleIsOneFieldOnTheRevision, aTitleSavedAgainKeepsTheOldestRevisionAnyEditorRead,
         aTitleBackToAShownWaitingTitleStaysAWrite,
         aTitleOfAWaitingCaptureFollowsIt, aTitleSavedOnAnOlderRevisionIsKeptForADecision,
         deletingACaptureThatWasNeverSentSendsNothing, aDeletionHidesThePassageUntilTheServerAnswers,
-        aWaitingDeletionAlsoHidesWhatNamedThePassage, theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,
+        aWaitingDeletionAlsoHidesWhatNamedThePassage, aRefusalOfTheStoreIsNamedByACatalogKey, theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,
         aRecordedCaptureJoinsAListReadBeforeIt, aRecordedCorrectionIsNamedOnThePassageItCorrects,
         aListReadAfterTheCaptureIsNotGuessed,
         anAcknowledgedTitleIsWrittenOnlyOverTheRevisionBeforeIt, aDeletedPassageLeavesTheList,
