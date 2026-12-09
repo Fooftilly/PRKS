@@ -5,7 +5,18 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { t } from '../../i18n'
 import { useConnected } from '../projects/connected'
 import { excerpt, pageReference, passageName, refusalMessage, type PassageRow } from './model'
-import { deletePassage, panelShows, readWorkPassages, saveTitle, showPage, unsettledOf, watchQueue, type TitleBase } from './records'
+import {
+  deletePassage,
+  heldTitleDraft,
+  holdTitleDraft,
+  panelShows,
+  readWorkPassages,
+  saveTitle,
+  showPage,
+  unsettledOf,
+  watchQueue,
+  type TitleBase,
+} from './records'
 
 /**
  * "Passages" in the Work panel: the Passages on the Work's files and the
@@ -38,6 +49,22 @@ let owed = true
 let stop: (() => void) | null = null
 let mounted = true
 let base: TitleBase | null = null
+
+function keepDraft(): void {
+  const passageId = editing.value
+  holdTitleDraft(props.ownerTabId, props.ownerGeneration,
+    passageId && base ? { workId: props.workId, passageId, value: draft.value, base } : null)
+}
+
+function resumeDraft(): void {
+  const held = heldTitleDraft(props.ownerTabId, props.ownerGeneration, props.workId)
+  if (!held) return
+  editing.value = held.passageId
+  draft.value = held.value
+  base = held.base
+}
+
+watch([editing, draft], keepDraft)
 
 /** A dialog or an editor that outlives the panel's Work must not write. */
 function owned(workId: string): boolean {
@@ -88,6 +115,7 @@ async function refresh(full: boolean): Promise<void> {
 useConnected(() => void refresh(true))
 
 onMounted(() => {
+  resumeDraft()
   stop = watchQueue((answered) => void refresh(answered))
   void refresh(true)
 })

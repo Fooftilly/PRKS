@@ -110,6 +110,42 @@ export interface TitleBase {
   revision: number
 }
 
+export interface TitleDraft {
+  workId: string
+  passageId: string
+  value: string
+  base: TitleBase
+}
+
+interface OwnerPane {
+  generation?: unknown
+  destroyed?: boolean
+  ui?: Record<string, unknown>
+}
+
+const DRAFT_KEY = 'passageTitleDraft'
+
+/** The pane's UI state while it still shows that generation: the panel unmounts each time another pane takes focus. */
+function paneUi(ownerTabId: string, ownerGeneration: number): Record<string, unknown> | null {
+  const get = window.prksGetTabContext as ((tabId: string) => OwnerPane | null | undefined) | undefined
+  const pane = typeof get === 'function' ? get(ownerTabId) : null
+  if (!pane || pane.destroyed || pane.generation !== ownerGeneration) return null
+  if (!pane.ui || typeof pane.ui !== 'object') pane.ui = {}
+  return pane.ui
+}
+
+export function heldTitleDraft(ownerTabId: string, ownerGeneration: number, workId: string): TitleDraft | null {
+  const held = paneUi(ownerTabId, ownerGeneration)?.[DRAFT_KEY] as (TitleDraft & { generation?: number }) | undefined
+  return held && held.workId === workId && held.generation === ownerGeneration ? held : null
+}
+
+export function holdTitleDraft(ownerTabId: string, ownerGeneration: number, draft: TitleDraft | null): void {
+  const ui = paneUi(ownerTabId, ownerGeneration)
+  if (!ui) return
+  if (draft) ui[DRAFT_KEY] = { ...draft, generation: ownerGeneration }
+  else delete ui[DRAFT_KEY]
+}
+
 export async function saveTitle(passageId: string, title: string, base: TitleBase, workId: string): Promise<void> {
   if (!window.prksSavePassageTitleDurably) throw new Error('Passages are not available.')
   await window.prksSavePassageTitleDurably(passageId, title, { value: base.title, revision: base.revision }, workId)

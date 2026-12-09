@@ -71,6 +71,7 @@ afterEach(() => {
   delete window.prksCapturedWorkPanelStill
   delete window.prksOfflineRuntimeState
   delete window.prksOfflineRuntimeSubscribe
+  delete window.prksGetTabContext
 })
 
 describe('Passages in the Work panel', () => {
@@ -310,6 +311,47 @@ describe('Passages in the Work panel', () => {
     await flushPromises()
     await view.get('button[aria-label="Go to the page of the Passage “the quoted text”"]').trigger('click')
     expect(view.get('[role="status"]').text()).toBe('The reader does not show this file now.')
+  })
+
+  it('keeps a title draft on the owning pane when the panel shows another pane and comes back', async () => {
+    const state = world([row({ title: 'Old' })])
+    const pane = { generation: 3, ui: {} as Record<string, unknown> }
+    window.prksGetTabContext = (tabId: string) => (tabId === 'main' ? pane : null)
+    window.prksSavePassageTitleDurably = vi.fn(async () => null)
+    const first = open()
+    await flushPromises()
+    await first.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await first.get('input').setValue('Mine')
+    first.unmount()
+    state.server = [row({ title: 'Changed elsewhere', revision: 3 })]
+    const again = open()
+    await flushPromises()
+    expect((again.get('input').element as HTMLInputElement).value).toBe('Mine')
+    await again.get('form').trigger('submit')
+    await flushPromises()
+    expect(window.prksSavePassageTitleDurably).toHaveBeenCalledWith('PS-1', 'Mine', { value: 'Old', revision: 2 }, WORK)
+    again.unmount()
+    const closed = open()
+    await flushPromises()
+    expect(closed.find('input').exists()).toBe(false)
+  })
+
+  it('drops a held title draft of another pane generation', async () => {
+    world([row({ title: 'Old' })])
+    const pane = { generation: 3, ui: {} as Record<string, unknown> }
+    window.prksGetTabContext = () => pane
+    const first = open()
+    await flushPromises()
+    await first.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await first.get('input').setValue('Mine')
+    first.unmount()
+    pane.generation = 4
+    const again = mount(WorkPassagesSection, {
+      props: { workId: WORK, ownerTabId: 'main', ownerGeneration: 4, pdfAssetId: 'AS-1' },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    expect(again.find('input').exists()).toBe(false)
   })
 
   it('saves a title on the revision the row showed and closes the editor', async () => {
