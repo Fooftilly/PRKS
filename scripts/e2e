@@ -93,6 +93,12 @@ _resolve_agent_base() {
 cmd="$1"
 shift
 case "$cmd" in
+  smoke|feature|affected|last-failed|last_failed|dev|agent|full)
+    # The browser tests serve the built frontend: refuse a missing or stale build.
+    "$PY" scripts/build_frontend.py --check
+    ;;
+esac
+case "$cmd" in
   smoke)
     exec "${RUN[@]}" --smoke --no-pointer-capture "$@"
     ;;

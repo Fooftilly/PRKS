@@ -1,72 +1,12 @@
 # PRKS Vue bundle — third-party license notices
 
-This notice is shipped beside `prks-vue.js` in `frontend/vue/` and copied there from the version-controlled `frontend-app/THIRD_PARTY_LICENSES.md` on every Vite build. These are the respective upstream licensors' terms, not a replacement for PRKS's own root license.
+This notice is shipped beside `prks-vue.js` in `frontend/vue/` and made from the version-controlled `frontend-app/THIRD_PARTY_LICENSES.md` on every frontend build, which fills the inventory below from `frontend-app/package-lock.json`. These are the respective upstream licensors' terms, not a replacement for PRKS's own root license.
 
 ## Production dependency inventory
 
 Conservative list of the installed lockfile production graph (which includes some build-only modules); not every listed module is necessarily in the browser bundle. Redistributors must preserve license and copyright notices for the components actually distributed.
 
 <!-- BEGIN GENERATED PRODUCTION DEPENDENCY INVENTORY -->
-| Package | Version | SPDX license |
-| --- | --- | --- |
-| `@atlaskit/pragmatic-drag-and-drop` | `4.0.0` | `Apache-2.0` |
-| `@atlaskit/pragmatic-drag-and-drop-auto-scroll` | `3.2.1` | `Apache-2.0` |
-| `@babel/helper-string-parser` | `7.29.14` | `MIT` |
-| `@babel/helper-validator-identifier` | `7.29.7` | `MIT` |
-| `@babel/parser` | `7.29.14` | `MIT` |
-| `@babel/runtime` | `7.29.7` | `MIT` |
-| `@babel/types` | `7.29.14` | `MIT` |
-| `@floating-ui/core` | `1.8.0` | `MIT` |
-| `@floating-ui/dom` | `1.8.0` | `MIT` |
-| `@floating-ui/utils` | `0.2.12` | `MIT` |
-| `@floating-ui/vue` | `2.0.1` | `MIT` |
-| `@internationalized/date` | `3.12.4` | `Apache-2.0` |
-| `@internationalized/number` | `3.6.10` | `Apache-2.0` |
-| `@jridgewell/sourcemap-codec` | `1.6.0` | `MIT` |
-| `@swc/helpers` | `0.5.24` | `Apache-2.0` |
-| `@tanstack/match-sorter-utils` | `9.1.2` | `MIT` |
-| `@tanstack/query-core` | `5.108.3` | `MIT` |
-| `@tanstack/virtual-core` | `3.19.17` | `MIT` |
-| `@tanstack/vue-query` | `5.108.3` | `MIT` |
-| `@tanstack/vue-virtual` | `3.13.58` | `MIT` |
-| `@types/web-bluetooth` | `0.0.21` | `MIT` |
-| `@types/web-bluetooth` | `0.0.22` | `MIT` |
-| `@vue/compiler-core` | `3.5.46` | `MIT` |
-| `@vue/compiler-dom` | `3.5.46` | `MIT` |
-| `@vue/compiler-sfc` | `3.5.46` | `MIT` |
-| `@vue/compiler-ssr` | `3.5.46` | `MIT` |
-| `@vue/devtools-api` | `6.6.4` | `MIT` |
-| `@vue/reactivity` | `3.5.46` | `MIT` |
-| `@vue/runtime-core` | `3.5.46` | `MIT` |
-| `@vue/runtime-dom` | `3.5.46` | `MIT` |
-| `@vue/server-renderer` | `3.5.46` | `MIT` |
-| `@vue/shared` | `3.5.46` | `MIT` |
-| `@vueuse/core` | `14.4.0` | `MIT` |
-| `@vueuse/core` | `15.1.0` | `MIT` |
-| `@vueuse/metadata` | `14.4.0` | `MIT` |
-| `@vueuse/metadata` | `15.1.0` | `MIT` |
-| `@vueuse/shared` | `14.4.0` | `MIT` |
-| `@vueuse/shared` | `15.1.0` | `MIT` |
-| `aria-hidden` | `1.2.6` | `MIT` |
-| `bind-event-listener` | `3.0.0` | `MIT` |
-| `csstype` | `3.2.4` | `MIT` |
-| `defu` | `6.1.7` | `MIT` |
-| `entities` | `7.0.1` | `BSD-2-Clause` |
-| `estree-walker` | `2.0.2` | `MIT` |
-| `i18next` | `27.2.8` | `MIT` |
-| `magic-string` | `0.30.21` | `MIT` |
-| `nanoid` | `3.3.20` | `MIT` |
-| `ohash` | `2.0.12` | `MIT` |
-| `picocolors` | `1.1.1` | `ISC` |
-| `postcss` | `8.5.32` | `MIT` |
-| `raf-schd` | `4.0.3` | `MIT` |
-| `reka-ui` | `2.12.0` | `MIT` |
-| `remove-accents` | `0.5.0` | `MIT` |
-| `source-map-js` | `1.2.4` | `BSD-3-Clause` |
-| `tslib` | `2.8.1` | `0BSD` |
-| `typescript` | `5.9.3` | `Apache-2.0` |
-| `vue` | `3.5.46` | `MIT` |
-| `vue-demi` | `0.14.10` | `MIT` |
 <!-- END GENERATED PRODUCTION DEPENDENCY INVENTORY -->
 ## Original license and copyright notices of primary bundled runtime libraries
 

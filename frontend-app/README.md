@@ -15,7 +15,7 @@ The legacy PRKS router stays canonical. `src/route-surface/` is the owner-scoped
 
 ## Toolchain
 
-CI and rebuilds use **Node `>=24.15.0 <25`** (`engines` in `package.json`; the Vue job in `.github/workflows/static-analysis.yml`). Do not regenerate `frontend/vue/` outside that range. `jsdom@30.1.1` does not accept Node 24.0–24.14.
+CI and rebuilds use **Node `>=24.15.0 <25`** (`engines` in `package.json`; the Vue job in `.github/workflows/static-analysis.yml`). Do not build `frontend/vue/` outside that range. `jsdom@30.1.1` does not accept Node 24.0–24.14.
 
 ## Commands
 
@@ -25,7 +25,7 @@ npm ci --ignore-scripts
 npm run typecheck   # vue-tsc, strict
 npm test            # Vitest
 npm run knip        # unused files, exports and dependencies
-npm run build       # Vite production bundle + dependency manifest + service-worker revision
+npm run build       # Vite bundle + classic bridges (python scripts/build_frontend.py also writes the manifest and sw.js)
 npm run build-storybook   # catalog only; gitignored storybook-static/
 ```
 

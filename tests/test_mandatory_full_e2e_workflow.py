@@ -22,18 +22,18 @@ class FrontendCISelectionTests(unittest.TestCase):
         for changed in (
             "frontend/js/components/folders.js",
             "frontend/js/app.js",
-            "frontend/sw.js",
-            "frontend/vue/BUILD-MANIFEST.json",
+            "frontend/sw.source.js",
             "frontend-app/src/features/works/WorkDetails.vue",
             "frontend-app/package-lock.json",
             "frontend-app/vite.config.ts",
             "tools/frontend-vendor/package-lock.json",
+            "tools/pdf-viewer/package-lock.json",
             "tools/research-graph/package-lock.json",
         ):
             with self.subTest(changed=changed):
                 self.assertTrue(policy.frontend_browser_change_requires_full_ci([changed]))
 
-    def test_unrelated_and_maintainer_only_paths_do_not_force_full(self):
+    def test_unrelated_and_documentation_paths_do_not_force_full(self):
         for changed in (
             "README.md",
             "docs/wiki/testing.md",
@@ -48,7 +48,6 @@ class FrontendCISelectionTests(unittest.TestCase):
             "frontend-app/.storybook/main.ts",
             "frontend-app/src/features/works/WorkDetails.stories.ts",
             "frontend-app/src/features/works/WorkDetails.test.ts",
-            "tools/pdf-viewer/package-lock.json",
         ):
             with self.subTest(changed=changed):
                 self.assertFalse(policy.frontend_browser_change_requires_full_ci([changed]))

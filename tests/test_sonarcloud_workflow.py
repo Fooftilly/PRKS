@@ -44,6 +44,8 @@ class SonarCloudWorkflowTests(unittest.TestCase):
         self.assertIn("    permissions:\n", self.jobs["scan"])
         self.assertNotRegex(self.text, r"(?m)^\s+\w+: write")
         for ref in re.findall(r"uses: (\S+)", self.text):
+            if ref.startswith("./.github/actions/"):
+                continue  # a local action pins the actions it uses itself
             self.assertRegex(ref, r"@[0-9a-f]{40}$", ref)
 
     def test_coverage_runs_only_on_master_dispatch_and_prs_get_the_scan_alone(self):

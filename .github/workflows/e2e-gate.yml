@@ -257,15 +257,44 @@ jobs:
         if: steps.plan.outputs.mode == 'affected'
         run: echo "This change's plan runs the affected browser tests only."
 
+  frontend-build:
+    permissions:
+      contents: read
+    name: Frontend build
+    # Only a plan that runs browser tests builds. The browser jobs restore this
+    # build by its input digest and check it, so it is built once per set of inputs.
+    needs: [review-gate, e2e-plan]
+    if: >-
+      !cancelled() &&
+      needs.review-gate.outputs.defer != 'true' &&
+      needs.e2e-plan.result == 'success' &&
+      needs.e2e-plan.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Build the frontend
+        uses: ./.github/actions/frontend-build
+
   e2e:
     permissions:
       contents: read
     name: E2E (${{ matrix.shard }}/${{ matrix.total }})
-    needs: [e2e-plan, review-gate]
+    needs: [e2e-plan, review-gate, frontend-build]
     if: >-
       !cancelled() &&
       needs.e2e-plan.result == 'success' &&
       needs.e2e-plan.outputs.run == 'true' &&
+      needs.frontend-build.result == 'success' &&
       needs.review-gate.outputs.defer != 'true'
     runs-on: ubuntu-latest
     # Every E2E server runs PRKS_AUTH=loopback-owner on its own disposable
@@ -307,6 +336,9 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
+
+      - name: Restore the frontend build
+        uses: ./.github/actions/frontend-build
 
       - name: Cache Playwright Chromium
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -488,13 +520,14 @@ jobs:
     permissions:
       contents: read
     name: E2E pointer capture
-    # Parallel with the matrix: both depend only on e2e-plan (not on each other).
-    needs: [e2e-plan, review-gate]
+    # Parallel with the matrix: both depend on e2e-plan and the frontend build, not on each other.
+    needs: [e2e-plan, review-gate, frontend-build]
     if: >-
       !cancelled()
       && needs.e2e-plan.result == 'success'
       && needs.e2e-plan.outputs.run == 'true'
       && needs.e2e-plan.outputs.pointer_capture == 'true'
+      && needs.frontend-build.result == 'success'
       && needs.review-gate.outputs.defer != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -509,6 +542,9 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
+
+      - name: Restore the frontend build
+        uses: ./.github/actions/frontend-build
 
       - name: Cache Playwright Chromium
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

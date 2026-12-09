@@ -440,6 +440,18 @@ AFFECTED_RULES = (
         "ci_mode": "full",
         "note": "E2E runner/harness/CI gate change → smoke + wait_for_async parity (CI: full)",
     },
+    {
+        "name": "frontend-build",
+        "paths": (
+            "scripts/build_frontend.py",
+            "scripts/dependency_gate.py",
+            ".github/actions/frontend-build/**",
+        ),
+        "features": ("smoke",),
+        "fallback": "smoke",
+        "ci_mode": "full",
+        "note": "Frontend build recipe → every shipped asset can change (CI: full)",
+    },
     # Central shared infrastructure → broader than one domain locally;
     # CI high-risk → always full (prefer false-positive full over under-test).
     {
@@ -453,7 +465,7 @@ AFFECTED_RULES = (
             "frontend/js/tab-context.js",
             "frontend/js/command-palette.js",
             "frontend/index.html",
-            "frontend/sw.js",
+            "frontend/sw.source.js",
             "backend/server.py",
             "backend/web/**",
             "prks_app.py",
@@ -463,13 +475,11 @@ AFFECTED_RULES = (
         "note": "Shared core → smoke + shell/tabs/offline/sync/modals (CI: full)",
     },
     # Shared Vue bootstrap and dependency pins. CI fails closed to full until
-    # a deliberate shared-Vue-core mapping exists. The generated bundle
-    # (frontend/vue/**) is not in this rule; plan_ci_e2e treats it separately.
-    # New screens under frontend-app/src/ stay unmapped (CI full) until a
+    # a deliberate shared-Vue-core mapping exists. New screens under frontend-app/src/ stay unmapped (CI full) until a
     # feature rule names them. Shared primitives in src/components/ stay
     # unmapped too: they are not owned by one feature. Storybook config and
     # *.stories.* are the storybook-catalog skip rule, not production source.
-    # index.html/sw.js stay on shared-frontend-core.
+    # index.html/sw.source.js stay on shared-frontend-core.
     {
         "name": "vue-frontend",
         "paths": (
@@ -607,7 +617,6 @@ AFFECTED_RULES = (
         "name": "pdf-viewer",
         "paths": (
             "tools/pdf-viewer/**",
-            "frontend/vendor/prks-pdf-viewer/**",
             "tests/browser/assets/outline.pdf",
             "frontend-app/src/features/page-labels/**",
             "frontend-app/src/api/page-labels.ts",
@@ -1082,7 +1091,7 @@ AFFECTED_RULES = (
         "note": "Text identity helper → smoke; PostgreSQL parity checked separately",
     },
     # Storybook is a maintainer catalog. It is not the Vue app and must not
-    # explain a rebuilt frontend/vue bundle or select a feature suite.
+    # select a feature suite.
     {
         "name": "storybook-catalog",
         "paths": (
@@ -1645,107 +1654,20 @@ def aggregate_ci_gate_outcome(
     )
 
 
-def _is_generated_vue_bundle(rel: str) -> bool:
-    """Committed Vite output. Not a feature owner and not shared Vue source."""
-    return _path_matches(_posix(rel), "frontend/vue/**")
-
-
-def _is_vue_build_companion(rel: str) -> bool:
-    """Files ``npm run build --prefix frontend-app`` rewrites with the bundle.
-
-    ``DEPENDENCY-MANIFEST.json`` is generated in full. ``frontend/sw.js`` is
-    excused only when the diff is the ``DEPENDENCY_REVISION`` stamp; any other
-    service-worker change stays shared-core full CI.
-    """
-    return _posix(rel) in {
-        "frontend/sw.js",
-        "frontend/vendor/DEPENDENCY-MANIFEST.json",
-    }
-
-
-_SW_REVISION_LINE = re.compile(r"^const DEPENDENCY_REVISION = '[0-9a-f]{12}';$")
-
-
-def sw_js_diff_is_dependency_revision_only(diff_text: str | None) -> bool:
-    """True when a unified diff of ``frontend/sw.js`` changes only the stamp.
-
-    Missing or unreadable diffs fail closed. The build writes exactly
-    ``const DEPENDENCY_REVISION = '<12 hex>';`` in place, so the removed and
-    added line must be adjacent in one hunk; a moved declaration does not count.
-    """
-    if not diff_text or not str(diff_text).strip():
-        return False
-    changes = []
-    for line in str(diff_text).splitlines():
-        if line.startswith(
-            ("diff ", "index ", "\\", "new file", "deleted file", "old mode", "new mode")
-        ):
-            continue
-        if line.startswith("--- ") or line.startswith("+++ "):
-            continue
-        if line.startswith("@@"):
-            changes.append("@@")
-        elif line.startswith("-"):
-            changes.append(("-", line[1:].strip()))
-        elif line.startswith("+"):
-            changes.append(("+", line[1:].strip()))
-        else:
-            changes.append(" ")
-    edits = [i for i, entry in enumerate(changes) if isinstance(entry, tuple)]
-    if len(edits) != 2 or edits[1] != edits[0] + 1:
-        return False
-    (old_sign, old), (new_sign, new) = changes[edits[0]], changes[edits[1]]
-    return bool(
-        old_sign == "-" and new_sign == "+"
-        and _SW_REVISION_LINE.match(old) and _SW_REVISION_LINE.match(new)
-    )
-
-
-_VUE_PRODUCTION_SOURCE_SUFFIXES = (".vue", ".tsx", ".ts", ".jsx", ".js", ".mjs")
-
-
-def _is_vue_production_source_path(rel: str) -> bool:
-    """Known Vue production source. Tests, specs, and stories do not qualify."""
-    rel = _posix(rel)
-    if not rel.startswith("frontend-app/src/"):
-        return False
-    name = rel.rsplit("/", 1)[-1].lower()
-    if name.endswith(".d.ts"):
-        return False
-    suffix = ""
-    for candidate in _VUE_PRODUCTION_SOURCE_SUFFIXES:
-        if name.endswith(candidate):
-            suffix = candidate
-            break
-    if not suffix:
-        return False
-    stem = name[: -len(suffix)]
-    return not stem.endswith((".test", ".spec", ".stories"))
-
-
-def _is_mapped_vue_feature_source(rel: str, classified: dict) -> bool:
-    """Explicit feature-owned production Vue source. Not shared core, not a test."""
-    if not _is_vue_production_source_path(rel):
-        return False
-    if classified.get("skip") or classified.get("unmapped") or classified.get("ci_full"):
-        return False
-    return bool(classified.get("features"))
-
-
 def frontend_browser_change_requires_full_ci(changed_paths) -> bool:
     """True if a PR can change the shipped browser or its frontend build.
 
     Keep documentation, Storybook-only, and frontend unit/spec changes eligible
-    for the ordinary CI selection. Maintainer-only PDF viewer tooling does not
-    ship as the PRKS browser application. Backend and E2E harness high-risk
-    decisions remain handled by the existing CI policy.
+    for the ordinary CI selection. The npm islands under ``tools/`` build
+    shipped vendor assets. Backend and E2E harness high-risk decisions remain
+    handled by the existing CI policy.
     """
     for path in changed_paths:
         rel = _posix(path)
         name = rel.rsplit("/", 1)[-1]
         if name.endswith(".md") or name == "AGENTS.md":
             continue
-        if rel.startswith(("tools/frontend-vendor/", "tools/research-graph/")):
+        if rel.startswith(("tools/frontend-vendor/", "tools/research-graph/", "tools/pdf-viewer/")):
             return True
         if rel.startswith("frontend/"):
             return True
@@ -1773,7 +1695,7 @@ def frontend_browser_change_requires_full_ci(changed_paths) -> bool:
 # service worker, the shell page or the gate itself runs every test on the
 # packaged frontend, and so do master (nightly master CI) and manual runs.
 PACKAGED_FULL_PATHS = (
-    "frontend/sw.js",
+    "frontend/sw.source.js",
     "frontend/index.html",
     "frontend/manifest.webmanifest",
     "Dockerfile",
@@ -1787,69 +1709,9 @@ PACKAGED_FULL_PATHS = (
     # The runner and planner that pick and run the packaged set.
     "tests/e2e/run.py",
     "tests/e2e/policy.py",
-)
-PACKAGED_FULL_SHARDS = 8
-
-
-DEPENDENCY_MANIFEST = "frontend/vendor/DEPENDENCY-MANIFEST.json"
-
-
-def _is_frontend_app_build_output(entry) -> bool:
-    """A manifest entry that ``npm run build --prefix frontend-app`` writes."""
-    category = str(entry.get("source_category") or "")
-    return category == "npm:frontend-app" or category.startswith("frontend-app:")
-
-
-def manifest_change_is_rebuilt_outputs(base, head, changed_paths) -> bool:
-    """True when the dependency manifest moved only for rebuilt frontend-app outputs.
-
-    Every entry, version and served path MUST be unchanged. A digest MAY change
-    only on a frontend-app build output whose file is in the same diff. Missing
-    or malformed manifests fail closed.
-    """
-    if not isinstance(base, dict) or not isinstance(head, dict):
-        return False
-    changed = {_posix(path) for path in changed_paths}
-
-    def files(entry):
-        runtime = entry.get("runtime_files") if isinstance(entry, dict) else None
-        return runtime if isinstance(runtime, list) else None
-
-    def without_digests(manifest):
-        deps = manifest.get("dependencies")
-        if not isinstance(deps, list):
-            return None
-        shape = []
-        for entry in deps:
-            runtime = files(entry)
-            if runtime is None or not all(isinstance(f, dict) for f in runtime):
-                return None
-            shape.append({
-                **{k: v for k, v in entry.items() if k != "runtime_files"},
-                "runtime_files": [{k: v for k, v in f.items() if k != "sha256"} for f in runtime],
-            })
-        return {**{k: v for k, v in manifest.items() if k != "dependencies"}, "dependencies": shape}
-
-    base_shape = without_digests(base)
-    if base_shape is None or base_shape != without_digests(head):
-        return False
-    rebuilt = False
-    for old, new in zip(base["dependencies"], head["dependencies"]):
-        for old_file, new_file in zip(files(old) or [], files(new) or []):
-            if old_file.get("sha256") == new_file.get("sha256"):
-                continue
-            served = str(new_file.get("path") or "")
-            if not (_is_frontend_app_build_output(new) and served.startswith("/")
-                    and "frontend" + served in changed):
-                return False
-            rebuilt = True
-    return rebuilt
-
-
-# The recipe that turns frontend-app source into generated outputs. A change
-# here changes how every output is built, so the stamp exception never applies.
-# npm files are in it: a runtime package can also be a build tool's dependency.
-FRONTEND_BUILD_RECIPE_PATHS = (
+    # How the built assets are made, and the vendor islands: they change the
+    # bundled assets and the service worker revision without other source.
+    # npm files are in it: a runtime package can also be a build tool's dependency.
     "frontend-app/package.json",
     "frontend-app/package-lock.json",
     "frontend-app/scripts/**",
@@ -1857,55 +1719,28 @@ FRONTEND_BUILD_RECIPE_PATHS = (
     "frontend-app/tsconfig*.json",
     "scripts/build_frontend.py",
     "scripts/dependency_gate.py",
-    "tools/resolve-python3.mjs",
+    "tools/frontend-vendor/**",
+    "tools/research-graph/**",
+    "tools/pdf-viewer/**",
 )
-PACKAGED_PLAN_JSON_INPUTS = (DEPENDENCY_MANIFEST,)
+PACKAGED_FULL_SHARDS = 8
 
 
-def plan_packaged_e2e(changed_paths, *, force_full: bool = False, path_diffs=None, contents=None) -> dict:
+def plan_packaged_e2e(changed_paths, *, force_full: bool = False) -> dict:
     """Full or smoke packaged run for one pull request (never skip: the path filter decides that).
 
     Smoke has no shard matrix: the workflow runs its ``packaged-smoke`` job.
-    A ``frontend/sw.js`` diff that is only the generated ``DEPENDENCY_REVISION``
-    stamp is not a packaging change when ``contents`` (path to the parsed base
-    and head JSON) shows that only rebuilt frontend-app outputs in this diff
-    moved the manifest, and no ``FRONTEND_BUILD_RECIPE_PATHS`` file changed.
-    The required static analysis rebuilds those outputs and refuses any
-    drift. A missing diff or file fails closed to full.
     """
     paths = [_posix(path) for path in changed_paths]
-    diffs = path_diffs or {}
-    pairs = contents or {}
-
-    def pair(path):
-        found = pairs.get(path)
-        return found if isinstance(found, tuple) and len(found) == 2 else (None, None)
-
-    recipe_same = not any(
-        _path_matches(p, pattern) for p in paths for pattern in FRONTEND_BUILD_RECIPE_PATHS
-    )
-    stamp_explained = (
-        recipe_same
-        and DEPENDENCY_MANIFEST in paths
-        and sw_js_diff_is_dependency_revision_only(diffs.get("frontend/sw.js"))
-        and manifest_change_is_rebuilt_outputs(*pair(DEPENDENCY_MANIFEST), paths)
-    )
-    risky = [
-        p for p in paths
-        if any(_path_matches(p, pattern) for pattern in PACKAGED_FULL_PATHS)
-        and not (p == "frontend/sw.js" and stamp_explained)
-    ]
+    risky = [p for p in paths if any(_path_matches(p, pattern) for pattern in PACKAGED_FULL_PATHS)]
     if force_full or risky:
         reason = "full packaged run requested" if force_full else "packaging paths changed: " + ", ".join(risky[:8])
         include = ci_matrix_include(PACKAGED_FULL_SHARDS, FULL_GATE_SHARD_JOBS)
         return {"mode": "full", "reason": reason, "matrix": {"include": include}}
-    reason = "packaged smoke only: no packaging paths changed"
-    if stamp_explained:
-        reason = "packaged smoke only: frontend/sw.js changed only its revision stamp for rebuilt frontend-app outputs"
-    return {"mode": "smoke", "reason": reason, "matrix": {"include": []}}
+    return {"mode": "smoke", "reason": "packaged smoke only: no packaging paths changed", "matrix": {"include": []}}
 
 
-def plan_ci_e2e(changed_paths, *, force_full: bool = False, path_diffs=None):
+def plan_ci_e2e(changed_paths, *, force_full: bool = False):
     """Authoritative CI gate plan for ``--ci-plan`` / e2e-gate.yml.
 
     Single source of truth — path tables live only in ``AFFECTED_RULES`` /
@@ -1927,13 +1762,6 @@ def plan_ci_e2e(changed_paths, *, force_full: bool = False, path_diffs=None):
     - feature production or E2E module paths → ``affected`` = mapped ∪ smoke
     - high-risk rules (``ci_mode: "full"``), unmapped production, requirements*,
       empty path list, or ``force_full`` → ``full``
-    - ``frontend/vue/**`` and ``frontend/vendor/DEPENDENCY-MANIFEST.json``
-      are not full-CI reasons when the same diff also contains explicitly
-      mapped production Vue source. ``frontend/sw.js`` is excused only in
-      that same case and only when ``path_diffs`` shows the change is the
-      generated ``DEPENDENCY_REVISION`` stamp. Any other service-worker
-      change, a missing diff, bundle-only changes, and shared Vue source
-      stay full.
     """
     if force_full:
         shape = ci_execution_shape("full")
@@ -1960,8 +1788,6 @@ def plan_ci_e2e(changed_paths, *, force_full: bool = False, path_diffs=None):
     seen_f = set()
     any_relevant = False
     full_reasons = []
-    generated_vue = []
-    has_mapped_vue_source = False
 
     for raw in paths:
         rel = _posix(raw)
@@ -1970,11 +1796,6 @@ def plan_ci_e2e(changed_paths, *, force_full: bool = False, path_diffs=None):
             continue
         any_relevant = True
         token = ci_reason_path_token(rel)
-        if _is_generated_vue_bundle(rel) or _is_vue_build_companion(rel):
-            generated_vue.append((rel, classified, token))
-            continue
-        if _is_mapped_vue_feature_source(rel, classified):
-            has_mapped_vue_source = True
         rule_label = "+".join(classified["rules"]) or "?"
         if classified["ci_full"]:
             full_reasons.append("%s (%s)" % (token, rule_label))
@@ -1987,31 +1808,6 @@ def plan_ci_e2e(changed_paths, *, force_full: bool = False, path_diffs=None):
             if feat not in seen_f:
                 seen_f.add(feat)
                 features.append(feat)
-
-    bundle_present = any(_is_generated_vue_bundle(rel) for rel, _classified, _token in generated_vue)
-    bundle_explained = has_mapped_vue_source and bundle_present
-    diffs = path_diffs or {}
-    for rel, classified, token in generated_vue:
-        revision_only_sw = rel == "frontend/sw.js" and sw_js_diff_is_dependency_revision_only(
-            diffs.get(rel)
-        )
-        if bundle_explained and (
-            _is_generated_vue_bundle(rel)
-            or rel == "frontend/vendor/DEPENDENCY-MANIFEST.json"
-            or revision_only_sw
-        ):
-            continue
-        if _is_generated_vue_bundle(rel):
-            full_reasons.append(
-                "%s (generated Vue bundle without mapped source → CI full)" % token
-            )
-            continue
-        rule_label = "+".join(classified["rules"]) or "?"
-        if classified["ci_full"]:
-            full_reasons.append("%s (%s)" % (token, rule_label))
-            continue
-        if classified["unmapped"]:
-            full_reasons.append("%s (unmapped production → CI full)" % token)
 
     if full_reasons:
         shape = ci_execution_shape("full")
@@ -2261,41 +2057,6 @@ def _git_stdout(repo: Path, args, what: str) -> str:
 def _git_lines(repo: Path, args, what: str) -> list:
     """Newline-oriented wrapper around ``_git_stdout`` (ls-files, rev-parse)."""
     return [line.strip() for line in _git_stdout(repo, args, what).splitlines() if line.strip()]
-
-
-def service_worker_diff_for_plan(repo: Path, base: str | None) -> str | None:
-    """Unified diff of ``frontend/sw.js`` vs the CI plan base.
-
-    ``None`` when git cannot show the diff. The planner then refuses to treat
-    the service worker as a generated revision stamp.
-    """
-    ref = base or "HEAD"
-    try:
-        return _git_stdout(
-            repo,
-            ["diff", "--unified=3", ref, "--", "frontend/sw.js"],
-            "service worker diff vs %s" % ref,
-        )
-    except ChangeDiscoveryError:
-        return None
-
-
-def json_pair_for_plan(repo: Path, base: str | None, path: str):
-    """(base, head) parsed JSON of ``path`` for the packaged plan.
-
-    A side that cannot be read or parsed is ``None``. The planner then fails
-    closed.
-    """
-    ref = base or "HEAD"
-    try:
-        old = json.loads(_git_stdout(repo, ["show", "%s:%s" % (ref, path)], "%s at %s" % (path, ref)))
-    except (ChangeDiscoveryError, ValueError):
-        old = None
-    try:
-        new = json.loads((Path(repo) / path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        new = None
-    return old, new
 
 
 def paths_from_name_status_z(raw: str) -> list[str]:

@@ -11,7 +11,7 @@
 
 const path = require('path');
 const rootDir = path.resolve(__dirname, '../..');
-const sw = require(path.join(rootDir, 'frontend/sw.js'));
+const sw = require(path.join(rootDir, 'frontend/sw.source.js'));
 // The signed-in scope's PDF cache, as the worker reads it from the scope record.
 const PDF_CACHE = sw.PRKS_SW_PDF_CACHE_BASE + ':I1.L1.U1';
 const scopedPdfCacheName = function () { return Promise.resolve(PDF_CACHE); };
@@ -1215,7 +1215,7 @@ async function run() {
     }
 
     /* ---- source has no generic /api/... JSON caching and no mutation queueing ---- */
-    const src = require('fs').readFileSync(path.join(rootDir, 'frontend/sw.js'), 'utf8');
+    const src = require('fs').readFileSync(path.join(rootDir, 'frontend/sw.source.js'), 'utf8');
     assert('sw.js has no localStorage', src.indexOf('localStorage') === -1);
     // IndexedDB only for the scope database: read the page's record, keep each
     // page's binding. No domain data.

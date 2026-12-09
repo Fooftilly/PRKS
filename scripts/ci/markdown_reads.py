@@ -11,6 +11,7 @@ import os
 import sys
 from pathlib import Path
 
+from scripts.build_frontend import build_outputs
 from scripts.ci.docs_only import is_approved_markdown
 
 _WIKI_LINK_TEST = os.path.join("tests", "test_wiki_source_links.py")
@@ -69,8 +70,15 @@ def watch(root: str) -> set[str]:
 
 
 def skipped_reads(root: str, opened: set[str]) -> list[str]:
-    """Opened files that a docs-only PR would change without running the suite."""
+    """Opened files that a docs-only PR would change without running the suite.
+
+    Frontend build outputs are not reported: a PR cannot change them, and
+    their sources are not docs-only.
+    """
+    generated = build_outputs()
     return sorted(
         path for path in opened
-        if is_approved_markdown(path) and Path(root, path).is_file()
+        if is_approved_markdown(path)
+        and not any(path == output or path.startswith(output + "/") for output in generated)
+        and Path(root, path).is_file()
     )

@@ -76,7 +76,7 @@ This table shows which check covers each third-party component. "Image SBOM" is 
 | Python interpreter and Debian packages of the base image | `Dockerfile` digest | Dependabot `docker` | Grype | Yes |
 | `qpdf` and the Debian packages it needs | Debian release of the base image (APT, no version pin) | Each rebuild that does not reuse a cached APT layer installs the current Debian versions, with or without a digest update | Grype | Yes, with exact versions |
 | Native libraries inside Python wheels (for example MuPDF in PyMuPDF) | Wheel version | With the wheel | Only advisories filed against the Python package | Only as the Python package |
-| Browser code built from npm (`tools/frontend-vendor`, `tools/pdf-viewer`, `tools/research-graph`, `frontend-app`) | `package-lock.json` (the image build rebuilds the output and compares it with Git; the dependency gate checks the committed output) | Dependabot `npm` | Dependabot alerts, Dependency Review | No |
+| Browser code built from npm (`tools/frontend-vendor`, `tools/pdf-viewer`, `tools/research-graph`, `frontend-app`) | `package-lock.json` (every checkout, CI job and image builds the output from it; the dependency gate checks each build) | Dependabot `npm` | Dependabot alerts, Dependency Review | No |
 | Inter font, CSL styles and locales | `VERSION` files with sha256 | None | Not applicable (data) | No |
 | PostgreSQL image (`docker-compose.yml`, CI services, `scripts/test-postgres`) | Tag and digest | None | None | No |
 | GitHub Actions | Commit SHA | Dependabot `github-actions` | Dependency Review, zizmor, CodeQL (`actions`) | Not applicable |

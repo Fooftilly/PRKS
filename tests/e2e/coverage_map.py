@@ -56,18 +56,6 @@ _NOT_SHIPPED = tuple(f".{kind}.{ext}" for kind in ("test", "spec", "stories") fo
 VUE_SOURCE_MAP_ENV = "PRKS_E2E_VUE_SOURCE_MAP"
 # A directory of hidden source maps of the classic scripts built from frontend-app/src.
 CLASSIC_SOURCE_MAPS_ENV = "PRKS_E2E_CLASSIC_SOURCE_MAPS"
-# Build outputs that static-analysis.yml rebuilds from the sources and diffs
-# against the commit: a change to them is explained by the source change.
-_DERIVED = (
-    "frontend/vue/prks-vue.js",
-    "frontend/vue/BUILD-MANIFEST.json",
-    "frontend/vue/THIRD_PARTY_LICENSES.md",
-    "frontend/vendor/DEPENDENCY-MANIFEST.json",
-)
-# sw.js is derived only where the build rewrites it: this one line.
-_SW = "frontend/sw.js"
-_SW_REVISION = re.compile(r"^[+-]\s*const DEPENDENCY_REVISION = '[0-9a-f]+';\s*$")
-
 _LOCK = threading.Lock()
 _SESSIONS: dict[Any, Any] = {}
 _SHA = re.compile(r"[0-9a-f]{40}\Z")
@@ -624,16 +612,6 @@ def active_styles(text: str) -> list[str]:
     return [m.group(1) for m in _SFC_BLOCK.finditer(text) if m.group(1)]
 
 
-def _sw_only_revision(diff_text: str) -> bool:
-    """Whether the diff only rewrites the revision value in place: one line replaced by one, at the same line."""
-    hunks = parse_hunks(diff_text)
-    if len(hunks) != 1 or hunks[0][1] != 1 or hunks[0][3] != 1 or hunks[0][0] != hunks[0][2]:
-        return False
-    changed = [line for line in diff_text.splitlines()
-               if line[:1] in "+-" and not line.startswith(("+++", "---"))]
-    return len(changed) == 2 and all(_SW_REVISION.match(line) for line in changed)
-
-
 def parse_hunks(diff_text: str) -> list[tuple[int, int, int, int]]:
     """``(old_start, old_count, new_start, new_count)`` per ``-U0`` hunk."""
     hunks = []
@@ -748,10 +726,6 @@ def select_for_diff(
     fallback: list[str] = []
     files: dict[str, Any] = {}
     for rel in changed:
-        if rel in _DERIVED or (rel == _SW and _sw_only_revision(_git(repo, "diff", "-U0", f"{base}...{head}", "--", rel))):
-            # Rebuilt from the sources and diffed in CI: the source change selects.
-            files[rel] = {"rule": "derived"}
-            continue
         if is_mapped_kind(rel) and any(rel in m["files"] for m in maps):
             pr_hunks = parse_hunks(_git(repo, "diff", "-U0", f"{base}...{head}", "--", rel))
             wanted = touched_old_lines(pr_hunks)
@@ -790,7 +764,7 @@ def select_for_diff(
         files[rel] = {"rule": "features", "features": list(classified["features"]), "tests": len(feature_ids)}
     if fallback:
         return {"mode": "full", "tests": len(all_ids), "total": len(all_ids), "full_because": fallback, "files": files}
-    if not tests and all(f["rule"] in ("skip", "derived") for f in files.values()):
+    if not tests and all(f["rule"] == "skip" for f in files.values()):
         return {"mode": "skip", "tests": 0, "total": len(all_ids), "files": files}
     tests |= set(policy.select_smoke(all_ids))
     return {"mode": "subset", "tests": len(tests), "total": len(all_ids), "selected": sorted(tests), "files": files}

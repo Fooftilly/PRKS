@@ -1,10 +1,9 @@
 version: 2
 
 # One weekly pull request for every version update (minor, patch and major)
-# across all ecosystems below. Dependabot cannot rebuild the committed
-# outputs (frontend bundles, manifests, sw.js DEPENDENCY_REVISION), so the
-# batch is landed through one follow-up PR that carries the rebuild; a
-# breaking major is reverted there and ignored here until it is migrated.
+# across all ecosystems below. CI builds every frontend output from the
+# updated lockfiles, so the pull request needs no rebuild commit. A breaking
+# major is ignored here until it is migrated.
 # Security updates still open their own pull requests.
 multi-ecosystem-groups:
   weekly-dependencies:
