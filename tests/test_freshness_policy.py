@@ -714,6 +714,14 @@ class SharedAndEvidenceTests(unittest.TestCase):
                 decision = decide(mod("frontend-app/package.json", MASTER, old=old, new=new), contract, extra=extra)
                 self.assertIn(("evidence", "test-gate.yml"),
                               {(reason.rule, reason.detail) for reason in decision.reasons}, decision.reasons)
+        for target in ("frontend-app/package.retired.json", "archive/package.json"):
+            with self.subTest(moved_to=target):
+                moved = Changed(target, MASTER, old, old, "frontend-app/package.json")
+                texts = {name: text for name, text in {**TEXTS, **extra, target: old}.items()
+                         if name != "frontend-app/package.json"}
+                decision = Judge(Universe(set(texts) | set(DATA), texts), [moved, contract]).decide()
+                self.assertIn(("evidence", "test-gate.yml"),
+                              {(reason.rule, reason.detail) for reason in decision.reasons}, decision.reasons)
         for scripts in ({**self.SCRIPTS, "dev": "node scripts/dev.mjs --open"}, self.SCRIPTS):
             new = json.dumps({**MANIFEST, "description": "new", "scripts": scripts})
             with self.subTest(scripts=scripts):

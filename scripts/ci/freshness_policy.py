@@ -1286,18 +1286,22 @@ class Judge:
 
     def _script_gates(self, change: Changed) -> set[str]:
         """Gates whose steps run a package script that the change to a manifest defines differently."""
-        if posixpath.basename(change.path) != "package.json":
+        before = change.previous or change.path
+        if "package.json" not in (posixpath.basename(before), posixpath.basename(change.path)):
             return set()
-        names = set(_names(change))
+        names = {before, change.path}
 
-        def invoked(chunks: list[str], version: str | None) -> dict[str, str]:
+        def invoked(chunks: list[str], at: str, version: str | None) -> dict[tuple[str, str], str]:
             def read(path: str) -> str | None:
-                return version if path in names else self.universe.texts.get(path)
-            return {key: script for chunk in chunks for manifest, key, script in npm_scripts(chunk, read)
+                if path in names:
+                    return version if path == at else None
+                return self.universe.texts.get(path)
+            return {(manifest, key): script for chunk in chunks for manifest, key, script in npm_scripts(chunk, read)
                     if manifest in names}
 
         return {workflow for workflow in GATE_WORKFLOWS
-                if invoked(chunks := self.universe.evidence_texts(workflow), change.old) != invoked(chunks, change.new)}
+                if invoked(chunks := self.universe.evidence_texts(workflow), before, change.old)
+                != invoked(chunks, change.path, change.new)}
 
     def _harness(self, workflow: str) -> frozenset[str]:
         """The gate's harness, with paths that only the changes know (a deleted or renamed harness file)."""
