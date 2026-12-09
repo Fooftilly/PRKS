@@ -268,8 +268,7 @@ class ServerStartTests(unittest.TestCase):
     def test_a_checkout_with_changed_sources_is_refused(self) -> None:
         self.repo.build()
         self.repo.write("tools/two/package-lock.json", '{"changed": true}')
-        refusal = self._refusal()
-        self.assertIsNotNone(refusal)
+        refusal = self._refusal() or ""
         self.assertIn("stale: the inputs of island two changed after the build", refusal)
         self.assertIn("python scripts/build_frontend.py", refusal)
 
