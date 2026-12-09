@@ -607,6 +607,7 @@ class Universe:
         self._uses: dict[str, tuple[frozenset[str], frozenset[str]]] = {}
         self.sources: frozenset[str] | None = None
         self._harness: dict[str, frozenset[str]] = {}
+        self._chunks: dict[str, list[str]] = {}
         self._readers: dict[str, set[str]] = {}
         self._literals: dict[str, str] = {}
         self._names: dict[str, int] | None = None
@@ -804,6 +805,12 @@ class Universe:
                 base = posixpath.basename(name)
                 self._names[base] = self._names.get(base, 0) + 1
         return self._names
+
+    def evidence_texts(self, workflow: str) -> list[str]:
+        if workflow not in self._chunks:
+            text = self.texts.get(workflow)
+            self._chunks[workflow] = [] if text is None else _evidence_texts(text)
+        return self._chunks[workflow]
 
     def harness(self, workflow: str) -> frozenset[str]:
         if workflow not in self._harness:
@@ -1275,7 +1282,22 @@ class Judge:
             gates.update(workflow for workflow in GATE_WORKFLOWS if path in self._harness(workflow))
             if path in deploy_scope.DEPLOYMENT_FILES or path.startswith(deploy_scope.DEPLOYMENT_DIRS):
                 gates.add(".github/workflows/deployment-validation.yml")
-        return sorted(gates)
+        return sorted(gates | self._script_gates(change))
+
+    def _script_gates(self, change: Changed) -> set[str]:
+        """Gates whose steps run a package script that the change to a manifest defines differently."""
+        if posixpath.basename(change.path) != "package.json":
+            return set()
+        names = set(_names(change))
+
+        def invoked(chunks: list[str], version: str | None) -> dict[str, str]:
+            def read(path: str) -> str | None:
+                return version if path in names else self.universe.texts.get(path)
+            return {key: script for chunk in chunks for manifest, key, script in npm_scripts(chunk, read)
+                    if manifest in names}
+
+        return {workflow for workflow in GATE_WORKFLOWS
+                if invoked(chunks := self.universe.evidence_texts(workflow), change.old) != invoked(chunks, change.new)}
 
     def _harness(self, workflow: str) -> frozenset[str]:
         """The gate's harness, with paths that only the changes know (a deleted or renamed harness file)."""
@@ -1310,14 +1332,14 @@ _NPM_COMMAND = re.compile(r"""\bnpm\s+([^;&|"'\\]*)""")
 _WORKING_DIRECTORY = re.compile(r'"working-directory":\s*"([^"]+)"')
 
 
-def npm_scripts(chunk: str, texts: dict[str, str]) -> list[tuple[str, str]]:
+def npm_scripts(chunk: str, read: Callable[[str], str | None]) -> list[tuple[str, str, str]]:
     """The package scripts, with their ``pre`` and ``post`` scripts, that the npm commands in ``chunk`` run.
 
-    Each entry is the manifest path and the script's command. A script's own
-    ``npm run`` commands are followed too.
+    Each entry is the manifest path, the script's name and its command. A
+    script's own ``npm run`` commands are followed too.
     """
     folder = next(iter(_WORKING_DIRECTORY.findall(chunk)), "")
-    found: list[tuple[str, str]] = []
+    found: list[tuple[str, str, str]] = []
     seen: set[tuple[str, str]] = set()
     pending = [(folder, command) for command in _NPM_COMMAND.findall(chunk)]
     while pending:
@@ -1341,7 +1363,7 @@ def npm_scripts(chunk: str, texts: dict[str, str]) -> list[tuple[str, str]]:
             continue
         seen.add((manifest, name))
         try:
-            scripts = json.loads(texts.get(manifest) or "{}").get("scripts")
+            scripts = json.loads(read(manifest) or "{}").get("scripts")
         except (ValueError, AttributeError):
             continue
         if not isinstance(scripts, dict):
@@ -1349,7 +1371,7 @@ def npm_scripts(chunk: str, texts: dict[str, str]) -> list[tuple[str, str]]:
         for key in (f"pre{name}", name, f"post{name}"):
             script = scripts.get(key)
             if isinstance(script, str):
-                found.append((manifest, script))
+                found.append((manifest, key, script))
                 pending += [(posixpath.dirname(manifest), inner) for inner in _NPM_COMMAND.findall(script)]
     return found
 
@@ -1362,12 +1384,9 @@ def harness(universe: Universe, workflow: str, exists: Callable[[str], bool] | N
     files themselves relate through the gate's evidence domain instead.
     ``exists`` and ``reaches`` default to master's tip.
     """
-    text = universe.texts.get(workflow)
-    if text is None:
-        return frozenset()
     exists = exists or universe.files.__contains__
     roots: set[str] = set()
-    for chunk in _evidence_texts(text):
+    for chunk in universe.evidence_texts(workflow):
         # Files that a step runs; a data file that a step reads relates through its readers.
         roots |= {path for path in named_paths(workflow, chunk, exists) if is_code(path) or names_paths(path)}
         for action in _USES_ACTION.findall(chunk):
@@ -1376,7 +1395,7 @@ def harness(universe: Universe, workflow: str, exists: Callable[[str], bool] | N
             module_path = dotted.replace(".", "/") + ".py"
             if exists(module_path):
                 roots.add(module_path)
-        for manifest, script in npm_scripts(chunk, universe.texts):
+        for manifest, _, script in npm_scripts(chunk, universe.texts.get):
             roots |= {path for path in named_paths(manifest, script, exists) if is_code(path) or names_paths(path)}
     seen: set[str] = set()
     queue = deque(sorted(roots))

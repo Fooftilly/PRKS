@@ -680,15 +680,19 @@ class SharedAndEvidenceTests(unittest.TestCase):
         self.assertIn("scripts/ci/ci_timing.py", harness)
 
 
-    def test_a_package_script_that_a_gate_runs_is_evidence(self):
-        manifest = json.dumps({**MANIFEST, "scripts": {
-            "preopenapi:check": "node scripts/fetch.mjs",
-            "openapi:check": "node scripts/gen.mjs --check && npm run lint",
-            "lint": "node scripts/lint.mjs", "dev": "node scripts/dev.mjs"}})
+    SCRIPTS = {"preopenapi:check": "node scripts/fetch.mjs",
+               "openapi:check": "node scripts/gen.mjs --check && npm run lint",
+               "lint": "node scripts/lint.mjs", "dev": "node scripts/dev.mjs"}
+
+    def _scripted_gate(self, scripts: dict[str, str] | None = None) -> dict[str, str]:
         step = "      - run: npm run openapi:check --prefix frontend-app\n"
-        extra = {".github/workflows/test-gate.yml": TEST_GATE.replace("      - name: Report timing", step + "      - name: Report timing"),
-                 "frontend-app/package.json": manifest,
-                 **{f"frontend-app/scripts/{name}.mjs": "x = 1\n" for name in ("fetch", "gen", "lint", "dev")}}
+        return {".github/workflows/test-gate.yml": TEST_GATE.replace("      - name: Report timing",
+                                                                     step + "      - name: Report timing"),
+                "frontend-app/package.json": json.dumps({**MANIFEST, "scripts": scripts or self.SCRIPTS}),
+                **{f"frontend-app/scripts/{name}.mjs": "x = 1\n" for name in ("fetch", "gen", "lint", "dev")}}
+
+    def test_a_package_script_that_a_gate_runs_is_evidence(self):
+        extra = self._scripted_gate()
         harness = universe(extra).harness(".github/workflows/test-gate.yml")
         self.assertLessEqual({f"frontend-app/scripts/{name}.mjs" for name in ("fetch", "gen", "lint")}, harness)
         self.assertNotIn("frontend-app/scripts/dev.mjs", harness)
@@ -697,18 +701,36 @@ class SharedAndEvidenceTests(unittest.TestCase):
         self.assertEqual(decide(mod("frontend-app/scripts/dev.mjs", MASTER), mod("backend/jobs/worker.py", PULL),
                                 extra=extra).state, "success")
 
+    def test_a_manifest_that_changes_a_script_a_gate_runs_is_evidence(self):
+        extra = self._scripted_gate()
+        old = extra["frontend-app/package.json"]
+        contract = mod("docs/api/openapi.json", PULL)
+        for key, command in (("openapi:check", "node scripts/gen.mjs && npm run lint"),
+                             ("lint", "node scripts/lint.mjs --fix"), ("postopenapi:check", "node x.mjs"),
+                             ("openapi:check", None)):
+            scripts = {name: text for name, text in {**self.SCRIPTS, key: command}.items() if text is not None}
+            new = json.dumps({**MANIFEST, "scripts": scripts})
+            with self.subTest(key=key, command=command):
+                decision = decide(mod("frontend-app/package.json", MASTER, old=old, new=new), contract, extra=extra)
+                self.assertIn(("evidence", "test-gate.yml"),
+                              {(reason.rule, reason.detail) for reason in decision.reasons}, decision.reasons)
+        for scripts in ({**self.SCRIPTS, "dev": "node scripts/dev.mjs --open"}, self.SCRIPTS):
+            new = json.dumps({**MANIFEST, "description": "new", "scripts": scripts})
+            with self.subTest(scripts=scripts):
+                decision = decide(mod("frontend-app/package.json", MASTER, old=old, new=new), contract, extra=extra)
+                self.assertNotIn("evidence", {reason.rule for reason in decision.reasons}, decision.reasons)
+
     def test_npm_commands_name_the_package_scripts_they_run(self):
         texts = {"app/package.json": json.dumps({"scripts": {"test": "vitest run", "pretest": "node a.mjs"}}),
                  "package.json": json.dumps({"scripts": {"check": "npm run check --prefix app"}}),
                  "app/sub/package.json": "[]"}
-        self.assertEqual(fp.npm_scripts('{"run": "npm test --prefix app --"}', texts),
-                         [("app/package.json", "node a.mjs"), ("app/package.json", "vitest run")])
-        self.assertEqual(fp.npm_scripts('{"run": "npm t", "working-directory": "app"}', texts),
-                         [("app/package.json", "node a.mjs"), ("app/package.json", "vitest run")])
-        self.assertEqual(fp.npm_scripts('{"run": "npm run check"}', texts),
-                         [("package.json", "npm run check --prefix app")])
+        tests = [("app/package.json", "pretest", "node a.mjs"), ("app/package.json", "test", "vitest run")]
+        self.assertEqual(fp.npm_scripts('{"run": "npm test --prefix app --"}', texts.get), tests)
+        self.assertEqual(fp.npm_scripts('{"run": "npm t", "working-directory": "app"}', texts.get), tests)
+        self.assertEqual(fp.npm_scripts('{"run": "npm run check"}', texts.get),
+                         [("package.json", "check", "npm run check --prefix app")])
         for command in ("npm ci --prefix app", "npm run missing --prefix app", "npm run x --prefix=app/sub"):
-            self.assertEqual(fp.npm_scripts(json.dumps({"run": command}), texts), [], command)
+            self.assertEqual(fp.npm_scripts(json.dumps({"run": command}), texts.get), [], command)
 
 
 class FallbackTests(unittest.TestCase):
