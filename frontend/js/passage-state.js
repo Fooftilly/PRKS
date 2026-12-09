@@ -138,18 +138,24 @@
 
     /**
      * How many Passages a delete of the Work removes, or null when only the
-     * server can tell: a cached list can miss captures made elsewhere.
+     * server can tell: a cached list can miss captures made elsewhere. The
+     * server names their ids only, so no file of the Work is read.
      */
     async function countWorkPassages(workId) {
         try {
             const store = sync().store;
             const before = waitingPassageOps(await store.listOperations());
-            const read = await readWorkPassages(workId);
-            if (!read || read.source !== 'server' || !Array.isArray(read.value)) return null;
+            const res = await root.prksRequest('/api/works/' + encodeURIComponent(workId) + '/passage-ids');
+            const body = res && res.ok ? await res.json() : null;
+            if (!body || !Array.isArray(body.ids) || !body.ids.every(id => typeof id === 'string')) return null;
             const operations = await store.listOperations();
             // An operation the server answered during the read may be in neither the list nor the queue.
             if (waitingPassageOps(operations) !== before) return null;
-            return effectiveWorkPassages(read.value, operations, workId).length;
+            const ids = new Set(body.ids);
+            unsettled(operations, 'CREATE_PASSAGE').filter(awaitsServer)
+                .forEach(op => { if (workOf(op) === workId) ids.add(op.entity_id); });
+            unsettled(operations, 'DELETE_PASSAGE').filter(awaitsServer).forEach(op => ids.delete(op.entity_id));
+            return ids.size;
         } catch (_) {
             return null;
         }

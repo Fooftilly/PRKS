@@ -184,6 +184,15 @@ class CaptureTests(PassageTestCase):
         self.assertEqual([item["id"] for item in listed], [first["id"], second["id"]],
                          "a client orders the listed second, then the id")
 
+    def test_the_ids_of_a_works_passages_are_listed_without_their_text(self) -> None:
+        work_id, asset_id = self.book()
+        made = sorted((self.capture(asset_id, 2)["id"], self.capture(asset_id, 0)["id"]))
+        self.assertEqual(self.ok("GET", f"/api/works/{work_id}/passage-ids"), {"ids": made})
+        self.assertEqual(self.ok("GET", f"/api/works/{self.add(pdf(2), 'other.pdf')}/passage-ids"), {"ids": []})
+        self.refused(404, "not_found", "GET", "/api/works/W-" + "0" * 32 + "/passage-ids")
+        other = self.other_actor().context
+        self.assertIsNone(passage_commands.ids_of_work(self.db, other, work_id))
+
     def test_another_library_cannot_list_the_passages_of_a_work(self) -> None:
         work_id, asset_id = self.book()
         made = self.capture(asset_id)

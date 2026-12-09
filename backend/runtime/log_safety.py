@@ -141,6 +141,7 @@ _NESTED_STATIC = {
             "thumbnail",
             "annotations",
             "passages",
+            "passage-ids",
             "annotations-state",
             "annotations-snapshot",
             "pdf-materialization",

@@ -119,6 +119,14 @@ class PassageUpdateRequest(BaseModel):
     title: str = omittable()
 
 
+class WorkPassageIds(BaseModel):
+    """``GET /api/works/{id}/passage-ids``: what a delete of the Work removes, without reading its files."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[str]
+
+
 class PassageDeleted(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

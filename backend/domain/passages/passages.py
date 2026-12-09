@@ -99,6 +99,9 @@ _ROW_SQL: LiteralString = _COLUMNS + " AND p.id = %(passage_id)s"
 _OF_WORK_SQL: LiteralString = _COLUMNS + """ AND p.work_id = %(work_id)s
 ORDER BY p.asset_id COLLATE "C", p.page_index_start, date_trunc('second', p.created_at), p.id COLLATE "C"
 """
+_IDS_OF_WORK_SQL: LiteralString = """
+SELECT id FROM prks.passages WHERE library_id = %(library_id)s AND work_id = %(work_id)s ORDER BY id COLLATE "C"
+"""
 _WORK_SQL: LiteralString = "SELECT 1 FROM prks.works WHERE library_id = %(library_id)s AND id = %(work_id)s"
 _HELD_SQL: LiteralString = """
 SELECT title, revision FROM prks.passages
@@ -185,6 +188,13 @@ def of_work(scope: LibraryScope, work_id: str) -> Optional[list[dict[str, Any]]]
     if not usable(work_id) or scope.execute(_WORK_SQL, {"work_id": work_id}).fetchone() is None:
         return None
     return [_plain(found) for found in scope.execute(_OF_WORK_SQL, {"work_id": work_id})]
+
+
+def ids_of_work(scope: LibraryScope, work_id: str) -> Optional[list[str]]:
+    """The ids of the Passages on every file of the Work; None when the Work is absent."""
+    if not usable(work_id) or scope.execute(_WORK_SQL, {"work_id": work_id}).fetchone() is None:
+        return None
+    return [str(found["id"]) for found in scope.execute(_IDS_OF_WORK_SQL, {"work_id": work_id})]
 
 
 def create(scope: LibraryScope, passage_id: str, body: dict[str, Any],
