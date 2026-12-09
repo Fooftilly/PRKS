@@ -1,6 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('../projects/records', () => ({ countLinkingProjects: vi.fn(async () => 0) }))
 import WorkPassagesSection from './WorkPassagesSection.vue'
+import { countLinkingProjects } from '../projects/records'
 import { pageLeaveGuard, resetPageLeaveGuardForTests } from '../../lifecycle/page-leave-guard'
 import type { PassageRow } from './model'
 
@@ -958,6 +961,51 @@ describe('Passages in the Work panel', () => {
     await view.get('button[aria-label="Delete the Passage “the quoted text”"]').trigger('click')
     await flushPromises()
     expect(view.get('[role="status"]').text()).toBe('The Passage was not deleted.')
+  })
+
+  it('says how many Research Projects lose their links when the Passage is deleted', async () => {
+    world([row()])
+    const asked: string[] = []
+    window.prksConfirmDestructive = vi.fn(async (options: { message: string }) => {
+      asked.push(options.message)
+      return false
+    })
+    const view = open()
+    await flushPromises()
+    const remove = view.get('button[aria-label="Delete the Passage “the quoted text”"]')
+    vi.mocked(countLinkingProjects).mockResolvedValueOnce(2)
+    await remove.trigger('click')
+    await flushPromises()
+    vi.mocked(countLinkingProjects).mockResolvedValueOnce(null)
+    await remove.trigger('click')
+    await flushPromises()
+    vi.mocked(countLinkingProjects).mockRejectedValueOnce(new Error('offline'))
+    await remove.trigger('click')
+    await flushPromises()
+    expect(countLinkingProjects).toHaveBeenCalledWith('passage', 'PS-1')
+    const unknown =
+      'PRKS deletes the Passage “the quoted text” and any link to it in a Research Project. The PDF and its annotations do not change.'
+    expect(asked).toEqual([
+      'PRKS deletes the Passage “the quoted text” and its links in 2 Research Projects. The PDF and its annotations do not change.',
+      unknown,
+      unknown,
+    ])
+  })
+
+  it('asks nothing once the panel left the Work while the links were counted', async () => {
+    world([row()])
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    window.prksDeletePassageDurably = vi.fn(async () => null)
+    let count: (value: number) => void = () => {}
+    vi.mocked(countLinkingProjects).mockReturnValueOnce(new Promise((resolve) => { count = resolve }))
+    const view = open()
+    await flushPromises()
+    await view.get('button[aria-label="Delete the Passage “the quoted text”"]').trigger('click')
+    view.unmount()
+    count(0)
+    await flushPromises()
+    expect(window.prksConfirmDestructive).not.toHaveBeenCalled()
+    expect(window.prksDeletePassageDurably).not.toHaveBeenCalled()
   })
 
   it('deletes only after the confirmation that names the action', async () => {

@@ -168,6 +168,19 @@ async function aProjectLinkToALongPassageIsQueued() {
     assert.equal(spaced.local_context.passage.quote, "a b", "the page shows runs of white space as one space");
 }
 
+async function aProjectLinkToAWaitingCaptureIsSentAfterIt() {
+    const store = newStore();
+    const made = await store.createPassage(capture());
+    const project = "RP-" + "3".repeat(32);
+    const link = await store.createProjectLink(project,
+        { target: { type: "passage", id: made.entity_id }, role: "related" }, { label: "the quoted text", passage: PLACE });
+    assert.deepEqual(link.depends_on, [made.op_id], "the link waits for the capture it names");
+    assert.deepEqual(link.payload.target, { type: "passage", id: made.entity_id });
+    await assert.rejects(() => store.createProjectLink(project,
+        { target: { type: "passage", id: made.entity_id }, locator: "p. 3" }),
+    error => error.prksLocalStoreCode === "invalid_envelope", "a Passage is the place, so it takes no locator");
+}
+
 async function cancellingAnUnsentCaptureCancelsTheLinksThatWaitForIt() {
     const store = newStore();
     const made = await store.createPassage(capture());
@@ -1367,7 +1380,7 @@ async function aWorkThatGoesTakesItsCachedPassages() {
 (async () => {
     const cases = [
         aCaptureIsOneOperationWithEveryKey, aProjectLinkToAPassageCarriesThePlaceItShows, aProjectLinkToALongPassageIsQueued,
-        cancellingAnUnsentCaptureCancelsTheLinksThatWaitForIt,
+        aProjectLinkToAWaitingCaptureIsSentAfterIt, cancellingAnUnsentCaptureCancelsTheLinksThatWaitForIt,
         aPassageChangeStalesTheProjectsThatLinkIt, aCaptureTheServerWouldRefuseIsNotQueued, aCaptureOnAPageWithALongLabelIsQueued,
         aCaptureOfAWorkThatIsBeingDeletedIsNotQueued, aWorkDeleteCountsThePassagesItRemoves,
         aCaptureIsSentAtTheServersPrecision, aRefusedCaptureEndsWhatWaitsOnIt, aCaptureWaitsForWhatItNames,

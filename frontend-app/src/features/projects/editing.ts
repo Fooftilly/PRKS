@@ -22,7 +22,8 @@ import {
   refreshProjectOperations,
   type ProjectStore,
 } from './records'
-import { loadPickerCatalogs, pickerTitle, pickRecord, projectPickerItems } from './picker'
+import { loadPickerCatalogs, pickerTitle, pickRecord, projectPickerItems, workPassageItems } from './picker'
+import { readWorkPassages } from '../passages/records'
 import { linkLabel, movedOrder } from './view'
 
 /** `null` when the write landed; otherwise what the editor shows. */
@@ -394,7 +395,13 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
       const project = stillThere()
       if (!project) return null
       const items = projectPickerItems(catalogs, project, question ? question.id : null)
-      const picked = await pickRecord(pickerTitle(role), items)
+      let picked = await pickRecord(pickerTitle(role), items)
+      if (picked?.pickType === 'work') {
+        const work = picked
+        const passages = (await readWorkPassages(work.id)).rows
+        if (!stillThere()) return null
+        if (passages.length) picked = await pickRecord(t('projects.link.pickPassage', { work: work.label }), workPassageItems(work.id, work.label, passages))
+      }
       const shown = picked && stillThere()
       if (!picked || !shown) return null
       // The Project keeps one link per question, role and record.
@@ -404,15 +411,15 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
           link.question_id === questionId &&
           link.role === role &&
           link.locator === '' &&
-          link.target.type === picked.type &&
+          link.target.type === picked.pickType &&
           link.target.id === picked.id,
       )
       if (held) return null
       return run((store) =>
         store.createProjectLink(
           projectId,
-          { target: { type: picked.type, id: picked.id }, question_id: question ? question.id : null, role },
-          { label: picked.label },
+          { target: { type: picked.pickType, id: picked.id }, question_id: question ? question.id : null, role },
+          picked.passage ? { label: picked.label, passage: picked.passage } : { label: picked.label },
         ),
       )
     },

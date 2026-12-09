@@ -108,6 +108,8 @@ let startingQueue: Promise<void> | null = null
 /** Whether the newest read of the queue gave an answer. */
 let queueRead = false
 let queueFailed = false
+/** Counts the Project changes sync reported in this tab or another. */
+let referenceTurn = 0
 
 function queueAnswered(changed: readonly string[]): void {
   const recovered = queueFailed
@@ -287,6 +289,9 @@ export function watchProjects(queryClient: QueryClient = prksQueryClient()): voi
     queueFailed = false
     sync.subscribe((event) => {
       const ack = acknowledgementOf(event)
+      if ((ack?.op && window.prksProjectIdOfOperation?.(ack.op)) || changesLinkTargets(event) || refusesProjectChange(event)) {
+        referenceTurn += 1
+      }
       const mine = !!ack && applyAcknowledged(queryClient, ack)
       const projectId = mine && ack?.op ? window.prksProjectIdOfOperation?.(ack.op) : null
       void refreshProjectOperations()
@@ -412,6 +417,7 @@ async function cachedRead<T>(
   domain?: string,
   /** Called when the server gave the answer. */
   fromServer?: () => void,
+  fresh = false,
 ): Promise<T | null> {
   const read = window.prksOfflineReadEntity
   if (typeof read !== 'function') {
@@ -427,7 +433,13 @@ async function cachedRead<T>(
       return false
     }
   }
-  const answer = await read(kind, id, path, { signal, preferCacheWhenOffline: true, validate, ...(domain ? { domain } : {}) })
+  const answer = await read(kind, id, path, {
+    signal,
+    preferCacheWhenOffline: true,
+    validate,
+    ...(domain ? { domain } : {}),
+    ...(fresh ? { requestPolicy: { dedupe: false } } : {}),
+  })
   if (answer.source === 'unavailable') throw new ProjectUnavailable()
   if (answer.source === 'server') fromServer?.()
   if (answer.value === null) {
@@ -511,6 +523,99 @@ export async function readProjectReferences(
   return rows ?? []
 }
 
+const REMOVALS = new Set(['DELETE_PROJECT', 'DELETE_PROJECT_QUESTION', 'DELETE_PROJECT_LINK'])
+
+const isWaiting = (op: ProjectOperation): boolean => op.status !== 'conflict' && op.status !== 'acknowledged'
+
+function waitingIds(rows: readonly ProjectOperation[]): Set<string> {
+  return new Set(rows.filter(isWaiting).map((op) => op.op_id))
+}
+
+/**
+ * How many Projects lose a link when the record is deleted, counting the
+ * links this device still sends. Null when only a cached copy answered.
+ */
+export async function countLinkingProjects(targetType: LinkTargetType, targetId: string): Promise<number | null> {
+  const queue = typeof window.prksProjectOperations === 'function'
+  watchProjects()
+  if (queue && !(await readQueueNow())) return null
+  // A change that settles during the read can be in neither the answer nor the queue read after it.
+  const turn = referenceTurn
+  const before = waitingIds(operations.value)
+  let fromServer = false
+  const rows = await cachedRead(
+    'project-references',
+    `${targetType}:${targetId}`,
+    `/api/projects/references?type=${encodeURIComponent(targetType)}&id=${encodeURIComponent(targetId)}`,
+    parseList(parseProjectReference),
+    () => listProjectReferences(targetType, targetId),
+    undefined,
+    window.PRKS_OFFLINE_DOMAIN_PROJECT_REFERENCES ?? 'project-references',
+    () => (fromServer = true),
+    true,
+  )
+  if (!fromServer) return null
+  if (queue && !(await readQueueNow())) return null
+  const pending = operations.value
+  const after = waitingIds(pending)
+  if (turn !== referenceTurn || [...before].some((id) => !after.has(id))) return null
+  const queryClient = prksQueryClient()
+  const waiting = pending.filter(isWaiting)
+  const removed = new Set(waiting.filter((op) => REMOVALS.has(op.operation)).map((op) => op.entity_id))
+  const deletingQuestions = new Set(waiting.filter((op) => op.operation === 'DELETE_PROJECT_QUESTION')
+    .map((op) => (op.payload as { project_id?: unknown } | null)?.project_id))
+  const heldDetail = (projectId: string) => {
+    const known = knownProject(projectId, pending, queryClient)
+    return !!known && 'questions' in known
+  }
+  const counted = new Set<string>()
+  // Without the question tree, a waiting question deletion may remove a link on any question.
+  const unsure = new Set<string>()
+  const note = (projectId: string, questionId: unknown) => {
+    if (questionId == null || !deletingQuestions.has(projectId) || heldDetail(projectId)) counted.add(projectId)
+    else unsure.add(projectId)
+  }
+  for (const row of effectiveProjectReferences(rows ?? [], targetType, targetId, pending, queryClient)) {
+    note(row.project_id, row.question_id)
+  }
+  // A waiting link to a Project this device has not read is not a reference yet, but it goes too.
+  for (const op of waiting) {
+    const payload = op.payload as { project_id?: unknown; question_id?: unknown; target?: { type?: unknown; id?: unknown } } | null
+    if (op.operation !== 'CREATE_PROJECT_LINK' || payload?.target?.type !== targetType ||
+        payload.target.id !== targetId || typeof payload.project_id !== 'string') continue
+    const projectId = payload.project_id
+    // A held detail is counted from its effective references.
+    if (heldDetail(projectId)) continue
+    const kept = (op as { stored_link_id?: unknown }).stored_link_id
+    if ([projectId, payload.question_id, op.entity_id, kept].some((id) => typeof id === 'string' && removed.has(id))) continue
+    note(projectId, payload.question_id)
+  }
+  return [...unsure].some((projectId) => !counted.has(projectId)) ? null : counted.size
+}
+
+/** Reads the queue until this read is the one the page holds. False when the queue cannot be read. */
+async function readQueueNow(): Promise<boolean> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (await refreshProjectOperations()) return true
+    if (queueFailed) return false
+  }
+  return false
+}
+
+/** The Project as this device knows it, with its waiting changes: null when it has not read it. */
+function knownProject(
+  projectId: string,
+  pending: readonly ProjectOperation[],
+  queryClient: QueryClient,
+): ProjectDetail | ProjectSummary | null {
+  const held = queryClient.getQueryData<ProjectDetail | null>(prksQueryKeys.projects.detail(projectId)) ?? null
+  return (
+    effectiveProjectDetail(held, projectId, pending) ??
+    queryClient.getQueryData<ProjectSummary[]>(prksQueryKeys.projects.list())?.find((row) => row.id === projectId) ??
+    null
+  )
+}
+
 /**
  * The references a record page shows: the read answer with this device's
  * pending links added and its pending removals taken out.
@@ -527,10 +632,7 @@ export function effectiveProjectReferences(
   const held = (projectId: string) =>
     queryClient.getQueryData<ProjectDetail | null>(prksQueryKeys.projects.detail(projectId)) ?? null
   const known = {
-    get: (projectId: string) =>
-      effectiveProjectDetail(held(projectId), projectId, pending) ??
-      queryClient.getQueryData<ProjectSummary[]>(prksQueryKeys.projects.list())?.find((row) => row.id === projectId) ??
-      null,
+    get: (projectId: string) => knownProject(projectId, pending, queryClient),
     /* A deleted question takes what is under it when the deletion runs, not after it. */
     before: (projectId: string, op: unknown) => {
       const at = (op as ProjectOperation).sequence

@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { t } from '../../i18n'
+import { countLinkingProjects } from '../projects/records'
 import { useConnected } from '../projects/connected'
 import { currentReference, excerpt, pageReference, passageName, refusalMessage, titleTooLong, type PassageRow } from './model'
 import {
@@ -329,6 +330,21 @@ async function settleSave(submitted: TitleDraft, done: Promise<void>): Promise<v
   }
 }
 
+/** The delete confirmation names how many Research Projects lose a link; without a server answer it says that links go too. */
+async function deleteMessage(row: PassageRow): Promise<string> {
+  const quote = excerpt(row.quote, 120)
+  let projects: number | null
+  try {
+    projects = await countLinkingProjects('passage', row.id)
+  } catch {
+    projects = null
+  }
+  if (projects === null) return t('passages.deleteDialog.messageLinksUnknown', { quote })
+  return projects
+    ? t('passages.deleteDialog.messageLinked', { quote, count: projects })
+    : t('passages.deleteDialog.message', { quote })
+}
+
 async function copyStranded(held: TitleDraft): Promise<void> {
   try {
     if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable')
@@ -352,9 +368,11 @@ async function discardStranded(held: TitleDraft): Promise<void> {
 async function remove(row: PassageRow): Promise<void> {
   if (busy.value || !window.prksConfirmDestructive) return
   const workId = props.workId
+  const message = await deleteMessage(row)
+  if (!owned(workId)) return
   const confirmed = await window.prksConfirmDestructive({
     title: t('passages.deleteDialog.title'),
-    message: t('passages.deleteDialog.message', { quote: excerpt(row.quote, 120) }),
+    message,
     confirmLabel: t('passages.deleteDialog.confirm'),
   })
   if (!confirmed || !owned(workId)) return

@@ -479,7 +479,7 @@ interface PrksClassicGlobals {
     kind: string,
     id: string,
     path: string,
-    options?: { signal?: AbortSignal; preferCacheWhenOffline?: boolean; validate?: (value: unknown) => unknown; domain?: string },
+    options?: { signal?: AbortSignal; preferCacheWhenOffline?: boolean; validate?: (value: unknown) => unknown; domain?: string; requestPolicy?: { dedupe?: boolean } },
   ) => Promise<{ value: unknown; source: 'server' | 'cache' | 'unavailable' }>
   prksRefusedChange?: (op: unknown) => { what: string; why: string }
   prksRefusedRename?: (op: unknown) => boolean

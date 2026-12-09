@@ -11268,6 +11268,13 @@ button.prks-research-row {
     color: var(--text-secondary);
 }
 
+.prks-project-link__quote {
+    margin: 0;
+    padding-left: var(--space-sm);
+    border-left: 2px solid var(--border);
+    overflow-wrap: anywhere;
+}
+
 .prks-project-question__evidence {
     display: flex;
     flex-direction: column;
