@@ -45,12 +45,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Classify documentation-only PR (fail closed)
-        id: docs-scope
-        uses: ./.github/actions/docs-scope
-
       - name: Initialize CodeQL
-        if: steps.docs-scope.outputs.docs_only != 'true'
         uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           languages: ${{ matrix.language }}
@@ -61,7 +56,6 @@ jobs:
               - frontend/vendor/**
 
       - name: Perform CodeQL Analysis
-        if: steps.docs-scope.outputs.docs_only != 'true'
         uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           category: "/language:${{ matrix.language }}"

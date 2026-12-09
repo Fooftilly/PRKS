@@ -536,7 +536,6 @@ beforeAll(() => {
     if (opening) return Promise.resolve(answer)
     return new Promise((resolve) => { heldReads.push({ answer, resolve, page: pageSeq }) })
   }
-  win.prksOfflineInvalidateEntity = async () => undefined
   win.eval(ownerResourceSource)
   win.eval(tabContextSource)
   win.eval(workNotesStateSource)
@@ -813,6 +812,117 @@ describe('Research Notes defect sequences', () => {
       expect((await runOrder(fixed(['edit', 'autosave', 'settle', 'send-fails', 'edit', leave]))).review).toEqual([])
     })
   }
+})
+
+describe('#1678 acceptance: one save owner per editing session', () => {
+  /** The live recovery record of the Work note, with its body. */
+  async function ownRecord() {
+    const records = (await page!.rt.store.listAll()).filter((r) => r.entityId === WORK && r.status !== 'discarded')
+    expect(records, 'one live recovery record').toHaveLength(1)
+    const body = await page!.rt.store.getBody(records[0]!.draftId)
+    return { record: records[0]!, body: body ? body.body : null }
+  }
+
+  async function run(w: World, order: readonly EventName[]) {
+    for (const name of order) {
+      w.trace.push(name)
+      expect(EVENTS[name].when(w), `${w.trace.join(' ')}: ${name} is not possible here`).toBe(true)
+      await EVENTS[name].run(w)
+      checkClaims(w, w.trace.join(' '))
+    }
+  }
+
+  /** Lets the waiting save go once the earlier row has answered; returns the row it queues. */
+  async function nextSave(w: World) {
+    await run(w, ['retry', 'settle'])
+    if (ctx!.timers.has(DEBOUNCE)) await run(w, ['autosave', 'settle'])
+    return liveRows().filter((r) => r.status === 'pending')
+  }
+
+  const SAVED_STATUS = 'All changes saved'
+  const WAITING = 'Still syncing — wait or resolve the conflict in Diagnostics'
+
+  it('restores newer typing behind a held save after leave and reload, and sends it on the acknowledged revision', async () => {
+    const w = await runOrder(fixed([]))
+    await run(w, ['edit', 'autosave', 'settle', 'send-fails', 'edit', 'autosave', 'settle'])
+    const held = liveRows()[0]!
+    const before = await ownRecord()
+    await run(w, ['navigate', 'reload'])
+    expect(w.review).toEqual([])
+    expect(observe().editor).toBe(w.typed)
+    expect(observe().status).toBe(WAITING)
+    const { record, body } = await ownRecord()
+    expect(body).toBe(w.typed)
+    expect(record.draftId).toBe(before.record.draftId)
+    expect(record.owner).toMatchObject({ runtimeId: before.record.owner.runtimeId, pageInstanceId: page!.rt.identity.pageInstanceId, paneId: 'tab-1' })
+    expect(record.base.revision).toBe(5)
+    expect(record.pipeline?.ownQueued?.opId).toBe(held.op_id)
+    expect(liveRows()).toEqual([held])
+
+    ackRow(held.op_id)
+    await run(w, ['settle'])
+    const next = await nextSave(w)
+    expect(next).toHaveLength(1)
+    expect(next[0]).toMatchObject({ payload: { text: w.typed }, base_revision: 6 })
+    expect(observe().status).not.toBe(SAVED_STATUS)
+    await run(w, ['ack', 'settle'])
+    expect(server).toEqual({ text: w.typed, revision: 7 })
+    expect(observe().status).toBe(SAVED_STATUS)
+  })
+
+  it('keeps its own save when another tab\'s save of the same Work is acknowledged, and its text when refused', async () => {
+    const w = await runOrder(fixed([]))
+    await run(w, ['edit', 'autosave', 'settle'])
+    const ours = liveRows()[0]!
+    sync.foreign('SET_WORK_RESEARCH_NOTE', WORK, 'Other tab')
+    const theirs = liveRows().find((r) => r !== ours)!
+    ackRow(theirs.op_id)
+    await run(w, ['settle'])
+    expect(server.text).toBe('Other tab')
+    expect(observe().status).not.toBe(SAVED_STATUS)
+    expect(liveRows()).toEqual([ours])
+    expect(ours).toMatchObject({ payload: { text: w.typed }, base_revision: 5 })
+    expect((await ownRecord()).record.pipeline?.ownQueued?.opId).toBe(ours.op_id)
+
+    sync.conflict(ours.op_id)
+    await run(w, ['settle'])
+    expect(observe().status).toBe(REFUSED)
+    await run(w, ['reload'])
+    expect(w.review).toEqual([])
+    expect(observe().editor).toBe(w.typed)
+    expect(observe().status).toBe(REFUSED)
+    expect((await ownRecord()).body).toBe(w.typed)
+  })
+
+  it('keeps newer typing behind a refused save across a reload and queues nothing over it', async () => {
+    const w = await runOrder(fixed([]))
+    await run(w, ['edit', 'autosave', 'settle', 'send-fails', 'edit', 'autosave', 'settle'])
+    const refused = liveRows()[0]!
+    sync.conflict(refused.op_id)
+    await run(w, ['settle'])
+    expect(observe().status).toBe(WAITING)
+    await run(w, ['reload', 'edit', 'autosave', 'settle'])
+    expect(w.review).toEqual([])
+    expect(observe().editor).toBe(w.typed)
+    expect(observe().status).toBe(WAITING)
+    expect((await ownRecord()).body).toBe(w.typed)
+    expect(liveRows().map((r) => r.op_id)).toEqual([refused.op_id])
+  })
+
+  it('does not read as saved after a late acknowledgment of an older save, and bases the next save on it', async () => {
+    const w = await runOrder(fixed([]))
+    await run(w, ['edit', 'autosave', 'settle', 'edit', 'reload'])
+    expect(observe().status).toBe('Restored unsaved changes')
+    await run(w, ['ack', 'settle'])
+    expect(server.text).not.toBe(w.typed)
+    expect(observe().status).not.toBe(SAVED_STATUS)
+    expect((await ownRecord()).record.base.revision).toBe(6)
+    const next = await nextSave(w)
+    expect(next).toHaveLength(1)
+    expect(next[0]).toMatchObject({ payload: { text: w.typed }, base_revision: 6 })
+    await run(w, ['ack', 'settle'])
+    expect(observe().status).toBe(SAVED_STATUS)
+  })
 })
 
 describe('Research Notes generated orders', () => {

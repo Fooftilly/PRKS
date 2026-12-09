@@ -367,27 +367,17 @@
     }
 
     async function readPlaylistState(playlistId, options) {
-        const result = await root.prksOfflineReadEntity('playlist-state', playlistId,
+        return root.prksOfflineReadEntity('playlist-state', playlistId,
             '/api/playlists/' + encodeURIComponent(playlistId) + '/sync-state',
             Object.assign({}, options || {},
                 { validate: v => isPlaylistStateShape(v, playlistId) }));
-        if (result.value !== null && !isPlaylistStateShape(result.value, playlistId)) {
-            await root.prksOfflineInvalidateEntity('playlist-state', playlistId);
-            return { value: null, source: 'unavailable', cachedAt: null };
-        }
-        return result;
     }
 
     async function readWorkPlaylistState(workId, options) {
-        const result = await root.prksOfflineReadEntity('work-playlist-state', workId,
+        return root.prksOfflineReadEntity('work-playlist-state', workId,
             '/api/works/' + encodeURIComponent(workId) + '/playlist-state',
             Object.assign({}, options || {},
                 { validate: v => isWorkPlaylistStateShape(v, workId) }));
-        if (result.value !== null && !isWorkPlaylistStateShape(result.value, workId)) {
-            await root.prksOfflineInvalidateEntity('work-playlist-state', workId);
-            return { value: null, source: 'unavailable', cachedAt: null };
-        }
-        return result;
     }
 
     function newPlaylistState(playlistId) {
@@ -492,20 +482,12 @@
         return base;
     }
 
-    /* Merged in one store transaction, so a newer pair another tab
-     * published or acknowledged meanwhile is kept. */
     async function cacheEditBase(playlistId, base) {
-        if (typeof root.prksOfflineMergeEntity !== 'function') return;
+        if (typeof root.prksOfflineCacheEditBase !== 'function') return;
+        const fields = {};
+        for (const name of FIELDS) fields[name] = base[name] || null;
         try {
-            await root.prksOfflineMergeEntity(PLAYLIST_EDIT_BASE, playlistId, function (held) {
-                const kept = held && held.playlist_id === playlistId && held.fields && typeof held.fields === 'object' ? held.fields : {};
-                const fields = {};
-                for (const name of FIELDS) {
-                    fields[name] = base[name] ? reconcileCore.newerEditBase(kept[name], base[name])
-                        : (kept[name] === undefined ? null : kept[name]);
-                }
-                return { playlist_id: playlistId, fields: fields };
-            });
+            await root.prksOfflineCacheEditBase(PLAYLIST_EDIT_BASE, playlistId, { fields: fields });
         } catch (_e) { /* the next online Edit writes it again */ }
     }
 
@@ -617,19 +599,11 @@
         return { work_ids: held.work_ids.map(String), revision: held.revision };
     }
 
-    /* Merged in one store transaction, so a newer pair another tab
-     * published or acknowledged meanwhile is kept. */
-    /* `since` is the coherence generation captured before the reads began:
-     * a pair a reorder ACK or a membership sweep superseded meanwhile is not
-     * written. */
+    /* `since` is the coherence generation captured before the reads began. */
     async function cacheOrderBase(playlistId, base, since) {
-        if (typeof root.prksOfflineMergeEntity !== 'function') return;
+        if (typeof root.prksOfflineCacheOrderBase !== 'function') return;
         try {
-            await root.prksOfflineMergeEntity(PLAYLIST_ORDER_BASE, playlistId, function (held) {
-                if (held && held.playlist_id === playlistId && reconcileCore.isRevision(held.revision) &&
-                    held.revision > base.revision) return held;
-                return { playlist_id: playlistId, work_ids: base.work_ids.slice(), revision: base.revision };
-            }, since);
+            await root.prksOfflineCacheOrderBase(playlistId, { work_ids: base.work_ids, revision: base.revision }, since);
         } catch (_e) { /* the next online reorder writes it again */ }
     }
 

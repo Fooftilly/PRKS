@@ -29,6 +29,7 @@ from backend.domain.annotations import store as annotation_store
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.page_labels import rules
 from backend.domain.page_labels.rules import Ranges
+from backend.domain.works import revisions
 
 _ASSET: LiteralString = """
 SELECT a.id, a.work_id, a.storage_locator, a.source_locator, a.content_sha256, a.ingest_sha256
@@ -66,9 +67,6 @@ WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
 """
 _DELETE: LiteralString = (
     "DELETE FROM prks.asset_page_labels WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s"
-)
-_TOUCH_WORK: LiteralString = (
-    "UPDATE prks.works SET updated_at = now() WHERE library_id = %(library_id)s AND id = %(work_id)s"
 )
 
 
@@ -173,7 +171,7 @@ def save_native(scope: LibraryScope, asset: Asset, page_count: int, native: Rang
 
 def set_custom(scope: LibraryScope, asset: Asset, custom: Optional[Ranges]) -> None:
     scope.execute(_SET_CUSTOM, {"asset_id": asset.asset_id, "custom": None if custom is None else _json(custom)})
-    scope.execute(_TOUCH_WORK, {"work_id": asset.work_id})
+    revisions.touch_works(scope, [asset.work_id])
 
 
 def mark_materialized(scope: LibraryScope, asset_id: str, revision: int, sha256: str) -> None:

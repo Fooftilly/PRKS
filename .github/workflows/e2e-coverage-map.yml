@@ -64,9 +64,12 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Build a source map of the committed Vue bundle
+      - name: Build the frontend
+        uses: ./.github/actions/frontend-build
+
+      - name: Build a source map of the built Vue bundle
         # A hidden source map (no sourceMappingURL comment) leaves the bundle
-        # byte for byte as committed; the check below refuses a map of any
+        # byte for byte as built; the check below refuses a map of any
         # other bundle. Only the recorder reads the map: nothing serves it.
         shell: bash
         run: |
@@ -75,14 +78,14 @@ jobs:
           out="${RUNNER_TEMP}/prks-vue-source-map"
           (cd frontend-app && node node_modules/vite/bin/vite.js build --outDir "$out" --emptyOutDir --sourcemap hidden)
           if ! cmp -s "$out/prks-vue.js" frontend/vue/prks-vue.js; then
-            echo "::error::The rebuilt Vue bundle differs from frontend/vue/prks-vue.js; rebuild it with npm run build."
+            echo "::error::The source-map build of the Vue bundle differs from the built frontend/vue/prks-vue.js."
             exit 1
           fi
           echo "PRKS_E2E_VUE_SOURCE_MAP=$out/prks-vue.js.map" >> "$GITHUB_ENV"
 
-      - name: Build source maps of the committed classic scripts
+      - name: Build source maps of the built classic scripts
         # Classic scripts built from frontend-app/src; the check refuses a map
-        # of any script that differs from the committed one.
+        # of any script that differs from the built one.
         shell: bash
         run: |
           set -euo pipefail
@@ -95,7 +98,7 @@ jobs:
           done
           for built in "$out"/*.js; do
             if ! cmp -s "$built" "frontend/js/$(basename "$built")"; then
-              echo "::error::The rebuilt $(basename "$built") differs from frontend/js; rebuild it with npm run build."
+              echo "::error::The source-map build of $(basename "$built") differs from the built frontend/js copy."
               exit 1
             fi
           done

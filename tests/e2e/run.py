@@ -83,9 +83,6 @@ from tests.e2e.policy import (
     select_affected,
     select_features,
     select_smoke,
-    PACKAGED_PLAN_JSON_INPUTS,
-    json_pair_for_plan,
-    service_worker_diff_for_plan,
 )
 from tests.junit_reporting import JUnitResultMixin, try_write_junit_report
 from tests.e2e.sharding import (
@@ -2332,11 +2329,7 @@ def _main(argv=None) -> int:
         except ChangeDiscoveryError as exc:
             print("packaged-plan: change discovery failed, running the full set: %s" % exc, file=sys.stderr)
             paths, force = [], True
-        path_diffs = contents = None
-        if any(path.replace("\\", "/") == "frontend/sw.js" for path in paths):
-            path_diffs = {"frontend/sw.js": service_worker_diff_for_plan(REPO, args.base)}
-            contents = {path: json_pair_for_plan(REPO, args.base, path) for path in PACKAGED_PLAN_JSON_INPUTS}
-        plan = plan_packaged_e2e(paths, force_full=force, path_diffs=path_diffs, contents=contents)
+        plan = plan_packaged_e2e(paths, force_full=force)
         try:
             plan = apply_manual_packaged_jobs(
                 plan, os.environ.get("PRKS_E2E_CI_MANUAL_JOBS"), force_full=force
@@ -2393,11 +2386,6 @@ def _main(argv=None) -> int:
             shape_plan["reason"] = reason
             shape_plan["changed_paths"] = None
             return _emit_ci_plan(shape_plan)
-        path_diffs = None
-        if any(path.replace("\\", "/") == "frontend/sw.js" for path in paths):
-            path_diffs = {
-                "frontend/sw.js": service_worker_diff_for_plan(REPO, args.base),
-            }
         # Required CI: full coverage for frontend-impacting changes, while
         # unrelated PRs keep the existing skip/affected/full plan.
         frontend_full = bool(
@@ -2408,7 +2396,7 @@ def _main(argv=None) -> int:
         # Frontend change classification may require the full suite, but it
         # must never authorize the manual width override on a PR.
         plan_force_full = explicit_force_full or frontend_full
-        plan = plan_ci_e2e(paths, force_full=plan_force_full, path_diffs=path_diffs)
+        plan = plan_ci_e2e(paths, force_full=plan_force_full)
         if frontend_full:
             plan["reason"] = "frontend-affecting PR change — complete E2E required"
         if plan["mode"] == "affected":

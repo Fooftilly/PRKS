@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from backend.domain.annotations import annotation_commands
+from backend.domain.projects import commands as project_commands
 from backend.domain.works import work_commands
 from tests.pg.test_annotations_materialize import writing
 from tests.pg.test_page_labels import pdf
@@ -104,3 +105,24 @@ class PassageEvidenceTests(PassageTestCase):
         self.assertEqual([(e["source"], e["target"], e["roles"], e["count"]) for e in layer["edges"]],
                          [(f"project:{pid}", f"work:{work_id}", ["contrary", "related", "supports"], 3)])
         self.assertEqual(sorted(n["id"] for n in layer["nodes"]), [f"project:{pid}", f"work:{work_id}"])
+
+    def test_another_library_reads_no_passage_evidence(self) -> None:
+        work_id, asset_id = self.book()
+        passage = self.captured(asset_id)
+        pid = self.project()
+        qid = self.question(pid)
+        self.link(pid, passage["id"], question_id=qid, role="supports", note="My reading.")
+        mine = self.ok("GET", f"/api/projects/{pid}")
+        layer = self.ok("GET", "/api/projects/graph")
+        other = self.other_actor().context
+
+        self.assertIsNone(project_commands.detail(self.db, other, pid))
+        self.assertEqual(project_commands.references(self.db, other, "passage", passage["id"]), [])
+        theirs = project_commands.graph_layer(self.db, other)
+        self.assertEqual((theirs["nodes"], theirs["edges"]), ([], []))
+
+        self.assertEqual(self.ok("GET", f"/api/projects/{pid}"), mine)
+        self.assertEqual(self.ok("GET", "/api/projects/graph"), layer)
+        self.assertEqual([r["project_id"] for r in self.ok("GET", f"/api/projects/references?type=passage&id={passage['id']}")],
+                         [pid])
+        self.assertIn(f"work:{work_id}", [n["id"] for n in layer["nodes"]])

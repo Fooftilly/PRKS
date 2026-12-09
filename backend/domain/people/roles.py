@@ -108,9 +108,6 @@ DELETE FROM prks.roles
 WHERE library_id = %(library_id)s AND work_id = %(work_id)s AND person_id = %(person_id)s
   AND role_type = %(role_type)s AND manifestation_id IS NOT DISTINCT FROM %(manifestation_id)s::text
 """
-_TOUCH_WORK_SQL: LiteralString = (
-    "UPDATE prks.works SET updated_at = now() WHERE library_id = %(library_id)s AND id = %(work_id)s"
-)
 _SAME_NAME_SQL: LiteralString = "SELECT prks.identity_key(%(a)s) = prks.identity_key(%(b)s) AS same"
 
 # credits(primary M) of each named Work: its Work-scoped roles and the roles
@@ -385,7 +382,7 @@ def _write(scope: LibraryScope, role: Role, existing: Optional[str], desired: Op
     else:
         scope.execute(_UPDATE_CREDIT_SQL, params)
     _promote(scope, role.person_id, aliases)
-    scope.execute(_TOUCH_WORK_SQL, {"work_id": role.work_id})
+    revisions.touch_works(scope, [role.work_id])
     # The Person row is held (FOR SHARE, or FOR NO KEY UPDATE when its
     # aliases change), so a concurrent rename either already committed or
     # waits for this link and then refreshes this Work too (§8.3, fan-out).

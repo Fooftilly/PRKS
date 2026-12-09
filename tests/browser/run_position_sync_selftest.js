@@ -11,6 +11,7 @@ let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },
     { get: (_t, k) => (...args) => { checks += 1; return strict[k](...args); } });
 const { createFakeIndexedDBFactory } = require("./lib/fake_indexeddb.js");
+const { editBaseCache } = require("./lib/edit_base_cache.js");
 const { createPrksLocalStore } = require("../../frontend/js/local-store.js");
 require("../../frontend/js/sync-runtime.js");
 require("../../frontend/js/position-state.js");
@@ -264,7 +265,6 @@ async function theBaseIsAcknowledgedAndNeverGuessed() {
         { description: "Refined." }, "only what was typed");
 
     globalThis.prksOfflineReadEntity = async () => ({ value: null, source: "unavailable" });
-    globalThis.prksOfflineInvalidateEntity = async () => true;
     assert.equal(await globalThis.prksAcknowledgedPositionBase("P-UNKNOWN", ops), null,
         "guessing a revision would silently overwrite another device");
 }
@@ -277,12 +277,7 @@ async function anOfflineBaseIsThePairReadTogether() {
     const cache = { state: null, position: null, source: "server" };
     let moveDuringRecordRead = false;
     globalThis.prksOfflinePeekEntity = async (kind, key) => held.get(kind + ":" + key) || null;
-    globalThis.prksOfflineMergeEntity = async (kind, key, merge) => {
-        const next = merge(held.get(kind + ":" + key) || null);
-        if (next) held.set(kind + ":" + key, next);
-        return true;
-    };
-    globalThis.prksOfflineInvalidateEntity = async () => true;
+    globalThis.prksOfflineCacheEditBase = editBaseCache(held).prksOfflineCacheEditBase;
     globalThis.prksOfflineReadEntity = async (kind, key) => {
         if (key !== id) return { value: null, source: "unavailable" };
         if (kind === "position-state") return { value: cache.state, source: cache.source };
@@ -319,7 +314,7 @@ async function anOfflineBaseIsThePairReadTogether() {
     base = await globalThis.prksAcknowledgedPositionBase(id, []);
     assert.equal(base.name, null);
     delete globalThis.prksOfflinePeekEntity;
-    delete globalThis.prksOfflineMergeEntity;
+    delete globalThis.prksOfflineCacheEditBase;
 }
 
 function positionDetailUsesGuardedOfflineRead() {
@@ -366,7 +361,6 @@ async function positionApiCancellationAndCreateDeleteContract() {
         };
         return { value: null, source: "unavailable" };
     };
-    globalThis.prksOfflineInvalidateEntity = async () => true;
 
     await globalThis.updatePosition(existing, { name: "Temporary" });
     let rows = await rowsFor(store, "SET_POSITION_FIELD");

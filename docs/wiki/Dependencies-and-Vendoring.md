@@ -18,17 +18,16 @@ The application must not silently install or upgrade packages at runtime.
 
 The shipped shell still loads legacy JavaScript plus vendored frontend assets and a vendored/custom PDF viewer. Vendored code must be treated as a tracked dependency rather than an invisible copy.
 
-The Vue 3 application source lives in `frontend-app/` (its own `package.json` and lockfile), including `@tanstack/vue-query` for disposable server state and `@vueuse/core` for selective generic browser lifecycle helpers. `openapi-typescript` is a build-time types generator only: it writes committed compile-time transport types from checked-in OpenAPI artifacts and is not part of `prks-vue.js`. `npm run build` writes the committed runtime bundle `frontend/vue/prks-vue.js`, with component CSS inlined into that file. Node `>=24.15.0 <25` is a build-time tool; the Python application serves that file and does not install npm packages. The Docker builder stage rebuilds every committed frontend output from its lockfile and fails when a file differs from Git. The runtime image has no Node or npm ([Frontend build outputs](https://github.com/Fooftilly/PRKS/blob/master/docs/frontend-build-outputs.md)).
+The Vue 3 application source lives in `frontend-app/` (its own `package.json` and lockfile), including `@tanstack/vue-query` for disposable server state and `@vueuse/core` for selective generic browser lifecycle helpers. `openapi-typescript` is a build-time types generator only: it writes compile-time transport types (kept in Git) from checked-in OpenAPI artifacts and is not part of `prks-vue.js`. `python scripts/build_frontend.py` builds the runtime bundle `frontend/vue/prks-vue.js`, with component CSS inlined into that file, and every other frontend output. Git does not hold these outputs. Node `>=24.15.0 <25` is a build-time tool; the Python application serves the built files and does not install npm packages. The Docker builder stage builds every frontend output from the lockfiles. The runtime image has no Node or npm ([Frontend build outputs](https://github.com/Fooftilly/PRKS/blob/master/docs/frontend-build-outputs.md)).
 
 `dependency-inventory.json` records dependency inventory used by the repository's dependency checks.
 
 The production Vue bundle's `frontend/vue/THIRD_PARTY_LICENSES.md` is
-generated from `frontend-app/THIRD_PARTY_LICENSES.md`. The production
-dependency inventory inside the latter is regenerated from
-`frontend-app/package-lock.json` by `npm run build`; keep the original
-upstream copyright and license **texts below the inventory** reviewed and
-up to date when introducing new libraries. A dependency bump needs a build
-commit, not manual editing of every inventory version row. The build rejects
+built from `frontend-app/THIRD_PARTY_LICENSES.md`: every build fills the
+marked dependency inventory from `frontend-app/package-lock.json` and writes
+the result to `frontend/vue/`. Keep the upstream copyright and license
+**texts below the inventory** reviewed and up to date when introducing new
+libraries. A dependency bump needs no edit of the inventory. The build rejects
 missing package versions, direct-dependency version mismatches, and license
 metadata outside a deliberately small reviewed SPDX identifier allowlist
 before Vite clears its output. The check does not establish whether an
@@ -58,9 +57,7 @@ Do not present this project's AGPL license as a grant over PyMuPDF.
 
 ## PDF viewer
 
-The PRKS PDF viewer has its own tooling/documentation under `tools/pdf-viewer/` and vendored output under `frontend/vendor/prks-pdf-viewer/`.
-
-Treat viewer source and built/vendor artifacts according to the repository guidance; do not hand-edit generated output when the source/build path should own the change.
+The PRKS PDF viewer has its own tooling/documentation under `tools/pdf-viewer/`. The build writes its output to `frontend/vendor/prks-pdf-viewer/`, which Git ignores. Change the source in `tools/pdf-viewer/`, never the output.
 
 ## Platform-aware instructions
 
@@ -77,9 +74,9 @@ second copies of those version strings.
 
 Dependabot opens one weekly pull request for every ecosystem (pip, each npm
 directory, Docker, GitHub Actions), majors included; security updates arrive
-separately. It cannot rebuild committed outputs, so land the batch through one
-follow-up PR that adds the rebuild, and revert a breaking major there while adding
-an `ignore` rule for it in `.github/dependabot.yml` until it is migrated.
+separately. CI builds the frontend from the updated lockfiles, so the pull
+request needs no rebuild commit. Revert a breaking major and add an `ignore`
+rule for it in `.github/dependabot.yml` until it is migrated.
 The advisory "Dependency impact summary" job lists each changed direct pin
 (packages, Python pins, Docker base images per stage, and Action pins by their
 `# vX.Y.Z` note) with its update type (major, minor, patch) and names every
@@ -95,22 +92,11 @@ The `Dockerfile` pins its base images by digest; Dependabot moves the digest whe
 the tag gets a new image, and the dependency gate fails on a `FROM` without one.
 The gate also fails when the Node builder image is outside the `frontend-app`
 `engines` range.
-When the batch touches several npm islands, rebuild each one: the gate run at
-the end of each refresh reports the islands not yet rebuilt, so only the last
-refresh is expected to pass.
-
-For an npm dependency PR, rebuild the affected island with
-`python scripts/build_frontend.py --write --island frontend-app`,
-`frontend-vendor`, `research-graph`, or `pdf-viewer` as the island
-(`bash scripts/refresh_dependency_artifacts.sh <island>` is the same).
-This installs the directory's locked dependencies, executes its existing
-deterministic build, runs the offline repository dependency gate, and fails
-when the build changed a file outside the island's declared outputs. Review
-and commit the resulting bundle, dependency manifest, service-worker revision,
-and licensing notices; do not suppress the build-consistency checks.
-
-This is a maintainer-only operation, never part of application startup or
-a blanket automatic write to untrusted pull-request branches.
+To test an npm dependency change locally, run `python scripts/build_frontend.py`.
+It rebuilds only the islands whose lockfile or source changed, then checks
+the result. `--island NAME` limits it to `frontend-app`, `frontend-vendor`,
+`research-graph` or `pdf-viewer`. Nothing to commit results: the build
+writes only files that Git ignores. Never part of application startup.
 
 ## Python version migration
 

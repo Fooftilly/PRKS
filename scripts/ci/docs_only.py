@@ -64,7 +64,6 @@ READ_MARKDOWN_FILES = frozenset({
     "docs/wiki/User-Guide.md",
     "docs/wiki/Workspace-Tabs-and-Split-View.md",
     "frontend-app/THIRD_PARTY_LICENSES.md",
-    "frontend/vue/THIRD_PARTY_LICENSES.md",
     "tests/PDF_VIEWER_MANUAL.md",
     "tests/PDF_VIEWER_PARITY.md",
 })

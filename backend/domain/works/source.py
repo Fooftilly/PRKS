@@ -38,9 +38,6 @@ SET urldate = to_char((now() AT TIME ZONE 'UTC')::date, 'YYYY-MM-DD'), updated_a
 WHERE library_id = %(library_id)s AND id = %(manifestation_id)s
 RETURNING urldate
 """
-_TOUCH_WORK: LiteralString = (
-    "UPDATE prks.works SET updated_at = now() WHERE library_id = %(library_id)s AND id = %(work_id)s"
-)
 
 
 def current_source(row: dict[str, Any]) -> dict[str, Any] | str:
@@ -95,7 +92,7 @@ def set_source(scope: LibraryScope, row: dict[str, Any], source: dict[str, Any])
               "provider_id": source["provider_id"], "url": source["source_url"]}
     scope.execute(_SET_STREAM, params)
     dated = scope.execute(_SET_URLDATE, params).fetchone()
-    scope.execute(_TOUCH_WORK, params)
+    revisions.touch_works(scope, [row["id"]])
     row.update(provider=source["provider"], provider_id=source["provider_id"],
                stream_url=source["source_url"], thumb_url=None,
                urldate=None if dated is None else dated["urldate"])

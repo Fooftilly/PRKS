@@ -367,9 +367,8 @@ async function aVerifierReadOlderThanAFolderSweepIsNotCached() {
         setTimeout: () => 0, clearTimeout: () => {},
         window: null, caches: null, navigator: null,
     });
-    const saved = { read: globalThis.prksOfflineReadEntity, invalidate: globalThis.prksOfflineInvalidateEntity };
+    const saved = { read: globalThis.prksOfflineReadEntity };
     globalThis.prksOfflineReadEntity = runtime.readThroughEntity;
-    globalThis.prksOfflineInvalidateEntity = runtime.invalidateEntity || (async () => true);
     try {
         const verified = globalThis.prksVerifyFolderNoteBase(FOLDER,
             { source: "server", value: "Call", revision: 4 });
@@ -384,7 +383,6 @@ async function aVerifierReadOlderThanAFolderSweepIsNotCached() {
             "a Folder read older than the sweep never repopulates the offline cache");
     } finally {
         globalThis.prksOfflineReadEntity = saved.read;
-        globalThis.prksOfflineInvalidateEntity = saved.invalidate;
     }
 }
 

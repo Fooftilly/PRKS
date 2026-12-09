@@ -218,11 +218,23 @@ class SmokeSelectionTests(unittest.TestCase):
 
 
 class PackagedGatePlanTests(unittest.TestCase):
+    def test_the_reader_host_selects_the_passage_tests(self):
+        self.assertEqual(policy.classify_affected_path("frontend/js/components/works-pdf.js")["features"],
+                         ["pdf-annotations", "passages"])
+        # An unmapped Work panel file already runs every test.
+        self.assertEqual(policy.plan_ci_e2e(["frontend-app/src/features/work/WorkPanelRead.vue"])["mode"], "full")
+
+    def test_the_viewer_capture_wiring_selects_the_passage_tests(self):
+        for path in ("tools/pdf-viewer/src/viewer.tsx", "tools/pdf-viewer/src/page-view.tsx"):
+            self.assertEqual(policy.classify_affected_path(path)["features"], ["pdf-viewer", "passages"], path)
+
     def test_packaging_paths_exist_and_force_the_full_run(self):
         root = Path(_PROJECT_DIR)
-        for path in policy.PACKAGED_FULL_PATHS:
-            with self.subTest(path=path):
-                self.assertTrue((root / path).is_file())
+        for pattern in policy.PACKAGED_FULL_PATHS:
+            with self.subTest(path=pattern):
+                matches = sorted(p for p in root.glob(pattern) if p.is_file() and "node_modules" not in p.parts)
+                self.assertTrue(matches)
+                path = matches[0].relative_to(root).as_posix()
                 plan = policy.plan_packaged_e2e(["backend/x.py", path])
                 self.assertEqual(plan["mode"], "full")
                 self.assertIn(path, plan["reason"])
@@ -231,100 +243,22 @@ class PackagedGatePlanTests(unittest.TestCase):
                     policy.ci_matrix_include(policy.PACKAGED_FULL_SHARDS, policy.FULL_GATE_SHARD_JOBS),
                 )
 
-    @staticmethod
-    def _sw_diff(*lines):
-        return "\n".join(
-            ["diff --git a/frontend/sw.js b/frontend/sw.js", "--- a/frontend/sw.js",
-             "+++ b/frontend/sw.js", "@@ -1,3 +1,3 @@", *lines]
-        )
-
-    _STAMP = (
-        "-const DEPENDENCY_REVISION = '0123456789ab';",
-        "+const DEPENDENCY_REVISION = 'ba9876543210';",
-    )
-
-    @staticmethod
-    def _manifest(**digests):
-        def entry(name, category, path, version="1"):
-            return {"name": name, "source_category": category, "version": version,
-                    "runtime_files": [{"path": path, "sha256": digests.get(name, "0" * 64)}]}
-        return {"schema_version": 1, "dependencies": [
-            entry("prks-editor-recovery", "frontend-app:editor-recovery", "/js/editor-recovery.js"),
-            entry("prks-vue", "npm:frontend-app", "/vue/prks-vue.js", "3.5.46"),
-            entry("codemirror", "npm:tools/frontend-vendor", "/vendor/codemirror/codemirror.js", "5.65.21"),
-        ]}
-
-    def test_generated_service_worker_stamp_for_rebuilt_outputs_stays_smoke(self):
-        # PR #1420 shape (Vue bundle) and PR #1674/#1711 shape (classic
-        # editor-recovery bundle): source, rebuilt output, manifest digest and
-        # only the generated revision line in sw.js.
-        stamp = {"frontend/sw.js": self._sw_diff(*self._STAMP)}
-        base = self._manifest()
-        for label, output, name in (
-            ("vue bundle", "frontend/vue/prks-vue.js", "prks-vue"),
-            ("classic bundle", "frontend/js/editor-recovery.js", "prks-editor-recovery"),
+    def test_a_build_recipe_or_pdf_viewer_change_runs_the_full_source_gate(self):
+        for path in (
+            "scripts/build_frontend.py",
+            "scripts/dependency_gate.py",
+            ".github/actions/frontend-build/action.yml",
         ):
-            with self.subTest(label):
-                paths = ["frontend-app/src/x.ts", output, policy.DEPENDENCY_MANIFEST, "frontend/sw.js"]
-                plan = policy.plan_packaged_e2e(
-                    paths, path_diffs=stamp, contents={policy.DEPENDENCY_MANIFEST: (base, self._manifest(**{name: "1" * 64}))}
-                )
-                self.assertEqual(plan["mode"], "smoke")
-                self.assertIn("revision stamp", plan["reason"])
+            with self.subTest(path):
+                self.assertEqual(policy.plan_ci_e2e([path])["mode"], "full")
+        # The npm islands build shipped vendors, as the Vue source does.
+        for path in ("tools/pdf-viewer/src/viewer.tsx", "tools/research-graph/build.mjs"):
+            with self.subTest(path):
+                self.assertTrue(policy.frontend_browser_change_requires_full_ci([path]))
 
-    def test_a_service_worker_stamp_without_a_proven_rebuild_runs_everything(self):
-        stamp = {"frontend/sw.js": self._sw_diff(*self._STAMP)}
-        logic = {"frontend/sw.js": self._sw_diff(*self._STAMP, "+self.addEventListener('fetch', () => {});")}
-        moved = {"frontend/sw.js": "\n".join([
-            "diff --git a/frontend/sw.js b/frontend/sw.js", "--- a/frontend/sw.js",
-            "+++ b/frontend/sw.js", "@@ -1,3 +1,2 @@",
-            "-const DEPENDENCY_REVISION = '0123456789ab';", " const A = 1;",
-            "@@ -20,2 +19,3 @@", " const SHELL_CACHE = `shell-${DEPENDENCY_REVISION}`;",
-            "+const DEPENDENCY_REVISION = 'ba9876543210';",
-        ])}
-        output = "frontend/js/editor-recovery.js"
-        paths = [output, policy.DEPENDENCY_MANIFEST, "frontend/sw.js"]
-        base = self._manifest()
-        rebuilt = self._manifest(**{"prks-editor-recovery": "1" * 64})
-        vendor = self._manifest(codemirror="1" * 64)
-        upgraded = self._manifest(**{"prks-vue": "1" * 64})
-        upgraded["dependencies"][1]["version"] = "3.6.0"
-        added = self._manifest(**{"prks-editor-recovery": "1" * 64})
-        added["dependencies"][0]["runtime_files"].append({"path": "/js/extra.js", "sha256": "2" * 64})
-        for label, changed, diffs, manifests in (
-            ("logic edit", paths, logic, (base, rebuilt)),
-            ("moved declaration", paths, moved, (base, rebuilt)),
-            ("missing diff", paths, None, (base, rebuilt)),
-            ("missing manifests", paths, stamp, None),
-            ("unreadable base manifest", paths, stamp, (None, rebuilt)),
-            ("manifest not in the diff", [output, "frontend/sw.js"], stamp, (base, rebuilt)),
-            ("output not in the diff", [policy.DEPENDENCY_MANIFEST, "frontend/sw.js"], stamp, (base, rebuilt)),
-            ("unchanged manifest", paths, stamp, (base, base)),
-            ("vendored file", paths + ["frontend/vendor/codemirror/codemirror.js"], stamp, (base, vendor)),
-            ("version change", paths + ["frontend/vue/prks-vue.js"], stamp, (base, upgraded)),
-            ("new runtime file", paths + ["frontend/js/extra.js"], stamp, (base, added)),
-        ):
-            with self.subTest(label):
-                contents = None if manifests is None else {policy.DEPENDENCY_MANIFEST: manifests}
-                plan = policy.plan_packaged_e2e(changed, path_diffs=diffs, contents=contents)
-                self.assertEqual(plan["mode"], "full")
-                self.assertIn("frontend/sw.js", plan["reason"])
-
-    def _rebuild(self, *extra):
-        """The #1711 shape: a classic output rebuilt, its digest and the stamp, plus ``extra`` paths."""
-        paths = ["frontend-app/src/x.ts", "frontend/js/editor-recovery.js", policy.DEPENDENCY_MANIFEST,
-                 "frontend/sw.js", *extra]
-        contents = {policy.DEPENDENCY_MANIFEST: (
-            self._manifest(), self._manifest(**{"prks-editor-recovery": "1" * 64}))}
-        stamp = {"frontend/sw.js": self._sw_diff(*self._STAMP)}
-        return policy.plan_packaged_e2e(paths, path_diffs=stamp, contents=contents)
-
-    def test_the_rebuild_shape_alone_stays_smoke(self):
-        self.assertEqual(self._rebuild()["mode"], "smoke")
-
-    def test_a_build_recipe_change_keeps_the_full_packaged_run(self):
-        # Commit d68b031 shape: the shared classic builder changed, one output
-        # was rebuilt, and only its digest and the stamp moved.
+    def test_a_build_recipe_or_vendor_island_change_keeps_the_full_packaged_run(self):
+        # These change the bundled assets and the service worker revision
+        # without any other packaging file in the diff.
         for recipe in (
             "frontend-app/scripts/build-classic-script.mjs",
             "frontend-app/scripts/build-editor-recovery.mjs",
@@ -332,43 +266,35 @@ class PackagedGatePlanTests(unittest.TestCase):
             "frontend-app/tsconfig.classic-sync.json",
             "scripts/build_frontend.py",
             "scripts/dependency_gate.py",
-            "tools/resolve-python3.mjs",
+            "tools/frontend-vendor/package-lock.json",
+            "tools/research-graph/build.mjs",
+            "tools/pdf-viewer/src/viewer.tsx",
         ):
             with self.subTest(recipe):
-                plan = self._rebuild(recipe)
+                plan = policy.plan_packaged_e2e(["frontend-app/src/x.ts", recipe])
                 self.assertEqual(plan["mode"], "full")
-                self.assertIn("frontend/sw.js", plan["reason"])
+                self.assertIn(recipe, plan["reason"])
 
     def test_any_npm_change_keeps_the_full_packaged_run(self):
         # A runtime-flagged lockfile entry can still feed the build: Vite
         # depends on PostCSS, which depends on source-map-js, and the lockfile
-        # flags neither as dev. A bump of that shared entry with a classic-only
-        # rebuild keeps the full run.
+        # flags neither as dev.
         for changed in (
             ("frontend-app/package-lock.json",),
             ("frontend-app/package.json", "frontend-app/package-lock.json"),
         ):
             with self.subTest(changed):
-                plan = self._rebuild(*changed)
+                plan = policy.plan_packaged_e2e(["frontend-app/src/x.ts", *changed])
                 self.assertEqual(plan["mode"], "full")
-                self.assertIn("frontend/sw.js", plan["reason"])
         lock = json.loads((Path(_PROJECT_DIR) / "frontend-app/package-lock.json").read_text(encoding="utf-8"))
         packages = lock["packages"]
         self.assertIn("postcss", packages["node_modules/vite"].get("dependencies", {}))
         self.assertIn("source-map-js", packages["node_modules/postcss"].get("dependencies", {}))
         self.assertFalse(packages["node_modules/source-map-js"].get("dev"))
 
-    def test_the_planner_reads_its_json_inputs_from_git_and_the_tree(self):
-        root = Path(_PROJECT_DIR)
-        for path in policy.PACKAGED_PLAN_JSON_INPUTS:
-            with self.subTest(path):
-                base, head = policy.json_pair_for_plan(root, "HEAD", path)
-                self.assertEqual(head, json.loads((root / path).read_text(encoding="utf-8")))
-                self.assertIsInstance(base, dict)
-        self.assertEqual(
-            policy.json_pair_for_plan(root, "no-such-revision-for-the-plan", policy.DEPENDENCY_MANIFEST)[0],
-            None,
-        )
+    def test_frontend_source_alone_runs_the_packaged_smoke_job(self):
+        plan = policy.plan_packaged_e2e(["frontend-app/src/features/progress/ProgressView.vue"])
+        self.assertEqual(plan["mode"], "smoke")
 
     def test_other_changes_run_only_the_smoke_job_and_force_wins(self):
         plan = policy.plan_packaged_e2e(["frontend/js/app.js", "backend/api/works.py"])
@@ -535,78 +461,20 @@ class AffectedMappingTests(unittest.TestCase):
                 self.assertEqual(plan["mode"], "full")
                 self.assertTrue(plan["run"])
 
-    def test_mapped_vue_source_plus_rebuilt_bundle_stays_affected(self):
+    def test_mapped_vue_source_stays_affected(self):
         source = "frontend-app/src/features/performance-diagnostics/usePerformanceDiagnostics.ts"
-        bundle = "frontend/vue/prks-vue.js"
-        plan = policy.plan_ci_e2e([source, bundle])
+        plan = policy.plan_ci_e2e([source])
         self.assertEqual(plan["mode"], "affected")
         self.assertEqual(plan["features"], ["settings", "smoke"])
-        revision_diff = (
-            "diff --git a/frontend/sw.js b/frontend/sw.js\n"
-            "--- a/frontend/sw.js\n"
-            "+++ b/frontend/sw.js\n"
-            "@@ -21 +21 @@\n"
-            "-const DEPENDENCY_REVISION = 'aaaaaaaaaaaa';\n"
-            "+const DEPENDENCY_REVISION = 'bbbbbbbbbbbb';\n"
-        )
-        behavior_diff = revision_diff + "+self.addEventListener('fetch', function () {});\n"
-        rebuilt = policy.plan_ci_e2e(
-            [
-                source,
-                bundle,
-                "frontend/vue/BUILD-MANIFEST.json",
-                "frontend/vendor/DEPENDENCY-MANIFEST.json",
-                "frontend/sw.js",
-            ],
-            path_diffs={"frontend/sw.js": revision_diff},
-        )
-        self.assertEqual(rebuilt["mode"], "affected")
-        self.assertEqual(rebuilt["features"], ["settings", "smoke"])
-        unknown_sw = policy.plan_ci_e2e([source, bundle, "frontend/sw.js"])
-        self.assertEqual(unknown_sw["mode"], "full")
-        behavior = policy.plan_ci_e2e(
-            [source, bundle, "frontend/sw.js"],
-            path_diffs={"frontend/sw.js": behavior_diff},
-        )
-        self.assertEqual(behavior["mode"], "full")
-        self.assertIn("shared-frontend-core", behavior["reason"])
-        bundle_only = policy.plan_ci_e2e([bundle])
-        self.assertEqual(bundle_only["mode"], "full")
-        self.assertTrue(bundle_only["run"])
-        manifest_only = policy.plan_ci_e2e(["frontend/vue/BUILD-MANIFEST.json"])
-        self.assertEqual(manifest_only["mode"], "full")
-        sw_only = policy.plan_ci_e2e(["frontend/sw.js"])
-        self.assertEqual(sw_only["mode"], "full")
-        shared = policy.plan_ci_e2e([
-            "frontend-app/src/api/http.ts",
-            "frontend-app/src/query/client.ts",
-            bundle,
-        ])
+        worker = policy.plan_ci_e2e([source, "frontend/sw.source.js"])
+        self.assertEqual(worker["mode"], "full")
+        self.assertIn("shared-frontend-core", worker["reason"])
+        shared = policy.plan_ci_e2e([source, "frontend-app/src/api/http.ts"])
         self.assertEqual(shared["mode"], "full")
-        shared_with_feature = policy.plan_ci_e2e([
-            source,
-            "frontend-app/src/api/http.ts",
-            bundle,
-            "frontend/sw.js",
-        ])
-        self.assertEqual(shared_with_feature["mode"], "full")
-        test_only = policy.plan_ci_e2e([
-            "frontend-app/src/features/performance-diagnostics/PerformanceDiagnostics.test.ts",
-            bundle,
-        ])
-        self.assertEqual(test_only["mode"], "full")
-        spec_only = policy.plan_ci_e2e([
-            "frontend-app/src/features/performance-diagnostics/diagnostics.spec.ts",
-            bundle,
-        ])
-        self.assertEqual(spec_only["mode"], "full")
-        self.assertTrue(spec_only["run"])
-        sw_without_bundle = policy.plan_ci_e2e([source, "frontend/sw.js"])
-        self.assertEqual(sw_without_bundle["mode"], "full")
         for rule in policy.AFFECTED_RULES:
             for pattern in rule["paths"]:
                 self.assertNotEqual(pattern, "frontend-app/src/**")
-                self.assertNotEqual(pattern, "frontend/vue/**")
+                self.assertFalse(pattern.startswith(("frontend/vue/", "frontend/vendor/DEPENDENCY")))
 
     def test_performance_diagnostics_vue_maps_to_settings(self):
         paths = (
@@ -643,25 +511,6 @@ class AffectedMappingTests(unittest.TestCase):
                 self.assertEqual(plan["features"], ["browse", "smoke"])
 
         source = "frontend-app/src/features/progress/ProgressView.vue"
-        bundle = "frontend/vue/prks-vue.js"
-        mapped = policy.plan_ci_e2e([source, bundle, "frontend/vue/BUILD-MANIFEST.json"])
-        self.assertEqual(mapped["mode"], "affected")
-        self.assertEqual(mapped["features"], ["browse", "smoke"])
-        self.assertTrue(policy._is_mapped_vue_feature_source(source, policy.classify_affected_path(source)))
-        self.assertFalse(policy._is_vue_production_source_path(
-            "frontend-app/src/features/progress/ProgressView.test.ts"
-        ))
-        test_only = policy.plan_ci_e2e([
-            "frontend-app/src/features/progress/ProgressView.test.ts",
-            bundle,
-        ])
-        self.assertEqual(test_only["mode"], "full")
-        spec_only = policy.plan_ci_e2e([
-            "frontend-app/src/features/progress/progress.spec.ts",
-            bundle,
-        ])
-        self.assertEqual(spec_only["mode"], "full")
-
         story_paths = (
             "frontend-app/src/features/progress/ProgressView.stories.ts",
             "frontend-app/src/features/progress/nested/Panel.stories.vue",
@@ -672,52 +521,16 @@ class AffectedMappingTests(unittest.TestCase):
                 self.assertEqual(rule, "storybook-catalog")
                 self.assertTrue(skip)
                 self.assertEqual(feats, ())
-                self.assertFalse(policy._is_vue_production_source_path(path))
-                self.assertFalse(policy._is_mapped_vue_feature_source(
-                    path, policy.classify_affected_path(path)
-                ))
-        self.assertEqual(
-            policy.plan_ci_e2e([story_paths[0], bundle])["mode"],
-            "full",
-        )
-        with_story = policy.plan_ci_e2e([source, story_paths[0], bundle])
+        with_story = policy.plan_ci_e2e([source, story_paths[0]])
         self.assertEqual(with_story["mode"], "affected")
         self.assertEqual(with_story["features"], ["browse", "smoke"])
 
         button = "frontend-app/src/components/PrksButton.vue"
         self.assertEqual(policy.match_affected_path(button)[0], "unmapped-production")
-        self.assertEqual(policy.plan_ci_e2e([source, button, bundle])["mode"], "full")
-        self.assertEqual(
-            policy.plan_ci_e2e([source, "frontend-app/src/main.ts", bundle])["mode"],
-            "full",
-        )
-        self.assertEqual(
-            policy.plan_ci_e2e([source, "frontend-app/src/api/http.ts", bundle])["mode"],
-            "full",
-        )
-        self.assertEqual(policy.plan_ci_e2e([bundle])["mode"], "full")
-
-        revision_diff = (
-            "diff --git a/frontend/sw.js b/frontend/sw.js\n"
-            "--- a/frontend/sw.js\n"
-            "+++ b/frontend/sw.js\n"
-            "@@ -21 +21 @@\n"
-            "-const DEPENDENCY_REVISION = 'aaaaaaaaaaaa';\n"
-            "+const DEPENDENCY_REVISION = 'bbbbbbbbbbbb';\n"
-        )
-        behavior_diff = revision_diff + "+self.addEventListener('fetch', function () {});\n"
-        stamp = policy.plan_ci_e2e(
-            [source, bundle, "frontend/sw.js", "frontend/vendor/DEPENDENCY-MANIFEST.json"],
-            path_diffs={"frontend/sw.js": revision_diff},
-        )
-        self.assertEqual(stamp["mode"], "affected")
-        self.assertEqual(stamp["features"], ["browse", "smoke"])
-        behavior = policy.plan_ci_e2e(
-            [source, bundle, "frontend/sw.js"],
-            path_diffs={"frontend/sw.js": behavior_diff},
-        )
-        self.assertEqual(behavior["mode"], "full")
-        self.assertIn("shared-frontend-core", behavior["reason"])
+        self.assertEqual(policy.plan_ci_e2e([source, button])["mode"], "full")
+        self.assertEqual(policy.plan_ci_e2e([source, "frontend-app/src/main.ts"])["mode"], "full")
+        self.assertEqual(policy.plan_ci_e2e([source, "frontend-app/src/api/http.ts"])["mode"], "full")
+        self.assertEqual(policy.plan_ci_e2e([source, "frontend/sw.source.js"])["mode"], "full")
         for rule in policy.AFFECTED_RULES:
             for pattern in rule["paths"]:
                 self.assertNotEqual(pattern, "frontend-app/src/**")
@@ -727,71 +540,28 @@ class AffectedMappingTests(unittest.TestCase):
             "frontend-app/src/route-surface/lifecycle.ts",
             "frontend-app/src/route-surface/route-instance.ts",
         )
-        bundle = "frontend/vue/prks-vue.js"
         for path in production:
             with self.subTest(path=path):
                 rule, feats, skip, _note = policy.match_affected_path(path)
                 self.assertEqual(rule, "unmapped-production")
                 self.assertFalse(skip)
                 self.assertNotIn("browse", feats)
-                classified = policy.classify_affected_path(path)
-                self.assertTrue(classified["unmapped"])
-                self.assertTrue(policy._is_vue_production_source_path(path))
-                self.assertFalse(policy._is_mapped_vue_feature_source(path, classified))
+                self.assertTrue(policy.classify_affected_path(path)["unmapped"])
                 plan = policy.plan_ci_e2e([path])
                 self.assertEqual(plan["mode"], "full")
                 self.assertTrue(plan["run"])
-
-        test_path = "frontend-app/src/route-surface/lifecycle.test.ts"
-        self.assertFalse(policy._is_vue_production_source_path(test_path))
-        self.assertFalse(policy._is_mapped_vue_feature_source(
-            test_path, policy.classify_affected_path(test_path)
-        ))
-        self.assertEqual(policy.plan_ci_e2e([test_path, bundle])["mode"], "full")
 
         story = "frontend-app/src/route-surface/Surface.stories.ts"
         rule, feats, skip, _note = policy.match_affected_path(story)
         self.assertEqual(rule, "storybook-catalog")
         self.assertTrue(skip)
         self.assertEqual(feats, ())
-        self.assertFalse(policy._is_vue_production_source_path(story))
-        self.assertFalse(policy._is_mapped_vue_feature_source(
-            story, policy.classify_affected_path(story)
-        ))
-        self.assertEqual(policy.plan_ci_e2e([story, bundle])["mode"], "full")
 
         progress = "frontend-app/src/features/progress/ProgressView.vue"
-        self.assertEqual(
-            policy.plan_ci_e2e([progress, production[0], bundle])["mode"],
-            "full",
-        )
-        progress_only = policy.plan_ci_e2e([
-            progress,
-            bundle,
-            "frontend/vue/BUILD-MANIFEST.json",
-        ])
+        self.assertEqual(policy.plan_ci_e2e([progress, production[0]])["mode"], "full")
+        progress_only = policy.plan_ci_e2e([progress])
         self.assertEqual(progress_only["mode"], "affected")
         self.assertEqual(progress_only["features"], ["browse", "smoke"])
-
-        revision_diff = (
-            "diff --git a/frontend/sw.js b/frontend/sw.js\n"
-            "--- a/frontend/sw.js\n"
-            "+++ b/frontend/sw.js\n"
-            "@@ -21 +21 @@\n"
-            "-const DEPENDENCY_REVISION = 'aaaaaaaaaaaa';\n"
-            "+const DEPENDENCY_REVISION = 'bbbbbbbbbbbb';\n"
-        )
-        shared_stamp = policy.plan_ci_e2e(
-            [production[0], bundle, "frontend/sw.js", "frontend/vendor/DEPENDENCY-MANIFEST.json"],
-            path_diffs={"frontend/sw.js": revision_diff},
-        )
-        self.assertEqual(shared_stamp["mode"], "full")
-        progress_stamp = policy.plan_ci_e2e(
-            [progress, bundle, "frontend/sw.js", "frontend/vendor/DEPENDENCY-MANIFEST.json"],
-            path_diffs={"frontend/sw.js": revision_diff},
-        )
-        self.assertEqual(progress_stamp["mode"], "affected")
-        self.assertEqual(progress_stamp["features"], ["browse", "smoke"])
 
         module = "tests/e2e/test_progress_route_surface.py"
         module_rule, module_feats, module_skip, _note = policy.match_affected_path(module)
@@ -866,21 +636,8 @@ class AffectedMappingTests(unittest.TestCase):
                 self.assertNotEqual(pattern, "frontend-app/src/**")
                 self.assertNotIn("workspace-shell", pattern)
 
-        revision_diff = (
-            "diff --git a/frontend/sw.js b/frontend/sw.js\n"
-            "--- a/frontend/sw.js\n"
-            "+++ b/frontend/sw.js\n"
-            "@@ -21 +21 @@\n"
-            "-const DEPENDENCY_REVISION = 'aaaaaaaaaaaa';\n"
-            "+const DEPENDENCY_REVISION = 'bbbbbbbbbbbb';\n"
-        )
         progress = "frontend-app/src/features/progress/ProgressView.vue"
-        bundle = "frontend/vue/prks-vue.js"
-        with_progress = policy.plan_ci_e2e(
-            [production[0], progress, bundle, "frontend/sw.js"],
-            path_diffs={"frontend/sw.js": revision_diff},
-        )
-        self.assertEqual(with_progress["mode"], "full")
+        self.assertEqual(policy.plan_ci_e2e([production[0], progress])["mode"], "full")
 
     def test_shared_vue_transport_and_query_fail_closed(self):
         for path in (
@@ -917,12 +674,10 @@ class AffectedMappingTests(unittest.TestCase):
                 self.assertEqual(feats, ())
                 self.assertEqual(policy.plan_ci_e2e([path])["mode"], "skip")
                 self.assertFalse(policy.frontend_browser_change_requires_full_ci([path]))
-        # Beside production source the source's own rule decides; a test
-        # file never explains a rebuilt bundle.
+        # Beside production source the source's own rule decides.
         source = "frontend-app/src/features/progress/ProgressView.vue"
         test = "frontend-app/src/features/progress/ProgressView.test.ts"
         self.assertEqual(policy.plan_ci_e2e([source, test])["features"], ["browse", "smoke"])
-        self.assertEqual(policy.plan_ci_e2e([test, "frontend/vue/prks-vue.js"])["mode"], "full")
         # Names Vitest does not run, helpers, and test-like names elsewhere keep the ordinary rules.
         for path in (
             "frontend-app/src/features/progress/progress.spec.ts",
@@ -941,7 +696,7 @@ class AffectedMappingTests(unittest.TestCase):
         self.assertTrue(globs)
         self.assertEqual(sorted(policy.FRONTEND_UNIT_TEST_PATHS), sorted("frontend-app/" + g for g in globs))
 
-    def test_unmapped_vue_screen_is_full_ci_even_with_bundle(self):
+    def test_unmapped_vue_screen_is_full_ci(self):
         screen = "frontend-app/src/components/Works.vue"
         rule, feats, skip, _note = policy.match_affected_path(screen)
         self.assertEqual(rule, "unmapped-production")
@@ -950,9 +705,6 @@ class AffectedMappingTests(unittest.TestCase):
         alone = policy.plan_ci_e2e([screen])
         self.assertEqual(alone["mode"], "full")
         self.assertTrue(alone["run"])
-        plan = policy.plan_ci_e2e([screen, "frontend/vue/prks-vue.js"])
-        self.assertEqual(plan["mode"], "full")
-        self.assertTrue(plan["run"])
         readme_rule, _feats, readme_skip, _note = policy.match_affected_path(
             "frontend-app/README.md"
         )
@@ -973,39 +725,25 @@ class AffectedMappingTests(unittest.TestCase):
                 self.assertEqual(rule, "storybook-catalog")
                 self.assertTrue(skip)
                 self.assertEqual(feats, ())
-                self.assertFalse(policy._is_vue_production_source_path(path))
                 plan = policy.plan_ci_e2e([path])
                 self.assertEqual(plan["mode"], "skip")
                 self.assertFalse(plan["run"])
-        stories_and_bundle = policy.plan_ci_e2e([
-            "frontend-app/src/components/PrksButton.stories.ts",
-            "frontend/vue/prks-vue.js",
-        ])
-        self.assertEqual(stories_and_bundle["mode"], "full")
-        self.assertTrue(stories_and_bundle["run"])
         button = "frontend-app/src/components/PrksButton.vue"
         rule, feats, skip, _note = policy.match_affected_path(button)
         self.assertEqual(rule, "unmapped-production")
         self.assertFalse(skip)
         self.assertNotIn("settings", feats)
         self.assertEqual(policy.plan_ci_e2e([button])["mode"], "full")
-        self.assertEqual(
-            policy.plan_ci_e2e([button, "frontend/vue/prks-vue.js"])["mode"],
-            "full",
-        )
         feature_with_catalog = policy.plan_ci_e2e([
             "frontend-app/src/features/performance-diagnostics/PerformanceDiagnostics.vue",
             "frontend-app/src/components/PrksButton.stories.ts",
             "frontend-app/.storybook/main.ts",
-            "frontend/vue/prks-vue.js",
-            "frontend/vue/BUILD-MANIFEST.json",
         ])
         self.assertEqual(feature_with_catalog["mode"], "affected")
         self.assertEqual(feature_with_catalog["features"], ["settings", "smoke"])
         shared_primitive = policy.plan_ci_e2e([
             "frontend-app/src/features/performance-diagnostics/PerformanceDiagnostics.vue",
             button,
-            "frontend/vue/prks-vue.js",
         ])
         self.assertEqual(shared_primitive["mode"], "full")
         for rule in policy.AFFECTED_RULES:
@@ -1025,16 +763,10 @@ class AffectedMappingTests(unittest.TestCase):
                 self.assertEqual(rule, "storybook-catalog")
                 self.assertTrue(skip)
                 self.assertEqual(feats, ())
-                self.assertFalse(policy._is_vue_production_source_path(path))
-                classified = policy.classify_affected_path(path)
-                self.assertFalse(policy._is_mapped_vue_feature_source(path, classified))
                 plan = policy.plan_ci_e2e([path])
                 self.assertEqual(plan["mode"], "skip")
                 self.assertFalse(plan["run"])
         story = story_paths[0]
-        story_and_bundle = policy.plan_ci_e2e([story, "frontend/vue/prks-vue.js"])
-        self.assertEqual(story_and_bundle["mode"], "full")
-        self.assertTrue(story_and_bundle["run"])
         production = "frontend-app/src/features/performance-diagnostics/PerformanceDiagnostics.vue"
         rule, feats, skip, _note = policy.match_affected_path(production)
         self.assertEqual(rule, "settings-performance-diagnostics")
@@ -1043,7 +775,6 @@ class AffectedMappingTests(unittest.TestCase):
         with_story = policy.plan_ci_e2e([
             production,
             story,
-            "frontend/vue/prks-vue.js",
         ])
         self.assertEqual(with_story["mode"], "affected")
         self.assertEqual(with_story["features"], ["settings", "smoke"])
@@ -1101,8 +832,8 @@ class AffectedMappingTests(unittest.TestCase):
         rule, feats, skip, _note = policy.match_affected_path(
             "frontend/js/components/works-pdf.js"
         )
-        self.assertEqual(rule, "pdf-annotations")
-        self.assertEqual(feats, ("pdf-annotations",))
+        self.assertEqual(rule, "pdf-annotations+passages")
+        self.assertEqual(feats, ("pdf-annotations", "passages"))
         self.assertFalse(skip)
         stale_rule, stale_feats, stale_skip, _ = policy.match_affected_path(
             "frontend/js/works-pdf.js"

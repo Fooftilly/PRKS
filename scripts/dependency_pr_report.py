@@ -21,16 +21,16 @@ RULES = (
      "python -m unittest tests.test_dependency_gate"),
     ("Vue app", ("frontend-app/package.json", "frontend-app/package-lock.json"),
      "Typecheck, Vitest, reproducible production assets and affected E2E",
-     "npm ci --ignore-scripts --no-audit --prefix frontend-app && npm run build --prefix frontend-app"),
+     "python scripts/build_frontend.py --island frontend-app"),
     ("Frontend vendor", ("tools/frontend-vendor/package.json", "tools/frontend-vendor/package-lock.json"),
      "Vendored asset reproducibility, dependency gate and browser E2E",
-     "npm ci --ignore-scripts --no-audit --prefix tools/frontend-vendor && npm run build --prefix tools/frontend-vendor"),
+     "python scripts/build_frontend.py --island frontend-vendor"),
     ("PDF viewer", ("tools/pdf-viewer/package.json", "tools/pdf-viewer/package-lock.json"),
      "EmbedPDF build/guard, vendor hashes and PDF/browser E2E",
-     "npm ci --no-audit --prefix tools/pdf-viewer && npm run build --prefix tools/pdf-viewer && npm run guard --prefix tools/pdf-viewer"),
+     "python scripts/build_frontend.py --island pdf-viewer"),
     ("Research graph", ("tools/research-graph/package.json", "tools/research-graph/package-lock.json"),
      "Cytoscape vendor build, dependency gate and graph/browser E2E",
-     "npm ci --ignore-scripts --no-audit --prefix tools/research-graph && npm run build --prefix tools/research-graph"),
+     "python scripts/build_frontend.py --island research-graph"),
     ("GitHub automation", (".github/workflows/", ".github/actions/", ".github/dependabot.yml"),
      "actionlint, ShellCheck, zizmor and affected workflow execution",
      "Inspect pinned actions and relevant workflow runs"),
@@ -38,28 +38,17 @@ RULES = (
      "Build production container and run its smoke checks",
      "Verify pinned base image and container smoke test"),
 )
-DERIVED = {
-    "Vue app": ("frontend/vue/", "frontend-app/THIRD_PARTY_LICENSES.md",
-                "frontend/vendor/DEPENDENCY-MANIFEST.json", "frontend/sw.js"),
-    "Frontend vendor": ("frontend/vendor/", "frontend/sw.js"),
-    "PDF viewer": ("frontend/vendor/prks-pdf-viewer/", "frontend/sw.js"),
-    "Research graph": ("frontend/vendor/cytoscape/", "frontend/sw.js"),
-}
-
-
 def matches(path: str, pattern: str) -> bool:
     return path == pattern or (pattern.endswith("/") and path.startswith(pattern))
 
 
-def classify(paths: set[str]) -> list[tuple[str, str, str, bool]]:
-    """Select validation lanes and detect absence of potentially derived files."""
-    results = []
-    for name, sources, checks, command in RULES:
-        if any(matches(path, p) for path in paths for p in sources):
-            derived = DERIVED.get(name, ())
-            present = any(matches(path, target) for path in paths for target in derived)
-            results.append((name, checks, command, present))
-    return results
+def classify(paths: set[str]) -> list[tuple[str, str, str]]:
+    """Select validation lanes."""
+    return [
+        (name, checks, command)
+        for name, sources, checks, command in RULES
+        if any(matches(path, p) for path in paths for p in sources)
+    ]
 
 
 _PIN = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9_.\-]*)\s*==\s*([^\s;#]+)", re.MULTILINE)
@@ -231,17 +220,8 @@ def render(paths: set[str], changes: Sequence[tuple[str, str, str, str, str]] = 
     ]
     if not lanes:
         rows.append("| No tracked dependency scope | Follow normal PR checks | None |")
-    for name, checks, command, _ in lanes:
+    for name, checks, command in lanes:
         rows.append(f"| {name} | {checks} | {command} |")
-    absent = [name for name, _, _, has_output in lanes
-              if name in DERIVED and not has_output]
-    if absent:
-        rows.extend([
-            "",
-            "**No derived assets in diff:** " + ", ".join(absent) + ". "
-            "Run the corresponding build and compare outputs; some dev-only "
-            "updates legitimately generate identical bytes.",
-        ])
     locks = sorted(path for path in paths if is_lockfile(path))
     if locks:
         rows.extend(["", "**Lockfile changes (transitive versions not classified, inspect by hand):** "

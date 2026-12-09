@@ -81,6 +81,8 @@ export class ViewerController {
     private pageLabels: unknown = null;
     private pageLabelChrome: (labels: unknown) => void = () => {};
     private passageMarkers: readonly PrksPassageMarker[] = [];
+    /** The element the viewer renders into. */
+    host: HTMLElement | null = null;
     private passageRegionDone: ((region: PrksPassageRegion | null) => void) | null = null;
     private passageRegionChrome: (active: boolean) => void = () => {};
     private passageMarkerChrome: (markers: readonly PrksPassageMarker[]) => void = () => {};
@@ -383,6 +385,7 @@ export class ViewerController {
                 this.setPassageMarkers(markers);
             },
             pickPassageRegion: () => (this.destroyed ? Promise.resolve(null) : this.pickPassageRegion()),
+            cancelPassageRegion: () => this.finishPassageRegion(null),
         };
     }
 }

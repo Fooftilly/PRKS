@@ -11,6 +11,7 @@ const state = {
   pageIndex: 0,
   generation: 1,
   deletable: true,
+  quotable: true,
 }
 
 describe('annotation popup anchor', () => {
@@ -100,6 +101,7 @@ describe('annotation popup escape', () => {
       pageIndex: 0,
       generation: 1,
       deletable: true,
+      quotable: true,
     }
     const wrapperA = mount(WorkPdfAnnotationPopup, {
       props: {
@@ -157,7 +159,116 @@ describe('annotation popup Passage action', () => {
     await flushPromises()
     await wrapper.get('[data-prks-role="pdf-annotation-popup-passage"]').trigger('click')
     expect(asked).toEqual([{ generation: 1, annId: 'A', epoch: 1 }])
+    await flushPromises()
     expect(wrapper.get('[data-prks-role="pdf-annotation-popup-passage"]').text()).toBe('Save as Passage')
+    wrapper.unmount()
+  })
+
+  it('stays busy and takes no second activation until the host answers', async () => {
+    const asked: unknown[] = []
+    let answer: (saved: boolean) => void = () => {}
+    const wrapper = mount(WorkPdfAnnotationPopup, {
+      props: {
+        state, tabId: 'tab-a', anchor: () => null, boundary: () => null,
+        onSave: () => {}, onClose: () => {}, onDelete: () => {},
+        onPassage: (ticket: unknown) => {
+          asked.push(ticket)
+          return new Promise<boolean>((resolve) => { answer = resolve })
+        },
+      },
+    })
+    await flushPromises()
+    const button = () => wrapper.get('[data-prks-role="pdf-annotation-popup-passage"]')
+    await button().trigger('click')
+    await button().trigger('click')
+    expect(asked).toHaveLength(1)
+    expect(button().attributes('aria-busy')).toBe('true')
+    expect(button().text()).toBe('Saving as Passage…')
+    answer(true)
+    await flushPromises()
+    expect(button().attributes('aria-busy')).toBeUndefined()
+    expect(button().text()).toBe('Save as Passage')
+    await button().trigger('click')
+    expect(asked).toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  it('stays busy for the same annotation when its popup opens again', async () => {
+    const wrapper = mount(WorkPdfAnnotationPopup, {
+      props: {
+        state, tabId: 'tab-a', anchor: () => null, boundary: () => null,
+        onSave: () => {}, onClose: () => {}, onDelete: () => {},
+        onPassage: () => new Promise<boolean>(() => {}),
+      },
+    })
+    await flushPromises()
+    await wrapper.get('[data-prks-role="pdf-annotation-popup-passage"]').trigger('click')
+    await wrapper.setProps({ state: { ...state, open: false, epoch: 2 } })
+    await wrapper.setProps({ state: { ...state, epoch: 3 } })
+    expect(wrapper.get('[data-prks-role="pdf-annotation-popup-passage"]').attributes('aria-busy')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('keeps each annotation busy until its own save answers', async () => {
+    const answers = new Map<string, (saved: boolean) => void>()
+    const calls: string[] = []
+    const wrapper = mount(WorkPdfAnnotationPopup, {
+      props: {
+        state, tabId: 'tab-a', anchor: () => null, boundary: () => null,
+        onSave: () => {}, onClose: () => {}, onDelete: () => {},
+        onPassage: (ticket: { annId: string }) => {
+          calls.push(ticket.annId)
+          return new Promise<boolean>((resolve) => { answers.set(ticket.annId, resolve) })
+        },
+      },
+    })
+    await flushPromises()
+    const busy = () => wrapper.get('[data-prks-role="pdf-annotation-popup-passage"]').attributes('aria-busy')
+    const show = (annId: string, epoch: number) => wrapper.setProps({ state: { ...state, annId, epoch } })
+    const click = () => wrapper.get('[data-prks-role="pdf-annotation-popup-passage"]').trigger('click')
+    await click()
+    await show('B', 2)
+    await click()
+    await show('A', 3)
+    expect(busy()).toBe('true')
+    await click()
+    expect(calls).toEqual(['A', 'B'])
+    answers.get('B')?.(true)
+    await flushPromises()
+    expect(busy()).toBe('true')
+    await show('B', 4)
+    expect(busy()).toBeUndefined()
+    answers.get('A')?.(true)
+    await flushPromises()
+    await show('A', 5)
+    expect(busy()).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('has no Passage action for an annotation that marks no text', async () => {
+    const wrapper = mount(WorkPdfAnnotationPopup, {
+      props: {
+        state: { ...state, quotable: false }, tabId: 'tab-a', anchor: () => null, boundary: () => null,
+        onSave: () => {}, onClose: () => {}, onDelete: () => {}, onPassage: () => true,
+      },
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-prks-role="pdf-annotation-popup-passage"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('is not busy for another annotation while one is saved', async () => {
+    const wrapper = mount(WorkPdfAnnotationPopup, {
+      props: {
+        state, tabId: 'tab-a', anchor: () => null, boundary: () => null,
+        onSave: () => {}, onClose: () => {}, onDelete: () => {},
+        onPassage: () => new Promise<boolean>(() => {}),
+      },
+    })
+    await flushPromises()
+    await wrapper.get('[data-prks-role="pdf-annotation-popup-passage"]').trigger('click')
+    await wrapper.setProps({ state: { ...state, annId: 'B', epoch: 2 } })
+    expect(wrapper.get('[data-prks-role="pdf-annotation-popup-passage"]').attributes('aria-busy')).toBeUndefined()
     wrapper.unmount()
   })
 

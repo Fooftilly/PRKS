@@ -324,7 +324,7 @@ jobs:
       contents: read
     name: Vue typecheck, test, and build
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -344,12 +344,24 @@ jobs:
           cache: npm
           cache-dependency-path: frontend-app/package-lock.json
 
+      - name: Set up Python for the frontend build
+        if: steps.docs-scope.outputs.docs_only != 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      # Vitest and the classic typecheck read built vendors and bridges. A
+      # restored build passed the same clean build and check for these inputs.
+      - name: Production build from the lockfiles
+        if: steps.docs-scope.outputs.docs_only != 'true'
+        uses: ./.github/actions/frontend-build
+
       - name: Install Vue toolchain from the lockfile
         if: steps.docs-scope.outputs.docs_only != 'true'
         # setup-node already restores the pinned npm content cache; use it
         # preferentially and omit the install-time registry audit request.
-        # The existing lockfile verification, lint, typecheck, Vitest and
-        # committed-production-build parity checks still run unchanged.
+        # The existing lockfile verification, lint, typecheck and Vitest
+        # checks still run unchanged.
         run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund --prefix frontend-app
 
       - name: OpenAPI TypeScript types match checked-in artifacts
@@ -372,18 +384,6 @@ jobs:
           npm test --prefix frontend-app --
           --reporter=default --reporter=github-actions --reporter=junit
           --outputFile.junit="$RUNNER_TEMP/vitest-junit.xml"
-
-      - name: Production build matches committed assets
-        if: steps.docs-scope.outputs.docs_only != 'true'
-        run: |
-          set -euo pipefail
-          npm run build --prefix frontend-app
-          git diff --exit-code -- frontend/vue frontend/js/workspace-model.js frontend/js/work-route-projection.js frontend/js/search-query-codec.js frontend/js/tab-leave.js frontend/js/owner-resource.js frontend/js/editor-recovery.js frontend/js/route-model.js frontend/js/sync-reconcile.js frontend/js/note-save.js frontend/js/i18n.js frontend/vendor/DEPENDENCY-MANIFEST.json frontend/sw.js
-          if [[ -n "$(git status --porcelain -- frontend/vue frontend/js/workspace-model.js frontend/js/work-route-projection.js frontend/js/search-query-codec.js frontend/js/tab-leave.js frontend/js/owner-resource.js frontend/js/editor-recovery.js frontend/js/route-model.js frontend/js/sync-reconcile.js frontend/js/note-save.js frontend/js/i18n.js frontend/vendor/DEPENDENCY-MANIFEST.json frontend/sw.js)" ]]; then
-            echo "Vue production build changed committed assets" >&2
-            git status --porcelain -- frontend/vue frontend/js/workspace-model.js frontend/js/work-route-projection.js frontend/js/search-query-codec.js frontend/js/tab-leave.js frontend/js/owner-resource.js frontend/js/editor-recovery.js frontend/js/route-model.js frontend/js/sync-reconcile.js frontend/js/note-save.js frontend/js/i18n.js frontend/vendor/DEPENDENCY-MANIFEST.json frontend/sw.js >&2
-            exit 1
-          fi
 
       # Storybook is maintainer-only. pull_request builds only after a
       # successful diff against the PR base that touches frontend-app/ or this

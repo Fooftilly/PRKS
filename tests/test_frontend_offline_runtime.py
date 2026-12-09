@@ -395,7 +395,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         self.assertIn("prksOfflineDetailFetch(", detail_body)
         self.assertIn("'person',", detail_body)
         self.assertIn("domain: PRKS_PEOPLE_DOMAIN", detail_body)
-        self.assertIn("prksIsPersonShape(value, personId)", detail_body)
+        self.assertIn("prksIsPersonKeyValue(value, personId)", detail_body)
         # Unavailable Person detail is the Vue `person` surface; the classic
         # fallback painter is gone.
         self.assertIn("availability: 'unavailable'", detail_body)
@@ -1124,6 +1124,26 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
         self.assertIn("offline instance domain mark checks passed", proc.stdout)
+
+    def test_the_runtime_decides_what_cached_values_it_serves(self):
+        node = shutil.which("node")
+        assert node is not None, "node is required for offline runtime tests"
+        proc = subprocess.run(
+            [node, os.path.join(_PROJECT_DIR, "tests", "browser", "run_cache_acceptance_selftest.js")],
+            cwd=_PROJECT_DIR, capture_output=True, text=True, check=False, timeout=60,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
+        self.assertIn("cache acceptance checks passed", proc.stdout)
+
+    def test_a_workspace_record_404_drops_the_cached_record(self):
+        node = shutil.which("node")
+        assert node is not None, "node is required for offline runtime tests"
+        proc = subprocess.run(
+            [node, os.path.join(_PROJECT_DIR, "tests", "browser", "run_workspace_record_existence_selftest.js")],
+            cwd=_PROJECT_DIR, capture_output=True, text=True, check=False, timeout=60,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
+        self.assertIn("workspace record existence checks passed", proc.stdout)
 
 
 if __name__ == "__main__":
