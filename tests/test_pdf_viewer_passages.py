@@ -102,7 +102,8 @@ class PdfViewerPassageTests(unittest.TestCase):
         export = source[source.index("async function exportAndPersistPdfCopy("):]
         export = export[: export.index("async function restoreEffectiveViewerAnnotations(")]
         done = export[export.index("if (cowRemountFailed) {"):]
-        self.assertIn("prksReadPdfPassageSource(runtime.filePath, runtime);", done)
+        self.assertIn("prksReadPdfPassageSource(runtime.filePath, runtime, true);", done)
+        self.assertEqual(export.count("prksReadPdfPassageSource("), 1, "one read decides after the export")
 
 
 if __name__ == "__main__":

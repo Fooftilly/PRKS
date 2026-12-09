@@ -2505,7 +2505,6 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         runtime.viewerStoredExport = { viewer: exportViewer, path: path };
         runtime._cowRemountPendingPath = '';
         runtime._cowRemountRetryAttempt = 0;
-        prksReadPdfPassageSource(path, runtime, true);
         return true;
     }
 
@@ -2644,8 +2643,12 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         if (cowRemountFailed) {
             throw cowRemountFailed;
         }
-        // The export changed the document a capture names; this read also caches it for an offline reload.
-        if (stillLive()) prksReadPdfPassageSource(runtime.filePath, runtime);
+        // The export changed the bytes a Go to page compares; this read also
+        // caches them for an offline reload. A viewer that still shows its own
+        // export keeps its source until the read answers. A remount read its own.
+        if (stillLive() && liveAnnotationViewer() === activeViewer) {
+            prksReadPdfPassageSource(runtime.filePath, runtime, true);
+        }
         if (typeof prksOfflineMarkEntityChanged === 'function') {
             prksOfflineMarkEntityChanged('work', workId, { refill: true });
         }
