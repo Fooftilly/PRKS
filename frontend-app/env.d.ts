@@ -428,7 +428,6 @@ interface PrksClassicGlobals {
     tabId: string, generation: number, workId: string, assetId: string, pageIndex: number,
     source: { source_sha256?: string | null; base_document_version?: string },
   ) => boolean
-  prksCreatePassageDurably?: (capture: object) => Promise<{ entity_id: string }>
   prksOpenPassagePage?: (workId: string, assetId: string, pageIndex: number, source: { source_sha256: string }) => void
   prksSetPdfPassageCorrection?: (tabId: string, generation: number, workId: string, assetId: string, passageId: string) => boolean
   prksPdfPassageCorrection?: (tabId: string, generation: number, workId: string) => string
