@@ -403,7 +403,10 @@ interface PrksClassicGlobals {
   __prksFolderLibraryBrandHomeReset?: boolean
   prksSync?: {
     subscribe?: (listener: (event?: unknown) => void) => () => void
-    store?: { listOperations?: () => Promise<unknown> }
+    store?: {
+      listOperations?: () => Promise<unknown>
+      resolveConflict?: (opId: string, apply: boolean) => Promise<unknown>
+    }
     /** Tells sync the queue changed. */
     changed?: () => void
   }
@@ -425,6 +428,8 @@ interface PrksClassicGlobals {
     tabId: string, generation: number, workId: string, assetId: string, pageIndex: number,
     source: { source_sha256?: string | null; base_document_version?: string },
   ) => boolean
+  prksSetPdfPassageCorrection?: (tabId: string, generation: number, workId: string, assetId: string, passageId: string) => boolean
+  prksPdfPassageCorrection?: (tabId: string, generation: number, workId: string) => string
   /** Published by `project-state.js`: Research Project overlays over the durable queue. */
   PRKS_PROJECT_INDEX_KIND?: string
   PRKS_PROJECT_INDEX_ID?: string

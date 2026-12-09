@@ -702,7 +702,8 @@ async function createDevice(server) {
     globalThis.prksSync = { store, changed() {} };
     globalThis.prksDurableOperationsOrNone = () => store.listOperations();
     globalThis.prksOfflinePeekEntity = (kind, id) => offline.peekEntity(kind, id);
-    globalThis.prksOfflineMergeEntity = (kind, id, merge) => offline.mergeEntity(kind, id, merge);
+    globalThis.prksOfflineCacheEditBase = (kind, id, read) => offline.cacheEditBase(kind, id, read);
+    globalThis.prksOfflineCacheOrderBase = (id, read, since) => offline.cacheOrderBase(id, read, since);
     globalThis.prksOfflineReadEntity = async (kind, id) => {
         const held = await cache.getEntity(kind, id);
         return { value: held ? held.value : null, source: device.pinSource };

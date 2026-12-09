@@ -650,11 +650,11 @@
      * copies out what is worth keeping and discards the rest. Nothing here
      * is deleted on its own.
      */
-    async function renderRestored(section, host) {
+    async function renderRestored(section, host, current) {
         if (typeof root.prksSync.store.listRestored !== 'function') return;
         const restored = await root.prksSync.store.listRestored();
         // Read before a sign-out completed after it: shown to no one.
-        if (scopeRetired() || !restored.length) return;
+        if (scopeRetired() || !current() || !restored.length) return;
         const heading = document.createElement('p');
         heading.dataset.prksRole = 'restored-changes-heading';
         heading.textContent = root.prksI18n.t('sync.restored.heading', { count: restored.length });
@@ -713,6 +713,9 @@
         return { what: describe(op) + (named ? '' : ' ' + op.entity_id), why: conflictDetail(op).trim() };
     };
 
+    /* Renders overlap (a refresh while the panel opens): only the latest may fill the section. */
+    const renders = new WeakMap();
+
     root.prksRenderSyncDiagnostics = async host => {
         let section = host.parentElement.querySelector('[data-sync-diagnostics]');
         if (!section) {
@@ -720,12 +723,15 @@
             section.dataset.syncDiagnostics = '';
             host.after(section);
         }
+        const turn = (renders.get(section) || 0) + 1;
+        renders.set(section, turn);
+        const current = () => renders.get(section) === turn;
         section.replaceChildren();
         clearOnRetire();
         if (scopeRetired()) return;
         const operations = (await root.prksSync.store.listOperations())
             .filter(op => op.status !== 'acknowledged');
-        if (scopeRetired()) return;
+        if (scopeRetired() || !current()) return;
         for (const op of operations) {
             const row = document.createElement('p');
             const link = document.createElement('a');
@@ -826,6 +832,6 @@
             }
             section.appendChild(row);
         }
-        await renderRestored(section, host);
+        await renderRestored(section, host, current);
     };
 })(typeof window === 'undefined' ? globalThis : window);

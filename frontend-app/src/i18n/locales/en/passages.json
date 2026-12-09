@@ -8,6 +8,8 @@
   "waiting": "Waiting to sync",
   "transcription": "Transcription",
   "replaced": "The file was replaced after this capture",
+  "corrects": "Corrects an earlier capture",
+  "corrected": "A later capture corrects this one",
   "page": "Page {{label}} (PDF {{page}})",
   "pages": "Pages {{first}}–{{last}} (PDF {{page}}–{{lastPage}})",
   "nowPage": "Now page {{label}}",
@@ -18,6 +20,9 @@
   "wholeQuote": "Show the whole quote",
   "goTo": "Go to page",
   "goToNamed": "Go to the page of {{name}}",
+  "correct": "Capture again",
+  "correctNamed": "Capture {{name}} again",
+  "correcting": "Select the right text in the PDF and choose Save as Passage. This Passage stays.",
   "rename": "Title",
   "renameNamed": "Edit the title of {{name}}",
   "titleLabel": "Title",
@@ -59,5 +64,23 @@
     "nothing": "The selection has no text that PRKS can save.",
     "noDocument": "PRKS has not read this file yet. Connect to the server and open the Work again.",
     "annotationUnsaved": "The annotation was not saved, so PRKS cannot save its text as a Passage."
+  },
+  "refused": {
+    "title": "Captures that were not saved",
+    "sourceChanged": "Not saved. The file changed before the server recorded this capture. Select the text again.",
+    "annotationGone": "Not saved. The highlight of this capture does not exist on the server.",
+    "pageGone": "Not saved. The file does not have this page.",
+    "sourceGone": "Not saved. The server cannot read the file of this capture.",
+    "other": "Not saved. The server refused this capture.",
+    "copy": "Copy text",
+    "copied": "Text copied.",
+    "notCopied": "PRKS could not copy the text.",
+    "discard": "Discard",
+    "notDiscarded": "PRKS could not discard this capture. Try again.",
+    "discardDialog": {
+      "title": "Discard this capture?",
+      "message": "PRKS removes the unsaved capture “{{quote}}” from this device.",
+      "confirm": "Discard capture"
+    }
   }
 }

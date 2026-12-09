@@ -50,9 +50,6 @@ _DELETE: LiteralString = (
     "DELETE FROM prks.work_notes"
     " WHERE library_id = %(library_id)s AND work_id = %(work_id)s AND kind = %(kind)s"
 )
-_TOUCH_WORK: LiteralString = (
-    "UPDATE prks.works SET updated_at = now() WHERE library_id = %(library_id)s AND id = %(work_id)s"
-)
 
 
 def validate(kind: str, text: object) -> str:
@@ -90,7 +87,7 @@ def _set_locked(scope: LibraryScope, work_id: str, kind: str, text: str) -> tupl
         reindex.enqueue(scope, work_id)
     params = {"work_id": work_id, "kind": kind, "body": text}
     scope.execute(_UPSERT if text else _DELETE, params)
-    scope.execute(_TOUCH_WORK, params)
+    revisions.touch_works(scope, [work_id])
     if kind == RESEARCH:
         # The Research Note is searched; the Private Note is not (§8.3).
         search_refresh.refresh_work_search(scope, [work_id])
