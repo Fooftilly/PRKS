@@ -175,6 +175,12 @@ export function regionDrag() {
             drag = null;
             return true;
         },
+        /** Ends the drag that started on `page`: that page left, so its pointer's release never comes. */
+        release(page: number): boolean {
+            if (!drag || drag.page !== page) return false;
+            drag = null;
+            return true;
+        },
         reset() {
             drag = null;
         },

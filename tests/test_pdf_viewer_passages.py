@@ -145,6 +145,13 @@ class PdfViewerPassageTests(unittest.TestCase):
             self.assertIn(call, picker)
             self.assertIn(", pageIndex)", picker[picker.index(call):picker.index("\n", picker.index(call))])
 
+    def test_a_page_that_leaves_ends_only_its_own_drag(self):
+        picker = (SRC / "passage-region.tsx").read_text(encoding="utf-8")
+        page = picker[picker.index("export function PassageRegionPicker"):]
+        self.assertIn("return () => {\n            drag.release(pageIndex);", page)
+        self.assertIn("onLostPointerCapture", page)
+        self.assertLess(page.index("drag.release(pageIndex)"), page.index("if (!pick) return null;"))
+
     def test_the_runtime_names_a_highlight_whose_create_failed(self):
         source = WORKS_PDF.read_text(encoding="utf-8")
         hook = source[source.index("runtime.annotationUnsaved = function (annId) {"):]

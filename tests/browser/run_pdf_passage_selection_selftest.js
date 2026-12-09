@@ -106,6 +106,13 @@ check('a page without a size gives no region', regionRect({ x: 0, y: 0 }, { x: 5
     check('the pointer over another page draws nothing there', drag.move(1, { x: 5, y: 5 }, 1), null);
     check('the pointer lifted over another page ends nothing there', drag.up(1, { x: 5, y: 5 }, 1), null);
     check('the pointer lifted on its page gives its corners', drag.up(1, { x: 9, y: 9 }, 0), { from: { x: 1, y: 1 }, to: { x: 9, y: 9 } });
+    drag.down(1, { x: 1, y: 1 }, 0);
+    check('another page that leaves keeps the drag', drag.release(1), false);
+    check('the page of the drag that leaves ends it', drag.release(0), true);
+    check('after its page left a drag starts on another page', drag.down(2, { x: 3, y: 3 }, 1), true);
+    drag.reset();
+    check('the page back starts a drag of its own', drag.down(1, { x: 7, y: 7 }, 0), true);
+    check('that drag does not start where the lost one began', drag.up(1, { x: 20, y: 20 }, 0), { from: { x: 7, y: 7 }, to: { x: 20, y: 20 } });
 }
 
 {

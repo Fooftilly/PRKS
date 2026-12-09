@@ -219,6 +219,7 @@ when the connection returns.
 **Transcribe a region** in the Passages card saves a part of a page that has
 no text layer. The reader takes the focus and lets the user drag one
 rectangle with one pointer on one page (`pickPassageRegion` of the viewer).
+A page that scrolls out of the reader during the drag ends that drag.
 Escape in the reader, Cancel in the card (`cancelPassageRegion`) or parking
 the pane ends that. The card offers Cancel only until the rectangle is
 picked. PRKS then asks for the text in a dialog and saves the capture with

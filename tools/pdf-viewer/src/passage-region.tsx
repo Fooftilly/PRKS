@@ -52,9 +52,18 @@ export function PassageRegionPicker({
     const pick = useContext(PassageRegionContext);
     const [drawn, setDrawn] = useState<{ from: Point; to: Point } | null>(null);
     const waiting = pick !== null;
+    const shared = pick ? pick.drag : null;
     useEffect(() => {
         if (!waiting) setDrawn(null);
     }, [waiting]);
+    useEffect(() => {
+        if (!shared) return undefined;
+        const drag = shared;
+        // A virtualized page leaves with its pointer captured: no release or cancel reaches it.
+        return () => {
+            drag.release(pageIndex);
+        };
+    }, [shared, pageIndex]);
     if (!pick) return null;
     const { finish, drag } = pick;
     const point = (event: React.PointerEvent<HTMLDivElement>): Point => {
@@ -88,6 +97,9 @@ export function PassageRegionPicker({
                 if (rect) finish({ pageIndex, rect });
             }}
             onPointerCancel={(event) => {
+                if (drag.cancel(event.pointerId, pageIndex)) setDrawn(null);
+            }}
+            onLostPointerCapture={(event) => {
                 if (drag.cancel(event.pointerId, pageIndex)) setDrawn(null);
             }}
         >
