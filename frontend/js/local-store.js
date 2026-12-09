@@ -840,6 +840,44 @@
         return utf8ByteLength(json);
     }
 
+    /**
+     * The longest start of `text` whose JSON takes at most `bytes`.
+     * @param {string} text
+     * @param {number} bytes
+     * @returns {string}
+     */
+    function jsonPrefix(text, bytes) {
+        let out = '';
+        for (const char of text) {
+            if (jsonByteLength(out + char) > bytes) break;
+            out += char;
+        }
+        return out;
+    }
+
+    /**
+     * What a Project page shows of a Passage until the server names it. A
+     * quote, a Work title and page labels can each be longer than the
+     * 4,096 bytes of a local context; the page shows less of each.
+     * @param {Record<string, unknown>} place
+     * @returns {Record<string, unknown>}
+     */
+    function passagePlaceHint(place) {
+        const out = Object.assign({}, place);
+        if (typeof out.quote === 'string') {
+            // A Project page shows 280 characters of a quote: one more keeps its ellipsis.
+            out.quote = Array.from(out.quote.replace(/\s+/g, ' ').trim()).slice(0, 282).join('');
+        }
+        if (typeof out.work_title === 'string' && jsonByteLength(out.work_title) > 300) {
+            out.work_title = jsonPrefix(out.work_title, 290).trimEnd() + '\u2026';
+        }
+        if (jsonByteLength([out.page_label_start, out.page_label_end]) > 256) {
+            out.page_label_start = '';
+            out.page_label_end = '';
+        }
+        return out;
+    }
+
     /** UTF-8 bytes of a string as it stands -- no JSON escaping applied.
      * @param {unknown} json
      * @returns {number}
@@ -5120,7 +5158,8 @@
                     operation: 'CREATE_PROJECT_LINK', entity_type: 'project-link',
                     entity_id: generateEntityId('RL', uuid), payload: payload, base_revision: null,
                     depends_on: waitFor,
-                }, isPlainObject(context) ? context : null));
+                }, !isPlainObject(context) ? null : !isPlainObject(context.passage) ? context
+                    : Object.assign({}, context, { passage: passagePlaceHint(context.passage) })));
             });
         }
 

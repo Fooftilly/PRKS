@@ -128,6 +128,46 @@ async function aProjectLinkToAPassageCarriesThePlaceItShows() {
     assert.deepEqual(shown.links[0].target.passage, PLACE, "the queued link shows the place");
 }
 
+/* The page-label rules give `alpha_lower` page 65,000 a label of 2,500 letters. */
+function alphaLabel(number) {
+    return String.fromCharCode(97 + (number - 1) % 26).repeat(Math.floor((number - 1) / 26) + 1);
+}
+
+async function aProjectLinkToALongPassageIsQueued() {
+    const store = newStore();
+    const project = "RP-" + "3".repeat(32);
+    const long = alphaLabel(65000);
+    const place = Object.assign({}, PLACE, {
+        quote: "word\n  ".repeat(2000).trim(), work_title: "W".repeat(5000),
+        page_label_start: long, page_label_end: long,
+    });
+    const link = await store.createProjectLink(project,
+        { target: { type: "passage", id: "PS-" + "F".repeat(32) } }, { label: "word word", passage: place });
+    const shown = link.local_context.passage;
+    const line = place.quote.replace(/\s+/g, " ");
+    assert.ok(line.startsWith(shown.quote) && Array.from(shown.quote).length > 280,
+        "the quote keeps more than the Project page shows of it");
+    assert.ok(shown.work_title.length < 5000 && shown.work_title.endsWith("\u2026"));
+    assert.deepEqual([shown.page_label_start, shown.page_label_end], ["", ""], "PDF page numbers are shown instead");
+    assert.deepEqual([shown.work_id, shown.asset_id, shown.page_index_start], [WORK, "A-1", 2]);
+    const short = await store.createProjectLink("RP-" + "4".repeat(32),
+        { target: { type: "passage", id: "PS-" + "F".repeat(32) } }, { label: "the quoted text", passage: PLACE });
+    assert.deepEqual(short.local_context.passage, PLACE, "a place that fits is kept as it is");
+    const wide = "\u{1F600}";
+    const emoji = await store.createProjectLink("RP-" + "6".repeat(32),
+        { target: { type: "passage", id: "PS-" + "D".repeat(32) } },
+        { label: "e", passage: Object.assign({}, PLACE, { title: "t", quote: wide.repeat(260) }) });
+    assert.equal(emoji.local_context.passage.quote, wide.repeat(260), "the page shows 280 characters of a quote");
+    const title = wide.repeat(240);
+    await store.createProjectLink("RP-" + "5".repeat(32),
+        { target: { type: "passage", id: "PS-" + "E".repeat(32) } },
+        { label: title, passage: Object.assign({}, place, { title, quote: wide.repeat(10000), work_title: wide.repeat(5000) }) });
+    const spaced = await store.createProjectLink("RP-" + "7".repeat(32),
+        { target: { type: "passage", id: "PS-" + "C".repeat(32) } },
+        { label: "a b", passage: Object.assign({}, PLACE, { quote: "a" + " ".repeat(5000) + "b" }) });
+    assert.equal(spaced.local_context.passage.quote, "a b", "the page shows runs of white space as one space");
+}
+
 async function cancellingAnUnsentCaptureCancelsTheLinksThatWaitForIt() {
     const store = newStore();
     const made = await store.createPassage(capture());
@@ -1326,7 +1366,7 @@ async function aWorkThatGoesTakesItsCachedPassages() {
 
 (async () => {
     const cases = [
-        aCaptureIsOneOperationWithEveryKey, aProjectLinkToAPassageCarriesThePlaceItShows,
+        aCaptureIsOneOperationWithEveryKey, aProjectLinkToAPassageCarriesThePlaceItShows, aProjectLinkToALongPassageIsQueued,
         cancellingAnUnsentCaptureCancelsTheLinksThatWaitForIt,
         aPassageChangeStalesTheProjectsThatLinkIt, aCaptureTheServerWouldRefuseIsNotQueued, aCaptureOnAPageWithALongLabelIsQueued,
         aCaptureOfAWorkThatIsBeingDeletedIsNotQueued, aWorkDeleteCountsThePassagesItRemoves,
