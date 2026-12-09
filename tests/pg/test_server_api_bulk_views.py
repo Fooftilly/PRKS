@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import uuid
 from contextlib import contextmanager
 from typing import Any, Iterator, Optional
 from urllib.parse import quote, urlsplit
@@ -115,7 +116,9 @@ class SavedViewTests(ServerApiTestCase):
         data = None if payload is None else json.dumps(payload).encode()
         api = served_openapi()
         request = MockRequest(cookies={"prks_session": "token"}, host_url="http://127.0.0.1", method=method.lower(), path=urlsplit(path).path,
-                              headers={"PRKS-Library-Epoch": "1"}, data=data)
+                              headers={"PRKS-Library-Epoch": "1",
+                                       **({"PRKS-Request-Key": str(uuid.uuid4())} if method == "POST" else {})},
+                              data=data)
         if schema_valid:
             api.validate_request(request)
         api.validate_response(request, MockResponse(data=res.raw, status_code=res.status,
