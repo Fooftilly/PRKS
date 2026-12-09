@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assetIdOf, excerpt, pageReference, passageName, type PassageRow } from './model'
+import { assetIdOf, currentReference, excerpt, pageReference, passageName, type PassageRow } from './model'
 
 function row(extra: Partial<PassageRow> = {}): PassageRow {
   return {
@@ -37,5 +37,24 @@ describe('Passage model', () => {
     expect(assetIdOf('/api/assets/AS-0A1B/content')).toBe('AS-0A1B')
     expect(assetIdOf('https://example.org/a.pdf')).toBe('')
     expect(assetIdOf('')).toBe('')
+  })
+
+  it('names the labels the pages show now only when they differ from the captured labels', () => {
+    const captured = { page_label_start: 'iv', page_label_end: 'iv' }
+    expect(currentReference(row({ ...captured, current_page_label_start: 'iv', current_page_label_end: 'iv' }))).toBe('')
+    expect(currentReference(row({ ...captured, current_page_label_start: '4', current_page_label_end: '4' }))).toBe('Now page 4')
+    expect(currentReference(row({ ...captured, page_index_end: 6, page_label_end: 'v',
+      current_page_label_start: '4', current_page_label_end: '5' }))).toBe('Now pages 4–5')
+    expect(currentReference(row({ ...captured, current_page_label_start: '', current_page_label_end: '' }))).toBe('')
+    expect(currentReference(row({ page_label_start: '', page_label_end: '', current_page_label_start: '', current_page_label_end: '' }))).toBe('')
+    expect(currentReference(row({ ...captured }))).toBe('')
+    // One end has no label now: its PDF position stands for it.
+    expect(currentReference(row({ ...captured, page_index_start: 1, page_index_end: 2, page_label_start: '', page_label_end: '',
+      current_page_label_start: '', current_page_label_end: '7' }))).toBe('Now pages PDF 2–7')
+    expect(currentReference(row({ ...captured, page_index_start: 1, page_index_end: 2, page_label_start: 'a', page_label_end: 'b',
+      current_page_label_start: 'a', current_page_label_end: '' }))).toBe('Now pages a–PDF 3')
+    expect(currentReference(row({ ...captured, page_index_start: 1, page_index_end: 2, page_label_start: '', page_label_end: '7',
+      current_page_label_start: '', current_page_label_end: '7' }))).toBe('')
+    expect(currentReference(row({ ...captured, source_state: 'replaced', current_page_label_start: '', current_page_label_end: '' }))).toBe('')
   })
 })

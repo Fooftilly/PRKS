@@ -3291,8 +3291,18 @@ holds the pending overlay, the durable writers and the sync handlers.
 
 The cache kind `asset-pages` holds the answer of `GET /api/assets/{id}/pages`
 by Asset id (`prksReadAssetPages`). The reader takes `base_document_version`
-from it, so a capture is possible without a connection after one read. An old
-answer is safe: the server refuses a capture that names another document.
+from it, so a capture is possible without a connection after one read. The
+reader uses an answer only when its `content_url` names the bytes that the
+viewer shows. The reader reads again after the server stored the viewer's own
+export, because that export has another `content_url`. An old answer is safe:
+the reader does not use it, and the server refuses a capture that names
+another document.
+
+`prksPassageSourceChanged(workId, assetId)` drops the cached `work-passages`
+of the Work, and the `asset-pages` of the file when `assetId` is given. Each
+list of the Work then reads again (`prksWatchPassageSources`). The page-label
+editor calls it after a save. The reader calls it when it loads other bytes
+of the file.
 
 The cache kind `work-passages` holds the answer of `GET /api/works/{id}/passages`
 by Work id (`prksReadWorkPassages`). It is one of the Work kinds, so a deleted

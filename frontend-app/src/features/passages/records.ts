@@ -126,6 +126,14 @@ export function watchQueue(listener: (answered: boolean) => void): () => void {
   return typeof stop === 'function' ? stop : () => undefined
 }
 
+/** Hears each change of a file of the Work: its page labels, its bytes or an annotation that a Passage names. */
+export function watchSources(workId: () => string, listener: () => void): () => void {
+  const stop = window.prksWatchPassageSources?.((changed) => {
+    if (changed === workId()) listener()
+  })
+  return typeof stop === 'function' ? stop : () => undefined
+}
+
 /** Whether the Work panel of that pane still shows the Work. */
 export function panelShows(ownerTabId: string, ownerGeneration: number, workId: string): boolean {
   return window.prksCapturedWorkPanelStill?.({ tabId: ownerTabId, generation: ownerGeneration, workId }) === true

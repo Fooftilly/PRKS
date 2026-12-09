@@ -144,6 +144,30 @@
             Object.assign({}, options || {}, { validate: isAssetPages }));
     }
 
+    /** @type {Set<(workId: string) => void>} */
+    const sourceWatchers = new Set();
+
+    /**
+     * A file of the Work changed: its page labels, its bytes or an annotation
+     * that a Passage names. What was read of them is dropped and each list of
+     * the Work reads again. `assetId` names the file when its bytes changed.
+     */
+    function passageSourceChanged(workId, assetId) {
+        const mark = root.prksOfflineMarkEntityChanged;
+        if (typeof mark === 'function') {
+            mark('work-passages', String(workId));
+            if (assetId) mark('asset-pages', String(assetId));
+        }
+        Array.from(sourceWatchers).forEach(listener => {
+            try { listener(String(workId)); } catch (_e) {}
+        });
+    }
+
+    function watchPassageSources(listener) {
+        sourceWatchers.add(listener);
+        return () => { sourceWatchers.delete(listener); };
+    }
+
     /* A rectangle with its first corner before its second, as the server asks. */
     function cornered(rect) {
         if (!Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isFinite)) return null;
@@ -155,9 +179,10 @@
      * The capture of a text selection in the reader, for `createPassage`.
      * `pages` is what `readAssetPages` gave for the file. `selection` holds
      * the selected text and, per page, its rectangles in the space that
-     * annotations use. Null when there is no text or no place to anchor it.
+     * annotations use. `annotationId` names the annotation that marks the
+     * text. Null when there is no text or no place to anchor it.
      */
-    function captureFromSelection(workId, pages, selection) {
+    function captureFromSelection(workId, pages, selection, annotationId) {
         if (!isAssetPages(pages) || !selection || !Array.isArray(selection.pages)) return null;
         const quote = (Array.isArray(selection.text) ? selection.text : [selection.text])
             .filter(part => typeof part === 'string' && part.trim()).join(' ');
@@ -172,11 +197,37 @@
         const first = geometry[0].page_index;
         const last = geometry[geometry.length - 1].page_index;
         const label = index => pages.page_labels[index] || '';
-        return {
+        const capture = {
             work_id: workId, asset_id: pages.asset_id, base_document_version: pages.document_version,
             page_index_start: first, page_index_end: last, quote: quote, geometry: geometry,
             capture_method: 'pdf_text', page_label_start: label(first), page_label_end: label(last),
         };
+        if (annotationId) capture.annotation_id = String(annotationId);
+        return capture;
+    }
+
+    // PDF text markup subtypes: highlight, underline, squiggly, strikeout.
+    const TEXT_MARKUP_TYPES = [9, 10, 11, 12];
+    const TEXT_MARKUP_NAMES = /^(highlight|underline|squiggly|strike(out)?)$/;
+
+    /* Whether the annotation marks text. A shape or ink only covers an area of the page. */
+    function quotableAnnotation(raw) {
+        if (!raw || typeof raw !== 'object') return false;
+        if (Array.isArray(raw.segmentRects) && raw.segmentRects.length) return true;
+        if (TEXT_MARKUP_TYPES.indexOf(Number(raw.type)) !== -1) return true;
+        return [raw.type, raw.subtype].some(name => typeof name === 'string' && TEXT_MARKUP_NAMES.test(name.toLowerCase()));
+    }
+
+    /* The rectangles of a markup annotation as the viewer stores it, each as two corners. */
+    function rectsOfAnnotation(raw) {
+        if (!raw || typeof raw !== 'object') return [];
+        const segments = Array.isArray(raw.segmentRects) && raw.segmentRects.length ? raw.segmentRects : [raw.rect];
+        return segments.map(box => {
+            const at = box && box.origin;
+            const size = box && box.size;
+            if (!at || !size || ![at.x, at.y, size.width, size.height].every(Number.isFinite)) return null;
+            return size.width > 0 && size.height > 0 ? [at.x, at.y, at.x + size.width, at.y + size.height] : null;
+        }).filter(Boolean);
     }
 
     /* ---- durable writers ---- */
@@ -333,7 +384,11 @@
         prksIsPassageList: isPassageList,
         prksReadWorkPassages: readWorkPassages,
         prksReadAssetPages: readAssetPages,
+        prksPassageSourceChanged: passageSourceChanged,
+        prksWatchPassageSources: watchPassageSources,
         prksPassageCaptureFromSelection: captureFromSelection,
+        prksPassageRectsOfAnnotation: rectsOfAnnotation,
+        prksPassageQuotableAnnotation: quotableAnnotation,
         prksCountWorkPassages: countWorkPassages,
         prksCreatePassageDurably: createPassageDurably,
         prksSavePassageTitleDurably: savePassageTitleDurably,

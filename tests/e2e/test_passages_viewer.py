@@ -154,6 +154,60 @@ class PassageViewerTests(unittest.TestCase):
         page.get_by_text("PRKS has not read this file yet.").wait_for()
         self.assertEqual(page.evaluate("(" + _WAITING + ")()"), 0)
 
+    def test_a_highlight_is_saved_as_a_passage_that_names_it(self):
+        server, page, _context = self.start()
+        work_id = server.ids["work_a"]
+        page.locator('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar [aria-label="Pointer"]').click()
+        geo = _pdf_selection_geometry(page)
+        page.mouse.move(geo["sx"], geo["sy"])
+        page.mouse.down()
+        page.mouse.move(geo["ex"], geo["ey"], steps=12)
+        page.mouse.up()
+        mark = page.locator(".prks-pdf-selection-popup [aria-label='Highlight']")
+        mark.wait_for(state="visible", timeout=8000)
+        mark.click()
+
+        popup = page.locator('[data-prks-role="pdf-annotation-popup"]')
+        popup.wait_for(state="visible", timeout=8000)
+        annotation_id = popup.get_attribute("data-prks-annotation-id")
+        popup.locator('[data-prks-role="pdf-annotation-popup-passage"]').click()
+
+        row = page.locator(_ROW)
+        row.wait_for()
+        self.settled(page)
+        stored = page.evaluate(_SERVER_ROWS, work_id)
+        self.assertEqual(len(stored), 1)
+        self.assertEqual(stored[0]["annotation_id"], annotation_id)
+        self.assertEqual(stored[0]["capture_method"], "pdf_text")
+        # The drag marks words 0..2 of the fixture: the quote is that text, not text near it.
+        self.assertEqual(" ".join(stored[0]["quote"].split()), "Hello page one")
+        self.assertTrue(popup.is_visible(), "saving a Passage keeps the comment popup")
+
+    def test_a_passage_keeps_its_captured_label_and_names_the_label_the_page_shows_now(self):
+        server, page, _context = self.start()
+        work_id = server.ids["work_a"]
+        self.capture(page)
+        row = page.locator(_ROW).first
+        row.wait_for()
+        self.settled(page)
+        self.assertIn("PDF page 1", row.locator(".prks-work-passages__meta").inner_text())
+
+        viewer = page.locator('[data-prks-role="pdf-viewer"]')
+        viewer.locator("button.prks-pdf-toolbar__page-position").click()
+        page.wait_for_selector('#page-labels-modal[data-prks-dialog-ready="true"]')
+        dialog = page.locator("#page-labels-modal")
+        dialog.locator("#page-labels-number-here-btn").click()
+        dialog.locator('[id^="page-labels-page-"]').fill("1")
+        dialog.locator('[id^="page-labels-first-"]').fill("7")
+        dialog.locator("#page-labels-save-btn").click()
+        dialog.wait_for(state="hidden")
+
+        page.wait_for_function(
+            "sel => document.querySelector(sel).innerText.includes('PDF page 1 · Now page 7')",
+            arg=_ROW + " .prks-work-passages__meta")
+        stored = page.evaluate(_SERVER_ROWS, work_id)
+        self.assertEqual((stored[0]["page_label_start"], stored[0]["current_page_label_start"]), ("", "7"))
+
     def test_a_capture_made_offline_survives_a_reload_and_reaches_the_server(self):
         server, page, context = self.start()
         work_id = server.ids["work_a"]

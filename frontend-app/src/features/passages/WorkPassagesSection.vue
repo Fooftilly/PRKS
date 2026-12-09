@@ -4,7 +4,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { t } from '../../i18n'
 import { useConnected } from '../projects/connected'
-import { excerpt, pageReference, passageName, refusalMessage, titleTooLong, type PassageRow } from './model'
+import { currentReference, excerpt, pageReference, passageName, refusalMessage, titleTooLong, type PassageRow } from './model'
 import {
   type TitleDraft,
   deletePassage,
@@ -21,6 +21,7 @@ import {
   strandedTitles,
   unsettledOf,
   watchQueue,
+  watchSources,
   type TitleBase,
 } from './records'
 
@@ -135,7 +136,12 @@ useConnected(() => void refresh(true))
 
 onMounted(() => {
   resumeDraft()
-  stop = watchQueue((answered) => void refresh(answered))
+  const stopQueue = watchQueue((answered) => void refresh(answered))
+  const stopSources = watchSources(() => props.workId, () => void refresh(true))
+  stop = () => {
+    stopQueue()
+    stopSources()
+  }
   void refresh(true)
 })
 
@@ -165,6 +171,8 @@ const headingId = computed(() => `prks-work-passages-h-${props.ownerTabId}`)
 
 function meta(row: PassageRow): string[] {
   const parts = [pageReference(row)]
+  const now = currentReference(row)
+  if (now) parts.push(now)
   if (row.capture_method === 'transcription') parts.push(t('passages.transcription'))
   if (row.source_state === 'replaced') parts.push(t('passages.replaced'))
   if (row.pending) parts.push(t('passages.waiting'))

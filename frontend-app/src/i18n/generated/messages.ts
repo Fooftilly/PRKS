@@ -1204,6 +1204,7 @@ export interface MessageParams {
   'passages.blocked.invalid': never
   'passages.cancel': never
   'passages.capture.action': never
+  'passages.capture.annotationUnsaved': never
   'passages.capture.busy': never
   'passages.capture.failed': never
   'passages.capture.noDocument': never
@@ -1222,6 +1223,8 @@ export interface MessageParams {
   'passages.notDeleted': never
   'passages.notSaved': never
   'passages.notShown': never
+  'passages.nowPage': { label: string | number }
+  'passages.nowPages': { first: string | number; last: string | number }
   'passages.page': { label: string | number; page: string | number }
   'passages.pages': { first: string | number; last: string | number; lastPage: string | number; page: string | number }
   'passages.pdfPage': { page: string | number }
@@ -1241,6 +1244,7 @@ export interface MessageParams {
   'passages.titleLabel': never
   'passages.titleTooLong': never
   'passages.transcription': never
+  'passages.unlabeledPage': { page: string | number }
   'passages.unread': never
   'passages.untitled': { quote: string | number }
   'passages.waiting': never

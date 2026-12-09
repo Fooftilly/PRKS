@@ -11,6 +11,12 @@ SELFTEST = ROOT / "tests" / "browser" / "run_pdf_passage_selection_selftest.js"
 WORKS_PDF = ROOT / "frontend" / "js" / "components" / "works-pdf.js"
 
 
+def _annotation_quote(source):
+    quote = source[source.index("window.savePdfAnnotationAsPassage = async function"):]
+    body = quote.index("async function prksQuotePdfAnnotation(")
+    return quote[: quote.index("\n}\n", body)]
+
+
 class PdfViewerPassageTests(unittest.TestCase):
     def test_selection_rules_in_node(self):
         node = shutil.which("node")
@@ -65,10 +71,36 @@ class PdfViewerPassageTests(unittest.TestCase):
         capture = source[source.index("function prksPdfPassageCaptureRequest("):]
         capture = capture[: capture.index("\n}\n")]
         self.assertIn("runtime.mode !== 'work'", capture)
-        self.assertIn("return window.prksCreatePassageDurably(capture).then(function () { return true; }, function (err) {", capture)
+        self.assertIn("return prksSavePdfPassage(work.id, runtime, selection, undefined, function () {", capture)
         self.assertNotIn("return;", capture)
-        self.assertNotIn("prksRequest(", capture)
+        save = source[source.index("function prksSavePdfPassage("):]
+        save = save[: save.index("\n}\n")]
+        self.assertIn("return window.prksCreatePassageDurably(capture).then(function () { return true; }, function (err) {", save)
+        self.assertNotIn("prksRequest(", save)
 
+    def test_an_annotation_is_quoted_through_the_same_writer_and_named(self):
+        source = WORKS_PDF.read_text(encoding="utf-8")
+        quote = _annotation_quote(source)
+        self.assertIn("pdf.mode !== 'work'", quote)
+        self.assertIn("pdf.viewer !== viewer", quote)
+        self.assertIn("prksAnnotationPopupGenerationCurrent(owner, ticket)", quote)
+        self.assertIn("}, ticket.annId,", quote)
+        self.assertNotIn("prksRequest(", quote)
+
+    def test_an_annotation_is_quoted_only_after_its_own_write_is_stored(self):
+        source = WORKS_PDF.read_text(encoding="utf-8")
+        quote = _annotation_quote(source)
+        stored = quote.index("await pdf._annotationDurableWriteChain")
+        self.assertLess(stored, quote.index("pdf.viewer !== viewer"))
+        self.assertLess(stored, quote.index("prksSavePdfPassage("))
+
+
+    def test_the_runtime_names_a_highlight_whose_create_failed(self):
+        source = WORKS_PDF.read_text(encoding="utf-8")
+        hook = source[source.index("runtime.annotationUnsaved = function (annId) {"):]
+        hook = hook[: hook.index("};")]
+        self.assertIn("localSaveFailures.get(", hook)
+        self.assertIn("failure.created", hook)
 
     def test_a_saved_export_reads_the_document_again(self):
         # The export changes the bytes and can move them to a new key: the held
@@ -77,7 +109,8 @@ class PdfViewerPassageTests(unittest.TestCase):
         export = source[source.index("async function exportAndPersistPdfCopy("):]
         export = export[: export.index("async function restoreEffectiveViewerAnnotations(")]
         done = export[export.index("if (cowRemountFailed) {"):]
-        self.assertIn("prksReadPdfPassageSource(runtime.filePath, runtime);", done)
+        self.assertIn("prksReadPdfPassageSource(runtime.filePath, runtime, true);", done)
+        self.assertEqual(export.count("prksReadPdfPassageSource("), 1, "one read decides after the export")
 
 
 if __name__ == "__main__":

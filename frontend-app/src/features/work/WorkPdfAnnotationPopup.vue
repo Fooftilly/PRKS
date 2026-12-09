@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { bindFloatingPosition } from '../../floating/bind-floating-position'
 import { popupDraftForSession, type PopupDraftIdentity } from './pdf-annotation-popup-draft'
@@ -19,6 +19,7 @@ export interface AnnotationPopupView {
   pageIndex: number | null
   generation: number | null
   deletable: boolean
+  quotable: boolean
 }
 
 const props = defineProps<{
@@ -30,6 +31,11 @@ const props = defineProps<{
   onSave: (text: string, ticket: { generation: number; annId: string; epoch: number }) => void
   onClose: (ticket: { generation: number; annId: string; epoch: number }) => void
   onDelete: (ticket: { generation: number; annId: string; epoch: number }) => void
+  /**
+   * Saves the text the annotation marks as a Passage. Absent when the host
+   * cannot save Passages. The action stays busy until a returned promise settles.
+   */
+  onPassage?: (ticket: { generation: number; annId: string; epoch: number }) => unknown
 }>()
 
 const draft = ref('')
@@ -50,6 +56,28 @@ function ticket() {
     annId: props.state.annId,
     epoch: props.state.epoch,
   }
+}
+
+// Per annotation, not per popup session: the writer refuses a second save of the same annotation.
+const quoting = reactive(new Set<string>())
+const quoteBusy = computed(() => quoting.has(props.state.annId))
+
+function quote() {
+  const onPassage = props.onPassage
+  const annId = props.state.annId
+  if (!onPassage || quoting.has(annId)) return
+  quoting.add(annId)
+  let answer: unknown
+  try {
+    answer = onPassage(ticket())
+  } catch {
+    answer = null
+  }
+  void Promise.resolve(answer)
+    .catch(() => {})
+    .then(() => {
+      quoting.delete(annId)
+    })
 }
 
 function viewerHost(): HTMLElement | null {
@@ -229,6 +257,13 @@ onBeforeUnmount(() => {
     </label>
     <div class="pdf-annotation-popup__actions">
       <PrksButton @click="onClose(ticket())">{{ t('common.action.cancel') }}</PrksButton>
+      <PrksButton
+        v-if="onPassage && state.quotable"
+        data-prks-role="pdf-annotation-popup-passage"
+        :busy="quoteBusy"
+        :busy-label="t('passages.capture.busy')"
+        @click="quote"
+      >{{ t('passages.capture.action') }}</PrksButton>
       <PrksButton v-if="state.deletable" variant="danger" @click="onDelete(ticket())">{{ t('work.annotations.deleteAnnotation') }}</PrksButton>
       <PrksButton variant="primary" @click="onSave(draft, ticket())">{{ t('work.annotations.saveComment') }}</PrksButton>
     </div>
