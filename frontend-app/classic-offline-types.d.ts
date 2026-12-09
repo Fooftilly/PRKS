@@ -16,6 +16,8 @@ interface PrksServerRead {
   readonly cacheStart: number | null
   /** Deletions this page began before the request: their own fences do not refuse the answer. */
   readonly afterSweeps?: readonly string[]
+  /** The order this page took the mark in. */
+  readonly page?: number
 }
 
 /** An entity snapshot as offline-store.js keeps it. */

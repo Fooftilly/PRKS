@@ -297,6 +297,14 @@
         /** @type {Set<string>} */
         const ineligibleLists = new Set();
         const CACHE_DROP_ATTEMPTS = 4;
+        // Keys a 404 answered, by `absenceKey`: the cache clock when the
+        // answer arrived (null: unknown) and the last read mark this page had
+        // taken then. Until a drop of the key commits, a server answer or a
+        // patch is written only when its read began after the answer: a 200
+        // begun earlier may have seen the server before the deletion.
+        /** @type {Map<string, { readonly clock: number | null, readonly page: number }>} */
+        const answeredAbsent = new Map();
+        let pageMarks = 0;
         /** Counts dropUnprovenList fences per list, so a release lifts only its own.
          * @type {Map<string, number>} */
         const listFences = new Map();
@@ -725,19 +733,46 @@
             }
         }
 
+        /** @param {string | null} kind @param {string} key the entity id or the list key */
+        function absenceKey(kind, key) {
+            return kind === null ? 'list\u0000' + key : entityKey(kind, key);
+        }
+
+        /** Whether a cache write may land on `key` while a 404 answer holds it.
+         * This device's own writes carry no read and may. A server answer or
+         * a patch may only when the read it comes from began after the answer.
+         * @param {string} key an `absenceKey`
+         * @param {PrksServerRead | undefined} serverRead
+         * @param {{ readonly readClock?: number | null } | null | undefined} basis
+         */
+        function writeAfterAbsence(key, serverRead, basis) {
+            const answered = answeredAbsent.get(key);
+            if (!answered) return true;
+            if (serverRead && typeof serverRead.page === 'number' && serverRead.page > answered.page) return true;
+            const read = serverRead ? serverRead.cacheStart : basis ? basis.readClock : undefined;
+            if (read === undefined) return true;
+            return typeof answered.clock === 'number' && typeof read === 'number' && read > answered.clock;
+        }
+
         /** Deletes a cached entity (`kind` given) or list in one cache unit,
          * and only while `stale(held)` holds, `held` null when nothing is
          * cached. The deletion fences reads begun before it. A write that lands
          * meanwhile makes the unit conflict: the next attempt decides again on
          * what the cache holds then, so a newer value stays. A drop that never
          * commits leaves the key unservable here until a server read replaces it.
+         * `absentAt`, for a 404, records when the answer arrived: until the
+         * drop commits, only a write that `writeAfterAbsence` admits lands on
+         * the key.
          * @param {string | null} kind
          * @param {string} key the entity id or the list key
          * @param {(held: { readonly value: unknown, readonly readClock?: number | null } | null) => boolean} stale
+         * @param {{ readonly clock: number | null, readonly page: number }} [absentAt]
          * @returns {Promise<void>}
          */
-        async function dropCachedIf(kind, key, stale) {
+        async function dropCachedIf(kind, key, stale, absentAt) {
             if (!store || typeof store.unit !== 'function') return;
+            const absence = absenceKey(kind, key);
+            if (absentAt !== undefined) answeredAbsent.set(absence, absentAt);
             for (let attempt = 0; attempt < CACHE_DROP_ATTEMPTS; attempt += 1) {
                 let outcome = 'failed';
                 try {
@@ -748,24 +783,38 @@
                     else await unit.deleteEntity(kind, key);
                     outcome = await unit.commit();
                 } catch (_e) { /* fails closed below */ }
-                if (outcome === 'committed') return;
+                if (outcome === 'committed') {
+                    if (absentAt !== undefined && answeredAbsent.get(absence) === absentAt) answeredAbsent.delete(absence);
+                    return;
+                }
                 if (outcome !== 'conflict') break;
             }
             if (kind === null) ineligibleLists.add(key);
             else ineligibleEntities.add(entityKey(kind, key));
         }
 
-        /** For a 404: the server holds nothing for the key. A value read or
-         * written after the request began is newer than that answer. With
-         * nothing cached, the deletion still fences an older read's answer.
-         * @param {PrksServerRead | null} mark
+        /** When a server answer arrived: the cache clock (null when unknown)
+         * and the last read mark this page had taken. */
+        async function answeredAt() {
+            const page = pageMarks;
+            let clock = null;
+            try {
+                const read = store && typeof store.readClock === 'function' ? await store.readClock() : null;
+                if (typeof read === 'number') clock = read;
+            } catch (_e) { /* unknown: no cached value outlives the answer */ }
+            return { clock, page };
+        }
+
+        /** For a 404 that arrived at cache clock `answered`: only a value read
+         * or written after the answer arrived is newer. A read begun earlier
+         * may have reached the server first, whatever its start mark says.
+         * @param {number | null} answered
          */
-        function olderThanRead(mark) {
-            const since = mark ? mark.cacheStart : null;
+        function olderThanAnswer(answered) {
             /** @param {{ readonly readClock?: number | null } | null} held */
             return function (held) {
-                return !(held && typeof since === 'number' && typeof held.readClock === 'number' &&
-                    held.readClock > since);
+                return !(held && typeof answered === 'number' && typeof held.readClock === 'number' &&
+                    held.readClock > answered);
             };
         }
 
@@ -845,7 +894,8 @@
                 if (isDomainError(err)) {
                     noteRequestSuccess(networkToken);
                     if (err.status === 404) {
-                        await dropCachedIf(kind, id, olderThanRead(evidence.mark));
+                        const answered = await answeredAt();
+                        await dropCachedIf(kind, id, olderThanAnswer(answered.clock), answered);
                         return { value: null, source: 'server', cachedAt: null };
                     }
                     throw err;
@@ -1031,8 +1081,9 @@
          */
         function readMarkNow() {
             const start = lastWatermark;
-            if (!store || typeof store.readClock !== 'function') return { start, cacheStart: null };
-            return readCacheClock(start);
+            const page = (pageMarks += 1);
+            if (!store || typeof store.readClock !== 'function') return { start, cacheStart: null, page };
+            return readCacheClock(start, page);
         }
 
         /** The mark of a read. A read sent after this page began dropping
@@ -1057,9 +1108,9 @@
             return mark instanceof Promise ? mark.then(after) : after(mark);
         }
 
-        /** @param {PrksSyncOrder | null} start @returns {Promise<PrksServerRead>} */
-        async function readCacheClock(start) {
-            if (!store || typeof store.readClock !== 'function') return { start, cacheStart: null };
+        /** @param {PrksSyncOrder | null} start @param {number} page @returns {Promise<PrksServerRead>} */
+        async function readCacheClock(start, page) {
+            if (!store || typeof store.readClock !== 'function') return { start, cacheStart: null, page };
             let timer = null;
             /* A blocked cache must not stall the read; without a clock the
              * answer is written only where no write fenced the key. */
@@ -1068,9 +1119,9 @@
             });
             try {
                 const cacheStart = await Promise.race([Promise.resolve(store.readClock()), late]);
-                return { start, cacheStart: typeof cacheStart === 'number' ? cacheStart : null };
+                return { start, cacheStart: typeof cacheStart === 'number' ? cacheStart : null, page };
             } catch (_e) {
-                return { start, cacheStart: null };
+                return { start, cacheStart: null, page };
             } finally {
                 if (timer !== null && clearTimer) clearTimer(timer);
             }
@@ -1241,11 +1292,18 @@
                 if (value == null || !store || typeof store.putEntity !== 'function') return Promise.resolve(false);
                 const key = entityKey(kind, id);
                 if (coherenceToken !== currentEntityGeneration(kind, id)) return Promise.resolve(false);
+                if (!writeAfterAbsence(key, serverRead, basis)) return Promise.resolve(false);
+                const absence = answeredAbsent.get(key);
                 try {
                     return Promise.resolve(store.putEntity(kind, id, value, coherenceToken, readOrder || null, serverRead, basis)).then(function (ok) {
                         if (!ok || coherenceToken !== currentEntityGeneration(kind, id)) return false;
                         afterCommit(function () {
-                            if (coherenceToken === currentEntityGeneration(kind, id)) ineligibleEntities.delete(key);
+                            if (coherenceToken !== currentEntityGeneration(kind, id)) return;
+                            if (answeredAbsent.has(key)) {
+                                if (answeredAbsent.get(key) !== absence) return;
+                                answeredAbsent.delete(key);
+                            }
+                            ineligibleEntities.delete(key);
                         });
                         return true;
                     }).catch(function () {
@@ -5004,12 +5062,21 @@
                 if (!store || typeof store.putList !== 'function') return false;
                 await newerSweepSettled(domain, domainToken, serverRead);
                 if (!domainCacheEligible(domain, domainToken, serverRead)) return false;
+                const absence = absenceKey(null, listKey);
+                if (!writeAfterAbsence(absence, serverRead, basis)) return false;
+                const answered = answeredAbsent.get(absence);
                 try {
                     return Promise.resolve(store.putList(listKey, value, '', readOrder || null, serverRead, basis || null))
                         .then(function (ok) {
                             if (!ok) return false;
                             if (storedReadStays(domain, domainToken, serverRead)) {
-                                afterCommit(function () { ineligibleLists.delete(listKey); });
+                                afterCommit(function () {
+                                    if (answeredAbsent.has(absence)) {
+                                        if (answeredAbsent.get(absence) !== answered) return;
+                                        answeredAbsent.delete(absence);
+                                    }
+                                    ineligibleLists.delete(listKey);
+                                });
                                 return true;
                             }
                             void invalidateList(listKey);
@@ -6158,7 +6225,8 @@
                 if (isDomainError(err)) {
                     noteRequestSuccess(networkToken);
                     if (err.status === 404) {
-                        await dropCachedIf(null, listKey, olderThanRead(evidence.mark));
+                        const answered = await answeredAt();
+                        await dropCachedIf(null, listKey, olderThanAnswer(answered.clock), answered);
                         return { value: null, source: 'server', cachedAt: null };
                     }
                     throw err;

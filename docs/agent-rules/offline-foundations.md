@@ -122,11 +122,15 @@ a check with a write.
   value. On the fallback path the read then answers `unavailable`; on the
   `preferCacheWhenOffline` path it goes on to the server. A 404 drops the
   cached copy of what the read asked for, unless that copy was read or
-  written after the request began. Each drop runs in one cache unit and
-  fences reads begun before it. A write that lands meanwhile makes the unit
-  conflict; the drop then decides again on what the cache holds, so an
-  older answer goes and a newer value stays. A drop that never commits keeps
-  the key unservable in that tab until a server read replaces it. A
+  written after the 404 arrived. A read that began earlier is not newer,
+  even with a later start mark: it can reach the server first. Each drop
+  runs in one cache unit and fences reads begun before it. A write that
+  lands meanwhile makes the unit conflict; the drop then decides again on
+  what the cache holds, so an older answer goes and a newer value stays.
+  Until the drop commits, the tab writes no server answer or patch to the
+  key unless its read began after the 404 arrived. A drop that never
+  commits keeps the key unservable in that tab until such a read replaces
+  it. A
   reader MUST NOT re-check the shape of a cached answer to delete it; it
   passes `validate` instead. Readers of one key MUST accept every shape the
   key holds (for example a merged Person's redirect), or the strictest

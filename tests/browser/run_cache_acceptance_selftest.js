@@ -1,8 +1,9 @@
 'use strict';
 /* The offline runtime alone decides whether a cached value may be served.
- * A server 404 drops the cached copy of what it read, and a cached value
- * that fails the read's shape check is never served and is dropped. A value
- * written meanwhile stays. Real offline store, shared by tabs. */
+ * A server 404 drops the cached copy of what it read, unless that copy was
+ * read or written after the 404 arrived. A cached value that fails the
+ * read's shape check is never served and is dropped. Real offline store,
+ * shared by tabs. */
 const strict = require('assert/strict');
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },
@@ -61,12 +62,29 @@ async function browser() {
         await new Promise(release => server.held.push(release));
         return answer(status, body);
     });
+    /* Reaches the server only once the test releases it. */
+    const queuedTab = () => tab(async path => {
+        await new Promise(release => server.held.push(release));
+        return answer(...route(path));
+    });
+    /* One page: online until `offline`; while `hold`, a request reads the
+     * server at once and answers once the test releases it. */
+    const pageTab = store => {
+        const link = { offline: false, hold: false };
+        link.runtime = tab(async path => {
+            if (link.offline) throw new TypeError('Failed to fetch');
+            const [status, body] = route(path);
+            if (link.hold) await new Promise(release => server.held.push(release));
+            return answer(status, body);
+        }, store);
+        return link;
+    };
     const offlineTab = store => tab(async () => { throw new TypeError('Failed to fetch'); }, store);
     const release = async () => {
         server.held.splice(0).forEach(go => go());
         await settle();
     };
-    return { server, cache, fastTab, switchTab, slowTab, offlineTab, release };
+    return { server, cache, fastTab, switchTab, slowTab, queuedTab, pageTab, offlineTab, release };
 }
 
 const readConcept = (runtime, extra) => runtime.readThroughEntity('concept', CONCEPT, PATH,
@@ -105,7 +123,8 @@ async function anAnswerBegunBeforeTheAbsenceCannotRestoreIt() {
         'an answer begun before the 404 does not cache the deleted Concept');
 }
 
-async function aNewerValueOutlivesAnOlder404() {
+/* The 404 and the write overlap: neither is proven newer, so the copy goes. */
+async function aValueWrittenWhileThe404WasInFlightIsDropped() {
     const world = await browser();
     const slow = readConcept(world.slowTab());
     await settle();
@@ -113,9 +132,32 @@ async function aNewerValueOutlivesAnOlder404() {
     await world.release();
     assert.equal((await slow).value, null, 'the 404 answers not-found');
     await settle();
-    const offline = await readConcept(world.offlineTab());
-    assert.equal(offline.value && offline.value.name, 'Created',
-        'a value written after the 404 request began stays cached');
+    assert.equal((await readConcept(world.offlineTab())).source, 'unavailable',
+        'a value written while the 404 was in flight is not served');
+}
+
+/* A read that starts later can still reach the server first: its start mark
+ * does not order it after the 404. */
+async function aLaterStartedReadIsNotProvenNewerThanThe404() {
+    for (const [read, setRoute, unrelated] of [
+        [readConcept, (world, body) => { world.server.routes[PATH] = body; }, cache => cache.putList('other', [], '', null)],
+        [readIndex, (world, body) => { world.server.routes[LIST_PATH] = body; },
+            cache => cache.putEntity('concept', 'C-2', { id: 'C-2', name: 'Other' }, '', null)],
+    ]) {
+        const world = await browser();
+        const queued = read(world.queuedTab());
+        await settle();
+        assert.equal(await unrelated(world.cache()), true, 'an unrelated write moves the cache clock');
+        setRoute(world, [200, read === readConcept ? concept('Old') : [{ id: CONCEPT }]]);
+        assert.equal((await read(world.fastTab())).source, 'server');
+        await settle();
+        setRoute(world, undefined);
+        await world.release();
+        assert.equal((await queued).value, null, 'the queued read reaches the server last and answers 404');
+        await settle();
+        assert.equal((await read(world.offlineTab())).source, 'unavailable',
+            'the copy read before the deletion is not served');
+    }
 }
 
 async function aValueWrittenDuringTheShapeDropStays() {
@@ -307,6 +349,49 @@ async function aDropThatNeverCommitsLeavesTheValueUnservable() {
     assert.equal((await readConcept(link.runtime)).value.name, 'Back', 'a later server read lifts the block');
 }
 
+/* The drop fails, so no tombstone orders the answers: the page refuses an
+ * answer begun before the 404, and a read begun after it lifts the block. */
+async function anOlderAnswerCannotLiftAFailedDrop() {
+    for (const list of [false, true]) {
+        const read = list ? readIndex : readConcept;
+        const path = list ? LIST_PATH : PATH;
+        const body = name => (list ? [{ id: CONCEPT, name }] : concept(name));
+        const name = value => (list ? value[0].name : value.name);
+        const world = await browser();
+        world.server.routes[path] = [200, body('Old')];
+        await read(world.fastTab());
+        await settle();
+        const store = world.cache();
+        store.unit = () => ({ getEntity: async () => ({ value: concept('Old'), readClock: 0 }),
+            getList: async () => ({ value: [{ id: CONCEPT, name: 'Old' }], readClock: 0 }),
+            deleteEntity: async () => true, deleteList: async () => true,
+            commit: async () => 'failed', afterCommit() {} });
+        const page = world.pageTab(store);
+        const separate = { requestPolicy: { dedupe: false } };
+        world.server.routes[path] = [200, body('Stale')];
+        page.hold = true;
+        const older = read(page.runtime, separate);
+        await settle();
+        page.hold = false;
+        delete world.server.routes[path];
+        assert.equal((await read(page.runtime, separate)).value, null);
+        await world.release();
+        assert.equal(name((await older).value), 'Stale', 'the older answer still reaches its reader');
+        await settle();
+        page.offline = true;
+        assert.equal((await read(page.runtime)).source, 'unavailable',
+            (list ? 'list' : 'entity') + ': an answer begun before the 404 does not lift the block');
+        const held = list ? await world.cache().getList(LIST) : await world.cache().getEntity('concept', CONCEPT);
+        assert.equal(name(held.value), 'Old', 'and it is not written');
+        page.offline = false;
+        world.server.routes[path] = [200, body('Back')];
+        assert.equal(name((await read(page.runtime)).value), 'Back');
+        await settle();
+        page.offline = true;
+        assert.equal(name((await read(page.runtime)).value), 'Back', 'a read begun after the 404 lifts the block');
+    }
+}
+
 async function anOlderListPublishedDuringTheDropIsDroppedToo() {
     const world = await browser();
     world.server.routes[LIST_PATH] = [200, [{ id: CONCEPT }]];
@@ -324,7 +409,8 @@ async function anOlderListPublishedDuringTheDropIsDroppedToo() {
 async function main() {
     await aServerAbsenceDropsTheCachedEntity();
     await anAnswerBegunBeforeTheAbsenceCannotRestoreIt();
-    await aNewerValueOutlivesAnOlder404();
+    await aValueWrittenWhileThe404WasInFlightIsDropped();
+    await aLaterStartedReadIsNotProvenNewerThanThe404();
     await aValueWrittenDuringTheShapeDropStays();
     await aReadAfterTheDropIsCachedAgain();
     await aMalformedCachedEntityIsDroppedOnFallback();
@@ -336,6 +422,7 @@ async function main() {
     await aNewerValueWrittenDuringTheDropStays();
     await aDropThatNeverCommitsLeavesTheValueUnservable();
     await anOlderListPublishedDuringTheDropIsDroppedToo();
+    await anOlderAnswerCannotLiftAFailedDrop();
     console.log('All ' + checks + ' cache acceptance checks passed');
 }
 
