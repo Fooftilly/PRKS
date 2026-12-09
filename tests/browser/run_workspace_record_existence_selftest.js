@@ -32,6 +32,10 @@ const concept = name => ({ id: CONCEPT, name });
 const isConcept = (value, id) => !!value && typeof value === 'object' && value.id === id &&
     typeof value.name === 'string';
 
+const appSource = fs.readFileSync(path.join(rootDir, 'frontend/js/app.js'), 'utf8');
+const workKeySource = appSource.slice(appSource.indexOf('function prksIsWorkKeyValue('),
+    appSource.indexOf('\n}', appSource.indexOf('function prksIsWorkKeyValue(')) + 2);
+
 const apiSource = fs.readFileSync(path.join(rootDir, 'frontend/js/api.js'), 'utf8');
 const probeSource = apiSource.slice(apiSource.indexOf('const PRKS_WORKSPACE_RECORD_ROUTES'),
     apiSource.indexOf('\n}', apiSource.indexOf('async function prksWorkspaceMissingRoutes(')) + 2);
@@ -89,7 +93,7 @@ function missingRoutes(link, hashes, ops, lifecycle) {
         prksIsConceptShape: isConcept,
     };
     if (lifecycle) context.prksResolveWorkLifecycle = lifecycle;
-    vm.runInNewContext(probeSource, context);
+    vm.runInNewContext(workKeySource + probeSource, context);
     context.hashes = hashes;
     return vm.runInContext('prksWorkspaceMissingRoutes(hashes)', context);
 }
@@ -205,6 +209,56 @@ async function aFailedDropLeavesTheRecordUnservable() {
         'this page does not serve the record the drop could not delete');
 }
 
+const WORK = 'W-1';
+const WORK_PATH = '/api/works/' + WORK;
+const WORK_HASH = '#/works/' + WORK;
+const work = title => ({ id: WORK, title });
+const readWork = (runtime, validate) => runtime.readThroughEntity('work', WORK, WORK_PATH, { validate });
+
+/* A Work answer must be a Work or the merge redirect before it reports anything or reaches the cache. */
+async function aWorkAnswerIsCheckedBeforeItCounts() {
+    for (const [body, label] of [[null, 'a 200 null'], [false, 'a 200 false'], [{}, 'a 200 {}'],
+        [{ id: 'W-9', title: 'Other' }, 'another Work']]) {
+        const world = await browser();
+        world.server.routes[WORK_PATH] = [200, work('Old')];
+        assert.equal((await readWork(world.tab().runtime)).source, 'server');
+        await settle();
+        world.server.routes[WORK_PATH] = [200, body];
+        assert.deepEqual(await missingRoutes(world.tab(), [WORK_HASH], [], async () => null), [],
+            label + ' keeps the Work tab');
+        await settle();
+        const held = await world.cache().getEntity('work', WORK);
+        assert.equal(held && held.value.title, 'Old', label + ' leaves the cached Work');
+    }
+}
+
+async function aMergedWorkIsNotGone() {
+    const world = await browser();
+    world.server.routes[WORK_PATH] = [200, work('Old')];
+    assert.equal((await readWork(world.tab().runtime)).source, 'server');
+    await settle();
+    const redirect = { id: 'W-2', title: 'Kept', merged_from: WORK };
+    world.server.routes[WORK_PATH] = [200, redirect];
+    assert.deepEqual(await missingRoutes(world.tab(), [WORK_HASH], [], async () => null), [],
+        'a merged-away Work is followed, not dropped');
+    await settle();
+    const reopened = world.tab();
+    reopened.offline = true;
+    const read = await readWork(reopened.runtime);
+    assert.deepEqual([read.source, read.value], ['cache', redirect], 'the redirect is what the key holds offline');
+}
+
+async function aDeletedWorkLeavesTheCache() {
+    const world = await browser();
+    world.server.routes[WORK_PATH] = [200, work('Old')];
+    assert.equal((await readWork(world.tab().runtime)).source, 'server');
+    await settle();
+    delete world.server.routes[WORK_PATH];
+    assert.deepEqual(await missingRoutes(world.tab(), [WORK_HASH], [], async () => null), [WORK_HASH]);
+    await settle();
+    assert.equal(await world.cache().getEntity('work', WORK), null, 'the 404 drops the cached Work');
+}
+
 async function main() {
     await aDeletedRecordLeavesTheCache();
     await anUnreachableServerProvesNothing();
@@ -214,6 +268,9 @@ async function main() {
     await anOlderAnswerDoesNotRestoreTheRecord();
     await aWriteDuringTheProbeIsDropped();
     await aFailedDropLeavesTheRecordUnservable();
+    await aWorkAnswerIsCheckedBeforeItCounts();
+    await aMergedWorkIsNotGone();
+    await aDeletedWorkLeavesTheCache();
     console.log('All ' + checks + ' workspace record existence checks passed');
 }
 

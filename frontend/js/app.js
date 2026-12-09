@@ -1732,6 +1732,13 @@ function prksIsPersonKeyValue(value, personId) {
     return prksIsPersonShape(value, personId) || !!prksMergedPersonTarget(personId, value);
 }
 
+/** A Work's cache key holds the Work or, once merged away, the Work kept with `merged_from`. */
+function prksIsWorkKeyValue(value, workId) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+    if (typeof value.id !== 'string' || !value.id || typeof value.title !== 'string') return false;
+    return value.id === workId || (value.merged_from === workId && value.id !== workId);
+}
+
 /** True when `value` is a merged-away Person's redirect: the tab then opens the Person kept. */
 function prksFollowMergedPerson(ctx, personId, value, internalRefresh) {
     const target = prksMergedPersonTarget(personId, value);

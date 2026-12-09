@@ -310,7 +310,10 @@ async function fetchWorkDetails(id, options = {}) {
 /* Record routes a stored workspace may name: the route read that proves the
  * record still exists, and the durable create that makes its 404 no proof. */
 const PRKS_WORKSPACE_RECORD_ROUTES = {
-    work: { param: 'workId', path: '/api/works/', create: 'CREATE_WORK', kind: 'work' },
+    work: {
+        param: 'workId', path: '/api/works/', create: 'CREATE_WORK', kind: 'work',
+        read: id => ({ validate: value => prksIsWorkKeyValue(value, id) }),
+    },
     person: {
         param: 'personId', path: '/api/persons/', create: 'CREATE_PERSON', kind: 'person',
         read: id => ({ domain: PRKS_PEOPLE_DOMAIN, validate: value => prksIsPersonKeyValue(value, id) }),
@@ -368,8 +371,7 @@ async function prksWorkspaceRouteRecordGone(hash, unsyncedCreates) {
     }
     if (typeof prksOfflineReadEntity !== 'function') return false;
     try {
-        const read = await prksOfflineReadEntity(spec.kind, id, spec.path + encodeURIComponent(id),
-            spec.read ? spec.read(id) : {});
+        const read = await prksOfflineReadEntity(spec.kind, id, spec.path + encodeURIComponent(id), spec.read(id));
         return read.source === 'server' && !read.value;
     } catch (_e) {
         return false;
