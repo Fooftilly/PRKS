@@ -1,3 +1,4 @@
+import type { PrksPassageMarker, PrksPassageRegion } from './passage-selection';
 import type {
     MarkupTool,
     PrksAnnotation,
@@ -79,6 +80,12 @@ export class ViewerController {
     private drawerChrome: { setOpen: (open: boolean) => void } = { setOpen: () => {} };
     private pageLabels: unknown = null;
     private pageLabelChrome: (labels: unknown) => void = () => {};
+    private passageMarkers: readonly PrksPassageMarker[] = [];
+    /** The element the viewer renders into. */
+    host: HTMLElement | null = null;
+    private passageRegionDone: ((region: PrksPassageRegion | null) => void) | null = null;
+    private passageRegionChrome: (active: boolean) => void = () => {};
+    private passageMarkerChrome: (markers: readonly PrksPassageMarker[]) => void = () => {};
     /**
      * Synchronous user-mutation gate. Updated immediately by setMutationEnabled
      * — do not rely only on React mode rerender for create/update/delete.
@@ -150,6 +157,44 @@ export class ViewerController {
     setPageLabels(labels: unknown) {
         this.pageLabels = labels;
         this.pageLabelChrome(labels);
+    }
+
+    bindPassageMarkerChrome(show: (markers: readonly PrksPassageMarker[]) => void) {
+        this.passageMarkerChrome = show;
+        show(this.passageMarkers);
+        return () => {
+            if (this.passageMarkerChrome === show) this.passageMarkerChrome = () => {};
+        };
+    }
+
+    setPassageMarkers(markers: readonly PrksPassageMarker[] | null) {
+        this.passageMarkers = Array.isArray(markers) ? markers : [];
+        this.passageMarkerChrome(this.passageMarkers);
+    }
+
+    bindPassageRegionChrome(show: (active: boolean) => void) {
+        this.passageRegionChrome = show;
+        show(this.passageRegionDone !== null);
+        return () => {
+            if (this.passageRegionChrome === show) this.passageRegionChrome = () => {};
+        };
+    }
+
+    /** Waits for one dragged rectangle. A second pick ends the first with null. */
+    pickPassageRegion(): Promise<PrksPassageRegion | null> {
+        this.finishPassageRegion(null);
+        return new Promise((resolve) => {
+            this.passageRegionDone = resolve;
+            this.passageRegionChrome(true);
+        });
+    }
+
+    finishPassageRegion(region: PrksPassageRegion | null) {
+        const done = this.passageRegionDone;
+        if (!done) return;
+        this.passageRegionDone = null;
+        this.passageRegionChrome(false);
+        done(region);
     }
 
     bindInitialPageRestore(cancel: () => void) {
@@ -260,6 +305,8 @@ export class ViewerController {
             destroy: () => {
                 if (this.destroyed) return;
                 this.destroyed = true;
+                // A host that waits for a region must not wait for a viewer that is gone.
+                this.finishPassageRegion(null);
                 this.destroyImpl();
                 this.api = null;
                 this.annotationListeners.clear();
@@ -333,6 +380,12 @@ export class ViewerController {
                 if (this.destroyed) return;
                 this.setPageLabels(labels);
             },
+            setPassageMarkers: (markers) => {
+                if (this.destroyed) return;
+                this.setPassageMarkers(markers);
+            },
+            pickPassageRegion: () => (this.destroyed ? Promise.resolve(null) : this.pickPassageRegion()),
+            cancelPassageRegion: () => this.finishPassageRegion(null),
         };
     }
 }

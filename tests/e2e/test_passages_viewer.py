@@ -128,6 +128,147 @@ class PassageViewerTests(unittest.TestCase):
         self.settled(page)
         self.assertEqual(page.evaluate(_SERVER_ROWS, work_id), [])
 
+    def test_the_reader_marks_a_passage_where_it_was_captured_until_it_is_deleted(self):
+        server, page, _context = self.start()
+        self.capture(page)
+        mark = page.locator('[data-prks-role="pdf-viewer"] .prks-pdf-passage-marker').first
+        mark.wait_for()
+        self.settled(page)
+        stored = page.evaluate(_SERVER_ROWS, server.ids["work_a"])
+        self.assertEqual(mark.get_attribute("data-prks-passage-id"), stored[0]["id"])
+
+        page.reload(wait_until="domcontentloaded")
+        _wait_pdf_viewer(page)
+        _open_details_drawer_if_tiled(page)
+        mark = page.locator('[data-prks-role="pdf-viewer"] .prks-pdf-passage-marker').first
+        mark.wait_for()
+        # The reader can still scroll to its last position: compare parts of the page, not the screen.
+        band = _pdf_selection_geometry(page)["band"]
+        part = mark.evaluate("""mark => {
+            const box = mark.getBoundingClientRect();
+            const page = mark.parentElement.getBoundingClientRect();
+            return { x0: (box.left - page.left) / page.width, x1: (box.right - page.left) / page.width,
+                y0: (box.top - page.top) / page.height, y1: (box.bottom - page.top) / page.height };
+        }""")
+        self.assertLessEqual(part["y0"], band["fy"])
+        self.assertGreaterEqual(part["y1"], band["fy"])
+        self.assertLess(part["x0"], band["fx1"])
+        self.assertGreater(part["x1"], band["fx0"])
+
+        row = page.locator(_ROW)
+        row.get_by_role("button", name="Delete the Passage").click()
+        page.locator("#prks-modal-confirm-ok", has_text="Delete Passage").click()
+        row.wait_for(state="detached")
+        mark.wait_for(state="detached")
+
+    def test_a_region_is_saved_with_typed_text_as_a_transcription(self):
+        server, page, _context = self.start()
+        page.locator('[data-prks-role="work-passage-region"]').click()
+        page.get_by_text("Drag a rectangle on the page in the PDF.").wait_for()
+        cover = page.locator('[data-prks-role="pdf-passage-region"]').first
+        cover.wait_for()
+        geo = _pdf_selection_geometry(page)
+        page.mouse.move(geo["sx"], geo["sy"] - 12)
+        page.mouse.down()
+        page.mouse.move(geo["ex"], geo["ey"] + 12, steps=6)
+        page.mouse.up()
+        field = page.locator("textarea.prks-modal-prompt__input")
+        field.wait_for()
+        field.fill("Typed words of the region")
+        page.locator("#prks-modal-confirm-ok").click()
+
+        row = page.locator(_ROW)
+        row.wait_for()
+        self.settled(page)
+        self.assertIn("Typed words of the region", row.locator("blockquote").inner_text())
+        self.assertIn("Transcription", row.inner_text())
+        stored = page.evaluate(_SERVER_ROWS, server.ids["work_a"])
+        self.assertEqual([entry["capture_method"] for entry in stored], ["transcription"])
+        self.assertEqual(stored[0]["quote"], "Typed words of the region")
+        self.assertEqual(len(stored[0]["geometry"][0]["rects"]), 1)
+        self.assertEqual(page.locator('[data-prks-role="pdf-passage-region"]').count(), 0)
+
+    def test_escape_ends_a_region_without_a_capture(self):
+        _server, page, _context = self.start()
+        page.locator('[data-prks-role="work-passage-region"]').click()
+        page.locator('[data-prks-role="pdf-passage-region"]').first.wait_for()
+        page.keyboard.press("Escape")
+        page.locator('[data-prks-role="pdf-passage-region"]').first.wait_for(state="detached")
+        page.wait_for_function("sel => !document.querySelector(sel).innerText.includes('Drag a rectangle')", arg=_CARD)
+        self.assertEqual(page.evaluate("(" + _WAITING + ")()"), 0)
+
+    def test_a_region_pick_ends_from_the_card_and_leaves_escape_elsewhere_alone(self):
+        _server, page, _context = self.start()
+        page.locator('[data-prks-role="work-passage-region"]').click()
+        cover = page.locator('[data-prks-role="pdf-passage-region"]').first
+        cover.wait_for()
+        self.assertTrue(page.evaluate(
+            "() => !!document.activeElement.closest('[data-prks-role=\"pdf-viewer\"]')"),
+            "the pick takes the focus into the reader")
+        page.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("Escape")
+        self.assertGreater(page.locator('[data-prks-role="pdf-passage-region"]').count(), 0,
+                           "Escape outside the reader leaves the pick")
+        page.locator('[data-prks-role="work-passage-region-cancel"]').click()
+        cover.wait_for(state="detached")
+        page.wait_for_function("sel => !document.querySelector(sel).innerText.includes('Drag a rectangle')", arg=_CARD)
+        self.assertEqual(page.evaluate("(" + _WAITING + ")()"), 0)
+
+    def test_a_region_drag_cancelled_with_escape_does_not_start_the_next_pick(self):
+        server, page, _context = self.start()
+        page.locator('[data-prks-role="work-passage-region"]').click()
+        cover = page.locator('[data-prks-role="pdf-passage-region"]').first
+        cover.wait_for()
+        box = cover.bounding_box()
+        page.mouse.move(box["x"] + 4, box["y"] + 4)
+        page.mouse.down()
+        page.mouse.move(box["x"] + 40, box["y"] + 40, steps=3)
+        page.keyboard.press("Escape")
+        cover.wait_for(state="detached")
+        page.mouse.up()
+
+        page.locator('[data-prks-role="work-passage-region"]').click()
+        cover.wait_for()
+        geo = _pdf_selection_geometry(page)
+        page.mouse.move(geo["sx"], geo["sy"] - 12)
+        page.mouse.down()
+        page.mouse.move(geo["ex"], geo["ey"] + 12, steps=6)
+        page.mouse.up()
+        field = page.locator("textarea.prks-modal-prompt__input")
+        field.wait_for()
+        field.fill("Words of the second pick")
+        page.locator("#prks-modal-confirm-ok").click()
+        page.locator(_ROW).wait_for()
+        self.settled(page)
+        stored = page.evaluate(_SERVER_ROWS, server.ids["work_a"])
+        rect = stored[0]["geometry"][0]["rects"][0]
+        self.assertGreater(rect[1], 40, "the region starts where the second drag began, not at the cancelled one")
+
+    def test_a_region_drag_starts_over_the_selection_menu(self):
+        _server, page, _context = self.start()
+        page.locator('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar [aria-label="Pointer"]').click()
+        geo = _pdf_selection_geometry(page)
+        page.mouse.move(geo["sx"], geo["sy"])
+        page.mouse.down()
+        page.mouse.move(geo["ex"], geo["ey"], steps=12)
+        page.mouse.up()
+        menu = page.locator(".prks-pdf-selection-popup")
+        menu.wait_for(state="visible", timeout=8000)
+
+        page.locator('[data-prks-role="work-passage-region"]').click()
+        page.locator('[data-prks-role="pdf-passage-region"]').first.wait_for()
+        menu.wait_for(state="visible")
+        box = menu.bounding_box()
+        self.assertTrue(page.evaluate(
+            "([x, y]) => !!document.elementFromPoint(x, y).closest('[data-prks-role=\"pdf-passage-region\"]')",
+            [box["x"] + box["width"] / 2, box["y"] + box["height"] / 2]),
+            "the picker takes the pointer over the selection menu")
+        page.mouse.move(box["x"] + 2, box["y"] + 2)
+        page.mouse.down()
+        page.mouse.move(box["x"] + box["width"] - 2, box["y"] + box["height"] + 30, steps=6)
+        page.mouse.up()
+        page.locator("textarea.prks-modal-prompt__input").wait_for()
+
     def test_a_capture_is_refused_when_the_file_changed_after_the_reader_loaded_it(self):
         # Another upload lands between the reader's bytes and its read of the document:
         # the answer then describes bytes that the reader does not show.

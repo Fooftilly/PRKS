@@ -466,6 +466,31 @@ async function aSelectionBecomesACapture() {
     assert.deepEqual(op.local_context, { work_id: WORK, page_label_start: "ii", page_label_end: "1" });
 }
 
+async function thePassagesOfTheShownFileAreItsMarks() {
+    const shown = { asset_id: ASSET, source_sha256: "hash-b", document_version: "doc-b" };
+    const row = (id, extra) => Object.assign({
+        id: id, asset_id: ASSET, source_state: "current", source_sha256: "hash-b",
+        geometry: [{ page_index: 1, rects: [[1, 2, 3, 4]] }, { page_index: 2, rects: [[5, 6, 7, 8], [9, 10, 11, 12]] }],
+    }, extra || {});
+    const marks = globalThis.prksPassageMarkersOf(
+        [row("PS-1"), row("PS-2", { asset_id: "AS-other" }), row("PS-3", { source_state: "replaced" }),
+            row("PS-4", { geometry: null }), null], ASSET, shown);
+    assert.deepEqual(marks, [
+        { id: "PS-1", pageIndex: 1, rects: [[1, 2, 3, 4]] },
+        { id: "PS-1", pageIndex: 2, rects: [[5, 6, 7, 8], [9, 10, 11, 12]] },
+    ]);
+    assert.deepEqual(globalThis.prksPassageMarkersOf(null, ASSET, shown), []);
+    // A replacement keeps the Asset and changes the pages: only the document shown gets marks.
+    const waiting = (id, version) => row(id, { source_sha256: null, base_document_version: version });
+    const ids = rows => globalThis.prksPassageMarkersOf(rows, ASSET, shown).map(mark => mark.id);
+    assert.deepEqual(ids([row("PS-5", { source_sha256: "hash-a" }), waiting("PS-6", "doc-a"),
+        waiting("PS-7", "doc-b"), row("PS-8", { source_sha256: null })]), ["PS-7", "PS-7"]);
+    assert.deepEqual(globalThis.prksPassageMarkersOf([row("PS-1")], ASSET, null), [],
+        "no marks while the document of the reader is unknown");
+    assert.deepEqual(globalThis.prksPassageMarkersOf([row("PS-1")], ASSET,
+        Object.assign({}, shown, { asset_id: "AS-other" })), []);
+}
+
 async function aMarkupAnnotationBecomesACaptureThatNamesIt() {
     const box = (x, y, width, height) => ({ origin: { x, y }, size: { width, height } });
     const raw = { id: "ann-1", pageIndex: 2, rect: box(10, 20, 100, 24), segmentRects: [box(10, 20, 100, 12), box(10, 32, 40, 12)] };
@@ -717,6 +742,299 @@ async function aRefusalOfTheStoreIsNamedByACatalogKey() {
         "passages.blocked.invalid", "passages.blocked.invalid", "passages.capture.refused", "passages.capture.refused"]);
     keys.forEach(each => assert.equal(typeof text(each), "string", each));
     assert.equal(globalThis.prksPassageRefusalKey(null, "passages.capture.refused"), "passages.capture.refused");
+}
+
+async function theMarksFollowAnAnswerOfThisTab() {
+    const beforeRead = globalThis.prksOfflineReadEntity;
+    const beforeSync = globalThis.prksSync;
+    let server = [];
+    let reads = 0;
+    let listener = null;
+    globalThis.prksOfflineReadEntity = async () => { reads += 1; return { value: server }; };
+    globalThis.prksSync = { store: { listOperations: async () => [] }, subscribe: heard => { listener = heard; return () => {}; } };
+    try {
+        const shown = [];
+        let reader = null;
+        const stop = globalThis.prksWatchPassageMarkers(WORK, ASSET, marks => shown.push(marks.map(mark => mark.id)),
+            () => reader);
+        await later();
+        assert.deepEqual([reads, shown.at(-1)], [1, []]);
+        server = [stored(NEW, { asset_id: ASSET })];
+        listener({ acknowledged: { code: "ACKNOWLEDGED" }, operation: "CREATE_PASSAGE",
+            op: { entity_type: "passage", entity_id: NEW, local_context: { work_id: WORK } } });
+        await later();
+        assert.deepEqual([reads, shown.at(-1)], [2, []],
+            "an answer that the queue no longer shows still reads the list; no marks before the reader knows its document");
+        reader = { asset_id: ASSET, source_sha256: "ab", document_version: "doc-1" };
+        stop.repaint();
+        await later();
+        assert.deepEqual([reads, shown.at(-1)], [2, [NEW]], "the document of the reader repaints the marks");
+        reader = { asset_id: ASSET, source_sha256: "cd", document_version: "doc-2" };
+        stop.repaint();
+        await later();
+        assert.deepEqual([reads, shown.at(-1)], [2, []], "a replacement document shows no marks of the old one");
+        listener({ changed: true });
+        await later();
+        assert.equal(reads, 2, "a queue change alone reads nothing");
+        stop();
+    } finally {
+        globalThis.prksOfflineReadEntity = beforeRead;
+        globalThis.prksSync = beforeSync;
+    }
+}
+
+async function theMarksReadAFreshListOnlyForAnAnswerThatCanMoveThem() {
+    const beforeRead = globalThis.prksOfflineReadEntity;
+    const beforeSync = globalThis.prksSync;
+    const reads = [];
+    let queue = [];
+    let listener = null;
+    globalThis.prksOfflineReadEntity = async (kind, id, path, options) => {
+        reads.push(!!(options && options.requestPolicy && options.requestPolicy.dedupe === false));
+        return { value: [] };
+    };
+    globalThis.prksSync = { store: { listOperations: async () => queue }, subscribe: heard => { listener = heard; return () => {}; } };
+    const answer = (operation, context, payload) => listener({ acknowledged: { code: "ACKNOWLEDGED" }, operation,
+        op: { entity_type: "passage", operation, entity_id: NEW, local_context: context, payload: payload || {} } });
+    const OTHER_WORK = "W-" + "3".repeat(32);
+    const OTHER_ASSET = "A-" + "4".repeat(32);
+    try {
+        const stop = globalThis.prksWatchPassageMarkers(WORK, ASSET, () => {}, () => null);
+        await later();
+        assert.deepEqual(reads, [false], "the first read may share a request");
+        answer("CREATE_PASSAGE", { work_id: WORK }, { asset_id: ASSET });
+        await later();
+        assert.deepEqual(reads, [false, true], "an answer for the Work reads a list newer than the answer");
+        answer("CREATE_PASSAGE", { work_id: OTHER_WORK }, { asset_id: OTHER_ASSET });
+        answer("DELETE_PASSAGE", { work_id: OTHER_WORK });
+        await later();
+        assert.equal(reads.length, 2, "an answer for another Work and file reads nothing");
+        answer("SET_PASSAGE_FIELDS", { work_id: WORK });
+        await later();
+        assert.equal(reads.length, 2, "a title answer moves no mark and reads nothing");
+        answer("CREATE_PASSAGE", { work_id: OTHER_WORK }, { asset_id: ASSET });
+        await later();
+        assert.deepEqual(reads.slice(2), [true], "an answer for the file under another Work reads the list");
+        queue = [{ entity_type: "passage", operation: "SET_PASSAGE_FIELDS", op_id: "op-title", status: "pending",
+            local_context: { work_id: WORK } }];
+        listener({ changed: true });
+        await later();
+        queue = [];
+        listener({ changed: true });
+        await later();
+        assert.equal(reads.length, 3, "a title write that left the queue reads nothing");
+        queue = [{ entity_type: "passage", operation: "DELETE_PASSAGE", op_id: "op-delete", status: "pending",
+            local_context: { work_id: WORK } }];
+        listener({ changed: true });
+        await later();
+        queue = [];
+        listener({ changed: true });
+        await later();
+        assert.deepEqual(reads.slice(3), [true], "a deletion that left the queue reads a fresh list");
+        stop();
+    } finally {
+        globalThis.prksOfflineReadEntity = beforeRead;
+        globalThis.prksSync = beforeSync;
+    }
+}
+
+async function theMarksReadAgainWhenTheConnectionReturns() {
+    const saved = { read: globalThis.prksOfflineReadEntity, sync: globalThis.prksSync,
+        state: globalThis.prksOfflineRuntimeState, subscribe: globalThis.prksOfflineRuntimeSubscribe };
+    const reads = [];
+    let state = "online";
+    let heard = null;
+    let released = 0;
+    globalThis.prksOfflineReadEntity = async (kind, id, path, options) => {
+        reads.push(!!(options && options.requestPolicy && options.requestPolicy.dedupe === false));
+        return { value: [] };
+    };
+    globalThis.prksSync = { store: { listOperations: async () => [] }, subscribe: () => () => {} };
+    globalThis.prksOfflineRuntimeState = () => state;
+    globalThis.prksOfflineRuntimeSubscribe = listener => { heard = listener; return () => { released += 1; }; };
+    try {
+        const stop = globalThis.prksWatchPassageMarkers(WORK, ASSET, () => {}, () => null);
+        await later();
+        assert.deepEqual(reads, [false]);
+        state = "offline";
+        heard("offline");
+        await later();
+        assert.equal(reads.length, 1, "going offline reads nothing");
+        state = "online";
+        heard("online");
+        await later();
+        assert.deepEqual(reads, [false, true], "the connection back reads a fresh list: another device may have changed it");
+        heard("online");
+        await later();
+        assert.equal(reads.length, 2, "staying online reads nothing");
+        stop();
+        assert.equal(released, 1, "a stopped watch stops listening to the connection");
+    } finally {
+        globalThis.prksOfflineReadEntity = saved.read;
+        globalThis.prksSync = saved.sync;
+        globalThis.prksOfflineRuntimeState = saved.state;
+        globalThis.prksOfflineRuntimeSubscribe = saved.subscribe;
+    }
+}
+
+async function theMarksFollowTheDeletionOfAPassageThatAWorkMergeMoved() {
+    const beforeRead = globalThis.prksOfflineReadEntity;
+    const beforeSync = globalThis.prksSync;
+    const OTHER_WORK = "W-" + "3".repeat(32);
+    let server = [stored(NEW, { asset_id: ASSET })];
+    let queue = [];
+    let reads = 0;
+    let listener = null;
+    globalThis.prksOfflineReadEntity = async () => { reads += 1; return { value: server }; };
+    globalThis.prksSync = { store: { listOperations: async () => queue }, subscribe: heard => { listener = heard; return () => {}; } };
+    const deletion = { entity_type: "passage", operation: "DELETE_PASSAGE", entity_id: NEW, op_id: "op-delete",
+        status: "pending", payload: {}, local_context: { work_id: OTHER_WORK } };
+    const reader = { asset_id: ASSET, source_sha256: "ab", document_version: "doc-1" };
+    try {
+        const shown = [];
+        const stop = globalThis.prksWatchPassageMarkers(WORK, ASSET, marks => shown.push(marks.map(mark => mark.id)), () => reader);
+        await later();
+        assert.deepEqual([reads, shown.at(-1)], [1, [NEW]], "the merged Work holds the moved Passage");
+        queue = [deletion];
+        listener({ changed: true });
+        await later();
+        assert.deepEqual(shown.at(-1), [], "a waiting deletion under the old Work hides it");
+        server = [];
+        queue = [];
+        listener({ acknowledged: { code: "ACKNOWLEDGED" }, operation: "DELETE_PASSAGE", op: deletion });
+        await later();
+        assert.deepEqual([reads, shown.at(-1)], [2, []], "the answer reads the list again and the deleted Passage stays gone");
+
+        server = [stored(NEW, { asset_id: ASSET })];
+        stop.repaint();
+        listener({ acknowledged: { code: "ACKNOWLEDGED" }, operation: "DELETE_PASSAGE",
+            op: Object.assign({}, deletion, { entity_id: "PS-" + "8".repeat(32) }) });
+        await later();
+        assert.equal(reads, 2, "a deletion of a Passage the reader does not hold reads nothing");
+        stop();
+    } finally {
+        globalThis.prksOfflineReadEntity = beforeRead;
+        globalThis.prksSync = beforeSync;
+    }
+}
+
+async function aDeletionAnsweredDuringTheFirstReadReadsAFreshList() {
+    const beforeRead = globalThis.prksOfflineReadEntity;
+    const beforeSync = globalThis.prksSync;
+    const OTHER_WORK = "W-" + "3".repeat(32);
+    let first = null;
+    const reads = [];
+    let listener = null;
+    globalThis.prksOfflineReadEntity = (kind, id, path, options) => {
+        const fresh = !!(options && options.requestPolicy && options.requestPolicy.dedupe === false);
+        reads.push(fresh);
+        if (reads.length === 1) return new Promise(resolve => { first = resolve; });
+        return Promise.resolve({ value: [] });
+    };
+    globalThis.prksSync = { store: { listOperations: async () => [] }, subscribe: heard => { listener = heard; return () => {}; } };
+    const reader = { asset_id: ASSET, source_sha256: "ab", document_version: "doc-1" };
+    try {
+        const shown = [];
+        const stop = globalThis.prksWatchPassageMarkers(WORK, ASSET, marks => shown.push(marks.map(mark => mark.id)), () => reader);
+        await later();
+        listener({ relayed: { acknowledged: { code: "ACKNOWLEDGED" }, operation: "DELETE_PASSAGE",
+            op: { entity_type: "passage", operation: "DELETE_PASSAGE", entity_id: NEW, payload: {},
+                local_context: { work_id: OTHER_WORK } } } });
+        await later();
+        first({ value: [stored(NEW, { asset_id: ASSET })] });
+        await later();
+        assert.deepEqual(reads, [false, true], "a deletion answered while the list is unread reads a list newer than it");
+        assert.deepEqual(shown.at(-1), [], "the deleted Passage of the first answer is not shown");
+        stop();
+    } finally {
+        globalThis.prksOfflineReadEntity = beforeRead;
+        globalThis.prksSync = beforeSync;
+    }
+}
+
+async function aTitleSaveRefusedForAGonePassageReadsTheMarksAgain() {
+    const beforeRead = globalThis.prksOfflineReadEntity;
+    const beforeSync = globalThis.prksSync;
+    let server = [stored(NEW, { asset_id: ASSET })];
+    const reads = [];
+    let listener = null;
+    globalThis.prksOfflineReadEntity = async (kind, id, path, options) => {
+        reads.push(!!(options && options.requestPolicy && options.requestPolicy.dedupe === false));
+        return { value: server };
+    };
+    globalThis.prksSync = { store: { listOperations: async () => [] }, subscribe: heard => { listener = heard; return () => {}; } };
+    const reader = { asset_id: ASSET, source_sha256: "ab", document_version: "doc-1" };
+    const refusal = code => ({ refused: { entity_type: "passage", operation: "SET_PASSAGE_FIELDS", entity_id: NEW,
+        op_id: "op-title", status: "conflict", server_result: { code }, payload: {}, local_context: { work_id: WORK } } });
+    try {
+        const shown = [];
+        const stop = globalThis.prksWatchPassageMarkers(WORK, ASSET, marks => shown.push(marks.map(mark => mark.id)), () => reader);
+        await later();
+        assert.deepEqual([reads, shown.at(-1)], [[false], [NEW]]);
+        listener(refusal("REVISION_CONFLICT"));
+        await later();
+        assert.equal(reads.length, 1, "a title refused for its revision moves no mark");
+        server = [];
+        listener(refusal("ENTITY_NOT_FOUND"));
+        await later();
+        assert.deepEqual([reads, shown.at(-1)], [[false, true], []],
+            "a title refused because the Passage is gone reads a fresh list");
+        stop();
+    } finally {
+        globalThis.prksOfflineReadEntity = beforeRead;
+        globalThis.prksSync = beforeSync;
+    }
+}
+
+async function aQueueChangeKeepsTheFreshReadOnItsWay() {
+    const beforeRead = globalThis.prksOfflineReadEntity;
+    const beforeSync = globalThis.prksSync;
+    const reads = [];
+    let second = null;
+    let listener = null;
+    globalThis.prksOfflineReadEntity = (kind, id, path, options) => {
+        reads.push(!!(options && options.requestPolicy && options.requestPolicy.dedupe === false));
+        if (reads.length === 2) return new Promise(resolve => { second = resolve; });
+        return Promise.resolve({ value: [] });
+    };
+    globalThis.prksSync = { store: { listOperations: async () => [] }, subscribe: heard => { listener = heard; return () => {}; } };
+    const reader = { asset_id: ASSET, source_sha256: "ab", document_version: "doc-1" };
+    try {
+        const shown = [];
+        const stop = globalThis.prksWatchPassageMarkers(WORK, ASSET, marks => shown.push(marks.map(mark => mark.id)), () => reader);
+        await later();
+        listener({ acknowledged: { code: "ACKNOWLEDGED" }, operation: "CREATE_PASSAGE",
+            op: { entity_type: "passage", operation: "CREATE_PASSAGE", entity_id: NEW, payload: { asset_id: ASSET },
+                local_context: { work_id: WORK } } });
+        await later();
+        listener({ changed: true });
+        listener({ changed: true });
+        stop.repaint();
+        await later();
+        assert.deepEqual(reads, [false, true], "queue changes while the fresh read runs start no other read");
+        second({ value: [stored(NEW, { asset_id: ASSET })] });
+        await later();
+        assert.deepEqual(shown.at(-1), [NEW], "the fresh read paints its list");
+        assert.equal(reads.length, 2);
+        stop();
+
+        reads.length = 0;
+        globalThis.prksOfflineReadEntity = async () => {
+            reads.push(true);
+            if (reads.length === 1) throw new Error("offline");
+            return { value: [stored(NEW, { asset_id: ASSET })] };
+        };
+        const again = [];
+        const stopAgain = globalThis.prksWatchPassageMarkers(WORK, ASSET, marks => again.push(marks.map(mark => mark.id)), () => reader);
+        await later();
+        listener({ changed: true });
+        await later();
+        assert.deepEqual([reads.length, again.at(-1)], [2, [NEW]], "a failed read is tried again on the next queue change");
+        stopAgain();
+    } finally {
+        globalThis.prksOfflineReadEntity = beforeRead;
+        globalThis.prksSync = beforeSync;
+    }
 }
 
 async function theListKeepsTheServerOrder() {
@@ -972,13 +1290,13 @@ async function aWorkThatGoesTakesItsCachedPassages() {
         theSameAnnotationIdOnAnotherWorkIsAnotherAnnotation,
         aWorkDeletionIsSentAfterThePassageWritesOfTheWork, aWorkThatNeverReachedTheServerDropsItsPassageWrites,
         aDeletionIsSentAfterARefusedTitle,
-        aSelectionBecomesACapture, aMarkupAnnotationBecomesACaptureThatNamesIt, aSelectionWithoutTextOrPlaceIsNoCapture, theDocumentOfAFileIsReadThroughTheCache,
+        aSelectionBecomesACapture, thePassagesOfTheShownFileAreItsMarks, aMarkupAnnotationBecomesACaptureThatNamesIt, aSelectionWithoutTextOrPlaceIsNoCapture, theDocumentOfAFileIsReadThroughTheCache,
         aChangedSourceDropsWhatWasReadAndTellsTheLists,
         aTitleIsOneFieldOnTheRevision, aTitleSavedAgainKeepsTheOldestRevisionAnyEditorRead,
         aTitleBackToAShownWaitingTitleStaysAWrite,
         aTitleOfAWaitingCaptureFollowsIt, aTitleSavedOnAnOlderRevisionIsKeptForADecision,
         deletingACaptureThatWasNeverSentSendsNothing, aDeletionHidesThePassageUntilTheServerAnswers,
-        aWaitingDeletionAlsoHidesWhatNamedThePassage, aRefusalOfTheStoreIsNamedByACatalogKey, theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,
+        aWaitingDeletionAlsoHidesWhatNamedThePassage, aRefusalOfTheStoreIsNamedByACatalogKey, theMarksFollowAnAnswerOfThisTab, theMarksReadAFreshListOnlyForAnAnswerThatCanMoveThem, theMarksReadAgainWhenTheConnectionReturns, theMarksFollowTheDeletionOfAPassageThatAWorkMergeMoved, aDeletionAnsweredDuringTheFirstReadReadsAFreshList, aTitleSaveRefusedForAGonePassageReadsTheMarksAgain, aQueueChangeKeepsTheFreshReadOnItsWay, theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,
         aRecordedCaptureJoinsAListReadBeforeIt, aRecordedCorrectionIsNamedOnThePassageItCorrects,
         aListReadAfterTheCaptureIsNotGuessed,
         anAcknowledgedTitleIsWrittenOnlyOverTheRevisionBeforeIt, aDeletedPassageLeavesTheList,

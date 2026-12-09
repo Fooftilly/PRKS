@@ -316,3 +316,18 @@ export function correctionOf(ownerTabId: string, ownerGeneration: number, workId
   const id = window.prksPdfPassageCorrection?.(ownerTabId, ownerGeneration, workId)
   return typeof id === 'string' ? id : ''
 }
+
+/**
+ * Lets the user drag a region in the owning pane's reader and type its text.
+ * `picked` hears that the rectangle is chosen. Resolves 'saved', 'cancelled' or 'unavailable'.
+ */
+export async function captureRegion(
+  ownerTabId: string, ownerGeneration: number, workId: string, assetId: string, picked: () => void,
+): Promise<string> {
+  const outcome = await window.prksBeginPdfPassageRegion?.(ownerTabId, ownerGeneration, workId, assetId, picked)
+  return typeof outcome === 'string' ? outcome : 'unavailable'
+}
+
+export function cancelRegion(ownerTabId: string, ownerGeneration: number, workId: string, assetId: string): void {
+  window.prksCancelPdfPassageRegion?.(ownerTabId, ownerGeneration, workId, assetId)
+}

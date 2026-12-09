@@ -27,6 +27,8 @@ import { PdfSearchBar } from './search-bar';
 import { Toolbar } from './toolbar';
 import { NARROW_VIEWER_PX, OutlinePanel } from './outline-panel';
 import { PageLabelsContext, useControllerPageLabels } from './page-labels-context';
+import { PassageMarkersContext, useControllerPassageMarkers } from './passage-markers-context';
+import { PassageRegionContext, useControllerPassageRegion } from './passage-region';
 import { WheelZoom } from './gestures';
 import type {
     PrksAnnotation,
@@ -461,6 +463,8 @@ function ViewerTree({
     const outlineButtonRef = useRef<HTMLButtonElement | null>(null);
     const outlinePanelId = useId();
     const pageLabels = useControllerPageLabels(controller);
+    const passageMarkers = useControllerPassageMarkers(controller);
+    const passageRegion = useControllerPassageRegion(controller);
 
     useEffect(() => {
         // In a narrow viewer the outline and the find bar would overlap, so one closes the other.
@@ -503,6 +507,8 @@ function ViewerTree({
 
     return (
         <PageLabelsContext.Provider value={pageLabels}>
+        <PassageMarkersContext.Provider value={passageMarkers}>
+        <PassageRegionContext.Provider value={passageRegion}>
         <EmbedPDF engine={engine} plugins={plugins}>
             {({ activeDocumentId }) => (
                 <>
@@ -619,6 +625,8 @@ function ViewerTree({
                 </>
             )}
         </EmbedPDF>
+        </PassageRegionContext.Provider>
+        </PassageMarkersContext.Provider>
         </PageLabelsContext.Provider>
     );
 }
@@ -649,6 +657,7 @@ export async function createPrksPdfViewer(
         /* engine load reports wasm failures */
     }
     const controller = new ViewerController();
+    controller.host = host;
     const root = createRoot(host);
     // `currentMode` is the one piece of live-mutable viewer state. Re-rendering
     // the same `<ViewerTree>` element type with a new `mode` prop is an
