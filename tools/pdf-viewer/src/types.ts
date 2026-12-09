@@ -41,7 +41,7 @@ export interface PrksPdfViewerOptions {
     passageCaptureLabel?: string;
     passageCaptureBusyLabel?: string;
     /** The reader asked to add the selected text to a Research Project. The host owns the choice and the saves. */
-    onPassageProjectRequest?: (selection: PrksPassageSelection) => void;
+    onPassageProjectRequest?: CaptureStart;
     /** The name of that control, in the interface language. Without it the control is absent. */
     passageProjectLabel?: string;
     /** Toolbar control. Does not own the drawer session. */

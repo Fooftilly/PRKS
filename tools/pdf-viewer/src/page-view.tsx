@@ -6,7 +6,7 @@ import { SelectionLayer } from '@embedpdf/plugin-selection/react';
 import { AnnotationLayer } from '@embedpdf/plugin-annotation/react';
 import type { PageLayout } from '@embedpdf/plugin-scroll';
 import { useDocumentState } from '@embedpdf/core/react';
-import { markerBoxes, type CaptureStart, type PrksPassageSelection } from './passage-selection';
+import { markerBoxes, type CaptureStart } from './passage-selection';
 import { usePassageMarkers } from './passage-markers-context';
 import { PassageRegionPicker } from './passage-region';
 import { SelectionMenu } from './selection-menu';
@@ -38,7 +38,7 @@ export function PageView({
     onPassageCaptureRequest?: CaptureStart;
     passageCaptureLabel?: string;
     passageCaptureBusyLabel?: string;
-    onPassageProjectRequest?: (selection: PrksPassageSelection) => void;
+    onPassageProjectRequest?: CaptureStart;
     passageProjectLabel?: string;
 }) {
     const pageSize = useDocumentState(documentId)?.document?.pages[layout.pageIndex]?.size;

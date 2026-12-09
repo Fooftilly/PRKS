@@ -56,8 +56,10 @@ class PdfViewerPassageTests(unittest.TestCase):
 
     def test_the_selection_stays_until_the_host_saved_that_capture(self):
         menu = (SRC / "selection-menu.tsx").read_text(encoding="utf-8")
-        self.assertIn("if (saved && sameSelection(scope.getFormattedSelection() || [], formatted)) scope.clear();", menu)
-        self.assertNotIn("if (selection) scope.clear();", menu)
+        self.assertIn("captureSelection(captureOnce, at.scope, at.formatted, start);", menu)
+        self.assertNotIn("scope.clear();", menu.split("const handOver", 1)[1])
+        gate = (SRC / "passage-selection.ts").read_text(encoding="utf-8")
+        self.assertIn("if (saved && sameSelection(scope.getFormattedSelection() || [], formatted)) scope.clear();", gate)
 
     def test_reader_saves_through_the_durable_writer_for_the_document_it_shows(self):
         source = WORKS_PDF.read_text(encoding="utf-8")
@@ -80,7 +82,7 @@ class PdfViewerPassageTests(unittest.TestCase):
         save = source[source.index("function prksSavePdfPassage("):]
         save = save[: save.index("\n}\n")]
         self.assertIn(": window.prksCreatePassageDurably(capture);", save)
-        self.assertIn("return write.then(function () { return true; }, function (err) {", save)
+        self.assertIn("return write.then(function (saved) { return !save || saved === true; }, function (err) {", save)
         self.assertNotIn("prksRequest(", save)
 
     def test_an_annotation_is_quoted_through_the_same_writer_and_named(self):

@@ -4366,7 +4366,7 @@ function prksReadPdfPassageSource(filePath, runtime, sameBytes) {
  * capture: it applies only while the reader still holds it. `options.method`
  * names a capture method other than the text of the PDF; `options.refused`
  * hears a refusal in place of the alert; `options.save` writes the capture
- * in place of the durable create.
+ * in place of the durable create and answers whether it was saved.
  */
 function prksSavePdfPassage(workId, runtime, selection, annotationId, stillShown, correction, options) {
     const method = options && options.method;
@@ -4397,7 +4397,7 @@ function prksSavePdfPassage(workId, runtime, selection, annotationId, stillShown
     const save = options && typeof options.save === 'function' ? options.save : null;
     const write = save ? Promise.resolve().then(function () { return save(capture); })
         : window.prksCreatePassageDurably(capture);
-    return write.then(function () { return true; }, function (err) {
+    return write.then(function (saved) { return !save || saved === true; }, function (err) {
         if (target) prksKeepRefusedPdfPassageCorrection(runtime, target, turn, err);
         refuse(prksI18n.t(window.prksPassageRefusalKey(err, 'passages.capture.refused')));
         return false;
@@ -4454,22 +4454,26 @@ function prksPdfPassageCaptureRequest(ctx, work, runtime, generation) {
 
 /**
  * "Add to Project": the capture waits for the choice of Project, and a link to
- * it waits for the capture. It never takes the correction that Capture again started.
+ * it waits for the capture. It never takes the correction that Capture again
+ * started. The answer is true once both wait to be sent.
  */
 function prksPdfPassageProjectRequest(ctx, work, runtime, generation) {
-    return function (selection) {
-        if (!runtime || runtime._destroyed || runtime.mode !== 'work') return;
-        if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation)) return;
-        if (typeof window.prksAddPassageToProject !== 'function') return;
-        const shown = function () { return !runtime._destroyed && prksPdfPaneShown(ctx, generation); };
-        void prksSavePdfPassage(work.id, runtime, selection, undefined, shown, null, { save: function (capture) {
-            return window.prksAddPassageToProject(capture, String(work.title || ''), shown).then(function (answer) {
-                if (answer === 'none' && shown()) {
-                    void prksAlertDialog({ title: prksI18n.t('passages.capture.toProject'),
-                        message: prksI18n.t('passages.capture.noProject') });
-                }
-            });
-        } });
+    return function () {
+        return function (selection) {
+            if (!runtime || runtime._destroyed || runtime.mode !== 'work') return false;
+            if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation)) return false;
+            if (typeof window.prksAddPassageToProject !== 'function') return false;
+            const shown = function () { return !runtime._destroyed && prksPdfPaneShown(ctx, generation); };
+            return prksSavePdfPassage(work.id, runtime, selection, undefined, shown, null, { save: function (capture) {
+                return window.prksAddPassageToProject(capture, String(work.title || ''), shown).then(function (answer) {
+                    if (answer === 'none' && shown()) {
+                        void prksAlertDialog({ title: prksI18n.t('passages.capture.toProject'),
+                            message: prksI18n.t('passages.capture.noProject') });
+                    }
+                    return answer === 'linked';
+                });
+            } });
+        };
     };
 }
 
