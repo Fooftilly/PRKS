@@ -152,6 +152,10 @@ async function aProjectLinkToALongPassageIsQueued() {
         { target: { type: "passage", id: "PS-" + "F".repeat(32) } }, { label: "the quoted text", passage: PLACE });
     assert.deepEqual(short.local_context.passage, PLACE, "a place that fits is kept as it is");
     const wide = "\u{1F600}";
+    const emoji = await store.createProjectLink("RP-" + "6".repeat(32),
+        { target: { type: "passage", id: "PS-" + "D".repeat(32) } },
+        { label: "e", passage: Object.assign({}, PLACE, { title: "t", quote: wide.repeat(260) }) });
+    assert.equal(emoji.local_context.passage.quote, wide.repeat(260), "the page shows 280 characters of a quote");
     const title = wide.repeat(240);
     await store.createProjectLink("RP-" + "5".repeat(32),
         { target: { type: "passage", id: "PS-" + "E".repeat(32) } },
