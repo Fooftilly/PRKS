@@ -198,7 +198,7 @@ jobs:
   worker-upgrade-rollback:
     name: Classic bundle SW upgrade and rollback (real Chromium)
     needs: [review-gate, frontend-build]
-    if: ${{ !cancelled() && needs.review-gate.outputs.defer != 'true' }}
+    if: ${{ !cancelled() && needs.review-gate.outputs.defer != 'true' && needs.frontend-build.result == 'success' }}
     runs-on: ubuntu-latest
     # Every E2E server runs PRKS_AUTH=loopback-owner on its own disposable
     # database of this PostgreSQL 18 server (tests/e2e/postgres_identity.py).

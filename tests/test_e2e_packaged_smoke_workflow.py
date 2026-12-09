@@ -123,14 +123,18 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
         self.assertEqual(job_condition(job_source(workflow, "packaged-plan")), PLAN_CONDITION)
         self.assertIn("needs: [packaged-plan, frontend-build]", full)
         # Conditions must be attached to their actual job, not merely
-        # present somewhere in the workflow. Both independent guard jobs
-        # run for PRs, full, smoke and paired runs; only a review deferral
-        # holds them.
-        for guard in ("docker-build-modes", "worker-upgrade-rollback"):
+        # present somewhere in the workflow. Both guard jobs run for PRs,
+        # full, smoke and paired runs; only a review deferral or a failed
+        # frontend build holds them.
+        held = "!cancelled() && needs.review-gate.outputs.defer != 'true'"
+        for guard, condition in (
+            ("docker-build-modes", held),
+            ("worker-upgrade-rollback", held + " && needs.frontend-build.result == 'success'"),
+        ):
             guard_body = job_source(workflow, guard)
             self.assertEqual(
                 re.findall(r"(?m)^    if: (.*)$", guard_body),
-                ["${{ !cancelled() && needs.review-gate.outputs.defer != 'true' }}"],
+                ["${{ %s }}" % condition],
             )
         # This must be the same packaged application, not a faster fake.
         for command in (
