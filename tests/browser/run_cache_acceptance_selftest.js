@@ -420,6 +420,43 @@ async function aSamePageReadDuringTheDropStays() {
     }
 }
 
+/* Two 404s of one key: the first cleanup to finish leaves the block to the
+ * later one. */
+async function aLater404KeepsTheBlock() {
+    for (const list of [false, true]) {
+        const read = list ? readIndex : readConcept;
+        const path = list ? LIST_PATH : PATH;
+        const peek = runtime => (list ? runtime.peekList(LIST) : runtime.peekEntity('concept', CONCEPT));
+        const label = list ? 'list: ' : 'entity: ';
+        const world = await browser();
+        world.server.routes[path] = [200, list ? [{ id: CONCEPT }] : concept('Old')];
+        await read(world.fastTab());
+        await settle();
+        const store = world.cache();
+        const clock = store.readClock;
+        const held = [];
+        let holding = false;
+        store.readClock = () => (holding ? new Promise(resolve => held.push(() => resolve(clock()))) : clock());
+        const page = world.pageTab(store);
+        const separate = { requestPolicy: { dedupe: false } };
+        delete world.server.routes[path];
+        holding = true;
+        assert.equal((await read(page.runtime, separate)).value, null);
+        const first = held.length - 1;
+        assert.equal((await read(page.runtime, separate)).value, null);
+        holding = false;
+        held[first]();
+        await settle();
+        assert.equal(await peek(page.runtime), null, label + 'the first cleanup does not lift the later 404\'s block');
+        page.offline = true;
+        assert.equal((await read(page.runtime)).source, 'unavailable', label + 'nor does the offline fallback serve it');
+        held.splice(0).forEach(go => go());
+        await settle();
+        assert.equal(await peek(page.runtime), null, label + 'the later drop removes the copy');
+        assert.equal((await read(page.runtime)).source, 'unavailable');
+    }
+}
+
 /* Once the 404 is known, no reader in the page serves the copy, while the
  * deletion is pending or after it commits. */
 async function aPending404DropBlocksEveryReader() {
@@ -514,6 +551,7 @@ async function main() {
     await aStalledCacheDoesNotHoldBackA404();
     await aPending404DropBlocksEveryReader();
     await aSamePageReadDuringTheDropStays();
+    await aLater404KeepsTheBlock();
     console.log('All ' + checks + ' cache acceptance checks passed');
 }
 

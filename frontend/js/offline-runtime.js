@@ -298,13 +298,15 @@
         const ineligibleLists = new Set();
         const CACHE_DROP_ATTEMPTS = 4;
         // Keys a 404 answered, by `absenceKey`: the last read mark this page
-        // had taken when the answer arrived, and the cache clock then (null
-        // until read, or unknown). Until a drop of the key commits, a server
-        // answer or a patch is written only when its read began after the
-        // answer: a 200 begun earlier may have seen the server before the
-        // deletion.
-        /** @type {Map<string, { clock: number | null, readonly page: number }>} */
+        // had taken when the answer arrived, the cache clock then (null until
+        // read, or unknown), and the release of the key's block. Until a drop
+        // of the key commits, a server answer or a patch is written only when
+        // its read began after the answer: a 200 begun earlier may have seen
+        // the server before the deletion. A later 404 of the key takes over
+        // the record and its release.
+        /** @type {Map<string, PrksAbsence>} */
         const answeredAbsent = new Map();
+        /** @typedef {{ clock: number | null, readonly page: number, release: (() => void) | null }} PrksAbsence */
         let pageMarks = 0;
         /** Counts dropUnprovenList fences per list, so a release lifts only its own.
          * @type {Map<string, number>} */
@@ -766,7 +768,7 @@
          * @param {string | null} kind
          * @param {string} key the entity id or the list key
          * @param {(held: { readonly value: unknown, readonly readClock?: number | null } | null) => boolean} stale
-         * @param {{ clock: number | null, readonly page: number }} [absentAt]
+         * @param {PrksAbsence} [absentAt]
          * @returns {Promise<'kept' | 'dropped' | 'failed'>} `kept` when what the cache holds is not stale
          */
         async function dropCachedIf(kind, key, stale, absentAt) {
@@ -835,16 +837,27 @@
          */
         function dropAfterAbsence(kind, key) {
             if (!store || typeof store.unit !== 'function') return Promise.resolve();
-            /** @type {{ clock: number | null, readonly page: number }} */
-            const answered = { clock: null, page: pageMarks };
-            answeredAbsent.set(absenceKey(kind, key), answered);
-            const release = blockUntilDropped(kind, key);
+            const absence = absenceKey(kind, key);
+            const prior = answeredAbsent.get(absence);
+            /** @type {PrksAbsence} */
+            const answered = { clock: null, page: pageMarks, release: null };
+            if (prior && prior.release) {
+                answered.release = prior.release;
+                prior.release = null;
+            } else {
+                answered.release = blockUntilDropped(kind, key);
+            }
+            answeredAbsent.set(absence, answered);
             const dropped = (async function () {
                 try {
                     const read = typeof store.readClock === 'function' ? await store.readClock() : null;
                     if (typeof read === 'number') answered.clock = read;
                 } catch (_e) { /* unknown: no cached copy outlives the answer */ }
-                if (await dropCachedIf(kind, key, olderThanAnswer(answered.clock), answered) !== 'failed') release();
+                if (await dropCachedIf(kind, key, olderThanAnswer(answered.clock), answered) === 'failed') return;
+                /* Null once a later 404 took the block over. */
+                const release = answered.release;
+                answered.release = null;
+                if (release) release();
             })();
             if (!setTimer) return dropped;
             /** @type {ReturnType<typeof setTimeout> | null} */
