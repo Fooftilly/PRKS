@@ -188,6 +188,7 @@ class SavedViewTests(ServerApiTestCase):
     def test_the_request_schema_matches_the_live_endpoint(self) -> None:
         """Inputs the schema accepts, the server accepts, and the reverse."""
         from openapi_core.testing import MockRequest
+        from openapi_core.validation.request.exceptions import InvalidRequestBody
 
         from tests.openapi_api import served_openapi
 
@@ -211,9 +212,10 @@ class SavedViewTests(ServerApiTestCase):
         self.assertEqual(self.views("POST", "/api/saved-views", short, schema_valid=False),
                          (400, {"error": "Search definition is incomplete."}))
         api = served_openapi()
-        with self.assertRaises(Exception):
+        with self.assertRaises(InvalidRequestBody):
             api.validate_request(MockRequest(cookies={"prks_session": "token"}, host_url="http://127.0.0.1", method="post", path="/api/saved-views",
-                                             headers={"PRKS-Library-Epoch": "1"}, data=json.dumps(short).encode()))
+                                             headers={"PRKS-Library-Epoch": "1", "PRKS-Request-Key": str(uuid.uuid4())},
+                                             data=json.dumps(short).encode()))
 
     def test_a_stale_edit_answers_409_revision_conflict(self) -> None:
         """#873: tab A changes the search, then tab B (still at revision 0) renames."""
