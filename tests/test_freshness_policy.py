@@ -432,6 +432,22 @@ class DependencyTests(unittest.TestCase):
         self.assertEqual(decide(renamed, mod("frontend-app/src/features/folders/list.ts", PULL),
                                 extra=extra).state, "success")
 
+    def test_a_route_constant_names_its_family(self):
+        works = "backend/api/works.py"
+        before = ('COLLECTION = "/api/works"\n_ID = COLLECTION + "/{id}"\n'
+                  'ROUTES = (route("GET", COLLECTION, read), route("GET", _ID + "/pdf", read))\n')
+        after = before.replace('"/api/works"', '"/api/replacement"')
+        self.assertEqual(fp.route_families(before), {"works"})
+        moved = Changed(works, MASTER, before, after)
+        client = Changed("frontend-app/src/custom-client.ts", PULL, None, "export const c = fetch('/api/works/2')\n")
+        decision = decide(moved, client, extra={works: after})
+        self.assertIn("dependency", {reason.rule for reason in decision.reasons}, decision.reasons)
+        unchanged = Changed("frontend-app/src/custom-client.ts", PULL, None, "export const c = fetch('/api/works')\n")
+        decision = decide(mod("backend/api/folders.py", MASTER), unchanged, extra={works: before})
+        self.assertEqual(decision.state, "success", decision.reasons)
+        decision = decide(mod(works, MASTER, old=before, new=before + "\n"), unchanged, extra={works: before})
+        self.assertIn("dependency", {reason.rule for reason in decision.reasons}, decision.reasons)
+
     def test_an_event_that_only_a_changed_version_names_still_relates(self):
         state = "frontend/js/playlist-state.js"
         dropped = Changed(state, MASTER, "root.dispatchEvent(new CustomEvent('prks:example-saved'));\n",

@@ -268,6 +268,9 @@ _SYMBOL_SUFFIXES = (".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".vue")
 _EVENT = re.compile(r"""(?:CustomEvent|addEventListener|removeEventListener|\$emit|\bemit)\s*\(\s*['"`]([\w.-]*:[\w:.-]+|prks[\w:.-]+)['"`]""")
 _API_USE = re.compile(r"""['"`]/api/([a-z0-9][\w-]*)""")
 _API_ROUTE = re.compile(r"""\broute\(\s*"[A-Z]+",\s*"/api/([a-z0-9][\w-]*)""")
+_ROUTE_BY_NAME = re.compile(r"""\broute\(\s*"[A-Z]+",\s*([A-Za-z_]\w*)""")
+_ROUTE_CONSTANT = re.compile(
+    r"""^([A-Za-z_]\w*)\s*(?::[^=\n]*)?=\s*(?:f?["']/api/([a-z0-9][\w-]*)|([A-Za-z_]\w*)\s*\+)""", re.M)
 _PATH_RUN = re.compile(r"[\w.@/-]+")
 _NAMED_EXTENSIONS = frozenset({"py", "sh", "js", "mjs", "ts", "json", "yml", "yaml", "html", "css", "sql", "txt",
                                "toml"})
@@ -502,6 +505,24 @@ def path_tokens(run: str) -> list[str]:
     return tokens
 
 
+def route_families(text: str) -> set[str]:
+    """The API route families that a controller serves, with its module-level path constants resolved."""
+    families = set(_API_ROUTE.findall(text))
+    constants: dict[str, str] = {}
+    chained: dict[str, str] = {}
+    for name, family, other in _ROUTE_CONSTANT.findall(text):
+        if family:
+            constants[name] = family
+        else:
+            chained[name] = other
+    for _ in range(len(chained)):
+        for name, other in chained.items():
+            if other in constants:
+                constants.setdefault(name, constants[other])
+    families.update(constants[name] for name in _ROUTE_BY_NAME.findall(text) if name in constants)
+    return families
+
+
 def named_paths(path: str, text: str, exists: Callable[[str], bool]) -> set[str]:
     """Repository paths that a script, workflow or page names, from the root or its folder."""
     folder = posixpath.dirname(path)
@@ -621,7 +642,7 @@ class Universe:
                 for name in named:
                     events.setdefault(name, set()).add(path)
             elif path.startswith("backend/api/") and path.endswith(".py"):
-                for segment in _API_ROUTE.findall(text):
+                for segment in route_families(text):
                     routes.setdefault(segment, set()).add(path)
         self._globals, self._events, self._routes = globals_, events, routes
 
@@ -945,7 +966,7 @@ class Judge:
         for change in self.changes:
             for name, text in ((change.previous or change.path, change.old), (change.path, change.new)):
                 if text is not None and name.startswith("backend/api/") and name.endswith(".py"):
-                    served = {segment for segment in _API_ROUTE.findall(text)
+                    served = {segment for segment in route_families(text)
                               if change.path not in tip_routes.get(segment, ())}
                     if served:
                         contracts = {edge for edge in self.universe.edges(name, text, self.known, self.packages).strong
