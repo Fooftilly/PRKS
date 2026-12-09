@@ -160,6 +160,10 @@ async function aProjectLinkToALongPassageIsQueued() {
     await store.createProjectLink("RP-" + "5".repeat(32),
         { target: { type: "passage", id: "PS-" + "E".repeat(32) } },
         { label: title, passage: Object.assign({}, place, { title, quote: wide.repeat(10000), work_title: wide.repeat(5000) }) });
+    const spaced = await store.createProjectLink("RP-" + "7".repeat(32),
+        { target: { type: "passage", id: "PS-" + "C".repeat(32) } },
+        { label: "a b", passage: Object.assign({}, PLACE, { quote: "a" + " ".repeat(5000) + "b" }) });
+    assert.equal(spaced.local_context.passage.quote, "a b", "the page shows runs of white space as one space");
 }
 
 async function aProjectLinkToAWaitingCaptureIsSentAfterIt() {
