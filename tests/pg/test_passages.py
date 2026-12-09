@@ -176,14 +176,20 @@ class CaptureTests(PassageTestCase):
     def test_passages_made_in_one_second_are_listed_by_id(self) -> None:
         work_id, asset_id = self.book()
         first, second = sorted((self.capture(asset_id, 2), self.capture(asset_id, 2)), key=lambda item: item["id"])
-        self.sql("UPDATE prks.passages SET created_at = date_trunc('second', now()) + %s::interval WHERE id = %s",
-                 ("0.9 seconds", first["id"]))
-        self.sql("UPDATE prks.passages SET created_at = date_trunc('second', now()) + %s::interval WHERE id = %s",
-                 ("0.1 seconds", second["id"]))
+        self.sql("UPDATE prks.passages SET created_at = date_trunc('second', now()) + "
+                 "CASE WHEN id = %s THEN interval '0.9 seconds' ELSE interval '0.1 seconds' END "
+                 "WHERE id IN (%s, %s)", (first["id"], first["id"], second["id"]))
         listed = self.ok("GET", f"/api/works/{work_id}/passages")
         self.assertEqual(listed[0]["created_at"], listed[1]["created_at"])
         self.assertEqual([item["id"] for item in listed], [first["id"], second["id"]],
                          "a client orders the listed second, then the id")
+
+    def test_another_library_cannot_list_the_passages_of_a_work(self) -> None:
+        work_id, asset_id = self.book()
+        made = self.capture(asset_id)
+        other = self.other_actor().context
+        self.assertIsNone(passage_commands.of_work(self.db, other, self.objects, work_id))
+        self.assertEqual([item["id"] for item in self.ok("GET", f"/api/works/{work_id}/passages")], [made["id"]])
 
     def test_the_same_request_key_answers_the_first_capture(self) -> None:
         _work_id, asset_id = self.book()

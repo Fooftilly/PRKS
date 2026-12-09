@@ -4679,6 +4679,32 @@
         }
 
         /**
+         * The unsent creation and deletion of an annotation that only this
+         * unsent capture kept; none when another capture or a sent write needs them.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {PrksStoredOperation} capture
+         * @returns {PrksStoredOperation[]}
+         */
+        function keptAnnotationWrites(rows, capture) {
+            const annotation = capture.payload.annotation_id;
+            const workId = capture.local_context && capture.local_context.work_id;
+            if (!annotation || !workId) return [];
+            const waiting = (/** @type {PrksStoredOperation} */ row) =>
+                row.status !== STATUS_ACKNOWLEDGED && row.status !== STATUS_CONFLICT;
+            if (rows.some(row => row.op_id !== capture.op_id && row.operation === 'CREATE_PASSAGE' &&
+                waiting(row) && row.payload.annotation_id === annotation)) return [];
+            const writes = rows.filter(row => row.entity_type === 'work' && row.entity_id === workId &&
+                PDF_ANNOTATION_OPERATIONS.indexOf(row.operation) !== -1 && row.status !== STATUS_ACKNOWLEDGED &&
+                isPlainObject(row.payload) && row.payload.annotation_id === annotation)
+                .sort((a, b) => (a.sequence || 0) - (b.sequence || 0));
+            const [made, removed] = writes;
+            const unsent = (/** @type {PrksStoredOperation} */ row) => row.status === STATUS_PENDING && !row.attempt_count;
+            return writes.length === 2 && unsent(made) && unsent(removed) &&
+                made.operation === 'CREATE_PDF_ANNOTATION' && removed.operation === 'DELETE_PDF_ANNOTATION' &&
+                (removed.depends_on || []).indexOf(made.op_id) !== -1 ? [made, removed] : [];
+        }
+
+        /**
          * Delete a Passage, cancelling what was never sent. Resolves null when
          * the capture itself was never sent.
          * @param {unknown} passageId
@@ -4707,6 +4733,9 @@
                     const creation = mine.find(row => row.operation === 'CREATE_PASSAGE');
                     if (creation && mine.every(neverSent) && !corrections.length) {
                         for (const row of mine) await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+                        for (const row of keptAnnotationWrites(rows, creation)) {
+                            await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+                        }
                         setResult(null);
                         return;
                     }

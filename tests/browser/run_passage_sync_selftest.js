@@ -294,6 +294,17 @@ async function anUnsentAnnotationThatACaptureNamesIsSentBeforeItsDeletion() {
     globalThis.prksSetPendingPdfAnnotations([]);
     await store.savePdfAnnotation(WORK, null, absent);
 
+    const kept = newStore();
+    await kept.savePdfAnnotation(WORK, { annotation_id: annotation, annotation: body }, absent);
+    const one = await kept.createPassage(capture({ annotation_id: annotation }));
+    const two = await kept.createPassage(capture({ annotation_id: annotation }));
+    await kept.savePdfAnnotation(WORK, null, absent);
+    await kept.deletePassage(one.entity_id, { work_id: WORK, label: "one" });
+    assert.deepEqual((await kept.listOperations()).map(row => row.operation),
+        ["CREATE_PDF_ANNOTATION", "CREATE_PASSAGE", "DELETE_PDF_ANNOTATION"], "another capture still needs the annotation");
+    await kept.deletePassage(two.entity_id, { work_id: WORK, label: "two" });
+    assert.deepEqual(await kept.listOperations(), [], "with no capture left, the annotation is never sent");
+
     const alone = "AN-" + "6".repeat(32);
     const none = Object.assign({}, absent, { annotation_id: alone });
     await store.savePdfAnnotation(WORK, { annotation_id: alone, annotation: Object.assign({}, body, { id: alone }) }, none);
