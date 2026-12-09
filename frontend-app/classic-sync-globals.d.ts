@@ -50,6 +50,7 @@ declare var prksIsWorkFolderStateShape: ((value: unknown, id: string) => value i
 declare var prksIsWorkPlaylistStateShape: ((value: unknown, id: string) => value is PrksWorkPlaylistState) | undefined
 declare var prksNewFolderState: ((id: string) => PrksRecord) | undefined
 declare var prksNewPositionState: ((id: string) => PrksRecord) | undefined
+declare var prksPassagesInServerOrder: ((a: PrksRow, b: PrksRow) => number) | undefined
 declare var prksNewConceptState: ((id: string, concept: PrksRow) => PrksRecord) | undefined
 declare var prksNewPlaylistState: ((id: string) => PrksRecord) | undefined
 declare var prksNewPersonGroupState: ((id: string) => PrksRecord) | undefined

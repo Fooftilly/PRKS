@@ -3029,6 +3029,8 @@ var prksI18nEnglish = (function() {
 				"fileIn": "File in {{where}}",
 				"removeFromFolder": "Remove from its folder",
 				"createPosition": "Create position \"{{name}}\"",
+				"createPassage": "Save passage \"{{quote}}\"",
+				"passageTitle": "Passage title",
 				"createArgument": "Create argument \"{{name}}\" with {{sources}} and {{targets}}",
 				"createStance": "Create stance \"{{name}}\" with {{sources}} and {{targets}}",
 				"replaceSources_one": "Replace ordered source list with {{count}} source",
@@ -3062,6 +3064,8 @@ var prksI18nEnglish = (function() {
 				"deleteFolderUnnamed": "Delete a folder",
 				"deletePosition": "Delete position \"{{name}}\"",
 				"deletePositionUnnamed": "Delete a position",
+				"deletePassage": "Delete passage \"{{name}}\"",
+				"deletePassageUnnamed": "Delete a passage",
 				"deleteArgument": "Delete argument or stance \"{{name}}\"",
 				"deleteArgumentUnnamed": "Delete an argument or stance",
 				"deleteConcept": "Delete concept \"{{name}}\"",
@@ -3121,6 +3125,17 @@ var prksI18nEnglish = (function() {
 				"entityNotFound": "It no longer exists on the server.",
 				"invalidEnvelope": "The server does not accept one of its values. A name or text may be too long.",
 				"concept": { "parentNotFound": "A concept it would go under no longer exists." },
+				"passage": {
+					"sourceChanged": "The file or its page labels changed before the passage was saved. Capture the passage again.",
+					"sourceNotFound": "The file of this passage no longer exists on the server.",
+					"sourceUnavailable": "The file of this passage is in the trash or is not stored yet.",
+					"sourceUnreadable": "The server cannot read this file as a PDF.",
+					"correctedNotFound": "The passage it corrects is no longer on this file.",
+					"annotationNotFound": "The annotation it was made from is no longer on this file.",
+					"tooMany": "This file has too many passages.",
+					"pageOutOfRange": "The file on the server does not have these pages.",
+					"titleChanged": "The title of this passage changed somewhere else."
+				},
 				"folder": {
 					"parentNotFound": "The folder it would go inside no longer exists.",
 					"parentCycle": "That would put the folder inside one of its own subfolders."
@@ -3531,6 +3546,9 @@ var prksI18nEnglish = (function() {
 			"delete": {
 				"title": "Delete file?",
 				"message": "This permanently deletes the file and cannot be undone, and unsaved Research Notes and Reminders text for it can be lost. Once the deletion is confirmed, drafts this browser kept for the file are removed where that is safe; a draft another open or unresponsive tab still holds stays until it can be removed safely.",
+				"passages_one": "It also deletes {{count}} Passage on its files.",
+				"passages_other": "It also deletes {{count}} Passages on its files.",
+				"passagesUnknown": "It also deletes any Passages on its files.",
 				"confirm": "Delete file",
 				"failed": "Error deleting file!"
 			},

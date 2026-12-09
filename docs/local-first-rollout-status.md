@@ -152,7 +152,13 @@ _(none)_
 
 ### Implemented, but with no control in the app
 
-_(none — `DELETE_PLAYLIST` is offered from Playlist detail via Delete playlist.)_
+* **Passages.** `CREATE_PASSAGE`, `SET_PASSAGE_FIELDS` and `DELETE_PASSAGE`
+  have queue writers, a pending overlay and ACK reconciliation of a Work's
+  cached Passage list. No page captures, lists or edits a Passage yet, so no
+  E2E test drives the queue. Node selftests cover the store, the overlay and
+  the ACK paths. A capture is immutable; `title` is its one revisioned field.
+
+`DELETE_PLAYLIST` is offered from Playlist detail via Delete playlist.
 
 ### Deliberately not built, because it would be new product semantics
 

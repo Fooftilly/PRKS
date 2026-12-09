@@ -1,0 +1,275 @@
+/**
+ * Passages: the pending overlay of a Work's Passage list and the three
+ * operation shapes.
+ *
+ * A projection over the durable operation list. Nothing here writes a pending
+ * value into the disposable cache.
+ */
+(function (root) {
+    'use strict';
+
+    const CREATE_REFUSALS = Object.freeze([
+        'SOURCE_CHANGED', 'SOURCE_NOT_FOUND', 'SOURCE_UNAVAILABLE', 'SOURCE_UNREADABLE',
+        'CORRECTED_PASSAGE_NOT_FOUND', 'ANNOTATION_NOT_FOUND', 'TOO_MANY_PASSAGES', 'PAGE_OUT_OF_RANGE',
+    ]);
+
+    function isRevision(value) {
+        return Number.isSafeInteger(value) && value >= 0;
+    }
+
+    function unsettled(operations, operation) {
+        return (operations || []).filter(op => op && op.entity_type === 'passage' &&
+            op.operation === operation && op.status !== 'acknowledged');
+    }
+
+    /* A refused deletion stops hiding its entity: see
+     * `prksDurableDeletionAwaitsServer` in local-store.js for why. */
+    const awaitsServer = function (op) {
+        const shared = root.prksDurableDeletionAwaitsServer;
+        return typeof shared === 'function' ? shared(op)
+            : !!op && op.status !== 'acknowledged' && op.status !== 'conflict';
+    };
+
+    function workOf(op) {
+        const context = op && op.local_context;
+        return context && typeof context.work_id === 'string' ? context.work_id : null;
+    }
+
+    /* The server gives a time as UTC `YYYY-MM-DD HH:MM:SS`; rows are ordered by that text. */
+    function serverTime(iso) {
+        const at = new Date(typeof iso === 'string' ? iso : NaN);
+        return Number.isNaN(at.getTime()) ? '' : at.toISOString().slice(0, 19).replace('T', ' ');
+    }
+
+    /** A capture that waits for the server, as a row of its Work's list. */
+    function rowFromOp(op) {
+        if (!op || op.operation !== 'CREATE_PASSAGE' || typeof op.entity_id !== 'string') return null;
+        const payload = op.payload && typeof op.payload === 'object' ? op.payload : {};
+        const context = op.local_context && typeof op.local_context === 'object' ? op.local_context : {};
+        const label = name => (typeof context[name] === 'string' ? context[name] : '');
+        const at = serverTime(op.created_at);
+        return {
+            id: op.entity_id, pending: true,
+            work_id: workOf(op), manifestation_id: null, asset_id: payload.asset_id,
+            asset_state: 'active', source_sha256: null, source_state: 'current',
+            page_index_start: payload.page_index_start, page_index_end: payload.page_index_end,
+            page_label_start: label('page_label_start'), page_label_end: label('page_label_end'),
+            current_page_label_start: label('page_label_start'),
+            current_page_label_end: label('page_label_end'),
+            quote: payload.quote, prefix: payload.prefix, suffix: payload.suffix,
+            geometry: payload.geometry, capture_method: payload.capture_method,
+            capture_detail: payload.capture_detail, annotation_id: payload.annotation_id,
+            corrects_passage_id: payload.corrects_passage_id, corrected_by: [],
+            title: payload.title, revision: 0, created_at: at, updated_at: at,
+        };
+    }
+
+    /* `COLLATE "C"` on the server orders ids by code unit. */
+    function byCodeUnit(a, b) {
+        return a === b ? 0 : a < b ? -1 : 1;
+    }
+
+    /* The order of `GET /api/works/{id}/passages`. */
+    function inServerOrder(a, b) {
+        return byCodeUnit(String(a.asset_id), String(b.asset_id)) ||
+            (a.page_index_start - b.page_index_start) ||
+            byCodeUnit(String(a.created_at), String(b.created_at)) ||
+            byCodeUnit(String(a.id), String(b.id));
+    }
+
+    /**
+     * The Passages of a Work as the user should see them: the rows last read,
+     * the captures that wait, the titles that wait, without the Passages
+     * whose deletion waits. `rows` that were never read stay as they are.
+     */
+    function effectiveWorkPassages(rows, operations, workId) {
+        if (!Array.isArray(rows)) return rows;
+        const byId = new Map(rows.map(row => [row && row.id, row]));
+        const creates = unsettled(operations, 'CREATE_PASSAGE').filter(awaitsServer);
+        creates.forEach(function (op) {
+            if (workOf(op) !== workId || byId.has(op.entity_id)) return;
+            const row = rowFromOp(op);
+            if (row) byId.set(row.id, row);
+        });
+        creates.forEach(function (op) {
+            const corrected = byId.get(op.payload && op.payload.corrects_passage_id);
+            if (!corrected || corrected.corrected_by.indexOf(op.entity_id) !== -1) return;
+            byId.set(corrected.id, Object.assign({}, corrected,
+                { corrected_by: corrected.corrected_by.concat([op.entity_id]) }));
+        });
+        unsettled(operations, 'SET_PASSAGE_FIELDS').filter(awaitsServer)
+            .slice().sort((a, b) => (a.sequence || 0) - (b.sequence || 0))
+            .forEach(function (op) {
+                const row = byId.get(op.entity_id);
+                const title = op.payload && op.payload.fields && op.payload.fields.title;
+                if (row && typeof title === 'string') byId.set(row.id, Object.assign({}, row, { title: title }));
+            });
+        const gone = new Set(unsettled(operations, 'DELETE_PASSAGE').filter(awaitsServer).map(op => op.entity_id));
+        if (!gone.size) return Array.from(byId.values()).filter(Boolean).sort(inServerOrder);
+        /* The server clears what names a deleted Passage. */
+        return Array.from(byId.values()).filter(row => row && !gone.has(row.id)).map(function (row) {
+            const by = Array.isArray(row.corrected_by) ? row.corrected_by : [];
+            const corrects = gone.has(row.corrects_passage_id);
+            if (!corrects && !by.some(id => gone.has(id))) return row;
+            return Object.assign({}, row, { corrected_by: by.filter(id => !gone.has(id)) },
+                corrects ? { corrects_passage_id: null } : {});
+        }).sort(inServerOrder);
+    }
+
+    function isPassageList(value) {
+        return Array.isArray(value) && value.every(row => row && typeof row === 'object' &&
+            typeof row.id === 'string' && isRevision(row.revision));
+    }
+
+    /** The Passages of a Work from the server, or from the cache offline. */
+    function readWorkPassages(workId, options) {
+        return root.prksOfflineReadEntity('work-passages', workId,
+            '/api/works/' + encodeURIComponent(workId) + '/passages',
+            Object.assign({}, options || {}, { validate: isPassageList }));
+    }
+
+    /* ---- durable writers ---- */
+
+    function sync() {
+        const runtime = root.prksSync;
+        if (!runtime || !runtime.store) throw new Error('Passages are not available.');
+        return runtime;
+    }
+
+    /**
+     * How many Passages a delete of the Work removes, or null when only the
+     * server can tell: a cached list can miss captures made elsewhere. The
+     * server names their ids only, so no file of the Work is read.
+     */
+    async function countWorkPassages(workId) {
+        try {
+            const store = sync().store;
+            const before = waitingPassageOps(await store.listOperations());
+            const res = await root.prksRequest('/api/works/' + encodeURIComponent(workId) + '/passage-ids');
+            const body = res && res.ok ? await res.json() : null;
+            if (!body || !Array.isArray(body.ids) || !body.ids.every(id => typeof id === 'string')) return null;
+            const operations = await store.listOperations();
+            // An operation the server answered during the read may be in neither the list nor the queue.
+            if (waitingPassageOps(operations) !== before) return null;
+            const ids = new Set(body.ids);
+            unsettled(operations, 'CREATE_PASSAGE').filter(awaitsServer)
+                .forEach(op => { if (workOf(op) === workId) ids.add(op.entity_id); });
+            unsettled(operations, 'DELETE_PASSAGE').filter(awaitsServer).forEach(op => ids.delete(op.entity_id));
+            return ids.size;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function waitingPassageOps(operations) {
+        return (operations || []).filter(op => op && op.entity_type === 'passage' && awaitsServer(op))
+            .map(op => op.op_id).sort().join(' ');
+    }
+
+    async function write(run) {
+        const runtime = sync();
+        const op = await run(runtime.store);
+        if (typeof runtime.changed === 'function') runtime.changed();
+        return op;
+    }
+
+    const createPassageDurably = capture => write(store => store.createPassage(capture));
+    const savePassageTitleDurably = (passageId, title, observed, workId) =>
+        write(store => store.savePassageTitle(passageId, title, observed, workId));
+    const deletePassageDurably = (passageId, context) =>
+        write(store => store.deletePassage(passageId, context));
+
+    /* ---- sync handlers ---- */
+
+    function names(data, op) {
+        return !!data && data.passage_id === op.entity_id;
+    }
+
+    const waits = op => op.status === 'pending' || op.status === 'syncing';
+
+    /* An edit of an unsent annotation write replaces it under another
+     * operation id, so the capture is ordered by the annotation, not by an id.
+     * A deletion queued after the capture waits for it instead. */
+    function createReadyToSend(capture, byId) {
+        const annotation = capture.payload && capture.payload.annotation_id;
+        if (!annotation) return true;
+        const workId = capture.local_context && capture.local_context.work_id;
+        for (const other of byId.values()) {
+            if (other.entity_type !== 'work' || other.entity_id !== workId || !other.payload ||
+                other.payload.annotation_id !== annotation || !waits(other)) continue;
+            if (other.operation === 'DELETE_PDF_ANNOTATION' && (other.sequence || 0) > (capture.sequence || 0)) continue;
+            return false;
+        }
+        return true;
+    }
+
+    /* Titles and corrections that name the Passage settle before its
+     * deletion. Their success is not needed: a refused one must not hold it. */
+    function deleteReadyToSend(deletion, byId) {
+        for (const other of byId.values()) {
+            if (other.entity_type !== 'passage' || !waits(other)) continue;
+            if (other.operation === 'SET_PASSAGE_FIELDS' && other.entity_id === deletion.entity_id) return false;
+            if (other.operation === 'CREATE_PASSAGE' && other.payload &&
+                other.payload.corrects_passage_id === deletion.entity_id) return false;
+        }
+        return true;
+    }
+
+    const createHandler = {
+        readyToSend: createReadyToSend,
+        isResult: function (data, op) {
+            if (!names(data, op)) return false;
+            if (data.code !== 'ACKNOWLEDGED') return CREATE_REFUSALS.indexOf(data.code) !== -1;
+            if (typeof data.changed !== 'boolean' || !isRevision(data.server_revision)) return false;
+            return !data.changed || (!!data.passage && data.passage.id === data.passage_id &&
+                typeof data.passage.work_id === 'string');
+        },
+        terminal: data => ({ conflict: { code: data.code } }),
+        failDependentsOnConflict: true,
+        reconcile: (data, op) => root.prksOfflineReconcileCreatedPassage(data, op),
+    };
+
+    const fieldsHandler = {
+        isResult: function (data, op) {
+            if (!names(data, op)) return false;
+            switch (data.code) {
+                case 'ACKNOWLEDGED':
+                    return typeof data.changed === 'boolean' && isRevision(data.server_revision);
+                case 'REVISION_CONFLICT': case 'FUTURE_REVISION':
+                    return isRevision(data.current_revision);
+                case 'ENTITY_NOT_FOUND':
+                    return true;
+                default: return false;
+            }
+        },
+        terminal: function (data) {
+            const out = { code: data.code };
+            if (isRevision(data.current_revision)) out.current_revision = data.current_revision;
+            return { conflict: out };
+        },
+        reconcile: (data, op) => root.prksOfflineReconcilePassageFields(data, op),
+    };
+
+    const deleteHandler = {
+        readyToSend: deleteReadyToSend,
+        isResult: (data, op) => names(data, op) && data.code === 'ACKNOWLEDGED' &&
+            typeof data.changed === 'boolean',
+        terminal: data => ({ conflict: { code: data.code } }),
+        reconcile: (data, op) => root.prksOfflineReconcileDeletedPassage(data, op),
+    };
+
+    Object.assign(root, {
+        prksPassageRowFromOp: rowFromOp,
+        prksPassagesInServerOrder: inServerOrder,
+        prksEffectiveWorkPassages: effectiveWorkPassages,
+        prksIsPassageList: isPassageList,
+        prksReadWorkPassages: readWorkPassages,
+        prksCountWorkPassages: countWorkPassages,
+        prksCreatePassageDurably: createPassageDurably,
+        prksSavePassageTitleDurably: savePassageTitleDurably,
+        prksDeletePassageDurably: deletePassageDurably,
+        prksPassageCreateSyncHandler: createHandler,
+        prksPassageFieldsSyncHandler: fieldsHandler,
+        prksPassageDeleteSyncHandler: deleteHandler,
+    });
+})(typeof window === 'undefined' ? globalThis : window);

@@ -42,6 +42,7 @@ interface PrksCacheEntities {
   'work-metadata-state': PrksFieldRevisions
   'folder-state': PrksFieldRevisions
   'position-state': PrksFieldRevisions
+  'work-passages': PrksRow[]
   'argument-state': PrksArgumentState
   'concept-state': PrksConceptState
   'playlist-state': PrksPlaylistState
@@ -323,6 +324,11 @@ interface PrksPositionAck extends PrksAckBase {
   readonly position_id: string
   readonly position?: PrksRow
   readonly field?: unknown
+}
+
+interface PrksPassageAck extends PrksAckBase {
+  readonly passage_id: string
+  readonly passage?: PrksRow
 }
 
 interface PrksArgumentAck extends PrksAckBase {
