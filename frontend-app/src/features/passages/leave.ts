@@ -14,14 +14,13 @@ interface Owner {
 export async function assessPassageTitleLeave(ctx: unknown): Promise<LeaveAssessResult> {
   const owner = ctx && typeof ctx === 'object' ? (ctx as Owner) : null
   const held = owner?.ui?.[DRAFT_KEY] as (TitleDraft & { generation?: unknown }) | undefined
-  if (!owner?.ui || !held || held.generation !== owner.generation || held.value === held.base.title) return null
+  if (!owner || !held || held.generation !== owner.generation || held.value === held.base.title) return null
   const blocked = { status: 'rejected-unsaved-edit', feature: FEATURE } as const
   const confirm = window.prksConfirmUnsavedRouteLeave
   if (typeof confirm !== 'function') return blocked
+  // No side effect: another pane can still reject a batch. A new route generation retires the draft.
   const ok = await confirm({ title: t('passages.discardTitle'), message: t('passages.discardBody') })
-  if (!ok) return blocked
-  delete owner.ui[DRAFT_KEY]
-  return null
+  return ok ? null : blocked
 }
 
 export function registerPassageTitleLeave(root: Window & typeof globalThis): void {

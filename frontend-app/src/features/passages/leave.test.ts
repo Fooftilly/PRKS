@@ -39,7 +39,8 @@ describe('Passage title leave', () => {
     expect(owner.ui.passageTitleDraft).toBeDefined()
     window.prksConfirmUnsavedRouteLeave = vi.fn(async () => true)
     expect(await assessPassageTitleLeave(owner)).toBeNull()
-    expect(owner.ui.passageTitleDraft).toBeUndefined()
+    // A batch can still be rejected by another pane: the draft stays until its pane moves on.
+    expect(owner.ui.passageTitleDraft).toBeDefined()
   })
 
   it('blocks without a confirmation dialog', async () => {
