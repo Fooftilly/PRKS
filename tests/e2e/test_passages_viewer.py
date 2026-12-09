@@ -132,10 +132,9 @@ class PassageViewerTests(unittest.TestCase):
 
         _server, page, _context = self.start(
             lambda page: page.route("**/api/assets/*/pages", other_bytes))
-        for _ in range(100):
-            if answers:
-                break
-            page.wait_for_timeout(100)
+        page.wait_for_function(
+            "() => performance.getEntriesByType('resource').some(e => /\\/api\\/assets\\/[^/]+\\/pages/.test(e.name))",
+            timeout=10000)
         self.assertTrue(answers, "the reader never read the document")
         # The reader's own read settles before this second one does.
         page.evaluate("id => prksReadAssetPages(id).then(() => new Promise(done => setTimeout(done, 0)))",
