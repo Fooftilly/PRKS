@@ -392,27 +392,17 @@
     }
 
     async function readPersonGroupState(groupId, options) {
-        const result = await root.prksOfflineReadEntity('person-group-state', groupId,
+        return root.prksOfflineReadEntity('person-group-state', groupId,
             '/api/person-groups/' + encodeURIComponent(groupId) + '/sync-state',
             Object.assign({}, options || {},
                 { validate: v => isGroupStateShape(v, groupId) }));
-        if (result.value !== null && !isGroupStateShape(result.value, groupId)) {
-            await root.prksOfflineInvalidateEntity('person-group-state', groupId);
-            return { value: null, source: 'unavailable', cachedAt: null };
-        }
-        return result;
     }
 
     async function readPersonGroupsStateForPerson(personId, options) {
-        const result = await root.prksOfflineReadEntity('person-group-memberships', personId,
+        return root.prksOfflineReadEntity('person-group-memberships', personId,
             '/api/persons/' + encodeURIComponent(personId) + '/group-state',
             Object.assign({}, options || {},
                 { validate: v => isPersonGroupStateShape(v, personId) }));
-        if (result.value !== null && !isPersonGroupStateShape(result.value, personId)) {
-            await root.prksOfflineInvalidateEntity('person-group-memberships', personId);
-            return { value: null, source: 'unavailable', cachedAt: null };
-        }
-        return result;
     }
 
     /** Every field at revision 0, for a group the server has never seen. */

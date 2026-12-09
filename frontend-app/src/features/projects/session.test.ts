@@ -491,13 +491,10 @@ describe('Research Projects session', () => {
     expect(el.textContent).toContain('Research Project not found.')
   })
 
-  it('removes the copy this device kept once PRKS answers that the Project is gone', async () => {
+  it('answers no title once PRKS answers that the Project is gone', async () => {
     window.prksOfflineReadEntity = vi.fn(async () => ({ value: null, source: 'server' as const }))
-    window.prksOfflineInvalidateEntity = vi.fn(async () => true)
     registerProjectsBridge(window)
     await expect(window.prksReadProjectTitle?.('RP-9')).resolves.toBeNull()
-    expect(window.prksOfflineInvalidateEntity).toHaveBeenCalledWith('project', 'RP-9')
-    delete window.prksOfflineInvalidateEntity
   })
 
   it('sends nothing when the picker closes without a pick', async () => {

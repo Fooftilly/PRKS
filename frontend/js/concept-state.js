@@ -323,15 +323,10 @@
     }
 
     async function readConceptState(conceptId, options) {
-        const result = await root.prksOfflineReadEntity('concept-state', conceptId,
+        return root.prksOfflineReadEntity('concept-state', conceptId,
             '/api/concepts/' + encodeURIComponent(conceptId) + '/sync-state',
             Object.assign({}, options || {},
                 { validate: v => isConceptStateShape(v, conceptId) }));
-        if (result.value !== null && !isConceptStateShape(result.value, conceptId)) {
-            await root.prksOfflineInvalidateEntity('concept-state', conceptId);
-            return { value: null, source: 'unavailable', cachedAt: null };
-        }
-        return result;
     }
 
     /** The state a Concept created here has, before any server has seen it. */

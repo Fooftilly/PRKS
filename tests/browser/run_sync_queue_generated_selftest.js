@@ -707,7 +707,6 @@ async function createDevice(server) {
         const held = await cache.getEntity(kind, id);
         return { value: held ? held.value : null, source: device.pinSource };
     };
-    globalThis.prksOfflineInvalidateEntity = (kind, id) => cache.deleteEntity(kind, id);
     return device;
 }
 

@@ -563,7 +563,6 @@ async function theBaseIsAcknowledgedAndNeverGuessed() {
      * UNKNOWN, not empty: guessing revision 0 would overwrite whatever another
      * device wrote. */
     globalThis.prksOfflineReadEntity = async () => ({ value: null, source: "unavailable" });
-    globalThis.prksOfflineInvalidateEntity = async () => true;
     assert.equal(await globalThis.prksAcknowledgedPersonGroupBase("PG-UNKNOWN", ops), null);
 }
 
@@ -593,7 +592,6 @@ async function anOlderSessionCannotCommitAMembershipDuringTheRead() {
         (await store.listOperations()).some(r => r.payload && r.payload.person_id === "P-B"),
         false, "the older session did not insert a membership");
 
-    globalThis.prksOfflineInvalidateEntity = async () => {};
     const cachedGroupState = async (kind, id) => {
         if (kind !== "person-group-state") return { value: null, source: "unavailable" };
         return {
@@ -888,12 +886,10 @@ async function serverRevisionsNeverPairWithCachedValues() {
     const previous = {
         read: globalThis.prksOfflineReadEntity,
         peek: globalThis.prksOfflinePeekEntity,
-        cache: globalThis.prksOfflineCacheEntity,
         merge: globalThis.prksOfflineMergeEntity,
     };
     const held = new Map();
     globalThis.prksOfflinePeekEntity = async (kind, id) => held.get(kind + ":" + id) || null;
-    globalThis.prksOfflineCacheEntity = async (kind, id, value) => { held.set(kind + ":" + id, value); return true; };
     globalThis.prksOfflineMergeEntity = async (kind, id, merge) => {
         const next = merge(held.get(kind + ":" + id) || null);
         if (next != null) held.set(kind + ":" + id, next);
@@ -973,7 +969,6 @@ async function serverRevisionsNeverPairWithCachedValues() {
     } finally {
         globalThis.prksOfflineReadEntity = previous.read;
         globalThis.prksOfflinePeekEntity = previous.peek;
-        globalThis.prksOfflineCacheEntity = previous.cache;
         globalThis.prksOfflineMergeEntity = previous.merge;
     }
 }

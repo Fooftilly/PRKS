@@ -1125,6 +1125,16 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
         self.assertIn("offline instance domain mark checks passed", proc.stdout)
 
+    def test_the_runtime_decides_what_cached_values_it_serves(self):
+        node = shutil.which("node")
+        assert node is not None, "node is required for offline runtime tests"
+        proc = subprocess.run(
+            [node, os.path.join(_PROJECT_DIR, "tests", "browser", "run_cache_acceptance_selftest.js")],
+            cwd=_PROJECT_DIR, capture_output=True, text=True, check=False, timeout=60,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
+        self.assertIn("cache acceptance checks passed", proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

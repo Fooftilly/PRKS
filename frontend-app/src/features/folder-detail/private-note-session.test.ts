@@ -67,7 +67,6 @@ type W = {
   prksRefreshPendingFolderNotes: () => Promise<unknown>
   prksBindFolderPrivateNotesSync: (owner: Ctx) => void
   prksOfflineReadEntity: (kind: string, id: string, url: string, options?: unknown) => Promise<unknown>
-  prksOfflineInvalidateEntity: () => Promise<boolean>
   prksDurableOperationsOrNone: () => Promise<unknown[]>
   prksSync?: unknown
 }
@@ -122,7 +121,6 @@ function installEnvironment() {
     bodyReads.push(options)
     return { value: folder(id), source: reads.body, cachedAt: reads.body === 'server' ? ++clock : cachedAt.body }
   }
-  w.prksOfflineInvalidateEntity = async () => true
   w.prksDurableOperationsOrNone = async () => queue.store.listOperations()
   w.prksSync = queue
 }
