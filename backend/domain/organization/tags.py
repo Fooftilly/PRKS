@@ -316,6 +316,16 @@ def lock_for_change(scope: LibraryScope, tag_ids: list[str]) -> dict[str, str]:
     return {str(found["id"]): str(found["name"]) for found in rows}
 
 
+def lock_for_merge(scope: LibraryScope, source: str, target: str) -> dict[str, str]:
+    """Lock the drafts that carry ``source``, then both Tags; as :func:`lock_for_change`.
+
+    A draft save locks its item before the Tags it names, so the merge
+    takes the same order.
+    """
+    drafts.hold_tagged(scope, source)
+    return lock_for_change(scope, [source, target])
+
+
 def _hold_linked(scope: LibraryScope, tag_id: str) -> dict[links.Link, list[str]]:
     """Hold the owners linked to the (locked) Tag, then read the links again.
 
@@ -386,8 +396,7 @@ def merge(scope: LibraryScope, source: str, target: str, new_alias_id: str) -> d
         raise ValueError("source_tag_id and target_tag_id are required")
     if source == target:
         raise ValueError("cannot merge a tag into itself")
-    drafts.hold_tagged(scope, source)
-    names = lock_for_change(scope, [source, target])
+    names = lock_for_merge(scope, source, target)
     if source not in names or target not in names:
         raise ValueError("tag not found")
     linked = _hold_linked(scope, source)

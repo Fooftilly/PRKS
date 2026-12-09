@@ -510,6 +510,58 @@ class EditTests(QueueTestCase):
         self.assertEqual((moved["revision"], [tag["id"] for tag in moved["draft"]["tags"]]),
                          (edited["revision"] + 1, [target]))
 
+    def test_a_synced_tag_merge_takes_the_draft_before_the_tags(self) -> None:
+        from datetime import datetime, timezone
+
+        from backend.db import database
+        from backend.sync.handlers import tag as tag_handlers
+
+        item = self.ready()
+        source = tag_commands.create(self.db, self.ctx, "logic")["id"]
+        target = tag_commands.create(self.db, self.ctx, "maths")["id"]
+        self.edit(item["id"], 0, {"tags": [{"id": source}]})
+        op = {"entity_id": source, "payload": {"target_tag_id": target}}
+        ctx = self.actor.context
+        merged: dict[str, Any] = {}
+        failures: list[Optional[str]] = []
+        retryable = database.is_retryable
+
+        def recorded(exc: BaseException) -> bool:
+            failures.append(getattr(exc, "sqlstate", None))
+            return retryable(exc)
+
+        def merge_tags() -> None:
+            try:
+                with facade_context.acting_as(ctx):
+                    merged["answer"] = library_command(
+                        self.db, ctx, Capability.EDIT_LIBRARY,
+                        lambda scope: tag_handlers.apply_merge(scope, op, datetime.now(timezone.utc), None),
+                        isolation=Isolation.SERIALIZABLE)
+            except BaseException as exc:  # noqa: BLE001 - returned to the test
+                merged["answer"] = exc
+
+        thread = threading.Thread(target=merge_tags)
+
+        def edit_while_the_merge_waits(scope: LibraryScope) -> dict[str, Any]:
+            # The draft is held as a save holds it, before the Tags it names.
+            scope.execute("SELECT id FROM prks.processing_items WHERE library_id = %(library_id)s"
+                          " AND id = %(item_id)s FOR NO KEY UPDATE", {"item_id": item["id"]})
+            if not thread.is_alive():
+                thread.start()
+                self.wait_for_lock_waiter()
+            return items.update(scope, item["id"], 1, items.parse_update({"tags": [{"id": target}]}))
+
+        with mock.patch.object(database, "is_retryable", side_effect=recorded):
+            with facade_context.acting_as(ctx):
+                edited = library_command(self.db, ctx, Capability.EDIT_LIBRARY, edit_while_the_merge_waits,
+                                         isolation=Isolation.SERIALIZABLE)
+            thread.join(30)
+        self.assertNotIn("40P01", failures)
+        self.assertEqual(merged["answer"][0], 200, merged["answer"])
+        after = require(self.get(item["id"]))
+        self.assertEqual((after["revision"], [tag["id"] for tag in after["draft"]["tags"]]),
+                         (edited["revision"], [target]))
+
     def test_a_work_tag_edit_never_takes_a_draft_tag(self) -> None:
         item = self.ready()
         tag = tag_commands.create(self.db, self.ctx, "staged only")["id"]
