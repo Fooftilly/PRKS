@@ -28,6 +28,50 @@ export function passageSelection(formatted: readonly PageSelection[], text: unkn
     return { text: text.map((part) => (typeof part === 'string' ? part : '')), pages };
 }
 
+export interface PrksTextSlice {
+    pageIndex: number;
+    charIndex: number;
+    charCount: number;
+}
+
+type Glyph = { x: number; y: number; width: number; height: number };
+type PageGeometry = { runs: { charStart: number; glyphs: Glyph[] }[] };
+
+/**
+ * The characters of a page whose centre lies in one of the rectangles, as
+ * slices of consecutive characters in text order. Each rectangle is two
+ * corners in the space annotations use.
+ */
+export function textSlicesUnder(
+    pageIndex: number,
+    geometry: PageGeometry | null | undefined,
+    rects: readonly unknown[],
+): PrksTextSlice[] {
+    const boxes = rects.filter(
+        (rect): rect is number[] => Array.isArray(rect) && rect.length === 4 && rect.every(Number.isFinite),
+    );
+    if (!geometry || !boxes.length) return [];
+    const under: number[] = [];
+    for (const run of geometry.runs) {
+        run.glyphs.forEach((glyph, offset) => {
+            const x = glyph.x + glyph.width / 2;
+            const y = glyph.y + glyph.height / 2;
+            if (boxes.some((box) => x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3])) {
+                under.push(run.charStart + offset);
+            }
+        });
+    }
+    under.sort((a, b) => a - b);
+    const slices: PrksTextSlice[] = [];
+    for (const index of under) {
+        const last = slices[slices.length - 1];
+        if (last && index < last.charIndex + last.charCount) continue;
+        if (last && index === last.charIndex + last.charCount) last.charCount += 1;
+        else slices.push({ pageIndex, charIndex: index, charCount: 1 });
+    }
+    return slices;
+}
+
 type ReadText = (done: (text: unknown) => void, failed: () => void) => void;
 
 /** The host answers true once the capture waits in the durable queue. */

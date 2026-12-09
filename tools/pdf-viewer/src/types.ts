@@ -108,6 +108,12 @@ export interface PrksPdfViewerHandle {
     deselectAnnotation(): void;
     onAnnotationEvent(callback: (event: PrksAnnotationEvent) => void): () => void;
     saveCopy(): Promise<ArrayBuffer>;
+    /**
+     * The text of one page under the rectangles, one part for each run of
+     * consecutive characters. Each rectangle is two corners in the space
+     * annotations use. Empty when the page has no text there.
+     */
+    readTextUnder(pageIndex: number, rects: readonly number[][]): Promise<string[]>;
     getDocumentId(): string | null;
     isSelecting(): boolean;
     /**

@@ -466,6 +466,38 @@ async function aSelectionBecomesACapture() {
     assert.deepEqual(op.local_context, { work_id: WORK, page_label_start: "ii", page_label_end: "1" });
 }
 
+async function aMarkupAnnotationBecomesACaptureThatNamesIt() {
+    const box = (x, y, width, height) => ({ origin: { x, y }, size: { width, height } });
+    const raw = { id: "ann-1", pageIndex: 2, rect: box(10, 20, 100, 24), segmentRects: [box(10, 20, 100, 12), box(10, 32, 40, 12)] };
+    const rects = globalThis.prksPassageRectsOfAnnotation(raw);
+    assert.deepEqual(rects, [[10, 20, 110, 32], [10, 32, 50, 44]]);
+    assert.deepEqual(globalThis.prksPassageRectsOfAnnotation({ rect: box(1, 2, 3, 4) }), [[1, 2, 4, 6]],
+        "an annotation without segments has its bounding rectangle");
+    assert.deepEqual(globalThis.prksPassageRectsOfAnnotation({ segmentRects: [box(1, 2, 0, 4)] }), []);
+    assert.deepEqual(globalThis.prksPassageRectsOfAnnotation(null), []);
+
+    // Only text markup marks text: a shape around a paragraph never did.
+    const quotable = globalThis.prksPassageQuotableAnnotation;
+    assert.equal(quotable(raw), true, "segments are text markup");
+    assert.equal(quotable({ type: 9, rect: box(1, 2, 3, 4) }), true, "a highlight");
+    assert.equal(quotable({ type: 12, rect: box(1, 2, 3, 4) }), true, "a strikeout");
+    assert.equal(quotable({ subtype: "Underline", rect: box(1, 2, 3, 4) }), true);
+    assert.equal(quotable({ type: 5, rect: box(1, 2, 300, 400) }), false, "a square");
+    assert.equal(quotable({ type: "circle", rect: box(1, 2, 300, 400) }), false);
+    assert.equal(quotable({ type: 15, inkList: [[1, 2]] }), false, "ink");
+    assert.equal(quotable(null), false);
+
+    const made = globalThis.prksPassageCaptureFromSelection(WORK, SOURCE,
+        { text: ["under the", "highlight"], pages: [{ pageIndex: 2, rects: rects }] }, "ann-1");
+    assert.equal(made.annotation_id, "ann-1");
+    assert.equal(made.quote, "under the highlight");
+    const store = newStore();
+    const op = await store.createPassage(made);
+    assert.equal(op.payload.annotation_id, "ann-1");
+    assert.equal(globalThis.prksPassageCaptureFromSelection(WORK, SOURCE,
+        { text: ["words"], pages: [{ pageIndex: 2, rects: rects }] }).annotation_id, undefined);
+}
+
 async function aSelectionWithoutTextOrPlaceIsNoCapture() {
     const from = selection => globalThis.prksPassageCaptureFromSelection(WORK, SOURCE, selection);
     assert.equal(from({ text: ["  ", ""], pages: [{ pageIndex: 0, rects: [[1, 2, 3, 4]] }] }), null);
@@ -501,6 +533,26 @@ async function theDocumentOfAFileIsReadThroughTheCache() {
 }
 
 /* ---- title ---- */
+
+async function aChangedSourceDropsWhatWasReadAndTellsTheLists() {
+    const marks = [];
+    const heard = [];
+    const before = globalThis.prksOfflineMarkEntityChanged;
+    globalThis.prksOfflineMarkEntityChanged = (kind, id) => { marks.push([kind, id]); };
+    const stop = globalThis.prksWatchPassageSources(workId => heard.push(workId));
+    try {
+        globalThis.prksPassageSourceChanged(WORK, ASSET);
+        assert.deepEqual(marks, [["work-passages", WORK], ["asset-pages", ASSET]]);
+        assert.deepEqual(heard, [WORK]);
+        globalThis.prksPassageSourceChanged(WORK);
+        assert.deepEqual(marks.slice(2), [["work-passages", WORK]], "a change of the labels alone names no file");
+        stop();
+        globalThis.prksPassageSourceChanged(WORK, ASSET);
+        assert.deepEqual(heard, [WORK, WORK], "a stopped watcher hears nothing");
+    } finally {
+        globalThis.prksOfflineMarkEntityChanged = before;
+    }
+}
 
 async function aTitleIsOneFieldOnTheRevision() {
     const store = newStore();
@@ -920,7 +972,8 @@ async function aWorkThatGoesTakesItsCachedPassages() {
         theSameAnnotationIdOnAnotherWorkIsAnotherAnnotation,
         aWorkDeletionIsSentAfterThePassageWritesOfTheWork, aWorkThatNeverReachedTheServerDropsItsPassageWrites,
         aDeletionIsSentAfterARefusedTitle,
-        aSelectionBecomesACapture, aSelectionWithoutTextOrPlaceIsNoCapture, theDocumentOfAFileIsReadThroughTheCache,
+        aSelectionBecomesACapture, aMarkupAnnotationBecomesACaptureThatNamesIt, aSelectionWithoutTextOrPlaceIsNoCapture, theDocumentOfAFileIsReadThroughTheCache,
+        aChangedSourceDropsWhatWasReadAndTellsTheLists,
         aTitleIsOneFieldOnTheRevision, aTitleSavedAgainKeepsTheOldestRevisionAnyEditorRead,
         aTitleBackToAShownWaitingTitleStaysAWrite,
         aTitleOfAWaitingCaptureFollowsIt, aTitleSavedOnAnOlderRevisionIsKeptForADecision,

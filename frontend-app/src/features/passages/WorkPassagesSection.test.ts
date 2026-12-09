@@ -20,12 +20,14 @@ interface World {
   operations: unknown[]
   reads: number
   wake: (event?: unknown) => void
+  /** A file of that Work changed: its labels, its bytes or an annotation. */
+  sourceChanged: (workId: string) => void
   /** What the owning pane shows now. */
   owner: { generation: number; workId: string }
 }
 
 function world(server: PassageRow[] | null, operations: unknown[] = []): World {
-  const state: World = { server, operations, reads: 0, wake: () => undefined, owner: { generation: 3, workId: WORK } }
+  const state: World = { server, operations, reads: 0, wake: () => undefined, sourceChanged: () => undefined, owner: { generation: 3, workId: WORK } }
   window.prksCapturedWorkPanelStill = (pending) =>
     pending?.tabId === 'main' && pending.generation === state.owner.generation && pending.workId === state.owner.workId
   window.prksSync = {
@@ -34,6 +36,10 @@ function world(server: PassageRow[] | null, operations: unknown[] = []): World {
       state.wake = (event) => listener(event)
       return () => undefined
     },
+  }
+  window.prksWatchPassageSources = (listener) => {
+    state.sourceChanged = listener
+    return () => undefined
   }
   window.prksReadWorkPassages = vi.fn(async () => {
     state.reads += 1
@@ -70,6 +76,7 @@ afterEach(() => {
   delete window.prksShowWorkPdfPage
   delete window.prksConfirmDestructive
   delete window.prksCapturedWorkPanelStill
+  delete window.prksWatchPassageSources
   delete window.prksOfflineRuntimeState
   delete window.prksOfflineRuntimeSubscribe
   delete window.prksGetTabContext
@@ -383,6 +390,20 @@ describe('Passages in the Work panel', () => {
     answer(true)
     await flushPromises()
     expect(window.prksDeletePassageDurably).not.toHaveBeenCalled()
+  })
+
+  it('reads the list again when a file of the Work changed', async () => {
+    const state = world([row()])
+    const view = open()
+    await flushPromises()
+    state.server = [row({ current_page_label_start: 'v', current_page_label_end: 'v' })]
+    state.sourceChanged('W-2')
+    await flushPromises()
+    expect(state.reads).toBe(1)
+    state.sourceChanged(WORK)
+    await flushPromises()
+    expect(state.reads).toBe(2)
+    expect(view.text()).toContain('Page iv (PDF 6) · Now page v')
   })
 
   it('shows the page in the pane that owns the Work', async () => {

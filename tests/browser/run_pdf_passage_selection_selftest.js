@@ -8,7 +8,7 @@ const rootDir = path.resolve(__dirname, '../..');
 const modulePath = path.join(rootDir, 'tools/pdf-viewer/src/passage-selection.ts');
 
 const runner = `
-import { passageSelection, oneCaptureAtATime, sameSelection } from ${JSON.stringify(modulePath)};
+import { passageSelection, oneCaptureAtATime, sameSelection, textSlicesUnder } from ${JSON.stringify(modulePath)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
 const rect = (x, y, width, height) => ({ origin: { x, y }, size: { width, height } });
@@ -32,6 +32,24 @@ check('no selected text is no selection',
 check('no place is no selection', passageSelection([], ['words']), null);
 check('text that is not a list is no selection',
     passageSelection([{ pageIndex: 0, rect: rect(1, 2, 3, 4), segmentRects: [] }], null), null);
+
+const glyph = (x, y, width = 5, height = 10) => ({ x, y, width, height, flags: 0 });
+// Two lines of five characters; a line break between them has no box.
+const geometry = { runs: [
+    { charStart: 0, glyphs: [glyph(10, 100), glyph(15, 100), glyph(20, 100), glyph(25, 100), glyph(30, 100)] },
+    { charStart: 5, glyphs: [glyph(0, 0, 0, 0)] },
+    { charStart: 6, glyphs: [glyph(10, 112), glyph(15, 112), glyph(20, 112), glyph(25, 112), glyph(30, 112)] },
+] };
+check('the characters whose centre is in a rectangle are one slice',
+    textSlicesUnder(4, geometry, [[14, 99, 31, 111]]), [{ pageIndex: 4, charIndex: 1, charCount: 3 }]);
+check('each line under the rectangles is a slice, in text order',
+    textSlicesUnder(4, geometry, [[10, 112, 26, 122], [19, 100, 35, 110]]),
+    [{ pageIndex: 4, charIndex: 2, charCount: 3 }, { pageIndex: 4, charIndex: 6, charCount: 3 }]);
+check('a character under two rectangles is read once',
+    textSlicesUnder(4, geometry, [[10, 100, 22, 110], [14, 100, 35, 110]]), [{ pageIndex: 4, charIndex: 0, charCount: 5 }]);
+check('a rectangle over no text gives no slice', textSlicesUnder(4, geometry, [[200, 200, 300, 300]]), []);
+check('a rectangle that is not four numbers is left out', textSlicesUnder(4, geometry, [[1, 2, 3], null]), []);
+check('a page without geometry gives no slice', textSlicesUnder(4, null, [[0, 0, 500, 500]]), []);
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const place = [{ pageIndex: 0, rect: rect(1, 2, 3, 4), segmentRects: [] }];
