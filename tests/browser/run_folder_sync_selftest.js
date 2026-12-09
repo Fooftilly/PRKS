@@ -555,7 +555,6 @@ async function theBaseIsAcknowledgedAndNeverGuessed() {
         { title: "Working" }, "only what was typed");
 
     globalThis.prksOfflineReadEntity = async () => ({ value: null, source: "unavailable" });
-    globalThis.prksOfflineInvalidateEntity = async () => true;
     assert.equal(await globalThis.prksAcknowledgedFolderBase("F-UNKNOWN", ops), null);
 }
 
@@ -590,8 +589,6 @@ async function theCanonicalWrappersQueueTheirIntentAndSendNothing() {
     };
     globalThis.prksOfflineReadList = async () => ({
         value: [{ id: tag, name: "Method", color: null, aliases: [] }], source: "cache", cachedAt: null });
-    globalThis.prksOfflineInvalidateEntity = async () => true;
-    globalThis.prksOfflineInvalidateList = async () => true;
     const sent = [];
     globalThis.fetch = async (url) => { sent.push(String(url)); throw new Error("offline"); };
     globalThis.prksRequest = async (url) => { sent.push(String(url)); throw new Error("offline"); };

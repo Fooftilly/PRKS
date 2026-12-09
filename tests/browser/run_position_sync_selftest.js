@@ -264,7 +264,6 @@ async function theBaseIsAcknowledgedAndNeverGuessed() {
         { description: "Refined." }, "only what was typed");
 
     globalThis.prksOfflineReadEntity = async () => ({ value: null, source: "unavailable" });
-    globalThis.prksOfflineInvalidateEntity = async () => true;
     assert.equal(await globalThis.prksAcknowledgedPositionBase("P-UNKNOWN", ops), null,
         "guessing a revision would silently overwrite another device");
 }
@@ -282,7 +281,6 @@ async function anOfflineBaseIsThePairReadTogether() {
         if (next) held.set(kind + ":" + key, next);
         return true;
     };
-    globalThis.prksOfflineInvalidateEntity = async () => true;
     globalThis.prksOfflineReadEntity = async (kind, key) => {
         if (key !== id) return { value: null, source: "unavailable" };
         if (kind === "position-state") return { value: cache.state, source: cache.source };
@@ -366,7 +364,6 @@ async function positionApiCancellationAndCreateDeleteContract() {
         };
         return { value: null, source: "unavailable" };
     };
-    globalThis.prksOfflineInvalidateEntity = async () => true;
 
     await globalThis.updatePosition(existing, { name: "Temporary" });
     let rows = await rowsFor(store, "SET_POSITION_FIELD");

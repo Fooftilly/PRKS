@@ -387,7 +387,7 @@
      * snapshot; without it the cache takes the snapshot only where no write
      * fenced it. */
     async function publishAcknowledgedAnnotations(workId, snapshotOrList, maybeState, mark) {
-        if (!workId || typeof root.prksOfflineCacheEntity !== 'function') return;
+        if (!workId || typeof root.prksOfflineCacheServerEntity !== 'function') return;
         try {
             let snap = null;
             if (isAnnotationsSnapshotShape(snapshotOrList)) {
@@ -409,9 +409,7 @@
                 };
             }
             if (snap) {
-                const publish = typeof root.prksOfflineCacheServerEntity === 'function'
-                    ? root.prksOfflineCacheServerEntity : root.prksOfflineCacheEntity;
-                await publish('work-annotations-snapshot', workId, snap, mark || null);
+                await root.prksOfflineCacheServerEntity('work-annotations-snapshot', workId, snap, mark || null);
             }
         } catch (_e) { /* disposable cache best-effort */ }
     }

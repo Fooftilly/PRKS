@@ -34,10 +34,9 @@ globalThis.window = globalThis;
     ]);
 }
 
-/* The disposable cache behind prksOfflinePeekEntity / prksOfflineCacheEntity. */
+/* The disposable cache behind prksOfflinePeekEntity / prksOfflineMergeEntity. */
 const heldEntities = new Map();
 globalThis.prksOfflinePeekEntity = async (kind, id) => heldEntities.get(kind + ":" + id) || null;
-globalThis.prksOfflineCacheEntity = async (kind, id, value) => { heldEntities.set(kind + ":" + id, value); return true; };
 globalThis.prksOfflineMergeEntity = async (kind, id, merge) => {
     const next = merge(heldEntities.get(kind + ":" + id) || null);
     if (next != null) heldEntities.set(kind + ":" + id, next);
@@ -703,7 +702,6 @@ async function theBaseIsAcknowledgedAndNeverGuessed() {
         { work_ids: [], revision: 0 });
 
     globalThis.prksOfflineReadEntity = async () => ({ value: null, source: "unavailable" });
-    globalThis.prksOfflineInvalidateEntity = async () => true;
     assert.equal(await globalThis.prksAcknowledgedPlaylistBase("PL-UNKNOWN", ops), null,
         "guessing a revision would silently overwrite another device");
     assert.equal(await globalThis.prksAcknowledgedPlaylistOrder("PL-UNKNOWN", ops), null);
@@ -958,7 +956,6 @@ async function playlistApiCancellationOrderMembershipAndDeleteContract() {
         };
         return { value: null, source: "unavailable" };
     };
-    globalThis.prksOfflineInvalidateEntity = async () => true;
     // Offline, the order base is the pair an earlier online read held together.
     heldEntities.set("playlist-order-base:" + existing, { playlist_id: existing, work_ids: ["W-1", "W-2"], revision: 2 });
     // Offline, the base is the pair an earlier online Edit read together.

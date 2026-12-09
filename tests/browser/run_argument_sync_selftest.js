@@ -366,7 +366,6 @@ async function anOfflineFieldBaseIsThePairReadTogether() {
         if (next) held.set(kind + ":" + key, next);
         return true;
     };
-    globalThis.prksOfflineInvalidateEntity = async () => true;
     globalThis.prksOfflineReadEntity = async (kind, key) => {
         if (key !== id) return { value: null, source: "unavailable" };
         if (kind === "argument-state") return { value: cache.state, source: cache.source };
@@ -418,7 +417,6 @@ async function anOnlineFieldThatMovedBlocksOnlyItsOwnEdit() {
         if (next) held.set(kind + ":" + key, next);
         return true;
     };
-    globalThis.prksOfflineInvalidateEntity = async () => true;
     const state = rev => ({ argument_id: id, fields: { name: { revision: rev }, kind: { revision: 0 },
         main_text: { revision: 1 } }, sources: { revision: 0 }, targets: { revision: 0 } });
     const record = { id, name: "Shown", kind: "argument", main_text: "Body", sources: [], targets: [] };
@@ -457,7 +455,6 @@ async function anOfflineListBaseIsThePairReadTogether() {
         if (next) held.set(kind + ":" + key, next);
         return true;
     };
-    globalThis.prksOfflineInvalidateEntity = async () => true;
     const cache = { state: null, argument: null, source: "server", recordFails: false };
     globalThis.prksOfflineReadEntity = async (kind, key) => {
         if (key !== id) return { value: null, source: "unavailable" };
@@ -530,7 +527,6 @@ async function anOnlineListThatMovedIsMeasuredFromAPairReadAtSave() {
         if (next) held.set(kind + ":" + key, next);
         return true;
     };
-    globalThis.prksOfflineInvalidateEntity = async () => true;
     const w2 = [{ work_id: "W-2", pages: "" }];
     const t2 = [{ type: "position", id: "P-2", verdict_id: "supports" }];
     const record = { id, name: "Shown", kind: "argument", main_text: "Body", sources: w2, targets: t2 };
@@ -579,7 +575,6 @@ async function aStaleFormSavesOnlyWhatItChanged() {
         if (next) held.set(kind + ":" + key, next);
         return true;
     };
-    globalThis.prksOfflineInvalidateEntity = async () => true;
     const newer = { id, name: "Renamed elsewhere", kind: "argument", main_text: "Body",
         sources: [{ work_id: "W-9", pages: "" }], targets: [] };
     const state = { argument_id: id, fields: { name: { revision: 3 }, kind: { revision: 0 },

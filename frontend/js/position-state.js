@@ -230,15 +230,10 @@
     }
 
     async function readPositionState(positionId, options) {
-        const result = await root.prksOfflineReadEntity('position-state', positionId,
+        return root.prksOfflineReadEntity('position-state', positionId,
             '/api/positions/' + encodeURIComponent(positionId) + '/sync-state',
             Object.assign({}, options || {},
                 { validate: v => isPositionStateShape(v, positionId) }));
-        if (result.value !== null && !isPositionStateShape(result.value, positionId)) {
-            await root.prksOfflineInvalidateEntity('position-state', positionId);
-            return { value: null, source: 'unavailable', cachedAt: null };
-        }
-        return result;
     }
 
     function newPositionState(positionId) {

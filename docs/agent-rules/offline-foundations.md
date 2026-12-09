@@ -109,9 +109,19 @@ a check with a write.
   the request and pass it with the answer:
   `prksOfflineCacheServerEntity(kind, id, value, mark)`. Without a mark the
   answer cannot be ordered, and the store refuses it wherever a write fenced
-  the key. Never cache a server answer with `prksOfflineCacheEntity`: that is
-  a write, and it fences newer reads. A Work refresh after a mutation uses
+  the key. A Work refresh after a mutation uses
   `fetchWorkDetails(id, { coherenceToken })`, which takes the mark itself.
+- Only the runtime writes or deletes cached values. The page has no raw
+  cache write or delete global: it reaches the cache through the reads, a
+  server answer with its mark, `markEntityChanged` and the domain helpers
+  after a mutation, and the ACK reconcilers
+  (`tests/test_frontend_offline_store_owner.py`).
+- The runtime decides whether a cached value may be served. A read with a
+  `validate` check drops a cached value that fails it and answers
+  `unavailable`, on the fallback and on the `preferCacheWhenOffline` path. A
+  404 drops the cached copy of what the read asked for: the server holds
+  nothing there. A reader MUST NOT re-check the shape of a cached answer to
+  delete it; it passes `validate` instead.
 - A refused server answer resolves false, as a failed write does. The
   runtime then keeps any local block on the key.
 - A read sent after this page began dropping its entity

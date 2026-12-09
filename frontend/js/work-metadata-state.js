@@ -453,15 +453,10 @@
     }
 
     async function readState(workId, options = {}) {
-        const result = await root.prksOfflineReadEntity('work-metadata-state', workId,
+        return root.prksOfflineReadEntity('work-metadata-state', workId,
             '/api/works/' + encodeURIComponent(workId) + '/metadata-state', {
                 ...options, validate: v => stateShape(v, workId),
             });
-        if (result.value !== null && !stateShape(result.value, workId)) {
-            await root.prksOfflineInvalidateEntity('work-metadata-state', workId);
-            return { value: null, source: 'unavailable', cachedAt: null };
-        }
-        return result;
     }
 
     function fieldOperations(operations, workId) {

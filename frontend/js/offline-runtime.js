@@ -710,6 +710,20 @@
             throw err;
         }
 
+        /** Whether a cached value passes the read's shape check. The runtime
+         * drops a cached value that fails it; readers never delete cache rows.
+         * @param {((value: unknown) => unknown) | undefined} validate
+         * @param {unknown} value
+         */
+        function cachedShapeOk(validate, value) {
+            if (typeof validate !== 'function') return true;
+            try {
+                return !!validate(value);
+            } catch (_e) {
+                return false;
+            }
+        }
+
         /**
          * Reads one entity through the normal online path; on a real
          * network/server-unreachable failure, falls back to the offline
@@ -727,7 +741,7 @@
         async function readThroughEntity(kind, id, path, opts) {
             const options2 = opts && typeof opts === 'object' ? opts : {};
             const domain = options2.domain ? String(options2.domain) : '';
-            const coherenceToken = currentEntityGeneration(kind, id);
+            let coherenceToken = currentEntityGeneration(kind, id);
             const domainToken = currentDomainGeneration(domain);
             const connectionToken = connectivityGeneration;
 
@@ -748,6 +762,10 @@
                 if (known) {
                     try { cached = await store.getEntity(kind, id); }
                     catch (_e) { /* a cache failure keeps the normal read-through path */ }
+                }
+                if (cached && !cachedShapeOk(options2.validate, cached.value)) {
+                    coherenceToken = markEntityChanged(kind, id);
+                    cached = null;
                 }
                 if (cached && state === STATE_OFFLINE &&
                     connectivityGeneration === connectionToken &&
@@ -776,6 +794,8 @@
                 if (isDomainError(err)) {
                     noteRequestSuccess(networkToken);
                     if (err.status === 404) {
+                        /* The server holds nothing here: a cached copy is known stale. */
+                        markEntityChanged(kind, id);
                         return { value: null, source: 'server', cachedAt: null };
                     }
                     throw err;
@@ -798,6 +818,10 @@
                     // domain swept while this async read is pending. Never
                     // resurrect that stale row, even after a sweep unblocks.
                     throwIfSignalAborted(options2.signal);
+                    if (cached && !cachedShapeOk(options2.validate, cached.value)) {
+                        markEntityChanged(kind, id);
+                        return { value: null, source: 'unavailable', cachedAt: null };
+                    }
                     if (cached &&
                         onlineGeneration === fallbackOnlineToken &&
                         currentEntityGeneration(kind, id) === coherenceToken &&
@@ -5222,6 +5246,7 @@
                 cacheEntityIfCurrent,
                 cacheListForDomain,
                 domainSweep,
+                dropUnprovenList,
                 invalidateEntity,
                 invalidateList,
                 markArgumentsChanged,
@@ -5497,6 +5522,7 @@
             cacheEntityIfCurrent,
             cacheListForDomain,
             domainSweep,
+            dropUnprovenList,
             invalidateEntity,
             invalidateList,
             markArgumentsChanged,
@@ -6055,12 +6081,11 @@
                     catch (_e) { /* Cache failure keeps the normal server-first path. */ }
                 }
                 throwIfSignalAborted(options2.signal);
-                let valid = false;
-                if (cached) {
-                    try { valid = !!options2.validate(cached.value); }
-                    catch (_e) { /* Corrupt snapshots never take the fast path. */ }
+                if (cached && !cachedShapeOk(options2.validate, cached.value)) {
+                    void dropUnprovenList(listKey);
+                    cached = null;
                 }
-                if (cached && valid && state === STATE_OFFLINE &&
+                if (cached && state === STATE_OFFLINE &&
                     connectivityGeneration === connectionToken &&
                     currentDomainGeneration(domain) === domainToken &&
                     !ineligibleLists.has(listKey) &&
@@ -6085,6 +6110,7 @@
                 if (isDomainError(err)) {
                     noteRequestSuccess(networkToken);
                     if (err.status === 404) {
+                        void dropUnprovenList(listKey);
                         return { value: null, source: 'server', cachedAt: null };
                     }
                     throw err;
@@ -6104,6 +6130,10 @@
                     // older IndexedDB snapshot is still resolving. Recheck
                     // the generation and reachability after the await.
                     throwIfSignalAborted(options2.signal);
+                    if (cached && !cachedShapeOk(options2.validate, cached.value)) {
+                        void dropUnprovenList(listKey);
+                        return { value: null, source: 'unavailable', cachedAt: null };
+                    }
                     if (cached &&
                         onlineGeneration === fallbackOnlineToken &&
                         currentDomainGeneration(domain) === domainToken &&
@@ -6380,14 +6410,6 @@
      * @param {string} kind
      * @param {string} id
      * @param {unknown} value
-     */
-    function prksOfflineCacheEntity(kind, id, value) {
-        return production.cacheEntity(kind, id, value);
-    }
-    /**
-     * @param {string} kind
-     * @param {string} id
-     * @param {unknown} value
      * @param {PrksServerRead | null} [mark] prksOfflineReadMark() taken before the request
      */
     function prksOfflineCacheServerEntity(kind, id, value, mark) {
@@ -6442,17 +6464,6 @@
     /**
      * @param {string} kind
      * @param {string} id
-     */
-    function prksOfflineInvalidateEntity(kind, id) {
-        return production.invalidateEntity(kind, id);
-    }
-    /** @param {string} listKey */
-    function prksOfflineInvalidateList(listKey) {
-        return production.invalidateList(listKey);
-    }
-    /**
-     * @param {string} kind
-     * @param {string} id
      * @param {{ refill?: boolean }} [options]
      */
     function prksOfflineMarkEntityChanged(kind, id, options) {
@@ -6492,7 +6503,6 @@
         prksOfflineNoteRequestFailure: prksOfflineNoteRequestFailure,
         prksOfflineReadEntity: prksOfflineReadEntity,
         prksOfflineReadList: prksOfflineReadList,
-        prksOfflineCacheEntity: prksOfflineCacheEntity,
         prksOfflineCacheServerEntity: prksOfflineCacheServerEntity,
         prksOfflineReadMark: prksOfflineReadMark,
         prksOfflineOperationOrder: production.operationOrder,
@@ -6556,8 +6566,6 @@
         prksOfflineMarkTagsChanged: production.markTagsChanged,
         prksOfflineMarkWorkRoleDependenciesChanged: production.markWorkRoleDependenciesChanged,
         prksOfflineCacheEntityIfCurrent: prksOfflineCacheEntityIfCurrent,
-        prksOfflineInvalidateEntity: prksOfflineInvalidateEntity,
-        prksOfflineInvalidateList: prksOfflineInvalidateList,
         prksOfflineMarkEntityChanged: prksOfflineMarkEntityChanged,
         prksOfflineDomainGeneration: prksOfflineDomainGeneration,
         prksOfflineIsDomainBlocked: prksOfflineIsDomainBlocked,
