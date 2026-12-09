@@ -536,17 +536,28 @@ export async function readProjectReferences(
 
 /** The links to a Passage as this device shows them: the read answer with the pending changes applied. */
 export async function passageLinks(passageId: string, unsent = false): Promise<ProjectReference[]> {
-  let rows: ProjectReference[]
-  try {
-    rows = await readProjectReferences('passage', passageId)
-  } catch (error) {
-    // A capture the server has not stored has no link but those this device sends.
-    if (!unsent || !(error instanceof ProjectUnavailable)) throw error
-    rows = []
+  watchProjects()
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    // An unread queue would offer links already moved or deleted, or none at all.
+    if (!(await readQueueNow())) throw new ProjectUnavailable()
+    // A change that settles during the read can be in neither the answer nor the queue read after it.
+    const turn = referenceTurn
+    const before = waitingIds(operations.value)
+    let rows: ProjectReference[]
+    try {
+      rows = await readProjectReferences('passage', passageId)
+    } catch (error) {
+      // A capture the server has not stored has no link but those this device sends.
+      if (!unsent || !(error instanceof ProjectUnavailable)) throw error
+      rows = []
+    }
+    if (!(await readQueueNow())) throw new ProjectUnavailable()
+    const after = waitingIds(operations.value)
+    if (turn === referenceTurn && [...before].every((id) => after.has(id))) {
+      return effectiveProjectReferences(rows, 'passage', passageId, operations.value)
+    }
   }
-  // An unread queue would offer links already moved or deleted, or none at all.
-  if (!(await readQueueNow())) throw new ProjectUnavailable()
-  return effectiveProjectReferences(rows, 'passage', passageId, operations.value)
+  throw new ProjectUnavailable()
 }
 
 /**

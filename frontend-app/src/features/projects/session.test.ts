@@ -665,6 +665,31 @@ describe('Research Projects session', () => {
     await expect(countLinkingProjects('passage', 'PS-1')).resolves.toBe(2)
   })
 
+  it('reads the links again when a move is answered while they are read', async () => {
+    const reference: ProjectReference = {
+      link_id: 'RL-1', role: 'related', question_id: null, question_statement: null, question_kind: null,
+      project_id: 'RP-1', project_title: 'RP-1', project_state: 'active',
+    }
+    const held = (before: boolean) => (id: string) => ((id === 'passage:PS-1') === before ? [reference] : [])
+    for (const [passageId, listed] of [['PS-1', []], ['PS-2', ['RL-1']]] as const) {
+      resetPrksQueryClientForTests()
+      const queue = fakeQueue()
+      window.prksOfflineReadEntity = vi.fn(async (_kind: string, id: string) => ({ value: held(true)(id), source: 'server' as const }))
+      await moveLinksToCorrection([reference], 'PS-2', { label: 'Right', kind: null })
+      const move = queue.last('MOVE_PROJECT_LINK') as QueuedOperation
+      let answer: (value: unknown) => void = () => undefined
+      window.prksOfflineReadEntity = vi.fn(
+        () => new Promise<{ value: unknown; source: 'server' }>((resolve) => (answer = resolve as (value: unknown) => void)),
+      )
+      const links = passageLinks(passageId)
+      await flush()
+      queue.acknowledge(move)
+      window.prksOfflineReadEntity = vi.fn(async (_kind: string, id: string) => ({ value: held(false)(id), source: 'server' as const }))
+      answer({ value: held(true)(`passage:${passageId}`), source: 'server' })
+      expect((await links).map((row) => row.link_id)).toEqual(listed)
+    }
+  })
+
   it('does not know the count when a link is acknowledged while the references are read', async () => {
     const reference = { link_id: 'RL-1', role: 'related', question_id: null, question_statement: null,
       question_kind: null, project_id: 'RP-3', project_title: 'RP-3', project_state: 'active' }
