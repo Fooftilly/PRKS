@@ -1512,6 +1512,7 @@ var prksI18nEnglish = (function() {
 			pages: "Pages {{first}}–{{last}} (PDF {{page}}–{{lastPage}})",
 			pdfPage: "PDF page {{page}}",
 			pdfPages: "PDF pages {{page}}–{{lastPage}}",
+			wholeQuote: "Show the whole quote",
 			goTo: "Go to page",
 			goToNamed: "Go to the page of {{name}}",
 			rename: "Title",

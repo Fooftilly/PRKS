@@ -1234,6 +1234,7 @@ export interface MessageParams {
   'passages.unread': never
   'passages.untitled': { quote: string | number }
   'passages.waiting': never
+  'passages.wholeQuote': never
   'people.date.bc': { year: string | number }
   'people.date.long': { day: string | number; month: string | number; year: string | number }
   'people.delete.alreadyDeleting': never

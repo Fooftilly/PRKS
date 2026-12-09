@@ -87,6 +87,7 @@ onBeforeUnmount(() => {
 })
 
 const visible = computed(() => rows.value.length > 0 || props.pdfAssetId !== '')
+const QUOTE_PREVIEW = 280
 const headingId = computed(() => `prks-work-passages-h-${props.ownerTabId}`)
 
 function meta(row: PassageRow): string[] {
@@ -103,6 +104,7 @@ function goTo(row: PassageRow): void {
 }
 
 async function startEdit(row: PassageRow): Promise<void> {
+  if (busy.value) return
   editing.value = row.id
   draft.value = row.title
   base = { title: row.title, revision: row.revision }
@@ -112,6 +114,7 @@ async function startEdit(row: PassageRow): Promise<void> {
 }
 
 function cancelEdit(): void {
+  if (busy.value) return
   editing.value = null
   failure.value = null
 }
@@ -162,7 +165,11 @@ async function remove(row: PassageRow): Promise<void> {
     <ul v-if="rows.length" class="prks-work-passages" :aria-labelledby="headingId">
       <li v-for="row in rows" :key="row.id" class="prks-work-passages__row" data-prks-role="work-passage">
         <p v-if="row.title && editing !== row.id" class="prks-work-passages__title">{{ row.title }}</p>
-        <blockquote class="prks-work-passages__quote">{{ excerpt(row.quote, 280) }}</blockquote>
+        <blockquote class="prks-work-passages__quote">{{ excerpt(row.quote, QUOTE_PREVIEW) }}</blockquote>
+        <details v-if="excerpt(row.quote, QUOTE_PREVIEW) !== row.quote" class="prks-work-passages__whole">
+          <summary class="meta-row">{{ t('passages.wholeQuote') }}</summary>
+          <blockquote class="prks-work-passages__quote prks-work-passages__quote--whole" data-prks-role="whole-quote">{{ row.quote }}</blockquote>
+        </details>
         <p class="meta-row prks-work-passages__meta">{{ meta(row).join(' · ') }}</p>
         <form v-if="editing === row.id" class="prks-work-passages__edit" @submit.prevent="save(row)">
           <label class="meta-row" :for="`prks-passage-title-${row.id}`">{{ t('passages.titleLabel') }}</label>
@@ -173,6 +180,7 @@ async function remove(row: PassageRow): Promise<void> {
             class="prks-input"
             type="text"
             :maxlength="TITLE_MAX"
+            :readonly="busy === row.id"
             autocomplete="off"
             @keydown.esc.stop.prevent="cancelEdit"
           />
@@ -198,6 +206,7 @@ async function remove(row: PassageRow): Promise<void> {
           <PrksButton
             variant="ghost"
             size="sm"
+            :disabled="busy !== null"
             :aria-label="t('passages.renameNamed', { name: passageName(row) })"
             @click="startEdit(row)"
           >
@@ -242,6 +251,15 @@ async function remove(row: PassageRow): Promise<void> {
   padding-left: var(--space-sm);
   border-left: 2px solid var(--border);
   overflow-wrap: anywhere;
+}
+
+.prks-work-passages__quote--whole {
+  margin-top: var(--space-xs);
+  white-space: pre-wrap;
+}
+
+.prks-work-passages__whole summary {
+  cursor: pointer;
 }
 
 .prks-work-passages__meta {

@@ -263,6 +263,43 @@ describe('Passages in the Work panel', () => {
     expect(view.find('input').exists()).toBe(false)
   })
 
+  it('shows the whole quote with its line breaks, also of a replaced file', async () => {
+    const quote = `First line of the paragraph.\n${'word '.repeat(80)}last words`
+    world([row({ quote, source_state: 'replaced' }), row({ id: 'PS-2' })])
+    const view = open()
+    await flushPromises()
+    const [long, short] = view.findAll('[data-prks-role="work-passage"]')
+    expect(long.get('blockquote').text().length).toBeLessThan(300)
+    const whole = long.get('details')
+    expect(whole.get('summary').text()).toBe('Show the whole quote')
+    expect((whole.get('[data-prks-role="whole-quote"]').element as HTMLElement).textContent).toBe(quote)
+    expect(short.find('details').exists()).toBe(false)
+  })
+
+  it('keeps the title editor fixed while its Save waits', async () => {
+    world([row({ title: 'Old' }), row({ id: 'PS-2', title: 'Other' })])
+    let done: (value: null) => void = () => undefined
+    window.prksSavePassageTitleDurably = vi.fn(() => new Promise<null>((resolve) => { done = resolve }))
+    const view = open()
+    await flushPromises()
+    await view.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await view.get('input').setValue('New')
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    const field = view.get('input')
+    expect((field.element as HTMLInputElement).readOnly).toBe(true)
+    await field.trigger('keydown', { key: 'Escape' })
+    expect(view.find('input').exists()).toBe(true)
+    const other = view.get('button[aria-label="Edit the title of Other"]')
+    expect((other.element as HTMLButtonElement).disabled).toBe(true)
+    await other.trigger('click')
+    expect((view.get('input').element as HTMLInputElement).value).toBe('New')
+    done(null)
+    await flushPromises()
+    expect(window.prksSavePassageTitleDurably).toHaveBeenCalledTimes(1)
+    expect(view.find('input').exists()).toBe(false)
+  })
+
   it('keeps the editor open and names the refusal in catalog text, never in the text of the store', async () => {
     const refusal = (code?: string) => Object.assign(new Error('text of the store'), code ? { prksLocalStoreCode: code } : {})
     const shown: string[] = []
