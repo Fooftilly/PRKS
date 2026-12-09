@@ -18,7 +18,7 @@ export interface ReaderCapture {
 
 /**
  * "Add to Project" in the reader: asks for a Research Project, then queues the
- * capture and a link of the Project to it. The link waits for the capture.
+ * capture and a link of the Project to it in one write. The link waits for the capture.
  * `none`: no Research Project is known on this device. Once `shown` is
  * false, the reader is gone: no picker opens and nothing is saved.
  */
@@ -42,18 +42,18 @@ export async function addPassageToProject(
   }))
   const picked = await pickRecord(t('projects.addPassage.pick'), items)
   if (!picked || !shown()) return 'cancelled'
-  if (!window.prksCreatePassageDurably) throw new Error(t('projects.error.save'))
-  const made = await window.prksCreatePassageDurably(capture)
   const row: PassageRow = {
-    id: made.entity_id, work_id: capture.work_id, asset_id: capture.asset_id, source_sha256: null, source_state: 'current',
+    id: '', work_id: capture.work_id, asset_id: capture.asset_id, source_sha256: null, source_state: 'current',
     page_index_start: capture.page_index_start, page_index_end: capture.page_index_end,
     page_label_start: capture.page_label_start ?? '', page_label_end: capture.page_label_end ?? '',
     quote: capture.quote, capture_method: '', title: capture.title ?? '', revision: 0,
   }
+  // One write: a refused link must not leave the capture behind, nor a reload the link.
   await projectWrite((store) =>
-    store.createProjectLink(
+    store.createPassageWithProjectLink(
+      capture,
       picked.id,
-      { target: { type: 'passage', id: made.entity_id }, question_id: null, role: 'related' },
+      { question_id: null, role: 'related' },
       { label: passageLabel(row), passage: passagePlace(row, workTitle) },
     ),
   )

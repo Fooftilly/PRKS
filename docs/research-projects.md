@@ -79,8 +79,9 @@ when the file was replaced, is in the trash, or is not the file that the
 Work opens. A queued link has no Go to page until the server answers.
 
 **Add to Project** in the selection menu of the reader asks for a Research
-Project, then queues the capture and a Project-level `related` link to it.
-The link waits for the capture, so both work without a connection. Without a
+Project, then queues the capture and a Project-level `related` link to it
+in one write: when the device refuses either, it queues neither. The link
+waits for the capture, so both work without a connection. Without a
 choice nothing is saved.
 
 - A link without `question_id` is a Project-level association. Its role is

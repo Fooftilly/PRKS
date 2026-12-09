@@ -56,6 +56,13 @@ export interface ProjectStore {
     link: Record<string, unknown>,
     context: Record<string, unknown>,
   ): Promise<ProjectOperation>
+  /** A capture and a Project-level link to it: both are queued, or neither. */
+  createPassageWithProjectLink(
+    capture: object,
+    projectId: string,
+    link: Record<string, unknown>,
+    context: Record<string, unknown>,
+  ): Promise<{ passage: ProjectOperation; link: ProjectOperation }>
   /** What a Save would store for one typed field; null when a Save would refuse it. */
   projectFieldReading(kind: 'project' | 'question' | 'link', field: string, value: unknown): string | null
   /** `null` when the record was never sent: its creation is cancelled instead. */
