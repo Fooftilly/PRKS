@@ -2406,6 +2406,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 onPageLabelsRequest: prksPdfPageLabelsRequest(work, runtime),
                 onPassageCaptureRequest: prksPdfPassageCaptureRequest(ctx, work, runtime, ctx.generation),
                 passageCaptureLabel: prksI18n.t('passages.capture.action'),
+                passageCaptureBusyLabel: prksI18n.t('passages.capture.busy'),
                 onError: (err) => console.error('PDF viewer failed', err),
             });
             popupViewer.current = newViewer;
@@ -4389,6 +4390,7 @@ async function prksMountPdfViewer(ctx, work, runtime, targetNode, initialPage, m
         onPageLabelsRequest: prksPdfPageLabelsRequest(work, runtime),
         onPassageCaptureRequest: prksPdfPassageCaptureRequest(ctx, work, runtime, generation),
         passageCaptureLabel: prksI18n.t('passages.capture.action'),
+        passageCaptureBusyLabel: prksI18n.t('passages.capture.busy'),
         onError: (err) => console.error('PDF viewer failed', err),
     });
     popupViewer.current = viewer;

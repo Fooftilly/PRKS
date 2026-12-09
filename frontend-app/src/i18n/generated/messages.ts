@@ -1204,6 +1204,7 @@ export interface MessageParams {
   'passages.blocked.invalid': never
   'passages.cancel': never
   'passages.capture.action': never
+  'passages.capture.busy': never
   'passages.capture.failed': never
   'passages.capture.noDocument': never
   'passages.capture.nothing': never

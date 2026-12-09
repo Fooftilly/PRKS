@@ -1562,6 +1562,7 @@ var prksI18nRuntime = (function() {
 			},
 			capture: {
 				"action": "Save as Passage",
+				"busy": "Saving as Passage…",
 				"failed": "The Passage was not saved",
 				"refused": "PRKS could not save this Passage.",
 				"nothing": "The selection has no text that PRKS can save.",

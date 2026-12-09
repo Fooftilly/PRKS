@@ -39,6 +39,7 @@ export interface PrksPdfViewerOptions {
     onPassageCaptureRequest?: (selection: PrksPassageSelection | null) => void;
     /** The name of that control, in the interface language. Without it the control is absent. */
     passageCaptureLabel?: string;
+    passageCaptureBusyLabel?: string;
     /** Toolbar control. Does not own the drawer session. */
     onAnnotationDrawerToggle?: () => void;
     /** Toolbar control. The host owns the page numbering editor. */

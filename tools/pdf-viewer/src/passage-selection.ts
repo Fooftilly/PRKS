@@ -34,7 +34,7 @@ type ReadText = (done: (text: unknown) => void, failed: () => void) => void;
  * Save as Passage reads the selected text before it hands the selection over. A second activation while that read
  * runs would save the same words twice. The host hears null when nothing can be saved, so it can say why.
  */
-export function oneCaptureAtATime() {
+export function oneCaptureAtATime(onBusy: (busy: boolean) => void = () => undefined) {
     let reading = false;
     return function capture(
         read: ReadText,
@@ -43,13 +43,16 @@ export function oneCaptureAtATime() {
     ): boolean {
         if (reading) return false;
         reading = true;
+        onBusy(true);
         read(
             (text) => {
                 reading = false;
+                onBusy(false);
                 deliver(passageSelection(formatted, text));
             },
             () => {
                 reading = false;
+                onBusy(false);
                 deliver(null);
             },
         );

@@ -50,6 +50,17 @@ pending[2].failed();
 check('the host hears that the text could not be read', heard[2], null);
 check('after a failure a new capture starts', capture(read, place, () => undefined), true);
 
+const states = [];
+const shown = oneCaptureAtATime((busy) => states.push(busy));
+const waiting = [];
+shown((done, failed) => waiting.push({ done, failed }), place, (selection) => states.push(selection === null ? 'none' : 'heard'));
+check('the control is busy while the text is read', states.slice(), [true]);
+waiting[0].done(['words']);
+check('the control is idle before the host hears the selection', states.slice(), [true, false, 'heard']);
+shown((done, failed) => waiting.push({ done, failed }), place, () => states.push('none'));
+waiting[1].failed();
+check('a failed read leaves the control idle', states.slice(3), [true, false, 'none']);
+
 console.log(JSON.stringify(rows));
 `;
 

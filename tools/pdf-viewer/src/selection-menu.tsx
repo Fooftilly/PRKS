@@ -1,7 +1,7 @@
 import { useAnnotation } from '@embedpdf/plugin-annotation/react';
 import { useSelectionCapability } from '@embedpdf/plugin-selection/react';
 import type { SelectionSelectionMenuProps } from '@embedpdf/plugin-selection/react';
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { PRKS_MARKUP } from './markup';
 import { FloatingMenu, MenuButton } from './floating-menu';
 import { Icon, ICONS } from './icons';
@@ -15,15 +15,18 @@ export function SelectionMenu({
     placement,
     onPassageCaptureRequest,
     passageCaptureLabel,
+    passageCaptureBusyLabel,
 }: SelectionSelectionMenuProps & {
     documentId: string;
     onPassageCaptureRequest?: (selection: PrksPassageSelection | null) => void;
     passageCaptureLabel?: string;
+    passageCaptureBusyLabel?: string;
 }) {
     const { provides: annotation } = useAnnotation(documentId);
     const { provides: selectionCap } = useSelectionCapability();
     const formattedRef = useRef(selectionCap?.forDocument(documentId)?.getFormattedSelection() || []);
-    const captureOnce = useRef(oneCaptureAtATime()).current;
+    const [capturing, setCapturing] = useState(false);
+    const captureOnce = useRef(oneCaptureAtATime(setCapturing)).current;
     formattedRef.current = selectionCap?.forDocument(documentId)?.getFormattedSelection() || [];
 
     const dismiss = useCallback(() => {
@@ -71,6 +74,8 @@ export function SelectionMenu({
         });
     };
 
+    const captureLabel = (capturing && passageCaptureBusyLabel) || passageCaptureLabel;
+
     return (
         <FloatingMenu
             menuWrapperProps={menuWrapperProps}
@@ -86,7 +91,12 @@ export function SelectionMenu({
                 <Icon d={ICONS.underline} size={18} />
             </MenuButton>
             {onPassageCaptureRequest && passageCaptureLabel ? (
-                <MenuButton title={passageCaptureLabel} aria-label={passageCaptureLabel} onActivate={capture}>
+                <MenuButton
+                    title={captureLabel || ''}
+                    aria-label={captureLabel || ''}
+                    busy={capturing}
+                    onActivate={capture}
+                >
                     <Icon d={ICONS.passage} size={18} />
                 </MenuButton>
             ) : null}
