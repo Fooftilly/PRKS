@@ -7,6 +7,8 @@ import unittest
 from unittest import mock
 
 from scripts.ci import freshness_replay as replay
+from scripts.ci import integration_freshness as fresh
+from tests.test_integration_freshness import FakeClient, GitRepoCase
 
 
 class SummaryTests(unittest.TestCase):
@@ -58,3 +60,17 @@ class _Pages:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RecordedBaseTests(GitRepoCase):
+    def test_a_newer_tested_master_in_an_older_status_is_recovered(self):
+        head = "f" * 40
+        client = FakeClient([self.t1], {}, {})
+        for base in (self.t1, self.t0):
+            client.statuses.append(("statuses/" + head, {"context": fresh.CONTEXT, "state": "failure",
+                                                         "description": "x" + fresh._stamp(base, self.t1, self.t1)}))
+        self.assertEqual(replay.recorded_base(client, self.repo, head, self.t1), self.t1)
+        client.statuses.reverse()
+        self.assertEqual(replay.recorded_base(client, self.repo, head, self.t1), self.t1)
+        del client.statuses[1:]
+        self.assertEqual(replay.recorded_base(client, self.repo, head, self.t1), self.t0)

@@ -70,13 +70,17 @@ def open_pulls(client: Client) -> list[dict[str, Any]]:
 
 
 def recorded_base(client: Client, repo: fresh.Repo, head: str, tip: str) -> str | None:
-    """The tested master that the head's newest freshness status names."""
-    for status in fresh.status_history(client, head):
-        if status.get("context") != fresh.CONTEXT:
+    """The tested master that the head's newest freshness status names, or a newer one an older status names."""
+    history = fresh.status_history(client, head)
+    for status in history:
+        stamp = fresh._STAMP.search(str(status.get("description") or "")) \
+            if status.get("context") == fresh.CONTEXT else None
+        if not stamp:
             continue
-        stamp = fresh._STAMP.search(str(status.get("description") or ""))
-        if stamp:
-            return repo.master_commit(stamp.group(1), tip)
+        base = repo.master_commit(stamp.group(1), tip)
+        newer = fresh.newer_evidence(client, repo, head, base, tip, history) if base else None
+        recovered = fresh._STAMP.search(str((newer or {}).get("description") or ""))
+        return (repo.master_commit(recovered.group(1), tip) if recovered else None) or base
     return None
 
 
