@@ -23,7 +23,7 @@ import unittest
 
 from backend.domain.works import metadata_rules as meta
 from backend.domain.works import metadata as pg_metadata
-from scripts.invariants.sql_writes import COMPOSED, DYNAMIC, sql_literals, updates, writes
+from scripts.invariants.sql_writes import COMPOSED, DYNAMIC, may_name, sql_literals, updates, writes
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _TABLES = {"work": "prks.works", "manifestation": "prks.manifestations", "asset": "prks.assets"}
@@ -304,13 +304,15 @@ class WriterAuditTests(unittest.TestCase):
             if written is None:
                 continue  # a whole-row write sets no column of an existing Work
             if table.endswith("." + COMPOSED):
-                if name not in self.COMPOSED:
+                if name not in self.COMPOSED and any(may_name(table, protected) for protected in columns):
                     offenders.append("%s: composed UPDATE %s" % (name, table))
                 continue
-            synced = columns.get(table, set())
-            hits = synced if DYNAMIC in written else set(written) & synced
-            if hits and name not in self.SANCTIONED:
-                offenders.append("%s: %s %s" % (name, table, sorted(hits)))
+            for protected, synced in columns.items():
+                if not may_name(table, protected):
+                    continue  # a target whose schema Python composes may still be a protected table
+                hits = synced if DYNAMIC in written else set(written) & synced
+                if hits and name not in self.SANCTIONED:
+                    offenders.append("%s: %s %s" % (name, table, sorted(hits)))
         return offenders
 
     def module_offences(self, name: str, source: str) -> tuple[int, list[str]]:
@@ -359,6 +361,8 @@ class WriterAuditTests(unittest.TestCase):
             'sql = "uPdAtE ONLY works AS w sEt author_text = %s"',
             'sql = "update works w x set status = %s"',
             'sql = f"UPDATE prks.works SET (seen, {column}) = (now(), %s)"',
+            'sql = f"UPDATE {schema}.manifestations SET doi = %(value)s WHERE id = %(id)s"',
+            'sql = f"UPDATE {schema}.assets SET url = %s"',
             'sql = f"update {table} set status = %s"',
             'sql = "update works set " + column + " = %s"',
             'sql = "update /* change status */ works set status = %s"',
@@ -391,6 +395,8 @@ class WriterAuditTests(unittest.TestCase):
                        'LABEL = "Update"',
                        'HELP = "update the abstract, then save"',
                        'sql = f"UPDATE prks.jobs SET status = %s WHERE id = {job}"',
+                       'sql = f"UPDATE {schema}.manifestations SET created_at = now()"',
+                       'sql = f"UPDATE derived.{table} SET status = %s"',
                        'sql = "SELECT 1 FROM prks.works FOR UPDATE"',
                        'raise ResearchError("nothing_to_update", "Nothing to update.")',
                        'ACTIONS = ("create", "update", "delete")',
