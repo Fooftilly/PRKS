@@ -431,7 +431,6 @@ OWNED_SQL_WRITES = (
         frozenset({
             "backend/domain/works/revisions.py",
             "backend/domain/works/metadata.py",
-            "backend/domain/works/source.py",
         }),
         "a Work's updated_at moves through backend.domain.works.revisions.touch_works",
     ),

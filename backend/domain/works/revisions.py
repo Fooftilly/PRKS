@@ -65,12 +65,12 @@ _READ: LiteralString = """
 SELECT scope_id, revision FROM prks.entity_revisions
 WHERE library_id = %(library_id)s AND scope_type = %(scope_type)s AND scope_id = ANY(%(scope_ids)s)
 """
-# Every scope a Work owns: the bare-id note scopes and the JSON-array scopes
-# whose first element is the Work (`["W-…"]`, `["W-…","field"]`, …). Ids
-# never contain a quote, so the prefix match cannot reach another Work.
 _TOUCH_WORKS: LiteralString = """
 UPDATE prks.works SET updated_at = now() WHERE library_id = %(library_id)s AND id = ANY(%(work_ids)s)
 """
+# Every scope a Work owns: the bare-id note scopes and the JSON-array scopes
+# whose first element is the Work (`["W-…"]`, `["W-…","field"]`, …). Ids
+# never contain a quote, so the prefix match cannot reach another Work.
 _ADVANCE_WORK_SCOPES: LiteralString = """
 UPDATE prks.entity_revisions SET revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s
