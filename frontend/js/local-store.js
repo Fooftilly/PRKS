@@ -4751,8 +4751,11 @@
                         row.status !== STATUS_ACKNOWLEDGED && row.status !== STATUS_CONFLICT &&
                         row.payload.corrects_passage_id === passageId);
                     const creation = mine.find(row => row.operation === 'CREATE_PASSAGE');
-                    if (creation && mine.every(neverSent) && !corrections.length) {
-                        for (const row of mine) await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+                    /* Project links that wait for the capture go with it. */
+                    const doomed = creation ? mine.concat(unresolvedDependentClosure(rows, creation.op_id)
+                        .filter(row => mine.indexOf(row) === -1)) : mine;
+                    if (creation && doomed.every(neverSent) && !corrections.length) {
+                        for (const row of doomed) await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                         for (const row of keptAnnotationWrites(rows, creation)) {
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                         }
