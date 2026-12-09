@@ -5024,7 +5024,9 @@
                     operation: 'MOVE_PROJECT_LINK', entity_type: 'project-link', entity_id: recordId,
                     payload: { project_id: projectId, passage_id: passageId }, base_revision: null,
                     depends_on: waitFor,
-                }, isPlainObject(context) ? context : null));
+                }, Object.assign({}, context, {
+                    passage: passagePlaceHint(/** @type {Record<string, unknown>} */ (/** @type {Record<string, unknown>} */ (context).passage)),
+                })));
             });
         }
 

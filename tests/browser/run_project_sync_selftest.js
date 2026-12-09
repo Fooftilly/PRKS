@@ -1059,6 +1059,11 @@ async function aLinkMovesToACorrectingPassage() {
         'a refused move shows nothing');
     await device.store.resolveConflict(wrong.op_id, false);
 
+    const long = Object.assign({}, PLACE, { quote: 'the law '.repeat(1250), page_label_start: 'a'.repeat(2500),
+        page_label_end: 'a'.repeat(2500) });
+    const moved = await device.store.moveProjectLink(id, sent.entity_id, 'PS-C', { label: 'C', passage: long });
+    assert(moved.local_context.passage.quote.length < long.quote.length, 'a long quote is shown in part');
+
     await assert.rejects(device.store.moveProjectLink(id, sent.entity_id, '', {}), /Invalid move/);
     await assert.rejects(device.store.moveProjectLink(id, '', 'PS-B', {}), /Invalid move/);
     await assert.rejects(device.store.moveProjectLink(id, sent.entity_id, 'PS-B', { label: 'B' }), /Invalid move/,
