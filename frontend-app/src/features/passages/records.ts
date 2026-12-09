@@ -14,14 +14,19 @@ export interface WorkPassages {
   /** The rows of the server as last read, without the overlay; null when unread. */
   read: PassageRow[] | null
   operations: unknown[]
+  /** False when the durable queue could not be read: the rows then lack the changes that wait. */
+  queueRead: boolean
 }
 
-async function operations(): Promise<unknown[]> {
+/** Null when the queue exists but could not be read: an unknown queue is never an empty one. */
+async function operations(): Promise<unknown[] | null> {
+  const store = window.prksSync?.store
+  if (!store?.listOperations) return []
   try {
-    const rows = await window.prksSync?.store?.listOperations?.()
-    return Array.isArray(rows) ? rows : []
+    const rows = await store.listOperations()
+    return Array.isArray(rows) ? rows : null
   } catch {
-    return []
+    return null
   }
 }
 
@@ -47,11 +52,18 @@ export async function readWorkPassages(workId: string, held?: PassageRow[] | nul
   let waiting = await operations()
   let read = held
   if (read === undefined) {
-    read = unrecorded(waiting, workId) ? [] : await readRows(workId)
-    waiting = await operations()
+    read = waiting !== null && unrecorded(waiting, workId) ? [] : await readRows(workId)
+    if (waiting !== null) waiting = await operations()
   }
+  if (waiting === null) return { rows: read ?? [], unread: read === null, read, operations: [], queueRead: false }
   const shown = window.prksEffectiveWorkPassages?.(read ?? [], waiting, workId)
-  return { rows: Array.isArray(shown) ? (shown as PassageRow[]) : (read ?? []), unread: read === null, read, operations: waiting }
+  return {
+    rows: Array.isArray(shown) ? (shown as PassageRow[]) : (read ?? []),
+    unread: read === null,
+    read,
+    operations: waiting,
+    queueRead: true,
+  }
 }
 
 /** The ids of the Work's Passage operations that still wait for the server. */

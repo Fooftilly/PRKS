@@ -1223,6 +1223,7 @@ export interface MessageParams {
   'passages.pages': { first: string | number; last: string | number; lastPage: string | number; page: string | number }
   'passages.pdfPage': { page: string | number }
   'passages.pdfPages': { lastPage: string | number; page: string | number }
+  'passages.queueUnread': never
   'passages.rename': never
   'passages.renameNamed': { name: string | number }
   'passages.replaced': never

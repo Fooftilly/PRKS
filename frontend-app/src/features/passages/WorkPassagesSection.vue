@@ -22,6 +22,7 @@ const TITLE_MAX = 240
 
 const rows = ref<PassageRow[]>([])
 const unread = ref(false)
+const queueUnread = ref(false)
 const editing = ref<string | null>(null)
 const draft = ref('')
 const busy = ref<string | null>(null)
@@ -47,13 +48,26 @@ async function refresh(full: boolean): Promise<void> {
   if (full) owed = true
   const mine = ++reads
   const workId = props.workId
-  const whole = owed || held === null
+  let whole = owed || held === null
   let answer = await readWorkPassages(workId, whole ? undefined : (held ?? undefined))
   if (mine !== reads) return
-  const now = unsettledOf(answer.operations, workId)
-  if (!whole && waiting.some((id) => !now.includes(id))) {
-    answer = await readWorkPassages(workId)
-    if (mine !== reads) return
+  if (!whole && answer.queueRead) {
+    const now = unsettledOf(answer.operations, workId)
+    if (waiting.some((id) => !now.includes(id))) {
+      owed = true
+      whole = true
+      answer = await readWorkPassages(workId)
+      if (mine !== reads) return
+    }
+  }
+  queueUnread.value = !answer.queueRead
+  if (!answer.queueRead) {
+    // Without the queue the overlay is unknown: keep what is shown; the next queue change reads again.
+    if (held === null && rows.value.length === 0) {
+      rows.value = answer.rows
+      unread.value = answer.unread
+    }
+    return
   }
   if (whole && !answer.unread) owed = false
   held = answer.read
@@ -74,6 +88,7 @@ watch(
     held = null
     waiting = []
     rows.value = []
+    queueUnread.value = false
     editing.value = null
     failure.value = null
     void refresh(true)
@@ -161,6 +176,7 @@ async function remove(row: PassageRow): Promise<void> {
       <h3 :id="headingId">{{ t('passages.title') }}</h3>
     </div>
     <PrksInlineMessage v-if="unread" tone="warning">{{ t('passages.unread') }}</PrksInlineMessage>
+    <PrksInlineMessage v-if="queueUnread" tone="warning">{{ t('passages.queueUnread') }}</PrksInlineMessage>
     <p v-if="rows.length === 0 && !unread" class="meta-row">{{ t('passages.hint') }}</p>
     <ul v-if="rows.length" class="prks-work-passages" :aria-labelledby="headingId">
       <li v-for="row in rows" :key="row.id" class="prks-work-passages__row" data-prks-role="work-passage">

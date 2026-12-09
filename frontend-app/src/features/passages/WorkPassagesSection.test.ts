@@ -116,6 +116,26 @@ describe('Passages in the Work panel', () => {
     expect(state.reads).toBe(1)
   })
 
+  it('keeps the shown rows and says so when the queue cannot be read, until it can', async () => {
+    const state = world([row()], [capture('PS-9')])
+    const view = open()
+    await flushPromises()
+    expect(view.findAll('[data-prks-role="work-passage"]')).toHaveLength(2)
+    const store = window.prksSync!.store as { listOperations: () => Promise<unknown[]> }
+    const working = store.listOperations
+    store.listOperations = async () => { throw new Error('IndexedDB closed') }
+    state.wake()
+    await flushPromises()
+    expect(view.findAll('[data-prks-role="work-passage"]')).toHaveLength(2)
+    expect(view.text()).toContain('waiting words')
+    expect(view.text()).toContain('PRKS could not read the changes that wait to sync.')
+    store.listOperations = working
+    state.wake()
+    await flushPromises()
+    expect(view.text()).not.toContain('PRKS could not read the changes that wait to sync.')
+    expect(view.findAll('[data-prks-role="work-passage"]')).toHaveLength(2)
+  })
+
   it('reads the list again when the server answered a waiting operation', async () => {
     const state = world([row()], [capture('PS-9')])
     const view = open()
