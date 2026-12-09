@@ -1073,7 +1073,8 @@ class Judge:
                     continue
                 if version.endswith(".py"):
                     # Python joins adjacent string literals: its source text does not bound its constants.
-                    literal = literal_text(version, text)
+                    literal = self.universe.literal(version) if self.universe.texts.get(version) == text \
+                        else literal_text(version, text)
                     named = [name for name in data - {change.path} if self.universe.names(name, literal)]
                 else:
                     # Stripping comments only removes text, so the raw text bounds what the literal text names.
@@ -1343,9 +1344,12 @@ _RULE_ORDER = ("evidence", "shared", "same-file", "module", "dependency", "fallb
 
 
 BUILD_WRAPPER = "scripts/build_frontend.py"
+# `npm ci` runs these and their pre and post scripts unless it ignores scripts.
+INSTALL_SCRIPTS = ("install", "prepare")
 # Keep in step with build_frontend.run_island_build.
 WRAPPER_COMMANDS = tuple(f"npm run {script} --prefix {island.directory}" for island in build_frontend.ISLANDS
-                         for script in ("build", "guard")[:2 if island.guard else 1])
+                         for script in (INSTALL_SCRIPTS if island.lifecycle_scripts else ())
+                         + ("build",) + (("guard",) if island.guard else ()))
 _NPM_COMMAND = re.compile(r"""\bnpm\s+([^;&|"'\\]*)""")
 _WORKING_DIRECTORY = re.compile(r'"working-directory":\s*"([^"]+)"')
 

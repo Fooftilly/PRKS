@@ -767,14 +767,38 @@ class SharedAndEvidenceTests(unittest.TestCase):
                 decision = decide(Changed("frontend-app/package.json", MASTER, old, new), worker, extra=extra)
                 self.assertEqual("evidence" in {reason.rule for reason in decision.reasons}, related, decision.reasons)
 
+    def test_an_install_script_that_the_frontend_build_runs_is_evidence(self):
+        island = next(island for island in fp.build_frontend.ISLANDS if island.lifecycle_scripts)
+        manifest = f"{island.directory}/package.json"
+        step = "      - run: python scripts/build_frontend.py\n"
+        old = json.dumps({"scripts": {"postinstall": "node scripts/setup.mjs", "dev": "node x.mjs"}})
+        extra = {".github/workflows/test-gate.yml": TEST_GATE.replace("      - name: Report timing",
+                                                                      step + "      - name: Report timing"),
+                 "scripts/build_frontend.py": "import subprocess\n", manifest: old,
+                 f"{island.directory}/scripts/setup.mjs": "x = 1\n"}
+        self.assertIn(f"{island.directory}/scripts/setup.mjs", universe(extra).harness(".github/workflows/test-gate.yml"))
+        worker = mod("backend/jobs/worker.py", PULL)
+        for key, related in (("postinstall", True), ("dev", False)):
+            new = json.dumps({"scripts": {**json.loads(old)["scripts"], key: "exit 1"}})
+            with self.subTest(key=key):
+                decision = decide(Changed(manifest, MASTER, old, new), worker, extra=extra)
+                self.assertEqual("evidence" in {reason.rule for reason in decision.reasons}, related, decision.reasons)
+
     def test_the_build_commands_match_what_the_frontend_build_runs(self):
         run: list[str] = []
         with mock.patch.object(fp.build_frontend.subprocess, "run",
                                lambda argv, **_: run.append(" ".join(argv))):
             for island in fp.build_frontend.ISLANDS:
                 fp.build_frontend.run_island_build(Path("/r"), island, "npm")
-        expected = [command.replace("--prefix ", "--prefix /r/") for command in fp.WRAPPER_COMMANDS]
-        self.assertEqual([command for command in run if " run " in command], expected)
+        scripts = []
+        for command in run:
+            prefix = command.rsplit(" ", 1)[1].removeprefix("/r/")
+            if " run " in command:
+                scripts.append(f"npm run {command.split(' run ')[1].split()[0]} --prefix {prefix}")
+            elif "--ignore-scripts" not in command:
+                scripts += [f"npm run {name} --prefix {prefix}" for name in fp.INSTALL_SCRIPTS]
+        self.assertEqual(scripts, list(fp.WRAPPER_COMMANDS))
+        self.assertTrue(any(island.lifecycle_scripts for island in fp.build_frontend.ISLANDS))
 
     def test_npm_commands_name_the_package_scripts_they_run(self):
         texts = {"app/package.json": json.dumps({"scripts": {"test": "vitest run", "pretest": "node a.mjs"}}),
