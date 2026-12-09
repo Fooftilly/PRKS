@@ -27,3 +27,32 @@ export function passageSelection(formatted: readonly PageSelection[], text: unkn
     if (!pages.length) return null;
     return { text: text.map((part) => (typeof part === 'string' ? part : '')), pages };
 }
+
+type ReadText = (done: (text: unknown) => void, failed: () => void) => void;
+
+/**
+ * Save as Passage reads the selected text before it hands the selection over. A second activation while that read
+ * runs would save the same words twice. The host hears null when nothing can be saved, so it can say why.
+ */
+export function oneCaptureAtATime() {
+    let reading = false;
+    return function capture(
+        read: ReadText,
+        formatted: readonly PageSelection[],
+        deliver: (selection: PrksPassageSelection | null) => void,
+    ): boolean {
+        if (reading) return false;
+        reading = true;
+        read(
+            (text) => {
+                reading = false;
+                deliver(passageSelection(formatted, text));
+            },
+            () => {
+                reading = false;
+                deliver(null);
+            },
+        );
+        return true;
+    };
+}

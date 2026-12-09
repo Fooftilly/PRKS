@@ -471,6 +471,7 @@ async function aSelectionWithoutTextOrPlaceIsNoCapture() {
     assert.equal(from({ text: ["  ", ""], pages: [{ pageIndex: 0, rects: [[1, 2, 3, 4]] }] }), null);
     assert.equal(from({ text: ["words"], pages: [] }), null);
     assert.equal(from({ text: ["words"], pages: [{ pageIndex: 0, rects: [] }] }), null);
+    assert.equal(from(null), null, "a selection the viewer could not read is no capture");
     assert.equal(from({ text: ["words"], pages: [{ pageIndex: 4, rects: [[1, 2, 3, 4]] }] }), null,
         "a page the document does not have");
     assert.equal(from(null), null);

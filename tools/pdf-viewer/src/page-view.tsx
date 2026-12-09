@@ -29,7 +29,7 @@ export function PageView({
     }) => void;
     onCommentDismiss?: (info: { annotationId: string }) => void;
     onDeleteRequest?: (info: { annotationId: string; pageIndex: number }) => void;
-    onPassageCaptureRequest?: (selection: PrksPassageSelection) => void;
+    onPassageCaptureRequest?: (selection: PrksPassageSelection | null) => void;
     passageCaptureLabel?: string;
 }) {
     const box: CSSProperties = {

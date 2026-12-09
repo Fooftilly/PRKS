@@ -5,7 +5,7 @@ import { useCallback, useRef } from 'react';
 import { PRKS_MARKUP } from './markup';
 import { FloatingMenu, MenuButton } from './floating-menu';
 import { Icon, ICONS } from './icons';
-import { passageSelection, type PrksPassageSelection } from './passage-selection';
+import { oneCaptureAtATime, type PrksPassageSelection } from './passage-selection';
 
 export function SelectionMenu({
     documentId,
@@ -17,12 +17,13 @@ export function SelectionMenu({
     passageCaptureLabel,
 }: SelectionSelectionMenuProps & {
     documentId: string;
-    onPassageCaptureRequest?: (selection: PrksPassageSelection) => void;
+    onPassageCaptureRequest?: (selection: PrksPassageSelection | null) => void;
     passageCaptureLabel?: string;
 }) {
     const { provides: annotation } = useAnnotation(documentId);
     const { provides: selectionCap } = useSelectionCapability();
     const formattedRef = useRef(selectionCap?.forDocument(documentId)?.getFormattedSelection() || []);
+    const captureOnce = useRef(oneCaptureAtATime()).current;
     formattedRef.current = selectionCap?.forDocument(documentId)?.getFormattedSelection() || [];
 
     const dismiss = useCallback(() => {
@@ -63,15 +64,11 @@ export function SelectionMenu({
         if (!scope || !onPassageCaptureRequest) return;
         const live = scope.getFormattedSelection() || [];
         const formatted = live.length ? live : formattedRef.current;
-        scope.getSelectedText().wait(
-            (text) => {
-                const selection = passageSelection(formatted, text);
-                if (!selection) return;
-                onPassageCaptureRequest(selection);
-                scope.clear();
-            },
-            () => undefined,
-        );
+        captureOnce((done, failed) => scope.getSelectedText().wait(done, failed), formatted, (selection) => {
+            onPassageCaptureRequest(selection);
+            // A selection that could not be saved stays for another try.
+            if (selection) scope.clear();
+        });
     };
 
     return (

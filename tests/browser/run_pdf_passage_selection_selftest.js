@@ -8,7 +8,7 @@ const rootDir = path.resolve(__dirname, '../..');
 const modulePath = path.join(rootDir, 'tools/pdf-viewer/src/passage-selection.ts');
 
 const runner = `
-import { passageSelection } from ${JSON.stringify(modulePath)};
+import { passageSelection, oneCaptureAtATime } from ${JSON.stringify(modulePath)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
 const rect = (x, y, width, height) => ({ origin: { x, y }, size: { width, height } });
@@ -32,6 +32,23 @@ check('no selected text is no selection',
 check('no place is no selection', passageSelection([], ['words']), null);
 check('text that is not a list is no selection',
     passageSelection([{ pageIndex: 0, rect: rect(1, 2, 3, 4), segmentRects: [] }], null), null);
+
+const place = [{ pageIndex: 0, rect: rect(1, 2, 3, 4), segmentRects: [] }];
+const heard = [];
+const pending = [];
+const capture = oneCaptureAtATime();
+const read = (done, failed) => pending.push({ done, failed });
+check('a capture starts', capture(read, place, (selection) => heard.push(selection)), true);
+check('a second activation while the text is read starts nothing', capture(read, place, (selection) => heard.push(selection)), false);
+pending[0].done(['words']);
+check('the host hears the one selection', heard.slice(), [{ text: ['words'], pages: [{ pageIndex: 0, rects: [[1, 2, 4, 6]] }] }]);
+check('after the answer a new capture starts', capture(read, place, (selection) => heard.push(selection)), true);
+pending[1].done(['  ']);
+check('the host hears that a selection without text cannot be saved', heard[1], null);
+capture(read, place, (selection) => heard.push(selection));
+pending[2].failed();
+check('the host hears that the text could not be read', heard[2], null);
+check('after a failure a new capture starts', capture(read, place, () => undefined), true);
 
 console.log(JSON.stringify(rows));
 `;
