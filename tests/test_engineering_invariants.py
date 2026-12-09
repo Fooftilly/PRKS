@@ -80,6 +80,17 @@ class EngineeringInvariantTests(unittest.TestCase):
                 revisions),
             "settings after an inheritance marker": ("TRUNCATE prks.tags *, prks.library_settings", settings),
             "settings through a quoted alias": ('update prks.library_settings as "s" set value = 1', settings),
+            "work touch after a literal comment marker": (
+                "INSERT INTO prks.works (id, title) VALUES (1, 'Title -- revised') "
+                "ON CONFLICT (id) DO UPDATE SET updated_at = now()", revisions),
+            "work touch after a literal block comment marker": (
+                "INSERT INTO prks.works (id, title) VALUES (1, 'a /* b') "
+                "ON CONFLICT (id) DO UPDATE SET title = 1 /* real */, updated_at = now()", revisions),
+            "work touch in the outer upsert of a CTE": (
+                "WITH t AS (INSERT INTO prks.tags (id) VALUES (1) ON CONFLICT (id) DO NOTHING RETURNING id) "
+                "INSERT INTO prks.works (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET updated_at = now()", revisions),
+            "work touch in a CTE": ("WITH u AS (UPDATE prks.works SET updated_at = now() RETURNING id) SELECT 1", revisions),
+            "settings delete in a CTE": ("WITH d AS (DELETE FROM prks.library_settings RETURNING key) SELECT 1", settings),
             "work touch through a quoted alias": (
                 'update prks.works as "w" set updated_at = now() where "w".library_id = %(library_id)s', revisions),
         }
@@ -125,6 +136,16 @@ class EngineeringInvariantTests(unittest.TestCase):
             "P = 'Could not update the Work; set it again'\n"
         )
         self.assertEqual(checker.check_source(allowed, "backend/domain/new_feature.py"), [])
+        for statement in (
+            "SELECT 'DELETE FROM prks.library_settings' AS example",
+            "SELECT $q$UPDATE prks.works SET updated_at = now()$q$, E'it\\'s; DELETE FROM prks.library_settings'",
+            "WITH inserted AS (INSERT INTO prks.works (id) VALUES (1) ON CONFLICT (id) DO NOTHING RETURNING id) "
+            "INSERT INTO prks.playlists (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET updated_at = now()",
+            "INSERT INTO prks.works (id, title) VALUES (1, 'Title -- revised') ON CONFLICT (id) DO UPDATE SET title = 'x'",
+            "UPDATE prks.works SET title = 'set updated_at = now()' WHERE id = 1",
+        ):
+            with self.subTest(allowed=statement):
+                self.assertEqual(checker.check_source("X = %r\n" % statement, "backend/domain/new_feature.py"), [])
 
     def test_blocks_banned_callables_stored_on_attributes(self):
         """``self.cp = shutil.copy2; self.cp(...)`` keeps the callable's identity."""

@@ -1,22 +1,25 @@
 """Read the tables and columns that SQL text in Python source writes.
 
-The reader works on text, not on a full SQL grammar. It reads this subset,
-in any keyword case, with comments and quoted names anywhere:
+The reader works on text, not on a full SQL grammar. ``code`` first empties
+string literals (also ``E''`` and dollar-quoted) and drops comments in one
+quote-aware pass, so text inside a literal is never read as SQL. It then
+reads this subset, in any keyword case, with quoted names anywhere:
 
 - ``UPDATE [ONLY] table [*] [[AS] alias] SET ...``: single and grouped
   targets, subqueries inside SET items. A target Python composes, alone or
   inside a group, may be any column (``DYNAMIC``).
 - ``INSERT INTO``, ``DELETE FROM [ONLY]``, ``MERGE INTO`` and ``TRUNCATE``
   lists (with ``*``): the target table. ``ON CONFLICT DO UPDATE`` and each
-  MERGE ``THEN UPDATE`` also name the columns they assign.
+  MERGE ``THEN UPDATE`` also name the columns they assign, read only at the
+  statement's own level (a CTE's statement ends at its closing parenthesis).
 - Text Python assembles in one expression: f-strings, ``+``, ``%``,
   ``.format``, ``.join`` over a literal list and ``psycopg.sql``.
 
 An UPDATE that reads as a statement but not as this subset raises
-``ValueError``, so a check built on it fails closed. Limits: dollar-quoted
-strings, SQL kept in database functions, and statements whose pieces live
-in separate Python expressions are not read; a fragment that ends at
-UPDATE is refused instead.
+``ValueError``, so a check built on it fails closed. Limits: SQL inside a
+literal (a database function body, an ``EXECUTE`` string) is not read, nor
+are statements whose pieces live in separate Python expressions; a fragment
+that ends at UPDATE is refused instead.
 """
 
 from __future__ import annotations
@@ -31,7 +34,7 @@ from typing import NamedTuple, TypeGuard
 # RETURNING are all optional.
 _UPDATE = re.compile(r"""\bUPDATE\s+(?:ONLY\s+)?(?:"?(?P<schema>\w+)"?\s*\.\s*)?"""
                      r"""(?:"?(?P<table>\w+)"?|(?P<composed>\{\w*\}|%s|%\(\w+\)s))"""
-                     r"""(?:\s*\*)?(?:\s+(?:AS\s+)?(?!SET\b)(?:\w+|"[^"]+"))?\s+SET\b\s*""", re.IGNORECASE)
+                     r"""(?:\s*\*)?(?:\s+(?:AS\s+)?(?!SET\b)(?:\w+|"(?:[^"]|"")+"))?\s+SET\b\s*""", re.IGNORECASE)
 # Every UPDATE that is not part of FOR UPDATE, ON CONFLICT DO UPDATE, a
 # MERGE action, a trigger event or a foreign key action must be a statement
 # _UPDATE reads. Keywords are case-insensitive, so case does not tell a
@@ -43,14 +46,60 @@ _UPDATE_STATEMENT = re.compile(r"""UPDATE\s+(?:ONLY\s+)?["\w{%][^;]*?\bSET\b""",
 _NOT_A_STATEMENT_BEFORE = re.compile(r"\b(?:FOR|DO|OR|ON|BEFORE|AFTER|KEY|INSTEAD\s+OF|THEN)\s*$", re.IGNORECASE)
 _NOT_A_STATEMENT_AFTER = re.compile(r"\s+(?:OF|NOTHING|CASCADE|RESTRICT|NO\s+ACTION|SET\s+(?:NULL|DEFAULT))\b"
                                     r"""|\s*[^\s\w"{%]""", re.IGNORECASE)  # or prose: "UPDATE … SET"
-# SQL comments, which PostgreSQL treats as whitespace anywhere in a statement.
-_SQL_COMMENT = re.compile(r"/\*.*?\*/|--[^\n]*", re.DOTALL)
+_DOLLAR_TAG = re.compile(r"\$(?:[A-Za-z_]\w*)?\$")
 _CLAUSE_END = re.compile(r"(?:FROM|WHERE|RETURNING)\b", re.IGNORECASE)
 _SINGLE_TARGET = re.compile(r'\s*"?(\w+)"?\s*=', re.DOTALL)
 _COMPOSED_COLUMN = re.compile(r"\s*(?:\{\w*\}|%s|%\(\w+\)s)\s*(?:=|$)")  # a column or a whole list
 _TUPLE_TARGET = re.compile(r'\s*\(([^()]*)\)\s*=', re.DOTALL)
 _COMPOSED_MEMBER = re.compile(r"\{\w*\}|%s|%\(\w+\)s")
 DYNAMIC = "*"  # a SET list the code appends at run time: it may write any column
+
+
+def code(sql: str) -> str:
+    """``sql`` with every string literal emptied and every comment made a space.
+
+    One quote-aware pass, so a ``--``, ``/*``, ``;`` or keyword inside a
+    literal is not read as SQL, and a comment never hides what follows its
+    literal. Quoted names stay. Block comments nest, as in PostgreSQL.
+    """
+    out, i, n = [], 0, len(sql)
+    while i < n:
+        ch = sql[i]
+        if sql.startswith("--", i):
+            end = sql.find("\n", i)
+            i = n if end < 0 else end
+            out.append(" ")
+        elif sql.startswith("/*", i):
+            depth, i = 1, i + 2
+            while i < n and depth:
+                if sql.startswith("/*", i):
+                    depth, i = depth + 1, i + 2
+                elif sql.startswith("*/", i):
+                    depth, i = depth - 1, i + 2
+                else:
+                    i += 1
+            out.append(" ")
+        elif ch == "'":
+            escapes = i > 0 and sql[i - 1] in "eE" and (i < 2 or not (sql[i - 2].isalnum() or sql[i - 2] == "_"))
+            i += 1
+            while i < n and not (sql[i] == "'" and not sql.startswith("''", i)):
+                i += 2 if sql.startswith("''", i) or (escapes and sql[i] == "\\") else 1
+            i += 1
+            out.append("''")
+        elif ch == '"':
+            end = i + 1
+            while end < n and not (sql[end] == '"' and not sql.startswith('""', end)):
+                end += 2 if sql.startswith('""', end) else 1
+            out.append(sql[i:end + 1])
+            i = end + 1
+        elif (tag := _DOLLAR_TAG.match(sql, i)) and not (i and (sql[i - 1].isalnum() or sql[i - 1] == "_")):
+            end = sql.find(tag.group(0), tag.end())
+            i = n if end < 0 else end + len(tag.group(0))
+            out.append("''")
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
 
 
 def set_items(sql: str, start: int) -> list[str]:
@@ -91,7 +140,7 @@ def updates(sql: str) -> list[tuple[str, set[str]]]:
     read, so the audit fails closed.
     """
     found = []
-    sql = _SQL_COMMENT.sub(" ", sql)
+    sql = code(sql)
     for word in _UPDATE_WORD.finditer(sql):
         if _NOT_A_STATEMENT_BEFORE.search(sql, 0, word.start()):
             continue
@@ -131,7 +180,7 @@ _ROW_WRITE = re.compile(r"\b(?P<verb>INSERT\s+INTO|MERGE\s+INTO|DELETE\s+FROM|TR
 _TRUNCATE_NEXT = re.compile(r"\s*,\s*" + _TARGET, re.IGNORECASE)
 # The assignments an INSERT or a MERGE makes to rows that already exist.
 _ASSIGNS = {
-    "INSERT": re.compile(r"\bON\s+CONFLICT\b.*?\bDO\s+UPDATE\s+SET\b\s*", re.IGNORECASE | re.DOTALL),
+    "INSERT": re.compile(r"\bDO\s+UPDATE\s+SET\b\s*", re.IGNORECASE),
     "MERGE": re.compile(r"\bTHEN\s+UPDATE\s+SET\b\s*", re.IGNORECASE),
 }
 COMPOSED = "{composed}"  # a table name Python fills in: it may name any table of its schema
@@ -159,7 +208,7 @@ def writes(sql: str) -> list[Write]:
     """
     found = [Write("UPDATE", "*." + COMPOSED if table.startswith("{") else table, frozenset(columns))
              for table, columns in updates(sql)]
-    sql = _SQL_COMMENT.sub(" ", sql)
+    sql = code(sql)
     for match in _ROW_WRITE.finditer(sql):
         verb = match.group("verb").split()[0].upper()
         table = _target(match)
@@ -171,24 +220,44 @@ def writes(sql: str) -> list[Write]:
                 listed = _TRUNCATE_NEXT.match(sql, listed.end())
         if verb in _ASSIGNS:
             for action in _ASSIGNS[verb].finditer(sql, match.end(), _statement_end(sql, match.end())):
+                if _depth(sql, match.end(), action.start()):
+                    continue  # a nested statement's action, read under its own target
                 columns = frozenset().union(*(set_columns(item) for item in set_items(sql, action.end())))
                 found.append(Write("UPDATE", table, columns))
     return found
 
 
 def _statement_end(sql: str, start: int) -> int:
-    """The index of the ``;`` that ends the statement at ``start``, outside quotes."""
-    quote = ""
-    for i in range(start, len(sql)):
-        ch = sql[i]
-        if quote:
-            if ch == quote:
-                quote = ""
-        elif ch in "'\"":
-            quote = ch
-        elif ch == ";":
+    """Where the statement at ``start`` ends: its ``;``, or the ``)`` that closes the CTE holding it."""
+    depth = 0
+    for i, ch in _unquoted(sql, start, len(sql)):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            if depth == 0:
+                return i
+            depth -= 1
+        elif ch == ";" and depth == 0:
             return i
     return len(sql)
+
+
+def _depth(sql: str, start: int, end: int) -> int:
+    """How many parentheses opened after ``start`` are still open at ``end``."""
+    depth = 0
+    for _i, ch in _unquoted(sql, start, end):
+        depth += {"(": 1, ")": -1}.get(ch, 0)
+    return depth
+
+
+def _unquoted(sql: str, start: int, end: int):
+    """``(index, char)`` of ``code(sql)`` text outside quoted names."""
+    quoted = False
+    for i in range(start, end):
+        if sql[i] == '"':
+            quoted = not quoted
+        elif not quoted:
+            yield i, sql[i]
 
 
 def _target(match: re.Match[str]) -> str:
