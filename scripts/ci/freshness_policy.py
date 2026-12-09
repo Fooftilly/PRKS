@@ -552,25 +552,27 @@ class Universe:
             self._dependencies[root] = frozenset(names)
         return self._dependencies[root]
 
-    def edges(self, path: str, text: str | None = None, known: Collection[str] | None = None) -> Edges:
-        """The file's edges; ``text`` judges another version of it, among the ``known`` paths."""
+    def edges(self, path: str, text: str | None = None, known: Collection[str] | None = None,
+              packages: Callable[[str], frozenset[str]] | None = None) -> Edges:
+        """The file's edges; ``text`` judges another version of it, among the ``known`` paths and ``packages``."""
         if text is None:
             if path in self._edges:
                 return self._edges[path]
             text = self.texts.get(path)
             if text is None:
                 return Edges()
-        found = self._parse(path, text, self.files if known is None else known)
-        if known is None and path in self.texts and text is self.texts[path]:
+        found = self._parse(path, text, self.files if known is None else known, packages or self.dependencies)
+        if known is None and packages is None and path in self.texts and text is self.texts[path]:
             self._edges[path] = found
         return found
 
-    def _parse(self, path: str, text: str, known: Collection[str]) -> Edges:
+    def _parse(self, path: str, text: str, known: Collection[str],
+               packages: Callable[[str], frozenset[str]]) -> Edges:
         exists = known.__contains__
         if path.endswith(".py"):
             edges = python_edges(path, text, exists)
         elif is_code(path):
-            edges = script_edges(path, text, exists, self.dependencies, self.generated)
+            edges = script_edges(path, text, exists, packages, self.generated)
             edges.strong.update(self._symbol_targets(path, text))
             edges.weak.update(self._api_targets(path, text))
         elif is_tsconfig(path):
@@ -833,6 +835,10 @@ class Judge:
         self.paths = {side: {c.path for c in self.changes if c.side == side} | {
             c.previous for c in self.changes if c.side == side and c.previous} for side in (MASTER, PULL)}
         self.known = set(universe.files) | self.paths[MASTER] | self.paths[PULL]
+        # Names that only the changes know: a deleted module or a removed npm package.
+        self.hints: set[str] = set()
+        self.pins: dict[str, set[str]] = {}
+        self._reparsed: dict[str, Edges] = {}
         self.overlay: dict[str, Edges] = {}
         self.substance: dict[tuple[str, str], Substance] = {}
         self.dynamic: dict[tuple[str, str], str] = {}
@@ -878,14 +884,25 @@ class Judge:
     def _add(self, rule: str, owner: str, path: str, other: str, detail: str = "") -> None:
         self.reasons.setdefault((rule, owner, path), Reason(rule, owner, path, other, detail))
 
+    def packages(self, root: str) -> frozenset[str]:
+        return self.universe.dependencies(root) | self.pins.get(root, set())
+
     def _overlay(self) -> None:
         """Both versions of every changed file add their edges: a removed import still relates."""
+        for name in self.known - self.universe.files:
+            stem = posixpath.splitext(posixpath.basename(name))[0]
+            self.hints.add(posixpath.basename(posixpath.dirname(name)) if stem == "__init__" else stem)
+        for (side, path), found in self.substance.items():
+            root = npm_root(path)
+            if root and posixpath.basename(path) == "package.json" and found.packages:
+                self.pins.setdefault(root, set()).update(found.packages)
+                self.hints.update(found.packages)
         for change in self.changes:
             # A rename's old text is read as the file it was.
             for name, text in ((change.previous or change.path, change.old), (change.path, change.new)):
                 if text is None or not has_edges(name):
                     continue
-                edges = self.universe.edges(name, text, self.known)
+                edges = self.universe.edges(name, text, self.known, self.packages)
                 merged = self.overlay.setdefault(change.path, Edges())
                 merged.strong |= edges.strong
                 merged.weak |= edges.weak
@@ -902,17 +919,28 @@ class Judge:
             for version, text in ((change.previous or change.path, change.old), (change.path, change.new)):
                 if text is None or not data:
                     continue
-                literal = literal_text(version, text)
-                for name in data - {change.path}:
+                # Stripping comments only removes text, so the raw text bounds what the literal text names.
+                named = [name for name in data - {change.path} if self.universe.names(name, text)]
+                literal = literal_text(version, text) if named else ""
+                for name in named:
                     if self.universe.names(name, literal):
                         self.overlay.setdefault(change.path, Edges()).weak.add(name)
 
     def neighbours(self, path: str) -> tuple[set[str], set[str]]:
-        base = self.universe.edges(path) if path in self.universe.files else Edges()
+        base = self._unchanged(path) if path in self.universe.files else Edges()
         extra = self.overlay.get(path)
         if extra is None:
             return base.strong, base.weak
         return base.strong | extra.strong, base.weak | extra.weak
+
+    def _unchanged(self, path: str) -> Edges:
+        """Master's edges of a file, read again when its text names something only the changes know."""
+        text = self.universe.texts.get(path)
+        if not text or not any(hint in text for hint in self.hints):
+            return self.universe.edges(path)
+        if path not in self._reparsed:
+            self._reparsed[path] = self.universe.edges(path, text, self.known, self.packages)
+        return self._reparsed[path]
 
     def _targets(self, side: str, changes: list[Changed]) -> dict[str, str]:
         """Nodes whose reaching relates to ``side``: changed files and changed npm pins, by node."""

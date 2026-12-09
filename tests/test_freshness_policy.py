@@ -164,6 +164,15 @@ class SubstanceTests(unittest.TestCase):
         self.assertEqual(decide(pin, mod("frontend-app/src/features/folders/list.ts", PULL)).state, "success")
         self.assertEqual(decide(pin, mod("backend/jobs/worker.py", PULL)).state, "success")
 
+    def test_a_removed_package_still_reaches_its_importers(self):
+        removed = json.dumps({**MANIFEST, "dependencies": {"vue": "3.5.0"}})
+        pin = Changed("frontend-app/package.json", MASTER, json.dumps(MANIFEST), removed)
+        extra = {"frontend-app/package.json": removed}
+        decision = decide(pin, mod("frontend-app/src/features/work/view.ts", PULL), extra=extra)
+        self.assertIn("dependency", {reason.rule for reason in decision.reasons}, decision.reasons)
+        decision = decide(pin, mod("frontend-app/src/store.ts", PULL), extra=extra)
+        self.assertIn("dependency", {reason.rule for reason in decision.reasons}, decision.reasons)
+
     def test_a_pin_changed_by_the_pull_request_relates_to_master_importers(self):
         pin = mod("frontend-app/package.json", PULL, new=self.manifest(dependencies={"vue": "3.6.0", "idb": "8.0.0"}))
         self.assertEqual(decide(mod("frontend-app/src/App.vue", MASTER), pin).state, "failure")
@@ -388,6 +397,12 @@ class DependencyTests(unittest.TestCase):
         moved = Changed("tests/fixtures/moved.py", MASTER, TEXTS["tests/works_fixtures.py"],
                         TEXTS["tests/works_fixtures.py"], previous="tests/works_fixtures.py")
         self.assertEqual(decide(moved, mod("tests/test_works.py", PULL)).state, "failure")
+
+    def test_a_deleted_module_still_relates_through_unchanged_importers(self):
+        extra = {"backend/helper.py": "from backend import old\n", "scripts/entry.py": "import backend.helper\n"}
+        gone = Changed("backend/old.py", MASTER, "x = 1\n", None)
+        decision = decide(gone, mod("scripts/entry.py", PULL), extra=extra)
+        self.assertIn("dependency", {reason.rule for reason in decision.reasons}, decision.reasons)
 
     def test_a_deleted_module_still_relates_to_its_importers(self):
         gone = Changed("backend/db/database.py", MASTER, TEXTS["backend/db/database.py"], None)
