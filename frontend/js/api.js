@@ -307,16 +307,38 @@ async function fetchWorkDetails(id, options = {}) {
         return null;
     }
 }
-/* Record routes a stored workspace may name, and the read that proves the record still exists. */
+/* Record routes a stored workspace may name: the route read that proves the
+ * record still exists, and the durable create that makes its 404 no proof. */
 const PRKS_WORKSPACE_RECORD_ROUTES = {
-    work: ['workId', '/api/works/', 'CREATE_WORK'],
-    person: ['personId', '/api/persons/', 'CREATE_PERSON'],
-    'folder-detail': ['folderId', '/api/folders/', 'CREATE_FOLDER'],
-    'playlist-detail': ['playlistId', '/api/playlists/', 'CREATE_PLAYLIST'],
-    'person-group-detail': ['groupId', '/api/person-groups/', 'CREATE_PERSON_GROUP'],
-    'concept-detail': ['conceptId', '/api/concepts/', 'CREATE_CONCEPT'],
-    'position-detail': ['positionId', '/api/positions/', 'CREATE_POSITION'],
-    'argument-detail': ['argumentId', '/api/arguments/', 'CREATE_ARGUMENT'],
+    work: { param: 'workId', path: '/api/works/', create: 'CREATE_WORK', kind: 'work' },
+    person: {
+        param: 'personId', path: '/api/persons/', create: 'CREATE_PERSON', kind: 'person',
+        read: id => ({ domain: PRKS_PEOPLE_DOMAIN, validate: value => prksIsPersonKeyValue(value, id) }),
+    },
+    'folder-detail': {
+        param: 'folderId', path: '/api/folders/', create: 'CREATE_FOLDER', kind: 'folder',
+        read: id => ({ domain: PRKS_FOLDERS_DOMAIN, validate: value => prksIsFolderShape(value, id) }),
+    },
+    'playlist-detail': {
+        param: 'playlistId', path: '/api/playlists/', create: 'CREATE_PLAYLIST', kind: 'playlist',
+        read: id => ({ domain: PRKS_PLAYLISTS_DOMAIN, validate: value => prksIsPlaylistShape(value, id) }),
+    },
+    'person-group-detail': {
+        param: 'groupId', path: '/api/person-groups/', create: 'CREATE_PERSON_GROUP', kind: 'person-group',
+        read: id => ({ domain: PRKS_PERSON_GROUPS_DOMAIN, validate: value => prksIsPersonGroupShape(value, id) }),
+    },
+    'concept-detail': {
+        param: 'conceptId', path: '/api/concepts/', create: 'CREATE_CONCEPT', kind: 'concept',
+        read: id => ({ domain: PRKS_CONCEPTS_DOMAIN, validate: value => prksIsConceptShape(value, id) }),
+    },
+    'position-detail': {
+        param: 'positionId', path: '/api/positions/', create: 'CREATE_POSITION', kind: 'position',
+        read: id => ({ domain: PRKS_POSITIONS_DOMAIN, validate: value => prksIsPositionShape(value, id) }),
+    },
+    'argument-detail': {
+        param: 'argumentId', path: '/api/arguments/', create: 'CREATE_ARGUMENT', kind: 'argument',
+        read: id => ({ domain: PRKS_ARGUMENTS_DOMAIN, validate: value => prksIsArgumentShape(value, id) }),
+    },
 };
 
 /* Research Projects are read through their Vue records service. A Project needs a connection to be created, so no queued create can hide one. */
@@ -329,12 +351,14 @@ async function prksWorkspaceProjectGone(id) {
     }
 }
 
+/* Only a server 404 proves a record gone. The offline runtime reads it, so the
+ * 404 also drops the cached copy; a cached fallback answers 'cache' and proves nothing. */
 async function prksWorkspaceRouteRecordGone(hash, unsyncedCreates) {
     const route = typeof prksParseRoute === 'function' ? prksParseRoute(hash) : null;
     if (route && route.name === 'project-detail') return prksWorkspaceProjectGone(route.params && route.params.projectId);
     const spec = route ? PRKS_WORKSPACE_RECORD_ROUTES[route.name] : null;
-    const id = spec && route.params ? route.params[spec[0]] : '';
-    if (!id || unsyncedCreates.has(spec[2] + ':' + id)) return false;
+    const id = spec && route.params ? route.params[spec.param] : '';
+    if (!id || unsyncedCreates.has(spec.create + ':' + id)) return false;
     if (route.name === 'work' && typeof prksResolveWorkLifecycle === 'function') {
         try {
             const lifecycle = await prksResolveWorkLifecycle(id);
@@ -342,9 +366,11 @@ async function prksWorkspaceRouteRecordGone(hash, unsyncedCreates) {
             if (lifecycle === 'create') return false;
         } catch (_e) {}
     }
+    if (typeof prksOfflineReadEntity !== 'function') return false;
     try {
-        const res = await prksRequest(spec[1] + encodeURIComponent(id));
-        return res.status === 404;
+        const read = await prksOfflineReadEntity(spec.kind, id, spec.path + encodeURIComponent(id),
+            spec.read ? spec.read(id) : {});
+        return read.source === 'server' && read.value === null;
     } catch (_e) {
         return false;
     }

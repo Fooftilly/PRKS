@@ -1592,8 +1592,7 @@ async function prksPersonRecordFor(personId) {
         try {
             const result = await prksOfflineReadEntity('person', personId,
                 '/api/persons/' + encodeURIComponent(personId),
-                { validate: value => prksIsPersonShape(value, personId) ||
-                    !!prksMergedPersonTarget(personId, value) });
+                { validate: value => prksIsPersonKeyValue(value, personId) });
             cached = result && result.value;
         } catch (_e) { cached = null; }
     }
@@ -1726,6 +1725,11 @@ function prksMergedPersonTarget(personId, value) {
     if (!value || typeof value !== 'object' || value.merged_from !== personId) return null;
     return typeof value.id === 'string' && value.id !== personId && prksIsPersonShape(value, value.id)
         ? value.id : null;
+}
+
+/** A Person's cache key holds the Person or, once merged away, the redirect to the Person kept. */
+function prksIsPersonKeyValue(value, personId) {
+    return prksIsPersonShape(value, personId) || !!prksMergedPersonTarget(personId, value);
 }
 
 /** True when `value` is a merged-away Person's redirect: the tab then opens the Person kept. */
@@ -4743,8 +4747,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                             // cache-missing detail reads still use the server.
                             preferCacheWhenOffline: true,
                             validate: function (value) {
-                                return prksIsPersonShape(value, personId) ||
-                                    !!prksMergedPersonTarget(personId, value);
+                                return prksIsPersonKeyValue(value, personId);
                             },
                         }
                     );
