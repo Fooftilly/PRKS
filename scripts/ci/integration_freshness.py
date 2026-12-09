@@ -637,6 +637,13 @@ def _check_one(client: Client, repo: Repo, pr: dict[str, Any], lasts: dict[int, 
             repo.refresh(tip)
             merge = (tested or {}).get(number)
             base = tested_base(repo, pr, merge, last, tip)
+            if (number not in evidence and last is not None and last.get("state") == "failure"
+                    and unchanged(last, _stamp(base, tip, revision))):
+                # Its writer may have stopped before the post-write history read, over a newer record.
+                # A newer tested master only narrows master's changes, so a success needs no such read.
+                newer = newer_evidence(client, repo, str(pr["head"]["sha"]), base, tip)
+                if newer is not None:
+                    evidence[number] = newer
             if number in evidence:
                 recovered = tested_base(repo, pr, merge, evidence[number], tip)
                 if recovered != base and repo.master_commit(recovered, base, descendant=True):

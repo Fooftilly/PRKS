@@ -709,6 +709,38 @@ class RecordTests(GitRepoCase):
         fresh.check(client, self.repo, None, "")
         self.assertEqual(len(client.statuses), count)
 
+    def test_a_failure_written_over_a_record_by_an_interrupted_sweep_is_judged_again(self):
+        head, merge = self._merge(self.t0, "backend/api/folders.py")
+        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, {7: [{"filename": "backend/api/folders.py"}]},
+                            {"backend/api/folders.py": "x = 1\n"})
+        original = client.request
+        recorded: list[bool] = []
+        written: list[bool] = []
+
+        def record_then_stop_after_the_write(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+            if method == "POST" and not recorded:
+                recorded.append(True)
+                with self._event(head, merge):
+                    fresh.record(client, self.repo)
+                written.append(True)
+            elif method == "GET" and "/statuses" in path and written:
+                raise github_api.RateLimited(403, method, path, kind="primary-rate-limit", retry_at=1.0)
+            return original(method, path, body)
+
+        client.request = record_then_stop_after_the_write  # type: ignore[method-assign]
+        with self.assertRaises(github_api.RateLimited):
+            fresh.check(client, self.repo, None, "")
+        self.assertEqual(client.statuses[-1][1]["state"], "failure")
+        self.assertIn(f"[{self.t0[:7]}..", client.statuses[-1][1]["description"])
+        client.request = original  # type: ignore[method-assign]
+        fresh.check(client, self.repo, None, "")
+        last = client.statuses[-1][1]
+        self.assertEqual(last["state"], "success", last["description"])
+        self.assertIn(f"[{self.t1[:7]}..{self.t1[:7]}/", last["description"])
+        count = len(client.statuses)
+        fresh.check(client, self.repo, None, "")
+        self.assertEqual(len(client.statuses), count)
+
     def test_a_failed_history_read_is_an_error_for_that_head_only(self):
         head, _ = self._merge(self.t0, "backend/api/folders.py")
         other, _ = self._merge(self.t0, "backend/api/tags.py")
@@ -770,16 +802,19 @@ class RequestReductionTests(GitRepoCase):
         self.addCleanup(patcher.stop)
 
     def test_one_query_lists_every_pull_request_with_its_last_verdict(self):
-        prs = {n: self._pr(self.t0, n) for n in (7, 8, 9)}
+        prs = {n: self._pr(self.t0, n) for n in (7, 8)} | {9: self._pr(self.t1, 9)}
         files = {n: [{"filename": "backend/api/folders.py"}] for n in prs}
         client = GraphClient([self.t1], prs, files)
         fresh.check(client, self.repo, None, "")
-        self.assertEqual(len(client.statuses), 3)
+        self.assertEqual([body["state"] for _, body in client.statuses], ["failure", "failure", "success"])
         client.paths.clear()
         fresh.check(client, self.repo, None, "")
         self.assertEqual(len(client.statuses), 3)
-        # Unchanged verdicts: a tip read before and after, no pull request list, no per-head status read.
-        self.assertEqual(client.paths, ["branches/master", "branches/master"])
+        # Unchanged verdicts: a tip read before and after, no pull request list, and a history read
+        # for each unchanged failure only.
+        head = "f" * 39
+        self.assertEqual(client.paths, ["branches/master", f"commits/{head}7/statuses?per_page=100",
+                                        f"commits/{head}8/statuses?per_page=100", "branches/master"])
         self.assertEqual(client.queries, 2)
 
     def test_a_malformed_query_answer_falls_back_to_the_rest_list(self):
