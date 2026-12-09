@@ -98,10 +98,13 @@ class PdfViewerPassageTests(unittest.TestCase):
         source = WORKS_PDF.read_text(encoding="utf-8")
         save = source[source.index("function prksSavePdfPassage("):]
         save = save[: save.index("\n}\n")]
-        self.assertIn("target.assetId === capture.asset_id", save)
+        self.assertIn("correction.assetId === capture.asset_id", save)
+        self.assertIn("runtime.passageCorrection === correction", save)
         self.assertIn("capture.corrects_passage_id = target.passageId", save)
         self.assertLess(save.index("runtime.passageCorrection = null"), save.index("prksCreatePassageDurably(capture)"))
         self.assertNotIn("runtime.passageCorrection = target", save)
+        request = source[source.index("function prksPdfPassageCaptureRequest("):]
+        self.assertIn("}, runtime.passageCorrection);", request[: request.index("\n}\n")])
         setter = source[source.index("window.prksSetPdfPassageCorrection = function"):]
         setter = setter[: setter.index("\n};\n")]
         self.assertIn("prksPdfRuntimeShowing(tabId, generation, workId, assetId || '')", setter)

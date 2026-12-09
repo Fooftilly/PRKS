@@ -4317,8 +4317,10 @@ function prksReadPdfPassageSource(filePath, runtime, sameBytes) {
 /**
  * Saves text of the file the viewer shows as a Passage. `selection` holds the
  * text and its rectangles. `annotationId` names the annotation that marks it.
+ * `correction` is the correction the reader held when the user started this
+ * capture: it applies only while the reader still holds it.
  */
-function prksSavePdfPassage(workId, runtime, selection, annotationId, stillShown) {
+function prksSavePdfPassage(workId, runtime, selection, annotationId, stillShown, correction) {
     const refuse = function (message) {
         // A refusal must not open its alert over the route or tab that replaced the pane.
         if (runtime._destroyed || (typeof stillShown === 'function' && !stillShown())) return;
@@ -4333,17 +4335,29 @@ function prksSavePdfPassage(workId, runtime, selection, annotationId, stillShown
         if (!held) prksReadPdfPassageSource(runtime.filePath, runtime);
         return false;
     }
-    const target = runtime.passageCorrection;
-    if (target && target.assetId === capture.asset_id) {
+    const target = correction && correction.assetId === capture.asset_id &&
+        runtime.passageCorrection === correction ? correction : null;
+    if (target) {
         capture.corrects_passage_id = target.passageId;
         // The queue tells the Work panel about the capture before the write settles.
-        // A refused write does not bring the correction back: its Passage can be the reason.
         runtime.passageCorrection = null;
     }
     return window.prksCreatePassageDurably(capture).then(function () { return true; }, function (err) {
+        if (target) prksKeepRefusedPdfPassageCorrection(runtime, target, err);
         refuse(prksI18n.t(window.prksPassageRefusalKey(err, 'passages.capture.refused')));
         return false;
     });
+}
+
+/**
+ * The device refused the capture, so the correction was not used: the reader
+ * holds it again unless another one took its place or its Passage is being
+ * deleted. The panel reads the reader's correction again on a queue change.
+ */
+function prksKeepRefusedPdfPassageCorrection(runtime, target, err) {
+    const gone = !!err && err.prksLocalStoreCode === 'entity_deleted';
+    if (!runtime._destroyed && runtime.passageCorrection === null && !gone) runtime.passageCorrection = target;
+    if (window.prksSync && typeof window.prksSync.changed === 'function') window.prksSync.changed();
 }
 
 /** Whether the pane of the generation is on screen: a warm-parked tab keeps its runtime but is not. */
@@ -4359,7 +4373,7 @@ function prksPdfPassageCaptureRequest(ctx, work, runtime, generation) {
         if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation)) return false;
         return prksSavePdfPassage(work.id, runtime, selection, undefined, function () {
             return prksPdfPaneShown(ctx, generation);
-        });
+        }, runtime.passageCorrection);
     };
 }
 
@@ -4380,13 +4394,13 @@ window.savePdfAnnotationAsPassage = async function (ctx, captured) {
     if (quoting.has(annId)) return false;
     quoting.add(annId);
     try {
-        return await prksQuotePdfAnnotation(owner, pdf, viewer, ticket);
+        return await prksQuotePdfAnnotation(owner, pdf, viewer, ticket, pdf.passageCorrection);
     } finally {
         quoting.delete(annId);
     }
 };
 
-async function prksQuotePdfAnnotation(owner, pdf, viewer, ticket) {
+async function prksQuotePdfAnnotation(owner, pdf, viewer, ticket, correction) {
     const marked = function () {
         return (viewer.getAnnotations() || []).find(function (item) {
             return item && String(item.id) === String(ticket.annId);
@@ -4428,7 +4442,7 @@ async function prksQuotePdfAnnotation(owner, pdf, viewer, ticket) {
         return false;
     }
     return prksSavePdfPassage(pdf.workId, pdf, { text: text, pages: [{ pageIndex: pageIndex, rects: rects }] }, ticket.annId,
-        shown);
+        shown, correction);
 }
 
 /** The live reader of the pane, when it shows `assetId` of `workId`. */
