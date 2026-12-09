@@ -296,6 +296,7 @@
         // a newer snapshot replaces them. Offline fallback never serves them.
         /** @type {Set<string>} */
         const ineligibleLists = new Set();
+        const CACHE_DROP_ATTEMPTS = 4;
         /** Counts dropUnprovenList fences per list, so a release lifts only its own.
          * @type {Map<string, number>} */
         const listFences = new Map();
@@ -726,8 +727,10 @@
 
         /** Deletes a cached entity (`kind` given) or list in one cache unit,
          * and only while `stale(held)` holds, `held` null when nothing is
-         * cached. The deletion fences reads begun before it. A write that
-         * lands meanwhile makes the unit conflict, and the newer value stays.
+         * cached. The deletion fences reads begun before it. A write that lands
+         * meanwhile makes the unit conflict: the next attempt decides again on
+         * what the cache holds then, so a newer value stays. A drop that never
+         * commits leaves the key unservable here until a server read replaces it.
          * @param {string | null} kind
          * @param {string} key the entity id or the list key
          * @param {(held: { readonly value: unknown, readonly readClock?: number | null } | null) => boolean} stale
@@ -735,15 +738,21 @@
          */
         async function dropCachedIf(kind, key, stale) {
             if (!store || typeof store.unit !== 'function') return;
-            const unit = store.unit();
-            try {
-                const held = kind === null ? await unit.getList(key) : await unit.getEntity(kind, key);
-                if (stale(held)) {
+            for (let attempt = 0; attempt < CACHE_DROP_ATTEMPTS; attempt += 1) {
+                let outcome = 'failed';
+                try {
+                    const unit = store.unit();
+                    const held = kind === null ? await unit.getList(key) : await unit.getEntity(kind, key);
+                    if (!stale(held)) return;
                     if (kind === null) await unit.deleteList(key);
                     else await unit.deleteEntity(kind, key);
-                }
-                await unit.commit();
-            } catch (_e) { /* the row stays; a read with `validate` still refuses it */ }
+                    outcome = await unit.commit();
+                } catch (_e) { /* fails closed below */ }
+                if (outcome === 'committed') return;
+                if (outcome !== 'conflict') break;
+            }
+            if (kind === null) ineligibleLists.add(key);
+            else ineligibleEntities.add(entityKey(kind, key));
         }
 
         /** For a 404: the server holds nothing for the key. A value read or

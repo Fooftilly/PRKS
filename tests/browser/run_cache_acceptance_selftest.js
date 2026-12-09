@@ -45,7 +45,16 @@ async function browser() {
     const tab = (request, store) => createPrksOfflineRuntime({ store: store || cache(), window: null, syncOrder,
         prksRequest: request });
     const route = path => server.routes[path] || [404, { error: 'not found' }];
-    const fastTab = () => tab(async path => answer(...route(path)));
+    const fastTab = store => tab(async path => answer(...route(path)), store);
+    /* Online until the test sets `offline`. */
+    const switchTab = store => {
+        const link = { offline: false };
+        link.runtime = tab(async path => {
+            if (link.offline) throw new TypeError('Failed to fetch');
+            return answer(...route(path));
+        }, store);
+        return link;
+    };
     /* Answers what the server held when asked, once the test releases it. */
     const slowTab = () => tab(async path => {
         const [status, body] = route(path);
@@ -57,7 +66,7 @@ async function browser() {
         server.held.splice(0).forEach(go => go());
         await settle();
     };
-    return { server, cache, fastTab, slowTab, offlineTab, release };
+    return { server, cache, fastTab, switchTab, slowTab, offlineTab, release };
 }
 
 const readConcept = (runtime, extra) => runtime.readThroughEntity('concept', CONCEPT, PATH,
@@ -220,6 +229,98 @@ async function aServerAbsenceDropsTheCachedList() {
     assert.equal((await readIndex(world.offlineTab())).source, 'unavailable');
 }
 
+/** A cache whose next `count` units run `before` just ahead of their commit. */
+function interleaved(store, count, before) {
+    const unit = store.unit;
+    let left = count;
+    store.unit = () => {
+        const u = unit();
+        const commit = u.commit;
+        u.commit = async () => {
+            if (left > 0) {
+                left -= 1;
+                await before();
+            }
+            return commit();
+        };
+        return u;
+    };
+    return store;
+}
+
+async function anOlderAnswerPublishedDuringTheDropIsDroppedToo() {
+    const world = await browser();
+    world.server.routes[PATH] = [200, concept('Old')];
+    const slow = readConcept(world.slowTab());
+    await settle();
+    delete world.server.routes[PATH];
+    /* The older answer lands between the drop's read and its commit. */
+    const store = interleaved(world.cache(), 1, () => world.release());
+    assert.equal((await readConcept(world.fastTab(store))).value, null);
+    assert.equal((await slow).value.name, 'Old', 'the older answer still reaches its reader');
+    await settle();
+    assert.equal((await readConcept(world.offlineTab())).source, 'unavailable',
+        'a fresh tab does not serve the Concept the server no longer holds');
+    assert.equal(await world.cache().getEntity('concept', CONCEPT), null, 'the cached copy is gone');
+}
+
+async function aNewerValueWrittenDuringTheDropStays() {
+    const world = await browser();
+    world.server.routes[PATH] = [200, concept('Old')];
+    await readConcept(world.fastTab());
+    await settle();
+    delete world.server.routes[PATH];
+    const link = world.switchTab(interleaved(world.cache(), 1, async () => {
+        await readConcept(world.fastTab());
+        world.server.routes[PATH] = [200, concept('Again')];
+        await readConcept(world.fastTab());
+        await settle();
+    }));
+    assert.equal((await readConcept(link.runtime)).value, null);
+    await settle();
+    link.offline = true;
+    assert.equal((await readConcept(link.runtime)).value.name, 'Again',
+        'a value read after the 404 began survives the retried drop');
+}
+
+async function aDropThatNeverCommitsLeavesTheValueUnservable() {
+    const world = await browser();
+    world.server.routes[PATH] = [200, concept('Old')];
+    await readConcept(world.fastTab());
+    await settle();
+    delete world.server.routes[PATH];
+    const store = world.cache();
+    store.unit = () => ({ getEntity: async () => ({ value: concept('Old'), readClock: 0 }),
+        getList: async () => null, deleteEntity: async () => true, deleteList: async () => true,
+        commit: async () => 'failed', afterCommit() {} });
+    const link = world.switchTab(store);
+    assert.equal((await readConcept(link.runtime)).value, null);
+    await settle();
+    link.offline = true;
+    assert.equal((await readConcept(link.runtime)).source, 'unavailable',
+        'this tab does not serve a value it knows the server no longer holds');
+    link.offline = false;
+    world.server.routes[PATH] = [200, concept('Back')];
+    assert.equal((await readConcept(link.runtime)).value.name, 'Back');
+    await settle();
+    link.offline = true;
+    assert.equal((await readConcept(link.runtime)).value.name, 'Back', 'a later server read lifts the block');
+}
+
+async function anOlderListPublishedDuringTheDropIsDroppedToo() {
+    const world = await browser();
+    world.server.routes[LIST_PATH] = [200, [{ id: CONCEPT }]];
+    const slow = readIndex(world.slowTab());
+    await settle();
+    delete world.server.routes[LIST_PATH];
+    const store = interleaved(world.cache(), 1, () => world.release());
+    assert.equal((await readIndex(world.fastTab(store))).value, null);
+    await slow;
+    await settle();
+    assert.equal((await readIndex(world.offlineTab())).source, 'unavailable',
+        'a fresh tab does not serve the list the server no longer holds');
+}
+
 async function main() {
     await aServerAbsenceDropsTheCachedEntity();
     await anAnswerBegunBeforeTheAbsenceCannotRestoreIt();
@@ -231,6 +332,10 @@ async function main() {
     await aWellFormedCachedEntityIsStillServed();
     await aMalformedCachedListIsDropped();
     await aServerAbsenceDropsTheCachedList();
+    await anOlderAnswerPublishedDuringTheDropIsDroppedToo();
+    await aNewerValueWrittenDuringTheDropStays();
+    await aDropThatNeverCommitsLeavesTheValueUnservable();
+    await anOlderListPublishedDuringTheDropIsDroppedToo();
     console.log('All ' + checks + ' cache acceptance checks passed');
 }
 
