@@ -489,7 +489,7 @@ class DurableConceptTests(unittest.TestCase):
 
         # Mimic a real domain invalidation (only the catalogue), after both
         # detail caches are ready. No #/concepts navigation may refill it.
-        page.evaluate("() => prksOfflineInvalidateList('concepts:index')")
+        page.evaluate("() => createPrksOfflineStore().deleteList('concepts:index')")
         o._wait_list_uncached(page, 'concepts:index')
         self.detail(page, child)
         o._wait_list_cached(page, 'concepts:index')

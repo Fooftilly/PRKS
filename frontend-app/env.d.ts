@@ -472,8 +472,6 @@ interface PrksClassicGlobals {
     path: string,
     options?: { signal?: AbortSignal; preferCacheWhenOffline?: boolean; validate?: (value: unknown) => unknown; domain?: string },
   ) => Promise<{ value: unknown; source: 'server' | 'cache' | 'unavailable' }>
-  /** Published by `offline-runtime.js`: removes one cached copy. */
-  prksOfflineInvalidateEntity?: (kind: string, id: string) => Promise<boolean>
   prksRefusedChange?: (op: unknown) => { what: string; why: string }
   prksRefusedRename?: (op: unknown) => boolean
   prksServerRuleRefusal?: (operation: string, payload: Record<string, unknown>) => string | null

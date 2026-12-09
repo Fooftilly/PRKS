@@ -305,7 +305,7 @@ class ResearchGraphOfflineTests(unittest.TestCase):
                 page.evaluate('async () => { await prksRequest("/api/settings"); }')
                 self.cache(page, server.ids, (people,))
                 missing = CORE if people else PEOPLE
-                page.evaluate('k => prksOfflineInvalidateEntity(k, "snapshot")', missing)
+                page.evaluate('k => createPrksOfflineStore().deleteEntity(k, "snapshot")', missing)
                 self.offline(page, context)
                 # A BLOCK body, so this returns undefined. `window.__x = cy`
                 # is an expression whose value is the cytoscape instance, and
@@ -595,7 +595,7 @@ class ResearchGraphOfflineTests(unittest.TestCase):
             self.assertIn('Concept not available offline', o._content_text(page))
         # Cached Concept -> uncached Graph is also ordinary navigation.
         with profile_e2e_phase('graph_nav_uncached_graph'):
-            page.evaluate('() => prksOfflineInvalidateEntity("research-graph-core", "snapshot")')
+            page.evaluate('() => createPrksOfflineStore().deleteEntity("research-graph-core", "snapshot")')
             page.evaluate('h => prksNavigate(h)', '#/concepts/' + ids['concept_child'])
             o._wait_offline_banner(page)
             page.locator('#prks-concept-view-graph').click()

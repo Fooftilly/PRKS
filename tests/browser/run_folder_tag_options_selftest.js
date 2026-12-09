@@ -21,7 +21,6 @@ globalThis.prksOfflineReadEntity = async function (kind, id, url) {
     return { value: { folder_id: id, assigned: [{ tag_id: 'tag-1', relation_revision: 2 }], known_absent: {} },
         source: 'network', cachedAt: null };
 };
-globalThis.prksOfflineInvalidateEntity = async function () {};
 require(path.join(rootDir, 'frontend/js/folder-tag-state.js'));
 require(path.join(rootDir, 'frontend/js/folder-state.js'));
 
