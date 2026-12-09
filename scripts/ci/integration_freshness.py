@@ -424,14 +424,15 @@ def tested_base(repo: Repo, pr: dict[str, Any], merge: str | None, last: dict[st
     return event or str((pr.get("base") or {}).get("sha") or "")
 
 
-def newer_evidence(client: Client, repo: Repo, head: str, base: str, tip: str) -> dict[str, Any] | None:
+def newer_evidence(client: Client, repo: Repo, head: str, base: str, tip: str,
+                   history: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
     """A status of this context on ``head`` whose stamp names a tested master newer than ``base``.
 
     Statuses are kept in order, never replaced, so a stamp that a later write
-    covered is still here.
+    covered is still here. ``history`` is that list when already read.
     """
     best, newest = None, base
-    for status in client.request("GET", f"commits/{head}/statuses?per_page=100") or []:
+    for status in status_history(client, head) if history is None else history:
         recorded = _STAMP.search(str(status.get("description") or "")) if status.get("context") == CONTEXT else None
         found = repo.master_commit(recorded.group(1), tip) if recorded else None
         if found and found != newest and repo.master_commit(found, newest, descendant=True):
@@ -482,12 +483,19 @@ def _stamp(base: str, tip: str, revision: str) -> str:
     return f" [{base[:7]}..{tip[:7]}/{revision[:7]}]"
 
 
+def status_history(client: Client, head: str) -> list[dict[str, Any]]:
+    """Every status on ``head``, newest first."""
+    return client.request("GET", f"commits/{head}/statuses?per_page=100") or []
+
+
+def latest(history: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The newest status of this context in ``history``."""
+    return next((status for status in history if status.get("context") == CONTEXT), None)
+
+
 def last_status(client: Client, head: str) -> dict[str, Any] | None:
     """The newest status of this context on ``head``."""
-    for status in client.request("GET", f"commits/{head}/statuses?per_page=100") or []:
-        if status.get("context") == CONTEXT:
-            return status
-    return None
+    return latest(status_history(client, head))
 
 
 def unchanged(last: dict[str, Any] | None, stamp: str) -> bool:
@@ -633,15 +641,19 @@ def _check_one(client: Client, repo: Repo, pr: dict[str, Any], lasts: dict[int, 
             tip = known_tip or master_tip(client)
             known_tip = tip
             number = int(pr["number"])
-            last = lasts[number] if number in lasts else last_status(client, str(pr["head"]["sha"]))
+            head = str(pr["head"]["sha"])
+            history = None
+            if number in lasts:
+                last = lasts[number]
+            else:
+                history = status_history(client, head)
+                last = latest(history)
             repo.refresh(tip)
             merge = (tested or {}).get(number)
             base = tested_base(repo, pr, merge, last, tip)
-            if (number not in evidence and last is not None and last.get("state") == "failure"
-                    and unchanged(last, _stamp(base, tip, revision))):
+            if number not in evidence and unchanged(last, _stamp(base, tip, revision)):
                 # Its writer may have stopped before the post-write history read, over a newer record.
-                # A newer tested master only narrows master's changes, so a success needs no such read.
-                newer = newer_evidence(client, repo, str(pr["head"]["sha"]), base, tip)
+                newer = newer_evidence(client, repo, head, base, tip, history)
                 if newer is not None:
                     evidence[number] = newer
             if number in evidence:
