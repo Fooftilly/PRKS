@@ -118,6 +118,8 @@ export async function discardRefused(opId: string): Promise<void> {
   const resolve = window.prksSync?.store?.resolveConflict
   if (typeof resolve !== 'function') throw new Error('The durable queue is not available.')
   await resolve(opId, false)
+  // The store tells only other tabs about a resolved conflict.
+  window.prksSync?.changed?.()
 }
 
 /**
