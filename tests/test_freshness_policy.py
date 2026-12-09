@@ -417,6 +417,21 @@ class DependencyTests(unittest.TestCase):
         self.assertIn("dependency", {reason.rule for reason in decision.reasons}, decision.reasons)
         self.assertEqual(decide(gone, mod("frontend-app/src/features/folders/list.ts", PULL)).state, "success")
 
+    def test_a_route_that_only_a_changed_controller_version_serves_still_relates(self):
+        works = "backend/api/works.py"
+        moved = TEXTS[works].replace("/api/works/{id}", "/api/replacement/{id}")
+        renamed = Changed(works, MASTER, TEXTS[works], moved)
+        extra = {works: moved}
+        client = Changed("frontend-app/src/custom-client.ts", PULL, None, "export const c = fetch('/api/works/2')\n")
+        decision = decide(renamed, client, extra=extra)
+        self.assertIn("dependency", {reason.rule for reason in decision.reasons}, decision.reasons)
+
+        extra["frontend-app/src/loader.ts"] = "import { load } from './api/works'\nexport const l = load\n"
+        decision = decide(renamed, mod("frontend-app/src/loader.ts", PULL), extra=extra)
+        self.assertIn("dependency", {reason.rule for reason in decision.reasons}, decision.reasons)
+        self.assertEqual(decide(renamed, mod("frontend-app/src/features/folders/list.ts", PULL),
+                                extra=extra).state, "success")
+
     def test_an_event_that_only_a_changed_version_names_still_relates(self):
         state = "frontend/js/playlist-state.js"
         dropped = Changed(state, MASTER, "root.dispatchEvent(new CustomEvent('prks:example-saved'));\n",

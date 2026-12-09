@@ -673,15 +673,25 @@ class Universe:
             targets |= events.get(name, set())
         return targets
 
-    def _api_targets(self, path: str, text: str) -> set[str]:
-        if not path.startswith(PRODUCT) or path.startswith("backend/"):
-            return set()
+    def routes(self) -> dict[str, set[str]]:
+        """The tip's API controllers by the route families that they serve."""
         if self._routes is None:
             self._index()
         assert self._routes is not None
+        return self._routes
+
+    @staticmethod
+    def calls(path: str, text: str) -> set[str]:
+        """The API route families that a product client file names."""
+        if not path.startswith(PRODUCT) or path.startswith("backend/"):
+            return set()
+        return set(_API_USE.findall(text))
+
+    def _api_targets(self, path: str, text: str) -> set[str]:
+        routes = self.routes()
         targets: set[str] = set()
-        for segment in set(_API_USE.findall(text)):
-            for controller in self._routes.get(segment, ()):
+        for segment in self.calls(path, text):
+            for controller in routes.get(segment, ()):
                 targets.add(controller)
                 targets.update(name for name in self.edges(controller).strong
                                if name.startswith("backend/api_contract/"))
@@ -869,7 +879,9 @@ class Judge:
         # Globals and events that only a changed version defines or names, by the changed path.
         self.globals: dict[str, set[str]] = {}
         self.events: dict[str, set[str]] = {}
-        self._symbolic: dict[str, set[str]] = {}
+        # API route families that only a changed controller version serves, to that controller and its contracts.
+        self.routes: dict[str, set[str]] = {}
+        self._symbolic: dict[str, Edges] = {}
         self.overlay: dict[str, Edges] = {}
         self.substance: dict[tuple[str, str], Substance] = {}
         self.dynamic: dict[tuple[str, str], str] = {}
@@ -929,8 +941,17 @@ class Judge:
                 self.pins.setdefault(root, set()).update(found.packages)
                 self.hints.update(found.packages)
         tip_globals, tip_events = self.universe.symbols()
+        tip_routes = self.universe.routes()
         for change in self.changes:
             for name, text in ((change.previous or change.path, change.old), (change.path, change.new)):
+                if text is not None and name.startswith("backend/api/") and name.endswith(".py"):
+                    served = {segment for segment in _API_ROUTE.findall(text)
+                              if change.path not in tip_routes.get(segment, ())}
+                    if served:
+                        contracts = {edge for edge in self.universe.edges(name, text, self.known, self.packages).strong
+                                     if edge.startswith("backend/api_contract/")}
+                        for segment in served:
+                            self.routes.setdefault(segment, set()).update({change.path} | contracts)
                 defined, named = Universe.provides(name, text or "")
                 for symbol in defined:
                     if change.path not in tip_globals.get(symbol, ()):
@@ -945,8 +966,9 @@ class Judge:
                     continue
                 edges = self.universe.edges(name, text, self.known, self.packages)
                 merged = self.overlay.setdefault(change.path, Edges())
-                merged.strong |= edges.strong | (self._symbol_edges(name, text) - {change.path})
-                merged.weak |= edges.weak
+                extra = self._symbol_edges(name, text)
+                merged.strong |= edges.strong | (extra.strong - {change.path})
+                merged.weak |= edges.weak | (extra.weak - {change.path})
                 if edges.dynamic:
                     self.dynamic[(change.side, change.path)] = edges.dynamic
             if not is_code(change.path):
@@ -969,26 +991,31 @@ class Judge:
 
     def neighbours(self, path: str) -> tuple[set[str], set[str]]:
         base = self._unchanged(path) if path in self.universe.files else Edges()
-        strong = base.strong
-        if path in self.universe.files and (self.globals or self.events):
+        strong, weak = base.strong, base.weak
+        if path in self.universe.files and (self.globals or self.events or self.routes):
             if path not in self._symbolic:
-                self._symbolic[path] = self._symbol_edges(path) - {path}
-            strong = strong | self._symbolic[path]
+                found = self._symbol_edges(path)
+                self._symbolic[path] = Edges(found.strong - {path}, found.weak - {path})
+            strong, weak = strong | self._symbolic[path].strong, weak | self._symbolic[path].weak
         extra = self.overlay.get(path)
         if extra is None:
-            return strong, base.weak
-        return strong | extra.strong, base.weak | extra.weak
+            return strong, weak
+        return strong | extra.strong, weak | extra.weak
 
-    def _symbol_edges(self, path: str, text: str | None = None) -> set[str]:
-        """Changed files whose other version defines a global or names an event that this text uses."""
+    def _symbol_edges(self, path: str, text: str | None = None) -> Edges:
+        """Changed files whose other version defines a global, names an event or serves a route that this text uses."""
+        found = Edges()
         if path.endswith(".py") or not is_code(path):
-            return set()
+            return found
         refs, named = self.universe.uses(path, text)
-        found: set[str] = set()
         for symbol in refs & self.globals.keys():
-            found |= self.globals[symbol]
+            found.strong |= self.globals[symbol]
         for symbol in named & self.events.keys():
-            found |= self.events[symbol]
+            found.strong |= self.events[symbol]
+        if self.routes:
+            source = self.universe.texts.get(path, "") if text is None else text
+            for segment in Universe.calls(path, source) & self.routes.keys():
+                found.weak |= self.routes[segment]
         return found
 
     def _unchanged(self, path: str) -> Edges:
