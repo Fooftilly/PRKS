@@ -130,7 +130,10 @@ a check with a write.
   A newer copy the drop keeps gets a fence in the same cache unit, so no
   tab later writes an answer to a read begun before the 404 arrived.
   The 404 blocks the key in that tab at once: no peek or fallback serves it
-  until the drop commits or keeps a newer copy. Until the drop commits, the
+  until the drop commits or keeps a newer copy, and no cache read begun
+  before the 404 serves what it read. A later 404 or a later cleanup of
+  the key takes it over; a cleanup that lost the key adds and lifts no
+  block. Until the drop commits, the
   tab writes no server answer or patch to the
   key unless its read began after the 404 arrived. A drop that never
   commits keeps the key unservable in that tab until such a read replaces

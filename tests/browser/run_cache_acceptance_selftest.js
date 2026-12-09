@@ -752,6 +752,183 @@ async function aKeptCopyFencesOlderAnswersInEveryTab() {
     }
 }
 
+/* A fresh value this page publishes while the drop's unit is still reading
+ * is not deleted by that unit. */
+async function aFreshValueBeforeTheDropReadsItStays() {
+    for (const list of [false, true]) {
+        const read = list ? readIndex : readConcept;
+        const path = list ? LIST_PATH : PATH;
+        const body = name => (list ? [{ id: CONCEPT, name }] : concept(name));
+        const name = value => (list ? value[0].name : value.name);
+        const label = list ? 'list: ' : 'entity: ';
+        const separate = { requestPolicy: { dedupe: false } };
+        const world = await browser();
+        world.server.routes[path] = [200, body('Old')];
+        await read(world.fastTab());
+        await settle();
+        const store = world.cache();
+        const unit = store.unit;
+        let lookUp;
+        const looking = new Promise(resolve => { lookUp = resolve; });
+        let first = true;
+        store.unit = () => {
+            const u = unit();
+            for (const method of ['getEntity', 'getList']) {
+                const get = u[method];
+                u[method] = async (...args) => {
+                    if (first) {
+                        first = false;
+                        await looking;
+                    }
+                    return get(...args);
+                };
+            }
+            return u;
+        };
+        const page = world.pageTab(store);
+        delete world.server.routes[path];
+        const gone = read(page.runtime, separate);
+        await settle();
+        world.server.routes[path] = [200, body('Fresh')];
+        assert.equal(name((await read(page.runtime, separate)).value), 'Fresh');
+        await settle();
+        lookUp();
+        assert.equal((await gone).value, null);
+        await settle();
+        const held = list ? await world.cache().getList(LIST) : await world.cache().getEntity('concept', CONCEPT);
+        assert.equal(held && name(held.value), 'Fresh', label + 'the drop does not delete the fresh value it read');
+        page.offline = true;
+        assert.equal(name((await read(page.runtime)).value), 'Fresh', label + 'and the fallback serves it');
+    }
+}
+
+/* An older 404's cleanup that starts after a later 404's cleanup does not
+ * take the key from it: the later cleanup retries its conflict and drops. */
+async function anOlder404CleanupDoesNotTakeTheKey() {
+    for (const list of [false, true]) {
+        const read = list ? readIndex : readConcept;
+        const path = list ? LIST_PATH : PATH;
+        const body = name => (list ? [{ id: CONCEPT, name }] : concept(name));
+        const peek = runtime => (list ? runtime.peekList(LIST) : runtime.peekEntity('concept', CONCEPT));
+        const label = list ? 'list: ' : 'entity: ';
+        const separate = { requestPolicy: { dedupe: false } };
+        const world = await browser();
+        world.server.routes[path] = [200, body('Old')];
+        await read(world.fastTab());
+        await settle();
+        const other = world.pageTab();
+        other.hold = true;
+        const older = read(other.runtime, separate);
+        await settle();
+        const store = world.cache();
+        const clock = store.readClock;
+        const heldClocks = [];
+        let holdClock = false;
+        store.readClock = () => (holdClock ? new Promise(resolve => heldClocks.push(() => resolve(clock()))) : clock());
+        const unit = store.unit;
+        let resume;
+        const paused = new Promise(resolve => { resume = resolve; });
+        let pause = false;
+        store.unit = () => {
+            const u = unit();
+            const commit = u.commit;
+            u.commit = async () => {
+                if (pause) {
+                    pause = false;
+                    await paused;
+                }
+                return commit();
+            };
+            return u;
+        };
+        const page = world.pageTab(store);
+        delete world.server.routes[path];
+        page.hold = true;
+        const firstAbsent = read(page.runtime, separate);
+        await settle();
+        holdClock = true;
+        world.server.held.pop()();
+        await settle();
+        holdClock = false;
+        page.hold = false;
+        assert.equal(heldClocks.length, 1, label + 'the first cleanup waits on the cache clock');
+        pause = true;
+        const laterAbsent = read(page.runtime, separate);
+        await settle();
+        heldClocks.splice(0).forEach(go => go());
+        await settle();
+        await world.release();
+        await older;
+        await settle();
+        resume();
+        assert.equal((await firstAbsent).value, null);
+        assert.equal((await laterAbsent).value, null);
+        await settle();
+        assert.equal(list ? await world.cache().getList(LIST) : await world.cache().getEntity('concept', CONCEPT),
+            null, label + 'the later cleanup drops the copy');
+        assert.equal(await peek(page.runtime), null, label + 'peek does not serve it');
+        page.offline = true;
+        assert.equal((await read(page.runtime)).source, 'unavailable', label + 'nor does the fallback');
+    }
+}
+
+/* A cache read begun before a 404 does not serve the copy the 404's drop
+ * deleted, even once the block is lifted. */
+async function aSnapshotReadBeforeTheBlockIsNotServed() {
+    for (const list of [false, true]) {
+        const read = list ? readIndex : readConcept;
+        const path = list ? LIST_PATH : PATH;
+        const body = name => (list ? [{ id: CONCEPT, name }] : concept(name));
+        const peek = runtime => (list ? runtime.peekList(LIST) : runtime.peekEntity('concept', CONCEPT));
+        const label = list ? 'list: ' : 'entity: ';
+        const separate = { requestPolicy: { dedupe: false } };
+        const world = await browser();
+        world.server.routes[path] = [200, body('Old')];
+        await read(world.fastTab());
+        await settle();
+        const store = world.cache();
+        let holdGet = false;
+        const heldGets = [];
+        for (const method of ['getEntity', 'getList']) {
+            const get = store[method];
+            store[method] = async (...args) => {
+                const got = await get(...args);
+                if (holdGet) await new Promise(resolve => heldGets.push(resolve));
+                return got;
+            };
+        }
+        const page = world.pageTab(store);
+
+        holdGet = true;
+        const peeked = peek(page.runtime);
+        await settle();
+        holdGet = false;
+        delete world.server.routes[path];
+        assert.equal((await read(page.runtime, separate)).value, null);
+        await settle();
+        assert.equal(list ? await world.cache().getList(LIST) : await world.cache().getEntity('concept', CONCEPT),
+            null, label + 'the drop committed');
+        heldGets.splice(0).forEach(go => go());
+        assert.equal(await peeked, null, label + 'a peek begun before the 404 does not serve the deleted copy');
+
+        world.server.routes[path] = [200, body('Old')];
+        await read(page.runtime, separate);
+        await settle();
+        holdGet = true;
+        page.offline = true;
+        const fallback = read(page.runtime, separate);
+        await settle();
+        holdGet = false;
+        page.offline = false;
+        delete world.server.routes[path];
+        assert.equal((await read(page.runtime, separate)).value, null);
+        await settle();
+        heldGets.splice(0).forEach(go => go());
+        assert.equal((await fallback).source, 'unavailable',
+            label + 'nor does a fallback read begun before the 404');
+    }
+}
+
 async function anOlderListPublishedDuringTheDropIsDroppedToo() {
     const world = await browser();
     world.server.routes[LIST_PATH] = [200, [{ id: CONCEPT }]];
@@ -791,6 +968,9 @@ async function main() {
     await aFreshReadKeepsTheAbsenceOrder();
     await aCleanupThatLostTheKeyDoesNotBlockIt();
     await aKeptCopyFencesOlderAnswersInEveryTab();
+    await aFreshValueBeforeTheDropReadsItStays();
+    await anOlder404CleanupDoesNotTakeTheKey();
+    await aSnapshotReadBeforeTheBlockIsNotServed();
     console.log('All ' + checks + ' cache acceptance checks passed');
 }
 
