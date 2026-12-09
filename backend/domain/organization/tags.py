@@ -31,6 +31,7 @@ from backend.domain.organization import tag_color
 from backend.domain.organization.tag_color import normalized_tag_color
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.organization import lifecycle, links
+from backend.domain.processing import items as drafts
 from backend.domain.works import revisions
 
 DEFAULT_COLOR = tag_color.DEFAULT_COLOR
@@ -77,17 +78,6 @@ _SET_COLOR_SQL: LiteralString = """
 UPDATE prks.tags SET color = %(color)s WHERE library_id = %(library_id)s AND id = %(tag_id)s
 """
 _SAME_NAME_SQL: LiteralString = "SELECT prks.identity_key(%(a)s) = prks.identity_key(%(b)s) AS same"
-# A Processing draft's tags (``160_processing.sql``) have no revision scope:
-# a merge moves them and a delete removes them, as SQLite does its inbox's.
-_MOVE_PROCESSING_TAGS_SQL: LiteralString = """
-INSERT INTO prks.processing_item_tags (library_id, item_id, tag_id)
-SELECT library_id, item_id, %(target)s FROM prks.processing_item_tags
-WHERE library_id = %(library_id)s AND tag_id = %(source)s
-ON CONFLICT DO NOTHING
-"""
-_DELETE_PROCESSING_TAGS_SQL: LiteralString = """
-DELETE FROM prks.processing_item_tags WHERE library_id = %(library_id)s AND tag_id = %(tag_id)s
-"""
 _DELETE_TAG_ROW_SQL: LiteralString = """
 DELETE FROM prks.tags WHERE library_id = %(library_id)s AND id = %(tag_id)s
 """
@@ -371,7 +361,7 @@ def delete_tag(scope: LibraryScope, tag_id: str) -> tuple[bool, dict[str, list[s
                                 for link, owners in linked.items() for owner in owners])
     for link, owners in linked.items():
         links.set_many(scope, link, [(owner, tag_id) for owner in owners], False)
-    scope.execute(_DELETE_PROCESSING_TAGS_SQL, {"tag_id": tag_id})
+    drafts.untag(scope, tag_id)
     lifecycle.mark_deleted(scope, tag_id)
     scope.execute(_DELETE_TAG_ROW_SQL, {"tag_id": tag_id})
     return True, affected
@@ -382,7 +372,7 @@ def merge(scope: LibraryScope, source: str, target: str, new_alias_id: str) -> d
 
     The source's links move to the target (both scopes advance; a link the
     target already has only loses the source), so do Processing drafts'
-    tags (no scope), the source's lifecycle and
+    tags (each changed draft advances its revision), the source's lifecycle and
     every lifecycle merged into it point at the target, its aliases move,
     the source is deleted, and its name becomes an alias of the target. The
     shared namespace guarantees the moved aliases and the new one collide
@@ -396,6 +386,7 @@ def merge(scope: LibraryScope, source: str, target: str, new_alias_id: str) -> d
         raise ValueError("source_tag_id and target_tag_id are required")
     if source == target:
         raise ValueError("cannot merge a tag into itself")
+    drafts.hold_tagged(scope, source)
     names = lock_for_change(scope, [source, target])
     if source not in names or target not in names:
         raise ValueError("tag not found")
@@ -411,8 +402,7 @@ def merge(scope: LibraryScope, source: str, target: str, new_alias_id: str) -> d
     for link, owners in linked.items():
         links.set_many(scope, link, [(owner, target) for owner in moves[link]], True)
         links.set_many(scope, link, [(owner, source) for owner in owners], False)
-    scope.execute(_MOVE_PROCESSING_TAGS_SQL, {"source": source, "target": target})
-    scope.execute(_DELETE_PROCESSING_TAGS_SQL, {"tag_id": source})
+    drafts.retag(scope, source, target)
     lifecycle.mark_merged(scope, source, target)
     scope.execute(_MOVE_ALIASES_SQL, {"source": source, "target": target})
     # The delete frees the source's name key for the alias below.

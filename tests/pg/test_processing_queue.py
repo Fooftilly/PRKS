@@ -484,6 +484,32 @@ class EditTests(QueueTestCase):
         self.assertEqual(self.sql("SELECT tag_id FROM prks.processing_item_tags WHERE item_id = %s",
                                   (item["id"],)), [{"tag_id": target}])
 
+    def test_a_tag_merge_refuses_an_edit_made_before_it(self) -> None:
+        item, untouched = self.ready(), self.ready()
+        source = tag_commands.create(self.db, self.ctx, "logic")["id"]
+        target = tag_commands.create(self.db, self.ctx, "maths")["id"]
+        seen = self.edit(item["id"], 0, {"tags": [{"id": source}]})
+        tag_commands.merge(self.db, self.ctx, source, target)
+        moved = require(self.get(item["id"]))
+        self.assertEqual(moved["revision"], seen["revision"] + 1)
+        self.assertEqual(require(self.get(untouched["id"]))["revision"], 0)
+        refused = self.assert_refused(items.REVISION_CONFLICT,
+                                      lambda: self.edit(item["id"], seen["revision"], {"tags": []}))
+        self.assertEqual(refused.item, moved)
+        self.assertEqual([tag["id"] for tag in require(self.get(item["id"]))["draft"]["tags"]], [target])
+
+    def test_a_tag_merge_waiting_on_an_edit_moves_and_advances_its_tag(self) -> None:
+        item = self.ready()
+        source = tag_commands.create(self.db, self.ctx, "logic")["id"]
+        target = tag_commands.create(self.db, self.ctx, "maths")["id"]
+        request = items.parse_update({"tags": [{"id": source}]})
+        edited, _merged = self.hold_then(lambda scope: items.update(scope, item["id"], 0, request),
+                                         lambda: tag_commands.merge(self.db, self.ctx, source, target),
+                                         serializable=True)
+        moved = require(self.get(item["id"]))
+        self.assertEqual((moved["revision"], [tag["id"] for tag in moved["draft"]["tags"]]),
+                         (edited["revision"] + 1, [target]))
+
     def test_a_work_tag_edit_never_takes_a_draft_tag(self) -> None:
         item = self.ready()
         tag = tag_commands.create(self.db, self.ctx, "staged only")["id"]

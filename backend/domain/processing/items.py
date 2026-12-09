@@ -155,6 +155,29 @@ _BUMP_SQL: LiteralString = """
 UPDATE prks.processing_items SET revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(item_id)s
 """
+_TAGGED_SQL: LiteralString = """
+SELECT DISTINCT item_id FROM prks.processing_item_tags
+WHERE library_id = %(library_id)s AND tag_id = %(tag_id)s
+"""
+_LOCK_ITEMS_SQL: LiteralString = """
+SELECT id FROM prks.processing_items
+WHERE library_id = %(library_id)s AND id = ANY(%(ids)s::text[])
+ORDER BY id COLLATE "C" FOR NO KEY UPDATE
+"""
+_MOVE_TAG_SQL: LiteralString = """
+INSERT INTO prks.processing_item_tags (library_id, item_id, tag_id)
+SELECT library_id, item_id, %(target)s FROM prks.processing_item_tags
+WHERE library_id = %(library_id)s AND tag_id = %(source)s
+ON CONFLICT DO NOTHING
+"""
+_DROP_TAG_SQL: LiteralString = """
+DELETE FROM prks.processing_item_tags WHERE library_id = %(library_id)s AND tag_id = %(tag_id)s
+RETURNING item_id
+"""
+_BUMP_ITEMS_SQL: LiteralString = """
+UPDATE prks.processing_items SET revision = revision + 1, updated_at = now()
+WHERE library_id = %(library_id)s AND id = ANY(%(ids)s::text[])
+"""
 # The draft goes first: its key refuses the status change while it exists.
 # Its roles and tags cascade with it.
 DROP_DRAFT_SQL: LiteralString = """
@@ -487,3 +510,31 @@ def delete(scope: LibraryScope, item_id: str) -> dict[str, Any]:
     if current["status"] == IMPORTED:
         raise Refused(ITEM_IMPORTED, current)
     return current
+
+
+def hold_tagged(scope: LibraryScope, tag_id: str) -> None:
+    """Lock the drafts that carry ``tag_id``, as an edit does, before the Tag is locked."""
+    ids = sorted(str(row["item_id"]) for row in scope.execute(_TAGGED_SQL, {"tag_id": tag_id}))
+    if ids:
+        scope.execute(_LOCK_ITEMS_SQL, {"ids": ids}).fetchall()
+
+
+def retag(scope: LibraryScope, source: str, target: str) -> None:
+    """Move the drafts' ``source`` Tag to ``target`` and advance each draft that changed.
+
+    An edit replaces the whole tag list, so one made before the move must
+    see a new revision, or it would drop ``target``.
+    """
+    scope.execute(_MOVE_TAG_SQL, {"source": source, "target": target})
+    moved = sorted({str(row["item_id"]) for row in scope.execute(_DROP_TAG_SQL, {"tag_id": source})})
+    if moved:
+        scope.execute(_BUMP_ITEMS_SQL, {"ids": moved})
+
+
+def untag(scope: LibraryScope, tag_id: str) -> None:
+    """Remove a deleted Tag from every draft.
+
+    No revision moves: a stale edit that names the Tag is refused, and one
+    that does not has nothing to restore.
+    """
+    scope.execute(_DROP_TAG_SQL, {"tag_id": tag_id})

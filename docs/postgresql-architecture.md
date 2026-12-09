@@ -732,7 +732,7 @@ the winner, can ledger the refusal or the convergence.
 
 | Command | Peer tables (sets it reads) | Commands that add rows to them, and so run SERIALIZABLE |
 | --- | --- | --- |
-| Tag merge | `work_tags`, `folder_tags`, `processing_item_tags`, `tag_aliases`, `tag_keys` | Add a tag to a Work (single or bulk), a folder or a Processing item draft; create a tag, rename it (new key), add an alias; tag merge itself |
+| Tag merge | `work_tags`, `folder_tags`, `processing_item_tags`, `tag_aliases`, `tag_keys` | Add a tag to a Work (single or bulk), a folder or a Processing item draft; create a tag, rename it (new key), add an alias; tag merge itself. The merge locks the drafts that carry the source Tag before it locks the Tags, in the order a draft save takes them |
 | Work merge | `manifestations`, `work_notes`, `work_tags`, `folder_files`, `playlist_items`, `roles`, `argument_sources`, `processing_items` (by `imported_work_id`), `research_project_links` | Create or move a Manifestation; create a Research Note; add a tag (as above); add a Work to a folder or playlist, or move it between them; add a role; add an argument source citing a Work or Manifestation (the merge re-points these, `docs/work-identity-model.md` §10.4); import a Processing item, which sets `imported_work_id` (the merge re-points it, or the source's `ON DELETE SET NULL` would turn the imported marker into one whose Work was deleted, §11.5); add a Research Project link (the source's `ON DELETE CASCADE` would drop it); Work merge itself. Assets and annotations hang off a Manifestation and move with it, so the merge does not read them as a set; `pdf.materialize` and annotation saves keep READ COMMITTED with their Asset row lock (§7.4) |
 | Protected Person delete | `roles`, `person_group_members` | Add a role; add a Person to a group |
 | Person merge | `roles`, `person_group_members`, `processing_item_roles`, `research_project_links` | Add a role; add a Person to a group; add a Research Project link; Person merge itself. A Processing draft save locks its item and holds its Persons `FOR KEY SHARE`, so the merge, which locks the items first and the Persons `FOR UPDATE`, waits for it |
@@ -2314,7 +2314,10 @@ item into a Work in one transaction.
 - `processing_item_roles` (Person, role type, order; `ON DELETE CASCADE`
   from the Person) and `processing_item_tags` (no cascade from the Tag: a
   Tag delete removes these links and a Tag merge moves them, as it does
-  `work_tags`). Both hang off the draft and are deleted with it.
+  `work_tags`). Both hang off the draft and are deleted with it. A Person
+  or Tag merge advances the `revision` of each draft it rewrites, because
+  an edit replaces the whole role or tag list. A delete does not: an edit
+  that names the deleted record is refused.
 
 There is no `uploading`, `pending` or `error` state. A row exists only once
 its bytes are durable and adopted, and a failed import changes nothing, so
