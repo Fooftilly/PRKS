@@ -863,6 +863,13 @@ def _fallback_module(path: str) -> str:
     return posixpath.dirname(path)
 
 
+def _in_group(path: str, group: str) -> bool:
+    """``path`` is in the fallback folder ``group``; the root folder ("") holds only root-level files."""
+    if not group:
+        return "/" not in path
+    return path == group or path.startswith(group + "/")
+
+
 def _is_manifest(path: str) -> bool:
     name = posixpath.basename(path)
     return name in ("package.json", "package-lock.json") or (name.startswith("requirements") and name.endswith(".txt"))
@@ -1237,7 +1244,7 @@ class Judge:
                 continue
             groups = {_fallback_module(name) for name in names}
             hit = next((theirs.path for theirs in other if any(
-                name == group or name.startswith(group + "/") for name in _names(theirs) for group in groups)), None)
+                _in_group(name, group) for name in _names(theirs) for group in groups)), None)
             if hit:
                 self._add("fallback", change.side, change.path, hit, why)
 

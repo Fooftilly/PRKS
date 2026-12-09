@@ -432,6 +432,13 @@ class DependencyTests(unittest.TestCase):
         self.assertEqual(decide(renamed, mod("frontend-app/src/features/folders/list.ts", PULL),
                                 extra=extra).state, "success")
 
+    def test_the_root_folder_fallback_holds_root_level_files(self):
+        loader = Changed("loader.py", MASTER, "x = 1\n", "import importlib\ndef load(name):\n"
+                         "    return importlib.import_module(name)\n")
+        decision = decide(loader, Changed("plugin.py", PULL, None, "x = 1\n"))
+        self.assertIn("fallback", {reason.rule for reason in decision.reasons}, decision.reasons)
+        self.assertEqual(decide(loader, mod("backend/jobs/worker.py", PULL)).state, "success")
+
     def test_a_deleted_harness_file_keeps_its_gate(self):
         harness = "tests/e2e/harness.py"
         texts = {name: text for name, text in TEXTS.items() if name != harness}
