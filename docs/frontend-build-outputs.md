@@ -21,7 +21,7 @@ This is the one build entry point. It needs Node 24 and npm on `PATH` and the np
 | `python scripts/build_frontend.py --fingerprint` | Prints the digest of every build input and the pinned Node version. CI uses it as the cache key. |
 | `python scripts/build_frontend.py --outputs` | Prints every path that the build writes. |
 
-`python run_tests.py` and `scripts/e2e` refuse to start when the build is missing or stale. `python prks_app.py` also refuses to serve an unusable build. A distribution holds `frontend/DISTRIBUTION.json` (`backend/runtime/frontend_inventory.py`), the sha256 of every other file. There every file MUST match the inventory, with no file missing or added. Any other tree is a source tree: its build stamp MUST exist and match the current sources, so a checkout without a build, a changed checkout or a partial `--island` build stops the server. The build records its final step only after the artifact gate passes. Each message names the build command.
+`python run_tests.py` and `scripts/e2e` refuse to start when the build is missing or stale. `python prks_app.py` also refuses to serve an unusable build. A distribution holds `frontend/DISTRIBUTION.json` (`backend/runtime/frontend_inventory.py`), the sha256 of every other file. There every file MUST match the inventory, with no file missing or added. A tree without `scripts/build_frontend.py`, such as the runtime image, MUST be a distribution. Any other tree is a source tree: its build stamp MUST exist and match the current sources, so a checkout without a build, a changed checkout or a partial `--island` build stops the server. The build records its final step only after the artifact gate passes. Each message names the build command.
 
 ## Classes
 
@@ -107,7 +107,7 @@ The copy goes to `dist/frontend` in the Docker build and to `.tests/classic-dist
 
 ## Image and release
 
-The Docker build context holds no build outputs (`.dockerignore`). The `frontend-builder` stage copies Node and npm from the digest-pinned `node-toolchain` image and runs `python scripts/build_frontend.py --clean`. `scripts/build_classic_distribution.py` then copies the build with the classic script bundles (`docs/classic-script-distribution.md`), or unbundled with `PRKS_CLASSIC_BUNDLES=0`, and writes the file inventory. The runtime stage copies only the result, so the image has no Node or npm.
+The Docker build context holds no build outputs (`.dockerignore`). The `frontend-builder` stage copies Node and npm from the digest-pinned `node-toolchain` image and runs `python scripts/build_frontend.py --clean`. `scripts/build_classic_distribution.py` then refuses a build that fails `--check`, copies the build with the classic script bundles (`docs/classic-script-distribution.md`), or unbundled with `PRKS_CLASSIC_BUNDLES=0`, and writes the file inventory. The runtime stage copies only the result, so the image has no Node or npm.
 
 The release workflow builds the image once and tests it (`docs/releases.md`). It publishes two archives:
 

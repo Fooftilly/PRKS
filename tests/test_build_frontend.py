@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backend.runtime import frontend_inventory  # noqa: E402
-from scripts import build_frontend, dependency_gate  # noqa: E402
+from scripts import build_classic_distribution, build_frontend, dependency_gate  # noqa: E402
 from scripts.ci.deploy_scope import image_sources  # noqa: E402
 
 
@@ -294,6 +294,13 @@ class ServerStartTests(unittest.TestCase):
         self.assertIn("missing: the final step (manifest, service worker, artifact gate) did not pass",
                       self._refusal() or "")
 
+    def test_a_runtime_without_build_tooling_or_inventory_is_refused(self) -> None:
+        (self.repo.root / "scripts/build_frontend.py").unlink()
+        self.repo.write("frontend/index.html", "shell")
+        with mock.patch.dict(sys.modules, {"scripts.build_frontend": None}):
+            refusal = self._refusal() or ""
+        self.assertIn(f"missing: frontend/{frontend_inventory.INVENTORY} (restore the complete distribution)", refusal)
+
     def test_a_distribution_is_served_by_its_inventory_alone(self) -> None:
         frontend = self.repo.root / "frontend"
         for rel, text in {"index.html": "shell", "sw.js": "worker", "js/prks-classic-head.bundle.js": "head"}.items():
@@ -302,6 +309,39 @@ class ServerStartTests(unittest.TestCase):
         self.assertIsNone(self._refusal())
         (frontend / "js/prks-classic-head.bundle.js").unlink()
         self.assertIn("missing: js/prks-classic-head.bundle.js", self._refusal() or "")
+
+
+class DistributionSourceTests(unittest.TestCase):
+    """A distribution is packaged only from a valid, complete source build."""
+
+    def setUp(self) -> None:
+        self.repo = FakeRepo(self)
+        self.repo.write("frontend/index.html", "shell")
+        self.output = self.repo.root / "dist"
+
+    def _package(self) -> None:
+        build_classic_distribution.build_distribution(self.repo.root, self.output, bundles=False)
+
+    def test_a_valid_build_is_packaged_with_its_inventory(self) -> None:
+        self.repo.build()
+        self._package()
+        self.assertEqual(frontend_inventory.problems(self.output), [])
+        self.assertIn("js/one.js", frontend_inventory.files(self.output))
+
+    def test_unbuilt_stale_and_incomplete_sources_are_refused(self) -> None:
+        cases = {
+            f"missing: {build_frontend.STAMP}": lambda: None,
+            "stale: the inputs of island two changed after the build": lambda: (
+                self.repo.build(), self.repo.write("tools/two/package-lock.json", '{"v": 2}')),
+            "missing: frontend/js/one.js": lambda: (
+                self.repo.build(), (self.repo.root / "frontend/js/one.js").unlink()),
+        }
+        for want, prepare in cases.items():
+            with self.subTest(want=want):
+                prepare()
+                with self.assertRaisesRegex(ValueError, re.escape(want)):
+                    self._package()
+                self.assertFalse(self.output.exists())
 
 
 class TrackedFileGuardTests(unittest.TestCase):

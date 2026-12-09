@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 from backend.runtime import frontend_inventory
 from scripts.classic_script_bundle import EXPECTED_CLASSIC_COUNTS
@@ -57,6 +58,12 @@ def fixture(root: Path) -> Path:
 
 
 class ClassicDistributionTests(unittest.TestCase):
+    def setUp(self):
+        # The fixture trees hold no frontend build; tests/test_build_frontend.py covers that refusal.
+        patcher = mock.patch("scripts.build_classic_distribution.build_frontend.check", return_value=[])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_real_source_inventory_is_explicit_and_valid(self):
         html, bundles, worker = render_assets(ROOT)
         self.assertEqual(set(bundles), {HEAD_BUNDLE, BODY_BUNDLE})

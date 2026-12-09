@@ -16,6 +16,8 @@ import tempfile
 
 from backend.runtime import frontend_inventory
 
+from . import build_frontend
+
 from .classic_script_bundle import (
     BODY_URL,
     CLASSIC_PREFIX,
@@ -170,6 +172,9 @@ def build_distribution(root: Path, output: Path, *, bundles: bool = True) -> Non
         raise ValueError("output must not overwrite the checked-out frontend")
     if output.exists():
         raise FileExistsError(f"output already exists: {output}")
+    problems = build_frontend.check(root)
+    if problems:
+        raise ValueError("the frontend build is not valid: " + "; ".join(problems[:5]))
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="prks-classic-stage-", dir=output.parent) as temp:
         staged = Path(temp) / "frontend"

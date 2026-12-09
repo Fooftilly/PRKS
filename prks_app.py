@@ -518,8 +518,10 @@ def refuse_unbuilt_frontend():
     frontend = Path(FRONTEND_DIR)
     if frontend_inventory.is_distribution(frontend):
         problems = frontend_inventory.problems(frontend)
+    elif not (frontend.parent / "scripts" / "build_frontend.py").is_file():
+        # A runtime image has no build tooling, so it can only be a distribution.
+        problems = [f"missing: frontend/{frontend_inventory.INVENTORY} (restore the complete distribution)"]
     else:
-        # The runtime image has no scripts/, and it is always a distribution.
         from scripts.build_frontend import stamp_problems
 
         problems = stamp_problems(frontend.parent)
