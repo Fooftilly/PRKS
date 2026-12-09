@@ -1,6 +1,0 @@
-3.5.0
-source: https://github.com/cure53/DOMPurify
-npm: dompurify@3.5.0
-asset: node_modules/dompurify/dist/purify.min.js
-sha256: f69a46022ab1f53e969c8ebbca98172c8995785a9b3be72ea4a12d25b1a1bf67
-license: MPL-2.0 OR Apache-2.0

@@ -144,6 +144,7 @@ function parsePassage(payload: unknown): NonNullable<LinkTarget['passage']> {
     work_id: text(r.work_id),
     work_title: text(r.work_title),
     asset_id: text(r.asset_id),
+    asset_primary: r.asset_primary === true,
     asset_state: oneOf(r.asset_state, ASSET_STATES),
     source_sha256: nullableText(r.source_sha256),
     source_state: oneOf(r.source_state, SOURCE_STATES),

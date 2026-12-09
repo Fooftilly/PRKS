@@ -9,7 +9,7 @@ const modulePath = path.join(rootDir, 'tools/pdf-viewer/src/passage-selection.ts
 const controllerPath = path.join(rootDir, 'tools/pdf-viewer/src/controller.ts');
 
 const runner = `
-import { markerBoxes, passageSelection, regionRect, textSlicesUnder } from ${JSON.stringify(modulePath)};
+import { captureSelection, markerBoxes, oneCaptureAtATime, passageSelection, regionDrag, regionRect, sameSelection, textSlicesUnder } from ${JSON.stringify(modulePath)};
 import { ViewerController } from ${JSON.stringify(controllerPath)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
@@ -79,6 +79,62 @@ check('a click or a sliver is no region',
     [null, null]);
 check('a page without a size gives no region', regionRect({ x: 0, y: 0 }, { x: 50, y: 50 }, shown, null), null);
 
+{
+    const drag = regionDrag();
+    check('a pointer starts a drag', drag.down(1, { x: 1, y: 2 }), true);
+    check('a second pointer during the drag starts nothing', drag.down(2, { x: 50, y: 60 }), false);
+    check('a move of another pointer draws nothing', drag.move(2, { x: 70, y: 80 }), null);
+    check('a move of the pointer draws from its start', drag.move(1, { x: 9, y: 9 }), { from: { x: 1, y: 2 }, to: { x: 9, y: 9 } });
+    check('another pointer lifted ends nothing', drag.up(2, { x: 70, y: 80 }), null);
+    check('another pointer cancelled ends nothing', drag.cancel(2), false);
+    check('the pointer lifted gives its corners', drag.up(1, { x: 20, y: 30 }), { from: { x: 1, y: 2 }, to: { x: 20, y: 30 } });
+    check('after the drag no move draws', drag.move(1, { x: 5, y: 5 }), null);
+    drag.down(2, { x: 3, y: 3 });
+    check('a cancel of the pointer ends its drag', drag.cancel(2), true);
+    check('after a cancel the pointer gives no corners', drag.up(2, { x: 9, y: 9 }), null);
+    drag.down(1, { x: 1, y: 1 });
+    drag.reset();
+    check('a reset ends the drag of any pointer', drag.up(1, { x: 9, y: 9 }), null);
+    check('after a reset a new drag starts', drag.down(1, { x: 4, y: 4 }), true);
+    check('the new drag starts where it began', drag.up(1, { x: 8, y: 8 }), { from: { x: 4, y: 4 }, to: { x: 8, y: 8 } });
+}
+
+{
+    const drag = regionDrag();
+    check('one pointer starts the drag of the pick on its page', drag.down(1, { x: 1, y: 1 }, 0), true);
+    check('a second pointer on another page starts nothing', drag.down(2, { x: 5, y: 5 }, 1), false);
+    check('the pointer over another page draws nothing there', drag.move(1, { x: 5, y: 5 }, 1), null);
+    check('the pointer lifted over another page ends nothing there', drag.up(1, { x: 5, y: 5 }, 1), null);
+    check('the pointer lifted on its page gives its corners', drag.up(1, { x: 9, y: 9 }, 0), { from: { x: 1, y: 1 }, to: { x: 9, y: 9 } });
+    drag.down(1, { x: 1, y: 1 }, 0);
+    check('another page that leaves keeps the drag', drag.release(1), false);
+    check('the page of the drag that leaves ends it', drag.release(0), true);
+    check('after its page left a drag starts on another page', drag.down(2, { x: 3, y: 3 }, 1), true);
+    drag.reset();
+    check('the page back starts a drag of its own', drag.down(1, { x: 7, y: 7 }, 0), true);
+    check('that drag does not start where the lost one began', drag.up(1, { x: 20, y: 20 }, 0), { from: { x: 7, y: 7 }, to: { x: 20, y: 20 } });
+}
+
+{
+    const controller = new ViewerController();
+    const handle = controller.asHandle();
+    const pick = handle.pickPassageRegion();
+    handle.cancelPassageRegion();
+    check('the host can end a region pick with nothing', await Promise.race([pick, new Promise((done) => setTimeout(() => done('never'), 50))]), null);
+}
+
+{
+    const controller = new ViewerController();
+    const handle = controller.asHandle();
+    const went = [];
+    let restoring = true;
+    controller.bindInitialPageRestore(() => { restoring = false; });
+    controller.attach({ goToPage: (page) => went.push(page) }, () => {});
+    handle.goToPage(7);
+    check('a jump goes to its page', went, [7]);
+    check('a jump ends the restore of the last page read', restoring, false);
+}
+
 const settled = (promise) => Promise.race([promise, new Promise((done) => setTimeout(() => done('never'), 50))]);
 {
     const controller = new ViewerController();
@@ -96,6 +152,106 @@ const settled = (promise) => Promise.race([promise, new Promise((done) => setTim
     check('the page covers follow the pick', shown, [false, true, false, true, false, true, false]);
     check('a destroyed viewer starts no pick', await settled(handle.pickPassageRegion()), null);
 }
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const place = [{ pageIndex: 0, rect: rect(1, 2, 3, 4), segmentRects: [] }];
+const heard = [];
+const pending = [];
+const capture = oneCaptureAtATime();
+const read = (done, failed) => pending.push({ done, failed });
+check('a capture starts', capture(read, place, () => (selection) => heard.push(selection)), true);
+check('a second activation while the text is read starts nothing', capture(read, place, () => (selection) => heard.push(selection)), false);
+pending[0].done(['words']);
+await settle();
+check('the host hears the one selection', heard.slice(), [{ text: ['words'], pages: [{ pageIndex: 0, rects: [[1, 2, 4, 6]] }] }]);
+check('after the answer a new capture starts', capture(read, place, () => (selection) => heard.push(selection)), true);
+pending[1].done(['  ']);
+await settle();
+check('the host hears that a selection without text cannot be saved', heard[1], null);
+capture(read, place, () => (selection) => heard.push(selection));
+pending[2].failed();
+await settle();
+check('the host hears that the text could not be read', heard[2], null);
+check('after a failure a new capture starts', capture(read, place, () => () => undefined), true);
+
+const states = [];
+const busyCapture = oneCaptureAtATime((busy) => states.push(busy));
+const waiting = [];
+let answer = null;
+const saved = [];
+busyCapture((done, failed) => waiting.push({ done, failed }), place, () => (selection) => {
+    states.push(selection === null ? 'none' : 'heard');
+    return new Promise((resolve) => { answer = resolve; });
+}, (ok) => saved.push(ok));
+check('the control is busy while the text is read', states.slice(), [true]);
+waiting[0].done(['words']);
+await settle();
+check('the control stays busy while the host saves', states.slice(), [true, 'heard']);
+check('a second activation while the host saves starts nothing', busyCapture(read, place, () => () => true), false);
+answer(true);
+await settle();
+check('the control is idle once the host saved', states.slice(), [true, 'heard', false]);
+check('the menu hears that the capture was saved', saved.slice(), [true]);
+busyCapture((done, failed) => waiting.push({ done, failed }), place, () => () => false, (ok) => saved.push(ok));
+waiting[1].done(['words']);
+await settle();
+check('the menu hears that the host refused the capture', saved.slice(), [true, false]);
+busyCapture((done, failed) => waiting.push({ done, failed }), place, () => () => Promise.reject(new Error('quota')), (ok) => saved.push(ok));
+waiting[2].done(['words']);
+await settle();
+check('a failed save is no saved capture', saved.slice(), [true, false, false]);
+busyCapture((done, failed) => waiting.push({ done, failed }), place, () => () => { states.push('none'); }, (ok) => saved.push(ok));
+waiting[3].failed();
+await settle();
+check('a failed read leaves the control idle and saves nothing', [states.slice(-2), saved.slice(-1)], [['none', false], [false]]);
+
+const order = [];
+const begun = oneCaptureAtATime();
+const later = [];
+begun((done) => { order.push('read'); later.push(done); }, place, () => {
+    order.push('activated');
+    return (selection) => { order.push(selection ? 'heard' : 'none'); };
+});
+check('a second activation while one runs does not reach the host', begun(read, place, () => { order.push('again'); return () => true; }), false);
+later[0](['words']);
+await settle();
+check('the host hears the activation before the text is read', order.slice(), ['activated', 'read', 'heard']);
+const unread = [];
+check('a host that does not start the capture leaves the control idle', begun(() => unread.push('read'), place, () => null), false);
+check('a capture the host did not start reads no text', unread, []);
+check('after that a new capture starts', begun(read, place, () => () => true), true);
+
+const box = (x) => ({ pageIndex: 0, rect: rect(x, 2, 3, 4), segmentRects: [rect(x, 2, 3, 4)] });
+{
+    const reads = [];
+    const cleared = [];
+    let live = [box(1)];
+    const scope = {
+        getSelectedText: () => ({ wait: (done, failed) => reads.push({ done, failed }) }),
+        getFormattedSelection: () => live,
+        clear: () => cleared.push(live),
+    };
+    const shared = oneCaptureAtATime();
+    const toProject = [];
+    check('Add to Project starts', captureSelection(shared, scope, live, () => (selection) => { toProject.push(selection); return true; }), true);
+    check('a competing action while the text is read starts nothing', captureSelection(shared, scope, live, () => () => true), false);
+    live = [box(5)];
+    reads[0].done(['words']);
+    await settle();
+    check('the old selection is handed over', toProject.length, 1);
+    check('a delayed read does not clear a newer selection', cleared.length, 0);
+    captureSelection(shared, scope, live, () => () => true);
+    reads[1].done(['other words']);
+    await settle();
+    check('a saved selection that stays is cleared', cleared.length, 1);
+    captureSelection(shared, scope, live, () => () => false);
+    reads[2].done(['other words']);
+    await settle();
+    check('a refused selection stays', cleared.length, 1);
+}
+check('the same place is the same selection', sameSelection([box(1)], [box(1)]), true);
+check('another place is another selection', sameSelection([box(1)], [box(5)]), false);
+check('no selection is not the one that was saved', sameSelection([], [box(1)]), false);
 
 console.log(JSON.stringify(rows));
 `;

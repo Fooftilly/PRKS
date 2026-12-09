@@ -13,7 +13,8 @@ create of an id whose Tag was deleted or merged is ``TAG_DELETED`` or
 ``TAG_MERGED`` (SQLite fails on the lifecycle row instead), because Tag
 identity is persistent and the id is never constructed twice.
 
-Delete and merge lock their Tags first (by id) and then read the lifecycle,
+Delete and merge lock their Tags first (by id; a merge locks the Processing
+drafts that carry the source before them) and then read the lifecycle,
 so an answer is never decided on a Tag a concurrent merge or delete is
 changing: the later one waits and answers from what the first committed.
 
@@ -74,7 +75,7 @@ def apply_merge(scope: LibraryScope, op: dict[str, Any], received_at: datetime,
     del received_at, env
     source = op["entity_id"]
     target = op["payload"]["target_tag_id"]
-    tags.lock_for_change(scope, [source, target])
+    tags.lock_for_merge(scope, source, target)
     state = lifecycle.resolve(scope, source)
     if state["state"] == lifecycle.MERGED:
         return 409, {"code": "TAG_MERGED", "tag_id": source, "target_tag_id": state["target_tag_id"]}

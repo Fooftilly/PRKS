@@ -12,6 +12,7 @@ let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },
     { get: (_t, k) => (...args) => { checks += 1; return strict[k](...args); } });
 const { createFakeIndexedDBFactory } = require("./lib/fake_indexeddb.js");
+const { editBaseCache } = require("./lib/edit_base_cache.js");
 const {
     operationFingerprint,
     loseOwnershipOnNextOperationsRead,
@@ -563,7 +564,6 @@ async function theBaseIsAcknowledgedAndNeverGuessed() {
      * UNKNOWN, not empty: guessing revision 0 would overwrite whatever another
      * device wrote. */
     globalThis.prksOfflineReadEntity = async () => ({ value: null, source: "unavailable" });
-    globalThis.prksOfflineInvalidateEntity = async () => true;
     assert.equal(await globalThis.prksAcknowledgedPersonGroupBase("PG-UNKNOWN", ops), null);
 }
 
@@ -593,7 +593,6 @@ async function anOlderSessionCannotCommitAMembershipDuringTheRead() {
         (await store.listOperations()).some(r => r.payload && r.payload.person_id === "P-B"),
         false, "the older session did not insert a membership");
 
-    globalThis.prksOfflineInvalidateEntity = async () => {};
     const cachedGroupState = async (kind, id) => {
         if (kind !== "person-group-state") return { value: null, source: "unavailable" };
         return {
@@ -888,17 +887,11 @@ async function serverRevisionsNeverPairWithCachedValues() {
     const previous = {
         read: globalThis.prksOfflineReadEntity,
         peek: globalThis.prksOfflinePeekEntity,
-        cache: globalThis.prksOfflineCacheEntity,
-        merge: globalThis.prksOfflineMergeEntity,
+        merge: globalThis.prksOfflineCacheEditBase,
     };
     const held = new Map();
     globalThis.prksOfflinePeekEntity = async (kind, id) => held.get(kind + ":" + id) || null;
-    globalThis.prksOfflineCacheEntity = async (kind, id, value) => { held.set(kind + ":" + id, value); return true; };
-    globalThis.prksOfflineMergeEntity = async (kind, id, merge) => {
-        const next = merge(held.get(kind + ":" + id) || null);
-        if (next != null) held.set(kind + ":" + id, next);
-        return true;
-    };
+    globalThis.prksOfflineCacheEditBase = editBaseCache(held).prksOfflineCacheEditBase;
     const sources = { state: "server", record: "cache" };
     const server = { revision: 1, description: "B" };
     const cachedRecord = { description: "A" };
@@ -960,21 +953,20 @@ async function serverRevisionsNeverPairWithCachedValues() {
         server.revision = 2; server.description = "C";
 
         /* Another tab commits its ACK after this read and before this tab's write. */
-        const merge = globalThis.prksOfflineMergeEntity;
-        globalThis.prksOfflineMergeEntity = async (kind, id, fn) => {
+        const merge = globalThis.prksOfflineCacheEditBase;
+        globalThis.prksOfflineCacheEditBase = async (kind, id, read) => {
             const theirs = held.get(kind + ":" + id);
             held.set(kind + ":" + id, { ...theirs, fields: { ...theirs.fields, description: { value: "D", revision: 3 } } });
-            return merge(kind, id, fn);
+            return merge(kind, id, read);
         };
         await globalThis.prksAcknowledgedPersonGroupBase("PG-S", []);
-        globalThis.prksOfflineMergeEntity = merge;
+        globalThis.prksOfflineCacheEditBase = merge;
         assert.deepEqual(held.get("person-group-edit-base:PG-S").fields.description, { value: "D", revision: 3 },
             "a delayed write merges against the pair another tab committed");
     } finally {
         globalThis.prksOfflineReadEntity = previous.read;
         globalThis.prksOfflinePeekEntity = previous.peek;
-        globalThis.prksOfflineCacheEntity = previous.cache;
-        globalThis.prksOfflineMergeEntity = previous.merge;
+        globalThis.prksOfflineCacheEditBase = previous.merge;
     }
 }
 

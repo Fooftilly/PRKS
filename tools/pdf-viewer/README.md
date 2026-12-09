@@ -1,13 +1,11 @@
 # PRKS PDF viewer
 
-Node island for `frontend/vendor/prks-pdf-viewer/`. The Docker builder stage rebuilds these files through `scripts/build_frontend.py`. The runtime image has no Node or npm.
+Node island for `frontend/vendor/prks-pdf-viewer/`. `python scripts/build_frontend.py` builds these files in a checkout, in CI and in the Docker builder stage. Git does not hold them. The runtime image has no Node or npm.
 
 Rebuild:
 
 ```bash
-cd tools/pdf-viewer
-npm ci
-npm run build
+python scripts/build_frontend.py --island pdf-viewer
 ```
 
 Pins EmbedPDF **2.15.1** and React **19.3.1** / React DOM **19.3.1**. React exists only inside the generated bundle.

@@ -3263,12 +3263,16 @@ holds the pending overlay, the durable writers and the sync handlers.
 - `createPassage(capture)` mints the `PS-` id and sends every payload key.
   The Work and the page labels the device showed stay in `local_context`
   (`work_id`, `page_label_start`, `page_label_end`); the server derives its
-  own. The store refuses a capture that the server text, page and geometry
-  rules refuse.
+  own. Labels that take more than 1,024 JSON bytes together are left out.
+  The store refuses a capture that the server text, page and geometry
+  rules refuse. Coordinates round like Python's `round(value, 3)`.
 - A capture made from an annotation is sent after each waiting write of that
-  annotation settles (`readyToSend`). It names no operation id, because an
-  edit replaces an unsent annotation write. A correction depends on the
-  unsent capture it corrects.
+  annotation settles (`readyToSend`). An annotation id names an annotation
+  only within its Work, so each of these rules compares the Work and the id. It names no operation id, because an
+  edit replaces an unsent annotation write. A deletion of the annotation
+  queued after the capture waits for the capture instead, so the server keeps
+  the Passage and clears its annotation. A correction depends on the unsent
+  capture it corrects.
 - `savePassageTitle(passageId, title, observed, workId)` is one operation for
   each Passage. A second Save before the first is sent replaces it. The
   operation carries the oldest base revision of the Saves it replaced, so a
@@ -3281,6 +3285,19 @@ holds the pending overlay, the durable writers and the sync handlers.
   deletion depends only on an unsent capture of that Passage. It is sent
   after each waiting title and correction of the Passage settles
   (`readyToSend`); a refused one does not hold it.
+- An unsent capture made from an unsent annotation keeps that annotation: a
+  deletion of the annotation then queues `DELETE_PDF_ANNOTATION` after its
+  creation, so the server records the capture first. A repeated deletion
+  returns that operation. A save of the annotation, such as Undo, removes it
+  and keeps or replaces the creation. When the last unsent capture that
+  kept them is deleted, the unsent creation and deletion go too.
+- `deleteWork(workId)` keeps each Passage operation of the Work and each
+  unsent annotation write that a waiting capture of the Work names. The
+  server can refuse the Work deletion (`WORK_MERGED`) and keep the Passages,
+  so their writes MUST NOT go before its answer. `DELETE_WORK` is sent after
+  they settle (`readyToSend`); a refused one does not hold it. Only a Work
+  that never reached the server drops them. Titles and deletions of the
+  Work's Passages are refused while the Work deletion waits.
 - `prksEffectiveWorkPassages(rows, operations, workId)` is the list a page
   shows: the rows last read, the waiting captures (`pending: true`), the
   waiting titles, without the Passages whose deletion waits. A waiting capture

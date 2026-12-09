@@ -436,6 +436,7 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "DELETE /api/projects/{project_id}/links/{link_id}": Case(
         path={"project_id": "@link.project", "link_id": "@link"}),
     "GET /api/works/{work_id}/passages": Case(path={"work_id": "@passage.work"}, shows="@passage"),
+    "GET /api/works/{work_id}/passage-ids": Case(path={"work_id": "@passage.work"}, shows="@passage"),
     "GET /api/assets/{asset_id}/pages": Case(path={"asset_id": "@pdfwork.asset"}),
     "GET /api/passages/{passage_id}": Case(path={"passage_id": "@passage"}),
     "PATCH /api/passages/{passage_id}": Case(path={"passage_id": "@passage"},
@@ -694,6 +695,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/works/{work_id}/annotations": {"path.work_id": (200, None)},
     "GET /api/works/{work_id}/annotations-snapshot": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/passages": {"path.work_id": (404, "not_found")},
+    "GET /api/works/{work_id}/passage-ids": {"path.work_id": (404, "not_found")},
     "GET /api/works/{work_id}/annotations-state": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/folder-state": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/metadata-state": {"path.work_id": (404, "Work not found")},

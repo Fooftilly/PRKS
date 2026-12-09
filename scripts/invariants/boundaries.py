@@ -416,3 +416,63 @@ _MAX_PARTIAL_DEPTH = 4
 # scope through its helpers, whose callers tests/pg/test_library_isolation.py
 # lists.
 LIBRARY_ISOLATION_SETTING_HOMES = frozenset({"backend/db/library_isolation.py"})
+
+# INV-OWNER-001: state with one mutation owner (``docs/postgresql-architecture.md``
+# §5.6). SQL that writes it appears in production Python only in its owners.
+# Each entry: (table, columns, owners, message). ``columns`` None means any
+# INSERT, UPDATE, DELETE, MERGE or TRUNCATE; a set means an UPDATE (or an
+# upsert's DO UPDATE) that assigns one of them. ``scripts/invariants/sql_writes.py``
+# reads the statements.
+OWNED_SQL_WRITES = (
+    (
+        "prks.library_settings",
+        None,
+        frozenset({"backend/domain/settings/app_settings.py"}),
+        "Library settings belong to backend/domain/settings/app_settings.py",
+    ),
+    (
+        "prks.works",
+        frozenset({"updated_at"}),
+        frozenset({
+            "backend/domain/works/revisions.py",
+            "backend/domain/works/metadata.py",
+        }),
+        "a Work's updated_at moves through backend.domain.works.revisions.touch_works",
+    ),
+    *(
+        (table, None, frozenset({"backend/domain/research/concepts.py"}),
+         "Concepts change through backend.domain.research.concepts")
+        for table in ("prks.concepts", "prks.concept_aliases", "prks.concept_keys", "prks.concept_parents")
+    ),
+    (
+        "prks.positions",
+        None,
+        frozenset({"backend/domain/research/positions.py"}),
+        "Positions change through backend.domain.research.positions",
+    ),
+    *(
+        (table, None, frozenset({"backend/domain/research/arguments.py"}),
+         "Arguments and their sources and targets change through backend.domain.research.arguments")
+        for table in ("prks.arguments", "prks.argument_sources", "prks.argument_target_positions",
+                      "prks.argument_target_arguments")
+    ),
+    (
+        "prks.processing_item_tags",
+        None,
+        frozenset({"backend/domain/processing/items.py"}),
+        "a processing draft's Tags change through backend.domain.processing.items",
+    ),
+    (
+        "prks.jobs",
+        None,
+        frozenset({"backend/jobs/queue.py", "backend/jobs/prune.py", "backend/domain/maintenance/restore.py"}),
+        "jobs change through backend.jobs.queue (retention: backend.jobs.prune)",
+    ),
+)
+# Modules that MAY write a table whose name Python composes. A Library
+# restore stages the archive in a private schema, then replaces every Library
+# row with its archived value, owned state included.
+COMPOSED_SQL_WRITERS = frozenset({
+    "backend/domain/maintenance/restore.py",
+    "backend/domain/maintenance/staging.py",
+})

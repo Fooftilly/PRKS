@@ -9,6 +9,7 @@ vi.mock('../projects/records', () => ({
 import WorkPassagesSection from './WorkPassagesSection.vue'
 import { countLinkingProjects, moveLinksToCorrection, passageLinks } from '../projects/records'
 import type { ProjectReference } from '../../api/projects'
+import { pageLeaveGuard, resetPageLeaveGuardForTests } from '../../lifecycle/page-leave-guard'
 import type { PassageRow } from './model'
 
 const WORK = 'W-1'
@@ -82,12 +83,19 @@ afterEach(() => {
   delete window.prksDeletePassageDurably
   delete window.prksShowWorkPdfPage
   delete window.prksBeginPdfPassageRegion
+  delete window.prksCancelPdfPassageRegion
   delete window.prksCopyTextToClipboard
   delete window.prksSetPdfPassageCorrection
   delete window.prksPdfPassageCorrection
   delete window.prksConfirmDestructive
   delete window.prksCapturedWorkPanelStill
   delete window.prksWatchPassageSources
+  delete window.prksOfflineRuntimeState
+  delete window.prksOfflineRuntimeSubscribe
+  delete window.prksGetTabContext
+  delete window.prksConfirmUnsavedRouteLeave
+  Reflect.deleteProperty(navigator, 'clipboard')
+  resetPageLeaveGuardForTests()
 })
 
 describe('Passages in the Work panel', () => {
@@ -135,6 +143,48 @@ describe('Passages in the Work panel', () => {
     expect(state.reads).toBe(1)
   })
 
+  it('keeps the shown rows and says so when the queue cannot be read, until it can', async () => {
+    const state = world([row()], [capture('PS-9')])
+    const view = open()
+    await flushPromises()
+    expect(view.findAll('[data-prks-role="work-passage"]')).toHaveLength(2)
+    const store = window.prksSync!.store as { listOperations: () => Promise<unknown[]> }
+    const working = store.listOperations
+    store.listOperations = async () => { throw new Error('IndexedDB closed') }
+    state.wake()
+    await flushPromises()
+    expect(view.findAll('[data-prks-role="work-passage"]')).toHaveLength(2)
+    expect(view.text()).toContain('waiting words')
+    expect(view.text()).toContain('PRKS could not read the changes that wait to sync.')
+    store.listOperations = working
+    state.wake()
+    await flushPromises()
+    expect(view.text()).not.toContain('PRKS could not read the changes that wait to sync.')
+    expect(view.findAll('[data-prks-role="work-passage"]')).toHaveLength(2)
+  })
+
+  it('reads the list again when the connection returns', async () => {
+    const state = world([row()])
+    let connection: (state: string) => void = () => undefined
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksOfflineRuntimeSubscribe = (listener) => {
+      connection = listener
+      return () => undefined
+    }
+    const view = open()
+    await flushPromises()
+    expect(state.reads).toBe(1)
+    connection('offline')
+    state.server = [row(), row({ id: 'PS-2', quote: 'saved on another device' })]
+    state.wake()
+    await flushPromises()
+    expect(state.reads).toBe(1)
+    connection('online')
+    await flushPromises()
+    expect(state.reads).toBe(2)
+    expect(view.text()).toContain('saved on another device')
+  })
+
   it('reads the list again when the server answered a waiting operation', async () => {
     const state = world([row()], [capture('PS-9')])
     const view = open()
@@ -146,6 +196,122 @@ describe('Passages in the Work panel', () => {
     expect(state.reads).toBe(2)
     expect(view.text()).toContain('recorded words')
     expect(view.text()).not.toContain('Waiting to sync')
+  })
+
+  it('keeps the shown rows and an open title editor when a new read of the list fails', async () => {
+    const state = world([row({ title: 'Old' }), row({ id: 'PS-2' })], [capture('PS-9')])
+    const view = open()
+    await flushPromises()
+    await view.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await view.get('input').setValue('Mine')
+    state.server = null
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    expect(state.reads).toBe(2)
+    expect(view.findAll('[data-prks-role="work-passage"]')).toHaveLength(3)
+    expect(view.text()).toContain('waiting words')
+    expect(view.text()).toContain('PRKS could not read the saved Passages.')
+    expect((view.get('input').element as HTMLInputElement).value).toBe('Mine')
+    state.server = [row({ title: 'Old' })]
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    expect(view.findAll('[data-prks-role="work-passage"]')).toHaveLength(2)
+    expect(view.text()).not.toContain('PRKS could not read the saved Passages.')
+  })
+
+  it('keeps a changed title whose Passage another place deleted until it is discarded', async () => {
+    const state = world([row({ title: 'Old' }), row({ id: 'PS-2' })])
+    const pane = { generation: 3, ui: {} as Record<string, unknown> }
+    window.prksGetTabContext = () => pane
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const first = open()
+    await flushPromises()
+    await first.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await first.get('input').setValue('Mine')
+    state.server = [row({ id: 'PS-2' })]
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    expect(first.find('input').exists()).toBe(false)
+    const stranded = first.get('[data-prks-role="stranded-title"]')
+    expect(stranded.text()).toContain('This Passage was deleted in another place.')
+    expect(stranded.text()).toContain('Mine')
+    expect(pageLeaveGuard().held()).toEqual(['passage-title:main'])
+    first.unmount()
+    const again = open()
+    await flushPromises()
+    await again.get('[data-prks-role="stranded-title-copy"]').trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith('Mine')
+    window.prksConfirmDestructive = vi.fn(async () => false)
+    await again.get('[data-prks-role="stranded-title-discard"]').trigger('click')
+    await flushPromises()
+    expect(again.find('[data-prks-role="stranded-title"]').exists()).toBe(true)
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    await again.get('[data-prks-role="stranded-title-discard"]').trigger('click')
+    await flushPromises()
+    expect(window.prksConfirmDestructive).toHaveBeenCalledWith({
+      title: 'Discard this unsaved title?',
+      message: 'The title is not saved in any other place.',
+      confirmLabel: 'Discard',
+    })
+    expect(again.find('[data-prks-role="stranded-title"]').exists()).toBe(false)
+    expect(pane.ui.passageTitleDraft).toBeUndefined()
+    expect(pageLeaveGuard().held()).toEqual([])
+  })
+
+  it('keeps each changed title whose Passage another place deleted', async () => {
+    const state = world([row({ title: 'Old' }), row({ id: 'PS-2', title: 'Two' }), row({ id: 'PS-3' })])
+    const pane = { generation: 3, ui: {} as Record<string, unknown> }
+    window.prksGetTabContext = () => pane
+    const view = open()
+    await flushPromises()
+    await view.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await view.get('input').setValue('Mine')
+    state.server = [row({ id: 'PS-2', title: 'Two' }), row({ id: 'PS-3' })]
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    await view.get('button[aria-label="Edit the title of Two"]').trigger('click')
+    await view.get('input').setValue('Second')
+    state.server = [row({ id: 'PS-3' })]
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    const kept = view.findAll('[data-prks-role="stranded-title"]')
+    expect(kept.map((item) => item.get('.prks-work-passages__title').text())).toEqual(['Mine', 'Second'])
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    await kept[0].get('[data-prks-role="stranded-title-discard"]').trigger('click')
+    await flushPromises()
+    expect(view.findAll('[data-prks-role="stranded-title"]').map((item) => item.get('.prks-work-passages__title').text())).toEqual(['Second'])
+    expect(pageLeaveGuard().held()).toEqual(['passage-title:main'])
+  })
+
+  it('closes an unchanged title editor whose Passage another place deleted', async () => {
+    const state = world([row({ title: 'Old' }), row({ id: 'PS-2' })])
+    const view = open()
+    await flushPromises()
+    await view.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    state.server = [row({ id: 'PS-2' })]
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    expect(view.find('input').exists()).toBe(false)
+    expect(view.find('[data-prks-role="stranded-title"]').exists()).toBe(false)
+  })
+
+  it('does not show a deleted Passage again when the read after its answer fails', async () => {
+    const remove = { op_id: 'op-del', entity_id: 'PS-1', entity_type: 'passage', op_type: 'DELETE_PASSAGE', status: 'pending', local_context: { work_id: WORK } }
+    const state = world([row({ title: 'Gone' }), row({ id: 'PS-2', title: 'Kept' })], [remove])
+    window.prksEffectiveWorkPassages = (rows, waiting) => (rows as PassageRow[]).filter((item) =>
+      !waiting.some((op) => (op as { status: string }).status === 'pending' && (op as { entity_id: string }).entity_id === item.id))
+    const view = open()
+    await flushPromises()
+    expect(view.text()).not.toContain('Gone')
+    state.operations = [{ ...remove, status: 'acknowledged' }]
+    state.server = null
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    expect(view.text()).toContain('PRKS could not read the saved Passages.')
+    expect(view.text()).toContain('Kept')
+    expect(view.text()).not.toContain('Gone')
   })
 
   it('reads the list again when another tab had an operation of the Work answered', async () => {
@@ -212,6 +378,34 @@ describe('Passages in the Work panel', () => {
     await flushPromises()
     expect(resolveConflict).toHaveBeenCalledWith('op-PS-9', false)
     expect(view.find('[data-prks-role="work-passage-refused"]').exists()).toBe(false)
+  })
+
+  it('says beside a refused capture that the device could not discard it', async () => {
+    const refused = {
+      op_id: 'op-PS-9', operation: 'CREATE_PASSAGE', entity_type: 'passage', entity_id: 'PS-9', status: 'conflict',
+      payload: { quote: 'words the server refused', page_index_start: 2 },
+      server_result: { code: 'SOURCE_CHANGED' }, local_context: { work_id: WORK },
+    }
+    const state = world([], [refused])
+    window.prksSync!.store!.resolveConflict = vi.fn(async () => {
+      throw Object.assign(new Error('no transaction'), { prksLocalStoreCode: 'transaction_failed' })
+    })
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    const view = open('')
+    await flushPromises()
+    await view.get('[data-prks-role="work-passage-refused-discard"]').trigger('click')
+    await flushPromises()
+    const item = view.get('[data-prks-role="work-passage-refused"]')
+    expect(item.text()).toContain('PRKS could not discard this capture. Try again.')
+
+    window.prksSync!.store!.resolveConflict = vi.fn(async () => {
+      state.operations = []
+      throw Object.assign(new Error('gone'), { prksLocalStoreCode: 'not_conflict' })
+    })
+    await item.get('[data-prks-role="work-passage-refused-discard"]').trigger('click')
+    await flushPromises()
+    expect(view.find('[data-prks-role="work-passage-refused"]').exists()).toBe(false)
+    expect(view.text()).not.toContain('PRKS could not discard this capture.')
   })
 
   it('saves on the title and the revision the editor opened on, also after the row changed', async () => {
@@ -331,7 +525,7 @@ describe('Passages in the Work panel', () => {
     await flushPromises()
     await view.get('[data-prks-role="work-passage-region"]').trigger('click')
     await flushPromises()
-    expect(window.prksBeginPdfPassageRegion).toHaveBeenCalledWith('main', 3, WORK, 'AS-1')
+    expect(window.prksBeginPdfPassageRegion).toHaveBeenCalledWith('main', 3, WORK, 'AS-1', expect.any(Function))
     expect(view.text()).toContain('Drag a rectangle on the page in the PDF. Esc cancels.')
     done('saved')
     await flushPromises()
@@ -341,6 +535,46 @@ describe('Passages in the Work panel', () => {
     done('unavailable')
     await flushPromises()
     expect(view.text()).toContain('The reader does not show this file now.')
+  })
+
+  it('ends a region pick from the card, also without a keyboard', async () => {
+    world([row()])
+    let done: (outcome: string) => void = () => undefined
+    window.prksBeginPdfPassageRegion = vi.fn(() => new Promise<string>((resolve) => { done = resolve }))
+    window.prksCancelPdfPassageRegion = vi.fn(() => { done('cancelled'); return true })
+    const view = open()
+    await flushPromises()
+    expect(view.find('[data-prks-role="work-passage-region-cancel"]').exists()).toBe(false)
+    await view.get('[data-prks-role="work-passage-region"]').trigger('click')
+    await flushPromises()
+    await view.get('[data-prks-role="work-passage-region-cancel"]').trigger('click')
+    await flushPromises()
+    expect(window.prksCancelPdfPassageRegion).toHaveBeenCalledWith('main', 3, WORK, 'AS-1')
+    expect(view.text()).not.toContain('Drag a rectangle')
+    expect(view.find('[data-prks-role="work-passage-region-cancel"]').exists()).toBe(false)
+  })
+
+  it('offers no Cancel once the rectangle is picked, and no second region until the text is saved', async () => {
+    world([row()])
+    let done: (outcome: string) => void = () => undefined
+    let picked: () => void = () => undefined
+    window.prksBeginPdfPassageRegion = vi.fn((_tab, _generation, _work, _asset, onPicked?: () => void) => {
+      picked = onPicked ?? (() => undefined)
+      return new Promise<string>((resolve) => { done = resolve })
+    })
+    const view = open()
+    await flushPromises()
+    await view.get('[data-prks-role="work-passage-region"]').trigger('click')
+    await flushPromises()
+    expect(view.find('[data-prks-role="work-passage-region-cancel"]').exists()).toBe(true)
+    picked()
+    await flushPromises()
+    expect(view.find('[data-prks-role="work-passage-region-cancel"]').exists()).toBe(false)
+    expect(view.text()).not.toContain('Drag a rectangle')
+    expect(view.get('[data-prks-role="work-passage-region"]').attributes('disabled')).toBeDefined()
+    done('saved')
+    await flushPromises()
+    expect(view.get('[data-prks-role="work-passage-region"]').attributes('disabled')).toBeUndefined()
   })
 
   it('offers a region only when the pane has a PDF', async () => {
@@ -432,6 +666,154 @@ describe('Passages in the Work panel', () => {
     expect(view.get('[role="status"]').text()).toBe('The reader does not show this file now.')
   })
 
+  it('keeps a title draft on the owning pane when the panel shows another pane and comes back', async () => {
+    const state = world([row({ title: 'Old' })])
+    const pane = { generation: 3, ui: {} as Record<string, unknown> }
+    window.prksGetTabContext = (tabId: string) => (tabId === 'main' ? pane : null)
+    window.prksSavePassageTitleDurably = vi.fn(async () => null)
+    const first = open()
+    await flushPromises()
+    await first.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await first.get('input').setValue('Mine')
+    first.unmount()
+    state.server = [row({ title: 'Changed elsewhere', revision: 3 })]
+    const again = open()
+    await flushPromises()
+    expect((again.get('input').element as HTMLInputElement).value).toBe('Mine')
+    await again.get('form').trigger('submit')
+    await flushPromises()
+    expect(window.prksSavePassageTitleDurably).toHaveBeenCalledWith('PS-1', 'Mine', { value: 'Old', revision: 2 }, WORK)
+    again.unmount()
+    const closed = open()
+    await flushPromises()
+    expect(closed.find('input').exists()).toBe(false)
+  })
+
+  it('ends a held title draft when its Save ends after the panel showed another pane', async () => {
+    world([row({ title: 'Old' })])
+    const pane = { generation: 3, ui: {} as Record<string, unknown> }
+    window.prksGetTabContext = () => pane
+    const saves: Array<(value: null) => void> = []
+    window.prksSavePassageTitleDurably = vi.fn(() => new Promise<null>((resolve) => { saves.push(resolve) }))
+    const first = open()
+    await flushPromises()
+    await first.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await first.get('input').setValue('Mine')
+    await first.get('form').trigger('submit')
+    await flushPromises()
+    first.unmount()
+    saves[0](null)
+    await flushPromises()
+    expect(pane.ui.passageTitleDraft).toBeUndefined()
+    const again = open()
+    await flushPromises()
+    expect(again.find('input').exists()).toBe(false)
+  })
+
+  it('keeps a later title draft when an earlier Save of the same Passage ends', async () => {
+    world([row({ title: 'Old' })])
+    const pane = { generation: 3, ui: {} as Record<string, unknown> }
+    window.prksGetTabContext = () => pane
+    const saves: Array<(value: null) => void> = []
+    window.prksSavePassageTitleDurably = vi.fn(() => new Promise<null>((resolve) => { saves.push(resolve) }))
+    const first = open()
+    await flushPromises()
+    await first.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await first.get('input').setValue('Mine')
+    await first.get('form').trigger('submit')
+    await flushPromises()
+    first.unmount()
+    const again = open()
+    await flushPromises()
+    await again.get('input').setValue('Mine, longer')
+    saves[0](null)
+    await flushPromises()
+    expect((again.get('input').element as HTMLInputElement).value).toBe('Mine, longer')
+    expect((pane.ui.passageTitleDraft as { value: string }).value).toBe('Mine, longer')
+  })
+
+  it('warns before a reload while a changed title waits, also with the panel gone', async () => {
+    world([row({ title: 'Old' })])
+    const pane = { generation: 3, ui: {} as Record<string, unknown> }
+    window.prksGetTabContext = () => pane
+    const first = open()
+    await flushPromises()
+    await first.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    expect(pageLeaveGuard().held()).toEqual([])
+    await first.get('input').setValue('Mine')
+    expect(pageLeaveGuard().held()).toEqual(['passage-title:main'])
+    first.unmount()
+    expect(pageLeaveGuard().held()).toEqual(['passage-title:main'])
+    const again = open()
+    await flushPromises()
+    await again.get('input').setValue('Old')
+    expect(pageLeaveGuard().held()).toEqual([])
+    await again.get('input').setValue('Mine')
+    await again.get('form button.prks-btn--ghost').trigger('click')
+    expect(pageLeaveGuard().held()).toEqual([])
+  })
+
+  it('does not warn for a held title once its pane shows another route', async () => {
+    world([row({ title: 'Old' })])
+    const pane = { generation: 3, ui: {} as Record<string, unknown> }
+    window.prksGetTabContext = () => pane
+    const view = open()
+    await flushPromises()
+    await view.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await view.get('input').setValue('Mine')
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    view.unmount()
+    pane.generation = 4
+    const later = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(later)
+    expect(later.defaultPrevented).toBe(false)
+  })
+
+  it('keeps a held title draft when the remounted panel cannot read the list', async () => {
+    const state = world([row({ title: 'Old' })])
+    const pane = { generation: 3, ui: {} as Record<string, unknown> }
+    window.prksGetTabContext = () => pane
+    window.prksSavePassageTitleDurably = vi.fn(async () => null)
+    const first = open()
+    await flushPromises()
+    await first.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await first.get('input').setValue('Mine')
+    first.unmount()
+    state.server = null
+    const again = open()
+    await flushPromises()
+    expect(again.text()).toContain('PRKS could not read the saved Passages.')
+    expect(pane.ui.passageTitleDraft).toMatchObject({ passageId: 'PS-1', value: 'Mine', base: { title: 'Old', revision: 2 } })
+    expect(again.find('[data-prks-role="stranded-title"]').exists()).toBe(false)
+    state.server = [row({ title: 'Old' })]
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    expect((again.get('input').element as HTMLInputElement).value).toBe('Mine')
+    await again.get('form').trigger('submit')
+    await flushPromises()
+    expect(window.prksSavePassageTitleDurably).toHaveBeenCalledWith('PS-1', 'Mine', { value: 'Old', revision: 2 }, WORK)
+  })
+
+  it('drops a held title draft of another pane generation', async () => {
+    world([row({ title: 'Old' })])
+    const pane = { generation: 3, ui: {} as Record<string, unknown> }
+    window.prksGetTabContext = () => pane
+    const first = open()
+    await flushPromises()
+    await first.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await first.get('input').setValue('Mine')
+    first.unmount()
+    pane.generation = 4
+    const again = mount(WorkPassagesSection, {
+      props: { workId: WORK, ownerTabId: 'main', ownerGeneration: 4, pdfAssetId: 'AS-1' },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    expect(again.find('input').exists()).toBe(false)
+  })
+
   it('saves a title on the revision the row showed and closes the editor', async () => {
     world([row({ title: 'Old' })])
     window.prksSavePassageTitleDurably = vi.fn(async () => null)
@@ -445,6 +827,106 @@ describe('Passages in the Work panel', () => {
     await view.get('form').trigger('submit')
     await flushPromises()
     expect(window.prksSavePassageTitleDurably).toHaveBeenCalledWith('PS-1', 'New', { value: 'Old', revision: 2 }, WORK)
+    expect(view.find('input').exists()).toBe(false)
+  })
+
+  it('shows the whole quote with its line breaks, also of a replaced file', async () => {
+    const quote = `First line of the paragraph.\n${'word '.repeat(80)}last words`
+    world([row({ quote, source_state: 'replaced' }), row({ id: 'PS-2' })])
+    const view = open()
+    await flushPromises()
+    const [long, short] = view.findAll('[data-prks-role="work-passage"]')
+    expect(long.get('blockquote').text().length).toBeLessThan(300)
+    const whole = long.get('details')
+    expect(whole.get('summary').text()).toBe('Show the whole quote')
+    expect((whole.get('[data-prks-role="whole-quote"]').element as HTMLElement).textContent).toBe(quote)
+    expect(short.find('details').exists()).toBe(false)
+  })
+
+  it('asks before a changed title gives way to the editor of another Passage', async () => {
+    world([row({ title: 'Old' }), row({ id: 'PS-2', title: 'Other' })])
+    const view = open()
+    await flushPromises()
+    await view.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await view.get('input').setValue('Mine')
+    window.prksConfirmUnsavedRouteLeave = vi.fn(async () => false)
+    await view.get('button[aria-label="Edit the title of Other"]').trigger('click')
+    await flushPromises()
+    expect(window.prksConfirmUnsavedRouteLeave).toHaveBeenCalledWith({
+      title: 'Discard the title?',
+      message: 'Your unsaved Passage title will be discarded.',
+    })
+    expect((view.get('input').element as HTMLInputElement).value).toBe('Mine')
+    window.prksConfirmUnsavedRouteLeave = vi.fn(async () => true)
+    await view.get('button[aria-label="Edit the title of Other"]').trigger('click')
+    await flushPromises()
+    expect((view.get('input').element as HTMLInputElement).value).toBe('Other')
+  })
+
+  it('keeps the title editor fixed while its Save waits, also in a panel mounted again', async () => {
+    world([row({ title: 'Old' })])
+    const pane = { generation: 3, ui: {} as Record<string, unknown> }
+    window.prksGetTabContext = () => pane
+    let done: (value: null) => void = () => undefined
+    window.prksSavePassageTitleDurably = vi.fn(() => new Promise<null>((resolve) => { done = resolve }))
+    const first = open()
+    await flushPromises()
+    await first.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await first.get('input').setValue('New')
+    await first.get('form').trigger('submit')
+    await flushPromises()
+    first.unmount()
+    const again = open()
+    await flushPromises()
+    expect((again.get('input').element as HTMLInputElement).readOnly).toBe(true)
+    await again.get('form').trigger('submit')
+    await flushPromises()
+    expect(window.prksSavePassageTitleDurably).toHaveBeenCalledTimes(1)
+    done(null)
+    await flushPromises()
+    expect(again.find('input').exists()).toBe(false)
+  })
+
+  it('takes a title as long as the store takes, counted in characters', async () => {
+    world([row({ title: 'Old' })])
+    window.prksSavePassageTitleDurably = vi.fn(async () => null)
+    const view = open()
+    await flushPromises()
+    await view.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    const field = view.get('input')
+    expect(field.attributes('maxlength')).toBeUndefined()
+    await field.setValue('😀'.repeat(240))
+    expect(view.find('[data-prks-role="title-too-long"]').exists()).toBe(false)
+    await field.setValue(`${'😀'.repeat(240)}  `)
+    expect(view.find('[data-prks-role="title-too-long"]').exists()).toBe(false)
+    await field.setValue('😀'.repeat(241))
+    expect(view.get('[data-prks-role="title-too-long"]').text()).toBe('The title is too long. Make it shorter.')
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(window.prksSavePassageTitleDurably).not.toHaveBeenCalled()
+  })
+
+  it('keeps the title editor fixed while its Save waits', async () => {
+    world([row({ title: 'Old' }), row({ id: 'PS-2', title: 'Other' })])
+    let done: (value: null) => void = () => undefined
+    window.prksSavePassageTitleDurably = vi.fn(() => new Promise<null>((resolve) => { done = resolve }))
+    const view = open()
+    await flushPromises()
+    await view.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await view.get('input').setValue('New')
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    const field = view.get('input')
+    expect((field.element as HTMLInputElement).readOnly).toBe(true)
+    await field.trigger('keydown', { key: 'Escape' })
+    expect(view.find('input').exists()).toBe(true)
+    const other = view.get('button[aria-label="Edit the title of Other"]')
+    expect((other.element as HTMLButtonElement).disabled).toBe(true)
+    await other.trigger('click')
+    expect((view.get('input').element as HTMLInputElement).value).toBe('New')
+    done(null)
+    await flushPromises()
+    expect(window.prksSavePassageTitleDurably).toHaveBeenCalledTimes(1)
     expect(view.find('input').exists()).toBe(false)
   })
 

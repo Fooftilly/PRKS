@@ -499,10 +499,16 @@
             Number.isSafeInteger(o.base) && o.base >= 0 && validWriter(o.writer);
     }
 
-    /** A change applies over the revision it was made on, or over an earlier change of its own page. */
-    function applies(state, writer, base) {
-        if (state.writer.page === writer.page) return state.writer.seq < writer.seq;
-        return state.rev === base;
+    /** `classify`'s answer as the workspace model's decisions read it. */
+    function stored(state) {
+        if (state.kind !== 'live' && state.kind !== 'archived') return { kind: state.kind };
+        return { kind: state.kind, archives: generationOf(state.record), writer: state.writer, rev: state.rev };
+    }
+
+    /** A stored obligation as a change, or null when it is unusable. */
+    function owedChange(o, id) {
+        if (!validObligation(o, id)) return null;
+        return { archives: o.archives, base: o.base, writer: { page: o.writer.page, seq: o.writer.seq } };
     }
 
     /** Reads record `id`, first applying a change a damaged record could not take once the record reads again. */
@@ -512,7 +518,7 @@
         const o = await t.get('obligations', id);
         if (!o) return state;
         const layout = validObligation(o, id) ? prksValidateWorkspaceSnapshot(o.workspace) : null;
-        if (state.kind !== 'live' || !layout || o.archives !== generationOf(state.record) || !applies(state, o.writer, o.base)) {
+        if (!layout || !model.obligationApplies(stored(state), owedChange(o, id))) {
             await t.delete('obligations', id);
             return state;
         }
@@ -531,29 +537,24 @@
      */
     async function applyChange(t, c, replay) {
         const state = await settled(t, c.id);
+        const change = { archives: c.archives, base: c.base, writer: { page: c.page, seq: c.seq } };
+        let decision;
         if (state.kind === 'damaged') {
-            if (replay) return { outcome: 'kept' };
-            const o = await t.get('obligations', c.id);
-            if (validObligation(o, c.id)) {
-                /* An obligation of a later archive count proves the workspace was archived since this change's link. */
-                if (o.archives > c.archives) return { outcome: 'ended' };
-                if (o.archives === c.archives) {
-                    if (o.writer.page === c.page && o.writer.seq >= c.seq) return { outcome: 'owed' };
-                    /* As for a record: the change made over the newer revision wins, and the first one on a tie. */
-                    if (o.writer.page !== c.page && o.base >= c.base) return { outcome: 'stale', rev: o.base };
-                }
+            const owed = replay ? null : owedChange(await t.get('obligations', c.id), c.id);
+            decision = model.decideDamagedChange(change, owed, replay);
+            if (decision.outcome === 'owed' && decision.store) {
+                await t.put('obligations', { id: c.id, archives: c.archives, base: c.base, writer: change.writer, workspace: c.layout });
             }
-            await t.put('obligations', { id: c.id, archives: c.archives, base: c.base, writer: { page: c.page, seq: c.seq }, workspace: c.layout });
-            return { outcome: 'owed' };
+        } else {
+            decision = model.decideChange(stored(state), change);
+            if (decision.outcome === 'saved' && decision.write) {
+                const record = model.makeNamedWorkspace(c.id, state.record.name, c.layout, nextSavedAt(state.record), false, c.archives);
+                if (replay) t.wroteForeign();
+                await t.put('records', row(record, change.writer, decision.rev));
+                return { outcome: 'saved', rev: decision.rev, wrote: true };
+            }
         }
-        if (state.kind !== 'live' || generationOf(state.record) !== c.archives) return { outcome: 'ended' };
-        if (!applies(state, { page: c.page, seq: c.seq }, c.base)) {
-            return { outcome: state.writer.page === c.page ? 'saved' : 'stale', rev: state.rev };
-        }
-        const record = model.makeNamedWorkspace(c.id, state.record.name, c.layout, nextSavedAt(state.record), false, c.archives);
-        if (replay) t.wroteForeign();
-        await t.put('records', row(record, { page: c.page, seq: c.seq }, state.rev + 1));
-        return { outcome: 'saved', rev: state.rev + 1, wrote: true };
+        return decision.rev === undefined ? { outcome: decision.outcome } : { outcome: decision.outcome, rev: decision.rev };
     }
 
     function summary(record) {
@@ -659,12 +660,9 @@
     /** Learns what a read of linked workspace `l` shows: a newer revision, or that the link ended. */
     function observe(l, state) {
         if (link !== l) return;
-        if (state.kind === 'damaged') return;
-        if (state.kind !== 'live' || generationOf(state.record) !== l.archives) {
-            endLink();
-            return;
-        }
-        if (state.rev > l.rev) l.rev = state.rev;
+        const seen = model.observeLink(l, stored(state));
+        if (seen.ends) endLink();
+        else l.rev = seen.rev;
     }
 
     /* ---- The autosave and the link beside it ---- */
@@ -1487,7 +1485,7 @@
                     const existing = await settled(t, id);
                     if (!existing.record) return { ok: false, error: 'not_found' };
                     const r = existing.record;
-                    const archives = generationOf(r) + (archived && !r.archived ? 1 : 0);
+                    const archives = model.archivesAfter(generationOf(r), !!r.archived, !!archived);
                     const record = model.makeNamedWorkspace(id, r.name, r.workspace, r.savedAt, !!archived, archives);
                     await t.put('records', row(record, existing.writer, existing.rev));
                     if (archived) await t.delete('obligations', id);
@@ -1562,20 +1560,11 @@
         }
         if (op !== linkOps) return false;
         const live = liveLayout();
-        if ((!state || state.kind === 'damaged') && aside) {
-            /* Unread or damaged, the record cannot show its archive count: the link rests on the one set aside, and the next change checks it. */
-            link = { id: next, archives: aside.archives, rev: aside.rev };
-            if (live) adopt(store, live, !!aside.shape && layoutShape(live) !== aside.shape, true);
-        } else if (!state && checked) {
-            link = { id: next, archives: checked.archives, rev: checked.revision };
-            if (live) adopt(store, live, true, true);
-        } else if (state && state.kind === 'live' && generationOf(state.record) === (aside ? aside.archives : checked ? checked.archives : generationOf(state.record))) {
-            /* The open layout came from a revision the record may have left since: a save made meanwhile is not replaced. */
-            const held = live && sameLayout(live, state.record.workspace);
-            const base = aside ? aside.rev : checked && !held ? Math.min(checked.revision, state.rev) : state.rev;
-            link = { id: next, archives: generationOf(state.record), rev: base };
-            /* A switch may commit a layout the workspace does not hold (a skipped tab); a cancelled one writes only a layout changed while it waited. */
-            if (live) adopt(store, live, aside ? !!aside.shape && layoutShape(live) !== aside.shape : !sameLayout(live, state.record.workspace), true);
+        const held = !!live && !!state && state.kind === 'live' && sameLayout(live, state.record.workspace);
+        const decision = model.decideSwitchLink(state && stored(state), aside, checked, live ? layoutShape(live) : null, held);
+        if (decision.linked) {
+            link = { id: next, archives: decision.archives, rev: decision.rev };
+            if (live) adopt(store, live, decision.stage, true);
         }
         notifyNamed();
         kick();

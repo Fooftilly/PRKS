@@ -372,6 +372,33 @@ function unprovenCopies() {
     assert.deepEqual([there.action, there.value.title], ['write', 'Short-lived']);
 }
 
+/* A queued link to a Passage shows a shortened place. Only the server's
+ * answer holds the whole one, so no acknowledged copy keeps the short one. */
+async function passageLinks() {
+    const PLACE = { title: 'Passage', quote: 'The first words', work_id: 'W-00000001', work_title: 'A Work',
+        asset_id: 'A-1', page_index_start: 2, page_index_end: 2, page_label_start: '', page_label_end: '' };
+    const link = (type, id, shown) => Object.assign(queued('CREATE_PROJECT_LINK', 'project-link', 'RL-' + type,
+        { project_id: ID, question_id: null, role: 'related', target: { type, id }, locator: '', note: '' }),
+    { local_context: shown });
+    const { cache, offline } = setup();
+    await cache.putEntity('project', ID, project(1, 'Held'), '');
+    await cache.putEntity(...INDEX, [state.prksProjectSummaryOf(project(1, 'Held'))], '');
+    await later();
+    const op = link('passage', 'PS-' + 'F'.repeat(32), { label: 'Passage', passage: PLACE });
+    const answer = { ...ACK, link_id: op.entity_id, stored_link_id: op.entity_id, project_id: ID };
+    const plan = state.prksPlanProjectAcknowledgement(project(1, 'Held'), op, answer, true);
+    assert.deepEqual([plan.action, plan.value.links[0].target.passage], ['drop', PLACE],
+        'a live page still shows the place it queued');
+    assert(await offline.reconcileProjectOperation(answer, op));
+    assert.equal(await held(cache, 'project', ID), null, 'the next offline read does not show the short place');
+    assert.equal(await held(cache, ...INDEX), null);
+
+    const work = link('work', 'W-00000001', { label: 'A Work' });
+    const written = state.prksPlanProjectAcknowledgement(project(1, 'Held'), work,
+        { ...answer, link_id: work.entity_id, stored_link_id: work.entity_id }, true);
+    assert.deepEqual([written.action, written.value.links[0].target.label], ['write', 'A Work']);
+}
+
 async function main() {
     unprovenCopies();
     await linkedQuestions();
@@ -380,6 +407,7 @@ async function main() {
     await edits();
     await creates();
     await wholeProjects();
+    await passageLinks();
     console.log('All ' + checks + ' Research Project ACK ordering checks passed');
 }
 

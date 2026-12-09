@@ -4,6 +4,8 @@
  * still check response shape. This module does not own query caching.
  */
 import { PrksApiError, prksApiRequest } from './http'
+import { closeRequestKey } from './request-outcomes'
+import { PRKS_REQUEST_KEY_HEADER } from './request-id'
 import type { SavedView, SavedViewSearch } from './generated/openapi'
 
 export type { SavedView, SavedViewSearch }
@@ -112,12 +114,23 @@ export async function getSavedView(viewId: string, signal?: AbortSignal): Promis
   }
 }
 
-export async function createSavedView(input: SavedViewInput): Promise<SavedView> {
+/**
+ * `requestKey` names this create. Sent again with the same input, it answers
+ * the first create's view and creates nothing.
+ */
+export async function createSavedView(input: SavedViewInput, requestKey: string): Promise<SavedView> {
   const payload = await prksApiRequest('/api/saved-views', {
     method: 'POST',
     body: JSON.stringify({ name: input.name, search: input.search }),
+    headers: { [PRKS_REQUEST_KEY_HEADER]: requestKey },
   })
   return parseSavedView(payload, SAVE_ERROR)
+}
+
+/** Decide a create whose answer was lost: the view it made, or null when it can no longer make one. */
+export async function closeSavedViewCreate(requestKey: string): Promise<SavedView | null> {
+  const closed = await closeRequestKey(requestKey)
+  return closed.outcome === 'committed' ? parseSavedView(closed.response, SAVE_ERROR) : null
 }
 
 /**

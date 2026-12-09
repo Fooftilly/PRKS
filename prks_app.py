@@ -504,6 +504,37 @@ def start_jobs(auth, environ=None):
     raise SystemExit(2)
 
 
+def refuse_unbuilt_frontend():
+    """Stop ``serve`` when the frontend is not a valid build.
+
+    A distribution holds its file inventory, and every file must match it. Any
+    other tree is a source tree: its build stamp must match its sources.
+    """
+    from pathlib import Path
+
+    from backend.runtime import frontend_inventory
+    from backend.web.app import FRONTEND_DIR
+
+    frontend = Path(FRONTEND_DIR)
+    if frontend_inventory.is_distribution(frontend):
+        problems = frontend_inventory.problems(frontend)
+    elif not (frontend.parent / "scripts" / "build_frontend.py").is_file():
+        # A runtime image has no build tooling, so it can only be a distribution.
+        problems = [f"missing: frontend/{frontend_inventory.INVENTORY} (restore the complete distribution)"]
+    else:
+        from scripts.build_frontend import stamp_problems
+
+        problems = stamp_problems(frontend.parent)
+    if problems:
+        print(
+            f"PRKS cannot serve its frontend: the build is not usable ({len(problems)} problem(s), "
+            f"first {problems[0]}). Build the frontend with "
+            "'python scripts/build_frontend.py' (needs Node 24), or run a release distribution.",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+
+
 def run_role(role, argv):
     """``migrate``, ``worker`` or ``admin``: the PostgreSQL roles beside ``serve`` (§12.2)."""
     # Every role fails before any import of the PostgreSQL packages when the
@@ -952,6 +983,7 @@ if __name__ == "__main__":
         from backend.runtime.dependency_check import ensure_runtime_or_exit
 
         ensure_runtime_or_exit()
+        refuse_unbuilt_frontend()
 
     with startup_phase("startup_config"):
         try:

@@ -55,3 +55,12 @@ export {
   withoutPersistedTabs,
   workspaceSnapshot,
 } from './index'
+export {
+  archivesAfter,
+  changeApplies,
+  decideChange,
+  decideDamagedChange,
+  decideSwitchLink,
+  obligationApplies,
+  observeLink,
+} from './named-decisions'

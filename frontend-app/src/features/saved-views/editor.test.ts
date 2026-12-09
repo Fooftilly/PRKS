@@ -6,14 +6,17 @@ import {
   openingFromView,
   saveSavedView,
   SAVED_VIEW_CHANGED_ELSEWHERE,
-  SAVED_VIEW_CREATE_FAILURE,
+  SAVED_VIEW_CREATE_UNCONFIRMED,
   SAVED_VIEW_UPDATE_FAILURE,
   stateFromOpening,
 } from './editor'
 import { savedViewActionMessage } from './records'
+import type { SavedViewInput } from '../../api/saved-views'
 
 const deps = (over: Partial<Parameters<typeof saveSavedView>[1]> = {}) => ({
-  create: vi.fn(async () => ({ id: 'SV-NEW' })),
+  create: vi.fn(async (_input: SavedViewInput, _key: string): Promise<{ id: string }> => ({ id: 'SV-NEW' })),
+  closeCreate: vi.fn(async (_key: string): Promise<{ id: string } | null> => null),
+  newKey: () => 'K1',
   update: vi.fn(async () => ({})),
   read: vi.fn(async () => ({ revision: 5 })),
   actionMessage: savedViewActionMessage,
@@ -114,7 +117,7 @@ describe('Saved View dialog rules', () => {
     expect(d.create).toHaveBeenCalledWith({
       name: 'Adorno',
       search: { mode: 'all', q: 'critical theory', tag: '', author: '', publisher: '' },
-    })
+    }, 'K1')
   })
 
   it('updates the same view', async () => {
@@ -144,8 +147,9 @@ describe('Saved View dialog rules', () => {
       }),
     })
     expect(await saveSavedView(stateFromOpening({ name: 'X' }), lost)).toEqual({
-      status: 'failed',
-      message: SAVED_VIEW_CREATE_FAILURE(),
+      status: 'unconfirmed',
+      message: SAVED_VIEW_CREATE_UNCONFIRMED(),
+      attempt: { key: 'K1', input: inputFromDraft(stateFromOpening({ name: 'X' }).draft) },
     })
     expect(await saveSavedView(stateFromOpening({ viewId: 'SV-1', baseRevision: 0, name: 'X' }), lost)).toEqual({
       status: 'failed',
@@ -173,6 +177,68 @@ describe('Saved View dialog rules', () => {
     expect(await saveSavedView(stateFromOpening({ viewId: 'SV-1', name: 'No base' }), deps())).toEqual({
       status: 'failed',
       message: SAVED_VIEW_UPDATE_FAILURE(),
+    })
+  })
+
+  describe('a create PRKS did not answer (#822)', () => {
+    const input = inputFromDraft(stateFromOpening({ name: 'Mine', definition: { q: 'culture' } }).draft)
+    const attempt = { key: 'K0', input }
+    const resend = { ...stateFromOpening({ name: 'Edited since' }), unconfirmed: attempt }
+    const refusal = () => new PrksApiError('A Saved View with that name already exists.', 409, 'conflict')
+
+    it.each([
+      ['no answer', new TypeError('Failed to fetch')],
+      ['a server error', new PrksApiError('PRKS could not finish.', 503, 'DATABASE_UNAVAILABLE')],
+      ['a refusal PRKS did not write', new PrksApiError('Bad gateway', 404, null, null, true)],
+      ['an unreadable answer', new PrksApiError('Could not save view.', 200, 'invalid_response')],
+    ])('is unconfirmed after %s, keeping its key and input', async (_name, error) => {
+      const d = deps({ create: vi.fn(async () => { throw error }) })
+      const state = stateFromOpening({ name: 'Mine', definition: { q: 'culture' } })
+      expect(await saveSavedView(state, d)).toEqual({
+        status: 'unconfirmed', message: SAVED_VIEW_CREATE_UNCONFIRMED(), attempt: { key: 'K1', input },
+      })
+      expect(d.closeCreate).not.toHaveBeenCalled()
+    })
+
+    it('resends the first input with the first key, not the draft', async () => {
+      const d = deps()
+      expect(await saveSavedView(resend, d)).toEqual({ status: 'created', id: 'SV-NEW' })
+      expect(d.create).toHaveBeenCalledWith(input, 'K0')
+    })
+
+    it('closes the key when a resend is refused: a create that committed is the answer', async () => {
+      const d = deps({
+        create: vi.fn(async () => { throw refusal() }),
+        closeCreate: vi.fn(async () => ({ id: 'SV-FIRST' })),
+      })
+      expect(await saveSavedView(resend, d)).toEqual({ status: 'created', id: 'SV-FIRST' })
+      expect(d.closeCreate).toHaveBeenCalledWith('K0')
+    })
+
+    it('fails only once the close proves the create never commits', async () => {
+      const d = deps({ create: vi.fn(async () => { throw refusal() }) })
+      expect(await saveSavedView(resend, d)).toEqual({
+        status: 'failed', message: 'A Saved View with that name already exists.',
+      })
+    })
+
+    it('stays unconfirmed when the close is not answered', async () => {
+      const d = deps({
+        create: vi.fn(async () => { throw refusal() }),
+        closeCreate: vi.fn(async () => { throw new TypeError('Failed to fetch') }),
+      })
+      expect(await saveSavedView(resend, d)).toEqual({
+        status: 'unconfirmed', message: SAVED_VIEW_CREATE_UNCONFIRMED(), attempt,
+      })
+    })
+
+    it('a resend refused offline proves nothing and closes nothing', async () => {
+      const offline = Object.assign(new Error('Saved Views require a connection to PRKS.'), { prksOfflineRefused: true })
+      const d = deps({ create: vi.fn(async () => { throw offline }) })
+      expect(await saveSavedView(resend, d)).toMatchObject({ status: 'unconfirmed', attempt })
+      expect(d.closeCreate).not.toHaveBeenCalled()
+      const first = deps({ create: vi.fn(async () => { throw offline }) })
+      expect(await saveSavedView(stateFromOpening({ name: 'Mine' }), first)).toMatchObject({ status: 'failed' })
     })
   })
 })

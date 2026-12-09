@@ -181,8 +181,8 @@ New Concept available offline); *no* cached list must render an explicit
 A vocabulary this device could not read is still a page when the durable queue
 holds a Concept created here. The shape guarantees the old `fetchConcepts`/`fetchConcept` helpers provided are
 not lost by routing through the runtime: a wrong-shaped *server* body is a route
-error, while a wrong-shaped *cached* body makes the cache unavailable (and is
-discarded best-effort), never a silent empty list or a false "not found."
+error, while a wrong-shaped *cached* body makes the cache unavailable (the
+runtime drops it), never a silent empty list or a false "not found."
 
 Authoritative shape acceptance happens **before** cache publication. An
 offline-capable read passes a `validate` callback to

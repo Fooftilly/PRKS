@@ -11,10 +11,12 @@ import {
   carryObservation,
   compareRevisions,
   decideAck,
+  editBaseAfterRead,
   entityKey,
   isRevision,
   observe,
   observedOrder,
+  orderBaseAfterRead,
   orderOf,
   overlay,
   pendingFor,
@@ -382,6 +384,41 @@ describe('edit-session bases', () => {
     expect(newerEditBase({ value: 'mine', revision: 1, ackOp: 'op-1' }, read)).toBe(read)
     expect(newerEditBase(null, read)).toBe(read)
     expect(newerEditBase({ value: 'mine', revision: 3 }, null)).toBeNull()
+  })
+
+  it('merges a read into the cached edit-base snapshot of the same record', () => {
+    const held = {
+      argument_id: 'A',
+      fields: { name: { value: 'acked', revision: 4 }, kind: { value: 'k', revision: 1 }, gone: { value: 'x', revision: 1 } },
+      lists: { sources: { value: '[]', revision: 2 } },
+    }
+    const read = {
+      fields: { name: { value: 'late', revision: 3 }, kind: { value: 'k2', revision: 2 }, main_text: null },
+      lists: { sources: null, targets: { value: '[]', revision: 1 } },
+    }
+    expect(editBaseAfterRead(held, 'argument_id', 'A', read)).toEqual({
+      argument_id: 'A',
+      // A late read does not roll back an acknowledged pair; a newer read replaces an older one.
+      fields: { name: { value: 'acked', revision: 4 }, kind: { value: 'k2', revision: 2 }, main_text: null },
+      // A name the read does not hold keeps its pair.
+      lists: { sources: { value: '[]', revision: 2 }, targets: { value: '[]', revision: 1 } },
+    })
+    // Another record's snapshot, or none, is not merged from.
+    expect(editBaseAfterRead({ ...held, argument_id: 'B' }, 'argument_id', 'A', read).fields).toEqual(
+      { name: { value: 'late', revision: 3 }, kind: { value: 'k2', revision: 2 }, main_text: null })
+    expect(editBaseAfterRead(null, 'group_id', 'G', { fields: { name: null } })).toEqual(
+      { group_id: 'G', fields: { name: null } })
+  })
+
+  it('keeps a newer cached order base than the one read', () => {
+    const read = { work_ids: ['W1', 'W2'], revision: 3 }
+    expect(orderBaseAfterRead({ playlist_id: 'L', work_ids: ['W2'], revision: 4 }, 'L', read))
+      .toEqual({ playlist_id: 'L', work_ids: ['W2'], revision: 4 })
+    expect(orderBaseAfterRead({ playlist_id: 'L', work_ids: ['W2'], revision: 3 }, 'L', read))
+      .toEqual({ playlist_id: 'L', work_ids: ['W1', 'W2'], revision: 3 })
+    expect(orderBaseAfterRead({ playlist_id: 'M', work_ids: [], revision: 9 }, 'L', read).revision).toBe(3)
+    expect(orderBaseAfterRead({ playlist_id: 'L', revision: 9 }, 'L', read).revision).toBe(3)
+    expect(orderBaseAfterRead(null, 'L', read)).toEqual({ playlist_id: 'L', work_ids: ['W1', 'W2'], revision: 3 })
   })
 
   it('pins an unsent edit the read already holds at the read revision', () => {

@@ -1262,6 +1262,10 @@ async function deleteWork(w_id, ownerCtx) {
     const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     const generation = ctx && ctx.generation;
     const passages = typeof prksCountWorkPassages === 'function' ? await prksCountWorkPassages(w_id) : null;
+    if (
+        typeof prksTabContextOwnsEntityRoute === 'function' &&
+        !prksTabContextOwnsEntityRoute(ctx, generation, 'work', w_id, 'work')
+    ) return;
     let message = prksI18n.t('work.delete.message');
     if (passages == null) message += ' ' + prksI18n.t('work.delete.passagesUnknown');
     else if (passages > 0) message += ' ' + prksI18n.t('work.delete.passages', { count: passages });

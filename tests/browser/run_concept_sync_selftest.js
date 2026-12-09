@@ -81,7 +81,6 @@ function installCachedConcept(id, options) {
         }
         return { value: null, source: "unavailable" };
     };
-    globalThis.prksOfflineInvalidateEntity = async () => true;
 }
 
 function conceptAck(op) {
@@ -353,7 +352,6 @@ function installMovableConcept(id, description, revision) {
         }
         return { value: null, source: "unavailable" };
     };
-    globalThis.prksOfflineInvalidateEntity = async () => true;
     return acknowledged;
 }
 
@@ -1033,7 +1031,6 @@ async function theBaseIsAcknowledgedAndNeverGuessed() {
         "reopening the form and saving changes nothing");
 
     globalThis.prksOfflineReadEntity = async () => ({ value: null, source: "unavailable" });
-    globalThis.prksOfflineInvalidateEntity = async () => true;
     assert.equal(await globalThis.prksAcknowledgedConceptIdentity("C-UNKNOWN", ops), null,
         "guessing a revision would silently overwrite another device");
     assert.equal(await globalThis.prksAcknowledgedConceptParents("C-UNKNOWN", ops), null);
@@ -1112,7 +1109,6 @@ async function everyConceptSessionFollowsTheEditItShowed() {
             }
             return { value: null, source: "unavailable" };
         };
-        globalThis.prksOfflineInvalidateEntity = async () => true;
         const queued = async operation => (await rowsFor(store, operation))
             .map(op => ({ payload: op.payload, base: op.base_revision }));
         return { store, server, queued };
@@ -1256,7 +1252,6 @@ async function aVanishedRowNeverLetsAStaleSaveIn() {
             }
             return { value: null, source: "unavailable" };
         };
-        globalThis.prksOfflineInvalidateEntity = async () => true;
         return { store, server };
     };
     const discard = async (store, operation) => {
@@ -1367,7 +1362,6 @@ async function theAliasLimitCountsWhatIsQueued() {
             return { value: kind === "concept" ? { id, name: "Systems", description: "", aliases: full.slice() } : null,
                 source: kind === "concept" ? "server" : "unavailable" };
         };
-        globalThis.prksOfflineInvalidateEntity = async () => true;
         return store;
     };
     let store = setup();

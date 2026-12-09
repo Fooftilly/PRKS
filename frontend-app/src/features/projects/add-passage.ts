@@ -18,39 +18,45 @@ export interface ReaderCapture {
 
 /**
  * "Add to Project" in the reader: asks for a Research Project, then queues the
- * capture and a link of the Project to it. The link waits for the capture.
- * `none`: no Research Project is known on this device.
+ * capture and a link of the Project to it in one write. The link waits for the capture.
+ * `none`: the Library has no Research Project. `unavailable`: the list could
+ * not be read and this device knows no Project. Once `shown` is
+ * false, the reader is gone: no picker opens and nothing is saved.
  */
 export async function addPassageToProject(
   capture: ReaderCapture,
   workTitle: string,
   records: ProjectRecords = projectRecords(),
-): Promise<'linked' | 'cancelled' | 'none'> {
+  shown: () => boolean = () => true,
+): Promise<'linked' | 'cancelled' | 'none' | 'unavailable'> {
   let projects: ProjectSummary[]
   try {
     projects = await records.list()
   } catch (error) {
     if (!(error instanceof ProjectCatalogUnavailable)) throw error
+    if (!shown()) return 'cancelled'
+    if (!error.known.length) return 'unavailable'
     projects = error.known
   }
+  if (!shown()) return 'cancelled'
   if (!projects.length) return 'none'
   const items = projects.map((project) => ({
     id: project.id, label: project.title, kind: '', pickType: 'project', haystack: project.title,
   }))
   const picked = await pickRecord(t('projects.addPassage.pick'), items)
-  if (!picked) return 'cancelled'
-  if (!window.prksCreatePassageDurably) throw new Error(t('projects.error.save'))
-  const made = await window.prksCreatePassageDurably(capture)
+  if (!picked || !shown()) return 'cancelled'
   const row: PassageRow = {
-    id: made.entity_id, work_id: capture.work_id, asset_id: capture.asset_id, source_sha256: null, source_state: 'current',
+    id: '', work_id: capture.work_id, asset_id: capture.asset_id, source_sha256: null, source_state: 'current',
     page_index_start: capture.page_index_start, page_index_end: capture.page_index_end,
     page_label_start: capture.page_label_start ?? '', page_label_end: capture.page_label_end ?? '',
     quote: capture.quote, capture_method: '', title: capture.title ?? '', revision: 0,
   }
+  // One write: a refused link must not leave the capture behind, nor a reload the link.
   await projectWrite((store) =>
-    store.createProjectLink(
+    store.createPassageWithProjectLink(
+      capture,
       picked.id,
-      { target: { type: 'passage', id: made.entity_id }, question_id: null, role: 'related' },
+      { question_id: null, role: 'related' },
       { label: passageLabel(row), passage: passagePlace(row, workTitle) },
     ),
   )

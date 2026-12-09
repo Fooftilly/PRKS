@@ -22,6 +22,18 @@ class MarkdownReadsTests(unittest.TestCase):
                 (root / name).read_text(encoding="utf-8")
             self.assertEqual(skipped_reads(folder, opened), ["docs/guide.md", "docs/wiki/Example.md"])
 
+    def test_a_frontend_build_output_is_not_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            notice = Path(folder, "frontend/vue/THIRD_PARTY_LICENSES.md")
+            source = Path(folder, "frontend/vue-notes.md")
+            for page in (notice, source):
+                page.parent.mkdir(parents=True, exist_ok=True)
+                page.write_text("# x\n", encoding="utf-8")
+            opened = watch(folder)
+            notice.read_text(encoding="utf-8")
+            source.read_text(encoding="utf-8")
+            self.assertEqual(skipped_reads(folder, opened), ["frontend/vue-notes.md"])
+
     def test_a_file_outside_the_root_is_not_recorded(self) -> None:
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as other:
             page = Path(other, "guide.md")

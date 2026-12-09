@@ -58,6 +58,9 @@ jobs:
         with:
           node-version: "24"
 
+      - name: Build the frontend
+        uses: ./.github/actions/frontend-build
+
       - name: Install Python E2E dependencies (existing pin policy)
         run: python scripts/ci/install_pinned_python.py e2e
 

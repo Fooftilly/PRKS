@@ -56,11 +56,14 @@ class PassageSyncFrontendTests(unittest.TestCase):
         self.assertEqual(tuple(methods), rules.CAPTURE_METHODS)
 
     def test_a_capture_sends_the_keys_the_server_takes(self):
-        at = self.store.index('function createPassage(')
+        at = self.store.index('function passageEnvelope(')
         body = self.store[at: self.store.index('\n        /**', at)]
-        payload = body[body.index('payload = {'): body.index('shown = {')]
+        payload = body[body.index('payload = {'): body.index('const labels = {')]
         self.assertEqual(set(re.findall(r'\b([a-z_]+):', payload)), set(operations.CREATE_KEYS))
-        self.assertIn("generateEntityId('%s', uuid)" % operations.PREFIX, body)
+        for writer in ('function createPassage(', 'function createPassageWithProjectLink('):
+            at = self.store.index(writer)
+            body = self.store[at: self.store.index('\n        /**', at)]
+            self.assertIn("generateEntityId('%s', uuid)" % operations.PREFIX, body, writer)
 
     def test_every_create_refusal_has_words(self):
         codes = self.state[self.state.index('const CREATE_REFUSALS ='):]

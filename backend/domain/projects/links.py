@@ -67,7 +67,8 @@ tq.project_id AS target_project_id,
 tp.title AS target_project_title,
 ps.title AS passage_title, ps.quote AS passage_quote, ps.work_id AS passage_work_id, pw.title AS passage_work_title,
 ps.asset_id AS passage_asset_id, ps.page_index_start, ps.page_index_end, ps.page_label_start, ps.page_label_end,
-pa.state AS passage_asset_state, ps.source_sha256 AS passage_source_sha256,
+pa.state AS passage_asset_state, COALESCE(pm.primary_asset_id = ps.asset_id, false) AS passage_asset_primary,
+ps.source_sha256 AS passage_source_sha256,
 CASE WHEN ps.source_sha256 IS NOT DISTINCT FROM pa.ingest_sha256 THEN 'current' ELSE 'replaced' END
   AS passage_source_state
 """
@@ -82,6 +83,7 @@ LEFT JOIN prks.research_projects tp ON tp.library_id = tq.library_id AND tp.id =
 LEFT JOIN prks.passages ps ON ps.library_id = l.library_id AND ps.id = l.passage_id
 LEFT JOIN prks.works pw ON pw.library_id = ps.library_id AND pw.id = ps.work_id
 LEFT JOIN prks.assets pa ON pa.library_id = ps.library_id AND pa.id = ps.asset_id
+LEFT JOIN prks.manifestations pm ON pm.library_id = pw.library_id AND pm.id = pw.primary_manifestation_id
 """
 _COLUMNS: LiteralString = """
 l.id, l.question_id, l.role, l.locator, l.note, l.revision,
@@ -187,7 +189,8 @@ def _wire(row: dict[str, Any]) -> dict[str, Any]:
         target["passage"] = {
             "title": row["passage_title"], "quote": row["passage_quote"], "work_id": row["passage_work_id"],
             "work_title": row["passage_work_title"], "asset_id": row["passage_asset_id"],
-            "asset_state": row["passage_asset_state"], "source_sha256": row["passage_source_sha256"],
+            "asset_state": row["passage_asset_state"], "asset_primary": row["passage_asset_primary"],
+            "source_sha256": row["passage_source_sha256"],
             "source_state": row["passage_source_state"],
             "page_index_start": row["page_index_start"], "page_index_end": row["page_index_end"],
             "page_label_start": row["page_label_start"], "page_label_end": row["page_label_end"]}

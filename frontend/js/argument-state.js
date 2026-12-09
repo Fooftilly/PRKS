@@ -324,15 +324,10 @@
     }
 
     async function readArgumentState(argumentId, options) {
-        const result = await root.prksOfflineReadEntity('argument-state', argumentId,
+        return root.prksOfflineReadEntity('argument-state', argumentId,
             '/api/arguments/' + encodeURIComponent(argumentId) + '/sync-state',
             Object.assign({}, options || {},
                 { validate: v => isArgumentStateShape(v, argumentId) }));
-        if (result.value !== null && !isArgumentStateShape(result.value, argumentId)) {
-            await root.prksOfflineInvalidateEntity('argument-state', argumentId);
-            return { value: null, source: 'unavailable', cachedAt: null };
-        }
-        return result;
     }
 
     function newArgumentState(argumentId) {
@@ -590,27 +585,17 @@
         return base;
     }
 
-    /* Merged in one store transaction, so a newer pair another tab
-     * published or acknowledged meanwhile is kept. */
     async function cacheEditBase(argumentId, base) {
-        if (typeof root.prksOfflineMergeEntity !== 'function') return;
-        const keep = (held, read) => read ? reconcileCore.newerEditBase(held, read)
-            : (held === undefined ? null : held);
+        if (typeof root.prksOfflineCacheEditBase !== 'function') return;
+        const fields = {};
+        for (const name of FIELDS) fields[name] = base.fields[name] || null;
+        const lists = {};
+        for (const unit of LIST_UNITS) {
+            const read = base[unit.name];
+            lists[unit.name] = read ? { value: listEditValue(unit.name, read[unit.name]), revision: read.revision } : null;
+        }
         try {
-            await root.prksOfflineMergeEntity(ARGUMENT_EDIT_BASE, argumentId, function (held) {
-                const own = held && held.argument_id === argumentId;
-                const keptFields = own && held.fields && typeof held.fields === 'object' ? held.fields : {};
-                const keptLists = own && held.lists && typeof held.lists === 'object' ? held.lists : {};
-                const fields = {};
-                for (const name of FIELDS) fields[name] = keep(keptFields[name], base.fields[name]);
-                const lists = {};
-                for (const unit of LIST_UNITS) {
-                    const read = base[unit.name];
-                    lists[unit.name] = keep(keptLists[unit.name], read
-                        ? { value: listEditValue(unit.name, read[unit.name]), revision: read.revision } : null);
-                }
-                return { argument_id: argumentId, fields: fields, lists: lists };
-            });
+            await root.prksOfflineCacheEditBase(ARGUMENT_EDIT_BASE, argumentId, { fields: fields, lists: lists });
         } catch (_e) { /* the next online Save writes it again */ }
     }
 

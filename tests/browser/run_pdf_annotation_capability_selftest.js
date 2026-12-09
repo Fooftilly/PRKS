@@ -49,7 +49,7 @@ function installGlobals(opts) {
         const key = kind + ':' + id;
         return Object.prototype.hasOwnProperty.call(opts.entities, key) ? opts.entities[key] : null;
     };
-    globalThis.prksOfflineCacheEntity = async () => true;
+    globalThis.prksOfflineCacheServerEntity = async () => true;
 }
 
 async function onlineAwaitingBaseIsPreview() {

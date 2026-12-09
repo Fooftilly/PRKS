@@ -23,12 +23,12 @@ and the apostrophe as itself. The text is then the same style, as citeproc
 reads it.
 
 A Library holds at most :data:`MAX_STYLES` imported styles. Each gets an id
-``custom-`` and 32 hex digits. Deleting a style that is the Library's
-``citation_style`` setting removes the setting in the same transaction, so
-the Library falls back to :data:`~backend.domain.works.citation_styles.DEFAULT_CITATION_STYLE`.
-A Work that names a deleted style keeps the id and is cited in the Library's
-default style, the same rule an offline edit replayed after the delete
-follows.
+``custom-`` and 32 hex digits, never reused. A delete leaves the
+references in place: the Library's ``citation_style`` setting
+(``backend.domain.settings.app_settings``, its only writer) then reads as
+:data:`~backend.domain.works.citation_styles.DEFAULT_CITATION_STYLE`, and a
+Work that names the style keeps the id and is cited in the Library's default
+style, the same rule an offline edit replayed after the delete follows.
 
 Reads need ``READ_LIBRARY``; an import or a delete is Library
 administration (``ADMIN_LIBRARY``), like the setting it feeds.
@@ -80,10 +80,6 @@ RETURNING id, title, created_at
 """
 _DELETE_SQL: LiteralString = """
 DELETE FROM prks.citation_styles WHERE library_id = %(library_id)s AND id = %(id)s RETURNING id
-"""
-_CLEAR_SETTING_SQL: LiteralString = """
-DELETE FROM prks.library_settings
-WHERE library_id = %(library_id)s AND key = 'citation_style' AND value = %(id)s
 """
 
 
@@ -179,13 +175,9 @@ def import_style(scope: LibraryScope, data: Any) -> dict[str, Any]:
 
 
 def delete_style(scope: LibraryScope, style_id: str) -> bool:
-    """Delete the style; the Library setting that named it goes with it."""
     if not is_custom_style_id(style_id):
         return False
-    if scope.execute(_DELETE_SQL, {"id": style_id}).fetchone() is None:
-        return False
-    scope.execute(_CLEAR_SETTING_SQL, {"id": style_id})
-    return True
+    return scope.execute(_DELETE_SQL, {"id": style_id}).fetchone() is not None
 
 
 # --- commands for ``backend/api/citation_styles.py`` ------------------------------------

@@ -907,7 +907,6 @@ async function prksOfflineResearchGraphFetch(includePeople, signal) {
     }
     if (result.source !== 'unavailable' && !validate(result.value)) {
         if (result.source === 'server') throw new Error('Received an unexpected Research Graph response.');
-        if (typeof prksOfflineInvalidateEntity === 'function') void prksOfflineInvalidateEntity(kind, 'snapshot');
         return { snapshot: null, source: 'unavailable', cachedAt: null };
     }
     /* Work nodes carry Work metadata, so a pending edit has to reach them --
@@ -960,9 +959,6 @@ async function prksResearchGraphProjectsLayer(signal) {
         if (result.source === 'unavailable') return null;
         if (prksIsProjectsGraphLayer(result.value)) {
             return { value: result.value, source: result.source, cachedAt: result.cachedAt };
-        }
-        if (result.source !== 'server' && typeof prksOfflineInvalidateEntity === 'function') {
-            void prksOfflineInvalidateEntity(kind, 'snapshot');
         }
         return null;
     } catch (err) {
@@ -1035,8 +1031,8 @@ function prksIsConceptShape(value, conceptId) {
 /**
  * A wrong-shaped *server* body is a route error (never a silent empty list); a
  * wrong-shaped *cached* body means the cache is unusable -- "no Concept index
- * was cached", never "No Concepts yet." -- and is discarded best-effort.
- * Returns the array, or null when no usable index exists.
+ * was cached", never "No Concepts yet." The runtime drops such a body when the
+ * read passes `validate`. Returns the array, or null when no usable index exists.
  */
 function prksResolveOfflineConceptIndex(offlineResult) {
     if (!offlineResult || offlineResult.source === 'unavailable') return null;
@@ -1046,9 +1042,6 @@ function prksResolveOfflineConceptIndex(offlineResult) {
         // before it ever returns (or caches) one. Kept as the backstop for a
         // runtime without validator support.
         throw new Error('Received an unexpected Concepts response.');
-    }
-    if (typeof prksOfflineInvalidateList === 'function') {
-        void prksOfflineInvalidateList(PRKS_CONCEPTS_LIST_KEY);
     }
     return null;
 }
@@ -1067,9 +1060,6 @@ function prksResolveOfflineConcept(offlineResult, conceptId) {
     if (prksIsConceptShape(value, conceptId)) return { concept: value, unavailable: false };
     if (offlineResult.source === 'server') {
         throw new Error('Received an unexpected Concept response.');
-    }
-    if (typeof prksOfflineInvalidateEntity === 'function') {
-        void prksOfflineInvalidateEntity('concept', conceptId);
     }
     return { concept: null, unavailable: true };
 }
@@ -1123,9 +1113,6 @@ function prksResolveOfflinePositionIndex(offlineResult) {
         // runtime without validator support.
         throw new Error('Received an unexpected Positions response.');
     }
-    if (typeof prksOfflineInvalidateList === 'function') {
-        void prksOfflineInvalidateList(PRKS_POSITIONS_LIST_KEY);
-    }
     return null;
 }
 
@@ -1138,9 +1125,6 @@ function prksResolveOfflinePosition(offlineResult, positionId) {
     if (prksIsPositionShape(value, positionId)) return { position: value, unavailable: false };
     if (offlineResult.source === 'server') {
         throw new Error('Received an unexpected Position response.');
-    }
-    if (typeof prksOfflineInvalidateEntity === 'function') {
-        void prksOfflineInvalidateEntity('position', positionId);
     }
     return { position: null, unavailable: true };
 }
@@ -1251,9 +1235,6 @@ function prksResolveOfflineArgumentIndex(offlineResult) {
         // runtime without validator support.
         throw new Error('Received an unexpected Arguments response.');
     }
-    if (typeof prksOfflineInvalidateList === 'function') {
-        void prksOfflineInvalidateList(PRKS_ARGUMENTS_LIST_KEY);
-    }
     return null;
 }
 
@@ -1266,9 +1247,6 @@ function prksResolveOfflineArgument(offlineResult, argumentId) {
     if (prksIsArgumentShape(value, argumentId)) return { argument: value, unavailable: false };
     if (offlineResult.source === 'server') {
         throw new Error('Received an unexpected Argument response.');
-    }
-    if (typeof prksOfflineInvalidateEntity === 'function') {
-        void prksOfflineInvalidateEntity('argument', argumentId);
     }
     return { argument: null, unavailable: true };
 }
@@ -1378,10 +1356,9 @@ async function prksEffectiveFolderCatalogue(ops, options) {
         const result = await prksOfflineReadList(PRKS_FOLDERS_LIST_KEY, '/api/folders', {
             domain: PRKS_FOLDERS_DOMAIN, validate: prksIsFoldersIndexShape,
         });
-        /* The offline reader validates network publication, but an older
-         * cached snapshot may predate that rule. A malformed catalogue must
-         * never be mistaken for an empty one: bulk 'No folder' would unfile
-         * selected Works without showing the real choices. */
+        /* A malformed catalogue must never be mistaken for an empty one:
+         * bulk 'No folder' would unfile selected Works without showing the
+         * real choices. */
         if (!result || result.source === 'unavailable' ||
             !prksIsFoldersIndexShape(result.value)) {
             if (opts.requireAvailable) throw new Error('Folder catalogue is unavailable.');
@@ -1615,10 +1592,12 @@ async function prksPersonRecordFor(personId) {
         try {
             const result = await prksOfflineReadEntity('person', personId,
                 '/api/persons/' + encodeURIComponent(personId),
-                { validate: value => prksIsPersonShape(value, personId) });
+                { validate: value => prksIsPersonKeyValue(value, personId) });
             cached = result && result.value;
         } catch (_e) { cached = null; }
     }
+    /* A merged-away Person's key holds a redirect to the Person kept, not this record. */
+    if (cached && prksMergedPersonTarget(personId, cached)) return null;
     if (!cached) return await prksPendingCreatedPerson(personId);
     return await prksEffectivePersonRecord(cached);
 }
@@ -1748,6 +1727,18 @@ function prksMergedPersonTarget(personId, value) {
         ? value.id : null;
 }
 
+/** A Person's cache key holds the Person or, once merged away, the redirect to the Person kept. */
+function prksIsPersonKeyValue(value, personId) {
+    return prksIsPersonShape(value, personId) || !!prksMergedPersonTarget(personId, value);
+}
+
+/** A Work's cache key holds the Work or, once merged away, the Work kept with `merged_from`. */
+function prksIsWorkKeyValue(value, workId) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+    if (typeof value.id !== 'string' || !value.id || typeof value.title !== 'string') return false;
+    return value.id === workId || (value.merged_from === workId && value.id !== workId);
+}
+
 /** True when `value` is a merged-away Person's redirect: the tab then opens the Person kept. */
 function prksFollowMergedPerson(ctx, personId, value, internalRefresh) {
     const target = prksMergedPersonTarget(personId, value);
@@ -1789,7 +1780,6 @@ function prksResolveOfflinePersonGroupsIndex(result) {
     if (!result || result.source === 'unavailable') return null;
     if (prksIsPersonGroupsIndexShape(result.value)) return result.value;
     if (result.source === 'server') throw new Error('Received an unexpected Person Groups response.');
-    if (typeof prksOfflineInvalidateList === 'function') void prksOfflineInvalidateList(PRKS_PERSON_GROUPS_LIST_KEY);
     return null;
 }
 
@@ -1798,7 +1788,6 @@ function prksResolveOfflinePersonGroup(result, groupId) {
     if (result.source === 'server' && result.value === null) return { group: null, unavailable: false };
     if (prksIsPersonGroupShape(result.value, groupId)) return { group: result.value, unavailable: false };
     if (result.source === 'server') throw new Error('Received an unexpected Person Group response.');
-    if (typeof prksOfflineInvalidateEntity === 'function') void prksOfflineInvalidateEntity('person-group', groupId);
     return { group: null, unavailable: true };
 }
 
@@ -2017,7 +2006,7 @@ function prksEffectiveBrowseRows(rows, projection) {
 
 function prksResolveOfflineWorksBrowse(result) {
     return prksResolveOfflineBrowseList(
-        result, PRKS_WORKS_BROWSE_LIST_KEY, prksIsWorksBrowseIndexShape, 'Works browse'
+        result, prksIsWorksBrowseIndexShape, 'Works browse'
     );
 }
 
@@ -2035,16 +2024,15 @@ async function prksOfflineRecentlyAddedFetch(signal) {
 
 function prksResolveOfflineRecentlyAdded(result) {
     return prksResolveOfflineBrowseList(
-        result, PRKS_RECENTLY_ADDED_LIST_KEY, prksIsRecentlyAddedIndexShape, 'Recently added'
+        result, prksIsRecentlyAddedIndexShape, 'Recently added'
     );
 }
 
 /** Shared resolver: null means "no usable snapshot", never "empty library". */
-function prksResolveOfflineBrowseList(result, listKey, validate, label) {
+function prksResolveOfflineBrowseList(result, validate, label) {
     if (!result || result.source === 'unavailable') return null;
     if (validate(result.value)) return result.value;
     if (result.source === 'server') throw new Error('Received an unexpected ' + label + ' response.');
-    if (typeof prksOfflineInvalidateList === 'function') void prksOfflineInvalidateList(listKey);
     return null;
 }
 
@@ -2124,7 +2112,6 @@ function prksResolveOfflineFoldersIndex(result) {
     if (!result || result.source === 'unavailable') return null;
     if (prksIsFoldersIndexShape(result.value)) return result.value;
     if (result.source === 'server') throw new Error('Received an unexpected Folders response.');
-    if (typeof prksOfflineInvalidateList === 'function') void prksOfflineInvalidateList(PRKS_FOLDERS_LIST_KEY);
     return null;
 }
 
@@ -2133,7 +2120,6 @@ function prksResolveOfflineFolder(result, folderId) {
     if (result.source === 'server' && result.value === null) return { folder: null, unavailable: false };
     if (prksIsFolderShape(result.value, folderId)) return { folder: result.value, unavailable: false };
     if (result.source === 'server') throw new Error('Received an unexpected Folder response.');
-    if (typeof prksOfflineInvalidateEntity === 'function') void prksOfflineInvalidateEntity('folder', folderId);
     return { folder: null, unavailable: true };
 }
 
@@ -2185,7 +2171,6 @@ function prksResolveOfflinePlaylistsIndex(result) {
     if (!result || result.source === 'unavailable') return null;
     if (prksIsPlaylistsIndexShape(result.value)) return result.value;
     if (result.source === 'server') throw new Error('Received an unexpected Playlists response.');
-    if (typeof prksOfflineInvalidateList === 'function') void prksOfflineInvalidateList(PRKS_PLAYLISTS_LIST_KEY);
     return null;
 }
 
@@ -2194,7 +2179,6 @@ function prksResolveOfflinePlaylist(result, playlistId) {
     if (result.source === 'server' && result.value === null) return { playlist: null, unavailable: false };
     if (prksIsPlaylistShape(result.value, playlistId)) return { playlist: result.value, unavailable: false };
     if (result.source === 'server') throw new Error('Received an unexpected Playlist response.');
-    if (typeof prksOfflineInvalidateEntity === 'function') void prksOfflineInvalidateEntity('playlist', playlistId);
     return { playlist: null, unavailable: true };
 }
 
@@ -2212,9 +2196,6 @@ function prksResolveOfflinePeopleIndex(offlineResult) {
         // runtime without validator support.
         throw new Error('Received an unexpected People response.');
     }
-    if (typeof prksOfflineInvalidateList === 'function') {
-        void prksOfflineInvalidateList(PRKS_PEOPLE_LIST_KEY);
-    }
     return null;
 }
 
@@ -2227,9 +2208,6 @@ function prksResolveOfflinePerson(offlineResult, personId) {
     if (prksIsPersonShape(value, personId)) return { person: value, unavailable: false };
     if (offlineResult.source === 'server') {
         throw new Error('Received an unexpected Person response.');
-    }
-    if (typeof prksOfflineInvalidateEntity === 'function') {
-        void prksOfflineInvalidateEntity('person', personId);
     }
     return { person: null, unavailable: true };
 }
@@ -3575,7 +3553,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 );
                 if (stale()) return;
                 const base = prksResolveOfflineBrowseList(
-                    offlineRecent, PRKS_RECENT_LIST_KEY, prksIsRecentIndexShape, 'Recent'
+                    offlineRecent, prksIsRecentIndexShape, 'Recent'
                 );
                 // Acknowledged snapshot + durable pending open events. Pending
                 // intent is never written into the cached list itself, and a
@@ -4776,8 +4754,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                             // cache-missing detail reads still use the server.
                             preferCacheWhenOffline: true,
                             validate: function (value) {
-                                return prksIsPersonShape(value, personId) ||
-                                    !!prksMergedPersonTarget(personId, value);
+                                return prksIsPersonKeyValue(value, personId);
                             },
                         }
                     );

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { deletePassage, discardRefused, readWorkPassages, refusedOf, saveTitle, showPage, unsettledOf, watchQueue } from './records'
+import { canOpenPassagePage, deletePassage, discardRefused, readWorkPassages, refusedOf, saveTitle, showPage, unsettledOf, watchQueue } from './records'
 import type { PassageRow } from './model'
 
 const WORK = 'W-1'
@@ -41,9 +41,20 @@ describe('Passage records', () => {
 
   it('discards a refused capture without a new operation', async () => {
     const resolveConflict = vi.fn(async () => null)
-    window.prksSync = { store: { listOperations: async () => [], resolveConflict }, subscribe: () => () => undefined }
+    const changed = vi.fn()
+    window.prksSync = { store: { listOperations: async () => [], resolveConflict }, subscribe: () => () => undefined, changed }
     await discardRefused('op-PS-1')
     expect(resolveConflict).toHaveBeenCalledWith('op-PS-1', false)
+    // The store tells only other tabs; this tab's queue ribbon hears it from sync.
+    expect(changed).toHaveBeenCalledTimes(1)
+  })
+
+  it('tells sync nothing when the discard fails', async () => {
+    const changed = vi.fn()
+    const resolveConflict = vi.fn(async () => { throw new Error('gone') })
+    window.prksSync = { store: { listOperations: async () => [], resolveConflict }, subscribe: () => () => undefined, changed }
+    await expect(discardRefused('op-PS-1')).rejects.toThrow('gone')
+    expect(changed).not.toHaveBeenCalled()
   })
 
   it('shows the rows that were read under the operations that wait', async () => {
@@ -54,8 +65,21 @@ describe('Passage records', () => {
     const read = await readWorkPassages(WORK)
     expect(read.unread).toBe(false)
     expect(read.rows.map((entry) => entry.id)).toEqual(['PS-1', 'PS-2'])
-    expect(window.prksReadWorkPassages).toHaveBeenCalledWith(WORK)
+    // A read after an answer must not join a request that started before it.
+    expect(window.prksReadWorkPassages).toHaveBeenCalledWith(WORK, { requestPolicy: { dedupe: false } })
     expect(window.prksEffectiveWorkPassages).toHaveBeenCalledWith([row()], operations, WORK)
+  })
+
+  it('tells an unreadable queue from an empty one', async () => {
+    window.prksSync = {
+      store: { listOperations: async () => { throw new Error('IndexedDB closed') } },
+      subscribe: () => () => undefined,
+    }
+    window.prksReadWorkPassages = vi.fn(async () => ({ value: [row()] }))
+    window.prksEffectiveWorkPassages = vi.fn((rows: unknown) => rows as PassageRow[])
+    expect((await readWorkPassages(WORK)).queueRead).toBe(false)
+    queue([])
+    expect((await readWorkPassages(WORK)).queueRead).toBe(true)
   })
 
   it('still shows the captures that wait when the list cannot be read', async () => {
@@ -149,5 +173,15 @@ describe('Passage records', () => {
     heard!({ relayed: answered('work') })
     heard!({ refused: { entity_type: 'passage' } })
     expect(listener.mock.calls.map(([whole]) => whole)).toEqual([true, true, false, false, false])
+  })
+
+  it('goes to the page of a linked Passage only when the Work opens its file', () => {
+    const place = {
+      title: '', quote: 'the quoted text', work_id: WORK, work_title: 'Prisms', asset_id: 'AS-1', asset_primary: true,
+      asset_state: 'active' as const, source_sha256: 'hash-1', source_state: 'current' as const,
+      page_index_start: 4, page_index_end: 4, page_label_start: '3', page_label_end: '3',
+    }
+    expect(canOpenPassagePage(place)).toBe(true)
+    expect(canOpenPassagePage({ ...place, asset_primary: false })).toBe(false)
   })
 })

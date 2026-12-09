@@ -1,11 +1,11 @@
 import { useAnnotation } from '@embedpdf/plugin-annotation/react';
 import { useSelectionCapability } from '@embedpdf/plugin-selection/react';
 import type { SelectionSelectionMenuProps } from '@embedpdf/plugin-selection/react';
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { PRKS_MARKUP } from './markup';
 import { FloatingMenu, MenuButton } from './floating-menu';
 import { Icon, ICONS } from './icons';
-import { passageSelection, type PrksPassageSelection } from './passage-selection';
+import { captureSelection, oneCaptureAtATime, type CaptureStart } from './passage-selection';
 
 export function SelectionMenu({
     documentId,
@@ -15,18 +15,22 @@ export function SelectionMenu({
     placement,
     onPassageCaptureRequest,
     passageCaptureLabel,
+    passageCaptureBusyLabel,
     onPassageProjectRequest,
     passageProjectLabel,
 }: SelectionSelectionMenuProps & {
     documentId: string;
-    onPassageCaptureRequest?: (selection: PrksPassageSelection) => void;
+    onPassageCaptureRequest?: CaptureStart;
     passageCaptureLabel?: string;
-    onPassageProjectRequest?: (selection: PrksPassageSelection) => void;
+    passageCaptureBusyLabel?: string;
+    onPassageProjectRequest?: CaptureStart;
     passageProjectLabel?: string;
 }) {
     const { provides: annotation } = useAnnotation(documentId);
     const { provides: selectionCap } = useSelectionCapability();
     const formattedRef = useRef(selectionCap?.forDocument(documentId)?.getFormattedSelection() || []);
+    const [capturing, setCapturing] = useState(false);
+    const captureOnce = useRef(oneCaptureAtATime(setCapturing)).current;
     formattedRef.current = selectionCap?.forDocument(documentId)?.getFormattedSelection() || [];
 
     const dismiss = useCallback(() => {
@@ -62,21 +66,22 @@ export function SelectionMenu({
         scope?.clear();
     };
 
-    const capture = (request: ((selection: PrksPassageSelection) => void) | undefined) => {
+    const selectionNow = () => {
         const scope = selectionCap?.forDocument(documentId);
-        if (!scope || !request) return;
+        if (!scope) return null;
         const live = scope.getFormattedSelection() || [];
-        const formatted = live.length ? live : formattedRef.current;
-        scope.getSelectedText().wait(
-            (text) => {
-                const selection = passageSelection(formatted, text);
-                if (!selection) return;
-                request(selection);
-                scope.clear();
-            },
-            () => undefined,
-        );
+        return { scope, formatted: live.length ? live : formattedRef.current };
     };
+
+    const handOver = (start: CaptureStart | undefined) => {
+        const at = selectionNow();
+        if (!at || !start) return;
+        captureSelection(captureOnce, at.scope, at.formatted, start);
+    };
+    const capture = () => handOver(onPassageCaptureRequest);
+    const addToProject = () => handOver(onPassageProjectRequest);
+
+    const captureLabel = (capturing && passageCaptureBusyLabel) || passageCaptureLabel;
 
     return (
         <FloatingMenu
@@ -94,9 +99,10 @@ export function SelectionMenu({
             </MenuButton>
             {onPassageCaptureRequest && passageCaptureLabel ? (
                 <MenuButton
-                    title={passageCaptureLabel}
-                    aria-label={passageCaptureLabel}
-                    onActivate={() => capture(onPassageCaptureRequest)}
+                    title={captureLabel || ''}
+                    aria-label={captureLabel || ''}
+                    busy={capturing}
+                    onActivate={capture}
                 >
                     <Icon d={ICONS.passage} size={18} />
                 </MenuButton>
@@ -105,7 +111,8 @@ export function SelectionMenu({
                 <MenuButton
                     title={passageProjectLabel}
                     aria-label={passageProjectLabel}
-                    onActivate={() => capture(onPassageProjectRequest)}
+                    busy={capturing}
+                    onActivate={addToProject}
                 >
                     <Icon d={ICONS.project} size={18} />
                 </MenuButton>

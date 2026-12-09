@@ -26,17 +26,6 @@ WORKFLOW = ROOT / ".github/workflows/e2e-classic-distribution-gate.yml"
 
 PROGRESS = "frontend-app/src/features/progress/ProgressView.vue"
 PUBLISHERS = "frontend-app/src/features/publishers/PublishersRoute.vue"
-BUNDLE = "frontend/vue/assets/app-generated.js"
-SW = "frontend/sw.js"
-STAMP_DIFF = (
-    "diff --git a/frontend/sw.js b/frontend/sw.js\n"
-    "--- a/frontend/sw.js\n"
-    "+++ b/frontend/sw.js\n"
-    "@@ -1 +1 @@\n"
-    "-const DEPENDENCY_REVISION = '0123456789ab';\n"
-    "+const DEPENDENCY_REVISION = 'abcdef123456';\n"
-)
-
 
 def inventory(*affected):
     return list(dict.fromkeys((*SMOKE_TEST_IDS, *EXTRA_PACKAGED_SMOKE_IDS, *affected)))
@@ -120,26 +109,17 @@ class PackagedSelectionPolicyTests(unittest.TestCase):
         self.assertIn(PUBLISHERS_CASE, candidate["test_ids"])
         self.assertEqual(candidate["test_count"], 16)
 
-    def test_generated_assets_require_full_until_reproducibility_proof(self):
-        for paths, diffs in (
-            ([PROGRESS, BUNDLE, SW], {SW: STAMP_DIFF}),
-            ([PROGRESS, BUNDLE], {}),
-            ([PROGRESS, BUNDLE, SW], {}),
-            ([PROGRESS, BUNDLE, SW], {SW: STAMP_DIFF.replace("DEPENDENCY_REVISION", "CACHE_NAME")}),
-            ([BUNDLE], {SW: STAMP_DIFF}),
-            ([PROGRESS, SW], {SW: STAMP_DIFF}),
-        ):
-            with self.subTest(paths=paths, diffs=diffs):
-                result = plan_packaged_e2e(
-                    paths, known_test_ids=inventory(BROWSE_CASE), path_diffs=diffs
-                )
+    def test_a_service_worker_or_build_change_requires_full(self):
+        for paths in ([PROGRESS, "frontend/sw.source.js"], [PROGRESS, "scripts/build_frontend.py"]):
+            with self.subTest(paths=paths):
+                result = plan_packaged_e2e(paths, known_test_ids=inventory(BROWSE_CASE))
                 self.assertEqual(result["proposed_mode"], "full")
 
     def test_narrow_allowlist_rejects_shared_and_durable_paths(self):
         risky = (
             "frontend/js/app.js",
             "frontend/js/offline-runtime.js",
-            "frontend/sw.js",
+            "frontend/sw.source.js",
             "frontend/index.html",
             "frontend/js/pdf-annotation-state.js",
             "frontend-app/src/main.ts",

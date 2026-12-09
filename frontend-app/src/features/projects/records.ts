@@ -63,6 +63,13 @@ export interface ProjectStore {
     passageId: string,
     context: Record<string, unknown>,
   ): Promise<ProjectOperation>
+  /** A capture and a Project-level link to it: both are queued, or neither. */
+  createPassageWithProjectLink(
+    capture: object,
+    projectId: string,
+    link: Record<string, unknown>,
+    context: Record<string, unknown>,
+  ): Promise<{ passage: ProjectOperation; link: ProjectOperation }>
   /** What a Save would store for one typed field; null when a Save would refuse it. */
   projectFieldReading(kind: 'project' | 'question' | 'link', field: string, value: unknown): string | null
   /** `null` when the record was never sent: its creation is cancelled instead. */
@@ -115,6 +122,8 @@ let startingQueue: Promise<void> | null = null
 /** Whether the newest read of the queue gave an answer. */
 let queueRead = false
 let queueFailed = false
+/** Counts the Project changes sync reported in this tab or another. */
+let referenceTurn = 0
 
 function queueAnswered(changed: readonly string[]): void {
   const recovered = queueFailed
@@ -294,6 +303,9 @@ export function watchProjects(queryClient: QueryClient = prksQueryClient()): voi
     queueFailed = false
     sync.subscribe((event) => {
       const ack = acknowledgementOf(event)
+      if ((ack?.op && window.prksProjectIdOfOperation?.(ack.op)) || changesLinkTargets(event) || refusesProjectChange(event)) {
+        referenceTurn += 1
+      }
       const mine = !!ack && applyAcknowledged(queryClient, ack)
       const projectId = mine && ack?.op ? window.prksProjectIdOfOperation?.(ack.op) : null
       void refreshProjectOperations()
@@ -419,6 +431,7 @@ async function cachedRead<T>(
   domain?: string,
   /** Called when the server gave the answer. */
   fromServer?: () => void,
+  fresh = false,
 ): Promise<T | null> {
   const read = window.prksOfflineReadEntity
   if (typeof read !== 'function') {
@@ -434,12 +447,17 @@ async function cachedRead<T>(
       return false
     }
   }
-  const answer = await read(kind, id, path, { signal, preferCacheWhenOffline: true, validate, ...(domain ? { domain } : {}) })
+  const answer = await read(kind, id, path, {
+    signal,
+    preferCacheWhenOffline: true,
+    validate,
+    ...(domain ? { domain } : {}),
+    ...(fresh ? { requestPolicy: { dedupe: false } } : {}),
+  })
   if (answer.source === 'unavailable') throw new ProjectUnavailable()
   if (answer.source === 'server') fromServer?.()
   if (answer.value === null) {
     if (answer.source === 'server') {
-      void window.prksOfflineInvalidateEntity?.(kind, id)
       if (kind === 'project') {
         const store = window.prksSync?.store as Partial<ProjectStore> | undefined
         void store?.noteProjectReadAbsent?.(id).catch(() => undefined)
@@ -556,11 +574,23 @@ export async function moveLinksToCorrection(
 
 const REMOVALS = new Set(['DELETE_PROJECT', 'DELETE_PROJECT_QUESTION', 'DELETE_PROJECT_LINK'])
 
+const isWaiting = (op: ProjectOperation): boolean => op.status !== 'conflict' && op.status !== 'acknowledged'
+
+function waitingIds(rows: readonly ProjectOperation[]): Set<string> {
+  return new Set(rows.filter(isWaiting).map((op) => op.op_id))
+}
+
 /**
  * How many Projects lose a link when the record is deleted, counting the
  * links this device still sends. Null when only a cached copy answered.
  */
 export async function countLinkingProjects(targetType: LinkTargetType, targetId: string): Promise<number | null> {
+  const queue = typeof window.prksProjectOperations === 'function'
+  watchProjects()
+  if (queue && !(await readQueueNow())) return null
+  // A change that settles during the read can be in neither the answer nor the queue read after it.
+  const turn = referenceTurn
+  const before = waitingIds(operations.value)
   let fromServer = false
   const rows = await cachedRead(
     'project-references',
@@ -571,12 +601,15 @@ export async function countLinkingProjects(targetType: LinkTargetType, targetId:
     undefined,
     window.PRKS_OFFLINE_DOMAIN_PROJECT_REFERENCES ?? 'project-references',
     () => (fromServer = true),
+    true,
   )
   if (!fromServer) return null
-  if (typeof window.prksProjectOperations === 'function' && !(await readQueueNow())) return null
+  if (queue && !(await readQueueNow())) return null
   const pending = operations.value
+  const after = waitingIds(pending)
+  if (turn !== referenceTurn || [...before].some((id) => !after.has(id))) return null
   const queryClient = prksQueryClient()
-  const waiting = pending.filter((op) => op.status !== 'conflict' && op.status !== 'acknowledged')
+  const waiting = pending.filter(isWaiting)
   const removed = new Set(waiting.filter((op) => REMOVALS.has(op.operation)).map((op) => op.entity_id))
   const deletingQuestions = new Set(waiting.filter((op) => op.operation === 'DELETE_PROJECT_QUESTION')
     .map((op) => (op.payload as { project_id?: unknown } | null)?.project_id))

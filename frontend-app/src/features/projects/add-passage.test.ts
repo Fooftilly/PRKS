@@ -22,18 +22,12 @@ function records(list: () => Promise<unknown[]>): ProjectRecords {
 afterEach(() => {
   resetPrksQueryClientForTests()
   delete window.prksOpenResearchPicker
-  delete window.prksCreatePassageDurably
   delete window.prksSync
 })
 
 describe('Add to Project from the reader', () => {
-  it('queues the capture, then a link of the chosen Project to it', async () => {
+  it('queues the capture and a link of the chosen Project to it in one write', async () => {
     const queue = fakeQueue()
-    const order: string[] = []
-    window.prksCreatePassageDurably = vi.fn(async () => {
-      order.push('capture')
-      return { entity_id: 'PS-NEW' }
-    })
     const titles: string[] = []
     window.prksOpenResearchPicker = vi.fn((options) => {
       titles.push(options.title)
@@ -44,13 +38,15 @@ describe('Add to Project from the reader', () => {
     const answer = await addPassageToProject(CAPTURE, 'Prisms', records(async () => [summary('RP-1', 'Late style'), summary('RP-2', 'Exile')]))
     expect(answer).toBe('linked')
     expect(titles).toEqual(['Add the Passage to a Research Project'])
-    expect(order).toEqual(['capture'])
+    expect(queue.rows.map((row) => row.operation)).toEqual(['CREATE_PASSAGE', 'CREATE_PROJECT_LINK'])
+    const capture = queue.last('CREATE_PASSAGE')
+    expect(capture.payload).toMatchObject({ quote: 'the  quoted text', asset_id: 'AS-1' })
     const link = queue.last('CREATE_PROJECT_LINK')
-    expect(link.payload).toMatchObject({ project_id: 'RP-2', question_id: null, role: 'related', target: { type: 'passage', id: 'PS-NEW' } })
+    expect(link.payload).toMatchObject({ project_id: 'RP-2', question_id: null, role: 'related', target: { type: 'passage', id: capture.entity_id } })
     expect(link.local_context).toEqual({
       label: 'the quoted text',
       passage: {
-        title: '', quote: 'the  quoted text', work_id: 'W-1', work_title: 'Prisms', asset_id: 'AS-1', asset_state: 'active',
+        title: '', quote: 'the  quoted text', work_id: 'W-1', work_title: 'Prisms', asset_id: 'AS-1', asset_primary: false, asset_state: 'active',
         source_sha256: null, source_state: 'current', page_index_start: 4, page_index_end: 4,
         page_label_start: '3', page_label_end: '3',
       },
@@ -59,10 +55,8 @@ describe('Add to Project from the reader', () => {
 
   it('saves nothing when no Project is chosen', async () => {
     const queue = fakeQueue()
-    window.prksCreatePassageDurably = vi.fn(async () => ({ entity_id: 'PS-NEW' }))
     window.prksOpenResearchPicker = vi.fn((options) => options.onClose())
     expect(await addPassageToProject(CAPTURE, 'Prisms', records(async () => [summary('RP-1', 'Late style')]))).toBe('cancelled')
-    expect(window.prksCreatePassageDurably).not.toHaveBeenCalled()
     expect(queue.rows).toHaveLength(0)
   })
 
@@ -77,5 +71,39 @@ describe('Add to Project from the reader', () => {
     expect(await addPassageToProject(CAPTURE, 'Prisms', unavailable)).toBe('cancelled')
     expect(offered).toEqual(['RP-9'])
     expect(await addPassageToProject(CAPTURE, 'Prisms', records(async () => []))).toBe('none')
+  })
+
+  it('does not say there is no Project when the list could not be read', async () => {
+    const queue = fakeQueue()
+    window.prksOpenResearchPicker = vi.fn()
+    const unread = records(async () => { throw new ProjectCatalogUnavailable([]) })
+    expect(await addPassageToProject(CAPTURE, 'Prisms', unread)).toBe('unavailable')
+    expect(window.prksOpenResearchPicker).not.toHaveBeenCalled()
+    expect(queue.rows).toHaveLength(0)
+  })
+
+  it('opens no picker when the reader left during the Project read', async () => {
+    const queue = fakeQueue()
+    window.prksOpenResearchPicker = vi.fn()
+    let shown = true
+    const answer = await addPassageToProject(CAPTURE, 'Prisms', records(async () => {
+      shown = false
+      return [summary('RP-1', 'Late style')]
+    }), () => shown)
+    expect(answer).toBe('cancelled')
+    expect(window.prksOpenResearchPicker).not.toHaveBeenCalled()
+    expect(queue.rows).toHaveLength(0)
+  })
+
+  it('saves nothing when the reader left while the picker was open', async () => {
+    const queue = fakeQueue()
+    let shown = true
+    window.prksOpenResearchPicker = vi.fn((options) => {
+      shown = false
+      options.onPick('RP-1', 'project')
+    })
+    const answer = await addPassageToProject(CAPTURE, 'Prisms', records(async () => [summary('RP-1', 'Late style')]), () => shown)
+    expect(answer).toBe('cancelled')
+    expect(queue.rows).toHaveLength(0)
   })
 })

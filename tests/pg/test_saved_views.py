@@ -30,6 +30,7 @@ from tests.narrowing import require
 from backend.domain.saved_views import commands as saved_view_commands
 from backend.domain.works import work_commands
 from tests import works_fixtures
+from tests.request_keys import test_key
 
 _ALL = {"mode": "all", "q": "culture", "tag": "", "author": "", "publisher": ""}
 _ADVANCED = {"mode": "advanced", "q": "", "tag": "", "author": "Adorno", "publisher": ""}
@@ -40,7 +41,7 @@ _MISSING = "SV-" + "0" * 32
 
 class SavedViewTestCase(OrganizationTestCase):
     def create(self, name: str, search: dict[str, str] | None = None) -> dict[str, Any]:
-        return saved_view_commands.create(self.db, self.ctx, name, dict(search or _ALL))
+        return saved_view_commands.create(self.db, self.ctx, name, dict(search or _ALL), test_key("POST /api/saved-views"))
 
     def refused(self, message: str, status: int, call: Callable[..., Any], *args: Any,
                 **kwargs: Any) -> None:
@@ -125,7 +126,8 @@ class CrudTests(SavedViewTestCase):
         ]
         for name, search, message in refusals:
             with self.subTest(message=message, name=str(name)[:10]):
-                self.refused(message, 400, partial(saved_view_commands.create, self.db, self.ctx), name, search)
+                self.refused(message, 400, partial(saved_view_commands.create, self.db, self.ctx), name, search,
+                             test_key("POST /api/saved-views"))
         self.assertEqual(self.count("saved_views"), 0)
         kept = self.create("Kept")
         for name, search, message in refusals:

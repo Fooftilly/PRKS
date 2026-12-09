@@ -6,20 +6,24 @@
  * whose heading reads the exposed `title`. The openers (`prksOpenSavedViewModal` and the Search
  * and current-view variants) are installed while this form is mounted.
  */
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import PrksField from '../../components/PrksField.vue'
 import { t } from '../../i18n'
 import type { SavedViewMode } from '../../api/saved-views'
+import { newRequestId } from '../../api/request-id'
 import { focusField } from '../create-forms/keyboard'
 import {
+  draftFromInput,
   openingFromSearchHash,
   openingFromView,
   SAVED_VIEW_NAME_REQUIRED,
   SAVED_VIEW_OFFLINE_MESSAGE,
   saveSavedView,
   stateFromOpening,
+  type SavedViewCreateAttempt,
+  type SavedViewDialogState,
   type SavedViewDraft,
   type SavedViewOpening,
 } from './editor'
@@ -40,8 +44,25 @@ const saveError = ref('')
 const saving = ref(false)
 /** Each opening's number. A Save that outlives its opening changes nothing. */
 let opening = 0
+/**
+ * A create PRKS did not answer. The fields stay fixed: Save resends it with
+ * its key. It outlives the opening that sent it until PRKS settles it, and
+ * until then every create opening shows it again.
+ */
+const unconfirmed = shallowRef<SavedViewCreateAttempt | null>(null)
+/** The create on the wire. */
+let sending: SavedViewCreateAttempt | null = null
+/** The close of a left create, while it runs. */
+let closing: { attempt: SavedViewCreateAttempt; done: Promise<void> } | null = null
+/** An opening waits for that close before it shows its own fields. */
+const checking = ref(false)
+/** A left create that PRKS committed, reported at the next opening. */
+let earlierCreated = ''
+const notice = ref('')
 
 const editing = computed(() => !!viewId.value)
+/** A create keeps its fields fixed from its send until it is answered, so a resend shows what it sends. */
+const createFixed = computed(() => !editing.value && (saving.value || checking.value || unconfirmed.value !== null))
 const title = computed(() => (editing.value ? t('savedViews.form.editTitle') : t('savedViews.form.createTitle')))
 const helper = computed(() => (editing.value ? t('savedViews.form.editHelper') : t('savedViews.form.createHelper')))
 const saveLabel = computed(() => (editing.value ? t('savedViews.form.saveChanges') : t('savedViews.form.save')))
@@ -60,16 +81,82 @@ function modalShown(): boolean {
   return el instanceof HTMLElement && !el.classList.contains('hidden')
 }
 
-function openWith(next?: SavedViewOpening): void {
-  if (window.prksOfflineGuardMutation?.(SAVED_VIEW_OFFLINE_MESSAGE()) === true) return
-  const state = stateFromOpening(next)
+function recordOwner() {
+  return window.prksSavedViewRecords ?? savedViewRecords()
+}
+
+/**
+ * Close the key of a create the dialog left unanswered. The first outcome
+ * PRKS records decides: the close stops a late request from committing, or
+ * answers the view it already made. Until PRKS answers, the create stays held.
+ */
+function settleLeftCreate(attempt: SavedViewCreateAttempt): Promise<void> {
+  if (closing?.attempt === attempt) return closing.done
+  const done = recordOwner().closeCreate(attempt.key).then(
+    (view) => {
+      if (unconfirmed.value !== attempt) return
+      unconfirmed.value = null
+      if (view) earlierCreated = attempt.input.name
+    },
+    () => undefined,
+  ).finally(() => {
+    if (closing?.attempt === attempt) closing = null
+  })
+  closing = { attempt, done }
+  return done
+}
+
+/** Dismissal and replacement both leave a create this way: its answer no longer reaches the dialog. */
+function abandonCreate(): void {
+  const attempt = sending ?? unconfirmed.value
+  if (!attempt) return
   opening += 1
+  saving.value = false
+  sending = null
+  unconfirmed.value = attempt
+  void settleLeftCreate(attempt)
+}
+
+/** `closeModals` also reaches a dialog that is only covered: it keeps its create. */
+function dialogClosed(): void {
+  if (!modalShown()) abandonCreate()
+}
+
+function show(state: SavedViewDialogState): void {
   viewId.value = state.viewId
   baseRevision.value = state.baseRevision
   Object.assign(draft, state.draft)
   nameError.value = ''
   saveError.value = ''
+  notice.value = earlierCreated ? t('savedViews.form.earlierCreated', { name: earlierCreated }) : ''
+  earlierCreated = ''
+}
+
+function openWith(next?: SavedViewOpening): void {
+  if (window.prksOfflineGuardMutation?.(SAVED_VIEW_OFFLINE_MESSAGE()) === true) return
+  abandonCreate()
+  const state = stateFromOpening(next)
+  const mine = ++opening
   saving.value = false
+  checking.value = false
+  const held = state.viewId ? null : unconfirmed.value
+  if (!held) {
+    show(state)
+  } else {
+    show({ viewId: '', baseRevision: null, draft: draftFromInput(held.input) })
+    checking.value = true
+    notice.value = t('savedViews.form.checkingEarlier', { name: held.input.name })
+    void settleLeftCreate(held).then(() => {
+      if (mine !== opening) return
+      checking.value = false
+      if (unconfirmed.value !== held) {
+        show(state)
+        return
+      }
+      notice.value = ''
+      saveError.value = t('savedViews.error.earlierUnconfirmed')
+    })
+  }
   window.openModal?.(MODAL_ID, next?.returnFocus ? { returnFocus: next.returnFocus } : undefined)
 }
 
@@ -98,8 +185,9 @@ function closeDialog(): void {
 }
 
 async function onSave(): Promise<void> {
-  if (saving.value) return
+  if (saving.value || checking.value) return
   const mine = opening
+  const creating = !viewId.value
   const still = () => mine === opening && modalShown()
   saveError.value = ''
   if (!draft.name.trim()) {
@@ -108,12 +196,18 @@ async function onSave(): Promise<void> {
     return
   }
   nameError.value = ''
+  notice.value = ''
   saving.value = true
-  const records = window.prksSavedViewRecords ?? savedViewRecords()
+  const records = recordOwner()
   const outcome = await saveSavedView(
-    { viewId: viewId.value, baseRevision: baseRevision.value, draft: { ...draft } },
+    { viewId: viewId.value, baseRevision: baseRevision.value, draft: { ...draft }, unconfirmed: unconfirmed.value },
     {
-      create: (input) => records.create(input),
+      create: (input, key) => {
+        sending = { key, input }
+        return records.create(input, key)
+      },
+      closeCreate: (key) => records.closeCreate(key),
+      newKey: newRequestId,
       update: (id, input, base) => records.update(id, input, base),
       read: (id) => records.get(id),
       actionMessage: (err, fallback) => records.actionMessage(err, fallback),
@@ -121,8 +215,10 @@ async function onSave(): Promise<void> {
   )
   if (mine !== opening) return
   saving.value = false
+  sending = null
+  if (creating) unconfirmed.value = outcome.status === 'unconfirmed' ? outcome.attempt : null
   if (!still()) return
-  if (outcome.status === 'failed') {
+  if (outcome.status === 'failed' || outcome.status === 'unconfirmed') {
     saveError.value = outcome.message
     return
   }
@@ -172,7 +268,7 @@ onBeforeUnmount(() => {
   }
 })
 
-useDialogLifecycle({ focusInitial })
+useDialogLifecycle({ focusInitial, closed: dialogClosed })
 
 defineExpose({ title })
 </script>
@@ -186,6 +282,12 @@ defineExpose({ title })
       :class="{ hidden: !saveError }"
       role="alert"
     >{{ saveError }}</p>
+    <p
+      id="saved-view-modal-status"
+      class="modal-helper"
+      :class="{ hidden: !notice }"
+      role="status"
+    >{{ notice }}</p>
     <PrksField
       v-slot="{ labelledBy, describedBy }"
       :label="t('savedViews.form.name')"
@@ -195,6 +297,7 @@ defineExpose({ title })
       <input
         id="saved-view-name"
         v-model="draft.name"
+        :readonly="createFixed"
         type="text"
         :placeholder="t('savedViews.form.namePlaceholder')"
         maxlength="80"
@@ -208,7 +311,7 @@ defineExpose({ title })
     <fieldset class="saved-view-modal__mode">
       <legend>{{ t('savedViews.form.mode') }}</legend>
       <label v-for="option in MODES" :key="option.value" class="saved-view-modal__mode-opt">
-        <input v-model="draft.mode" type="radio" name="saved-view-mode" :value="option.value">
+        <input v-model="draft.mode" type="radio" name="saved-view-mode" :value="option.value" :disabled="createFixed">
         {{ option.label() }}
       </label>
     </fieldset>
@@ -217,6 +320,7 @@ defineExpose({ title })
         <input
           id="saved-view-q"
           v-model="draft.q"
+          :readonly="createFixed"
           type="text"
           maxlength="500"
           autocomplete="off"
@@ -230,6 +334,7 @@ defineExpose({ title })
         <input
           id="saved-view-tag"
           v-model="draft.tag"
+          :readonly="createFixed"
           type="text"
           maxlength="200"
           autocomplete="off"
@@ -243,6 +348,7 @@ defineExpose({ title })
         <input
           id="saved-view-author"
           v-model="draft.author"
+          :readonly="createFixed"
           type="text"
           maxlength="200"
           autocomplete="off"
@@ -256,6 +362,7 @@ defineExpose({ title })
         <input
           id="saved-view-publisher"
           v-model="draft.publisher"
+          :readonly="createFixed"
           type="text"
           maxlength="200"
           autocomplete="off"
@@ -267,7 +374,7 @@ defineExpose({ title })
     <PrksButton
       id="save-saved-view-btn"
       variant="primary"
-      :busy="saving"
+      :busy="saving || checking"
       :busy-label="t('common.status.saving')"
       @click="onSave"
     >{{ saveLabel }}</PrksButton>

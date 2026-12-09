@@ -13,9 +13,10 @@ statements that does not grow with the Works or Tags:
 - Folder: ``folders.set_works_folder`` (``SET_WORK_FOLDER``'s);
 - Tags: ``links.set_many`` (``ADD/REMOVE_WORK_TAG``'s).
 
-So only a Work whose state changes advances its scope (and its
-``updated_at``), and adding a Tag a Work has (or removing one it lacks)
-changes nothing, exactly as the single-Work command would. One failure
+So only a Work whose state changes advances its scope, and adding a Tag a
+Work has (or removing one it lacks) changes nothing, exactly as the
+single-Work command would. A Status or Folder change also moves the Work's
+``updated_at``; a Tag change does not. One failure
 aborts the transaction, and with it every change made to an earlier Work.
 
 **Isolation.** A bulk action spans many aggregates, so it runs SERIALIZABLE

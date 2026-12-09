@@ -146,3 +146,130 @@ export function regionRect(
     const fy = size.height / shown.height;
     return [x0 * fx, y0 * fy, x1 * fx, y1 * fy];
 }
+
+type Point = { x: number; y: number };
+
+/** One region drag. Only the pointer that started it, on the page where it started, moves, ends or cancels it. */
+export type RegionDrag = ReturnType<typeof regionDrag>;
+
+export function regionDrag() {
+    let drag: { id: number; page: number | undefined; from: Point } | null = null;
+    const own = (id: number, page: number | undefined) => drag !== null && drag.id === id && drag.page === page;
+    return {
+        down(id: number, at: Point, page?: number): boolean {
+            if (drag) return false;
+            drag = { id, page, from: at };
+            return true;
+        },
+        move(id: number, at: Point, page?: number): { from: Point; to: Point } | null {
+            return own(id, page) && drag ? { from: drag.from, to: at } : null;
+        },
+        up(id: number, at: Point, page?: number): { from: Point; to: Point } | null {
+            if (!own(id, page) || !drag) return null;
+            const from = drag.from;
+            drag = null;
+            return { from, to: at };
+        },
+        cancel(id: number, page?: number): boolean {
+            if (!own(id, page)) return false;
+            drag = null;
+            return true;
+        },
+        /** Ends the drag that started on `page`: that page left, so its pointer's release never comes. */
+        release(page: number): boolean {
+            if (!drag || drag.page !== page) return false;
+            drag = null;
+            return true;
+        },
+        reset() {
+            drag = null;
+        },
+    };
+}
+
+type ReadText = (done: (text: unknown) => void, failed: () => void) => void;
+
+/** The host answers true once the capture waits in the durable queue. */
+export type CaptureAnswer = boolean | Promise<boolean> | void;
+
+/**
+ * The host hears the activation before the text is read, so the capture keeps the state the host held then. The
+ * answer saves the selection once it is read.
+ */
+export type CaptureStart = () => ((selection: PrksPassageSelection | null) => CaptureAnswer) | null | void;
+
+function placeKey(selection: readonly PageSelection[]): string {
+    return JSON.stringify(selection.map((item) => [item.pageIndex, item.rect.origin, item.rect.size]));
+}
+
+/** Whether the document still holds the selection that was captured. */
+export function sameSelection(current: readonly PageSelection[], captured: readonly PageSelection[]): boolean {
+    return current.length > 0 && placeKey(current) === placeKey(captured);
+}
+
+/**
+ * Save as Passage reads the selected text before it hands the selection over. A second activation before the host
+ * answers would save the same words twice. The host hears null when nothing can be saved, so it can say why.
+ */
+export function oneCaptureAtATime(onBusy: (busy: boolean) => void = () => undefined) {
+    let busy = false;
+    return function capture(
+        read: ReadText,
+        formatted: readonly PageSelection[],
+        start: CaptureStart,
+        settle: (saved: boolean) => void = () => undefined,
+    ): boolean {
+        if (busy) return false;
+        const deliver = start();
+        if (typeof deliver !== 'function') return false;
+        busy = true;
+        onBusy(true);
+        const finish = (saved: unknown) => {
+            busy = false;
+            onBusy(false);
+            settle(saved === true);
+        };
+        const hand = (selection: PrksPassageSelection | null) => {
+            let answer: CaptureAnswer;
+            try {
+                answer = deliver(selection);
+            } catch {
+                finish(false);
+                return;
+            }
+            Promise.resolve(answer).then(finish, () => finish(false));
+        };
+        read(
+            (text) => hand(passageSelection(formatted, text)),
+            () => hand(null),
+        );
+        return true;
+    };
+}
+
+/** The part of the selection plugin's document scope that a capture uses. */
+export interface SelectionScope {
+    getSelectedText(): { wait(done: (text: string[]) => void, failed: (error: unknown) => void): void };
+    getFormattedSelection(): PageSelection[] | null | undefined;
+    clear(): void;
+}
+
+/**
+ * Hands the selection to the host through `capture`, so the menu runs one capture at a time. The selection clears
+ * only once saved, and only while the user has not selected other text since.
+ */
+export function captureSelection(
+    capture: ReturnType<typeof oneCaptureAtATime>,
+    scope: SelectionScope,
+    formatted: readonly PageSelection[],
+    start: CaptureStart,
+): boolean {
+    return capture(
+        (done, failed) => scope.getSelectedText().wait(done, failed),
+        formatted,
+        start,
+        (saved) => {
+            if (saved && sameSelection(scope.getFormattedSelection() || [], formatted)) scope.clear();
+        },
+    );
+}
