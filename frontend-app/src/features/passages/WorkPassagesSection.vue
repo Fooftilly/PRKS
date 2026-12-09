@@ -12,6 +12,7 @@ import {
   panelShows,
   readWorkPassages,
   saveTitle,
+  settleTitleDraft,
   showPage,
   unsettledOf,
   watchQueue,
@@ -175,10 +176,13 @@ function cancelEdit(): void {
 async function save(row: PassageRow): Promise<void> {
   const workId = props.workId
   if (busy.value || !base || !owned(workId)) return
+  const submitted = { workId, passageId: row.id, value: draft.value, base }
   busy.value = row.id
   failure.value = null
   try {
-    await saveTitle(row.id, draft.value, base, workId)
+    await saveTitle(row.id, submitted.value, base, workId)
+    // The panel may be gone: the pane still holds the draft.
+    settleTitleDraft(props.ownerTabId, props.ownerGeneration, submitted)
     if (editing.value === row.id) editing.value = null
   } catch (error) {
     failure.value = { id: row.id, message: refusalMessage(error, 'passages.notSaved') }

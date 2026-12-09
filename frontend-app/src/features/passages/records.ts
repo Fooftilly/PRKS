@@ -6,6 +6,7 @@
  * module calls them and keeps no state.
  */
 import { excerpt, type PassageRow } from './model'
+import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
 
 export interface WorkPassages {
   rows: PassageRow[]
@@ -124,14 +125,27 @@ interface OwnerPane {
 }
 
 export const DRAFT_KEY = 'passageTitleDraft'
+const LEAVE_KEY = 'passage-title:'
+
+function ownerPane(ownerTabId: string): OwnerPane | null {
+  const get = window.prksGetTabContext as ((tabId: string) => OwnerPane | null | undefined) | undefined
+  const pane = typeof get === 'function' ? get(ownerTabId) : null
+  return pane && !pane.destroyed ? pane : null
+}
 
 /** The pane's UI state while it still shows that generation: the panel unmounts each time another pane takes focus. */
 function paneUi(ownerTabId: string, ownerGeneration: number): Record<string, unknown> | null {
-  const get = window.prksGetTabContext as ((tabId: string) => OwnerPane | null | undefined) | undefined
-  const pane = typeof get === 'function' ? get(ownerTabId) : null
-  if (!pane || pane.destroyed || pane.generation !== ownerGeneration) return null
+  const pane = ownerPane(ownerTabId)
+  if (!pane || pane.generation !== ownerGeneration) return null
   if (!pane.ui || typeof pane.ui !== 'object') pane.ui = {}
   return pane.ui
+}
+
+/** Whether the pane holds a changed title for the route it shows now. */
+export function titleDraftChanged(pane: unknown): boolean {
+  const owner = pane && typeof pane === 'object' ? (pane as OwnerPane) : null
+  const held = owner?.ui?.[DRAFT_KEY] as (TitleDraft & { generation?: unknown }) | undefined
+  return !!owner && !owner.destroyed && !!held && held.generation === owner.generation && held.value !== held.base.title
 }
 
 export function heldTitleDraft(ownerTabId: string, ownerGeneration: number, workId: string): TitleDraft | null {
@@ -139,11 +153,21 @@ export function heldTitleDraft(ownerTabId: string, ownerGeneration: number, work
   return held && held.workId === workId && held.generation === ownerGeneration ? held : null
 }
 
+/** Holds the draft on the pane; a changed title also holds the browser's leave warning while the pane shows that route. */
 export function holdTitleDraft(ownerTabId: string, ownerGeneration: number, draft: TitleDraft | null): void {
   const ui = paneUi(ownerTabId, ownerGeneration)
   if (!ui) return
   if (draft) ui[DRAFT_KEY] = { ...draft, generation: ownerGeneration }
   else delete ui[DRAFT_KEY]
+  const still = () => titleDraftChanged(ownerPane(ownerTabId))
+  pageLeaveGuard().sync(LEAVE_KEY + ownerTabId, still(), still)
+}
+
+/** Ends the held draft after its Save, unless the pane holds a later one. */
+export function settleTitleDraft(ownerTabId: string, ownerGeneration: number, saved: TitleDraft): void {
+  const held = heldTitleDraft(ownerTabId, ownerGeneration, saved.workId)
+  if (!held || held.passageId !== saved.passageId || held.value !== saved.value || held.base.revision !== saved.base.revision) return
+  holdTitleDraft(ownerTabId, ownerGeneration, null)
 }
 
 export async function saveTitle(passageId: string, title: string, base: TitleBase, workId: string): Promise<void> {

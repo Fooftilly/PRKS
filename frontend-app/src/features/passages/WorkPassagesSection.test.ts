@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import WorkPassagesSection from './WorkPassagesSection.vue'
+import { pageLeaveGuard, resetPageLeaveGuardForTests } from '../../lifecycle/page-leave-guard'
 import type { PassageRow } from './model'
 
 const WORK = 'W-1'
@@ -72,6 +73,7 @@ afterEach(() => {
   delete window.prksOfflineRuntimeState
   delete window.prksOfflineRuntimeSubscribe
   delete window.prksGetTabContext
+  resetPageLeaveGuardForTests()
 })
 
 describe('Passages in the Work panel', () => {
@@ -334,6 +336,88 @@ describe('Passages in the Work panel', () => {
     const closed = open()
     await flushPromises()
     expect(closed.find('input').exists()).toBe(false)
+  })
+
+  it('ends a held title draft when its Save ends after the panel showed another pane', async () => {
+    world([row({ title: 'Old' })])
+    const pane = { generation: 3, ui: {} as Record<string, unknown> }
+    window.prksGetTabContext = () => pane
+    const saves: Array<(value: null) => void> = []
+    window.prksSavePassageTitleDurably = vi.fn(() => new Promise<null>((resolve) => { saves.push(resolve) }))
+    const first = open()
+    await flushPromises()
+    await first.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await first.get('input').setValue('Mine')
+    await first.get('form').trigger('submit')
+    await flushPromises()
+    first.unmount()
+    saves[0](null)
+    await flushPromises()
+    expect(pane.ui.passageTitleDraft).toBeUndefined()
+    const again = open()
+    await flushPromises()
+    expect(again.find('input').exists()).toBe(false)
+  })
+
+  it('keeps a later title draft when an earlier Save of the same Passage ends', async () => {
+    world([row({ title: 'Old' })])
+    const pane = { generation: 3, ui: {} as Record<string, unknown> }
+    window.prksGetTabContext = () => pane
+    const saves: Array<(value: null) => void> = []
+    window.prksSavePassageTitleDurably = vi.fn(() => new Promise<null>((resolve) => { saves.push(resolve) }))
+    const first = open()
+    await flushPromises()
+    await first.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await first.get('input').setValue('Mine')
+    await first.get('form').trigger('submit')
+    await flushPromises()
+    first.unmount()
+    const again = open()
+    await flushPromises()
+    await again.get('input').setValue('Mine, longer')
+    saves[0](null)
+    await flushPromises()
+    expect((again.get('input').element as HTMLInputElement).value).toBe('Mine, longer')
+    expect((pane.ui.passageTitleDraft as { value: string }).value).toBe('Mine, longer')
+  })
+
+  it('warns before a reload while a changed title waits, also with the panel gone', async () => {
+    world([row({ title: 'Old' })])
+    const pane = { generation: 3, ui: {} as Record<string, unknown> }
+    window.prksGetTabContext = () => pane
+    const first = open()
+    await flushPromises()
+    await first.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    expect(pageLeaveGuard().held()).toEqual([])
+    await first.get('input').setValue('Mine')
+    expect(pageLeaveGuard().held()).toEqual(['passage-title:main'])
+    first.unmount()
+    expect(pageLeaveGuard().held()).toEqual(['passage-title:main'])
+    const again = open()
+    await flushPromises()
+    await again.get('input').setValue('Old')
+    expect(pageLeaveGuard().held()).toEqual([])
+    await again.get('input').setValue('Mine')
+    await again.get('button.prks-btn--ghost').trigger('click')
+    expect(pageLeaveGuard().held()).toEqual([])
+  })
+
+  it('does not warn for a held title once its pane shows another route', async () => {
+    world([row({ title: 'Old' })])
+    const pane = { generation: 3, ui: {} as Record<string, unknown> }
+    window.prksGetTabContext = () => pane
+    const view = open()
+    await flushPromises()
+    await view.get('button[aria-label="Edit the title of Old"]').trigger('click')
+    await view.get('input').setValue('Mine')
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    view.unmount()
+    pane.generation = 4
+    const later = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(later)
+    expect(later.defaultPrevented).toBe(false)
   })
 
   it('drops a held title draft of another pane generation', async () => {
