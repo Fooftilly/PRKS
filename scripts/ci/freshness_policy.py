@@ -971,13 +971,12 @@ class Judge:
                 merged.weak |= edges.weak | (extra.weak - {change.path})
                 if edges.dynamic:
                     self.dynamic[(change.side, change.path)] = edges.dynamic
-            if not is_code(change.path):
-                for name in (change.path, change.previous):
+            for name in _names(change):
+                if not is_code(name):
                     # A reader takes the bytes, not what the file names in turn.
-                    for reader in self.universe.readers(name) if name else ():
+                    for reader in self.universe.readers(name):
                         self.overlay.setdefault(reader, Edges()).weak.add(name)
-        data = {name for change in self.changes if not is_code(change.path)
-                for name in (change.path, change.previous) if name}
+        data = {name for change in self.changes for name in _names(change) if not is_code(name)}
         for change in self.changes:
             for version, text in ((change.previous or change.path, change.old), (change.path, change.new)):
                 if text is None or not data:

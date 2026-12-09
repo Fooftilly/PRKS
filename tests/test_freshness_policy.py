@@ -441,6 +441,18 @@ class DependencyTests(unittest.TestCase):
         decision = decide(dropped, listener)
         self.assertIn("dependency", {reason.rule for reason in decision.reasons}, decision.reasons)
 
+    def test_a_data_file_renamed_to_code_still_relates_to_its_readers(self):
+        moved = Changed("scripts/example_schema.py", MASTER, "{}\n", "SCHEMA = {}\n",
+                        previous="assets/example_schema.json")
+        extra = {"scripts/load_schema.py": "PATH = 'assets/example_schema.json'\n",
+                 "scripts/run_schema.py": "import scripts.load_schema\n",
+                 "scripts/example_schema.py": "SCHEMA = {}\n"}
+        for pull in ("scripts/load_schema.py", "scripts/run_schema.py"):
+            with self.subTest(pull=pull):
+                decision = decide(moved, mod(pull, PULL, old=extra[pull], new=extra[pull] + "x = 1\n"), extra=extra)
+                self.assertIn("dependency", {reason.rule for reason in decision.reasons}, decision.reasons)
+        self.assertEqual(decide(moved, mod("backend/jobs/worker.py", PULL), extra=extra).state, "success")
+
     def test_a_deleted_module_still_relates_to_its_importers(self):
         gone = Changed("backend/db/database.py", MASTER, TEXTS["backend/db/database.py"], None)
         self.assertEqual(decide(gone, mod("tests/test_works.py", PULL)).state, "failure")
