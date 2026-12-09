@@ -130,6 +130,9 @@ interface PrksCacheUnit {
   deleteEntitiesByKind(kind: string, sweep?: string, since?: number | null, keep?: readonly string[]): Promise<boolean>
   putList(listKey: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, serverRead?: PrksServerRead | null, basis?: { readonly readClock?: number | null } | null): Promise<boolean>
   deleteList(listKey: string, sweep?: string, since?: number | null): Promise<boolean>
+  /** Refuses later answers to reads begun before cache clock `upTo`; the value stays. */
+  fenceEntity(kind: string, id: string, upTo: number): Promise<boolean>
+  fenceList(listKey: string, upTo: number): Promise<boolean>
   /** Runs `fn` after the commit, never when it does not commit. */
   afterCommit(fn: () => void): void
   commit(): Promise<PrksCacheUnitOutcome>

@@ -308,6 +308,10 @@
         const answeredAbsent = new Map();
         /** @typedef {{ clock: number | null, readonly page: number, release: (() => void) | null }} PrksAbsence */
         let pageMarks = 0;
+        /* The cache cleanup that decides each `absenceKey` now. A write that
+         * makes the key servable again ends it. */
+        /** @type {Map<string, object>} */
+        const cleanups = new Map();
         /** Counts dropUnprovenList fences per list, so a release lifts only its own.
          * @type {Map<string, number>} */
         const listFences = new Map();
@@ -783,7 +787,8 @@
          * what the cache holds then, so a newer value stays. A drop that never
          * commits leaves the key unservable here until a server read replaces it.
          * `absentAt` is the 404's `answeredAbsent` record, cleared when the
-         * drop commits.
+         * drop commits. A copy kept over it gets a fence in the same unit, so
+         * no tab later writes an answer to a read begun before the 404.
          * @param {string | null} kind
          * @param {string} key the entity id or the list key
          * @param {(held: { readonly value: unknown, readonly readClock?: number | null } | null) => boolean} stale
@@ -793,27 +798,44 @@
         async function dropCachedIf(kind, key, stale, absentAt) {
             if (!store || typeof store.unit !== 'function') return 'failed';
             const absence = absenceKey(kind, key);
-            for (let attempt = 0; attempt < CACHE_DROP_ATTEMPTS; attempt += 1) {
-                /* A write admitted as newer than the 404 took the record: keep it. */
-                if (absentAt !== undefined && answeredAbsent.get(absence) !== absentAt) return 'kept';
-                let outcome = 'failed';
-                try {
-                    const unit = store.unit();
-                    const held = kind === null ? await unit.getList(key) : await unit.getEntity(kind, key);
-                    if (!stale(held)) return 'kept';
-                    if (kind === null) await unit.deleteList(key);
-                    else await unit.deleteEntity(kind, key);
-                    outcome = await unit.commit();
-                } catch (_e) { /* fails closed below */ }
-                if (outcome === 'committed') {
-                    if (absentAt !== undefined && answeredAbsent.get(absence) === absentAt) answeredAbsent.delete(absence);
-                    return 'dropped';
+            const cleanup = {};
+            cleanups.set(absence, cleanup);
+            /* A later cleanup, or a write that took the 404's record or lifted
+             * the block, decided the key after this cleanup began. */
+            const superseded = function () {
+                return cleanups.get(absence) !== cleanup ||
+                    (absentAt !== undefined && answeredAbsent.get(absence) !== absentAt);
+            };
+            try {
+                for (let attempt = 0; attempt < CACHE_DROP_ATTEMPTS; attempt += 1) {
+                    if (superseded()) return 'kept';
+                    let outcome = 'failed';
+                    let dropping = false;
+                    try {
+                        const unit = store.unit();
+                        const held = kind === null ? await unit.getList(key) : await unit.getEntity(kind, key);
+                        dropping = stale(held);
+                        const upTo = absentAt !== undefined && typeof absentAt.clock === 'number' ? absentAt.clock + 1 : null;
+                        if (!dropping && upTo === null) return 'kept';
+                        if (dropping && kind === null) await unit.deleteList(key);
+                        else if (dropping && kind !== null) await unit.deleteEntity(kind, key);
+                        else if (kind === null) await unit.fenceList(key, /** @type {number} */ (upTo));
+                        else await unit.fenceEntity(kind, key, /** @type {number} */ (upTo));
+                        outcome = await unit.commit();
+                    } catch (_e) { /* fails closed below */ }
+                    if (outcome === 'committed') {
+                        if (absentAt !== undefined && answeredAbsent.get(absence) === absentAt) answeredAbsent.delete(absence);
+                        return dropping ? 'dropped' : 'kept';
+                    }
+                    if (outcome !== 'conflict') break;
                 }
-                if (outcome !== 'conflict') break;
+                if (superseded()) return 'kept';
+                if (kind === null) ineligibleLists.add(key);
+                else ineligibleEntities.add(entityKey(kind, key));
+                return 'failed';
+            } finally {
+                if (cleanups.get(absence) === cleanup) cleanups.delete(absence);
             }
-            if (kind === null) ineligibleLists.add(key);
-            else ineligibleEntities.add(entityKey(kind, key));
-            return 'failed';
         }
 
         /** Makes `key` unservable here at once. The returned release lifts
@@ -1397,6 +1419,7 @@
                                 if (answeredAbsent.get(key) !== absence || !retiresAbsence(read)) return;
                                 answeredAbsent.delete(key);
                             }
+                            cleanups.delete(key);
                             ineligibleEntities.delete(key);
                         });
                         return true;
@@ -5285,6 +5308,7 @@
                                         if (answeredAbsent.get(absence) !== answered || !retiresAbsence(read)) return;
                                         answeredAbsent.delete(absence);
                                     }
+                                    cleanups.delete(absence);
                                     ineligibleLists.delete(listKey);
                                 });
                                 return true;

@@ -628,6 +628,12 @@
                         await meta.put({ key: META_CLEARED, value: clock });
                         return true;
                     }
+                    if (op.type === 'fence') {
+                        const fenced = await (op.list ? lists : entities).get(op.key);
+                        if (!live(fenced) || fenceOf(fenced) >= op.upTo) return false;
+                        await (op.list ? lists : entities).put(Object.assign({}, fenced, { fence: op.upTo }));
+                        return true;
+                    }
                     const target = op.list ? lists : entities;
                     const row = await target.get(op.key);
                     const held = current(row) ? row : null;
@@ -1129,6 +1135,20 @@
                 deleteList(listKey, sweep, since) {
                     open();
                     return buffer(listName(listKey), listDelete(listKey, sweep, since), null);
+                },
+
+                /* Refuses later answers to reads begun before `upTo`. The
+                 * value stays as it is. */
+                fenceEntity(kind, id, upTo) {
+                    open();
+                    ops.push({ type: 'fence', list: false, key: [String(kind), String(id)], upTo: upTo });
+                    return Promise.resolve(true);
+                },
+
+                fenceList(listKey, upTo) {
+                    open();
+                    ops.push({ type: 'fence', list: true, key: String(listKey), upTo: upTo });
+                    return Promise.resolve(true);
                 },
 
                 /** Runs `fn` once the unit committed, never otherwise. */

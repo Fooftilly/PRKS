@@ -608,6 +608,150 @@ async function aFreshReadKeepsTheAbsenceOrder() {
     }
 }
 
+/* A cleanup whose key a later write made servable again leaves it servable,
+ * whether it fails on its last retry or long after. */
+async function aCleanupThatLostTheKeyDoesNotBlockIt() {
+    for (const list of [false, true]) {
+        const read = list ? readIndex : readConcept;
+        const path = list ? LIST_PATH : PATH;
+        const body = name => (list ? [{ id: CONCEPT, name }] : concept(name));
+        const name = value => (list ? value[0].name : value.name);
+        const peek = runtime => (list ? runtime.peekList(LIST) : runtime.peekEntity('concept', CONCEPT));
+        const put = (value, serverRead) => (list ? world.cache().putList(LIST, value, '', null, serverRead)
+            : world.cache().putEntity('concept', CONCEPT, value, '', null, serverRead));
+        const label = list ? 'list: ' : 'entity: ';
+        const separate = { requestPolicy: { dedupe: false } };
+        let world = await browser();
+        world.server.routes[path] = [200, body('Old')];
+        await read(world.fastTab());
+        await settle();
+
+        /* Each retry conflicts; a fresh read lands during the last one. */
+        let store = world.cache();
+        let unit = store.unit;
+        let commits = 0;
+        let page;
+        store.unit = () => {
+            const u = unit();
+            const commit = u.commit;
+            u.commit = async () => {
+                commits += 1;
+                if (commits < 4) {
+                    await put(body('Old'), { start: null, cacheStart: 0 });
+                } else if (commits === 4) {
+                    world.server.routes[path] = [200, body('Fresh')];
+                    assert.equal(name((await read(page.runtime, separate)).value), 'Fresh');
+                }
+                return commit();
+            };
+            return u;
+        };
+        page = world.pageTab(store);
+        delete world.server.routes[path];
+        assert.equal((await read(page.runtime, separate)).value, null);
+        await settle();
+        assert.equal(commits, 4, label + 'the drop ran out of retries');
+        assert.notEqual(await peek(page.runtime), null, label + 'its failure does not block the fresh value');
+        page.offline = true;
+        assert.equal(name((await read(page.runtime)).value), 'Fresh', label + 'nor does the fallback refuse it');
+
+        /* The cleanup fails after a fresh read replaced the 404. */
+        for (const shape of [false, true]) {
+            world = await browser();
+            if (shape) {
+                assert.equal(await put(list ? { rows: 'bad' } : { id: CONCEPT }), true);
+            } else {
+                world.server.routes[path] = [200, body('Old')];
+                await read(world.fastTab());
+                await settle();
+            }
+            store = world.cache();
+            unit = store.unit;
+            let fail;
+            const failing = new Promise(resolve => { fail = resolve; });
+            store.unit = () => {
+                const u = unit();
+                u.commit = async () => { await failing; return 'failed'; };
+                return u;
+            };
+            page = world.pageTab(store);
+            const which = label + (shape ? 'malformed copy: ' : '404: ');
+            if (shape) {
+                page.offline = true;
+                assert.equal((await answered(read(page.runtime))).source, 'unavailable');
+                page.offline = false;
+            } else {
+                delete world.server.routes[path];
+                assert.equal((await answered(read(page.runtime, separate))).value, null);
+            }
+            world.server.routes[path] = [200, body('Fresh')];
+            assert.equal(name((await read(page.runtime, separate)).value), 'Fresh');
+            await settle();
+            fail();
+            await settle();
+            assert.notEqual(await peek(page.runtime), null, which + 'a late failure does not block the fresh value');
+            page.offline = true;
+            assert.equal(name((await read(page.runtime)).value), 'Fresh', which + 'nor does the fallback refuse it');
+        }
+    }
+}
+
+/* Another tab writes a newer copy while the 404's drop waits; the drop keeps
+ * it and fences it, so a third tab's answer begun before the 404 is refused. */
+async function aKeptCopyFencesOlderAnswersInEveryTab() {
+    for (const list of [false, true]) {
+        const read = list ? readIndex : readConcept;
+        const path = list ? LIST_PATH : PATH;
+        const body = name => (list ? [{ id: CONCEPT, name }] : concept(name));
+        const name = value => (list ? value[0].name : value.name);
+        const label = list ? 'list: ' : 'entity: ';
+        const separate = { requestPolicy: { dedupe: false } };
+        const world = await browser();
+        world.server.routes[path] = [200, body('Initial')];
+        await read(world.fastTab());
+        await settle();
+        const other = world.pageTab();
+        other.hold = true;
+        world.server.routes[path] = [200, body('Stale')];
+        const older = read(other.runtime, separate);
+        await settle();
+        const store = world.cache();
+        const unit = store.unit;
+        let resume;
+        const paused = new Promise(resolve => { resume = resolve; });
+        let first = true;
+        store.unit = () => {
+            const u = unit();
+            const commit = u.commit;
+            u.commit = async () => {
+                if (first) {
+                    first = false;
+                    await paused;
+                }
+                return commit();
+            };
+            return u;
+        };
+        const page = world.pageTab(store);
+        delete world.server.routes[path];
+        const gone = read(page.runtime, separate);
+        await settle();
+        assert.equal(await world.cache().putEntity('concept', 'C-2', { id: 'C-2', name: 'Other' }, '', null), true);
+        world.server.routes[path] = [200, body('Fresh')];
+        assert.equal(name((await read(world.fastTab(), separate)).value), 'Fresh');
+        await settle();
+        resume();
+        assert.equal((await gone).value, null);
+        await settle();
+        await world.release();
+        assert.equal(name((await older).value), 'Stale', 'the older answer still reaches its reader');
+        await settle();
+        const held = list ? await world.cache().getList(LIST) : await world.cache().getEntity('concept', CONCEPT);
+        assert.equal(name(held.value), 'Fresh', label + 'the older answer does not replace the kept copy');
+        assert.equal(name((await read(world.offlineTab())).value), 'Fresh', label + 'a fresh tab serves the kept copy');
+    }
+}
+
 async function anOlderListPublishedDuringTheDropIsDroppedToo() {
     const world = await browser();
     world.server.routes[LIST_PATH] = [200, [{ id: CONCEPT }]];
@@ -645,6 +789,8 @@ async function main() {
     await aLater404KeepsTheBlock();
     await aStalledShapeDropDoesNotHoldBackTheRead();
     await aFreshReadKeepsTheAbsenceOrder();
+    await aCleanupThatLostTheKeyDoesNotBlockIt();
+    await aKeptCopyFencesOlderAnswersInEveryTab();
     console.log('All ' + checks + ' cache acceptance checks passed');
 }
 
