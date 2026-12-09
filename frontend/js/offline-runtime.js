@@ -1448,6 +1448,7 @@
 
             /** Cache only if no later canonical change has superseded this value.
              * `readOrder` keeps an older read's order on a value rewritten from it.
+             * A patch of a copy read before a 404 drops that copy instead.
              * @param {string} kind
              * @param {string} id
              * @param {unknown} value
@@ -1461,7 +1462,9 @@
                 if (value == null || !store || typeof store.putEntity !== 'function') return Promise.resolve(false);
                 const key = entityKey(kind, id);
                 if (coherenceToken !== currentEntityGeneration(kind, id)) return Promise.resolve(false);
-                if (!writeAfterAbsence(key, serverRead, basis)) return Promise.resolve(false);
+                if (!writeAfterAbsence(key, serverRead, basis)) {
+                    return serverRead ? Promise.resolve(false) : dropOverAbsence(kind, id);
+                }
                 const absence = answeredAbsent.get(key);
                 const read = overAbsence(absence, serverRead);
                 try {
@@ -1495,7 +1498,6 @@
              * @returns {Promise<boolean>}
              */
             function cachePatchedEntity(kind, id, value, coherenceToken, envelope) {
-                if (!writeAfterAbsence(entityKey(kind, id), undefined, envelope || null)) return dropOverAbsence(kind, id);
                 return cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrderOf(envelope), undefined, envelope || null);
             }
 
@@ -1508,14 +1510,13 @@
              * @returns {Promise<boolean>}
              */
             function cachePatchedList(listKey, value, domain, domainToken, envelope) {
-                if (!writeAfterAbsence(absenceKey(null, listKey), undefined, envelope)) return dropOverAbsence(null, listKey);
                 return cacheListForDomain(listKey, value, domain, domainToken, readOrderOf(envelope), undefined, envelope);
             }
 
             /** A patch of a copy read before a 404 this page holds would bring
-             * that copy back. The scope drops the copy instead: an ACK unit
-             * then retires with the key settled, also after the 404's own
-             * cleanup failed.
+             * that copy back. Every patch writer drops the copy instead: an
+             * ACK unit then retires with the key settled, also after the
+             * 404's own cleanup failed. A server answer is refused as before.
              * @param {string | null} kind
              * @param {string} key the entity id or the list key
              * @returns {Promise<boolean>}
@@ -5375,7 +5376,9 @@
                 await newerSweepSettled(domain, domainToken, serverRead);
                 if (!domainCacheEligible(domain, domainToken, serverRead)) return false;
                 const absence = absenceKey(null, listKey);
-                if (!writeAfterAbsence(absence, serverRead, basis)) return false;
+                if (!writeAfterAbsence(absence, serverRead, basis)) {
+                    return serverRead ? false : dropOverAbsence(null, listKey);
+                }
                 const answered = answeredAbsent.get(absence);
                 const read = overAbsence(answered, serverRead);
                 try {

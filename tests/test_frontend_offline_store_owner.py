@@ -50,6 +50,17 @@ class OfflineStoreOwnerTests(unittest.TestCase):
     def test_the_page_reaches_no_raw_cache_writer(self):
         self.assertEqual(published_raw_writers(RUNTIME.read_text(encoding="utf-8")), [])
 
+    def test_every_runtime_put_goes_through_the_absence_gate(self):
+        """Only the two gated writers put into the store: a server answer read
+        before a 404 is refused there, and a patch of a copy read before it
+        drops that copy, so no caller can bypass either rule."""
+        source = RUNTIME.read_text(encoding="utf-8")
+        self.assertEqual(sorted(put_sites(source)), sorted(PUT_WRITERS))
+        for name in PUT_WRITERS:
+            body = source[source.index("function " + name + "("):]
+            gate = body.index("writeAfterAbsence(")
+            self.assertIn("dropOverAbsence(", body[gate:gate + 300], name)
+
     def test_only_the_owners_call_store_writers(self):
         writers = {}
         for path in FRONTEND.rglob("*.js"):
@@ -62,6 +73,19 @@ class OfflineStoreOwnerTests(unittest.TestCase):
         self.assertEqual(writers, {})
 
 
+PUT_WRITERS = {"cacheEntityIfCurrent": ".putEntity(", "cacheListForDomain": ".putList("}
+
+
+def put_sites(runtime_source):
+    """Names of the runtime functions that call the store's putEntity or putList."""
+    source = runtime_source
+    sites = []
+    for match in re.finditer(r"\bstore\.(?:putEntity|putList)\(", source):
+        names = re.findall(r"function\s+(\w+)\s*\(", source[:match.start()])
+        sites.append(names[-1] if names else None)
+    return sites
+
+
 class OfflineStoreOwnerCheckTests(unittest.TestCase):
     """The checks above find the writes they exist to refuse."""
 
@@ -72,6 +96,10 @@ class OfflineStoreOwnerCheckTests(unittest.TestCase):
             "Object.assign(root, { prksOfflineCacheList: production.cacheEntityIfCurrent });\n"
         )
         self.assertEqual(published_raw_writers(source), ["cacheEntityIfCurrent", "invalidateEntity"])
+
+    def test_a_put_outside_the_gated_writers_is_found(self):
+        source = "function patchSomething(kind, id) { return store.putEntity(kind, id, 1); }"
+        self.assertEqual(put_sites(source), ["patchSomething"])
 
     def test_semantic_commands_pass(self):
         source = (

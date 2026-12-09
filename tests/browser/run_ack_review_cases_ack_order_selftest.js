@@ -315,6 +315,41 @@ async function anAckRetiresAfterAFailed404Cleanup() {
     }
 }
 
+/* The same for the ACKs that write the Concept catalogue directly: a create
+ * and a delete. */
+async function aCatalogueAckRetiresAfterAFailed404Cleanup() {
+    const acks = {
+        created: [{ concept_id: 'Y', concept: { id: 'Y', name: 'Y', description: '' }, changed: true,
+            server_revision: 1 }, 'reconcileCreatedConcept'],
+        deleted: [{ concept_id: 'X', changed: true }, 'reconcileDeletedConcept'],
+    };
+    for (const [label, [ack, reconcile]] of Object.entries(acks)) {
+        readOrder.install();
+        const world = browser();
+        const page = world.tab(async () => ({ ok: false, status: 404, json: async () => ({ error: 'not found' }) }));
+        await storeListRead(page, 'concepts:index', [{ id: 'X', name: 'X', description: 'old' }]);
+        const op = readOrder.operation({ payload: {} });
+        const unit = page.cache.unit;
+        let failNext = true;
+        page.cache.unit = () => {
+            const u = unit();
+            const commit = u.commit;
+            u.commit = async () => {
+                if (!failNext) return commit();
+                failNext = false;
+                return 'failed';
+            };
+            return u;
+        };
+        assert.equal((await page.offline.readThroughList('concepts:index', '/api/concepts',
+            { validate: Array.isArray })).value, null);
+        assert.notEqual(await page.cache.getList('concepts:index'), null, label + ': the failed cleanup left the list');
+        assert.equal(await page.offline[reconcile](ack, op), true, label + ': the ACK retires');
+        assert.equal(await page.offline[reconcile](ack, op), true, label + ': and a replay retires too');
+        assert.equal(await page.cache.getList('concepts:index'), null, label + ': the list read before the 404 is gone');
+    }
+}
+
 /* The source state is the base of the next video edit. An ACK MUST NOT
  * patch a state read before a 404 back into the cache; it drops it. */
 async function aSourceAckDropsAStateReadBeforeA404() {
@@ -354,6 +389,7 @@ async function main() {
     await aSupersededFieldAckDropsAnOlderBody();
     await anAckRetiresAfterAFailed404Cleanup();
     await aSourceAckDropsAStateReadBeforeA404();
+    await aCatalogueAckRetiresAfterAFailed404Cleanup();
     console.log('All ' + checks + ' review case ACK ordering checks passed');
 }
 
