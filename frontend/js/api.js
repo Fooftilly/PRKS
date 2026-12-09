@@ -370,7 +370,7 @@ async function prksWorkspaceRouteRecordGone(hash, unsyncedCreates) {
     try {
         const read = await prksOfflineReadEntity(spec.kind, id, spec.path + encodeURIComponent(id),
             spec.read ? spec.read(id) : {});
-        return read.source === 'server' && read.value === null;
+        return read.source === 'server' && !read.value;
     } catch (_e) {
         return false;
     }
