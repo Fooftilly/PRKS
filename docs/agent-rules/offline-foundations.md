@@ -116,8 +116,12 @@ a check with a write.
   cache write or delete global: it reaches the cache through the reads, a
   server answer with its mark, `markEntityChanged` and the domain helpers
   after a mutation, and the ACK reconcilers
-  (`tests/test_frontend_offline_store_owner.py`). The one generic write left
-  is `prksOfflineMergeEntity`, which the edit-base pins use.
+  (`tests/test_frontend_offline_store_owner.py`). The family modules write
+  their edit-base pins with `prksOfflineCacheEditBase(kind, id, read)` and
+  `prksOfflineCacheOrderBase(playlistId, read, since)`. The runtime merges a
+  read with the cached pin by `prksSyncReconcile.editBaseAfterRead` and
+  `orderBaseAfterRead`, so a pair an ACK moved meanwhile stays. The page has
+  no generic merge write.
 - The runtime decides whether a cached value may be served. A read with a
   `validate` check never serves a cached value that fails it, and drops that
   value. On the fallback path the read then answers `unavailable`; on the
