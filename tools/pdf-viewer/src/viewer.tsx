@@ -33,6 +33,7 @@ import type {
     PrksPdfViewerHandle,
     PrksPdfViewerOptions,
 } from './types';
+import { textSlicesUnder } from './passage-selection';
 import './styles.css';
 
 function normalizeAnnotation(raw: PdfAnnotationObject): PrksAnnotation {
@@ -329,6 +330,14 @@ function ApiBinder({
                     const buf = await engine.saveAsCopy(pdfDoc).toPromise();
                     return buf;
                 },
+                readTextUnder: async (pageIndex, rects) => {
+                    const pdfDoc = docs.getDocument(activeDocumentId);
+                    const page = pdfDoc?.pages[pageIndex];
+                    if (!pdfDoc || !page) return [];
+                    const geometry = await engine.getPageGeometry(pdfDoc, page).toPromise();
+                    const slices = textSlicesUnder(pageIndex, geometry, rects);
+                    return slices.length ? engine.getTextSlices(pdfDoc, slices).toPromise() : [];
+                },
                 getDocumentId: () => activeDocumentId,
                 isSelecting: () => {
                     const scope = selectionCap?.forDocument(activeDocumentId);
@@ -589,6 +598,11 @@ function ViewerTree({
                                                                 onDeleteRequest={
                                                                     options.onAnnotationDeleteRequest
                                                                 }
+                                                                onPassageCaptureRequest={
+                                                                    options.onPassageCaptureRequest
+                                                                }
+                                                                passageCaptureLabel={options.passageCaptureLabel}
+                                                                passageCaptureBusyLabel={options.passageCaptureBusyLabel}
                                                             />
                                                         )}
                                                     />

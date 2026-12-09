@@ -160,6 +160,9 @@
         'CREATE_PDF_ANNOTATION',
         'SET_PDF_ANNOTATION',
         'DELETE_PDF_ANNOTATION',
+        'CREATE_PASSAGE',
+        'SET_PASSAGE_FIELDS',
+        'DELETE_PASSAGE',
     ]);
 
     /* Bounds the ledger long before text/CRDT operations exist. A payload this
@@ -260,9 +263,21 @@
         });
     }
 
+    /** A capture made from the annotation: its id names it only within its Work.
+     * @param {PrksStoredOperation} row
+     * @param {unknown} workId
+     * @param {unknown} annotationId
+     * @returns {boolean}
+     */
+    function capturesAnnotation(row, workId, annotationId) {
+        return row.operation === 'CREATE_PASSAGE' && isPlainObject(row.payload) &&
+            row.payload.annotation_id === annotationId && isPlainObject(row.local_context) &&
+            row.local_context.work_id === workId;
+    }
+
     /** Every unsynchronized operation that names one Work: its own field and
-     * relationship intents, and Argument constructions/source replacements that
-     * cite it. Deletion has to reason about all of them at once.
+     * relationship intents, its Passages, and Argument constructions/source
+     * replacements that cite it. Deletion has to reason about all of them at once.
      * @param {readonly PrksStoredOperation[]} rows
      * @param {string} workId
      * @returns {PrksStoredOperation[]}
@@ -271,6 +286,8 @@
         return (Array.isArray(rows) ? rows : []).filter(function (row) {
             if (!row || row.status === STATUS_ACKNOWLEDGED) return false;
             if (row.entity_type === 'work' && row.entity_id === workId) return true;
+            if (row.entity_type === 'passage' && isPlainObject(row.local_context) &&
+                row.local_context.work_id === workId) return true;
             if ((row.operation === 'CREATE_ARGUMENT' || row.operation === 'SET_ARGUMENT_SOURCES') &&
                 Array.isArray(row.payload && row.payload.sources) &&
                 row.payload.sources.some(/** @param {unknown} s */ function (s) {
@@ -374,8 +391,8 @@
     /* Creations whose conflict only a discard ends: the entity will never
      * exist, so nothing may wait on it. Keep in sync with the families'
      * `failDependentsOnConflict`. */
-    const TERMINAL_CREATE_CONFLICTS = Object.freeze(['CREATE_ARGUMENT', 'CREATE_FOLDER', 'CREATE_PERSON',
-        'CREATE_PROJECT', 'CREATE_PROJECT_QUESTION', 'CREATE_PROJECT_LINK']);
+    const TERMINAL_CREATE_CONFLICTS = Object.freeze(['CREATE_ARGUMENT', 'CREATE_FOLDER', 'CREATE_PASSAGE',
+        'CREATE_PERSON', 'CREATE_PROJECT', 'CREATE_PROJECT_QUESTION', 'CREATE_PROJECT_LINK']);
 
     /** An unsent or refused row changed nothing on the server, so a delete
      * of an entity made only of such rows folds it away locally.
@@ -688,6 +705,22 @@
      * object explicitly so a future kind cannot smuggle PDF bytes. */
     const PDF_ANNOTATION_PAYLOAD_BYTES = 256 * 1024;
 
+    /* Mirrors `backend/domain/passages/rules.py`. A capture is sent after its
+     * dialog closed, so one the server would refuse is refused here. */
+    const PASSAGE_QUOTE_MAX = 10000;
+    const PASSAGE_CONTEXT_MAX = 200;
+    const PASSAGE_TITLE_MAX = 240;
+    const PASSAGE_PAGES_MAX = 50;
+    const PASSAGE_RECTS_MAX = 500;
+    const PASSAGE_COORDINATE_MAX = 1000000;
+    const PASSAGE_DETAIL_BYTES_MAX = 4000;
+    /* Page labels have no length limit; the local context has 4,096 bytes. */
+    const PASSAGE_LABEL_HINTS_BYTES_MAX = 1024;
+    const PASSAGE_CAPTURE_METHODS = Object.freeze(['pdf_text', 'transcription']);
+    /* A quote of the largest size in four-byte characters, with the largest geometry. */
+    const PASSAGE_PAYLOAD_BYTES = 256 * 1024;
+    const PASSAGE_LINE_CONTROL = /[\x00-\x1f\x7f]/;
+
     /** The canonical state an enqueued role operation names.
      * @param {PrksSyncOperation} row
      * @returns {string | null}
@@ -958,6 +991,7 @@
                 return utf8ByteLength(JSON.stringify(payload.annotation)) <= PDF_ANNOTATION_PAYLOAD_BYTES;
             }
         }
+        if (operation === 'CREATE_PASSAGE') return jsonByteLength(payload) <= PASSAGE_PAYLOAD_BYTES;
         if (PROJECT_RECORD_OPERATIONS.indexOf(operation) !== -1) {
             return jsonByteLength(payload) <= PROJECT_RECORD_PAYLOAD_BYTES;
         }
@@ -3221,8 +3255,22 @@
                 current = fresh;
                 const rows = allRows.filter(matches)
                     .sort((a, b) => (a.sequence || 0) - (b.sequence || 0));
-                const neverSentRows = rows.filter(isNeverSent);
+                let neverSentRows = rows.filter(isNeverSent);
                 const attemptedRows = rows.filter(isAttemptedOpen);
+                /* The deletion a waiting capture keeps behind an unsent creation. */
+                const kept = neverSentRows.length === 2 && !attemptedRows.length && !rows.some(isConflicted) &&
+                    neverSentRows[0].operation === 'CREATE_PDF_ANNOTATION' &&
+                    neverSentRows[1].operation === 'DELETE_PDF_ANNOTATION' &&
+                    (neverSentRows[1].depends_on || []).indexOf(neverSentRows[0].op_id) !== -1
+                    ? neverSentRows[1] : null;
+                if (kept && !desiredPresent) {
+                    setResult(kept);
+                    return;
+                }
+                if (kept) {
+                    await request(STORE_OPERATIONS, s => s.delete(kept.op_id));
+                    neverSentRows = [neverSentRows[0]];
+                }
                 const conflictRows = rows.filter(isConflicted);
                 if (conflictRows.length) {
                     throw localStoreError('scope_busy',
@@ -3241,12 +3289,25 @@
                         setResult(existingNeverSent);
                         return;
                     }
-                    await request(STORE_OPERATIONS, s => s.delete(existingNeverSent.op_id));
-                    /* CREATE then DELETE with never-sent CREATE: cancel both.
+                    /* CREATE then DELETE with never-sent CREATE: cancel both,
+                     * unless a waiting capture names the annotation: the server
+                     * records a capture only while it holds the annotation.
                      * When a SENT predecessor remains, a DELETE successor is
                      * still required so the in-flight create does not stick. */
-                    if (existingNeverSent.operation === 'CREATE_PDF_ANNOTATION' &&
-                        !desiredPresent && !existingAttempted) {
+                    const unsentCreation = existingNeverSent.operation === 'CREATE_PDF_ANNOTATION' &&
+                        !desiredPresent && !existingAttempted;
+                    if (unsentCreation && allRows.some(r => r.status !== STATUS_ACKNOWLEDGED &&
+                        r.status !== STATUS_CONFLICT && capturesAnnotation(r, workId, annotationId))) {
+                        setResult(await insertEnvelopeIn(request, {
+                            operation: 'DELETE_PDF_ANNOTATION', entity_type: 'work', entity_id: workId,
+                            payload: { annotation_id: annotationId },
+                            base_revision: provisionalRevisionAfterAttempted(existingNeverSent),
+                            depends_on: [existingNeverSent.op_id],
+                        }, null));
+                        return;
+                    }
+                    await request(STORE_OPERATIONS, s => s.delete(existingNeverSent.op_id));
+                    if (unsentCreation) {
                         setResult(null);
                         return;
                     }
@@ -3881,7 +3942,13 @@
                     const creation = mine.find(r => r.operation === 'CREATE_WORK');
                     const foldCreate = !!creation && neverSent(creation) && mine.every(neverSent);
                     const waitFor = [];
+                    const cancelled = new Set();
+                    const namedByWaitingCapture = (/** @type {PrksStoredOperation} */ row) =>
+                        PDF_ANNOTATION_OPERATIONS.indexOf(row.operation) !== -1 && neverSent(row) &&
+                        rows.some(r => r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT &&
+                            capturesAnnotation(r, workId, row.payload.annotation_id));
                     for (const row of mine) {
+                        if (cancelled.has(row.op_id)) continue;
                         if (row.operation === 'CREATE_ARGUMENT' ||
                             row.operation === 'SET_ARGUMENT_SOURCES') {
                             const listed = row.payload.sources;
@@ -3913,6 +3980,19 @@
                             /* Possibly-sent envelopes stay immutable. The Work
                              * delete handler orders itself after those still
                              * referencing this Work in the live queue. */
+                            continue;
+                        }
+                        if (row.entity_type === 'passage' || (!foldCreate && namedByWaitingCapture(row))) {
+                            /* A refused deletion must leave these writes intact,
+                             * so they stay and are sent first. The delete handler
+                             * waits for their answers: a refused one must not
+                             * hold the deletion, so they are not in depends_on. */
+                            if (!foldCreate) continue;
+                            for (const doomed of [row].concat(unresolvedDependentClosure(rows, row.op_id))) {
+                                if (cancelled.has(doomed.op_id)) continue;
+                                cancelled.add(doomed.op_id);
+                                await request(STORE_OPERATIONS, s => s.delete(doomed.op_id));
+                            }
                             continue;
                         }
                         if (foldCreate || (neverSent(row) && row.operation !== 'CREATE_WORK')) {
@@ -4325,6 +4405,376 @@
                         entity_id: positionId, payload: {},
                         base_revision: null, depends_on: waitFor,
                     }, deleteContext(label)));
+                });
+        }
+
+        /* ---- Passages: capture, title, deletion ---- */
+
+        /** @param {string} message @returns {Error} */
+        const passageRefusal = message => localStoreError('invalid_envelope', message);
+
+        /**
+         * @param {unknown} raw
+         * @param {number} max
+         * @param {string} name
+         * @returns {string}
+         */
+        function passageText(raw, max, name) {
+            const text = raw == null ? '' : raw;
+            if (typeof text !== 'string' || RESEARCH_CONTROL.test(text) || Array.from(text).length > max) {
+                throw passageRefusal('The ' + name + ' cannot be saved as it is.');
+            }
+            return text;
+        }
+
+        /** The title as the server stores it.
+         * @param {unknown} raw
+         * @returns {string}
+         */
+        function passageTitle(raw) {
+            const text = raw == null ? '' : raw;
+            if (typeof text !== 'string' || PASSAGE_LINE_CONTROL.test(text.replace(/[\t\n\r]/g, ' '))) {
+                throw passageRefusal('The title cannot be saved as it is.');
+            }
+            const title = serverReading(text, 'words');
+            if (Array.from(title).length > PASSAGE_TITLE_MAX) throw passageRefusal(NAME_TOO_LONG);
+            return title;
+        }
+
+        /**
+         * @param {unknown} raw
+         * @param {number} first
+         * @param {number} last
+         * @returns {Array<{page_index: number, rects: number[][]}>}
+         */
+        function passageGeometry(raw, first, last) {
+            const refusal = passageRefusal('The marked area of this Passage is not valid.');
+            if (!Array.isArray(raw) || !raw.length) throw refusal;
+            let total = 0;
+            let previous = -1;
+            const out = raw.map(function (entry) {
+                if (!isPlainObject(entry) || Object.keys(entry).length !== 2) throw refusal;
+                const page = entry.page_index;
+                const rects = entry.rects;
+                if (typeof page !== 'number' || !Number.isSafeInteger(page) || page < first || page > last ||
+                    page <= previous || !Array.isArray(rects) || !rects.length) throw refusal;
+                previous = page;
+                total += rects.length;
+                if (total > PASSAGE_RECTS_MAX) throw refusal;
+                return { page_index: page, rects: rects.map(function (rect) {
+                    if (!Array.isArray(rect) || rect.length !== 4 || !rect.every(value =>
+                        typeof value === 'number' && Number.isFinite(value) &&
+                        Math.abs(value) <= PASSAGE_COORDINATE_MAX)) throw refusal;
+                    // The server compares the corners after it rounds them.
+                    const sent = rect.map(roundLikePython3);
+                    if (sent[0] >= sent[2] || sent[1] >= sent[3]) throw refusal;
+                    return sent;
+                }) };
+            });
+            if (out[0].page_index !== first || out[out.length - 1].page_index !== last) throw refusal;
+            return out;
+        }
+
+        /**
+         * Python's `round(value, 3)`: the exact binary value, halves to even.
+         * Only a multiple of 1/16 can lie exactly halfway between thousandths.
+         * @param {number} value
+         * @returns {number}
+         */
+        function roundLikePython3(value) {
+            const sixteenths = value * 16;
+            if (Number.isInteger(sixteenths) && Math.abs(sixteenths) % 2 === 1) {
+                const below = Math.floor(value * 1000);
+                return (below % 2 === 0 ? below : below + 1) / 1000 + 0;
+            }
+            return Number(value.toFixed(3)) + 0;
+        }
+
+        /**
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} passageId
+         * @returns {PrksStoredOperation[]}
+         */
+        function operationsNamingPassage(rows, passageId) {
+            return rows.filter(row => !!row && row.status !== STATUS_ACKNOWLEDGED &&
+                row.entity_type === 'passage' && row.entity_id === passageId);
+        }
+
+        /**
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} passageId
+         * @param {string} verb
+         * @returns {void}
+         */
+        function assertPassageIsNotBeingDeleted(rows, passageId, verb) {
+            if (operationsNamingPassage(rows, passageId).some(row => row.operation === 'DELETE_PASSAGE')) {
+                throw localStoreError('entity_deleted',
+                    'This Passage is being deleted, so it cannot be ' + verb + '.');
+            }
+        }
+
+        /**
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} passageId
+         * @param {string} consequence
+         * @returns {PrksStoredOperation | null}
+         */
+        function passageCreationDependency(rows, passageId, consequence) {
+            return creationDependency(rows, 'CREATE_PASSAGE', 'passage', passageId,
+                'This Passage could not be recorded on the server, so ' + consequence + '.');
+        }
+
+        /** Refuses a capture from an annotation that will not exist on the server.
+         * The capture names no annotation write: an edit replaces an unsent
+         * write, so the family's `readyToSend` orders the capture instead.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} workId
+         * @param {string} annotationId
+         * @returns {void}
+         */
+        function assertAnnotationCanBeQuoted(rows, workId, annotationId) {
+            const mine = rows.filter(row => !!row && row.entity_type === 'work' && row.entity_id === workId &&
+                PDF_ANNOTATION_OPERATIONS.indexOf(row.operation) !== -1 &&
+                row.payload.annotation_id === annotationId && !dependencySucceeded(row));
+            if (mine.some(row => row.operation === 'DELETE_PDF_ANNOTATION')) {
+                throw localStoreError('entity_deleted',
+                    'This annotation is being deleted, so no Passage can be made from it.');
+            }
+            if (mine.some(row => row.status === STATUS_CONFLICT || dependencyTerminallyFailed(row))) {
+                throw localStoreError('dependency_failed',
+                    'This annotation could not be saved on the server, so no Passage can be made from it.');
+            }
+        }
+
+        /**
+         * Record a capture under an id this device mints.
+         *
+         * The payload is every key the server takes. The Work and the page
+         * labels the device showed stay in the local context: the server
+         * derives its own.
+         * @param {unknown} capture
+         * @returns {Promise<PrksStoredOperation>}
+         */
+        function createPassage(capture) {
+            const src = isPlainObject(capture) ? capture : {};
+            /** @type {Record<string, unknown>} */
+            let payload;
+            /** @type {{work_id: string, page_label_start: string, page_label_end: string}} */
+            let shown;
+            try {
+                const first = src.page_index_start;
+                const last = src.page_index_end;
+                const detail = src.capture_detail == null ? {} : src.capture_detail;
+                const version = src.base_document_version;
+                if (!isNonBlankString(src.work_id) || !isNonBlankString(src.asset_id) ||
+                    typeof version !== 'string' || !version || PASSAGE_LINE_CONTROL.test(version) ||
+                    typeof first !== 'number' || typeof last !== 'number' ||
+                    !Number.isSafeInteger(first) || !Number.isSafeInteger(last) ||
+                    first < 0 || last < first || last - first >= PASSAGE_PAGES_MAX ||
+                    typeof src.capture_method !== 'string' ||
+                    PASSAGE_CAPTURE_METHODS.indexOf(src.capture_method) === -1 ||
+                    !isPlainObject(detail) || Object.keys(detail).length ||
+                    jsonByteLength(detail) > PASSAGE_DETAIL_BYTES_MAX ||
+                    (src.annotation_id != null && !isNonBlankString(src.annotation_id)) ||
+                    (src.corrects_passage_id != null && !isNonBlankString(src.corrects_passage_id))) {
+                    throw passageRefusal('This Passage cannot be saved as it is.');
+                }
+                const quote = passageText(src.quote, PASSAGE_QUOTE_MAX, 'quote');
+                if (!pyStrip(quote)) throw passageRefusal('A Passage needs a quote.');
+                payload = {
+                    asset_id: src.asset_id, base_document_version: version,
+                    page_index_start: first, page_index_end: last, quote: quote,
+                    prefix: passageText(src.prefix, PASSAGE_CONTEXT_MAX, 'text before the quote'),
+                    suffix: passageText(src.suffix, PASSAGE_CONTEXT_MAX, 'text after the quote'),
+                    title: passageTitle(src.title), geometry: passageGeometry(src.geometry, first, last),
+                    capture_method: src.capture_method, capture_detail: {},
+                    annotation_id: src.annotation_id == null ? null : src.annotation_id,
+                    corrects_passage_id: src.corrects_passage_id == null ? null : src.corrects_passage_id,
+                };
+                const labels = {
+                    page_label_start: src.page_label_start == null ? '' : String(src.page_label_start),
+                    page_label_end: src.page_label_end == null ? '' : String(src.page_label_end),
+                };
+                shown = jsonByteLength(labels) > PASSAGE_LABEL_HINTS_BYTES_MAX
+                    ? { work_id: src.work_id, page_label_start: '', page_label_end: '' }
+                    : Object.assign({ work_id: src.work_id }, labels);
+            } catch (error) {
+                return Promise.reject(error);
+            }
+            return runIntent(
+                async (request, setResult) => {
+                    const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                    assertWorkIsNotBeingDeleted(rows, shown.work_id, 'quoted');
+                    const waitFor = [];
+                    const corrects = /** @type {string | null} */ (payload.corrects_passage_id);
+                    if (corrects) {
+                        assertPassageIsNotBeingDeleted(rows, corrects, 'corrected');
+                        const made = passageCreationDependency(rows, corrects, 'it cannot be corrected');
+                        if (made) waitFor.push(made.op_id);
+                    }
+                    const annotation = /** @type {string | null} */ (payload.annotation_id);
+                    if (annotation) assertAnnotationCanBeQuoted(rows, shown.work_id, annotation);
+                    setResult(await insertEnvelopeIn(request, {
+                        operation: 'CREATE_PASSAGE', entity_type: 'passage',
+                        entity_id: generateEntityId('PS', uuid), payload: payload,
+                        base_revision: null, depends_on: waitFor,
+                    }, shown));
+                });
+        }
+
+        /**
+         * One Save of a Passage's title, on the revision the editor read.
+         * Resolves null when the title is the stored one and nothing waits.
+         * @param {unknown} passageId
+         * @param {unknown} title
+         * @param {unknown} observed `{value, revision}` as the editor read them
+         * @param {unknown} workId
+         * @returns {Promise<PrksStoredOperation | null>}
+         */
+        function savePassageTitle(passageId, title, observed, workId) {
+            if (!isNonBlankString(passageId) || !isNonBlankString(workId)) {
+                return Promise.reject(passageRefusal('Invalid Passage save.'));
+            }
+            if (!isPlainObject(observed) || typeof observed.value !== 'string' ||
+                typeof observed.revision !== 'number' ||
+                !Number.isSafeInteger(observed.revision) || observed.revision < 0) {
+                return Promise.reject(localStoreError('invalid_base', 'Invalid observed Passage state.'));
+            }
+            const base = { value: observed.value, revision: observed.revision };
+            /** @type {string} */
+            let desired;
+            try {
+                desired = passageTitle(title);
+            } catch (error) {
+                return Promise.reject(error);
+            }
+            return runIntent(
+                async (request, setResult) => {
+                    const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                    assertWorkIsNotBeingDeleted(rows, workId, 'edited');
+                    assertPassageIsNotBeingDeleted(rows, passageId, 'edited');
+                    const made = passageCreationDependency(rows, passageId, 'it cannot be edited');
+                    const existing = operationsNamingPassage(rows, passageId)
+                        .find(row => row.operation === 'SET_PASSAGE_FIELDS');
+                    let revision = base.revision;
+                    /* The editor may show the waiting title, so only the
+                     * first Save's read proves the stored one. */
+                    /** @type {{value: string, revision: number} | null} */
+                    let stored = base;
+                    if (existing) {
+                        if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
+                            throw localStoreError('scope_busy',
+                                'This title is syncing or needs resolution.');
+                        }
+                        const waiting = /** @type {number} */ (existing.base_revision);
+                        // The oldest revision any merged Save read: the server
+                        // refuses the title when the record moved past it.
+                        revision = Math.min(revision, waiting);
+                        const fields = /** @type {{title?: unknown}} */ (existing.payload.fields);
+                        if (desired === fields.title && revision === waiting) {
+                            setResult(existing);
+                            return;
+                        }
+                        const held = existing.local_context && existing.local_context.stored_title;
+                        stored = isPlainObject(held) && typeof held.value === 'string' &&
+                            held.revision === revision ? { value: held.value, revision: revision } : null;
+                        await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
+                        if (stored && desired === stored.value && base.revision === revision) {
+                            setResult(null);
+                            return;
+                        }
+                    } else if (desired === base.value) {
+                        setResult(null);
+                        return;
+                    }
+                    /** @type {Record<string, unknown>} */
+                    const context = { work_id: workId };
+                    if (stored) context.stored_title = stored;
+                    setResult(await insertEnvelopeIn(request, {
+                        operation: 'SET_PASSAGE_FIELDS', entity_type: 'passage',
+                        entity_id: passageId, payload: { fields: { title: desired } },
+                        base_revision: revision, depends_on: made ? [made.op_id] : [],
+                    }, context));
+                });
+        }
+
+        /**
+         * The unsent creation and deletion of an annotation that only this
+         * unsent capture kept; none when another capture or a sent write needs them.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {PrksStoredOperation} capture
+         * @returns {PrksStoredOperation[]}
+         */
+        function keptAnnotationWrites(rows, capture) {
+            const annotation = capture.payload.annotation_id;
+            const workId = capture.local_context && capture.local_context.work_id;
+            if (!annotation || !workId) return [];
+            const waiting = (/** @type {PrksStoredOperation} */ row) =>
+                row.status !== STATUS_ACKNOWLEDGED && row.status !== STATUS_CONFLICT;
+            if (rows.some(row => row.op_id !== capture.op_id && waiting(row) &&
+                capturesAnnotation(row, workId, annotation))) return [];
+            const writes = rows.filter(row => row.entity_type === 'work' && row.entity_id === workId &&
+                PDF_ANNOTATION_OPERATIONS.indexOf(row.operation) !== -1 && row.status !== STATUS_ACKNOWLEDGED &&
+                isPlainObject(row.payload) && row.payload.annotation_id === annotation)
+                .sort((a, b) => (a.sequence || 0) - (b.sequence || 0));
+            const [made, removed] = writes;
+            const unsent = (/** @type {PrksStoredOperation} */ row) => row.status === STATUS_PENDING && !row.attempt_count;
+            return writes.length === 2 && unsent(made) && unsent(removed) &&
+                made.operation === 'CREATE_PDF_ANNOTATION' && removed.operation === 'DELETE_PDF_ANNOTATION' &&
+                (removed.depends_on || []).indexOf(made.op_id) !== -1 ? [made, removed] : [];
+        }
+
+        /**
+         * Delete a Passage, cancelling what was never sent. Resolves null when
+         * the capture itself was never sent.
+         * @param {unknown} passageId
+         * @param {unknown} [context] `{work_id, label}`
+         * @returns {Promise<PrksStoredOperation | null>}
+         */
+        function deletePassage(passageId, context) {
+            const src = isPlainObject(context) ? context : {};
+            if (!isNonBlankString(passageId) || !isNonBlankString(src.work_id)) {
+                return Promise.reject(passageRefusal('Invalid Passage.'));
+            }
+            const shown = Object.assign({ work_id: src.work_id }, deleteContext(src.label));
+            return runIntent(
+                async (request, setResult) => {
+                    const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                    assertWorkIsNotBeingDeleted(rows, shown.work_id, 'changed');
+                    const mine = operationsNamingPassage(rows, passageId);
+                    const already = mine.find(row => row.operation === 'DELETE_PASSAGE');
+                    if (already) { setResult(already); return; }
+                    const neverSent = (/** @type {PrksStoredOperation} */ row) =>
+                        row.status === STATUS_PENDING && !row.attempt_count;
+                    /* A correction names the Passage; the server refuses one that names a Passage it no longer holds. */
+                    const corrections = rows.filter(row => !!row && row.operation === 'CREATE_PASSAGE' &&
+                        row.status !== STATUS_ACKNOWLEDGED && row.status !== STATUS_CONFLICT &&
+                        row.payload.corrects_passage_id === passageId);
+                    const creation = mine.find(row => row.operation === 'CREATE_PASSAGE');
+                    if (creation && mine.every(neverSent) && !corrections.length) {
+                        for (const row of mine) await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+                        for (const row of keptAnnotationWrites(rows, creation)) {
+                            await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+                        }
+                        setResult(null);
+                        return;
+                    }
+                    /* Only the capture must succeed. Titles and corrections that were
+                     * sent must settle first: the family's `readyToSend` orders them. */
+                    /** @type {string[]} */
+                    const waitFor = [];
+                    for (const row of mine) {
+                        if (row.operation === 'CREATE_PASSAGE') {
+                            waitFor.push(row.op_id);
+                        } else if (neverSent(row)) {
+                            await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+                        }
+                    }
+                    setResult(await insertEnvelopeIn(request, {
+                        operation: 'DELETE_PASSAGE', entity_type: 'passage',
+                        entity_id: passageId, payload: {},
+                        base_revision: null, depends_on: waitFor,
+                    }, shown));
                 });
         }
 
@@ -7339,6 +7789,7 @@
             createPosition: createPosition,
             savePositionFields: savePositionFields,
             deletePosition: deletePosition,
+            createPassage, savePassageTitle, deletePassage,
             createProject, createProjectQuestion, saveProjectRecord, moveProjectQuestion, createProjectLink,
             deleteProjectRecord, renameProjectLink, noteProjectReadAbsent, projectFieldReading,
             createArgument: createArgument,

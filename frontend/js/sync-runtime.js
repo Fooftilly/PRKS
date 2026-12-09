@@ -672,6 +672,9 @@
             CREATE_POSITION: root.prksPositionCreateSyncHandler,
             SET_POSITION_FIELD: root.prksPositionFieldSyncHandler,
             DELETE_POSITION: root.prksPositionDeleteSyncHandler,
+            CREATE_PASSAGE: root.prksPassageCreateSyncHandler,
+            SET_PASSAGE_FIELDS: root.prksPassageFieldsSyncHandler,
+            DELETE_PASSAGE: root.prksPassageDeleteSyncHandler,
             // Arguments and Stances. Construction carries the initial
             // sources and targets, so the server can never acknowledge a
             // half-connected record. The two lists are AGGREGATES, and

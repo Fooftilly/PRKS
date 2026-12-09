@@ -16,6 +16,10 @@ interface PrksServerRead {
   readonly cacheStart: number | null
   /** Deletions this page began before the request: their own fences do not refuse the answer. */
   readonly afterSweeps?: readonly string[]
+  /** The order this page took the mark in. */
+  readonly page?: number
+  /** The answer replaces a 404: the cache refuses every later answer to a read begun up to `cacheStart`. */
+  readonly fencesEarlier?: boolean
 }
 
 /** An entity snapshot as offline-store.js keeps it. */
@@ -40,6 +44,7 @@ interface PrksCacheEntities {
   'work-metadata-state': PrksFieldRevisions
   'folder-state': PrksFieldRevisions
   'position-state': PrksFieldRevisions
+  'work-passages': PrksRow[]
   'argument-state': PrksArgumentState
   'concept-state': PrksConceptState
   'playlist-state': PrksPlaylistState
@@ -125,6 +130,9 @@ interface PrksCacheUnit {
   deleteEntitiesByKind(kind: string, sweep?: string, since?: number | null, keep?: readonly string[]): Promise<boolean>
   putList(listKey: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, serverRead?: PrksServerRead | null, basis?: { readonly readClock?: number | null } | null): Promise<boolean>
   deleteList(listKey: string, sweep?: string, since?: number | null): Promise<boolean>
+  /** Refuses later answers to reads begun before cache clock `upTo`; the value stays. */
+  fenceEntity(kind: string, id: string, upTo: number): Promise<boolean>
+  fenceList(listKey: string, upTo: number): Promise<boolean>
   /** Runs `fn` after the commit, never when it does not commit. */
   afterCommit(fn: () => void): void
   commit(): Promise<PrksCacheUnitOutcome>
@@ -321,6 +329,11 @@ interface PrksPositionAck extends PrksAckBase {
   readonly position_id: string
   readonly position?: PrksRow
   readonly field?: unknown
+}
+
+interface PrksPassageAck extends PrksAckBase {
+  readonly passage_id: string
+  readonly passage?: PrksRow
 }
 
 interface PrksArgumentAck extends PrksAckBase {

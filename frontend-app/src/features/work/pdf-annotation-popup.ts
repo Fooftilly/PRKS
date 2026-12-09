@@ -8,6 +8,7 @@ import { h, reactive, render } from 'vue'
 import {
   intentCloseWorkPdfAnnotationPopup,
   intentDeleteWorkPdfAnnotationPopup,
+  intentQuoteWorkPdfAnnotationPopup,
   intentSaveWorkPdfAnnotationComment,
   readWorkPdfAnnotationPopup,
   type WorkPdfAnnotationPopupCapture,
@@ -50,6 +51,7 @@ function emptyView(): AnnotationPopupView {
     pageIndex: null,
     generation: null,
     deletable: false,
+    quotable: false,
   }
 }
 
@@ -139,6 +141,7 @@ function applyRead(state: AnnotationPopupView, ctx: AnnotationPopupOwner): void 
   state.pageIndex = read.pageIndex
   state.generation = typeof ctx.generation === 'number' ? ctx.generation : null
   state.deletable = read.deletable
+  state.quotable = read.quotable
 }
 
 export function syncWorkPdfAnnotationPopup(ctx: AnnotationPopupOwner | null | undefined): boolean {
@@ -185,6 +188,10 @@ export function syncWorkPdfAnnotationPopup(ctx: AnnotationPopupOwner | null | un
         onDelete: (ticket: WorkPdfAnnotationPopupCapture) => {
           const owner = owners.get(tabId)
           if (owner) intentDeleteWorkPdfAnnotationPopup(owner, ticket)
+        },
+        onPassage: (ticket: WorkPdfAnnotationPopupCapture) => {
+          const owner = owners.get(tabId)
+          return owner ? intentQuoteWorkPdfAnnotationPopup(owner, ticket) : false
         },
       }),
       host,

@@ -2162,6 +2162,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/works/{work_id}/passage-ids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        /** The ids of the Passages on a Work's files */
+        get: operations["listWorkPassageIds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/works/{work_id}/passages": {
         parameters: {
             query?: never;
@@ -2860,6 +2879,11 @@ export interface components {
             /** Asset Id */
             asset_id: string;
             /**
+             * Content Url
+             * @description Serves the bytes that hold this document now. A reader that shows other bytes MUST NOT capture with this `document_version`.
+             */
+            content_url: string;
+            /**
              * Document Version
              * @description Names the document the file holds now; a capture sends it back as `base_document_version`.
              */
@@ -2871,6 +2895,11 @@ export interface components {
              * @description The label each page shows now, by page index. Empty when the labels together are longer than 1,000,000 characters; a capture still stores the labels of its pages.
              */
             page_labels: string[];
+            /**
+             * Source Sha256
+             * @description The `source_sha256` of a Passage captured on this document.
+             */
+            source_sha256: string;
         };
         AssignedTag: {
             /** Relation Revision */
@@ -7903,6 +7932,11 @@ export interface components {
             /** Work Id */
             work_id: string;
         };
+        /** @description ``GET /api/works/{id}/passage-ids``: what a delete of the Work removes, without reading its files. */
+        WorkPassageIds: {
+            /** Ids */
+            ids: string[];
+        };
         /**
          * @description ``PATCH /api/works/:id``: the fields sent change; the others are kept.
          *
@@ -8612,6 +8646,7 @@ export type WorkMergeRequest = components['schemas']['WorkMergeRequest'];
 export type WorkMetadataFields = components['schemas']['WorkMetadataFields'];
 export type WorkMetadataState = components['schemas']['WorkMetadataState'];
 export type WorkNotesState = components['schemas']['WorkNotesState'];
+export type WorkPassageIds = components['schemas']['WorkPassageIds'];
 export type WorkPatch = components['schemas']['WorkPatch'];
 export type WorkPeopleState = components['schemas']['WorkPeopleState'];
 export type WorkPlaylistState = components['schemas']['WorkPlaylistState'];
@@ -16040,6 +16075,40 @@ export interface operations {
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    listWorkPassageIds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description By id. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkPassageIds"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Work. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
         };
     };
     listWorkPassages: {

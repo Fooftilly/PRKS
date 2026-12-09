@@ -179,11 +179,25 @@ function testLockedAnnotationIsNotDeletable() {
     runtime.destroy();
 }
 
+function testOnlyTextMarkupOffersAPassage() {
+    const runtime = createWorkPdfRuntime({ workId: 'work-a' });
+    runtime.viewer = viewerStub('v1');
+    runtime.openAnnotationPopup({ annId: 'square', comment: '', pageIndex: 0 });
+    assertEq('a shape offers no Passage', runtime.readAnnotationPopup().quotable, false);
+    runtime.closeAnnotationPopup('square');
+    runtime.openAnnotationPopup({ annId: 'mark', comment: '', pageIndex: 0, quotable: true });
+    assertEq('text markup offers a Passage', runtime.readAnnotationPopup().quotable, true);
+    runtime.closeAnnotationPopup('mark');
+    assertEq('a closed popup offers nothing', runtime.readAnnotationPopup().quotable, false);
+    runtime.destroy();
+}
+
 testOpenAndCloseDoNotReplaceTheViewer();
 testStaleCompletionDoesNotMatchPopupB();
 testMainAndSecondarySessionsStayApart();
 testCloseOtherIdDoesNotClearTheOpenPopup();
 testLockedAnnotationIsNotDeletable();
+testOnlyTextMarkupOffersAPassage();
 
 console.log(passed + ' passed, ' + failed + ' failed');
 if (failed) process.exit(1);

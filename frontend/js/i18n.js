@@ -1522,6 +1522,69 @@ var prksI18nRuntime = (function() {
 				"removeFailed": "Could not remove link."
 			}
 		},
+		"./locales/en/passages.json": {
+			title: "Passages",
+			hint: "Select text in the PDF and choose Save as Passage.",
+			unread: "PRKS could not read the saved Passages.",
+			discardTitle: "Discard the title?",
+			discardBody: "Your unsaved Passage title will be discarded.",
+			queueUnread: "PRKS could not read the changes that wait to sync.",
+			waiting: "Waiting to sync",
+			transcription: "Transcription",
+			replaced: "The file was replaced after this capture",
+			page: "Page {{label}} (PDF {{page}})",
+			pages: "Pages {{first}}–{{last}} (PDF {{page}}–{{lastPage}})",
+			nowPage: "Now page {{label}}",
+			nowPages: "Now pages {{first}}–{{last}}",
+			unlabeledPage: "PDF {{page}}",
+			pdfPage: "PDF page {{page}}",
+			pdfPages: "PDF pages {{page}}–{{lastPage}}",
+			wholeQuote: "Show the whole quote",
+			goTo: "Go to page",
+			goToNamed: "Go to the page of {{name}}",
+			rename: "Title",
+			renameNamed: "Edit the title of {{name}}",
+			titleLabel: "Title",
+			titleTooLong: "The title is too long. Make it shorter.",
+			save: "Save",
+			saving: "Saving…",
+			cancel: "Cancel",
+			"delete": "Delete",
+			deleteNamed: "Delete {{name}}",
+			untitled: "the Passage “{{quote}}”",
+			notSaved: "The title was not saved.",
+			notDeleted: "The Passage was not deleted.",
+			notShown: "The reader does not show this file now.",
+			stranded: {
+				"gone": "This Passage was deleted in another place. Your unsaved title is below. Copy it before you discard it.",
+				"copy": "Copy text",
+				"discard": "Discard",
+				"discardConfirm": {
+					"title": "Discard this unsaved title?",
+					"message": "The title is not saved in any other place."
+				}
+			},
+			blocked: {
+				"busy": "An earlier change of this title is syncing or needs your decision.",
+				"deleting": "PRKS is deleting what this change names.",
+				"dependency": "A change that this one needs was not saved on the server.",
+				"invalid": "PRKS cannot save this as it is."
+			},
+			deleteDialog: {
+				"title": "Delete this Passage?",
+				"message": "PRKS deletes the Passage “{{quote}}”. The PDF and its annotations do not change.",
+				"confirm": "Delete Passage"
+			},
+			capture: {
+				"action": "Save as Passage",
+				"busy": "Saving as Passage…",
+				"failed": "The Passage was not saved",
+				"refused": "PRKS could not save this Passage.",
+				"nothing": "The selection has no text that PRKS can save.",
+				"noDocument": "PRKS has not read this file yet. Connect to the server and open the Work again.",
+				"annotationUnsaved": "The annotation was not saved, so PRKS cannot save its text as a Passage."
+			}
+		},
 		"./locales/en/people.json": {
 			index: {
 				"unavailable": "People not available offline",
@@ -3050,6 +3113,8 @@ var prksI18nRuntime = (function() {
 				"fileIn": "File in {{where}}",
 				"removeFromFolder": "Remove from its folder",
 				"createPosition": "Create position \"{{name}}\"",
+				"createPassage": "Save passage \"{{quote}}\"",
+				"passageTitle": "Passage title",
 				"createArgument": "Create argument \"{{name}}\" with {{sources}} and {{targets}}",
 				"createStance": "Create stance \"{{name}}\" with {{sources}} and {{targets}}",
 				"replaceSources_one": "Replace ordered source list with {{count}} source",
@@ -3083,6 +3148,8 @@ var prksI18nRuntime = (function() {
 				"deleteFolderUnnamed": "Delete a folder",
 				"deletePosition": "Delete position \"{{name}}\"",
 				"deletePositionUnnamed": "Delete a position",
+				"deletePassage": "Delete passage \"{{name}}\"",
+				"deletePassageUnnamed": "Delete a passage",
 				"deleteArgument": "Delete argument or stance \"{{name}}\"",
 				"deleteArgumentUnnamed": "Delete an argument or stance",
 				"deleteConcept": "Delete concept \"{{name}}\"",
@@ -3142,6 +3209,17 @@ var prksI18nRuntime = (function() {
 				"entityNotFound": "It no longer exists on the server.",
 				"invalidEnvelope": "The server does not accept one of its values. A name or text may be too long.",
 				"concept": { "parentNotFound": "A concept it would go under no longer exists." },
+				"passage": {
+					"sourceChanged": "The file or its page labels changed before the passage was saved. Capture the passage again.",
+					"sourceNotFound": "The file of this passage no longer exists on the server.",
+					"sourceUnavailable": "The file of this passage is in the trash or is not stored yet.",
+					"sourceUnreadable": "The server cannot read this file as a PDF.",
+					"correctedNotFound": "The passage it corrects is no longer on this file.",
+					"annotationNotFound": "The annotation it was made from is no longer on this file.",
+					"tooMany": "This file has too many passages.",
+					"pageOutOfRange": "The file on the server does not have these pages.",
+					"titleChanged": "The title of this passage changed somewhere else."
+				},
 				"folder": {
 					"parentNotFound": "The folder it would go inside no longer exists.",
 					"parentCycle": "That would put the folder inside one of its own subfolders."
@@ -3552,6 +3630,9 @@ var prksI18nRuntime = (function() {
 			"delete": {
 				"title": "Delete file?",
 				"message": "This permanently deletes the file and cannot be undone, and unsaved Research Notes and Reminders text for it can be lost. Once the deletion is confirmed, drafts this browser kept for the file are removed where that is safe; a draft another open or unresponsive tab still holds stays until it can be removed safely.",
+				"passages_one": "It also deletes {{count}} Passage on its files.",
+				"passages_other": "It also deletes {{count}} Passages on its files.",
+				"passagesUnknown": "It also deletes any Passages on its files.",
 				"confirm": "Delete file",
 				"failed": "Error deleting file!"
 			},

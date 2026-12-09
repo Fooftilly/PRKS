@@ -18,6 +18,7 @@ from backend.domain.entity_ids import generate
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
+from backend.domain.objects.content_url import asset_content_url
 from backend.domain.page_labels import commands as page_labels
 from backend.domain.passages import passages, rules
 from backend.domain.request_outcomes import RequestKey
@@ -69,6 +70,11 @@ def of_work(db: Database, ctx: RequestContext, storage: StorageBackend,
     return None if found is None else _with_current_labels(db, ctx, storage, found)
 
 
+def ids_of_work(db: Database, ctx: RequestContext, work_id: Optional[str]) -> Optional[list[str]]:
+    wid = _id(work_id)
+    return library_query(db, ctx, lambda scope: passages.ids_of_work(scope, wid))
+
+
 def detail(db: Database, ctx: RequestContext, storage: StorageBackend,
            passage_id: Optional[str]) -> Optional[dict[str, Any]]:
     pid = _id(passage_id)
@@ -95,7 +101,8 @@ def pages(db: Database, ctx: RequestContext, storage: StorageBackend,
         if not held():
             return None
         raise passages.refuse(passages.SOURCE_UNREADABLE)
-    return {"asset_id": aid, "document_version": seen.version[1], "page_count": seen.page_count,
+    return {"asset_id": aid, "document_version": seen.version[1], "source_sha256": seen.version[0],
+            "content_url": asset_content_url(aid, seen.content_sha256), "page_count": seen.page_count,
             "page_labels": seen.listed(rules.LISTED_LABEL_CHARS_MAX) or []}
 
 

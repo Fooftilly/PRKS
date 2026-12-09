@@ -241,6 +241,7 @@
             custom: null,
             docId: null,
             deletable: false,
+            quotable: false,
         };
     }
 
@@ -877,6 +878,7 @@
                 meta: popup.open ? String(popup.meta || '') : '',
                 epoch: typeof popup.epoch === 'number' ? popup.epoch : 0,
                 deletable: !!(popup.open && popup.deletable),
+                quotable: !!(popup.open && popup.quotable),
             };
         };
 
@@ -893,8 +895,10 @@
                 popup.comment = info.comment == null ? '' : String(info.comment);
                 popup.custom = null;
                 popup.deletable = info.deletable === true;
-            } else if (typeof info.deletable === 'boolean') {
-                popup.deletable = info.deletable;
+                popup.quotable = info.quotable === true;
+            } else {
+                if (typeof info.deletable === 'boolean') popup.deletable = info.deletable;
+                if (typeof info.quotable === 'boolean') popup.quotable = info.quotable;
             }
             if (info.pageIndex != null && Number.isFinite(Number(info.pageIndex))) {
                 popup.pageIndex = Number(info.pageIndex);
@@ -922,6 +926,7 @@
             popup.custom = null;
             popup.docId = null;
             popup.deletable = false;
+            popup.quotable = false;
             publishAnnotationEditorState();
             // Closing discards any unsaved comment draft in the popup.
             if (typeof runtime._onAnnotationPopupClosed === 'function') {

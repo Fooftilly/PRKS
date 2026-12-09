@@ -1198,6 +1198,57 @@ export interface MessageParams {
   'panel.roles.unlinkMessage': { file: string | number; role: string | number }
   'panel.roles.unlinkTitle': never
   'panel.useDetails': never
+  'passages.blocked.busy': never
+  'passages.blocked.deleting': never
+  'passages.blocked.dependency': never
+  'passages.blocked.invalid': never
+  'passages.cancel': never
+  'passages.capture.action': never
+  'passages.capture.annotationUnsaved': never
+  'passages.capture.busy': never
+  'passages.capture.failed': never
+  'passages.capture.noDocument': never
+  'passages.capture.nothing': never
+  'passages.capture.refused': never
+  'passages.delete': never
+  'passages.deleteDialog.confirm': never
+  'passages.deleteDialog.message': { quote: string | number }
+  'passages.deleteDialog.title': never
+  'passages.deleteNamed': { name: string | number }
+  'passages.discardBody': never
+  'passages.discardTitle': never
+  'passages.goTo': never
+  'passages.goToNamed': { name: string | number }
+  'passages.hint': never
+  'passages.notDeleted': never
+  'passages.notSaved': never
+  'passages.notShown': never
+  'passages.nowPage': { label: string | number }
+  'passages.nowPages': { first: string | number; last: string | number }
+  'passages.page': { label: string | number; page: string | number }
+  'passages.pages': { first: string | number; last: string | number; lastPage: string | number; page: string | number }
+  'passages.pdfPage': { page: string | number }
+  'passages.pdfPages': { lastPage: string | number; page: string | number }
+  'passages.queueUnread': never
+  'passages.rename': never
+  'passages.renameNamed': { name: string | number }
+  'passages.replaced': never
+  'passages.save': never
+  'passages.saving': never
+  'passages.stranded.copy': never
+  'passages.stranded.discard': never
+  'passages.stranded.discardConfirm.message': never
+  'passages.stranded.discardConfirm.title': never
+  'passages.stranded.gone': never
+  'passages.title': never
+  'passages.titleLabel': never
+  'passages.titleTooLong': never
+  'passages.transcription': never
+  'passages.unlabeledPage': { page: string | number }
+  'passages.unread': never
+  'passages.untitled': { quote: string | number }
+  'passages.waiting': never
+  'passages.wholeQuote': never
   'people.date.bc': { year: string | number }
   'people.date.long': { day: string | number; month: string | number; year: string | number }
   'people.delete.alreadyDeleting': never
@@ -2419,6 +2470,7 @@ export interface MessageParams {
   'sync.op.createFolder': { name: string | number }
   'sync.op.createGroup': { name: string | number }
   'sync.op.createOpenProblem': { name: string | number }
+  'sync.op.createPassage': { quote: string | number }
   'sync.op.createPerson': { who: string | number }
   'sync.op.createPlaylist': { name: string | number }
   'sync.op.createPosition': { name: string | number }
@@ -2439,6 +2491,8 @@ export interface MessageParams {
   'sync.op.deleteFolderUnnamed': never
   'sync.op.deleteGroup': { name: string | number }
   'sync.op.deleteGroupUnnamed': never
+  'sync.op.deletePassage': { name: string | number }
+  'sync.op.deletePassageUnnamed': never
   'sync.op.deletePerson': { name: string | number }
   'sync.op.deletePersonUnnamed': never
   'sync.op.deletePlaylist': { name: string | number }
@@ -2469,6 +2523,7 @@ export interface MessageParams {
   'sync.op.moveProjectQuestion': never
   'sync.op.opened': { title: string | number }
   'sync.op.openedUnnamed': never
+  'sync.op.passageTitle': never
   'sync.op.removeFromFolder': never
   'sync.op.removeFromGroup': { who: string | number }
   'sync.op.removeFromPlaylist': never
@@ -2500,6 +2555,15 @@ export interface MessageParams {
   'sync.refusal.nameTaken': never
   'sync.refusal.parentCycle': never
   'sync.refusal.parentNotFound': never
+  'sync.refusal.passage.annotationNotFound': never
+  'sync.refusal.passage.correctedNotFound': never
+  'sync.refusal.passage.pageOutOfRange': never
+  'sync.refusal.passage.sourceChanged': never
+  'sync.refusal.passage.sourceNotFound': never
+  'sync.refusal.passage.sourceUnavailable': never
+  'sync.refusal.passage.sourceUnreadable': never
+  'sync.refusal.passage.titleChanged': never
+  'sync.refusal.passage.tooMany': never
   'sync.refusal.personHasLinks': never
   'sync.refusal.personMerged': never
   'sync.refusal.personNotFound': never
@@ -2673,6 +2737,8 @@ export interface MessageParams {
   'work.delete.confirm': never
   'work.delete.failed': never
   'work.delete.message': never
+  'work.delete.passages': { count: number }
+  'work.delete.passagesUnknown': never
   'work.delete.title': never
   'work.lookup.busy': never
   'work.lookup.conflict': { date: string | number; year: string | number }

@@ -1,0 +1,117 @@
+"""PDF reader: "Save as Passage" on a text selection (#50)."""
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "tools" / "pdf-viewer" / "src"
+BUNDLE = ROOT / "frontend" / "vendor" / "prks-pdf-viewer" / "prks-pdf-viewer.js"
+SELFTEST = ROOT / "tests" / "browser" / "run_pdf_passage_selection_selftest.js"
+WORKS_PDF = ROOT / "frontend" / "js" / "components" / "works-pdf.js"
+
+
+def _annotation_quote(source):
+    quote = source[source.index("window.savePdfAnnotationAsPassage = async function"):]
+    body = quote.index("async function prksQuotePdfAnnotation(")
+    return quote[: quote.index("\n}\n", body)]
+
+
+class PdfViewerPassageTests(unittest.TestCase):
+    def test_selection_rules_in_node(self):
+        node = shutil.which("node")
+        assert node is not None, "Node is required for the Passage selection tests"
+        result = subprocess.run([node, str(SELFTEST)], cwd=ROOT, capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + "\n" + result.stderr)
+        self.assertIn(" passed, 0 failed", result.stdout)
+
+    def test_rules_load_without_react(self):
+        # The Node selftest imports this file alone, with no node_modules.
+        self.assertNotIn("import ", (SRC / "passage-selection.ts").read_text(encoding="utf-8"))
+
+    def test_the_control_exists_only_when_the_host_saves_passages(self):
+        menu = (SRC / "selection-menu.tsx").read_text(encoding="utf-8")
+        self.assertIn("{onPassageCaptureRequest && passageCaptureLabel ? (", menu)
+        # The host gives the words from the message catalog.
+        self.assertIn("onActivate={capture}", menu)
+        self.assertIn("const captureLabel = (capturing && passageCaptureBusyLabel) || passageCaptureLabel;", menu)
+        self.assertNotIn("Save as Passage", menu)
+        # The viewer hands over the selection; it never writes a Passage.
+        for name in ("selection-menu.tsx", "viewer.tsx", "controller.ts"):
+            self.assertNotIn("/api/passages", (SRC / name).read_text(encoding="utf-8"), name)
+        self.assertIn("passageCaptureLabel", BUNDLE.read_text(encoding="utf-8"))
+
+    def test_the_control_is_busy_while_the_text_is_read(self):
+        menu = (SRC / "selection-menu.tsx").read_text(encoding="utf-8")
+        self.assertIn("useRef(oneCaptureAtATime(setCapturing))", menu)
+        self.assertIn("busy={capturing}", menu)
+        button = (SRC / "floating-menu.tsx").read_text(encoding="utf-8")
+        self.assertIn("disabled={busy}", button)
+        self.assertIn("aria-busy={busy || undefined}", button)
+        self.assertIn("passageCaptureBusyLabel", BUNDLE.read_text(encoding="utf-8"))
+
+    def test_the_selection_stays_until_the_host_saved_that_capture(self):
+        menu = (SRC / "selection-menu.tsx").read_text(encoding="utf-8")
+        self.assertIn("if (saved && sameSelection(scope.getFormattedSelection() || [], formatted)) scope.clear();", menu)
+        self.assertNotIn("if (selection) scope.clear();", menu)
+
+    def test_reader_saves_through_the_durable_writer_for_the_document_it_shows(self):
+        source = WORKS_PDF.read_text(encoding="utf-8")
+        mount = source[source.index("async function prksMountPdfViewer("):]
+        mount = mount[: mount.index("\n}\n")]
+        self.assertIn("onPassageCaptureRequest: prksPdfPassageCaptureRequest(ctx, work, runtime, generation)", mount)
+        self.assertIn("prksReadPdfPassageSource(work.file_path, runtime);", mount)
+        remount = source[source.index("async function remountPdfViewerAfterCowRetarget("):]
+        remount = remount[: remount.index("prksAttachPdfSearch(ctx, runtime, newViewer")]
+        self.assertIn("onPassageCaptureRequest: prksPdfPassageCaptureRequest(ctx, work, runtime, ctx.generation)", remount)
+        self.assertIn("prksReadPdfPassageSource(newPath, runtime);", remount)
+        for part in (mount, remount):
+            self.assertIn("passageCaptureLabel: prksI18n.t('passages.capture.action'),", part)
+            self.assertIn("passageCaptureBusyLabel: prksI18n.t('passages.capture.busy'),", part)
+        capture = source[source.index("function prksPdfPassageCaptureRequest("):]
+        capture = capture[: capture.index("\n}\n")]
+        self.assertIn("runtime.mode !== 'work'", capture)
+        self.assertIn("return prksSavePdfPassage(work.id, runtime, selection, undefined, function () {", capture)
+        self.assertNotIn("return;", capture)
+        save = source[source.index("function prksSavePdfPassage("):]
+        save = save[: save.index("\n}\n")]
+        self.assertIn("return window.prksCreatePassageDurably(capture).then(function () { return true; }, function (err) {", save)
+        self.assertNotIn("prksRequest(", save)
+
+    def test_an_annotation_is_quoted_through_the_same_writer_and_named(self):
+        source = WORKS_PDF.read_text(encoding="utf-8")
+        quote = _annotation_quote(source)
+        self.assertIn("pdf.mode !== 'work'", quote)
+        self.assertIn("pdf.viewer !== viewer", quote)
+        self.assertIn("prksAnnotationPopupGenerationCurrent(owner, ticket)", quote)
+        self.assertIn("}, ticket.annId,", quote)
+        self.assertNotIn("prksRequest(", quote)
+
+    def test_an_annotation_is_quoted_only_after_its_own_write_is_stored(self):
+        source = WORKS_PDF.read_text(encoding="utf-8")
+        quote = _annotation_quote(source)
+        stored = quote.index("await pdf._annotationDurableWriteChain")
+        self.assertLess(stored, quote.index("pdf.viewer !== viewer"))
+        self.assertLess(stored, quote.index("prksSavePdfPassage("))
+
+
+    def test_the_runtime_names_a_highlight_whose_create_failed(self):
+        source = WORKS_PDF.read_text(encoding="utf-8")
+        hook = source[source.index("runtime.annotationUnsaved = function (annId) {"):]
+        hook = hook[: hook.index("};")]
+        self.assertIn("localSaveFailures.get(", hook)
+        self.assertIn("failure.created", hook)
+
+    def test_a_saved_export_reads_the_document_again(self):
+        # The export changes the bytes and can move them to a new key: the held
+        # and cached document must follow, or a capture names the old one.
+        source = WORKS_PDF.read_text(encoding="utf-8")
+        export = source[source.index("async function exportAndPersistPdfCopy("):]
+        export = export[: export.index("async function restoreEffectiveViewerAnnotations(")]
+        done = export[export.index("if (cowRemountFailed) {"):]
+        self.assertIn("prksReadPdfPassageSource(runtime.filePath, runtime, true);", done)
+        self.assertEqual(export.count("prksReadPdfPassageSource("), 1, "one read decides after the export")
+
+
+if __name__ == "__main__":
+    unittest.main()

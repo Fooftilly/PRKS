@@ -296,6 +296,27 @@
         // a newer snapshot replaces them. Offline fallback never serves them.
         /** @type {Set<string>} */
         const ineligibleLists = new Set();
+        const CACHE_DROP_ATTEMPTS = 4;
+        // Keys a 404 answered, by `absenceKey`: the last read mark this page
+        // had taken when the answer arrived, the cache clock then (null until
+        // read, or unknown), and the release of the key's block. Until a drop
+        // of the key commits, a server answer or a patch is written only when
+        // its read began after the answer: a 200 begun earlier may have seen
+        // the server before the deletion. A later 404 of the key takes over
+        // the record and its release.
+        /** @type {Map<string, PrksAbsence>} */
+        const answeredAbsent = new Map();
+        /** @typedef {{ clock: number | null, readonly page: number, release: (() => void) | null }} PrksAbsence */
+        let pageMarks = 0;
+        /* The cache cleanup that decides each `cleanupKey` now. A write that
+         * settles the key ends it. */
+        /** @typedef {{ settled: boolean }} PrksCleanup */
+        /** @type {Map<string, PrksCleanup>} */
+        const cleanups = new Map();
+        /* 404 blocks per `absenceKey`: a cache read begun before one may hold
+         * the copy its drop deleted. */
+        /** @type {Map<string, number>} */
+        const absenceBlocks = new Map();
         /** Counts dropUnprovenList fences per list, so a release lifts only its own.
          * @type {Map<string, number>} */
         const listFences = new Map();
@@ -724,39 +745,241 @@
             }
         }
 
+        /** @param {string | null} kind @param {string} key the entity id or the list key */
+        function absenceKey(kind, key) {
+            return kind === null ? 'list\u0000' + key : entityKey(kind, key);
+        }
+
+        /** @param {string | null} kind @param {string} key the entity id or the list key */
+        function blocksOf(kind, key) {
+            return absenceBlocks.get(absenceKey(kind, key)) || 0;
+        }
+
+        /** Whether a cache write may land on `key` while a 404 answer holds it.
+         * This device's own writes carry no read and may. A server answer or
+         * a patch may only when the read it comes from began after the answer.
+         * @param {string} key an `absenceKey`
+         * @param {PrksServerRead | undefined} serverRead
+         * @param {{ readonly readClock?: number | null } | null | undefined} basis
+         */
+        function writeAfterAbsence(key, serverRead, basis) {
+            const answered = answeredAbsent.get(key);
+            if (!answered) return true;
+            if (serverRead && typeof serverRead.page === 'number' && serverRead.page > answered.page) return true;
+            const read = serverRead ? serverRead.cacheStart : basis ? basis.readClock : undefined;
+            if (read === undefined) return true;
+            return typeof answered.clock === 'number' && typeof read === 'number' && read > answered.clock;
+        }
+
+        /** A server answer that replaces a 404 fences, in the cache, the
+         * reads begun up to its start: the 404's record is in this page only.
+         * @param {PrksAbsence | undefined} answered
+         * @param {PrksServerRead | undefined} serverRead
+         * @returns {PrksServerRead | undefined}
+         */
+        function overAbsence(answered, serverRead) {
+            return answered && serverRead ? Object.assign({}, serverRead, { fencesEarlier: true }) : serverRead;
+        }
+
+        /** Whether the write orders every read begun before the 404 in the
+         * cache: a write that is not a server answer fences at its commit,
+         * and a server answer fences up to its start, when that is known.
+         * @param {PrksServerRead | undefined} serverRead
+         */
+        function retiresAbsence(serverRead) {
+            return !serverRead || typeof serverRead.cacheStart === 'number';
+        }
+
         /** Deletes a cached entity (`kind` given) or list in one cache unit,
          * and only while `stale(held)` holds, `held` null when nothing is
-         * cached. The deletion fences reads begun before it. A write that
-         * lands meanwhile makes the unit conflict, and the newer value stays.
+         * cached. The deletion fences reads begun before it. A write that lands
+         * meanwhile makes the unit conflict: the next attempt decides again on
+         * what the cache holds then, so a newer value stays. A drop that never
+         * commits leaves the key unservable here until a server read replaces it.
+         * `absentAt` is the 404's `answeredAbsent` record, cleared when the
+         * drop commits. A copy kept over it gets a fence in the same unit, so
+         * no tab later writes an answer to a read begun before the 404.
          * @param {string | null} kind
          * @param {string} key the entity id or the list key
          * @param {(held: { readonly value: unknown, readonly readClock?: number | null } | null) => boolean} stale
-         * @returns {Promise<void>}
+         * @param {PrksAbsence} [absentAt]
+         * @returns {Promise<'kept' | 'dropped' | 'failed' | 'cancelled'>} `kept` when what the cache holds is not stale
          */
-        async function dropCachedIf(kind, key, stale) {
-            if (!store || typeof store.unit !== 'function') return;
-            const unit = store.unit();
-            try {
-                const held = kind === null ? await unit.getList(key) : await unit.getEntity(kind, key);
-                if (stale(held)) {
-                    if (kind === null) await unit.deleteList(key);
-                    else await unit.deleteEntity(kind, key);
+        async function dropCachedIf(kind, key, stale, absentAt) {
+            if (!store || typeof store.unit !== 'function') return 'failed';
+            const absence = absenceKey(kind, key);
+            const owner = cleanupKey(absence, absentAt !== undefined);
+            /** @type {PrksCleanup} */
+            const cleanup = { settled: false };
+            /* `kept` once a write settled the key after this cleanup began;
+             * `cancelled` once a later 404 or cleanup took it. */
+            const decided = function () {
+                if (absentAt !== undefined) {
+                    const now = answeredAbsent.get(absence);
+                    if (now === undefined) return 'kept';
+                    if (now !== absentAt) return 'cancelled';
                 }
-                await unit.commit();
-            } catch (_e) { /* the row stays; a read with `validate` still refuses it */ }
+                if (cleanup.settled) return 'kept';
+                return cleanups.get(owner) === cleanup ? null : 'cancelled';
+            };
+            if (absentAt !== undefined && answeredAbsent.get(absence) !== absentAt) {
+                return answeredAbsent.has(absence) ? 'cancelled' : 'kept';
+            }
+            cleanups.set(owner, cleanup);
+            try {
+                for (let attempt = 0; attempt < CACHE_DROP_ATTEMPTS; attempt += 1) {
+                    const before = decided();
+                    if (before) return before;
+                    let outcome = 'failed';
+                    let dropping = false;
+                    try {
+                        const unit = store.unit();
+                        const held = kind === null ? await unit.getList(key) : await unit.getEntity(kind, key);
+                        /* A write proven newer may have landed before the unit read. */
+                        const read = decided();
+                        if (read) return read;
+                        dropping = stale(held);
+                        const upTo = absentAt !== undefined && typeof absentAt.clock === 'number' ? absentAt.clock + 1 : null;
+                        if (!dropping && upTo === null) return 'kept';
+                        if (dropping && kind === null) await unit.deleteList(key);
+                        else if (dropping && kind !== null) await unit.deleteEntity(kind, key);
+                        else if (kind === null) await unit.fenceList(key, /** @type {number} */ (upTo));
+                        else await unit.fenceEntity(kind, key, /** @type {number} */ (upTo));
+                        outcome = await unit.commit();
+                    } catch (_e) { /* fails closed below */ }
+                    if (outcome === 'committed') {
+                        if (absentAt !== undefined && answeredAbsent.get(absence) === absentAt) answeredAbsent.delete(absence);
+                        return dropping ? 'dropped' : 'kept';
+                    }
+                    if (outcome !== 'conflict') break;
+                }
+                const after = decided();
+                if (after) return after;
+                if (kind === null) ineligibleLists.add(key);
+                else ineligibleEntities.add(entityKey(kind, key));
+                return 'failed';
+            } finally {
+                if (cleanups.get(owner) === cleanup) cleanups.delete(owner);
+            }
         }
 
-        /** For a 404: the server holds nothing for the key. A value read or
-         * written after the request began is newer than that answer. With
-         * nothing cached, the deletion still fences an older read's answer.
-         * @param {PrksServerRead | null} mark
+        /** A 404's cleanup and a shape cleanup of one key do not take the
+         * key from each other.
+         * @param {string} absence
+         * @param {boolean} forAbsence
          */
-        function olderThanRead(mark) {
-            const since = mark ? mark.cacheStart : null;
+        function cleanupKey(absence, forAbsence) {
+            return (forAbsence ? '404\u0000' : 'shape\u0000') + absence;
+        }
+
+        /** A write settled `absence`: pending cleanups of it end keeping what
+         * the cache holds.
+         * @param {string} absence
+         */
+        function settleCleanups(absence) {
+            [cleanupKey(absence, true), cleanupKey(absence, false)].forEach(function (owner) {
+                const pending = cleanups.get(owner);
+                if (!pending) return;
+                pending.settled = true;
+                cleanups.delete(owner);
+            });
+        }
+
+        /** Makes `key` unservable here at once. The returned release lifts
+         * that block only while no other block replaced it; a key another
+         * block already held stays as that block leaves it.
+         * @param {string | null} kind
+         * @param {string} key the entity id or the list key
+         * @returns {() => void}
+         */
+        function blockUntilDropped(kind, key) {
+            if (kind === null) {
+                if (ineligibleLists.has(key)) return function () {};
+                const fence = (listFences.get(key) || 0) + 1;
+                listFences.set(key, fence);
+                ineligibleLists.add(key);
+                return function () {
+                    if (listFences.get(key) === fence) ineligibleLists.delete(key);
+                };
+            }
+            const blocked = entityKey(kind, key);
+            if (ineligibleEntities.has(blocked)) return function () {};
+            const owner = {};
+            entityFenceOwners.set(blocked, owner);
+            ineligibleEntities.add(blocked);
+            return function () {
+                if (entityFenceOwners.get(blocked) !== owner) return;
+                entityFenceOwners.delete(blocked);
+                ineligibleEntities.delete(blocked);
+            };
+        }
+
+        /** For a 404: records the answer and blocks the key at once, then
+         * drops the cached copy of `key` unless it is newer than the answer.
+         * The block lifts when the drop commits or keeps a newer copy. The
+         * server answer does not wait on a stalled cache: past the deadline
+         * the drop goes on behind it.
+         * @param {string | null} kind
+         * @param {string} key the entity id or the list key
+         * @returns {Promise<void>}
+         */
+        function dropAfterAbsence(kind, key) {
+            if (!store || typeof store.unit !== 'function') return Promise.resolve();
+            const absence = absenceKey(kind, key);
+            const prior = answeredAbsent.get(absence);
+            /** @type {PrksAbsence} */
+            const answered = { clock: null, page: pageMarks, release: null };
+            if (prior && prior.release) {
+                answered.release = prior.release;
+                prior.release = null;
+            } else {
+                answered.release = blockUntilDropped(kind, key);
+            }
+            answeredAbsent.set(absence, answered);
+            absenceBlocks.set(absence, (absenceBlocks.get(absence) || 0) + 1);
+            const dropped = (async function () {
+                try {
+                    const read = typeof store.readClock === 'function' ? await store.readClock() : null;
+                    if (typeof read === 'number') answered.clock = read;
+                } catch (_e) { /* unknown: no cached copy outlives the answer */ }
+                const outcome = await dropCachedIf(kind, key, olderThanAnswer(answered.clock), answered);
+                if (outcome === 'failed' || outcome === 'cancelled') return;
+                /* Null once a later 404 took the block over. */
+                const release = answered.release;
+                answered.release = null;
+                if (release) release();
+            })();
+            return notLongerThanWatermark(dropped);
+        }
+
+        /** Waits for a cache cleanup up to WATERMARK_TIMEOUT_MS; past that
+         * the cleanup goes on behind the caller.
+         * @param {Promise<unknown>} cleanup
+         * @returns {Promise<void>}
+         */
+        function notLongerThanWatermark(cleanup) {
+            const done = cleanup.then(function () { return undefined; }, function () { return undefined; });
+            if (!setTimer) return done;
+            /** @type {ReturnType<typeof setTimeout> | null} */
+            let timer = null;
+            const late = new Promise(function (resolve) {
+                timer = setTimer(function () { resolve(undefined); }, WATERMARK_TIMEOUT_MS);
+            });
+            return Promise.race([done, late]).finally(function () {
+                if (timer !== null && clearTimer) clearTimer(timer);
+            });
+        }
+
+        /** For a 404 that arrived at cache clock `answered`: only a value read
+         * or written after the answer arrived is newer. A read begun earlier
+         * may have reached the server first, whatever its start mark says.
+         * @param {number | null} answered
+         */
+        function olderThanAnswer(answered) {
             /** @param {{ readonly readClock?: number | null } | null} held */
             return function (held) {
-                return !(held && typeof since === 'number' && typeof held.readClock === 'number' &&
-                    held.readClock > since);
+                return !(held && typeof answered === 'number' && typeof held.readClock === 'number' &&
+                    held.readClock > answered);
             };
         }
 
@@ -798,6 +1021,7 @@
                 !(options2.signal && options2.signal.aborted) &&
                 !isEntityIneligible(kind, id) &&
                 !isDomainBlocked(domain)) {
+                const blocks = blocksOf(kind, id);
                 const repairing = checkMergeRepairs();
                 const known = repairing ? await repairing : true;
                 let cached = null;
@@ -806,14 +1030,14 @@
                     catch (_e) { /* a cache failure keeps the normal read-through path */ }
                 }
                 if (cached && !cachedShapeOk(options2.validate, cached.value)) {
-                    await dropCachedIf(kind, id, failsShape(options2.validate));
+                    await notLongerThanWatermark(dropCachedIf(kind, id, failsShape(options2.validate)));
                     cached = null;
                 }
                 if (cached && state === STATE_OFFLINE &&
                     connectivityGeneration === connectionToken &&
                     currentEntityGeneration(kind, id) === coherenceToken &&
                     currentDomainGeneration(domain) === domainToken &&
-                    !isEntityIneligible(kind, id) &&
+                    !isEntityIneligible(kind, id) && blocksOf(kind, id) === blocks &&
                     !isDomainBlocked(domain) &&
                     !attemptHides(kind, id) && !attemptHidesList('', domain) &&
                     !(options2.signal && options2.signal.aborted)) {
@@ -836,7 +1060,7 @@
                 if (isDomainError(err)) {
                     noteRequestSuccess(networkToken);
                     if (err.status === 404) {
-                        await dropCachedIf(kind, id, olderThanRead(evidence.mark));
+                        await dropAfterAbsence(kind, id);
                         return { value: null, source: 'server', cachedAt: null };
                     }
                     throw err;
@@ -850,6 +1074,7 @@
                 // fallback. Failed probes/offline hints must not.
                 const fallbackOnlineToken = onlineGeneration;
                 if (store) {
+                    const blocks = blocksOf(kind, id);
                     const repairing = checkMergeRepairs();
                     const known = repairing ? await repairing : true;
                     const cached = !known ? null : await store.getEntity(kind, id).catch(function () {
@@ -860,14 +1085,14 @@
                     // resurrect that stale row, even after a sweep unblocks.
                     throwIfSignalAborted(options2.signal);
                     if (cached && !cachedShapeOk(options2.validate, cached.value)) {
-                        await dropCachedIf(kind, id, failsShape(options2.validate));
+                        await notLongerThanWatermark(dropCachedIf(kind, id, failsShape(options2.validate)));
                         return { value: null, source: 'unavailable', cachedAt: null };
                     }
                     if (cached &&
                         onlineGeneration === fallbackOnlineToken &&
                         currentEntityGeneration(kind, id) === coherenceToken &&
                         currentDomainGeneration(domain) === domainToken &&
-                        !isEntityIneligible(kind, id) &&
+                        !isEntityIneligible(kind, id) && blocksOf(kind, id) === blocks &&
                         !isDomainBlocked(domain) &&
                         !attemptHides(kind, id) && !attemptHidesList('', domain)) {
                         reconcileCore.observe(cached.value, readOrderOf(cached));
@@ -931,6 +1156,7 @@
          */
         async function peekEntity(kind, id) {
             if (!store || typeof store.getEntity !== 'function') return null;
+            const blocks = blocksOf(kind, id);
             /* A peek has no network to fall back on: a slow listing is not an absent entity. */
             const repairing = checkMergeRepairs(true);
             const known = repairing ? await repairing : true;
@@ -939,7 +1165,7 @@
             try {
                 const snap = await store.getEntity(kind, id);
                 if (!snap || isEntityIneligible(kind, id) || attemptHides(kind, id) ||
-                    currentEntityGeneration(kind, id) !== generation) return null;
+                    currentEntityGeneration(kind, id) !== generation || blocksOf(kind, id) !== blocks) return null;
                 return snap.value;
             } catch (_e) {
                 return null;
@@ -953,6 +1179,7 @@
          */
         async function peekList(listKey, domain) {
             if (!store || typeof store.getList !== 'function') return null;
+            const blocks = blocksOf(null, listKey);
             const repairing = checkMergeRepairs(true);
             const known = repairing ? await repairing : true;
             if (!known || ineligibleLists.has(listKey) || isDomainBlocked(domain)) return null;
@@ -960,7 +1187,8 @@
             try {
                 const snap = await store.getList(listKey);
                 if (!snap || ineligibleLists.has(listKey) || isDomainBlocked(domain) ||
-                    attemptHidesList(listKey, domain) || currentDomainGeneration(domain) !== generation) return null;
+                    attemptHidesList(listKey, domain) || currentDomainGeneration(domain) !== generation ||
+                    blocksOf(null, listKey) !== blocks) return null;
                 return snap.value;
             } catch (_e) {
                 return null;
@@ -1022,8 +1250,9 @@
          */
         function readMarkNow() {
             const start = lastWatermark;
-            if (!store || typeof store.readClock !== 'function') return { start, cacheStart: null };
-            return readCacheClock(start);
+            const page = (pageMarks += 1);
+            if (!store || typeof store.readClock !== 'function') return { start, cacheStart: null, page };
+            return readCacheClock(start, page);
         }
 
         /** The mark of a read. A read sent after this page began dropping
@@ -1048,9 +1277,9 @@
             return mark instanceof Promise ? mark.then(after) : after(mark);
         }
 
-        /** @param {PrksSyncOrder | null} start @returns {Promise<PrksServerRead>} */
-        async function readCacheClock(start) {
-            if (!store || typeof store.readClock !== 'function') return { start, cacheStart: null };
+        /** @param {PrksSyncOrder | null} start @param {number} page @returns {Promise<PrksServerRead>} */
+        async function readCacheClock(start, page) {
+            if (!store || typeof store.readClock !== 'function') return { start, cacheStart: null, page };
             let timer = null;
             /* A blocked cache must not stall the read; without a clock the
              * answer is written only where no write fenced the key. */
@@ -1059,9 +1288,9 @@
             });
             try {
                 const cacheStart = await Promise.race([Promise.resolve(store.readClock()), late]);
-                return { start, cacheStart: typeof cacheStart === 'number' ? cacheStart : null };
+                return { start, cacheStart: typeof cacheStart === 'number' ? cacheStart : null, page };
             } catch (_e) {
-                return { start, cacheStart: null };
+                return { start, cacheStart: null, page };
             } finally {
                 if (timer !== null && clearTimer) clearTimer(timer);
             }
@@ -1124,7 +1353,7 @@
         const GRAPH_SNAPSHOTS = GRAPH_KINDS.map(kind => [kind, 'snapshot']);
 
         const WORK_KINDS = ['work', 'work-metadata-state', 'work-source-state', 'work-tag-options',
-            'work-people-state', 'work-folder-state', 'work-playlist-state'];
+            'work-people-state', 'work-folder-state', 'work-playlist-state', 'work-passages'];
 
         /* Blocks every domain that can show a Work at once; the promise is
          * whether every sweep succeeded. A failed one keeps the ACK queued:
@@ -1219,6 +1448,7 @@
 
             /** Cache only if no later canonical change has superseded this value.
              * `readOrder` keeps an older read's order on a value rewritten from it.
+             * A patch of a copy read before a 404 drops that copy instead.
              * @param {string} kind
              * @param {string} id
              * @param {unknown} value
@@ -1232,11 +1462,22 @@
                 if (value == null || !store || typeof store.putEntity !== 'function') return Promise.resolve(false);
                 const key = entityKey(kind, id);
                 if (coherenceToken !== currentEntityGeneration(kind, id)) return Promise.resolve(false);
+                if (!writeAfterAbsence(key, serverRead, basis)) {
+                    return serverRead ? Promise.resolve(false) : dropOverAbsence(kind, id);
+                }
+                const absence = answeredAbsent.get(key);
+                const read = overAbsence(absence, serverRead);
                 try {
-                    return Promise.resolve(store.putEntity(kind, id, value, coherenceToken, readOrder || null, serverRead, basis)).then(function (ok) {
+                    return Promise.resolve(store.putEntity(kind, id, value, coherenceToken, readOrder || null, read, basis)).then(function (ok) {
                         if (!ok || coherenceToken !== currentEntityGeneration(kind, id)) return false;
                         afterCommit(function () {
-                            if (coherenceToken === currentEntityGeneration(kind, id)) ineligibleEntities.delete(key);
+                            if (coherenceToken !== currentEntityGeneration(kind, id)) return;
+                            if (answeredAbsent.has(key)) {
+                                if (answeredAbsent.get(key) !== absence || !retiresAbsence(read)) return;
+                                answeredAbsent.delete(key);
+                            }
+                            settleCleanups(key);
+                            ineligibleEntities.delete(key);
                         });
                         return true;
                     }).catch(function () {
@@ -1270,6 +1511,30 @@
              */
             function cachePatchedList(listKey, value, domain, domainToken, envelope) {
                 return cacheListForDomain(listKey, value, domain, domainToken, readOrderOf(envelope), undefined, envelope);
+            }
+
+            /** A patch of a copy read before a 404 this page holds would bring
+             * that copy back. Every patch writer drops the copy instead: an
+             * ACK unit then retires with the key settled, also after the
+             * 404's own cleanup failed. A server answer is refused as before.
+             * @param {string | null} kind
+             * @param {string} key the entity id or the list key
+             * @returns {Promise<boolean>}
+             */
+            function dropOverAbsence(kind, key) {
+                const absence = absenceKey(kind, key);
+                const answered = answeredAbsent.get(absence);
+                const dropped = kind === null ? dropUnprovenList(key) : dropUnprovenEntity(kind, key);
+                return dropped.then(function (ok) {
+                    if (ok) {
+                        afterCommit(function () {
+                            if (answeredAbsent.get(absence) !== answered) return;
+                            answeredAbsent.delete(absence);
+                            settleCleanups(absence);
+                        });
+                    }
+                    return ok;
+                });
             }
 
             /** @type {WeakMap<object, { readonly readClock?: number | null }>} */
@@ -2030,7 +2295,7 @@
                 }
                 if (state) {
                     const next = Object.assign({}, state, source, { revision: result.server_revision });
-                    if (!await cacheEntityIfCurrent('work-source-state', id, next, tokens[1])) return false;
+                    if (!await cachePatchedEntity('work-source-state', id, next, tokens[1], snapshots[1])) return false;
                 }
                 for (const [domain, listKey] of Object.entries(FIELD_PROJECTION_LISTS)) {
                     const token = advanceDomainGeneration(domain);
@@ -3013,6 +3278,121 @@
                 markArgumentsChanged();
                 markResearchGraphCoreChanged();
                 return dropped;
+            }
+
+            /* ---- Passages ------------------------------------------------------ */
+
+            /** @param {PrksSyncOperation} op */
+            function passageWorkOf(op) {
+                const context = op && op.local_context;
+                return context && typeof context.work_id === 'string' ? context.work_id : null;
+            }
+
+            /**
+             * The Works whose cached list can hold the Passage; null when the
+             * cache cannot be read. A Work merge moves a Passage to another
+             * Work, so the Work the operation was queued on is only one of them.
+             * @param {string} id
+             * @param {string | null} queuedWorkId
+             * @returns {Promise<string[] | null>}
+             */
+            async function passageListOwners(id, queuedWorkId) {
+                const owners = new Set(queuedWorkId ? [queuedWorkId] : []);
+                if (store && typeof store.getEntitiesByKind === 'function') {
+                    const cached = await store.getEntitiesByKind('work-passages').catch(function () { return null; });
+                    if (!Array.isArray(cached)) return null;
+                    cached.forEach(function (envelope) {
+                        const rows = envelope && envelope.value;
+                        if (Array.isArray(rows) && rows.some(row => row && row.id === id)) owners.add(String(envelope.id));
+                    });
+                }
+                return Array.from(owners);
+            }
+
+            /** A capture the server has answered.
+             * @param {PrksPassageAck} result
+             * @param {PrksSyncOperation} op
+             */
+            async function reconcileCreatedPassage(result, op) {
+                if (!store || !await store.isAvailable()) return false;
+                const id = result.passage_id;
+                const passage = result.changed ? result.passage : null;
+                const workId = passage && typeof passage.work_id === 'string' ? passage.work_id : passageWorkOf(op);
+                if (!workId) return true;
+                const order = root.prksPassagesInServerOrder;
+                const revision = result.server_revision;
+                if (typeof revision !== 'number') return true;
+                return patchProvenEntity('work-passages', workId, revision, op,
+                    rows => Array.isArray(rows) && rows.some(row => row && row.id === id),
+                    function (rows) {
+                        if (!passage || !Array.isArray(rows) || typeof order !== 'function') return UNSTATED_PATCH;
+                        const corrects = passage.corrects_passage_id;
+                        /* The server lists the corrections of a Passage on that Passage, oldest first. */
+                        return rows.map(function (row) {
+                            if (!row || row.id !== corrects) return row;
+                            const by = /** @type {unknown[]} */ (Array.isArray(row.corrected_by) ? row.corrected_by : []);
+                            return Object.assign({}, row, { corrected_by: by.concat([id]) });
+                        }).concat([passage]).sort(order);
+                    });
+            }
+
+            /** A Passage title the server has answered.
+             * @param {PrksPassageAck} result
+             * @param {PrksSyncOperation} op
+             */
+            async function reconcilePassageFields(result, op) {
+                if (!store || !await store.isAvailable()) return false;
+                const id = result.passage_id;
+                const revision = result.server_revision;
+                const fields = op.payload && /** @type {{title?: unknown} | undefined} */ (op.payload.fields);
+                const title = fields && fields.title;
+                if (typeof revision !== 'number') return true;
+                const owners = await passageListOwners(id, passageWorkOf(op));
+                if (!owners) return false;
+                /** @param {unknown} rows @returns {PrksRow | undefined} */
+                const held = rows => (Array.isArray(rows) ? rows.find(row => row && row.id === id) : undefined);
+                let done = true;
+                for (const workId of owners) {
+                    done = await patchProvenEntity('work-passages', workId, revision, op,
+                        function (rows) {
+                            const row = held(rows);
+                            return !!row && typeof row.revision === 'number' && row.revision >= revision;
+                        },
+                        function (rows) {
+                            const row = held(rows);
+                            /* A revision between the row and the ACK is a title this device never read. */
+                            if (!row || !result.changed || row.revision !== revision - 1 ||
+                                typeof title !== 'string') return UNSTATED_PATCH;
+                            return /** @type {PrksRow[]} */ (rows).map(each => (each === row
+                                ? Object.assign({}, row, { title: title, revision: revision }) : each));
+                        }) && done;
+                }
+                return done;
+            }
+
+            /** A Passage the server has removed.
+             * @param {PrksPassageAck} result
+             * @param {PrksSyncOperation} op
+             */
+            async function reconcileDeletedPassage(result, op) {
+                if (!store || !await store.isAvailable()) return false;
+                const id = result.passage_id;
+                const owners = await passageListOwners(id, passageWorkOf(op));
+                if (!owners) return false;
+                let done = true;
+                for (const workId of owners) {
+                    done = await patchEntity('work-passages', workId, function (rows) {
+                        if (!Array.isArray(rows)) return null;
+                        return rows.filter(row => row && row.id !== id).map(function (row) {
+                            const by = /** @type {unknown[]} */ (Array.isArray(row.corrected_by) ? row.corrected_by : []);
+                            const corrects = row.corrects_passage_id === id;
+                            if (by.indexOf(id) === -1 && !corrects) return row;
+                            return Object.assign({}, row, { corrected_by: by.filter(other => other !== id) },
+                                corrects ? { corrects_passage_id: null } : {});
+                        });
+                    }) && done;
+                }
+                return done;
             }
 
             /* ---- Arguments and Stances ---------------------------------------- */
@@ -4995,12 +5375,25 @@
                 if (!store || typeof store.putList !== 'function') return false;
                 await newerSweepSettled(domain, domainToken, serverRead);
                 if (!domainCacheEligible(domain, domainToken, serverRead)) return false;
+                const absence = absenceKey(null, listKey);
+                if (!writeAfterAbsence(absence, serverRead, basis)) {
+                    return serverRead ? false : dropOverAbsence(null, listKey);
+                }
+                const answered = answeredAbsent.get(absence);
+                const read = overAbsence(answered, serverRead);
                 try {
-                    return Promise.resolve(store.putList(listKey, value, '', readOrder || null, serverRead, basis || null))
+                    return Promise.resolve(store.putList(listKey, value, '', readOrder || null, read, basis || null))
                         .then(function (ok) {
                             if (!ok) return false;
                             if (storedReadStays(domain, domainToken, serverRead)) {
-                                afterCommit(function () { ineligibleLists.delete(listKey); });
+                                afterCommit(function () {
+                                    if (answeredAbsent.has(absence)) {
+                                        if (answeredAbsent.get(absence) !== answered || !retiresAbsence(read)) return;
+                                        answeredAbsent.delete(absence);
+                                    }
+                                    settleCleanups(absence);
+                                    ineligibleLists.delete(listKey);
+                                });
                                 return true;
                             }
                             void invalidateList(listKey);
@@ -5322,7 +5715,10 @@
                 reconcileCreatedPerson,
                 reconcileCreatedPersonGroup,
                 reconcileCreatedPlaylist,
+                reconcileCreatedPassage,
                 reconcileCreatedPosition,
+                reconcileDeletedPassage,
+                reconcilePassageFields,
                 reconcileCreatedTag,
                 reconcileCreatedWork,
                 reconcileDeletedArgument,
@@ -5598,6 +5994,9 @@
         const reconcileCreatedPersonGroup = inAckUnit(scope => scope.reconcileCreatedPersonGroup);
         const reconcileCreatedPlaylist = inAckUnit(scope => scope.reconcileCreatedPlaylist);
         const reconcileCreatedPosition = inAckUnit(scope => scope.reconcileCreatedPosition);
+        const reconcileCreatedPassage = inAckUnit(scope => scope.reconcileCreatedPassage);
+        const reconcilePassageFields = inAckUnit(scope => scope.reconcilePassageFields);
+        const reconcileDeletedPassage = inAckUnit(scope => scope.reconcileDeletedPassage);
         const reconcileCreatedTag = inAckUnit(scope => scope.reconcileCreatedTag);
         const reconcileCreatedWork = inAckUnit(scope => scope.reconcileCreatedWork);
         const reconcileDeletedArgument = inAckUnit(scope => scope.reconcileDeletedArgument);
@@ -6112,6 +6511,7 @@
                 !(options2.signal && options2.signal.aborted) &&
                 !ineligibleLists.has(listKey) &&
                 !isDomainBlocked(domain)) {
+                const blocks = blocksOf(null, listKey);
                 const repairing = checkMergeRepairs();
                 const known = repairing ? await repairing : true;
                 let cached = null;
@@ -6121,13 +6521,13 @@
                 }
                 throwIfSignalAborted(options2.signal);
                 if (cached && !cachedShapeOk(options2.validate, cached.value)) {
-                    await dropCachedIf(null, listKey, failsShape(options2.validate));
+                    await notLongerThanWatermark(dropCachedIf(null, listKey, failsShape(options2.validate)));
                     cached = null;
                 }
                 if (cached && state === STATE_OFFLINE &&
                     connectivityGeneration === connectionToken &&
                     currentDomainGeneration(domain) === domainToken &&
-                    !ineligibleLists.has(listKey) &&
+                    !ineligibleLists.has(listKey) && blocksOf(null, listKey) === blocks &&
                     !isDomainBlocked(domain) &&
                     !attemptHidesList(listKey, domain)) {
                     reconcileCore.observe(cached.value, readOrderOf(cached));
@@ -6149,7 +6549,7 @@
                 if (isDomainError(err)) {
                     noteRequestSuccess(networkToken);
                     if (err.status === 404) {
-                        await dropCachedIf(null, listKey, olderThanRead(evidence.mark));
+                        await dropAfterAbsence(null, listKey);
                         return { value: null, source: 'server', cachedAt: null };
                     }
                     throw err;
@@ -6160,6 +6560,7 @@
                 }
                 const fallbackOnlineToken = onlineGeneration;
                 if (store) {
+                    const blocks = blocksOf(null, listKey);
                     const repairing = checkMergeRepairs();
                     const known = repairing ? await repairing : true;
                     const cached = !known ? null : await store.getList(listKey).catch(function () {
@@ -6170,13 +6571,13 @@
                     // the generation and reachability after the await.
                     throwIfSignalAborted(options2.signal);
                     if (cached && !cachedShapeOk(options2.validate, cached.value)) {
-                        await dropCachedIf(null, listKey, failsShape(options2.validate));
+                        await notLongerThanWatermark(dropCachedIf(null, listKey, failsShape(options2.validate)));
                         return { value: null, source: 'unavailable', cachedAt: null };
                     }
                     if (cached &&
                         onlineGeneration === fallbackOnlineToken &&
                         currentDomainGeneration(domain) === domainToken &&
-                        !ineligibleLists.has(listKey) &&
+                        !ineligibleLists.has(listKey) && blocksOf(null, listKey) === blocks &&
                         !isDomainBlocked(domain) &&
                         !attemptHidesList(listKey, domain)) {
                         reconcileCore.observe(cached.value, readOrderOf(cached));
@@ -6322,6 +6723,9 @@
             reconcileDeletedConcept,
             reconcileCreatedPosition,
             reconcilePositionField,
+            reconcileCreatedPassage,
+            reconcilePassageFields,
+            reconcileDeletedPassage,
             reconcileProjectOperation,
             reconcileDeletedPosition,
             reconcileCreatedArgument,
@@ -6573,6 +6977,9 @@
         prksOfflineReconcileConceptParents: production.reconcileConceptParents,
         prksOfflineReconcileDeletedConcept: production.reconcileDeletedConcept,
         prksOfflineReconcileCreatedPosition: production.reconcileCreatedPosition,
+        prksOfflineReconcileCreatedPassage: production.reconcileCreatedPassage,
+        prksOfflineReconcilePassageFields: production.reconcilePassageFields,
+        prksOfflineReconcileDeletedPassage: production.reconcileDeletedPassage,
         prksOfflineReconcilePositionField: production.reconcilePositionField,
         prksOfflineReconcileProjectOperation: production.reconcileProjectOperation,
         prksOfflineReconcileDeletedPosition: production.reconcileDeletedPosition,

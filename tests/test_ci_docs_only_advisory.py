@@ -1,4 +1,4 @@
-"""Advisory zizmor and E2E selection shadow work skips on vetted docs-only PRs."""
+"""Zizmor always audits; E2E selection shadow skips vetted docs-only PRs."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
 CLASSIFIER = "Classify documentation-only PR (fail closed)"
-CONDITION = "steps.docs-scope.outputs.docs_only != 'true'"
 FAIL_CLOSED_JOB = (
     "!cancelled() && (needs.docs-only-plan.result != 'success' || "
     "needs.docs-only-plan.outputs.docs_only != 'true')"
@@ -29,22 +28,36 @@ def _classifier_run(workflow: dict, job: str) -> dict:
     return steps[0]
 
 
-class AdvisoryDocsOnlyTests(unittest.TestCase):
+class AdvisoryCIContractTests(unittest.TestCase):
     def setUp(self) -> None:
         self.unit_classifier = _classifier_run(_load("test-gate.yml"), "unit-api-contract")
         self.assertEqual(self.unit_classifier["uses"], "./.github/actions/docs-scope")
 
-    def test_zizmor_audit_runs_only_after_a_non_docs_classification(self) -> None:
-        workflow = _load("zizmor.yml")
-        steps = workflow["jobs"]["zizmor"]["steps"]
+    def _assert_zizmor_contract(self, workflow: dict) -> None:
+        job = workflow["jobs"]["zizmor"]
+        steps = job["steps"]
         self.assertEqual(
             [step.get("name") for step in steps],
-            ["Checkout repository", CLASSIFIER, "Audit GitHub Actions workflows"],
+            ["Checkout repository", "Audit GitHub Actions workflows"],
         )
-        self.assertNotIn("if", steps[0])
-        self.assertNotIn("if", steps[1])
-        self.assertEqual(steps[2]["if"], CONDITION)
-        self.assertEqual(_classifier_run(workflow, "zizmor"), self.unit_classifier)
+        self.assertEqual(job["permissions"]["security-events"], "write")
+        self.assertNotIn("if", job)
+        self.assertTrue(all("if" not in step for step in steps))
+        self.assertTrue(all("run" not in step for step in steps))
+        self.assertTrue(all(not step["uses"].startswith("./") for step in steps))
+        self.assertRegex(
+            steps[1]["uses"],
+            r"^zizmorcore/zizmor-action@[0-9a-f]{40}$",
+        )
+
+    def test_zizmor_audit_runs_without_checkout_local_code(self) -> None:
+        self._assert_zizmor_contract(_load("zizmor.yml"))
+
+    def test_zizmor_job_condition_is_rejected(self) -> None:
+        workflow = _load("zizmor.yml")
+        workflow["jobs"]["zizmor"]["if"] = "github.event_name == 'schedule'"
+        with self.assertRaises(AssertionError):
+            self._assert_zizmor_contract(workflow)
 
     def test_shadow_job_needs_a_successful_docs_only_decision_to_skip(self) -> None:
         workflow = _load("e2e-selection-shadow.yml")

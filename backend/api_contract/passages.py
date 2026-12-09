@@ -82,6 +82,9 @@ class AssetPages(BaseModel):
     asset_id: str
     document_version: str = Field(..., description="Names the document the file holds now; a capture sends it "
                                                    "back as `base_document_version`.")
+    source_sha256: str = Field(..., description="The `source_sha256` of a Passage captured on this document.")
+    content_url: str = Field(..., description="Serves the bytes that hold this document now. A reader that shows "
+                                              "other bytes MUST NOT capture with this `document_version`.")
     page_count: int = Field(..., ge=1)
     page_labels: list[str] = Field(..., description="The label each page shows now, by page index. Empty when "
                                                      "the labels together are longer than 1,000,000 characters; "
@@ -117,6 +120,14 @@ class PassageUpdateRequest(BaseModel):
 
     base_revision: int = Field(..., ge=0)
     title: str = omittable()
+
+
+class WorkPassageIds(BaseModel):
+    """``GET /api/works/{id}/passage-ids``: what a delete of the Work removes, without reading its files."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[str]
 
 
 class PassageDeleted(BaseModel):
