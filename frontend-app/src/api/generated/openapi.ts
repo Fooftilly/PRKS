@@ -14174,8 +14174,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
-                "PRKS-Library-Epoch": string;
+                /** @description The Library epoch the client acted on. A request without it, or with another epoch, is refused unless its key has a recorded outcome, which is answered in any epoch. */
+                "PRKS-Library-Epoch"?: string;
+                /** @description A UUID the client makes for this request and keeps across retries. The same key and body answer the recorded outcome and change nothing; another body is refused REQUEST_KEY_REUSED; a closed key is refused REQUEST_CLOSED (POST /api/request-outcomes/{request_key}/close). */
+                "PRKS-Request-Key": string;
             };
             path?: never;
             cookie?: never;
@@ -14186,6 +14188,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same request key and body again: the recorded Saved View; nothing changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedView"];
+                };
+            };
             /** @description Created. */
             201: {
                 headers: {
@@ -14195,7 +14206,7 @@ export interface operations {
                     "application/json": components["schemas"]["SavedView"];
                 };
             };
-            /** @description Domain refusal: wrong type, empty or too long name, or an incomplete or invalid search definition. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description Missing or invalid PRKS-Request-Key, or a domain refusal: wrong type, empty or too long name, or an incomplete or invalid search definition. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -14206,7 +14217,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description Name already used, or the library has the maximum number of Saved Views. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description Request key already used for another request (REQUEST_KEY_REUSED), name already used, or the library has the maximum number of Saved Views. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

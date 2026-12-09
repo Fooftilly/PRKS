@@ -43,6 +43,7 @@ function fakeRecords(overrides: Partial<SavedViewRecords> = {}): SavedViewRecord
     list: vi.fn(async () => [VIEW]),
     get: vi.fn(async () => VIEW),
     create: vi.fn(async () => VIEW),
+    closeCreate: vi.fn(async () => null),
     update: vi.fn(async () => VIEW),
     remove: vi.fn(async () => {}),
     actionMessage: savedViewActionMessage,
