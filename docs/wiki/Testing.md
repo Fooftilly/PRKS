@@ -204,7 +204,7 @@ The candidate ignores a change that is proven inert:
 - a workflow or local action whose YAML nodes are equal, tag and source scalar included (`1`, `true`, `1.0` and `yes` all differ);
 - a change to a gate workflow that only touches its trailing reporting steps: steps at the end of a job that continue on error, whose `id` nothing reads, and that upload no artifact this workflow downloads.
 
-A rename is a change even when the text stays the same: a file that named the old path now names a missing file. The old text is read as the file at its old path.
+A rename is a change even when the text stays the same: a file that named the old path now names a missing file. The old text is read as the file at its old path. Every rule checks both names of a rename, so a shared input or gate harness that is renamed away still relates.
 
 It then relates the two sides with these rules, and lists every reason:
 

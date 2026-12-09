@@ -757,6 +757,11 @@ def features(path: str) -> frozenset[str]:
     return frozenset(classified["features"]) - {"smoke"}
 
 
+def _names(change: Changed) -> tuple[str, ...]:
+    """A change's path, and its old path when it is a rename."""
+    return (change.path, change.previous) if change.previous else (change.path,)
+
+
 def _fallback_module(path: str) -> str:
     """The folder that an unlisted dependency stays within, as the authoritative rule groups it."""
     parts = posixpath.dirname(path).split("/")
@@ -941,25 +946,29 @@ class Judge:
     def _modules(self, side: list[Changed], other: list[Changed]) -> None:
         mine = {}
         for change in side:
-            if module(change.path):
-                mine.setdefault(module(change.path), change.path)
+            for name in _names(change):
+                if module(name):
+                    mine.setdefault(module(name), change.path)
         for change in other:
-            group = module(change.path)
-            if group and group in mine:
+            group = next((module(name) for name in _names(change) if module(name) in mine), None)
+            if group:
                 self._add("module", side[0].side, mine[group], change.path, group)
         for change in side:
-            shared_features = features(change.path)
+            shared_features = set().union(*(features(name) for name in _names(change)))
             if not shared_features:
                 continue
             for theirs in other:
-                common = shared_features & features(theirs.path)
+                common = shared_features & set().union(*(features(name) for name in _names(theirs)))
                 if common:
                     self._add("module", change.side, change.path, theirs.path, f"feature {sorted(common)[0]}")
 
-    def _scope(self, change: Changed) -> tuple[str, Callable[[str], bool]] | None:
+    def _scopes(self, change: Changed) -> list[tuple[str, Callable[[str], bool]]]:
+        """The shared inputs at either name of a change: a removed input still affects what it fed."""
+        return [scope for path in _names(change) if (scope := self._scope(change, path))]
+
+    def _scope(self, change: Changed, path: str) -> tuple[str, Callable[[str], bool]] | None:
         """A shared input's name and the files it can affect."""
-        path = change.path
-        found = self.substance[(change.side, path)]
+        found = self.substance[(change.side, change.path)]
         name = posixpath.basename(path)
         root = npm_root(path)
         if name in ("requirements.txt", "requirements-lock.txt") and "/" not in path:
@@ -1001,13 +1010,10 @@ class Judge:
 
     def _shared(self, side: list[Changed], other: list[Changed]) -> None:
         for change in side:
-            scope = self._scope(change)
-            if scope is None:
-                continue
-            label, affects = scope
-            hit = next((theirs.path for theirs in other if affects(theirs.path)), None)
-            if hit:
-                self._add("shared", change.side, change.path, hit, label)
+            for label, affects in self._scopes(change):
+                hit = next((theirs.path for theirs in other if any(map(affects, _names(theirs)))), None)
+                if hit:
+                    self._add("shared", change.side, change.path, hit, label)
 
     def _domain(self, name: str) -> Callable[[str], bool]:
         if name == "any":
@@ -1023,26 +1029,29 @@ class Judge:
         for change in side:
             for workflow in self._gates_of(change):
                 domain = self._domain(GATE_WORKFLOWS[workflow])
-                hit = next((theirs.path for theirs in other if domain(theirs.path)), None)
+                hit = next((theirs.path for theirs in other if any(map(domain, _names(theirs)))), None)
                 if hit:
                     self._add("evidence", change.side, change.path, hit, posixpath.basename(workflow))
 
     def _gates_of(self, change: Changed) -> list[str]:
-        path = change.path
-        if path in GATE_WORKFLOWS:
-            before, after = (evidence_view(change.old) if change.old is not None else None,
-                             evidence_view(change.new) if change.new is not None else None)
-            return [] if before is not None and before == after else [path]
-        gates = [workflow for workflow in GATE_WORKFLOWS if path in self.universe.harness(workflow)]
-        if path in deploy_scope.DEPLOYMENT_FILES or path.startswith(deploy_scope.DEPLOYMENT_DIRS):
-            gates.append(".github/workflows/deployment-validation.yml")
-        return sorted(set(gates))
+        gates: set[str] = set()
+        for path in _names(change):
+            if path in GATE_WORKFLOWS:
+                before = evidence_view(change.old) if change.old is not None and not change.previous else None
+                if before is not None and change.new is not None and before == evidence_view(change.new):
+                    continue
+                gates.add(path)
+                continue
+            gates.update(workflow for workflow in GATE_WORKFLOWS if path in self.universe.harness(workflow))
+            if path in deploy_scope.DEPLOYMENT_FILES or path.startswith(deploy_scope.DEPLOYMENT_DIRS):
+                gates.add(".github/workflows/deployment-validation.yml")
+        return sorted(gates)
 
     def _fallback(self, side: list[Changed], other: list[Changed]) -> None:
         for change in side:
             why = self.dynamic.get((change.side, change.path))
             if not why and not (has_edges(change.path) or _is_manifest(change.path)) \
-                    and not self._scope(change) and not self._gates_of(change) \
+                    and not self._scopes(change) and not self._gates_of(change) \
                     and not self.universe.readers(change.path):
                 why = "no file names it"
             if not why:

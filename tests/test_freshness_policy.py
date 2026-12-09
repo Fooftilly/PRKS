@@ -365,6 +365,19 @@ class DependencyTests(unittest.TestCase):
                                  Changed("frontend-app/tsconfig.classic.json", PULL, config, stricter), extra=extra)
                 self.assertEqual(reverse.state, state, reverse.reasons)
 
+    def test_a_rename_keeps_the_shared_scope_and_gates_of_its_old_name(self):
+        retired = Changed("docs/retired-requirements.txt", MASTER, "a==1\n", "a==1\n", previous="requirements.txt")
+        decision = decide(retired, mod("backend/jobs/worker.py", PULL))
+        self.assertEqual(decision.state, "failure", decision.reasons)
+        self.assertIn("shared", {reason.rule for reason in decision.reasons})
+        moved = Changed("docs/worker.txt", PULL, "x = 1\n", "x = 1\n", previous="tests/test_worker.py")
+        decision = decide(mod("requirements-dev.txt", MASTER, "a==1\n", "a==2\n"), moved)
+        self.assertIn("shared", {reason.rule for reason in decision.reasons})
+        gate = ".github/workflows/test-gate.yml"
+        renamed = Changed("docs/old-test-gate.yml", MASTER, TEXTS[gate], TEXTS[gate], previous=gate)
+        decision = decide(renamed, mod("docs/notes.txt", PULL))
+        self.assertIn("evidence", {reason.rule for reason in decision.reasons})
+
     def test_renames_count_at_both_names(self):
         decision = decide(mod("backend/db/database.py", MASTER),
                           Changed("backend/db/store.py", PULL, TEXTS["backend/db/database.py"], "x = 2\n",
