@@ -140,16 +140,20 @@ to Passages.
 | The Asset or its Work is deleted | Deleted |
 
 A confirmation for a permanent delete of a Work MUST state how many
-Passages the delete removes. `GET /api/works/{work_id}/passages` gives them;
-captures that wait are added and deletions that wait are taken away. When
-only a cached list or no list can be read, the confirmation says that any
-Passages on the Work's files go too.
+Passages the delete removes. `GET /api/works/{work_id}/passage-ids` gives
+their ids without their text; captures that wait are added and deletions
+that wait are taken away. A waiting deletion is sent before the Work
+deletion, so it removes that Passage by itself. When
+the delete removes no Passage, the confirmation says nothing about
+Passages. When only a cached list or no list can be read, the confirmation
+says that any Passages on the Work's files go too.
 
 ## API
 
 | Route | Use |
 | --- | --- |
-| `GET /api/works/{work_id}/passages` | The Passages on the Work's files, by file and first page |
+| `GET /api/works/{work_id}/passages` | The Passages on the Work's files, by file, first page, `created_at` second and id |
+| `GET /api/works/{work_id}/passage-ids` | The ids of the Passages on the Work's files, for the delete confirmation |
 | `POST /api/passages` | Capture (keyed) |
 | `GET /api/passages/{id}` | Read |
 | `PATCH /api/passages/{id}` | Edit `title` |
@@ -199,7 +203,9 @@ recorded, and its `op_id` stays free.
 `CREATE_PASSAGE` applies the checks of `POST /api/passages`. The server
 derives the Work, the source hash and the page labels when it records the
 capture. A capture made without a connection takes the labels the pages show
-at that time, not the labels the device showed. The answers:
+at that time, not the labels the device showed. Until the answer, the device
+shows its own labels. When those two labels take more than 1,024 JSON bytes,
+it shows PDF page numbers. The answers:
 
 | Case | Answer |
 | --- | --- |

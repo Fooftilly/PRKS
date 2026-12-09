@@ -3836,7 +3836,7 @@
         "tags": [
           "Passages"
         ],
-        "description": "The quote, its context, the pages and the geometry are stored as sent and never change. PRKS does not compare the quote with the file's text.",
+        "description": "The quote, its context and the pages are stored as sent. Each geometry coordinate is rounded to three decimal places, and each rectangle must have x0 < x1 and y0 < y1 after rounding. None of them change later. PRKS does not compare the quote with the file's text.",
         "x-prks-outcome": "keyed",
         "parameters": [
           {
@@ -13531,6 +13531,61 @@
           },
           "503": {
             "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/works/{work_id}/passage-ids": {
+      "parameters": [
+        {
+          "name": "work_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "listWorkPassageIds",
+        "summary": "The ids of the Passages on a Work's files",
+        "tags": [
+          "Passages"
+        ],
+        "responses": {
+          "200": {
+            "description": "By id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPassageIds"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No such Work.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
           }
         },
         "security": [
@@ -29198,6 +29253,23 @@
           "work_id",
           "research_note_revision",
           "private_note_revision"
+        ],
+        "type": "object"
+      },
+      "WorkPassageIds": {
+        "additionalProperties": false,
+        "description": "``GET /api/works/{id}/passage-ids``: what a delete of the Work removes, without reading its files.",
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
         ],
         "type": "object"
       },
