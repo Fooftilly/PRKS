@@ -457,6 +457,12 @@ OWNED_SQL_WRITES = (
                       "prks.argument_target_arguments")
     ),
     (
+        "prks.processing_item_tags",
+        None,
+        frozenset({"backend/domain/processing/items.py"}),
+        "a processing draft's Tags change through backend.domain.processing.items",
+    ),
+    (
         "prks.jobs",
         None,
         frozenset({"backend/jobs/queue.py", "backend/jobs/prune.py", "backend/domain/maintenance/restore.py"}),

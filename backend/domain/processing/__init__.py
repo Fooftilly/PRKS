@@ -18,10 +18,9 @@ directory, its scanner and its claims have no counterpart.
    the roles', the Tag links' and the filing's own orders.
 
 A Folder delete holds the Folder and then clears drafts' targets, which
-never waits for an item lock. A Tag merge holds its Tags ``FOR UPDATE`` and
-then moves draft tag links, whose key takes the draft row ``FOR KEY SHARE``;
-edits update the draft row ``FOR NO KEY UPDATE``, which does not conflict,
-and import and delete remove the draft with one statement, so neither order
-waits on the other twice. Adding a tag link, and an import, write peer
+never waits for an item lock. A Tag merge takes this order too: it holds
+the items that carry the source Tag ``FOR NO KEY UPDATE``, then its Tags
+``FOR UPDATE``, then moves the draft tag links and advances each changed
+item's revision. Adding a tag link, and an import, write peer
 tables of the Tag and Work merges, so both run SERIALIZABLE (§7.1).
 """
