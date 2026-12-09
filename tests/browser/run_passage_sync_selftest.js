@@ -153,25 +153,37 @@ async function aCaptureOfAWorkThatIsBeingDeletedIsNotQueued() {
 async function aWorkDeleteCountsThePassagesItRemoves() {
     const store = newStore();
     globalThis.prksSync = { store };
-    let answer = { value: [stored("PS-" + "3".repeat(32)), stored("PS-" + "4".repeat(32))], source: "server" };
-    globalThis.prksOfflineReadEntity = async () => answer;
+    const asked = [];
+    let ids = ["PS-" + "3".repeat(32), "PS-" + "4".repeat(32)];
+    globalThis.prksRequest = async url => {
+        asked.push(url);
+        return { ok: true, status: 200, json: async () => ({ ids }) };
+    };
+    globalThis.prksOfflineReadEntity = async () => { throw new Error("the count reads no Passage text"); };
     try {
         assert.equal(await globalThis.prksCountWorkPassages(WORK), 2);
-        await store.createPassage(capture());
+        assert.deepEqual(asked, ["/api/works/" + WORK + "/passage-ids"]);
+        const made = await store.createPassage(capture());
         assert.equal(await globalThis.prksCountWorkPassages(WORK), 3, "a waiting capture goes too");
-        answer = { value: answer.value, source: "cache" };
-        assert.equal(await globalThis.prksCountWorkPassages(WORK), null, "a cached list proves no count");
-        globalThis.prksOfflineReadEntity = async () => { throw new Error("offline"); };
+        ids = ids.concat([made.entity_id]);
+        assert.equal(await globalThis.prksCountWorkPassages(WORK), 3, "a capture the server holds counts once");
+        await store.deletePassage(ids[0], { work_id: WORK, label: "gone" });
+        assert.equal(await globalThis.prksCountWorkPassages(WORK), 2,
+            "a Passage the user deleted is removed by its own deletion, sent first");
+        globalThis.prksRequest = async () => ({ ok: false, status: 503, json: async () => ({}) });
+        assert.equal(await globalThis.prksCountWorkPassages(WORK), null, "only the server can tell");
+        globalThis.prksRequest = async () => { throw new Error("offline"); };
         assert.equal(await globalThis.prksCountWorkPassages(WORK), null);
 
         const waiting = await store.listOperations();
         let reads = 0;
         globalThis.prksSync = { store: { listOperations: async () => (reads++ ? [] : waiting) } };
-        globalThis.prksOfflineReadEntity = async () => ({ value: answer.value, source: "server" });
+        globalThis.prksRequest = async () => ({ ok: true, status: 200, json: async () => ({ ids }) });
         assert.equal(await globalThis.prksCountWorkPassages(WORK), null,
             "a capture acknowledged after the list was read may be in neither");
     } finally {
         delete globalThis.prksSync;
+        delete globalThis.prksRequest;
         delete globalThis.prksOfflineReadEntity;
     }
 }
@@ -344,21 +356,37 @@ async function theSameAnnotationIdOnAnotherWorkIsAnotherAnnotation() {
         "a capture on another Work does not keep this Work's annotation");
 }
 
-/* The server deletes a Work's Passages with it, and records no capture of a
- * Work it no longer holds. */
-async function aWorkDeletionCancelsWhatNeverReachedTheServerAndFollowsTheRest() {
+/* A Work deletion the server refuses (the Work was merged elsewhere) must not
+ * lose the Passage writes of the Work, so they are sent before it. */
+async function aWorkDeletionIsSentAfterThePassageWritesOfTheWork() {
     const store = newStore();
     const annotation = "AN-" + "7".repeat(32);
     const absent = { present: false, revision: 0, annotation: null, annotation_id: annotation };
     const body = { id: annotation, type: 9, pageIndex: 0, contents: "",
         rect: { origin: { x: 72, y: 700 }, size: { width: 160, height: 14 } } };
-    await store.savePdfAnnotation(WORK, { annotation_id: annotation, annotation: body }, absent);
+    const made = await store.savePdfAnnotation(WORK, { annotation_id: annotation, annotation: body }, absent);
     const from = await store.createPassage(capture({ annotation_id: annotation }));
-    await store.createPassage(capture({ corrects_passage_id: from.entity_id }));
-    const other = await store.createPassage(capture({ work_id: "W-00000099" }));
+    const correction = await store.createPassage(capture({ corrects_passage_id: from.entity_id }));
+    const title = await store.savePassageTitle("PS-" + "6".repeat(32), "Kept", { value: "", revision: 1 }, WORK);
+    const removed = await store.deletePassage("PS-" + "4".repeat(32), { work_id: WORK, label: "stored" });
+    const lone = "AN-" + "5".repeat(32);
+    await store.savePdfAnnotation(WORK, { annotation_id: lone, annotation: Object.assign({}, body, { id: lone }) },
+        Object.assign({}, absent, { annotation_id: lone }));
     const deletion = await store.deleteWork(WORK);
-    assert.deepEqual((await store.listOperations()).map(row => row.op_id), [other.op_id, deletion.op_id],
-        "the annotation, the capture made from it and its correction never reach the server");
+    const rows = await store.listOperations();
+    assert.deepEqual(rows.map(row => row.op_id),
+        [made.op_id, from.op_id, correction.op_id, title.op_id, removed.op_id, deletion.op_id],
+        "the Passage writes and the annotation a capture names stay; an annotation nothing names goes");
+    assert.deepEqual(deletion.depends_on, [], "a refused Passage write does not hold the deletion");
+    const ready = list => globalThis.prksWorkDeleteSyncHandler.readyToSend(deletion,
+        new Map(list.map(row => [row.op_id, row])));
+    assert.equal(ready(rows), false, "the deletion waits for them");
+    const settled = rows.slice(0, 5).map(row => Object.assign({}, row, { status: "acknowledged" }));
+    assert.equal(ready([rows[0]].concat(settled.slice(1), [rows[5]])), false,
+        "the annotation a capture names is sent first");
+    assert.equal(ready(settled.concat([rows[5]])), true);
+    assert.equal(ready([Object.assign({}, rows[0], { status: "conflict" })].concat(settled.slice(1), [rows[5]])), true,
+        "a refused one does not hold it");
 
     await assert.rejects(() => store.savePassageTitle("PS-" + "8".repeat(32), "Late", { value: "", revision: 1 }, WORK),
         error => error.prksLocalStoreCode === "entity_deleted", "a title Save after the deletion is refused");
@@ -369,14 +397,14 @@ async function aWorkDeletionCancelsWhatNeverReachedTheServerAndFollowsTheRest() 
     const sent = await sentStore.createPassage(capture());
     await send(sentStore, () => [503, {}]);
     const removal = await sentStore.deleteWork(WORK);
-    assert.deepEqual(removal.depends_on, [], "a refused capture does not hold the deletion");
-    const rows = await sentStore.listOperations();
-    assert.deepEqual(rows.map(row => row.op_id), [sent.op_id, removal.op_id], "a capture that may have been sent stays");
-    const ready = list => globalThis.prksWorkDeleteSyncHandler.readyToSend(removal,
+    assert.deepEqual(removal.depends_on, [], "a capture that may have been sent does not hold the deletion");
+    const sentRows = await sentStore.listOperations();
+    assert.deepEqual(sentRows.map(row => row.op_id), [sent.op_id, removal.op_id]);
+    const waits = list => globalThis.prksWorkDeleteSyncHandler.readyToSend(removal,
         new Map(list.map(row => [row.op_id, row])));
-    assert.equal(ready(rows), false, "the deletion waits for the capture's answer");
-    assert.equal(ready([Object.assign({}, rows[0], { status: "conflict" }), rows[1]]), true);
-    assert.equal(ready([Object.assign({}, rows[0], { local_context: { work_id: "W-00000099" } }), rows[1]]), true);
+    assert.equal(waits(sentRows), false, "the deletion waits for the capture's answer");
+    assert.equal(waits([Object.assign({}, sentRows[0], { local_context: { work_id: "W-00000099" } }), sentRows[1]]), true,
+        "a capture on another Work does not hold it");
 }
 
 async function aDeletionIsSentAfterARefusedTitle() {
@@ -807,7 +835,7 @@ async function aWorkThatGoesTakesItsCachedPassages() {
         aCaptureIsSentAtTheServersPrecision, aRefusedCaptureEndsWhatWaitsOnIt, aCaptureWaitsForWhatItNames,
         anUnsentAnnotationThatACaptureNamesIsSentBeforeItsDeletion,
         theSameAnnotationIdOnAnotherWorkIsAnotherAnnotation,
-        aWorkDeletionCancelsWhatNeverReachedTheServerAndFollowsTheRest, aDeletionIsSentAfterARefusedTitle,
+        aWorkDeletionIsSentAfterThePassageWritesOfTheWork, aDeletionIsSentAfterARefusedTitle,
         aTitleIsOneFieldOnTheRevision, aTitleSavedAgainKeepsTheOldestRevisionAnyEditorRead,
         aTitleBackToAShownWaitingTitleStaysAWrite,
         aTitleOfAWaitingCaptureFollowsIt, aTitleSavedOnAnOlderRevisionIsKeptForADecision,

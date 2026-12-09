@@ -546,6 +546,8 @@
      * barrier: a terminal refusal does not invalidate the user's separate
      * decision to delete the Work. Unlike hard depends_on, it survives
      * coalescing and cannot strand deletion behind a refused Argument. */
+    const PDF_ANNOTATION_WRITES = ['CREATE_PDF_ANNOTATION', 'SET_PDF_ANNOTATION', 'DELETE_PDF_ANNOTATION'];
+
     function workDeleteReadyToSend(deletion, byId) {
         for (const other of byId.values()) {
             if (other.status !== 'pending' && other.status !== 'syncing') continue;
@@ -553,6 +555,8 @@
                 if (other.local_context && other.local_context.work_id === deletion.entity_id) return false;
                 continue;
             }
+            if (other.entity_type === 'work' && other.entity_id === deletion.entity_id &&
+                PDF_ANNOTATION_WRITES.indexOf(other.operation) !== -1) return false;
             if (other.operation !== 'CREATE_ARGUMENT' &&
                 other.operation !== 'SET_ARGUMENT_SOURCES') continue;
             const citesWork = other.payload && Array.isArray(other.payload.sources) &&

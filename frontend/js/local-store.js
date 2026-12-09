@@ -3942,6 +3942,10 @@
                     const creation = mine.find(r => r.operation === 'CREATE_WORK');
                     const foldCreate = !!creation && neverSent(creation) && mine.every(neverSent);
                     const waitFor = [];
+                    const namedByWaitingCapture = (/** @type {PrksStoredOperation} */ row) =>
+                        PDF_ANNOTATION_OPERATIONS.indexOf(row.operation) !== -1 && neverSent(row) &&
+                        rows.some(r => r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT &&
+                            capturesAnnotation(r, workId, row.payload.annotation_id));
                     for (const row of mine) {
                         if (row.operation === 'CREATE_ARGUMENT' ||
                             row.operation === 'SET_ARGUMENT_SOURCES') {
@@ -3976,11 +3980,12 @@
                              * referencing this Work in the live queue. */
                             continue;
                         }
-                        if (row.entity_type === 'passage') {
-                            /* The server deletes the Work's Passages with it. A
-                             * refused Passage write must not hold the deletion:
-                             * the delete handler waits for its answer instead. */
-                            if (!neverSent(row)) continue;
+                        if (row.entity_type === 'passage' || (!foldCreate && namedByWaitingCapture(row))) {
+                            /* A refused deletion must leave these writes intact,
+                             * so they stay and are sent first. The delete handler
+                             * waits for their answers: a refused one must not
+                             * hold the deletion, so they are not in depends_on. */
+                            if (!foldCreate) continue;
                             for (const doomed of [row].concat(unresolvedDependentClosure(rows, row.op_id))) {
                                 await request(STORE_OPERATIONS, s => s.delete(doomed.op_id));
                             }

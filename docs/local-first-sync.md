@@ -3274,10 +3274,12 @@ holds the pending overlay, the durable writers and the sync handlers.
   returns that operation. A save of the annotation, such as Undo, removes it
   and keeps or replaces the creation. When the last unsent capture that
   kept them is deleted, the unsent creation and deletion go too.
-- `deleteWork(workId)` removes each unsent Passage operation of the Work and
-  each unsent operation that depends on one. `DELETE_WORK` is sent after each
-  Passage operation of the Work that may have been sent settles
-  (`readyToSend`); a refused one does not hold it. Titles and deletions of the
+- `deleteWork(workId)` keeps each Passage operation of the Work and each
+  unsent annotation write that a waiting capture of the Work names. The
+  server can refuse the Work deletion (`WORK_MERGED`) and keep the Passages,
+  so their writes MUST NOT go before its answer. `DELETE_WORK` is sent after
+  they settle (`readyToSend`); a refused one does not hold it. Only a Work
+  that never reached the server drops them. Titles and deletions of the
   Work's Passages are refused while the Work deletion waits.
 - `prksEffectiveWorkPassages(rows, operations, workId)` is the list a page
   shows: the rows last read, the waiting captures (`pending: true`), the
