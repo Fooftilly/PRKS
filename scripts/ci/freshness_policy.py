@@ -659,7 +659,7 @@ class Universe:
             # A workflow that names a file checks or passes it; what that file runs is the gate harness's concern.
             edges = Edges(weak=named) if path.startswith(".github/workflows/") else Edges(strong=named)
             for action in _USES_ACTION.findall(text):
-                edges.strong.update(name for name in self.files if name.startswith(action + "/"))
+                edges.strong.update(name for name in known if name.startswith(action + "/"))
             edges.weak -= edges.strong
         else:
             return Edges()
@@ -1071,9 +1071,14 @@ class Judge:
             for version, text in ((change.previous or change.path, change.old), (change.path, change.new)):
                 if text is None or not data:
                     continue
-                # Stripping comments only removes text, so the raw text bounds what the literal text names.
-                named = [name for name in data - {change.path} if self.universe.names(name, text)]
-                literal = literal_text(version, text) if named else ""
+                if version.endswith(".py"):
+                    # Python joins adjacent string literals: its source text does not bound its constants.
+                    literal = literal_text(version, text)
+                    named = [name for name in data - {change.path} if self.universe.names(name, literal)]
+                else:
+                    # Stripping comments only removes text, so the raw text bounds what the literal text names.
+                    named = [name for name in data - {change.path} if self.universe.names(name, text)]
+                    literal = literal_text(version, text) if named else ""
                 for name in named:
                     if self.universe.names(name, literal):
                         self.overlay.setdefault(change.path, Edges()).weak.add(name)
@@ -1300,8 +1305,13 @@ class Judge:
                     if manifest in names}
 
         return {workflow for workflow in GATE_WORKFLOWS
-                if invoked(chunks := self.universe.evidence_texts(workflow), before, change.old)
+                if invoked(chunks := self._npm_texts(workflow), before, change.old)
                 != invoked(chunks, change.path, change.new)}
+
+    def _npm_texts(self, workflow: str) -> list[str]:
+        """The gate's steps, with the package scripts that its frontend build runs."""
+        wrapped = list(WRAPPER_COMMANDS) if BUILD_WRAPPER in self._harness(workflow) else []
+        return self.universe.evidence_texts(workflow) + wrapped
 
     def _harness(self, workflow: str) -> frozenset[str]:
         """The gate's harness, with paths that only the changes know (a deleted or renamed harness file)."""
@@ -1309,7 +1319,7 @@ class Judge:
             return self.universe.harness(workflow)
         if workflow not in self._harnesses:
             self._harnesses[workflow] = harness(self.universe, workflow, self.known.__contains__,
-                                                lambda path: set().union(*self.neighbours(path)))
+                                                lambda path: set().union(*self.neighbours(path)), self.known)
         return self._harnesses[workflow]
 
     def _fallback(self, side: list[Changed], other: list[Changed]) -> None:
@@ -1332,6 +1342,10 @@ class Judge:
 _RULE_ORDER = ("evidence", "shared", "same-file", "module", "dependency", "fallback")
 
 
+BUILD_WRAPPER = "scripts/build_frontend.py"
+# Keep in step with build_frontend.run_island_build.
+WRAPPER_COMMANDS = tuple(f"npm run {script} --prefix {island.directory}" for island in build_frontend.ISLANDS
+                         for script in ("build", "guard")[:2 if island.guard else 1])
 _NPM_COMMAND = re.compile(r"""\bnpm\s+([^;&|"'\\]*)""")
 _WORKING_DIRECTORY = re.compile(r'"working-directory":\s*"([^"]+)"')
 
@@ -1384,13 +1398,19 @@ def npm_scripts(chunk: str, read: Callable[[str], str | None]) -> list[tuple[str
     return found
 
 
+def _script_files(commands: str, read: Callable[[str], str | None], exists: Callable[[str], bool]) -> set[str]:
+    """Files that the package scripts which ``commands`` run name."""
+    return {path for manifest, _, script in npm_scripts(commands, read)
+            for path in named_paths(manifest, script, exists) if is_code(path) or names_paths(path)}
+
+
 def harness(universe: Universe, workflow: str, exists: Callable[[str], bool] | None = None,
-            reaches: Callable[[str], set[str]] | None = None) -> frozenset[str]:
+            reaches: Callable[[str], set[str]] | None = None, names: Collection[str] | None = None) -> frozenset[str]:
     """Files that a gate workflow's steps run, outside ``continue-on-error`` steps that nothing reads.
 
     Follows imports and named paths among non-product files; the product
     files themselves relate through the gate's evidence domain instead.
-    ``exists`` and ``reaches`` default to master's tip.
+    ``exists``, ``reaches`` and ``names`` (the paths an action folder can hold) default to master's tip.
     """
     exists = exists or universe.files.__contains__
     roots: set[str] = set()
@@ -1398,13 +1418,12 @@ def harness(universe: Universe, workflow: str, exists: Callable[[str], bool] | N
         # Files that a step runs; a data file that a step reads relates through its readers.
         roots |= {path for path in named_paths(workflow, chunk, exists) if is_code(path) or names_paths(path)}
         for action in _USES_ACTION.findall(chunk):
-            roots.update(name for name in universe.files if name.startswith(action + "/"))
+            roots.update(name for name in (universe.files if names is None else names) if name.startswith(action + "/"))
         for dotted in re.findall(r"python3?\s+-m\s+([\w.]+)", chunk):
             module_path = dotted.replace(".", "/") + ".py"
             if exists(module_path):
                 roots.add(module_path)
-        for manifest, _, script in npm_scripts(chunk, universe.texts.get):
-            roots |= {path for path in named_paths(manifest, script, exists) if is_code(path) or names_paths(path)}
+        roots |= _script_files(chunk, universe.texts.get, exists)
     seen: set[str] = set()
     queue = deque(sorted(roots))
     while queue:
@@ -1413,6 +1432,9 @@ def harness(universe: Universe, workflow: str, exists: Callable[[str], bool] | N
                 or (path.startswith(".github/workflows/") and path != workflow) or not (is_code(path) or names_paths(path)):
             continue
         seen.add(path)
+        if path == BUILD_WRAPPER:
+            queue.extend(sorted(set().union(*(_script_files(command, universe.texts.get, exists)
+                                              for command in WRAPPER_COMMANDS))))
         if reaches is None:
             edges = universe.edges(path)
             queue.extend(edges.strong | edges.weak)
@@ -1449,10 +1471,14 @@ def _reporting_steps(flow: dict[str, Any], text: str) -> dict[int, int] | None:
     uploads no artifact that this workflow downloads, and only such steps follow
     it, so it cannot change what the job's checks decide.
     """
-    used = set(re.findall(r"steps\.([\w-]+)\.", text))
+    used = set(re.findall(r"""steps(?:\.([\w-]+)\.|\[\s*['"]([\w-]+)['"]\s*\])""", text))
+    used = {name for pair in used for name in pair if name}
     containers = list((flow.get("jobs") or {}).values()) if isinstance(flow.get("jobs"), dict) else []
     if isinstance(flow.get("runs"), dict):
         containers.append(flow["runs"])
+    # A computed index can name any step.
+    if re.search(r"""steps\s*\[\s*[^'"\s]""", text):
+        return {id(job): 0 for job in containers}
     every_step = [step for job in containers if isinstance(job, dict) for step in job.get("steps") or []]
     if not all(isinstance(job, dict) for job in containers) or not all(isinstance(s, dict) for s in every_step):
         return None

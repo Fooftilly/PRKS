@@ -195,14 +195,15 @@ On the 324 merges from 2026-11-10 to 2026-12-03, 177 were tested on the master t
 
 [`scripts/ci/freshness_policy.py`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/freshness_policy.py) is a second classifier. It MUST NOT set the status. The check job writes what each verdict compared (head, tested base, master tip, verdict) to the artifact **freshness-judged** and runs no candidate code. The job **Shadow freshness classifier** runs after it, outside the queue, with read-only permissions: it installs PyYAML, judges the same inputs with git alone, and writes one line per pull request to the job log, a table to the job summary, and the artifact **integration-freshness-shadow** (JSON lines, kept 30 days). Its setup, time and failures cannot delay or change a status.
 
-The candidate reads master's tip once per tip with `git cat-file`, inside a 96 MiB read budget. It reads both versions of each changed file with git, inside a 64 MiB budget. It reads the sizes first, so it never reads contents past a budget. There is no file count limit. A larger comparison is `error`. The candidate makes no GitHub API request.
+The candidate reads master's tip once per tip with `git cat-file`, inside a 96 MiB read budget. It reads both versions of each changed file with git, inside a 64 MiB budget. It reads the sizes first, so it never reads contents past a budget. A larger comparison is `error`. More than 3,000 changed files in the pull request is also `error`, before any content is read. Master's changes have no file count limit. The candidate makes no GitHub API request.
 
 The candidate ignores a change that is proven inert:
 
 - the metadata keys of an npm manifest (`description`, `author`, `keywords` and similar) and the same fields in the lockfile root;
 - comments and blank lines in a requirements file;
-- a workflow or local action whose YAML nodes are equal, tag and source scalar included (`1`, `true`, `1.0` and `yes` all differ). A file deeper than 200 levels or larger than 100,000 nodes with its aliases expanded is never inert;
-- a change to a gate workflow that only touches its trailing reporting steps: steps at the end of a job that continue on error, whose `id` nothing reads, and that upload no artifact this workflow downloads.
+- a workflow or local action whose YAML nodes are equal, tag and source scalar included (`1`, `true`, `1.0` and `yes` all differ). A file deeper than 200 levels or larger than 100,000 nodes with its aliases expanded is never inert.
+
+A change to a gate workflow that only touches its trailing reporting steps is not inert, but it is not evidence of that gate. Such steps are at the end of a job, continue on error, have an `id` that nothing reads (`steps.ID` or `steps['ID']`; a computed `steps[...]` index keeps every step), and upload no artifact this workflow downloads. The same-file and other rules still apply to the workflow.
 
 A rename is a change even when the text stays the same: a file that named the old path now names a missing file. The old text is read as the file at its old path. Every rule and the search for data readers check both names of a rename, each by its own kind, so a shared input, gate harness or data file that is renamed away still relates. A gate's harness is also walked with the paths that only the changes know, so a deleted or renamed harness file keeps its gate.
 

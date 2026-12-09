@@ -7,6 +7,8 @@ import random
 import re
 import time
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from scripts.ci import freshness_policy as fp
 from scripts.ci.freshness_policy import MASTER, PULL, Changed, Judge, Universe
@@ -365,6 +367,10 @@ class DependencyTests(unittest.TestCase):
         self.assertEqual(decide(mod("tests/fixtures/vectors.json", PULL, new="{}"),
                                 Changed("scripts/ci/read_vectors.py", MASTER, None, 'P = "tests/fixtures/vectors.json"\n')
                                 ).state, "failure")
+        joined = Changed("scripts/ci/read_vectors.py", PULL, None, 'P = ("tests/fixtures/vec" "tors.json")\n')
+        decision = decide(changed, joined)
+        self.assertIn(("dependency", "tests/fixtures/vectors.json", "scripts/ci/read_vectors.py"),
+                      {(reason.rule, reason.path, reason.other) for reason in decision.reasons}, decision.reasons)
 
     def test_an_unchanged_rename_still_relates_at_its_old_name(self):
         moved = Changed(".github/workflows/gate-renamed.yml", PULL, TEST_GATE, TEST_GATE,
@@ -372,9 +378,12 @@ class DependencyTests(unittest.TestCase):
         self.assertEqual(decide(mod(".github/workflows/test-gate.yml", MASTER), moved).state, "failure")
 
     def test_a_rename_reads_its_old_text_as_the_old_kind(self):
-        moved = Changed("scripts/ci/run.py", PULL, "#!/bin/sh\nfor f in *; do echo $f; done\n",
-                        "from backend.db.database import query\n", previous="scripts/ci/run.sh")
-        self.assertEqual(decide(mod("backend/db/database.py", MASTER), moved).state, "failure")
+        # Only the old shell text names the database module.
+        old = "#!/bin/sh\npython backend/db/database.py\n"
+        moved = Changed("scripts/ci/run.py", PULL, old, "x = 1\n", previous="scripts/ci/run.sh")
+        decision = decide(mod("backend/db/database.py", MASTER), moved)
+        self.assertIn(("dependency", "backend/db/database.py", "scripts/ci/run.py"),
+                      {(reason.rule, reason.path, reason.other) for reason in decision.reasons}, decision.reasons)
 
     def test_a_typescript_config_of_an_unknown_shape_falls_back(self):
         exists = {"frontend-app/base.json"}.__contains__
@@ -663,6 +672,14 @@ class SharedAndEvidenceTests(unittest.TestCase):
                      new=gate.replace("        continue-on-error: true\n        uses", "        uses"))
         self.assertEqual(decide(strict, mod("backend/jobs/worker.py", PULL), extra=extra).state, "failure")
 
+    def test_an_action_moved_out_of_its_folder_keeps_its_gate(self):
+        action = ".github/actions/docs-scope/action.yml"
+        texts = {name: text for name, text in TEXTS.items() if name != action} | {".github/retired/docs.yml": TEXTS[action]}
+        moved = Changed(".github/retired/docs.yml", MASTER, TEXTS[action], TEXTS[action], action)
+        decision = Judge(Universe(set(texts) | set(DATA), texts), [moved, mod("backend/jobs/worker.py", PULL)]).decide()
+        self.assertIn(("evidence", "test-gate.yml"), {(reason.rule, reason.detail) for reason in decision.reasons},
+                      decision.reasons)
+
     def test_jobs_that_share_a_step_list_keep_their_required_steps(self):
         flow = ("on: push\njobs:\n  a:\n    steps: &steps\n      - run: make required\n"
                 "      - name: Report\n        continue-on-error: true\n        run: echo report\n"
@@ -674,10 +691,13 @@ class SharedAndEvidenceTests(unittest.TestCase):
     def test_a_reporting_step_is_not_evidence(self):
         self.assertNotIn("scripts/ci/ci_timing.py", universe().harness(".github/workflows/test-gate.yml"))
         both_ways(self, "scripts/ci/ci_timing.py", "backend/jobs/worker.py", related=False)
-        read = TEST_GATE.replace("continue-on-error: true", "continue-on-error: true\n        id: timing") \
-            + "      - run: echo ${{ steps.timing.outputs.x }}\n"
-        harness = universe({".github/workflows/test-gate.yml": read}).harness(".github/workflows/test-gate.yml")
-        self.assertIn("scripts/ci/ci_timing.py", harness)
+        for reader in ("steps.timing.outputs.x", "steps['timing'].outputs.x", 'steps[ "timing" ].outputs.x',
+                       "steps[format('{0}', 'timing')].outputs.x"):
+            read = TEST_GATE.replace("continue-on-error: true", "continue-on-error: true\n        id: timing") \
+                .replace("    runs-on: ubuntu-24.04\n", f"    runs-on: ubuntu-24.04\n    outputs:\n      x: ${{{{ {reader} }}}}\n")
+            with self.subTest(reader=reader):
+                harness = universe({".github/workflows/test-gate.yml": read}).harness(".github/workflows/test-gate.yml")
+                self.assertIn("scripts/ci/ci_timing.py", harness)
 
 
     SCRIPTS = {"preopenapi:check": "node scripts/fetch.mjs",
@@ -727,6 +747,34 @@ class SharedAndEvidenceTests(unittest.TestCase):
             with self.subTest(scripts=scripts):
                 decision = decide(mod("frontend-app/package.json", MASTER, old=old, new=new), contract, extra=extra)
                 self.assertNotIn("evidence", {reason.rule for reason in decision.reasons}, decision.reasons)
+
+    def test_the_package_scripts_that_the_frontend_build_runs_are_evidence(self):
+        step = "      - run: python scripts/build_frontend.py\n"
+        scripts = {"build": "node scripts/build.mjs", "dev": "node scripts/dev.mjs"}
+        extra = {".github/workflows/test-gate.yml": TEST_GATE.replace("      - name: Report timing",
+                                                                      step + "      - name: Report timing"),
+                 "scripts/build_frontend.py": "import subprocess\n",
+                 "frontend-app/package.json": json.dumps({**MANIFEST, "scripts": scripts}),
+                 "frontend-app/scripts/build.mjs": "x = 1\n", "frontend-app/scripts/dev.mjs": "x = 1\n"}
+        self.assertIn("frontend-app/scripts/build.mjs", universe(extra).harness(".github/workflows/test-gate.yml"))
+        worker = mod("backend/jobs/worker.py", PULL)
+        decision = decide(mod("frontend-app/scripts/build.mjs", MASTER), worker, extra=extra)
+        self.assertEqual([reason.rule for reason in decision.reasons], ["evidence"], decision.reasons)
+        old = extra["frontend-app/package.json"]
+        for key, related in (("build", True), ("dev", False)):
+            new = json.dumps({**MANIFEST, "scripts": {**scripts, key: "node scripts/other.mjs"}})
+            with self.subTest(key=key):
+                decision = decide(Changed("frontend-app/package.json", MASTER, old, new), worker, extra=extra)
+                self.assertEqual("evidence" in {reason.rule for reason in decision.reasons}, related, decision.reasons)
+
+    def test_the_build_commands_match_what_the_frontend_build_runs(self):
+        run: list[str] = []
+        with mock.patch.object(fp.build_frontend.subprocess, "run",
+                               lambda argv, **_: run.append(" ".join(argv))):
+            for island in fp.build_frontend.ISLANDS:
+                fp.build_frontend.run_island_build(Path("/r"), island, "npm")
+        expected = [command.replace("--prefix ", "--prefix /r/") for command in fp.WRAPPER_COMMANDS]
+        self.assertEqual([command for command in run if " run " in command], expected)
 
     def test_npm_commands_name_the_package_scripts_they_run(self):
         texts = {"app/package.json": json.dumps({"scripts": {"test": "vitest run", "pretest": "node a.mjs"}}),
@@ -827,6 +875,7 @@ class SourceOfTruthTests(unittest.TestCase):
         self.assertEqual(missing, [])
         self.assertNotIn("tests/pg/sync_ledger_cases.py", evidence)
         self.assertIn("frontend-app/scripts/generate-openapi-types.mjs", evidence)
+        self.assertIn("frontend-app/scripts/build.mjs", evidence)
 
 
 if __name__ == "__main__":
