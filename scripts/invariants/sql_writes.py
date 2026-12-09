@@ -26,7 +26,7 @@ _UPDATE = re.compile(r"""\bUPDATE\s+(?:ONLY\s+)?(?:"?(?P<schema>\w+)"?\s*\.\s*)?
 # the parser cannot read fails the audit; in another case it may be prose
 # ("Update the fields"), so it counts only when it reads as a statement.
 _UPDATE_WORD = re.compile(r"\bUPDATE\b", re.IGNORECASE)
-_NOT_A_STATEMENT_BEFORE = re.compile(r"\b(?:FOR|DO|OR|ON|BEFORE|AFTER|KEY|INSTEAD\s+OF)\s*$", re.IGNORECASE)
+_NOT_A_STATEMENT_BEFORE = re.compile(r"\b(?:FOR|DO|OR|ON|BEFORE|AFTER|KEY|INSTEAD\s+OF|THEN)\s*$", re.IGNORECASE)
 _NOT_A_STATEMENT_AFTER = re.compile(r"\s+(?:OF|NOTHING|CASCADE|RESTRICT|NO\s+ACTION|SET\s+(?:NULL|DEFAULT))\b"
                                     r"""|\s*[^\s\w"{%]""", re.IGNORECASE)  # or prose: "UPDATE … SET"
 # SQL comments, which PostgreSQL treats as whitespace anywhere in a statement.
@@ -107,12 +107,18 @@ def updates(sql: str) -> list[tuple[str, set[str]]]:
     return found
 
 
-# A row write other than UPDATE, up to its target (TRUNCATE may list more).
-_TARGET = r"""(?:ONLY\s+)?(?:"?(?P<schema>\w+)"?\s*\.\s*)?(?:"?(?P<table>\w+)"?|(?P<composed>\{\w*\}|%s|%\(\w+\)s))"""
+# A row write other than UPDATE, up to its target (TRUNCATE may list more,
+# each with the inheritance marker ``*``).
+_TARGET = (r"""(?:ONLY\s+)?(?:"?(?P<schema>\w+)"?\s*\.\s*)?(?:"?(?P<table>\w+)"?|(?P<composed>\{\w*\}|%s|%\(\w+\)s))"""
+           r"(?:\s*\*)?")
 _ROW_WRITE = re.compile(r"\b(?P<verb>INSERT\s+INTO|MERGE\s+INTO|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+" + _TARGET,
                         re.IGNORECASE)
 _TRUNCATE_NEXT = re.compile(r"\s*,\s*" + _TARGET, re.IGNORECASE)
-_DO_UPDATE = re.compile(r"\bON\s+CONFLICT\b[^;]*?\bDO\s+UPDATE\s+SET\b\s*", re.IGNORECASE | re.DOTALL)
+# The assignments an INSERT or a MERGE makes to rows that already exist.
+_ASSIGNS = {
+    "INSERT": re.compile(r"\bON\s+CONFLICT\b.*?\bDO\s+UPDATE\s+SET\b\s*", re.IGNORECASE | re.DOTALL),
+    "MERGE": re.compile(r"\bTHEN\s+UPDATE\s+SET\b\s*", re.IGNORECASE),
+}
 COMPOSED = "{composed}"  # a table name Python fills in: it may name any table of its schema
 
 
@@ -131,8 +137,9 @@ class Write(NamedTuple):
 def writes(sql: str) -> list[Write]:
     """Every INSERT, UPDATE, DELETE, MERGE and TRUNCATE target in ``sql``.
 
-    An UPDATE, and the ``ON CONFLICT DO UPDATE`` of an INSERT, also name the
-    columns they assign (``DYNAMIC`` for a SET list built at run time).
+    An UPDATE, the ``ON CONFLICT DO UPDATE`` of an INSERT and each ``THEN
+    UPDATE`` of a MERGE also name the columns they assign under the
+    statement's target (``DYNAMIC`` for a SET list built at run time).
     Raises ``ValueError`` like ``updates``.
     """
     found = [Write("UPDATE", "*." + COMPOSED if table.startswith("{") else table, frozenset(columns))
@@ -147,14 +154,26 @@ def writes(sql: str) -> list[Write]:
             while listed is not None:
                 found.append(Write(verb, _target(listed), None))
                 listed = _TRUNCATE_NEXT.match(sql, listed.end())
-        if verb != "INSERT":
-            continue
-        end = sql.find(";", match.end())
-        upsert = _DO_UPDATE.search(sql, match.end(), len(sql) if end < 0 else end)
-        if upsert is not None:
-            columns = frozenset().union(*(set_columns(item) for item in set_items(sql, upsert.end())))
-            found.append(Write("UPDATE", table, columns))
+        if verb in _ASSIGNS:
+            for action in _ASSIGNS[verb].finditer(sql, match.end(), _statement_end(sql, match.end())):
+                columns = frozenset().union(*(set_columns(item) for item in set_items(sql, action.end())))
+                found.append(Write("UPDATE", table, columns))
     return found
+
+
+def _statement_end(sql: str, start: int) -> int:
+    """The index of the ``;`` that ends the statement at ``start``, outside quotes."""
+    quote = ""
+    for i in range(start, len(sql)):
+        ch = sql[i]
+        if quote:
+            if ch == quote:
+                quote = ""
+        elif ch in "'\"":
+            quote = ch
+        elif ch == ";":
+            return i
+    return len(sql)
 
 
 def _target(match: re.Match[str]) -> str:

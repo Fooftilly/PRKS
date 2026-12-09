@@ -68,6 +68,17 @@ class EngineeringInvariantTests(unittest.TestCase):
             "work touch in an upsert": (
                 "INSERT INTO prks.works (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET updated_at = now()", revisions),
             "work column composed": ("UPDATE prks.works SET {} = 1 WHERE id = 1", metadata),
+            "work touch in a merge": (
+                "merge into prks.works w using (select 1 as id) s on w.id = s.id "
+                "when matched then update set updated_at = now()", revisions),
+            "work touch in a later merge action": (
+                "MERGE INTO prks.works w USING s ON true WHEN MATCHED AND w.x THEN UPDATE SET title = 1 "
+                "WHEN MATCHED THEN UPDATE SET updated_at = now() WHEN NOT MATCHED THEN INSERT (a, b) VALUES (1, 2)",
+                metadata),
+            "work touch after a quoted semicolon": (
+                "INSERT INTO prks.works (id, t) VALUES (1, 'a;b') ON CONFLICT (id) DO UPDATE SET updated_at = now()",
+                revisions),
+            "settings after an inheritance marker": ("TRUNCATE prks.tags *, prks.library_settings", settings),
         }
         for label, (statement, owner) in cases.items():
             with self.subTest(case=label):
@@ -99,6 +110,11 @@ class EngineeringInvariantTests(unittest.TestCase):
             "H = f'DELETE FROM derived.{table} WHERE true'\n"
             "I = 'SELECT 1 FROM prks.library_settings FOR UPDATE'\n"
             "J = 'Update the settings, then insert into the list'\n"
+            "K = 'MERGE INTO prks.works w USING s ON true WHEN MATCHED THEN UPDATE SET title = 1'\n"
+            "L = \"INSERT INTO prks.works (id, t) VALUES (1, 'a;b') ON CONFLICT (id) DO UPDATE SET title = 1\"\n"
+            "M = 'INSERT INTO prks.works (id) VALUES (1); "
+            "INSERT INTO prks.tags (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET updated_at = now()'\n"
+            "N = 'TRUNCATE prks.tags *, prks.people'\n"
         )
         self.assertEqual(checker.check_source(allowed, "backend/domain/new_feature.py"), [])
 

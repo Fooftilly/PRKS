@@ -23,7 +23,7 @@ import unittest
 
 from backend.domain.works import metadata_rules as meta
 from backend.domain.works import metadata as pg_metadata
-from scripts.invariants.sql_writes import DYNAMIC, sql_literals, updates
+from scripts.invariants.sql_writes import COMPOSED, DYNAMIC, sql_literals, updates, writes
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _TABLES = {"work": "prks.works", "manifestation": "prks.manifestations", "asset": "prks.assets"}
@@ -300,13 +300,15 @@ class WriterAuditTests(unittest.TestCase):
     def offences(self, name: str, literal: str) -> list[str]:
         columns = self.synced_columns()
         offenders = []
-        for table, written in updates(literal):
-            if table.startswith("{"):
+        for _verb, table, written in writes(literal):
+            if written is None:
+                continue  # a whole-row write sets no column of an existing Work
+            if table.endswith("." + COMPOSED):
                 if name not in self.COMPOSED:
                     offenders.append("%s: composed UPDATE %s" % (name, table))
                 continue
             synced = columns.get(table, set())
-            hits = synced if DYNAMIC in written else written & synced
+            hits = synced if DYNAMIC in written else set(written) & synced
             if hits and name not in self.SANCTIONED:
                 offenders.append("%s: %s %s" % (name, table, sorted(hits)))
         return offenders
@@ -412,6 +414,8 @@ class WriterAuditTests(unittest.TestCase):
             "UPDATE prks.manifestations m SET doi = %s",
             "WITH x AS (SELECT 1) UPDATE prks.works SET status = 'read'",
             "UPDATE works SET status = %s",  # the search_path resolves it to prks
+            "MERGE INTO prks.works w USING t ON true WHEN MATCHED THEN UPDATE SET status = %s",
+            "INSERT INTO prks.works (id) VALUES (';') ON CONFLICT (id) DO UPDATE SET status = %s",
             "UPDATE prks.works SET ",  # a SET list appended at run time
         ):
             with self.subTest(sql=sql):
@@ -421,6 +425,7 @@ class WriterAuditTests(unittest.TestCase):
                     "UPDATE prks.jobs j SET status = 'done'",
                     "UPDATE derived.work_search s SET doc = %s FROM prks.works w",
                     "INSERT INTO prks.works (status) VALUES (%s) ON CONFLICT (id) DO UPDATE SET x = 1",
+                    "MERGE INTO prks.works w USING t ON true WHEN MATCHED THEN UPDATE SET x = 1",
                     "SELECT 1 FROM prks.works FOR UPDATE OF w"):
             with self.subTest(sql=sql):
                 self.assertEqual(self.offences(rogue, sql), [])
