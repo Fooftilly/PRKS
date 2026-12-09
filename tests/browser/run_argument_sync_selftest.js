@@ -4,6 +4,7 @@ let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },
     { get: (_t, key) => (...args) => { checks += 1; return strict[key](...args); } });
 const { createFakeIndexedDBFactory } = require("./lib/fake_indexeddb.js");
+const { editBaseCache } = require("./lib/edit_base_cache.js");
 const { createPrksLocalStore } = require("../../frontend/js/local-store.js");
 require("../../frontend/js/sync-runtime.js");
 require("../../frontend/js/position-state.js");
@@ -319,7 +320,7 @@ async function aSaveRecoversABaseMissingAtEdit() {
     const id = "A-" + "J".repeat(32);
     const shown = { id, name: "Shown", kind: "argument", main_text: "Body", sources: [], targets: [] };
     const server = { online: false, name: "Shown", nameRevision: 2 };
-    globalThis.prksOfflineMergeEntity = async () => true;
+    globalThis.prksOfflineCacheEditBase = async () => true;
     globalThis.prksOfflineReadEntity = async (kind, key) => {
         if (key !== id || !server.online) return { value: null, source: "unavailable" };
         if (kind === "argument-state") {
@@ -350,7 +351,7 @@ async function aSaveRecoversABaseMissingAtEdit() {
         op.payload.value || "", op.base_revision]).sort();
     assert.deepEqual(rows, [["SET_ARGUMENT_FIELD", "name", "Typed", 3], ["SET_ARGUMENT_SOURCES", "", "", 0]],
         "after reconnect the retry queues each changed unit from the pair read at Save");
-    delete globalThis.prksOfflineMergeEntity;
+    delete globalThis.prksOfflineCacheEditBase;
 }
 
 /* Offline, each field's base is the pair this device last read together:
@@ -361,11 +362,7 @@ async function anOfflineFieldBaseIsThePairReadTogether() {
     const held = new Map();
     const cache = { state: null, argument: null, source: "server" };
     globalThis.prksOfflinePeekEntity = async (kind, key) => held.get(kind + ":" + key) || null;
-    globalThis.prksOfflineMergeEntity = async (kind, key, merge) => {
-        const next = merge(held.get(kind + ":" + key) || null);
-        if (next) held.set(kind + ":" + key, next);
-        return true;
-    };
+    globalThis.prksOfflineCacheEditBase = editBaseCache(held).prksOfflineCacheEditBase;
     globalThis.prksOfflineReadEntity = async (kind, key) => {
         if (key !== id) return { value: null, source: "unavailable" };
         if (kind === "argument-state") return { value: cache.state, source: cache.source };
@@ -401,7 +398,7 @@ async function anOfflineFieldBaseIsThePairReadTogether() {
     assert.deepEqual((await globalThis.prksSync.store.listOperations()).map(op => op.payload.field), ["main_text"],
         "a field the draft leaves as shown does not block another");
     delete globalThis.prksOfflinePeekEntity;
-    delete globalThis.prksOfflineMergeEntity;
+    delete globalThis.prksOfflineCacheEditBase;
 }
 
 /* Online, a field whose revision moves between the two state reads has no
@@ -412,11 +409,7 @@ async function anOnlineFieldThatMovedBlocksOnlyItsOwnEdit() {
     const id = "A-" + "C".repeat(32);
     const held = new Map();
     globalThis.prksOfflinePeekEntity = async (kind, key) => held.get(kind + ":" + key) || null;
-    globalThis.prksOfflineMergeEntity = async (kind, key, merge) => {
-        const next = merge(held.get(kind + ":" + key) || null);
-        if (next) held.set(kind + ":" + key, next);
-        return true;
-    };
+    globalThis.prksOfflineCacheEditBase = editBaseCache(held).prksOfflineCacheEditBase;
     const state = rev => ({ argument_id: id, fields: { name: { revision: rev }, kind: { revision: 0 },
         main_text: { revision: 1 } }, sources: { revision: 0 }, targets: { revision: 0 } });
     const record = { id, name: "Shown", kind: "argument", main_text: "Body", sources: [], targets: [] };
@@ -438,7 +431,7 @@ async function anOnlineFieldThatMovedBlocksOnlyItsOwnEdit() {
     assert.deepEqual((await globalThis.prksSync.store.listOperations()).map(op => op.payload.field), ["main_text"],
         "the moved field left as shown does not block another field");
     delete globalThis.prksOfflinePeekEntity;
-    delete globalThis.prksOfflineMergeEntity;
+    delete globalThis.prksOfflineCacheEditBase;
 }
 
 /* Offline, a list base is the pair this device last read together. A
@@ -450,11 +443,7 @@ async function anOfflineListBaseIsThePairReadTogether() {
     const id = "A-" + "L".repeat(32);
     const held = new Map();
     globalThis.prksOfflinePeekEntity = async (kind, key) => held.get(kind + ":" + key) || null;
-    globalThis.prksOfflineMergeEntity = async (kind, key, merge) => {
-        const next = merge(held.get(kind + ":" + key) || null);
-        if (next) held.set(kind + ":" + key, next);
-        return true;
-    };
+    globalThis.prksOfflineCacheEditBase = editBaseCache(held).prksOfflineCacheEditBase;
     const cache = { state: null, argument: null, source: "server", recordFails: false };
     globalThis.prksOfflineReadEntity = async (kind, key) => {
         if (key !== id) return { value: null, source: "unavailable" };
@@ -510,7 +499,7 @@ async function anOfflineListBaseIsThePairReadTogether() {
     assert.equal(moved.sources, null, "a source pair the cached detail does not show is not a base");
     assert.equal(moved.targets.revision, 6, "the other list keeps its pair");
     delete globalThis.prksOfflinePeekEntity;
-    delete globalThis.prksOfflineMergeEntity;
+    delete globalThis.prksOfflineCacheEditBase;
 }
 
 /* Online, a list whose revision moves between the two state reads has no
@@ -522,11 +511,7 @@ async function anOnlineListThatMovedIsMeasuredFromAPairReadAtSave() {
     const id = "A-" + "M".repeat(32);
     const held = new Map();
     globalThis.prksOfflinePeekEntity = async (kind, key) => held.get(kind + ":" + key) || null;
-    globalThis.prksOfflineMergeEntity = async (kind, key, merge) => {
-        const next = merge(held.get(kind + ":" + key) || null);
-        if (next) held.set(kind + ":" + key, next);
-        return true;
-    };
+    globalThis.prksOfflineCacheEditBase = editBaseCache(held).prksOfflineCacheEditBase;
     const w2 = [{ work_id: "W-2", pages: "" }];
     const t2 = [{ type: "position", id: "P-2", verdict_id: "supports" }];
     const record = { id, name: "Shown", kind: "argument", main_text: "Body", sources: w2, targets: t2 };
@@ -557,7 +542,7 @@ async function anOnlineListThatMovedIsMeasuredFromAPairReadAtSave() {
     assert.deepEqual(rows, ["SET_ARGUMENT_SOURCES@5", "SET_ARGUMENT_TARGETS@8"],
         "each list is measured from the pair read at Save");
     delete globalThis.prksOfflinePeekEntity;
-    delete globalThis.prksOfflineMergeEntity;
+    delete globalThis.prksOfflineCacheEditBase;
 }
 
 /* The form shows the projection the page painted; Edit then reads a newer
@@ -570,11 +555,7 @@ async function aStaleFormSavesOnlyWhatItChanged() {
     const id = "A-" + "D".repeat(32);
     const held = new Map();
     globalThis.prksOfflinePeekEntity = async (kind, key) => held.get(kind + ":" + key) || null;
-    globalThis.prksOfflineMergeEntity = async (kind, key, merge) => {
-        const next = merge(held.get(kind + ":" + key) || null);
-        if (next) held.set(kind + ":" + key, next);
-        return true;
-    };
+    globalThis.prksOfflineCacheEditBase = editBaseCache(held).prksOfflineCacheEditBase;
     const newer = { id, name: "Renamed elsewhere", kind: "argument", main_text: "Body",
         sources: [{ work_id: "W-9", pages: "" }], targets: [] };
     const state = { argument_id: id, fields: { name: { revision: 3 }, kind: { revision: 0 },
@@ -599,7 +580,7 @@ async function aStaleFormSavesOnlyWhatItChanged() {
         "a source edit from a list the base does not hold is refused");
     assert.equal((await globalThis.prksSync.store.listOperations()).length, 1);
     delete globalThis.prksOfflinePeekEntity;
-    delete globalThis.prksOfflineMergeEntity;
+    delete globalThis.prksOfflineCacheEditBase;
 }
 
 /* A Save that queued one unit and failed another leaves the editor open on
@@ -611,7 +592,7 @@ async function aRetryAfterAPartialSaveSendsOnlyWhatFailed() {
     const record = { id, name: "Shown", kind: "argument", main_text: "Body", sources: [], targets: [] };
     const state = { argument_id: id, fields: { name: { revision: 1 }, kind: { revision: 0 },
         main_text: { revision: 1 } }, sources: { revision: 0 }, targets: { revision: 0 } };
-    globalThis.prksOfflineMergeEntity = async () => true;
+    globalThis.prksOfflineCacheEditBase = async () => true;
     globalThis.prksOfflineReadEntity = async (kind, key) => (key === id
         ? { value: kind === "argument-state" ? state : record, source: "server" }
         : { value: null, source: "unavailable" });
@@ -643,7 +624,7 @@ async function aRetryAfterAPartialSaveSendsOnlyWhatFailed() {
     assert.deepEqual(calls, ["name"], "the retry calls only the writer that failed");
     assert.deepEqual(await queued(), ["SET_ARGUMENT_SOURCES", "main_text=New body", "name=Renamed"],
         "the retry sends the failed name and keeps what was queued");
-    delete globalThis.prksOfflineMergeEntity;
+    delete globalThis.prksOfflineCacheEditBase;
 }
 
 /* The form showed the acknowledged name B. Another device renames it X,
@@ -658,7 +639,7 @@ async function aCoincidentRowProvesNothing() {
     const server = { name: "B", revision: 2 };
     const state = () => ({ argument_id: id, fields: { name: { revision: server.revision }, kind: { revision: 0 },
         main_text: { revision: 0 } }, sources: { revision: 0 }, targets: { revision: 0 } });
-    globalThis.prksOfflineMergeEntity = async () => true;
+    globalThis.prksOfflineCacheEditBase = async () => true;
     globalThis.prksOfflineReadEntity = async (kind, key) => (key === id
         ? { value: kind === "argument-state" ? state()
             : { id, name: server.name, kind: "argument", main_text: "Body", sources: [], targets: [] }, source: "server" }
@@ -673,7 +654,7 @@ async function aCoincidentRowProvesNothing() {
     const rows = await store.listOperations();
     assert.deepEqual(rows.map(op => [op.op_id, op.payload.value, op.base_revision]), [[other[0].op_id, "B", 3]],
         "the other tab's row stays");
-    delete globalThis.prksOfflineMergeEntity;
+    delete globalThis.prksOfflineCacheEditBase;
 }
 
 /* A write that committed is saved, whatever the page refresh after it does:
@@ -686,7 +667,7 @@ async function aRefreshFailureAfterAWriteKeepsItSaved() {
     const record = { id, name: "Shown", kind: "argument", main_text: "Body", sources: [], targets: [] };
     const state = { argument_id: id, fields: { name: { revision: 1 }, kind: { revision: 0 },
         main_text: { revision: 0 } }, sources: { revision: 0 }, targets: { revision: 0 } };
-    globalThis.prksOfflineMergeEntity = async () => true;
+    globalThis.prksOfflineCacheEditBase = async () => true;
     globalThis.prksOfflineReadEntity = async (kind, key) => (key === id
         ? { value: kind === "argument-state" ? state : record, source: "server" }
         : { value: null, source: "unavailable" });
@@ -699,7 +680,7 @@ async function aRefreshFailureAfterAWriteKeepsItSaved() {
         { sources: [{ work_id: "W-2", pages: "" }] }), session);
     const rows = (await store.listOperations()).map(op => op.payload.sources);
     assert.deepEqual(rows, [[{ work_id: "W-2", pages: "" }]], "the next Save replaced its own row");
-    delete globalThis.prksOfflineMergeEntity;
+    delete globalThis.prksOfflineCacheEditBase;
 }
 
 /* The detail read behind a base names the detail contract, and a cached
@@ -714,7 +695,7 @@ async function aMalformedDetailFormsNoBase() {
     const validators = [];
     globalThis.prksIsArgumentShape = (value, argumentId) => !!value && value.id === argumentId &&
         Array.isArray(value.sources);
-    globalThis.prksOfflineMergeEntity = async () => true;
+    globalThis.prksOfflineCacheEditBase = async () => true;
     globalThis.prksOfflineReadEntity = async (kind, key, _path, options) => {
         if (key !== id) return { value: null, source: "unavailable" };
         if (kind === "argument-state") return { value: state, source: "server" };
@@ -731,7 +712,7 @@ async function aMalformedDetailFormsNoBase() {
         assert.equal(await globalThis.prksAcknowledgedArgumentBase(id, []), null, "a malformed body forms no base");
     } finally {
         delete globalThis.prksIsArgumentShape;
-        delete globalThis.prksOfflineMergeEntity;
+        delete globalThis.prksOfflineCacheEditBase;
     }
 }
 
@@ -763,7 +744,7 @@ async function anotherTabsRowQueuedMidSaveIsNeverReplaced() {
     for (const one of cases) {
         const store = newStore();
         globalThis.prksSync = { store: store };
-        globalThis.prksOfflineMergeEntity = async () => true;
+        globalThis.prksOfflineCacheEditBase = async () => true;
         globalThis.prksOfflineReadEntity = async (kind, key) => (key === id
             ? { value: kind === "argument-state" ? state : record, source: "server" }
             : { value: null, source: "unavailable" });
@@ -787,7 +768,7 @@ async function anotherTabsRowQueuedMidSaveIsNeverReplaced() {
      * read the Save is measured on and its write (#1556 review). */
     const store = newStore();
     globalThis.prksSync = { store: store };
-    globalThis.prksOfflineMergeEntity = async () => true;
+    globalThis.prksOfflineCacheEditBase = async () => true;
     const kept = await store.setArgumentSources(id, [{ work_id: "W-1", pages: "1" }, { work_id: "W-GONE", pages: "" }],
         { sources: [], revision: 0 });
     const deletion = await store.deleteWork("W-GONE");
@@ -815,7 +796,7 @@ async function anotherTabsRowQueuedMidSaveIsNeverReplaced() {
     assert.equal(after.length, 1);
     assert.equal(after[0].op_id, kept.op_id, "the row kept its op_id across the other tab's coalesce");
     assert.deepEqual(after[0].payload.sources, [{ work_id: "W-1", pages: "99" }], "the other tab's pages stay");
-    delete globalThis.prksOfflineMergeEntity;
+    delete globalThis.prksOfflineCacheEditBase;
 }
 
 async function aRetryComparesRowsAsTheWriterStoresThem() {
@@ -825,7 +806,7 @@ async function aRetryComparesRowsAsTheWriterStoresThem() {
     const record = { id, name: "Shown", kind: "argument", main_text: "Body", sources: [], targets: [] };
     const state = { argument_id: id, fields: { name: { revision: 1 }, kind: { revision: 0 },
         main_text: { revision: 1 } }, sources: { revision: 0 }, targets: { revision: 0 } };
-    globalThis.prksOfflineMergeEntity = async () => true;
+    globalThis.prksOfflineCacheEditBase = async () => true;
     globalThis.prksOfflineReadEntity = async (kind, key) => (key === id
         ? { value: kind === "argument-state" ? state : record, source: "server" }
         : { value: null, source: "unavailable" });
@@ -868,7 +849,7 @@ async function aRetryComparesRowsAsTheWriterStoresThem() {
     await globalThis.prksCommitArgumentEditorDraft(id, Object.assign({}, second, {
         sources: [{ work_id: "W-1 ", pages: " 12" }] }), session);
     assert.equal(await snapshot(), before, "a whitespace-only difference queues nothing");
-    delete globalThis.prksOfflineMergeEntity;
+    delete globalThis.prksOfflineCacheEditBase;
 }
 
 /* What the editor showed can change under it before Save: the unsent edit it
@@ -881,7 +862,7 @@ async function theSessionFollowsTheEditItShowed() {
         const store = newStore();
         globalThis.prksSync = { store: store };
         const server = { name: "A", revision: 1 };
-        globalThis.prksOfflineMergeEntity = async () => true;
+        globalThis.prksOfflineCacheEditBase = async () => true;
         globalThis.prksOfflineReadEntity = async (kind, key) => {
             if (key !== id) return { value: null, source: "unavailable" };
             if (kind === "argument-state") {
@@ -951,7 +932,7 @@ async function theSessionFollowsTheEditItShowed() {
     Object.assign(t.server, { name: "Z", revision: 2 });
     await globalThis.prksCommitArgumentEditorDraft(id, t.form("C"), session);
     assert.deepEqual(await t.names(), ["C@1"]);
-    delete globalThis.prksOfflineMergeEntity;
+    delete globalThis.prksOfflineCacheEditBase;
 }
 
 function argumentDetailUsesGuardedOfflineRead() {
