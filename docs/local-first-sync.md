@@ -2902,9 +2902,12 @@ A link, its question or its Project that waits for deletion cannot move
 (`entity_deleted`). A move queued before such a deletion lists nothing.
 A refused move fails the operations that wait for it. A link edit queued
 after a waiting move is a new operation: it does not join an edit queued
-before the move. It names the revision the page read plus one per move. Each move's answer sets that base again from its
-`server_revision`: a move to the Passage the link already names does not
-raise the revision.
+before the move. It waits for the moves and the edits of the link queued
+before it. Its base is the revision the page read plus one for each of them.
+An answer with `changed: false` takes its one back: a move to the Passage the
+link already names does not raise the revision. Any other rise of the
+revision is an edit from another device, and the server refuses the stale
+edit.
 
 ### Ids are permanent, and dependencies are the generic DAG
 

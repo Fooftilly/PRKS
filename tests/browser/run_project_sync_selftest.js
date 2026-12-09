@@ -1304,6 +1304,37 @@ async function oneChoiceOfMovesIsQueuedWholeOrNotAtAll() {
     assert.equal(made[1].op_id, made[0].op_id, 'one choice that names a link twice queues one move');
 }
 
+async function anEditAfterAMoveStillMeetsAnEditFromAnotherDevice() {
+    const server = createServer(new Set(['PS-A', 'PS-B']), [], [['PS-B', 'PS-A']]);
+    const device = createDevice(server, 54);
+    const other = createDevice(server, 55);
+    const id = (await device.store.createProject({ title: 'Evidence' })).entity_id;
+    const link = await device.store.createProjectLink(id, { target: { type: 'passage', id: 'PS-A' } }, { passage: PLACE });
+    await device.drain();
+    await device.read(id);
+    await other.store.saveProjectRecord('link', id, link.entity_id, { note: 'Theirs' }, 0);
+    await other.drain();
+    const move = await device.store.moveProjectLink(id, link.entity_id, 'PS-B', { label: 'B', passage: PLACE });
+    const edit = await device.store.saveProjectRecord('link', id, link.entity_id, { note: 'Mine' }, 0);
+    assert.equal(edit.base_revision, 1);
+    await device.drain();
+    const refused = (await device.operations()).find(row => row.op_id === edit.op_id);
+    assert.equal(refused && refused.server_result && refused.server_result.code, 'REVISION_CONFLICT',
+        'the move does not hide the other device\'s note');
+    assert.equal(server.detail(id).links[0].note, 'Theirs');
+    assert.equal(server.detail(id).links[0].target.id, 'PS-B');
+
+    /* An answer that reaches the store twice counts once. */
+    await device.store.resolveConflict(edit.op_id, false);
+    await device.read(id);
+    const again = await device.store.moveProjectLink(id, link.entity_id, 'PS-A', { label: 'A', passage: PLACE });
+    const waiting = await device.store.saveProjectRecord('link', id, link.entity_id, { note: 'Later' }, 2);
+    assert.equal(waiting.base_revision, 3);
+    await device.store.settleLinkEditBase(again.op_id, false);
+    await device.store.settleLinkEditBase(again.op_id, false);
+    assert.equal((await device.operations()).find(row => row.op_id === waiting.op_id).base_revision, 2);
+}
+
 async function aLinkToAWorkMergedAwayIsRefusedWithItsText() {
     const server = createServer(RECORDS);
     const device = createDevice(server, 31);
@@ -1580,6 +1611,7 @@ async function main() {
     await aRefusedMoveFailsTheEditThatWaitsForIt();
     await anEditAfterAMoveIsNotFoldedIntoAnEditBeforeIt();
     await oneChoiceOfMovesIsQueuedWholeOrNotAtAll();
+    await anEditAfterAMoveStillMeetsAnEditFromAnotherDevice();
     await aRepeatedMoveIsQueuedOnce();
     await aMoveWithLongDisplayTextsIsQueued();
     await aLinkToAWorkMergedAwayIsRefusedWithItsText();

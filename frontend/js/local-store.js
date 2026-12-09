@@ -5118,12 +5118,20 @@
                     const created = creationDependency(rows, spec.create, spec.type, recordId,
                         'This link could not be created on the server, so it cannot be edited.');
                     if (created && waitFor.indexOf(created.op_id) === -1) waitFor.push(created.op_id);
-                    if (!moves.every(neverSent)) {
+                    // Edits before a waiting move: the move ends their merging.
+                    const before = moves.concat(edits);
+                    if (!before.every(neverSent)) {
                         throw localStoreError('scope_busy', 'This link is syncing or needs resolution.');
                     }
-                    // The page shows the revision before a waiting move; the server raises it once per move.
-                    base += moves.length;
-                    for (const move of moves) if (waitFor.indexOf(move.op_id) === -1) waitFor.push(move.op_id);
+                    // The page shows the revision before them; each raises it once unless its answer says
+                    // it changed nothing (`settleLinkEditBase`). Any other rise is another device's edit.
+                    base += before.length;
+                    for (const row of before) if (waitFor.indexOf(row.op_id) === -1) waitFor.push(row.op_id);
+                    setResult(await insertEnvelopeIn(request, {
+                        operation: spec.set, entity_type: spec.type, entity_id: recordId,
+                        payload: { project_id: projectId, fields }, base_revision: base, depends_on: waitFor,
+                    }, null).then(made => withBaseSteps(request, made, before.map(row => row.op_id))));
+                    return;
                 }
                 setResult(await insertEnvelopeIn(request, {
                     operation: spec.set, entity_type: spec.type, entity_id: recordId,
@@ -5134,29 +5142,40 @@
         }
 
         /**
-         * After a link move is answered: each never-sent edit that waits for it
-         * names the revision the server gave, raised once per move still waiting.
-         * A move to the Passage the link already names leaves the revision as it was.
-         * @param {unknown} moveOpId
-         * @param {unknown} serverRevision
+         * @param {PrksIntentRequest} request
+         * @param {PrksStoredOperation} row
+         * @param {string[]} steps the operations whose answers `row.base_revision` counts
+         * @returns {Promise<PrksStoredOperation>}
+         */
+        async function withBaseSteps(request, row, steps) {
+            if (!steps.length) return row;
+            const kept = Object.assign({}, row, { base_steps: steps });
+            await request(STORE_OPERATIONS, s => s.put(kept));
+            return kept;
+        }
+
+        /**
+         * After a link move or link edit is answered: a never-sent link edit that
+         * counted it in its base keeps that step only when the answer changed the link.
+         * @param {unknown} opId
+         * @param {unknown} changed
          * @returns {Promise<void>}
          */
-        function rebaseLinkEditsAfterMove(moveOpId, serverRevision) {
-            if (!isNonBlankString(moveOpId) || typeof serverRevision !== 'number' ||
-                !Number.isSafeInteger(serverRevision) || serverRevision < 0) {
-                return Promise.reject(localStoreError('invalid_envelope', 'Invalid link move answer.'));
+        function settleLinkEditBase(opId, changed) {
+            if (!isNonBlankString(opId) || typeof changed !== 'boolean') {
+                return Promise.reject(localStoreError('invalid_envelope', 'Invalid link answer.'));
             }
             return runTransaction([STORE_OPERATIONS], 'readwrite', async (request, setResult) => {
                 const rows = await request(STORE_OPERATIONS, s => s.getAll());
-                const waiting = new Set(rows.filter(r => r.operation === 'MOVE_PROJECT_LINK' && r.op_id !== moveOpId &&
-                    r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT).map(r => r.op_id));
                 for (const row of rows) {
-                    if (row.operation !== 'SET_PROJECT_LINK_FIELDS' || !neverSent(row) ||
-                        !Array.isArray(row.depends_on) || row.depends_on.indexOf(moveOpId) === -1) continue;
-                    const base = serverRevision + row.depends_on.filter(opId => waiting.has(opId)).length;
-                    if (row.base_revision !== base) {
-                        await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, { base_revision: base })));
-                    }
+                    const steps = /** @type {{ base_steps?: unknown }} */ (row).base_steps;
+                    const base = row.base_revision;
+                    if (row.operation !== 'SET_PROJECT_LINK_FIELDS' || !neverSent(row) || !Array.isArray(steps) ||
+                        steps.indexOf(opId) === -1 || typeof base !== 'number') continue;
+                    await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, {
+                        base_steps: steps.filter(step => step !== opId),
+                        base_revision: changed ? base : Math.max(0, base - 1),
+                    })));
                 }
                 setResult(undefined);
             });
@@ -8061,7 +8080,7 @@
             deletePosition: deletePosition,
             createPassage, createPassageWithProjectLink, savePassageTitle, deletePassage,
             createProject, createProjectQuestion, saveProjectRecord, moveProjectQuestion, createProjectLink, moveProjectLink,
-            moveProjectLinks, rebaseLinkEditsAfterMove,
+            moveProjectLinks, settleLinkEditBase,
             deleteProjectRecord, renameProjectLink, noteProjectReadAbsent, projectFieldReading,
             createArgument: createArgument,
             saveArgumentFields: saveArgumentFields,

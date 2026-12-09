@@ -703,8 +703,9 @@
     async function reconcile(data, op) {
         if (projectIdOf(op) === null) return true;
         await noteAbsence(data, op);
-        if (op.operation === 'MOVE_PROJECT_LINK' && isRevision(data.server_revision)) {
-            await sync().store.rebaseLinkEditsAfterMove(op.op_id, data.server_revision);
+        if ((op.operation === 'MOVE_PROJECT_LINK' || op.operation === 'SET_PROJECT_LINK_FIELDS') &&
+            data.code === 'ACKNOWLEDGED') {
+            await sync().store.settleLinkEditBase(op.op_id, data.changed === true);
         }
         return await adoptStoredLink(data, op) && root.prksOfflineReconcileProjectOperation(data, op);
     }
