@@ -416,3 +416,23 @@ _MAX_PARTIAL_DEPTH = 4
 # scope through its helpers, whose callers tests/pg/test_library_isolation.py
 # lists.
 LIBRARY_ISOLATION_SETTING_HOMES = frozenset({"backend/db/library_isolation.py"})
+
+# INV-OWNER-001: state with one mutation owner (``docs/postgresql-architecture.md``
+# §5.6). SQL that writes it appears in production Python only in its owners.
+# Each entry: (pattern, owners, message).
+OWNED_SQL_WRITES = (
+    (
+        r"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+prks\.library_settings\b",
+        frozenset({"backend/domain/settings/app_settings.py"}),
+        "Library settings belong to backend/domain/settings/app_settings.py",
+    ),
+    (
+        r"\bUPDATE\s+prks\.works\s+SET\b(?:(?!\bWHERE\b).)*\bupdated_at\b",
+        frozenset({
+            "backend/domain/works/revisions.py",
+            "backend/domain/works/metadata.py",
+            "backend/domain/works/source.py",
+        }),
+        "a Work's updated_at moves through backend.domain.works.revisions.touch_works",
+    ),
+)

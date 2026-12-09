@@ -432,11 +432,11 @@ owner or a guard changes.
 | Managed PDF bytes, page labels | `backend/pdf/work_pdf_replace.py`; `backend/domain/page_labels/` | HTTP | storage invariants (`scripts/check_invariants.py`) | Adequate |
 | Note save and drafts | `frontend-app/src/lifecycle/note-save.ts` (`prksNoteSave`); drafts in `editor-recovery` | Research Notes, Reminders | Vitest static check (#1684) | Open: acceptance cases on master (#1678) |
 | Work records, bulk, merge | `backend/domain/works/` commands; bulk changes Works through the single-Work writers (`bulk.py`) | HTTP, sync handlers, keyed create and merge (#822) | Import Linter; DML gate on revisioned tables (§5.2) | Adequate for rows and revisions |
-| Work `updated_at` | none: eight modules copy `UPDATE prks.works SET updated_at = now()` (works `metadata`, `notes`, `source`, people `roles`, organization `folders`, annotations `store` and `materialize`, page_labels `store`) | Tag links and Playlist membership do not touch it | none | Needs consolidation |
+| Work `updated_at` | `backend/domain/works/revisions.py` `touch_works`; the Work's own field writers (`metadata.py`, `source.py`) set it in the same statement | notes, roles, Folder filing, PDF annotations, page labels call `touch_works`. Tag links and Playlist membership do not move it | `scripts/check_invariants.py` `INV-OWNER-001` | Adequate |
 | Research entities | `backend/domain/research/` commands | HTTP, sync handlers | Import Linter | Not yet audited in detail |
 | Jobs | `backend/jobs/queue.py`; `prune.py` (retention) | worker, embedded worker, restore | job tests | Adequate |
 | Workspace | `frontend/js/workspace-model.js`; `workspace-persistence.js` (IndexedDB) | tabs, named workspaces | ESLint `prks-io` | Open (#1679) |
-| Library settings | `backend/domain/settings/app_settings.py` | `custom_citation_styles.py` deletes the `citation_style` row itself; the browser writes through `prksPatchAppSettings` and also through a legacy `localStorage` copy in `prksLoadAppSettings` | none | Needs consolidation |
+| Library settings | `backend/domain/settings/app_settings.py` (`patch`); a setting that names a deleted imported style reads as the default | the browser writes only through `prksPatchAppSettings` | `INV-OWNER-001`; `tests/test_frontend_settings_categories.py` (one settings PATCH sender) | Adequate |
 
 "Adequate" means no second write path was found. It does not mean every
 caller was proven correct.

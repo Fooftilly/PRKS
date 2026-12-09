@@ -318,3 +318,33 @@ class SettingsDesignDocTests(unittest.TestCase):
     def test_agents_md_protects_category_state_invariant(self):
         agents = _read(_AGENTS)
         self.assertIn("Settings category navigation is presentation state", agents)
+
+
+_SETTINGS_PATCH = re.compile(r"""['"`]/api/settings['"`]\s*,\s*\{[^}]*method:\s*['"]PATCH['"]""", re.DOTALL)
+_FRONTEND_APP_SRC = os.path.join(_PROJECT_DIR, "frontend-app", "src")
+
+
+def _settings_writers() -> list[str]:
+    """Every frontend source that sends a settings PATCH itself."""
+    found = []
+    for base in (os.path.join(_FRONTEND, "js"), _FRONTEND_APP_SRC):
+        for root, dirs, files in os.walk(base):
+            dirs[:] = [d for d in dirs if d not in ("vendor", "generated")]
+            for name in files:
+                if name.endswith((".js", ".ts", ".vue")) and not name.endswith(".test.ts"):
+                    path = os.path.join(root, name)
+                    found += [os.path.relpath(path, _PROJECT_DIR)] * len(_SETTINGS_PATCH.findall(_read(path)))
+    return found
+
+
+class SettingsWriterTests(unittest.TestCase):
+    def test_prks_patch_app_settings_is_the_only_settings_writer(self):
+        self.assertEqual(_settings_writers(), ["frontend/js/api.js"])
+        api = _read(os.path.join(_FRONTEND, "js", "api.js"))
+        writer = api[api.index("async function prksPatchAppSettings("):]
+        self.assertRegex(writer[:writer.index("\n}\n")], _SETTINGS_PATCH)
+
+    def test_a_second_settings_patch_is_found(self):
+        source = "prksRequest('/api/settings', {\n    method: 'PATCH',\n    body: '{}',\n});\n"
+        self.assertEqual(len(_SETTINGS_PATCH.findall(source)), 1)
+        self.assertEqual(_SETTINGS_PATCH.findall("prksRequest('/api/settings')"), [])

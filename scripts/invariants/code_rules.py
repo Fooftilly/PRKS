@@ -12,6 +12,7 @@ from .boundaries import (
     BANNED_SHUTIL_COPY_CALLS,
     BANNED_ZIPFILE_METHOD,
     LIBRARY_ISOLATION_SETTING_HOMES,
+    OWNED_SQL_WRITES,
     MANAGED_PATH_FS_CALLS,
     MANAGED_PATH_FS_METHODS,
     MANAGED_PATH_UNBOUND_FS,
@@ -1093,11 +1094,7 @@ def _isolation_setting_findings(tree: ast.AST, relpath: str) -> list[Finding]:
     """INV-RLS-001: a string (not a docstring) that sets a Library isolation setting."""
     if relpath in LIBRARY_ISOLATION_SETTING_HOMES:
         return []
-    docstrings = {
-        id(node.value)
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
-    }
+    docstrings = _docstring_ids(tree)
     return [
         Finding(
             "INV-RLS-001",
@@ -1110,6 +1107,32 @@ def _isolation_setting_findings(tree: ast.AST, relpath: str) -> list[Finding]:
         if isinstance(node, ast.Constant) and isinstance(node.value, str)
         and id(node) not in docstrings and _ISOLATION_SETTING.search(node.value)
     ]
+
+
+_OWNED_SQL_WRITES = tuple(
+    (re.compile(pattern, re.IGNORECASE | re.DOTALL), owners, message)
+    for pattern, owners, message in OWNED_SQL_WRITES
+)
+
+
+def _owned_write_findings(tree: ast.AST, relpath: str) -> list[Finding]:
+    """INV-OWNER-001: a string (not a docstring) that writes owned state outside its owners."""
+    docstrings = _docstring_ids(tree)
+    return [
+        Finding("INV-OWNER-001", relpath, node.lineno, message)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings
+        for pattern, owners, message in _OWNED_SQL_WRITES
+        if relpath not in owners and pattern.search(node.value)
+    ]
+
+
+def _docstring_ids(tree: ast.AST) -> set[int]:
+    return {
+        id(node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+    }
 
 
 def check_source(source: str, relpath: str) -> list[Finding]:
@@ -1140,7 +1163,7 @@ def check_source(source: str, relpath: str) -> list[Finding]:
         if snapshot == previous:
             break
         previous = snapshot
-    return findings + _isolation_setting_findings(tree, relpath)
+    return findings + _isolation_setting_findings(tree, relpath) + _owned_write_findings(tree, relpath)
 
 
 _MAX_ANALYSIS_PASSES = 10

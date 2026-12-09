@@ -40,6 +40,39 @@ class EngineeringInvariantTests(unittest.TestCase):
         )
         self.assertEqual(checker.check_source(allowed, "backend/new_feature.py"), [])
 
+    def test_owned_state_is_written_only_by_its_owner(self):
+        """INV-OWNER-001: Library settings and a Work's updated_at have one writer each."""
+        cases = {
+            "settings delete": (
+                "X = \"DELETE FROM prks.library_settings WHERE key = 'citation_style'\"\n",
+                "backend/domain/settings/app_settings.py",
+            ),
+            "settings upsert": (
+                "X = 'INSERT INTO prks.library_settings (library_id, key) VALUES (1, 2)'\n",
+                "backend/domain/settings/app_settings.py",
+            ),
+            "work touch": (
+                "X = 'UPDATE prks.works SET updated_at = now() WHERE id = 1'\n",
+                "backend/domain/works/revisions.py",
+            ),
+            "work touch over lines": (
+                "X = '''\nUPDATE prks.works\nSET title = 1,\n    updated_at = now()\nWHERE id = 1'''\n",
+                "backend/domain/works/metadata.py",
+            ),
+        }
+        for label, (source, owner) in cases.items():
+            with self.subTest(case=label):
+                codes = [f.code for f in checker.check_source(source, "backend/domain/new_feature.py")]
+                self.assertEqual(codes, ["INV-OWNER-001"])
+                self.assertEqual(checker.check_source(source, owner), [])
+        allowed = (
+            '"""UPDATE prks.works SET updated_at = now() in a docstring."""\n'
+            "A = 'SELECT value FROM prks.library_settings'\n"
+            "B = 'UPDATE prks.works SET last_opened_at = now() WHERE updated_at < now()'\n"
+            "C = 'UPDATE prks.assets SET updated_at = now()'\n"
+        )
+        self.assertEqual(checker.check_source(allowed, "backend/domain/new_feature.py"), [])
+
     def test_blocks_banned_callables_stored_on_attributes(self):
         """``self.cp = shutil.copy2; self.cp(...)`` keeps the callable's identity."""
         cases = {

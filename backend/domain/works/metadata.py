@@ -76,9 +76,6 @@ _SET_ASSET: dict[str, LiteralString] = {
             " WHERE library_id = %(library_id)s AND id = %(asset_id)s"
     for column in _ASSET_COLUMNS
 }
-_TOUCH_WORK: LiteralString = (
-    "UPDATE prks.works SET updated_at = now() WHERE library_id = %(library_id)s AND id = %(work_id)s"
-)
 
 _TARGET_SQL: LiteralString = """
 SELECT w.id, w.title, w.status, w.abstract, w.author_text, w.hide_pdf_link_annotations,
@@ -172,7 +169,7 @@ def write(scope: LibraryScope, row: Mapping[str, Any], field: str, database_valu
         scope.execute(_SET_MANIFESTATION[column], params)
     elif row["asset_id"] is not None:
         scope.execute(_SET_ASSET[column], params)
-    scope.execute(_TOUCH_WORK, params)
+    revisions.touch_works(scope, [row["id"]])
 
 
 def set_synced_field(scope: LibraryScope, row: dict[str, Any], field: str, wire: str) -> tuple[bool, int]:

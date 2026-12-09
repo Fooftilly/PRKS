@@ -41,6 +41,10 @@ NULL-Library rows, and add the module and reason to `INSTANCE_SCOPE_CALLERS`
 in `tests/pg/test_library_isolation.py`. PRKS never connects as a superuser
 or `BYPASSRLS` role; startup refuses one.
 
+## Mutation owners
+
+Each kind of state has one owner module (`docs/postgresql-architecture.md` §5.6). Call its commands. Never write its SQL elsewhere. `INV-OWNER-001` (`scripts/invariants/boundaries.py` `OWNED_SQL_WRITES`) guards Library settings (`app_settings.py`) and a Work's `updated_at` (`revisions.touch_works`).
+
 ## Mutation outcomes (#822)
 
 - Every mutation route MUST declare `outcome` (`backend/web/routing.py`, `Outcome`). Choose the strongest class that is true. A new route MUST NOT be `unprotected`: `tests/test_web_routing.py` pins that set.

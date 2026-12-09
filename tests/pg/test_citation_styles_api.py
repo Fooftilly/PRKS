@@ -131,7 +131,9 @@ class CitationStyleRouteTests(ServerApiTestCase):
         self.ok(self.send("DELETE", f"/api/citation-styles/{house['id']}"))
         # The setting falls back to the default; the Work keeps the id and is cited in the default.
         self.assertEqual(self.ok(self.get("/api/settings"))["citation_style"], "apa")
-        self.assertEqual(self.sql("SELECT key FROM prks.library_settings WHERE key = 'citation_style'"), [])
+        # Only the settings module writes the setting: the delete leaves it naming the style.
+        self.assertEqual(self.sql("SELECT value FROM prks.library_settings WHERE key = 'citation_style'"),
+                         [{"value": house["id"]}])
         self.assertEqual(self.ok(self.get(f"/api/works/{work['id']}"))["citation_style"], house["id"])
 
     def test_a_setting_naming_a_style_that_is_gone_reads_as_the_default(self) -> None:
