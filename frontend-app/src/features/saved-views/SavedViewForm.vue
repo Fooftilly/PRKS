@@ -48,6 +48,8 @@ const unconfirmed = ref<SavedViewCreateAttempt | null>(null)
 let sending: string | null = null
 
 const editing = computed(() => !!viewId.value)
+/** A create keeps its fields fixed from its send until it is answered, so a resend shows what it sends. */
+const createFixed = computed(() => !editing.value && (saving.value || unconfirmed.value !== null))
 const title = computed(() => (editing.value ? t('savedViews.form.editTitle') : t('savedViews.form.createTitle')))
 const helper = computed(() => (editing.value ? t('savedViews.form.editHelper') : t('savedViews.form.createHelper')))
 const saveLabel = computed(() => (editing.value ? t('savedViews.form.saveChanges') : t('savedViews.form.save')))
@@ -225,7 +227,7 @@ defineExpose({ title })
       <input
         id="saved-view-name"
         v-model="draft.name"
-        :readonly="unconfirmed !== null"
+        :readonly="createFixed"
         type="text"
         :placeholder="t('savedViews.form.namePlaceholder')"
         maxlength="80"
@@ -239,7 +241,7 @@ defineExpose({ title })
     <fieldset class="saved-view-modal__mode">
       <legend>{{ t('savedViews.form.mode') }}</legend>
       <label v-for="option in MODES" :key="option.value" class="saved-view-modal__mode-opt">
-        <input v-model="draft.mode" type="radio" name="saved-view-mode" :value="option.value" :disabled="unconfirmed !== null">
+        <input v-model="draft.mode" type="radio" name="saved-view-mode" :value="option.value" :disabled="createFixed">
         {{ option.label() }}
       </label>
     </fieldset>
@@ -248,7 +250,7 @@ defineExpose({ title })
         <input
           id="saved-view-q"
           v-model="draft.q"
-          :readonly="unconfirmed !== null"
+          :readonly="createFixed"
           type="text"
           maxlength="500"
           autocomplete="off"
@@ -262,7 +264,7 @@ defineExpose({ title })
         <input
           id="saved-view-tag"
           v-model="draft.tag"
-          :readonly="unconfirmed !== null"
+          :readonly="createFixed"
           type="text"
           maxlength="200"
           autocomplete="off"
@@ -276,7 +278,7 @@ defineExpose({ title })
         <input
           id="saved-view-author"
           v-model="draft.author"
-          :readonly="unconfirmed !== null"
+          :readonly="createFixed"
           type="text"
           maxlength="200"
           autocomplete="off"
@@ -290,7 +292,7 @@ defineExpose({ title })
         <input
           id="saved-view-publisher"
           v-model="draft.publisher"
-          :readonly="unconfirmed !== null"
+          :readonly="createFixed"
           type="text"
           maxlength="200"
           autocomplete="off"

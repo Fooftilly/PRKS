@@ -286,6 +286,8 @@ describe('Saved View form', () => {
     window.prksOpenSavedViewModal?.({ name: 'Late', definition: { mode: 'all', q: 'x' } })
     await flush()
     await clickSave()
+    expect(input('saved-view-name').readOnly).toBe(true)
+    expect((document.querySelector('input[name="saved-view-mode"]') as HTMLInputElement).disabled).toBe(true)
     shell().classList.add('hidden')
     resolve({ id: 'SV-LATE' })
     await flush()
