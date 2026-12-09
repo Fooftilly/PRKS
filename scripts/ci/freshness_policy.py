@@ -903,6 +903,7 @@ class Judge:
         # API route families that only a changed controller version serves, to that controller and its contracts.
         self.routes: dict[str, set[str]] = {}
         self._symbolic: dict[str, Edges] = {}
+        self._harnesses: dict[str, frozenset[str]] = {}
         self.overlay: dict[str, Edges] = {}
         self.substance: dict[tuple[str, str], Substance] = {}
         self.dynamic: dict[tuple[str, str], str] = {}
@@ -1210,10 +1211,19 @@ class Judge:
                     continue
                 gates.add(path)
                 continue
-            gates.update(workflow for workflow in GATE_WORKFLOWS if path in self.universe.harness(workflow))
+            gates.update(workflow for workflow in GATE_WORKFLOWS if path in self._harness(workflow))
             if path in deploy_scope.DEPLOYMENT_FILES or path.startswith(deploy_scope.DEPLOYMENT_DIRS):
                 gates.add(".github/workflows/deployment-validation.yml")
         return sorted(gates)
+
+    def _harness(self, workflow: str) -> frozenset[str]:
+        """The gate's harness, with paths that only the changes know (a deleted or renamed harness file)."""
+        if not self.hints:
+            return self.universe.harness(workflow)
+        if workflow not in self._harnesses:
+            self._harnesses[workflow] = harness(self.universe, workflow, self.known.__contains__,
+                                                lambda path: set().union(*self.neighbours(path)))
+        return self._harnesses[workflow]
 
     def _fallback(self, side: list[Changed], other: list[Changed]) -> None:
         for change in side:
@@ -1235,16 +1245,18 @@ class Judge:
 _RULE_ORDER = ("evidence", "shared", "same-file", "module", "dependency", "fallback")
 
 
-def harness(universe: Universe, workflow: str) -> frozenset[str]:
+def harness(universe: Universe, workflow: str, exists: Callable[[str], bool] | None = None,
+            reaches: Callable[[str], set[str]] | None = None) -> frozenset[str]:
     """Files that a gate workflow's steps run, outside ``continue-on-error`` steps that nothing reads.
 
     Follows imports and named paths among non-product files; the product
     files themselves relate through the gate's evidence domain instead.
+    ``exists`` and ``reaches`` default to master's tip.
     """
     text = universe.texts.get(workflow)
     if text is None:
         return frozenset()
-    exists = universe.files.__contains__
+    exists = exists or universe.files.__contains__
     roots: set[str] = set()
     for chunk in _evidence_texts(text):
         # Files that a step runs; a data file that a step reads relates through its readers.
@@ -1263,8 +1275,11 @@ def harness(universe: Universe, workflow: str) -> frozenset[str]:
                 or (path.startswith(".github/workflows/") and path != workflow) or not (is_code(path) or names_paths(path)):
             continue
         seen.add(path)
-        edges = universe.edges(path)
-        queue.extend(edges.strong | edges.weak)
+        if reaches is None:
+            edges = universe.edges(path)
+            queue.extend(edges.strong | edges.weak)
+        else:
+            queue.extend(reaches(path))
     return frozenset(seen)
 
 

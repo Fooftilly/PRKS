@@ -432,6 +432,17 @@ class DependencyTests(unittest.TestCase):
         self.assertEqual(decide(renamed, mod("frontend-app/src/features/folders/list.ts", PULL),
                                 extra=extra).state, "success")
 
+    def test_a_deleted_harness_file_keeps_its_gate(self):
+        harness = "tests/e2e/harness.py"
+        texts = {name: text for name, text in TEXTS.items() if name != harness}
+        tip = Universe(set(texts) | set(DATA), texts)
+        gone = Changed(harness, MASTER, TEXTS[harness], None)
+        client = Changed("frontend-app/src/example-client.ts", PULL, None, "export const c = 1\n")
+        decision = Judge(tip, [gone, client]).decide()
+        self.assertIn(("evidence", harness), {(reason.rule, reason.path) for reason in decision.reasons},
+                      decision.reasons)
+        self.assertEqual(Judge(tip, [gone, mod("scripts/ci/other.py", PULL)]).decide().state, "success")
+
     def test_a_deleted_contract_still_relates_to_clients_of_its_route(self):
         contract = "backend/api_contract/works.py"
         texts = {name: text for name, text in TEXTS.items() if name != contract}
