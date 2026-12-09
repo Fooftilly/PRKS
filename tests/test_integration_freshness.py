@@ -683,6 +683,32 @@ class RecordTests(GitRepoCase):
         fresh.check(client, self.repo, [7], "", tested={7: older})
         self.assertIn(f"[{self.t1[:7]}..{self.t1[:7]}/", client.statuses[-1][1]["description"])
 
+    def test_an_older_record_written_last_never_keeps_its_verdict(self):
+        head, merge = self._merge(self.t0, "backend/api/folders.py")
+        _git(self.root, "checkout", "-q", "--detach", self.t0)
+        tree = _git(self.root, "rev-parse", "HEAD^{tree}")
+        older = _git(self.root, "commit-tree", tree, "-p", self.t0, "-p", head, "-m", "old merge")
+        _git(self.root, "checkout", "-q", "master")
+        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, {7: [{"filename": "backend/api/folders.py"}]},
+                            {"backend/api/folders.py": "x = 1\n"})
+        with self._event(head, merge):
+            fresh.record(client, self.repo)
+        fresh.check(client, self.repo, None, "")
+        self.assertEqual(client.statuses[-1][1]["state"], "success")
+        # Both record jobs read before either wrote: the older one writes last.
+        late = FakeClient([self.t1], {}, {})
+        with self._event(head, older):
+            fresh.record(late, self.repo)
+        client.statuses += late.statuses
+        fresh.check(client, self.repo, None, "")
+        last = client.statuses[-1][1]
+        self.assertEqual(last["state"], "success", last["description"])
+        self.assertIn(f"[{self.t1[:7]}..{self.t1[:7]}/", last["description"])
+        # A later sweep finds the live status current.
+        count = len(client.statuses)
+        fresh.check(client, self.repo, None, "")
+        self.assertEqual(len(client.statuses), count)
+
     def test_a_failed_history_read_is_an_error_for_that_head_only(self):
         head, _ = self._merge(self.t0, "backend/api/folders.py")
         other, _ = self._merge(self.t0, "backend/api/tags.py")

@@ -551,14 +551,16 @@ def check(client: Client, repo: Repo, numbers: list[int] | None, run_url: str, *
     pending = [pr for pr in prs
                if pr and pr.get("state") == "open" and (pr.get("base") or {}).get("ref") == BRANCH]
     settled: set[int] = set()
+    # Statuses whose stamp names a newer tested master than the one judged: evidence, not the live verdict.
+    evidence: dict[int, dict[str, Any]] = {}
     try:
         for sweep in range(SWEEPS):
             # Heads skipped as unchanged, by the tip they were compared with.
             skipped: list[tuple[dict[str, Any], str]] = []
             for pr in pending:
                 for _ in range(EVIDENCE_ROUNDS):
-                    verdict, stamp, known_tip, base = _check_one(client, repo, pr, lasts, tested, revision,
-                                                                 known_tip)
+                    verdict, stamp, known_tip, base = _check_one(client, repo, pr, lasts, evidence, tested,
+                                                                 revision, known_tip)
                     if verdict is None:
                         print(f"#{pr['number']}: unchanged since the last verdict")
                         skipped.append((pr, str(known_tip)))
@@ -587,7 +589,9 @@ def check(client: Client, repo: Repo, numbers: list[int] | None, run_url: str, *
                         break
                     if newer is None:
                         break
-                    lasts[int(pr["number"])] = newer
+                    evidence[int(pr["number"])] = newer
+                    # The verdict just written is now the live status; the next round reads it.
+                    lasts.pop(int(pr["number"]), None)
             if not skipped:
                 break
             try:
@@ -618,7 +622,7 @@ def check(client: Client, repo: Repo, numbers: list[int] | None, run_url: str, *
 
 
 def _check_one(client: Client, repo: Repo, pr: dict[str, Any], lasts: dict[int, dict[str, Any] | None],
-               tested: dict[int, str] | None, revision: str,
+               evidence: dict[int, dict[str, Any]], tested: dict[int, str] | None, revision: str,
                known_tip: str | None) -> tuple[Verdict | None, str, str | None, str]:
     """The pull request's verdict (None: unchanged), its stamp, master's tip as last read, and the tested base."""
     verdict = Verdict("error", "Master kept moving during the check")
@@ -631,7 +635,12 @@ def _check_one(client: Client, repo: Repo, pr: dict[str, Any], lasts: dict[int, 
             number = int(pr["number"])
             last = lasts[number] if number in lasts else last_status(client, str(pr["head"]["sha"]))
             repo.refresh(tip)
-            base = tested_base(repo, pr, (tested or {}).get(number), last, tip)
+            merge = (tested or {}).get(number)
+            base = tested_base(repo, pr, merge, last, tip)
+            if number in evidence:
+                recovered = tested_base(repo, pr, merge, evidence[number], tip)
+                if recovered != base and repo.master_commit(recovered, base, descendant=True):
+                    base = recovered
             stamp = _stamp(base, tip, revision)
             if unchanged(last, stamp):
                 return None, stamp, tip, base
