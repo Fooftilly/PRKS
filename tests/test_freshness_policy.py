@@ -423,9 +423,17 @@ class SharedAndEvidenceTests(unittest.TestCase):
         both_ways(self, ".github/workflows/actionlint.yml", ".github/workflows/scheduled-report.yml", related=True)
 
     def test_every_dockerfile_version_bounds_the_image(self):
-        dropped = mod("Dockerfile", MASTER, new="FROM python:3.14-slim\nCOPY prks_app.py /app/\n")
-        extra = {"assets/theme/palette.json": "{}"}
-        self.assertEqual(decide(dropped, mod("backend/jobs/worker.py", PULL), extra=extra).state, "failure")
+        before = "FROM python:3.14-slim\nCOPY assets/theme/ /app/theme/\nCOPY prks_app.py /app/\n"
+        after = "FROM python:3.14-slim\nCOPY prks_app.py /app/\n"
+        # Master's tip no longer copies the theme: only the old version bounds the palette into the image.
+        extra = {"Dockerfile": after, "assets/theme/palette.json": "{}"}
+        palette = Changed("assets/theme/palette.json", PULL, "{}", '{"a": 1}')
+        decision = decide(Changed("Dockerfile", MASTER, before, after), palette, extra=extra)
+        self.assertEqual(decision.state, "failure", decision.reasons)
+        self.assertIn("evidence", {reason.rule for reason in decision.reasons})
+        added = decide(Changed("Dockerfile", PULL, after, before), Changed("assets/theme/palette.json", MASTER,
+                                                                         "{}", '{"a": 1}'), extra=extra)
+        self.assertIn("evidence", {reason.rule for reason in added.reasons})
 
     def test_the_named_chain_only_walks_strong_edges(self):
         extra = {"tests/test_first.py": "from backend.domain import works\n",
