@@ -1,6 +1,9 @@
 import { t } from '../../i18n'
-import type { LinkTargetType, ProjectDetail } from '../../api/projects'
+import type { LinkTarget, LinkTargetType, ProjectDetail } from '../../api/projects'
+import { excerpt, pageReference, type PassageRow } from '../passages/model'
 import { targetTypeLabel } from './view'
+
+export type PassagePlace = NonNullable<LinkTarget['passage']>
 
 export interface PickerItem {
   id: string
@@ -8,6 +11,8 @@ export interface PickerItem {
   kind: string
   pickType: LinkTargetType
   haystack: string
+  /** The place a Passage item names, shown on the link until the server answers. */
+  passage?: PassagePlace
 }
 
 type Row = Record<string, unknown>
@@ -73,6 +78,32 @@ export function projectPickerItems(
   return out
 }
 
+/** The place of a Passage, as a link to it shows it. */
+export function passagePlace(row: PassageRow, workTitle: string): PassagePlace {
+  return {
+    title: row.title, quote: row.quote, work_id: row.work_id ?? '', work_title: workTitle, asset_id: row.asset_id,
+    page_index_start: row.page_index_start, page_index_end: row.page_index_end,
+    page_label_start: row.page_label_start, page_label_end: row.page_label_end,
+  }
+}
+
+/** The label a link to the Passage shows: its title, else the start of its quote. */
+export function passageLabel(row: Pick<PassageRow, 'title' | 'quote'>): string {
+  return row.title || excerpt(row.quote, 80)
+}
+
+/** The Work itself first, then each of its Passages. */
+export function workPassageItems(workId: string, workTitle: string, passages: readonly PassageRow[]): PickerItem[] {
+  return [
+    { ...item('work', workId, workTitle), kind: t('projects.link.wholeWork') },
+    ...passages.map((row) => ({
+      ...item('passage', row.id, passageLabel(row), `${row.quote} ${row.page_label_start}`),
+      kind: pageReference(row),
+      passage: passagePlace(row, workTitle),
+    })),
+  ]
+}
+
 async function settled(read: (() => Promise<unknown>) | undefined): Promise<unknown> {
   if (typeof read !== 'function') return []
   try {
@@ -105,7 +136,7 @@ export async function loadPickerCatalogs(): Promise<PickerCatalogs> {
 export function pickRecord(
   title: string,
   items: readonly PickerItem[],
-): Promise<{ type: LinkTargetType; id: string; label: string } | null> {
+): Promise<PickerItem | null> {
   const open = window.prksOpenResearchPicker
   if (typeof open !== 'function') return Promise.resolve(null)
   return new Promise((resolve) => {
@@ -114,7 +145,7 @@ export function pickRecord(
       items: () => [...items],
       onPick: (id, pickType) => {
         const chosen = items.find((entry) => entry.id === id && (!pickType || entry.pickType === pickType))
-        resolve(chosen ? { type: chosen.pickType, id: chosen.id, label: chosen.label } : null)
+        resolve(chosen ?? null)
       },
       onClose: () => resolve(null),
     })
