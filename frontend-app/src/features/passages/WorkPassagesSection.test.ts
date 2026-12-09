@@ -69,6 +69,8 @@ afterEach(() => {
   delete window.prksShowWorkPdfPage
   delete window.prksConfirmDestructive
   delete window.prksCapturedWorkPanelStill
+  delete window.prksOfflineRuntimeState
+  delete window.prksOfflineRuntimeSubscribe
 })
 
 describe('Passages in the Work panel', () => {
@@ -134,6 +136,28 @@ describe('Passages in the Work panel', () => {
     await flushPromises()
     expect(view.text()).not.toContain('PRKS could not read the changes that wait to sync.')
     expect(view.findAll('[data-prks-role="work-passage"]')).toHaveLength(2)
+  })
+
+  it('reads the list again when the connection returns', async () => {
+    const state = world([row()])
+    let connection: (state: string) => void = () => undefined
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksOfflineRuntimeSubscribe = (listener) => {
+      connection = listener
+      return () => undefined
+    }
+    const view = open()
+    await flushPromises()
+    expect(state.reads).toBe(1)
+    connection('offline')
+    state.server = [row(), row({ id: 'PS-2', quote: 'saved on another device' })]
+    state.wake()
+    await flushPromises()
+    expect(state.reads).toBe(1)
+    connection('online')
+    await flushPromises()
+    expect(state.reads).toBe(2)
+    expect(view.text()).toContain('saved on another device')
   })
 
   it('reads the list again when the server answered a waiting operation', async () => {

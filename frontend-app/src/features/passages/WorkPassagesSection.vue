@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { t } from '../../i18n'
+import { useConnected } from '../projects/connected'
 import { excerpt, pageReference, passageName, refusalMessage, type PassageRow } from './model'
 import { deletePassage, panelShows, readWorkPassages, saveTitle, showPage, unsettledOf, watchQueue, type TitleBase } from './records'
 
@@ -76,6 +77,9 @@ async function refresh(full: boolean): Promise<void> {
   unread.value = answer.unread
   if (editing.value && !answer.rows.some((row) => row.id === editing.value)) editing.value = null
 }
+
+// Changes made elsewhere during an outage reach this page only through a new read.
+useConnected(() => void refresh(true))
 
 onMounted(() => {
   stop = watchQueue((answered) => void refresh(answered))
