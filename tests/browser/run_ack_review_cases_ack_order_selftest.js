@@ -315,6 +315,33 @@ async function anAckRetiresAfterAFailed404Cleanup() {
     }
 }
 
+/* The source state is the base of the next video edit. An ACK MUST NOT
+ * patch a state read before a 404 back into the cache; it drops it. */
+async function aSourceAckDropsAStateReadBeforeA404() {
+    readOrder.install();
+    const world = browser();
+    const page = world.tab(async () => ({ ok: false, status: 404, json: async () => ({ error: 'not found' }) }));
+    await storeRead(page, 'work-source-state', 'W', { revision: 0, original_url: 'old' });
+    const op = readOrder.operation({ payload: { original_url: 'mine' } });
+    const unit = page.cache.unit;
+    let failNext = true;
+    page.cache.unit = () => {
+        const u = unit();
+        const commit = u.commit;
+        u.commit = async () => {
+            if (!failNext) return commit();
+            failNext = false;
+            return 'failed';
+        };
+        return u;
+    };
+    assert.equal((await page.offline.readThroughEntity('work-source-state', 'W', '/api/works/W/source')).value, null);
+    assert.notEqual(await page.cache.getEntity('work-source-state', 'W'), null, 'the failed cleanup left the state');
+    const ack = { work_id: 'W', source: { original_url: 'mine' }, server_revision: 1, changed: true };
+    assert.equal(await page.offline.reconcileWorkSource(ack, op), true, 'the ACK retires');
+    assert.equal(await page.cache.getEntity('work-source-state', 'W'), null, 'the state read before the 404 is gone');
+}
+
 async function main() {
     await aSupersededRenameDropsAnOlderCatalogue();
     await aSupersededReorderDropsAnOlderDetail();
@@ -326,6 +353,7 @@ async function main() {
     await aDelayedAckKeepsALaterWorkRead();
     await aSupersededFieldAckDropsAnOlderBody();
     await anAckRetiresAfterAFailed404Cleanup();
+    await aSourceAckDropsAStateReadBeforeA404();
     console.log('All ' + checks + ' review case ACK ordering checks passed');
 }
 

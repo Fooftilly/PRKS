@@ -2294,7 +2294,7 @@
                 }
                 if (state) {
                     const next = Object.assign({}, state, source, { revision: result.server_revision });
-                    if (!await cacheEntityIfCurrent('work-source-state', id, next, tokens[1])) return false;
+                    if (!await cachePatchedEntity('work-source-state', id, next, tokens[1], snapshots[1])) return false;
                 }
                 for (const [domain, listKey] of Object.entries(FIELD_PROJECTION_LISTS)) {
                     const token = advanceDomainGeneration(domain);
