@@ -46,8 +46,6 @@ server, survive reload, and reconcile on acknowledgement):
 - Work notes: `SET_WORK_RESEARCH_NOTE`, `SET_WORK_PRIVATE_NOTE`
 - PDF annotations (already-available PDFs): `CREATE_PDF_ANNOTATION`,
   `SET_PDF_ANNOTATION`, `DELETE_PDF_ANNOTATION`
-- Passages (store, overlay and ACK reconciliation; no page captures yet):
-  `CREATE_PASSAGE`, `SET_PASSAGE_FIELDS`, `DELETE_PASSAGE`
 
 `docs/local-first-rollout-status.md` is the running score and is authoritative
 when this file and it disagree. Anything not listed there still calls a
