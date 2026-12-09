@@ -96,6 +96,8 @@ class EngineeringInvariantTests(unittest.TestCase):
                 "UPDATE prks.works SET hidden = title IS DISTINCT FROM '', updated_at = now()", revisions),
             "work touch through a quoted alias": (
                 'update prks.works as "w" set updated_at = now() where "w".library_id = %(library_id)s', revisions),
+            "work touch after a $ inside a name": (
+                "WITH t AS (SELECT 1 AS marker$$tag$) UPDATE prks.works SET updated_at = now()", revisions),
         }
         for label, (statement, owner) in cases.items():
             with self.subTest(case=label):
@@ -115,6 +117,8 @@ class EngineeringInvariantTests(unittest.TestCase):
             "composed schema": "X = f'DELETE FROM {schema}.library_settings WHERE true'\n",
             "composed member of a grouped target": (
                 'X = f"UPDATE prks.works SET (last_opened_at, {column}) = (now(), now()) WHERE true"\n'),
+            "quoted composed member of a grouped target": (
+                'X = f\'UPDATE prks.works SET (last_opened_at, "{column}") = (now(), now()) WHERE true\'\n'),
         }
         for label, source in composed.items():
             with self.subTest(case=label):
@@ -151,6 +155,9 @@ class EngineeringInvariantTests(unittest.TestCase):
             "UPDATE prks.works SET title = 'set updated_at = now()' WHERE id = 1",
             "UPDATE prks.jobs SET last_error = ARRAY[1, 2]::text",
             "COPY prks.library_settings TO STDOUT",
+            'COPY "%s" TO STDOUT' % ('a""' * 40),
+            'SELECT 1 AS "UPDATE", 2 AS "INSERT INTO prks.library_settings"',
+            'UPDATE prks.works SET ("last,opened", title) = (now(), 1)',
             "Update",
         ):
             with self.subTest(allowed=statement):

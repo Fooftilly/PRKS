@@ -34,10 +34,13 @@ from typing import NamedTuple, TypeGuard
 # ``{t}`` target. The SET list is read item by item, so FROM, WHERE and
 # RETURNING are all optional.
 _PLACEHOLDER = re.compile(r"\{\w*\}|%\(\w+\)s|%s")
-# A name, quoted or not, that Python may compose in whole or in part.
-_NAME = r"""(?:"(?:[^"]|"")*"|\{\w*\}|%\(\w+\)s|%s|\w)+"""
+# A name, quoted or not, that Python may compose in whole or in part. Each
+# quoted part is one token (possessive), so a failed match never retries the
+# ways its doubled quotes could split.
+_QUOTED = r'"(?:[^"]|"")*+"'
+_NAME = r"(?:" + _QUOTED + r"|\{\w*\}|%\(\w+\)s|%s|\w)++"
 _TARGET = r"(?:ONLY\s+)?(?:(?P<schema>" + _NAME + r")\s*\.\s*)?(?P<table>" + _NAME + r")(?:\s*\*)?"
-_UPDATE = re.compile(r"\bUPDATE\s+" + _TARGET + r"""(?:\s+(?:AS\s+)?(?!SET\b)(?:\w+|"(?:[^"]|"")+"))?\s+SET\b\s*""",
+_UPDATE = re.compile(r"\bUPDATE\s+" + _TARGET + r"""(?:\s+(?:AS\s+)?(?!SET\b)(?:\w++|"(?:[^"]|"")++"))?\s+SET\b\s*""",
                      re.IGNORECASE)
 # Every UPDATE that is not part of FOR UPDATE, ON CONFLICT DO UPDATE, a
 # MERGE action, a trigger event or a foreign key action must be a statement
@@ -51,12 +54,14 @@ _NOT_A_STATEMENT_BEFORE = re.compile(r"\b(?:FOR|DO|OR|ON|BEFORE|AFTER|KEY|INSTEA
 _NOT_A_STATEMENT_AFTER = re.compile(r"\s+(?:OF|NOTHING|CASCADE|RESTRICT|NO\s+ACTION|SET\s+(?:NULL|DEFAULT))\b"
                                     r"""|\s*[^\s\w"{%]""", re.IGNORECASE)  # or prose: "UPDATE … SET"
 _DOLLAR_TAG = re.compile(r"\$(?:[A-Za-z_]\w*)?\$")
+_WORD = re.compile(r"[\w$]+")  # a name or keyword: a $ inside it never opens a literal
 _CLAUSE_END = re.compile(r"(?:FROM|WHERE|RETURNING)\b", re.IGNORECASE)
 _DISTINCT = re.compile(r"\bDISTINCT\s+$", re.IGNORECASE)  # IS [NOT] DISTINCT FROM is a comparison
-_SINGLE_TARGET = re.compile(r'\s*"?(\w+)"?\s*=', re.DOTALL)
-_COMPOSED_COLUMN = re.compile(r"\s*(?:\{\w*\}|%s|%\(\w+\)s)\s*(?:=|$)")  # a column or a whole list
-_TUPLE_TARGET = re.compile(r'\s*\(([^()]*)\)\s*=', re.DOTALL)
-_COMPOSED_MEMBER = re.compile(r"\{\w*\}|%s|%\(\w+\)s")
+_SINGLE_TARGET = re.compile(r"\s*(" + _NAME + r")\s*=")
+_COMPOSED_LIST = re.compile(r"\s*(?:\{\w*\}|%s|%\(\w+\)s)\s*$")
+_TUPLE_TARGET = re.compile(r"\s*\(((?:" + _QUOTED + r"|[^()\"])*)\)\s*=")
+_MEMBER = re.compile(r"\s*(" + _NAME + r")\s*(?:,|$)")
+_QUOTED_NAME = re.compile(_QUOTED)
 DYNAMIC = "*"  # a SET list the code appends at run time: it may write any column
 
 
@@ -97,7 +102,12 @@ def code(sql: str) -> str:
                 end += 2 if sql.startswith('""', end) else 1
             out.append(sql[i:end + 1])
             i = end + 1
-        elif (tag := _DOLLAR_TAG.match(sql, i)) and not (i and (sql[i - 1].isalnum() or sql[i - 1] == "_")):
+        elif ch.isalnum() or ch == "_":
+            word = _WORD.match(sql, i)
+            assert word is not None
+            out.append(word.group(0))
+            i = word.end()
+        elif tag := _DOLLAR_TAG.match(sql, i):
             end = sql.find(tag.group(0), tag.end())
             i = n if end < 0 else end + len(tag.group(0))
             out.append("''")
@@ -146,7 +156,7 @@ def updates(sql: str) -> list[tuple[str, set[str]]]:
     """
     found = []
     sql = code(sql)
-    for word in _UPDATE_WORD.finditer(sql):
+    for word in _keywords(_UPDATE_WORD, sql):
         if _NOT_A_STATEMENT_BEFORE.search(sql, 0, word.start()):
             continue
         if not sql[word.end():].strip():
@@ -213,8 +223,8 @@ def writes(sql: str) -> list[Write]:
     """
     found = [Write("UPDATE", table, frozenset(columns)) for table, columns in updates(sql)]
     sql = code(sql)
-    found += [Write("COPY", _target(match), None) for match in _COPY_FROM.finditer(sql)]
-    for match in _ROW_WRITE.finditer(sql):
+    found += [Write("COPY", _target(match), None) for match in _keywords(_COPY_FROM, sql)]
+    for match in _keywords(_ROW_WRITE, sql):
         verb = match.group("verb").split()[0].upper()
         table = _target(match)
         found.append(Write(verb, table, None))
@@ -224,12 +234,20 @@ def writes(sql: str) -> list[Write]:
                 found.append(Write(verb, _target(listed), None))
                 listed = _TRUNCATE_NEXT.match(sql, listed.end())
         if verb in _ASSIGNS:
-            for action in _ASSIGNS[verb].finditer(sql, match.end(), _statement_end(sql, match.end())):
+            for action in _keywords(_ASSIGNS[verb], sql, match.end(), _statement_end(sql, match.end())):
                 if _depth(sql, match.end(), action.start()):
                     continue  # a nested statement's action, read under its own target
                 columns = frozenset().union(*(set_columns(item) for item in set_items(sql, action.end())))
                 found.append(Write("UPDATE", table, columns))
     return found
+
+
+def _keywords(pattern: re.Pattern[str], sql: str, start: int = 0, end: int | None = None):
+    """``pattern``'s matches in ``code(sql)`` text that start outside a quoted name."""
+    names = [m.span() for m in _QUOTED_NAME.finditer(sql)]
+    for match in pattern.finditer(sql, start, len(sql) if end is None else end):
+        if not any(left < match.start() < right for left, right in names):
+            yield match
 
 
 def _statement_end(sql: str, start: int) -> int:
@@ -296,15 +314,25 @@ def may_name(target: str, table: str) -> bool:
 
 def set_columns(item: str) -> frozenset[str]:
     """The columns one SET item assigns."""
-    single, many = _SINGLE_TARGET.match(item), _TUPLE_TARGET.match(item)
-    if _COMPOSED_COLUMN.match(item):
-        return frozenset({DYNAMIC})  # the column is chosen at run time
-    if single:
-        return frozenset({single.group(1).lower()})
-    if many:
-        return frozenset(DYNAMIC if _COMPOSED_MEMBER.fullmatch(part.strip()) else part.strip().strip('"').lower()
-                         for part in many.group(1).split(","))
+    if _COMPOSED_LIST.match(item):
+        return frozenset({DYNAMIC})  # the whole list is chosen at run time
+    if single := _SINGLE_TARGET.match(item):
+        return frozenset({_column(single.group(1))})
+    if many := _TUPLE_TARGET.match(item):
+        columns, i, group = set(), 0, many.group(1)
+        while i < len(group):
+            member = _MEMBER.match(group, i)
+            if member is None:
+                raise ValueError("unparsed SET target: %r" % group)
+            columns.add(_column(member.group(1)))
+            i = member.end()
+        return frozenset(columns)
     raise ValueError("unparsed SET item: %r" % item)
+
+
+def _column(name: str) -> str:
+    """A SET target column; one Python composes, in whole or in part, may be any column."""
+    return DYNAMIC if _PLACEHOLDER.search(name) else _identifier(name)
 
 
 _PSYCOPG_SQL = {"SQL", "Identifier", "Literal", "Placeholder", "Composed"}

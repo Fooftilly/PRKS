@@ -63,7 +63,7 @@ or `BYPASSRLS` role; startup refuses one.
 
 ## Mutation owners
 
-Each kind of state has one owner module (`docs/postgresql-architecture.md` §5.6). Call its commands. Never write its SQL elsewhere. `INV-OWNER-001` (`scripts/invariants/boundaries.py` `OWNED_SQL_WRITES`) guards Library settings (`app_settings.py`) and a Work's `updated_at` (`revisions.touch_works`). It reads SQL with `scripts/invariants/sql_writes.py`, the reader the Work metadata writer audit uses. A Library restore is the one exception: it replaces rows with their archived values, `updated_at` included, so it writes them directly through composed table names (`COMPOSED_SQL_WRITERS`). A composed write target anywhere else fails the check.
+Each kind of state has one owner module (`docs/postgresql-architecture.md` §5.6). Call its commands. Never write its SQL elsewhere. `INV-OWNER-001` (`scripts/invariants/boundaries.py` `OWNED_SQL_WRITES`) guards Library settings (`app_settings.py`) and a Work's `updated_at` (`revisions.touch_works`; `metadata.py` also sets it in the same statement that edits a Work field). It reads SQL with `scripts/invariants/sql_writes.py`, the reader the Work metadata writer audit uses. Library restore and its staging (`COMPOSED_SQL_WRITERS`) replace rows with their archived values, `updated_at` included, so they write through composed table names. Anywhere else, a composed write target that may name an owned table fails the check. A composed target that cannot name one, such as `derived.{table}`, passes.
 
 ## Mutation outcomes (#822)
 
