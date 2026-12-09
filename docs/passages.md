@@ -150,7 +150,7 @@ says that any Passages on the Work's files go too.
 
 | Route | Use |
 | --- | --- |
-| `GET /api/works/{work_id}/passages` | The Passages on the Work's files, by file and first page |
+| `GET /api/works/{work_id}/passages` | The Passages on the Work's files, by file, first page, `created_at` second and id |
 | `POST /api/passages` | Capture (keyed) |
 | `GET /api/passages/{id}` | Read |
 | `PATCH /api/passages/{id}` | Edit `title` |

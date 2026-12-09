@@ -97,7 +97,7 @@ WHERE p.library_id = %(library_id)s
 """
 _ROW_SQL: LiteralString = _COLUMNS + " AND p.id = %(passage_id)s"
 _OF_WORK_SQL: LiteralString = _COLUMNS + """ AND p.work_id = %(work_id)s
-ORDER BY p.asset_id COLLATE "C", p.page_index_start, p.created_at, p.id COLLATE "C"
+ORDER BY p.asset_id COLLATE "C", p.page_index_start, date_trunc('second', p.created_at), p.id COLLATE "C"
 """
 _WORK_SQL: LiteralString = "SELECT 1 FROM prks.works WHERE library_id = %(library_id)s AND id = %(work_id)s"
 _HELD_SQL: LiteralString = """

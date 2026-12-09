@@ -173,6 +173,18 @@ class CaptureTests(PassageTestCase):
         self.refused(404, "not_found", "GET", "/api/works/W-" + "0" * 32 + "/passages")
         self.refused(404, "not_found", "GET", f"/api/passages/{_MISSING}")
 
+    def test_passages_made_in_one_second_are_listed_by_id(self) -> None:
+        work_id, asset_id = self.book()
+        first, second = sorted((self.capture(asset_id, 2), self.capture(asset_id, 2)), key=lambda item: item["id"])
+        self.sql("UPDATE prks.passages SET created_at = date_trunc('second', now()) + %s::interval WHERE id = %s",
+                 ("0.9 seconds", first["id"]))
+        self.sql("UPDATE prks.passages SET created_at = date_trunc('second', now()) + %s::interval WHERE id = %s",
+                 ("0.1 seconds", second["id"]))
+        listed = self.ok("GET", f"/api/works/{work_id}/passages")
+        self.assertEqual(listed[0]["created_at"], listed[1]["created_at"])
+        self.assertEqual([item["id"] for item in listed], [first["id"], second["id"]],
+                         "a client orders the listed second, then the id")
+
     def test_the_same_request_key_answers_the_first_capture(self) -> None:
         _work_id, asset_id = self.book()
         key = "5f0c8d0e-0000-4000-8000-000000000001"
