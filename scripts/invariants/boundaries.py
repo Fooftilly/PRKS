@@ -439,6 +439,29 @@ OWNED_SQL_WRITES = (
         }),
         "a Work's updated_at moves through backend.domain.works.revisions.touch_works",
     ),
+    *(
+        (table, None, frozenset({"backend/domain/research/concepts.py"}),
+         "Concepts change through backend.domain.research.concepts")
+        for table in ("prks.concepts", "prks.concept_aliases", "prks.concept_keys", "prks.concept_parents")
+    ),
+    (
+        "prks.positions",
+        None,
+        frozenset({"backend/domain/research/positions.py"}),
+        "Positions change through backend.domain.research.positions",
+    ),
+    *(
+        (table, None, frozenset({"backend/domain/research/arguments.py"}),
+         "Arguments and their sources and targets change through backend.domain.research.arguments")
+        for table in ("prks.arguments", "prks.argument_sources", "prks.argument_target_positions",
+                      "prks.argument_target_arguments")
+    ),
+    (
+        "prks.jobs",
+        None,
+        frozenset({"backend/jobs/queue.py", "backend/jobs/prune.py", "backend/domain/maintenance/restore.py"}),
+        "jobs change through backend.jobs.queue (retention: backend.jobs.prune)",
+    ),
 )
 # Modules that MAY write a table whose name Python composes. A Library
 # restore stages the archive in a private schema, then replaces every Library

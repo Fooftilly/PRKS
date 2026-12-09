@@ -1,12 +1,13 @@
 """A Project's references to research records (#315).
 
-A link names exactly one Work, Person, Concept, Position, Argument or
-question by id, never a copy of it; the detail read joins the record's
-current label. A link without ``question_id`` is a Project-level
+A link names exactly one Work, Person, Concept, Position, Argument,
+question or Passage by id, never a copy of it; the detail read joins the
+record's current label. A Passage link reads the quote, the Work and the
+captured page labels from the Passage (docs/passages.md). A link without ``question_id`` is a Project-level
 association (role ``related``); a question's link is ``related``,
 ``supports`` or ``contrary`` evidence, or ``answer``. ``note`` is the
 researcher's reading of the record and ``locator`` the pages or section of a
-Work.
+Work. A Passage is its own place in the Work and takes no ``locator``.
 
 **Identity.** One Project holds one link per (question, role, record,
 locator); adding it again answers the stored link, so an add is idempotent.
@@ -53,13 +54,17 @@ CASE WHEN l.work_id IS NOT NULL THEN 'work'
      WHEN l.concept_id IS NOT NULL THEN 'concept'
      WHEN l.position_id IS NOT NULL THEN 'position'
      WHEN l.argument_id IS NOT NULL THEN 'argument'
+     WHEN l.passage_id IS NOT NULL THEN 'passage'
      ELSE 'question' END AS target_type,
-COALESCE(l.work_id, l.person_id, l.concept_id, l.position_id, l.argument_id, l.linked_question_id) AS target_id,
+COALESCE(l.work_id, l.person_id, l.concept_id, l.position_id, l.argument_id, l.linked_question_id,
+         l.passage_id) AS target_id,
 COALESCE(w.title, NULLIF(btrim(pe.first_name || ' ' || pe.last_name), ''), c.name, po.name, a.name,
-         tq.statement, '') AS target_label,
+         tq.statement, NULLIF(ps.title, ''), left(ps.quote, %(passage_label_chars)s), '') AS target_label,
 COALESCE(a.kind, tq.kind) AS target_kind,
 tq.project_id AS target_project_id,
-tp.title AS target_project_title
+tp.title AS target_project_title,
+ps.title AS passage_title, ps.quote AS passage_quote, ps.work_id AS passage_work_id, pw.title AS passage_work_title,
+ps.asset_id AS passage_asset_id, ps.page_index_start, ps.page_index_end, ps.page_label_start, ps.page_label_end
 """
 _TARGET_JOINS: LiteralString = """
 LEFT JOIN prks.works w ON w.library_id = l.library_id AND w.id = l.work_id
@@ -69,6 +74,8 @@ LEFT JOIN prks.positions po ON po.library_id = l.library_id AND po.id = l.positi
 LEFT JOIN prks.arguments a ON a.library_id = l.library_id AND a.id = l.argument_id
 LEFT JOIN prks.research_questions tq ON tq.library_id = l.library_id AND tq.id = l.linked_question_id
 LEFT JOIN prks.research_projects tp ON tp.library_id = tq.library_id AND tp.id = tq.project_id
+LEFT JOIN prks.passages ps ON ps.library_id = l.library_id AND ps.id = l.passage_id
+LEFT JOIN prks.works pw ON pw.library_id = ps.library_id AND pw.id = ps.work_id
 """
 _COLUMNS: LiteralString = """
 l.id, l.question_id, l.role, l.locator, l.note, l.revision,
@@ -82,7 +89,7 @@ _OF_PROJECT_SQL: LiteralString = (
 )
 _ONE_SQL: LiteralString = """
 SELECT id, question_id, role, work_id, person_id, concept_id, position_id, argument_id, linked_question_id,
-       locator, note, revision
+       passage_id, locator, note, revision
 FROM prks.research_project_links
 WHERE library_id = %(library_id)s AND project_id = %(project_id)s AND id = %(link_id)s
 FOR UPDATE
@@ -103,13 +110,16 @@ _EXISTS_SQL: dict[str, LiteralString] = {
                 " FOR KEY SHARE",
     "question": "SELECT 1 AS found FROM prks.research_questions WHERE library_id = %(library_id)s"
                 " AND id = %(target_id)s FOR KEY SHARE",
+    "passage": "SELECT 1 AS found FROM prks.passages WHERE library_id = %(library_id)s AND id = %(target_id)s"
+               " FOR KEY SHARE",
 }
 _INSERT_SQL: LiteralString = """
 INSERT INTO prks.research_project_links
   (library_id, id, project_id, question_id, role, work_id, person_id, concept_id, position_id, argument_id,
-   linked_question_id, locator, note)
+   linked_question_id, passage_id, locator, note)
 VALUES (%(library_id)s, %(link_id)s, %(project_id)s, %(question_id)s, %(role)s, %(work_id)s, %(person_id)s,
-        %(concept_id)s, %(position_id)s, %(argument_id)s, %(linked_question_id)s, %(locator)s, %(note)s)
+        %(concept_id)s, %(position_id)s, %(argument_id)s, %(linked_question_id)s, %(passage_id)s, %(locator)s,
+        %(note)s)
 ON CONFLICT DO NOTHING
 RETURNING id
 """
@@ -124,7 +134,8 @@ WHERE library_id = %(library_id)s AND project_id = %(project_id)s
   AND work_id IS NOT DISTINCT FROM %(work_id)s AND person_id IS NOT DISTINCT FROM %(person_id)s
   AND concept_id IS NOT DISTINCT FROM %(concept_id)s AND position_id IS NOT DISTINCT FROM %(position_id)s
   AND argument_id IS NOT DISTINCT FROM %(argument_id)s
-  AND linked_question_id IS NOT DISTINCT FROM %(linked_question_id)s AND locator = %(locator)s
+  AND linked_question_id IS NOT DISTINCT FROM %(linked_question_id)s
+  AND passage_id IS NOT DISTINCT FROM %(passage_id)s AND locator = %(locator)s
 """
 _UPDATE_SQL: LiteralString = """
 UPDATE prks.research_project_links
@@ -146,7 +157,8 @@ WHERE l.library_id = %(library_id)s AND l.""" + column + """ = %(target_id)s
 ORDER BY translate(p.title, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') COLLATE "C",
          p.id COLLATE "C", q.order_index NULLS FIRST, l.created_at, l.id COLLATE "C"
 """
-    for column in ("work_id", "person_id", "concept_id", "position_id", "argument_id", "linked_question_id")
+    for column in (
+        "work_id", "person_id", "concept_id", "position_id", "argument_id", "linked_question_id", "passage_id")
 }
 
 
@@ -157,13 +169,20 @@ def _wire(row: dict[str, Any]) -> dict[str, Any]:
     if row["target_project_id"] is not None:
         target["project_id"] = row["target_project_id"]
         target["project_title"] = row["target_project_title"]
+    if row["target_type"] == "passage":
+        target["passage"] = {
+            "title": row["passage_title"], "quote": row["passage_quote"], "work_id": row["passage_work_id"],
+            "work_title": row["passage_work_title"], "asset_id": row["passage_asset_id"],
+            "page_index_start": row["page_index_start"], "page_index_end": row["page_index_end"],
+            "page_label_start": row["page_label_start"], "page_label_end": row["page_label_end"]}
     return {"id": row["id"], "question_id": row["question_id"], "role": row["role"], "target": target,
             "locator": row["locator"], "note": row["note"], "revision": row["revision"],
             "created_at": row["created_at"], "updated_at": row["updated_at"]}
 
 
 def of_project(scope: LibraryScope, project_id: str) -> list[dict[str, Any]]:
-    return [_wire(dict(row)) for row in scope.execute(_OF_PROJECT_SQL, {"project_id": project_id})]
+    return [_wire(dict(row)) for row in scope.execute(
+        _OF_PROJECT_SQL, {"project_id": project_id, "passage_label_chars": rules.PASSAGE_LABEL_CHARS})]
 
 
 def _target_columns(target_type: str, target_id: str) -> dict[str, Optional[str]]:

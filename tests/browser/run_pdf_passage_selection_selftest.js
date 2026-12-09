@@ -6,9 +6,11 @@ const path = require('path');
 
 const rootDir = path.resolve(__dirname, '../..');
 const modulePath = path.join(rootDir, 'tools/pdf-viewer/src/passage-selection.ts');
+const controllerPath = path.join(rootDir, 'tools/pdf-viewer/src/controller.ts');
 
 const runner = `
-import { passageSelection, oneCaptureAtATime, sameSelection, textSlicesUnder } from ${JSON.stringify(modulePath)};
+import { markerBoxes, oneCaptureAtATime, passageSelection, regionDrag, regionRect, sameSelection, textSlicesUnder } from ${JSON.stringify(modulePath)};
+import { ViewerController } from ${JSON.stringify(controllerPath)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
 const rect = (x, y, width, height) => ({ origin: { x, y }, size: { width, height } });
@@ -51,6 +53,94 @@ check('a rectangle over no text gives no slice', textSlicesUnder(4, geometry, [[
 check('a rectangle that is not four numbers is left out', textSlicesUnder(4, geometry, [[1, 2, 3], null]), []);
 check('a page without geometry gives no slice', textSlicesUnder(4, null, [[0, 0, 500, 500]]), []);
 
+const markers = [
+    { id: 'PS-1', pageIndex: 2, rects: [[50, 100, 150, 120], [50, 120, 90, 140]] },
+    { id: 'PS-2', pageIndex: 3, rects: [[0, 0, 10, 10]] },
+    { id: 'PS-3', pageIndex: 2, rects: [[1, 2, 3], [450, 780, 700, 900]] },
+];
+check('the marks of a page are its rectangles as parts of the page',
+    markerBoxes(markers, 2, { width: 500, height: 800 }).slice(0, 2),
+    [{ id: 'PS-1', left: 10, top: 12.5, width: 20, height: 2.5 }, { id: 'PS-1', left: 10, top: 15, width: 8, height: 2.5 }]);
+check('a mark ends at the edge of the page and a rectangle that is not four numbers is left out',
+    markerBoxes(markers, 2, { width: 500, height: 800 }).slice(2),
+    [{ id: 'PS-3', left: 90, top: 97.5, width: 10, height: 2.5 }]);
+check('a page without a size or without marks shows none',
+    [markerBoxes(markers, 2, null), markerBoxes(markers, 0, { width: 500, height: 800 }), markerBoxes(null, 2, { width: 500, height: 800 })],
+    [[], [], []]);
+
+const shown = { width: 250, height: 400 };
+const page = { width: 500, height: 800 };
+check('a dragged rectangle is two corners in page units, first corner first',
+    regionRect({ x: 200, y: 300 }, { x: 50, y: 100 }, shown, page), [100, 200, 400, 600]);
+check('a rectangle dragged past the page ends at its edge',
+    regionRect({ x: -20, y: 10 }, { x: 900, y: 900 }, shown, page), [0, 20, 500, 800]);
+check('a click or a sliver is no region',
+    [regionRect({ x: 10, y: 10 }, { x: 12, y: 200 }, shown, page), regionRect({ x: 10, y: 10 }, { x: 10, y: 10 }, shown, page)],
+    [null, null]);
+check('a page without a size gives no region', regionRect({ x: 0, y: 0 }, { x: 50, y: 50 }, shown, null), null);
+
+{
+    const drag = regionDrag();
+    check('a pointer starts a drag', drag.down(1, { x: 1, y: 2 }), true);
+    check('a second pointer during the drag starts nothing', drag.down(2, { x: 50, y: 60 }), false);
+    check('a move of another pointer draws nothing', drag.move(2, { x: 70, y: 80 }), null);
+    check('a move of the pointer draws from its start', drag.move(1, { x: 9, y: 9 }), { from: { x: 1, y: 2 }, to: { x: 9, y: 9 } });
+    check('another pointer lifted ends nothing', drag.up(2, { x: 70, y: 80 }), null);
+    check('another pointer cancelled ends nothing', drag.cancel(2), false);
+    check('the pointer lifted gives its corners', drag.up(1, { x: 20, y: 30 }), { from: { x: 1, y: 2 }, to: { x: 20, y: 30 } });
+    check('after the drag no move draws', drag.move(1, { x: 5, y: 5 }), null);
+    drag.down(2, { x: 3, y: 3 });
+    check('a cancel of the pointer ends its drag', drag.cancel(2), true);
+    check('after a cancel the pointer gives no corners', drag.up(2, { x: 9, y: 9 }), null);
+    drag.down(1, { x: 1, y: 1 });
+    drag.reset();
+    check('a reset ends the drag of any pointer', drag.up(1, { x: 9, y: 9 }), null);
+    check('after a reset a new drag starts', drag.down(1, { x: 4, y: 4 }), true);
+    check('the new drag starts where it began', drag.up(1, { x: 8, y: 8 }), { from: { x: 4, y: 4 }, to: { x: 8, y: 8 } });
+}
+
+{
+    const drag = regionDrag();
+    check('one pointer starts the drag of the pick on its page', drag.down(1, { x: 1, y: 1 }, 0), true);
+    check('a second pointer on another page starts nothing', drag.down(2, { x: 5, y: 5 }, 1), false);
+    check('the pointer over another page draws nothing there', drag.move(1, { x: 5, y: 5 }, 1), null);
+    check('the pointer lifted over another page ends nothing there', drag.up(1, { x: 5, y: 5 }, 1), null);
+    check('the pointer lifted on its page gives its corners', drag.up(1, { x: 9, y: 9 }, 0), { from: { x: 1, y: 1 }, to: { x: 9, y: 9 } });
+    drag.down(1, { x: 1, y: 1 }, 0);
+    check('another page that leaves keeps the drag', drag.release(1), false);
+    check('the page of the drag that leaves ends it', drag.release(0), true);
+    check('after its page left a drag starts on another page', drag.down(2, { x: 3, y: 3 }, 1), true);
+    drag.reset();
+    check('the page back starts a drag of its own', drag.down(1, { x: 7, y: 7 }, 0), true);
+    check('that drag does not start where the lost one began', drag.up(1, { x: 20, y: 20 }, 0), { from: { x: 7, y: 7 }, to: { x: 20, y: 20 } });
+}
+
+{
+    const controller = new ViewerController();
+    const handle = controller.asHandle();
+    const pick = handle.pickPassageRegion();
+    handle.cancelPassageRegion();
+    check('the host can end a region pick with nothing', await Promise.race([pick, new Promise((done) => setTimeout(() => done('never'), 50))]), null);
+}
+
+const settled = (promise) => Promise.race([promise, new Promise((done) => setTimeout(() => done('never'), 50))]);
+{
+    const controller = new ViewerController();
+    const handle = controller.asHandle();
+    const shown = [];
+    controller.bindPassageRegionChrome((active) => shown.push(active));
+    const first = handle.pickPassageRegion();
+    const second = handle.pickPassageRegion();
+    check('a second region pick ends the first with nothing', await settled(first), null);
+    controller.finishPassageRegion({ pageIndex: 1, rect: [1, 2, 3, 4] });
+    check('a pick gives the region the user dragged', await settled(second), { pageIndex: 1, rect: [1, 2, 3, 4] });
+    const open = handle.pickPassageRegion();
+    handle.destroy();
+    check('a viewer that is destroyed ends its region pick with nothing', await settled(open), null);
+    check('the page covers follow the pick', shown, [false, true, false, true, false, true, false]);
+    check('a destroyed viewer starts no pick', await settled(handle.pickPassageRegion()), null);
+}
+
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const place = [{ pageIndex: 0, rect: rect(1, 2, 3, 4), segmentRects: [] }];
 const heard = [];
@@ -73,11 +163,11 @@ check('the host hears that the text could not be read', heard[2], null);
 check('after a failure a new capture starts', capture(read, place, () => () => undefined), true);
 
 const states = [];
-const shown = oneCaptureAtATime((busy) => states.push(busy));
+const busyCapture = oneCaptureAtATime((busy) => states.push(busy));
 const waiting = [];
 let answer = null;
 const saved = [];
-shown((done, failed) => waiting.push({ done, failed }), place, () => (selection) => {
+busyCapture((done, failed) => waiting.push({ done, failed }), place, () => (selection) => {
     states.push(selection === null ? 'none' : 'heard');
     return new Promise((resolve) => { answer = resolve; });
 }, (ok) => saved.push(ok));
@@ -85,20 +175,20 @@ check('the control is busy while the text is read', states.slice(), [true]);
 waiting[0].done(['words']);
 await settle();
 check('the control stays busy while the host saves', states.slice(), [true, 'heard']);
-check('a second activation while the host saves starts nothing', shown(read, place, () => () => true), false);
+check('a second activation while the host saves starts nothing', busyCapture(read, place, () => () => true), false);
 answer(true);
 await settle();
 check('the control is idle once the host saved', states.slice(), [true, 'heard', false]);
 check('the menu hears that the capture was saved', saved.slice(), [true]);
-shown((done, failed) => waiting.push({ done, failed }), place, () => () => false, (ok) => saved.push(ok));
+busyCapture((done, failed) => waiting.push({ done, failed }), place, () => () => false, (ok) => saved.push(ok));
 waiting[1].done(['words']);
 await settle();
 check('the menu hears that the host refused the capture', saved.slice(), [true, false]);
-shown((done, failed) => waiting.push({ done, failed }), place, () => () => Promise.reject(new Error('quota')), (ok) => saved.push(ok));
+busyCapture((done, failed) => waiting.push({ done, failed }), place, () => () => Promise.reject(new Error('quota')), (ok) => saved.push(ok));
 waiting[2].done(['words']);
 await settle();
 check('a failed save is no saved capture', saved.slice(), [true, false, false]);
-shown((done, failed) => waiting.push({ done, failed }), place, () => () => { states.push('none'); }, (ok) => saved.push(ok));
+busyCapture((done, failed) => waiting.push({ done, failed }), place, () => () => { states.push('none'); }, (ok) => saved.push(ok));
 waiting[3].failed();
 await settle();
 check('a failed read leaves the control idle and saves nothing', [states.slice(-2), saved.slice(-1)], [['none', false], [false]]);

@@ -156,7 +156,7 @@ class EngineeringInvariantTests(unittest.TestCase):
             "INSERT INTO prks.playlists (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET updated_at = now()",
             "INSERT INTO prks.works (id, title) VALUES (1, 'Title -- revised') ON CONFLICT (id) DO UPDATE SET title = 'x'",
             "UPDATE prks.works SET title = 'set updated_at = now()' WHERE id = 1",
-            "UPDATE prks.jobs SET last_error = ARRAY[1, 2]::text",
+            "UPDATE prks.tags SET last_error = ARRAY[1, 2]::text",
             "COPY prks.library_settings TO STDOUT",
             'COPY "%s" TO STDOUT' % ('a""' * 40),
             'SELECT 1 AS "UPDATE", 2 AS "INSERT INTO prks.library_settings"',
@@ -167,6 +167,34 @@ class EngineeringInvariantTests(unittest.TestCase):
                 self.assertEqual(checker.check_source("X = %r\n" % statement, "backend/domain/new_feature.py"), [])
         derived = "X = f'UPDATE derived.{table} SET refreshed_at = now()'\n"
         self.assertEqual(checker.check_source(derived, "backend/domain/new_feature.py"), [])
+
+    def test_research_state_and_jobs_are_written_only_by_their_owners(self):
+        """INV-OWNER-001: each Research table and the job queue have one writing module."""
+        cases = {
+            "concept": ("UPDATE prks.concepts SET name = 'x' WHERE id = 1", "backend/domain/research/concepts.py"),
+            "concept alias": ("DELETE FROM prks.concept_aliases WHERE true", "backend/domain/research/concepts.py"),
+            "concept key": ("INSERT INTO prks.concept_keys (key) VALUES (1)", "backend/domain/research/concepts.py"),
+            "concept parent": ("DELETE FROM prks.concept_parents WHERE true", "backend/domain/research/concepts.py"),
+            "position": ("UPDATE prks.positions SET name = 'x'", "backend/domain/research/positions.py"),
+            "argument": ("UPDATE prks.arguments SET kind = 'stance'", "backend/domain/research/arguments.py"),
+            "argument source": ("UPDATE prks.argument_sources SET work_id = 'W'", "backend/domain/research/arguments.py"),
+            "argument target position": (
+                "DELETE FROM prks.argument_target_positions WHERE true", "backend/domain/research/arguments.py"),
+            "argument target argument": (
+                "INSERT INTO prks.argument_target_arguments (argument_id) VALUES (1)",
+                "backend/domain/research/arguments.py"),
+            "job": ("UPDATE prks.jobs SET state = 'done'", "backend/jobs/queue.py"),
+            "job prune": ("DELETE FROM prks.jobs WHERE true", "backend/jobs/prune.py"),
+        }
+        for label, (statement, owner) in cases.items():
+            with self.subTest(case=label):
+                source = "X = %r\n" % statement
+                for elsewhere in ("backend/domain/works/merge.py", "backend/jobs/worker.py"):
+                    codes = [f.code for f in checker.check_source(source, elsewhere)]
+                    self.assertEqual(codes, ["INV-OWNER-001"])
+                self.assertEqual(checker.check_source(source, owner), [])
+        reads = "X = 'SELECT id FROM prks.arguments WHERE id = 1 FOR NO KEY UPDATE'\n"
+        self.assertEqual(checker.check_source(reads, "backend/domain/works/merge.py"), [])
 
     def test_blocks_banned_callables_stored_on_attributes(self):
         """``self.cp = shutil.copy2; self.cp(...)`` keeps the callable's identity."""
