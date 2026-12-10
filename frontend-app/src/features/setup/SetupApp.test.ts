@@ -64,8 +64,8 @@ async function fillToReview(wrapper: VueWrapper): Promise<void> {
   await wrapper.get('form').trigger('submit')
   await flushPromises()
   await wrapper.get('#prks-setup-login').setValue('alice')
-  await wrapper.get('#prks-setup-password').setValue('correct horse')
-  await wrapper.get('#prks-setup-password-again').setValue('correct horse')
+  await wrapper.get('#prks-setup-password').setValue('correct horse battery')
+  await wrapper.get('#prks-setup-password-again').setValue('correct horse battery')
   await wrapper.get('form').trigger('submit')
   await flushPromises()
 }
@@ -86,7 +86,7 @@ describe('SetupApp', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(posts).toEqual([
-      { token: TOKEN, login: 'alice', display_name: '', password: 'correct horse', library_name: 'Library' },
+      { token: TOKEN, login: 'alice', display_name: '', password: 'correct horse battery', library_name: 'Library' },
     ])
     expect(opened.count).toBe(1)
     wrapper.unmount()
@@ -115,6 +115,10 @@ describe('SetupApp', () => {
     await wrapper.get('#prks-setup-password').setValue('one')
     await wrapper.get('#prks-setup-password-again').setValue('two')
     await wrapper.get('form').trigger('submit')
+    expect(wrapper.get('#prks-setup-password-error').text()).toBe('Use at least 15 characters.')
+    await wrapper.get('#prks-setup-password').setValue('one long passphrase')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.get('#prks-setup-password-error').text()).toBe('')
     expect(wrapper.get('#prks-setup-password-again-error').text()).toBe('The two passwords differ.')
     expect(wrapper.text()).toContain('Step 2 of 3')
     wrapper.unmount()
@@ -169,14 +173,18 @@ describe('SetupApp', () => {
     wrapper.unmount()
   })
 
-  it('returns to a password the server cannot use', async () => {
-    answer = { status: 400, body: { error: 'invalid_request', field: 'password', reason: 'invalid' } }
+  it.each([
+    ['common', 'This password is on a list of breached passwords. Choose another.'],
+    ['context', 'This password is too close to the login, a name or PRKS. Choose another.'],
+    ['invalid', 'This password cannot contain control characters such as a tab or a line break.'],
+  ])('returns to a password the server refuses as %s', async (reason, message) => {
+    answer = { status: 400, body: { error: 'invalid_request', field: 'password', reason } }
     const { wrapper } = await mounted()
     await fillToReview(wrapper)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(wrapper.text()).toContain('Step 2 of 3')
-    expect(wrapper.get('#prks-setup-password-error').text()).toBe('This password cannot be used.')
+    expect(wrapper.get('#prks-setup-password-error').text()).toBe(message)
     wrapper.unmount()
   })
 

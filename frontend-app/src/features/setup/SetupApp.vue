@@ -18,6 +18,7 @@
  * Messages are fixed text chosen by the server's code. A token or password is
  * never logged, echoed or kept after the page leaves.
  */
+import { newPasswordProblem, passwordRefusalMessage } from '../account/password-policy'
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { computed, nextTick, onMounted, ref } from 'vue'
@@ -132,7 +133,7 @@ function checkToken(): boolean {
 
 function checkAccount(): boolean {
   loginError.value = login.value.trim() ? '' : t('setup.error.enterLogin')
-  passwordError.value = password.value ? '' : t('setup.error.enterPassword')
+  passwordError.value = newPasswordProblem(password.value)
   passwordAgainError.value =
     password.value && password.value !== passwordAgain.value ? t('setup.error.passwordsDiffer') : ''
   libraryError.value = ''
@@ -232,9 +233,7 @@ function fieldError(result: Extract<SetupResult, { ok: false }>): boolean {
       displayNameError.value = tooLong ? t('setup.error.displayNameTooLong') : t('setup.error.displayNameRefused')
       break
     case 'password':
-      passwordError.value = tooLong
-        ? t('setup.error.passwordTooLong')
-        : result.reason === 'required' ? t('setup.error.enterPassword') : t('setup.error.passwordRefused')
+      passwordError.value = passwordRefusalMessage(result.reason)
       break
     case 'library_name':
       libraryError.value = tooLong ? t('setup.error.libraryTooLong') : t('setup.error.libraryRefused')
@@ -461,7 +460,12 @@ defineExpose({ step })
             />
           </template>
         </PrksField>
-        <PrksField :label="t('setup.password')" for-id="prks-setup-password" :error="passwordError">
+        <PrksField
+          :label="t('setup.password')"
+          for-id="prks-setup-password"
+          :help="t('account.password.help')"
+          :error="passwordError"
+        >
           <template #default="{ labelledBy, describedBy }">
             <input
               id="prks-setup-password"

@@ -10,6 +10,23 @@
  */
 
 export interface paths {
+    "/api/account/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change the signed-in user's password */
+        post: operations["changePassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/argument-verdicts": {
         parameters: {
             query?: never;
@@ -4837,6 +4854,35 @@ export interface components {
             /** Title */
             title?: string;
         };
+        PasswordChanged: {
+            /**
+             * Changed
+             * @constant
+             */
+            changed: true;
+        };
+        PasswordChangeRequest: {
+            /** Current Password */
+            current_password: string;
+            /**
+             * New Password
+             * @description At least 15 characters; checked against the password policy.
+             */
+            new_password: string;
+        };
+        /** @description A new password the policy refused, or the current password given as the new one. */
+        PasswordRefusal: {
+            /**
+             * Error
+             * @constant
+             */
+            error: "password_refused";
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "password_empty" | "password_invalid" | "password_too_short" | "password_too_long" | "password_common" | "password_context" | "password_unchanged";
+        };
         /** @description One stored annotation as the viewer creates it: the canonical columns and its geometry keys. */
         PdfAnnotation: {
             /** Color */
@@ -8544,6 +8590,9 @@ export type PassageCreateRequest = components['schemas']['PassageCreateRequest']
 export type PassageDeleted = components['schemas']['PassageDeleted'];
 export type PassageGeometryPage = components['schemas']['PassageGeometryPage'];
 export type PassageUpdateRequest = components['schemas']['PassageUpdateRequest'];
+export type PasswordChanged = components['schemas']['PasswordChanged'];
+export type PasswordChangeRequest = components['schemas']['PasswordChangeRequest'];
+export type PasswordRefusal = components['schemas']['PasswordRefusal'];
 export type PdfAnnotation = components['schemas']['PdfAnnotation'];
 export type PdfMaterialized = components['schemas']['PdfMaterialized'];
 export type PdfReplaced = components['schemas']['PdfReplaced'];
@@ -8719,6 +8768,99 @@ export type ResponseUnavailableOrMaintenance = components['responses']['Unavaila
 export type ResponseUnsupportedMediaType = components['responses']['UnsupportedMediaType'];
 export type $defs = Record<string, never>;
 export interface operations {
+    changePassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Changed: every session of the user ended; a new session cookie is set for this browser. */
+            200: {
+                headers: {
+                    /** @description The session cookie (prks_session); on a login also the login device cookie. */
+                    "Set-Cookie": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasswordChanged"];
+                };
+            };
+            /** @description The body is not an object (invalid_request), or the policy refused the new password (password_refused, with reason). Also: The body is not one JSON object, or not JSON (invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasswordRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The current password is wrong (current_password_invalid), the session's user is not a member, or the Origin is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Another password change committed first (password_changed); nothing was changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description Too many attempts (too_many_attempts). */
+            429: {
+                headers: {
+                    /** @description Seconds to wait. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
     listArgumentVerdicts: {
         parameters: {
             query?: never;

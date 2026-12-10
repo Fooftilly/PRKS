@@ -4,6 +4,7 @@ export const SETTINGS_NARROW_MEDIA_QUERY = '(max-width: 640px)'
 
 export const SETTINGS_CATEGORIES = [
   { id: 'general', labelKey: 'settings.category.general' },
+  { id: 'account', labelKey: 'settings.category.account' },
   { id: 'reading', labelKey: 'settings.category.reading' },
   { id: 'export', labelKey: 'settings.category.export' },
   { id: 'backup', labelKey: 'settings.category.backup' },

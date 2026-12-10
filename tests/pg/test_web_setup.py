@@ -85,6 +85,10 @@ class ParseRequestTests(unittest.TestCase):
         self.refused(body(self.TOKEN, password=""), "required", "password")
         self.refused(body(self.TOKEN, password="x" * 1025), "too_long", "password")
         self.refused(body(self.TOKEN, password="pass\x00word"), "invalid", "password")
+        self.refused(body(self.TOKEN, password="fourteen chars"), "too_short", "password")
+        self.refused(body(self.TOKEN, password="123456789QWERTY"), "common", "password")
+        self.refused(body(self.TOKEN, password="alice alice alice"), "context", "password")
+        self.refused(body(self.TOKEN, password="Thesis Lab 12345", library_name="Thesis Lab"), "context", "password")
         self.refused(body(self.TOKEN, library_name="L" * 201), "too_long", "library_name")
         self.refused(body(self.TOKEN, display_name="a\x00b"), "invalid", "display_name")
 

@@ -15280,9 +15280,9 @@ class SettingsCategoryWorkflowTests(_BrowserE2E):
         page.keyboard.press("ArrowDown")
         self.assertEqual(
             page.evaluate("() => document.activeElement && document.activeElement.id"),
-            "prks-settings-tab-reading",
+            "prks-settings-tab-account",
         )
-        page.wait_for_selector("#prks-settings-panel-reading:not([hidden])")
+        page.wait_for_selector("#prks-settings-panel-account:not([hidden])")
         page.keyboard.press("End")
         self.assertEqual(
             page.evaluate("() => document.activeElement && document.activeElement.id"),

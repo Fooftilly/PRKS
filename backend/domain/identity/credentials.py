@@ -1,0 +1,278 @@
+"""Password change and reset (#1781; ``docs/login-security.md`` "Changing and resetting a password").
+
+Both set a new password through :func:`password_policy.check_new_password`
+and :func:`_replace`, which in one transaction writes the hash and ends
+every way back in with the old password: every session of the user is
+revoked, every login device is forgotten and the account's limiter rows
+are deleted. Both refuse the password the account already has
+(``password_unchanged``), so a success always ends the old credential.
+
+- :func:`change_password` is ``POST /api/account/password``. The signed-in
+  user gives the current password; the attempt is counted under the
+  ``reauth:`` limiter key of the user before the Argon2 check, apart from
+  sign-in attempts, so a sign-in lockout does not block it; a correct one
+  clears that count. The write transaction checks again that the session is
+  live. On success the caller gets a new session for the same Library, so
+  the browser that changed the password stays signed in on a fresh token
+  and every other session ends.
+- :func:`reset_password` is ``prks admin reset-password``: the host
+  operator's recovery for a forgotten password. It needs no old password.
+  It still works when the stored hash is not usable.
+
+Nothing here logs; no result, exception or ``repr`` carries a password,
+hash or token.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import timedelta
+from enum import Enum
+from typing import Any, Optional
+
+from argon2 import PasswordHasher
+
+from backend.db.database import Database, Transaction
+from backend.db.errors import DatabaseError
+from backend.db.library_isolation import InstanceScope, enter_instance_scope
+from backend.domain.identity import login_limiter, password_policy, passwords
+from backend.domain.identity.login import revoke_device_tokens
+from backend.domain.identity.login_limiter import LoginLimits
+from backend.domain.identity.password_policy import PasswordRefused
+from backend.domain.identity.sessions import (
+    DEFAULT_IDLE,
+    NewSession,
+    ValidSession,
+    create_session,
+    revoke_user_sessions,
+)
+
+_ACCOUNT_SELECT = """
+SELECT u.id, u.login_name, u.login_key, u.display_name, u.password_hash,
+       coalesce(array_agg(l.name) FILTER (WHERE l.name IS NOT NULL), '{}') AS library_names
+  FROM prks.users u
+  LEFT JOIN prks.library_memberships m ON m.user_id = u.id
+  LEFT JOIN prks.libraries l ON l.id = m.library_id
+ WHERE u.disabled_at IS NULL AND """
+_BY_ID_SQL = _ACCOUNT_SELECT + "u.id = %s GROUP BY u.id"
+_BY_LOGIN_SQL = _ACCOUNT_SELECT + "u.login_key = prks.identity_key(%s) GROUP BY u.id"
+
+
+@dataclass(frozen=True)
+class _Account:
+    user_id: str
+    login_key: str
+    password_hash: Optional[str]
+    context: tuple[str, ...]
+
+
+def _account(tx: Transaction, *, user_id: Optional[str] = None, login_name: Optional[str] = None) -> Optional[_Account]:
+    if user_id is not None:
+        row = tx.execute(_BY_ID_SQL, (user_id,)).fetchone()
+    else:
+        row = tx.execute(_BY_LOGIN_SQL, (login_name,)).fetchone()
+    if row is None:
+        return None
+    context = password_policy.context_words(row["login_name"], row["display_name"], *row["library_names"])
+    return _Account(row["id"], row["login_key"], row["password_hash"], context)
+
+
+_LOCK_SESSION_SQL = (
+    "SELECT expires_at FROM prks.sessions WHERE id = %s AND user_id = %s "
+    "AND revoked_at IS NULL FOR NO KEY UPDATE"
+)
+
+
+def _session_still_live(tx: Transaction, session: ValidSession) -> bool:
+    """Lock the session row, then compare its deadline with the clock read after the lock wait."""
+    locked = tx.execute(_LOCK_SESSION_SQL, (session.session_id, session.user_id)).fetchone()
+    if locked is None:
+        return False
+    # A blocker that only locked the row leaves the predicate unchecked after the wait.
+    live = tx.execute("SELECT %s > clock_timestamp() AS live", (locked["expires_at"],)).fetchone()
+    return live is not None and bool(live["live"])
+
+
+def _lock_sessions(tx: Transaction, user_id: str) -> None:
+    """Lock every unrevoked session of the user, in id order, before the user row.
+
+    Authorization locks a session before its user; taking the same order here
+    keeps a password write from deadlocking with a concurrent request.
+    """
+    tx.execute(
+        "SELECT 1 FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE",
+        (user_id,),
+    )
+
+
+def _lock_account(tx: Transaction, account: _Account, *, expected_hash: Optional[str]) -> bool:
+    """Lock the user row; False when the account is disabled or its hash moved since it was read."""
+    current = tx.execute(
+        "SELECT password_hash FROM prks.users WHERE id = %s AND disabled_at IS NULL FOR UPDATE",
+        (account.user_id,),
+    ).fetchone()
+    return current is not None and current["password_hash"] == expected_hash
+
+
+def _replace(tx: Transaction, account: _Account, new_hash: str) -> None:
+    """Write ``new_hash`` and end every session, login device and limiter row of the account."""
+    tx.execute("UPDATE prks.users SET password_hash = %s WHERE id = %s", (new_hash, account.user_id))
+    revoke_user_sessions(tx, account.user_id)
+    revoke_device_tokens(tx, account.user_id)
+    login_limiter.reset(tx, login_limiter.account_key(account.login_key))
+    login_limiter.reset(tx, login_limiter.reauth_key(account.user_id))
+
+
+class ChangeOutcome(Enum):
+    CHANGED = "changed"
+    NOT_AUTHENTICATED = "not_authenticated"  # the session ended, or its user is gone or disabled
+    CURRENT_PASSWORD_INVALID = "current_password_invalid"
+    PASSWORD_REFUSED = "password_refused"  # the policy refused the new password, or it is the current one
+    THROTTLED = "too_many_attempts"
+    # Another change committed between the check and the write; nothing was written.
+    CONFLICT = "password_changed"
+    UNAVAILABLE = "unavailable"
+
+
+_STATUS = {
+    ChangeOutcome.CHANGED: 200,
+    ChangeOutcome.NOT_AUTHENTICATED: 401,
+    ChangeOutcome.CURRENT_PASSWORD_INVALID: 403,
+    ChangeOutcome.PASSWORD_REFUSED: 400,
+    ChangeOutcome.THROTTLED: 429,
+    ChangeOutcome.CONFLICT: 409,
+    ChangeOutcome.UNAVAILABLE: 503,
+}
+
+
+@dataclass(frozen=True)
+class ChangeResult:
+    outcome: ChangeOutcome
+    session: Optional[NewSession] = None  # on CHANGED: the browser's new session
+    refusal: Optional[str] = None  # on PASSWORD_REFUSED: the policy reason
+    retry_after_seconds: Optional[int] = None  # on THROTTLED
+
+    @property
+    def http_status(self) -> int:
+        return _STATUS[self.outcome]
+
+
+def change_password(
+    db: Database,
+    session: ValidSession,
+    current_password: object,
+    new_password: object,
+    *,
+    limits: Optional[LoginLimits] = None,
+    idle: timedelta = DEFAULT_IDLE,
+    hasher: Optional[PasswordHasher] = None,
+) -> ChangeResult:
+    """Change the password of ``session``'s user, who proves the current one."""
+    hasher = hasher or passwords.default_hasher()
+
+    def read(tx: Transaction) -> Optional[_Account]:
+        with enter_instance_scope(tx, InstanceScope.SESSION):
+            return _account(tx, user_id=session.user_id)
+
+    try:
+        account = db.query(read)
+        if account is None or account.password_hash is None:
+            return ChangeResult(ChangeOutcome.NOT_AUTHENTICATED)
+        key = login_limiter.reauth_key(account.user_id)
+        throttled = login_limiter.count_attempt(db, [key], limits or LoginLimits())
+    except DatabaseError:
+        return ChangeResult(ChangeOutcome.UNAVAILABLE)
+    if throttled is not None:
+        return ChangeResult(ChangeOutcome.THROTTLED, retry_after_seconds=throttled.retry_after_seconds)
+    stored = account.password_hash
+    try:
+        matches = passwords.usable_password(current_password) and passwords.verify_password(
+            stored, current_password, hasher=hasher
+        )
+    except passwords.PasswordHashInvalid:
+        matches = False
+    if not matches:
+        return ChangeResult(ChangeOutcome.CURRENT_PASSWORD_INVALID)
+    try:
+        db.command(lambda tx: login_limiter.reset(tx, key))
+    except DatabaseError:
+        return ChangeResult(ChangeOutcome.UNAVAILABLE)
+    try:
+        accepted = password_policy.check_new_password(new_password, context=account.context)
+    except PasswordRefused as exc:
+        return ChangeResult(ChangeOutcome.PASSWORD_REFUSED, refusal=exc.reason)
+    if accepted.text == current_password:
+        return ChangeResult(ChangeOutcome.PASSWORD_REFUSED, refusal=password_policy.UNCHANGED)
+    new_hash = password_policy.hash_new_password(accepted, hasher=hasher)
+
+    def write(tx: Transaction) -> ChangeResult:
+        with enter_instance_scope(tx, InstanceScope.SESSION):
+            _lock_sessions(tx, account.user_id)
+            if not _lock_account(tx, account, expected_hash=stored):
+                return ChangeResult(ChangeOutcome.CONFLICT)
+            if not _session_still_live(tx, session):
+                return ChangeResult(ChangeOutcome.NOT_AUTHENTICATED)
+            _replace(tx, account, new_hash)
+            created = create_session(tx, user_id=account.user_id, library_id=session.library_id, idle=idle)
+            return ChangeResult(ChangeOutcome.CHANGED, session=created)
+
+    try:
+        return db.command(write)
+    except DatabaseError:
+        return ChangeResult(ChangeOutcome.UNAVAILABLE)
+
+
+def _is_current(stored: Optional[str], password: password_policy.NewPassword, hasher: PasswordHasher) -> bool:
+    if stored is None:
+        return False
+    try:
+        return passwords.verify_password(stored, password.text, hasher=hasher)
+    except passwords.PasswordHashInvalid:
+        return False
+
+
+def reset_context(db: Database, login_name: str) -> Optional[tuple[str, ...]]:
+    """The context words of the enabled account named ``login_name``; ``None`` when there is none."""
+
+    def read(tx: Transaction) -> Optional[_Account]:
+        with enter_instance_scope(tx, InstanceScope.IDENTITY_ADMIN):
+            return _account(tx, login_name=login_name)
+
+    account = db.query(read)
+    return None if account is None else account.context
+
+
+def reset_password(
+    db: Database, login_name: str, new_password: str, *, hasher: Optional[PasswordHasher] = None
+) -> Optional[int]:
+    """Set the password of the enabled account ``login_name`` (operator recovery).
+
+    Returns ``None`` when no enabled account has that login, otherwise the
+    number of sessions it ended. Raises :class:`PasswordRefused`.
+    """
+    hasher = hasher or passwords.default_hasher()
+    context = reset_context(db, login_name)
+    if context is None:
+        return None
+    accepted = password_policy.check_new_password(new_password, context=context)
+    new_hash = password_policy.hash_new_password(accepted, hasher=hasher)
+
+    def write(tx: Transaction) -> Optional[int]:
+        with enter_instance_scope(tx, InstanceScope.IDENTITY_ADMIN):
+            account = _account(tx, login_name=login_name)
+            if account is None:
+                return None
+            if _is_current(account.password_hash, accepted, hasher):
+                raise PasswordRefused(password_policy.UNCHANGED)
+            _lock_sessions(tx, account.user_id)
+            ended = tx.execute(
+                "SELECT count(*) AS n FROM prks.sessions "
+                "WHERE user_id = %s AND revoked_at IS NULL AND expires_at > now()",
+                (account.user_id,),
+            ).fetchone()
+            if not _lock_account(tx, account, expected_hash=account.password_hash):
+                return None
+            _replace(tx, account, new_hash)
+            return int(ended["n"]) if ended else 0
+
+    return db.command(write)

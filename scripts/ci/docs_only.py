@@ -59,6 +59,7 @@ READ_MARKDOWN_FILES = frozenset({
     "docs/frontend-migration-boundaries.md",
     "docs/local-first-rollout-status.md",
     "docs/local-first-sync.md",
+    "docs/login-security.md",
     "docs/postgresql-architecture.md",
     "docs/releases.md",
     "docs/secure-coding.md",
