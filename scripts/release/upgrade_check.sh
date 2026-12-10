@@ -4,10 +4,18 @@
 # and database, and require the Tag to be there. NEW applies its migrations
 # at start.
 #
-# Usage: scripts/release/upgrade_check.sh OLD_IMAGE NEW_IMAGE
+# With --expect-recreate, NEW changes a schema file that OLD applied. NEW must
+# then refuse to start and leave the Library as OLD reads it.
+#
+# Usage: scripts/release/upgrade_check.sh [--expect-recreate] OLD_IMAGE NEW_IMAGE
 set -euo pipefail
-old="${1:?usage: upgrade_check.sh OLD_IMAGE NEW_IMAGE}"
-new="${2:?usage: upgrade_check.sh OLD_IMAGE NEW_IMAGE}"
+expect=upgrade
+if [[ "${1:-}" == "--expect-recreate" ]]; then
+  expect=recreate
+  shift
+fi
+old="${1:?usage: upgrade_check.sh [--expect-recreate] OLD_IMAGE NEW_IMAGE}"
+new="${2:?usage: upgrade_check.sh [--expect-recreate] OLD_IMAGE NEW_IMAGE}"
 postgres="postgres:18.6@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336"
 name="prks-upgrade-${GITHUB_RUN_ID:-$$}-${GITHUB_RUN_ATTEMPT:-1}"
 database="${name}-db"
@@ -101,11 +109,31 @@ curl --fail --silent --show-error --max-time 5 --cookie "$jar" --output /dev/nul
 
 docker stop --time 30 "$name" >/dev/null
 docker rm "$name" >/dev/null
+
+kept_library() {
+  signed_in "$1"
+  names="$(curl --fail --silent --show-error --cookie "$jar" "$url/api/tags" | jq -c '[.[].name]')"
+  if [[ "$names" != '["made-before-upgrade"]' ]]; then
+    echo "::error::After $1 started the Tags are $names."
+    exit 1
+  fi
+}
+
+if [[ "$expect" == "upgrade" ]]; then
+  start "$new"
+  kept_library "$new"
+  echo "Upgrade from $old to $new kept the Library: PASS"
+  exit 0
+fi
+
 start "$new"
-signed_in "$new"
-names="$(curl --fail --silent --show-error --cookie "$jar" "$url/api/tags" | jq -c '[.[].name]')"
-if [[ "$names" != '["made-before-upgrade"]' ]]; then
-  echo "::error::After the upgrade the Tags are $names."
+status="$(timeout 120 docker wait "$name")" || { echo "::error::$new did not refuse the changed schema."; exit 1; }
+log="$(docker logs "$name" 2>&1)"
+if [[ "$status" != "2" || "$log" != *"recreate this instance"* ]]; then
+  echo "::error::$new exited with status $status, not the recreate refusal."
   exit 1
 fi
-echo "Upgrade from $old to $new kept the Library: PASS"
+docker rm "$name" >/dev/null
+start "$old"
+kept_library "$old"
+echo "$new refused the Library of $old and left it intact: PASS"

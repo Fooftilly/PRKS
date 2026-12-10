@@ -168,7 +168,11 @@ jobs:
             exit 0
           fi
           docker build --tag prks-ci-base:latest "$base_tree"
-          bash scripts/release/upgrade_check.sh prks-ci-base:latest prks-ci-runtime-smoke:latest
+          # Before 1.0 a baseline schema file can change; the new image must refuse the old database.
+          expect=()
+          [[ -z "$(git diff --name-only --diff-filter=DMR "$BASE" HEAD -- 'backend/db/schema/*.sql')" ]] \
+            || expect=(--expect-recreate)
+          bash scripts/release/upgrade_check.sh "${expect[@]}" prks-ci-base:latest prks-ci-runtime-smoke:latest
 
   compose:
     name: PostgreSQL Compose acceptance
