@@ -17,6 +17,9 @@ from tests.pg.http_fixtures import HttpAuthTestCase
 from tests.pg.identity_fixtures import PASSWORD, IdentityTestCase
 
 NEW = "a brand new passphrase for this account"
+IDLE_SOON = "UPDATE prks.sessions SET expires_at = clock_timestamp() + interval '1 second' WHERE id = %s"
+MAXIMUM_SOON = ("UPDATE prks.sessions SET created_at = clock_timestamp() - interval '30 days' + interval '1 second'"
+                " WHERE id = %s")
 PATH = "/api/account/password"
 
 
@@ -186,15 +189,15 @@ class PasswordChangeDomainTests(IdentityTestCase):
             self.run_sql("SELECT count(*) AS n FROM prks.sessions WHERE revoked_at IS NULL")[0]["n"], 0)
         self.assertNotEqual(self.everything_stored(), before)  # only the sign-out and the reauth count
 
-    def change_through_expiry(self, ends_soon: str) -> None:
+    def through_expiry(self, ends_soon: str, act: Any) -> list[Any]:
+        """Run ``act(session)`` while a second connection holds the session row and the session ends."""
         session = self.session()
         self.run_sql(ends_soon, (session.session_id,))
-        before = self.stored_hash()
-        results: list[credentials.ChangeResult] = []
+        results: list[Any] = []
         with psycopg.connect(self.harness.fixture_conninfo(self.name), autocommit=True) as blocker:
             blocker.execute("BEGIN")
             blocker.execute("SELECT 1 FROM prks.sessions WHERE id = %s FOR UPDATE", (session.session_id,))
-            thread = threading.Thread(target=lambda: results.append(self.change(session)))
+            thread = threading.Thread(target=lambda: results.append(act(session)))
             thread.start()
             self.wait_until("the change to wait on the session row", lambda: bool(self.run_sql(
                 "SELECT 1 FROM pg_locks WHERE NOT granted"
@@ -204,6 +207,11 @@ class PasswordChangeDomainTests(IdentityTestCase):
                 " < clock_timestamp()", (session.session_id,))))
             blocker.execute("ROLLBACK")  # released without changing the row
             thread.join(30)
+        return results
+
+    def change_through_expiry(self, ends_soon: str) -> None:
+        before = self.stored_hash()
+        results = self.through_expiry(ends_soon, self.change)
         self.assertEqual([r.outcome for r in results], [credentials.ChangeOutcome.NOT_AUTHENTICATED])
         self.assertEqual(self.stored_hash(), before)
         self.assertEqual(self.run_sql(
@@ -211,13 +219,20 @@ class PasswordChangeDomainTests(IdentityTestCase):
             " AND least(expires_at, created_at + interval '30 days') > clock_timestamp()")[0]["n"], 0)
 
     def test_a_session_that_goes_idle_during_the_lock_wait_changes_nothing(self) -> None:
-        self.change_through_expiry(
-            "UPDATE prks.sessions SET expires_at = clock_timestamp() + interval '1 second' WHERE id = %s")
+        self.change_through_expiry(IDLE_SOON)
 
     def test_a_session_that_reaches_its_maximum_during_the_lock_wait_changes_nothing(self) -> None:
-        self.change_through_expiry(
-            "UPDATE prks.sessions SET created_at = clock_timestamp() - interval '30 days' + interval '1 second'"
-            " WHERE id = %s")
+        self.change_through_expiry(MAXIMUM_SOON)
+
+    def test_a_session_that_ends_during_the_lock_wait_ends_no_other_session(self) -> None:
+        other = self.session()
+        for ends_soon in (IDLE_SOON, MAXIMUM_SOON):
+            with self.subTest(ends_soon=ends_soon):
+                results = self.through_expiry(ends_soon, lambda session: credentials.end_own_sessions(
+                    self.db, session, PASSWORD, target=None, hasher=self.hasher))
+                self.assertEqual([r.outcome for r in results], [credentials.EndOutcome.NOT_AUTHENTICATED])
+                self.assertEqual(self.run_sql(
+                    "SELECT revoked_at FROM prks.sessions WHERE id = %s", (other.session_id,)), [{"revoked_at": None}])
 
     def test_a_concurrent_change_wins_and_the_other_writes_nothing(self) -> None:
         first, second = self.session(), self.session()

@@ -351,9 +351,7 @@ def end_own_sessions(
 
     def write(tx: Transaction) -> EndResult:
         with enter_instance_scope(tx, InstanceScope.SESSION):
-            live = {"id": session.session_id, "user_id": account.user_id,
-                    "maximum": lifetime.maximum.total_seconds()}
-            if tx.execute(_LIVE_SESSION_SQL, live).fetchone() is None:
+            if not _session_still_live(tx, session, lifetime=lifetime):
                 return EndResult(EndOutcome.NOT_AUTHENTICATED)
             if target is None:
                 rows = tx.execute(
