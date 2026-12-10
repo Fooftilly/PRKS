@@ -123,7 +123,8 @@ def create_session(
 _LOOKUP_SQL = """
 SELECT s.id, s.user_id, s.library_id,
        least(s.expires_at, s.created_at + make_interval(secs => %(maximum)s)) AS expires_at,
-       s.last_used_at <= clock_timestamp() - %(renew_after)s AS renew
+       s.last_used_at <= clock_timestamp() - %(renew_after)s
+         OR s.expires_at > s.created_at + make_interval(secs => %(maximum)s) AS renew
   FROM prks.sessions s
   JOIN prks.users u ON u.id = s.user_id
  WHERE s.token_sha256 = %(digest)s
@@ -133,6 +134,7 @@ SELECT s.id, s.user_id, s.library_id,
    AND u.disabled_at IS NULL
 """
 
+# Renewal also stores a lowered maximum: authorization checks only the stored expiry.
 # Renewal locks the row first and only then re-checks it, so a session that
 # expired or was revoked while the renewal waited for the lock is never
 # extended (a row that was only locked, not changed, is not re-read by an
