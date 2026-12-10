@@ -73,12 +73,7 @@
 
     function isLinkLike(item) {
         if (!item || typeof item !== 'object') return false;
-        const typeNum = Number(item.type ?? item.annotationType);
-        if (typeNum === 2) {
-            // EmbedPDF type 2 is overloaded; URI / GoTo links are not user markup.
-            const action = item.action || item.A || item.dest || item.uri || item.url;
-            if (action) return true;
-        }
+        if (Number(item.type ?? item.annotationType) === 2) return true;
         const blob = [item.type, item.annotationType, item.subtype, item.subType]
             .filter(Boolean).map(String).join(' ').toLowerCase();
         return blob.includes('link') || blob.includes('uri') || blob.includes('goto');
@@ -162,6 +157,8 @@
      * @param {object|function(): object} [options.knownAbsent] map of tombstone annotation id →
      *   revision; keys are merged into the managed seed (same role as seedManagedIds). A
      *   function is read together with a reader of effectiveAnnotations
+     * @param {Iterable<string>|function(): Iterable<string>} [options.holdIds] ids with a user
+     *   edit the host has not recorded yet; the pass writes none of them
      * @returns {Promise<{created:number,updated:number,deleted:number,skipped:number,held:number}>}
      *   `held`: annotations the user changed while this pass waited; their own events record them.
      */
@@ -190,16 +187,26 @@
             owner.next = next;
         }
         owner.next.effective = effectiveAnnotations;
-        owner.next.options = withDeletionSeeds(options, owner.next.options);
+        owner.next.options = withReplacedProtection(options, owner.next.options);
         owner.next.baseline = baseline;
         return owner.next.result;
     }
 
+    function readIds(value) {
+        const ids = typeof value === 'function' ? value() : value;
+        const out = new Set();
+        if (ids && typeof ids[Symbol.iterator] === 'function') {
+            for (const id of ids) if (id) out.add(String(id));
+        }
+        return out;
+    }
+
     /**
      * A replaced caller settles with the newer pass, so that pass keeps every id the replaced one
-     * was told is deleted. A newer present row still wins: a pass never deletes an effective id.
+     * was told is deleted, and every user edit it was told to hold. A newer present row still
+     * wins over a deletion seed: a pass never deletes an effective id.
      */
-    function withDeletionSeeds(options, replaced) {
+    function withReplacedProtection(options, replaced) {
         if (!replaced) return options;
         const merged = Object.assign({}, options || {});
         const seeds = new Set(merged.seedManagedIds || []);
@@ -212,6 +219,11 @@
         const older = replaced.knownAbsent;
         const newer = merged.knownAbsent;
         if (older || newer) merged.knownAbsent = () => Object.assign({}, read(older), read(newer));
+        const olderHold = replaced.holdIds;
+        const newerHold = merged.holdIds;
+        if (olderHold || newerHold) {
+            merged.holdIds = () => new Set([...readIds(olderHold), ...readIds(newerHold)]);
+        }
         return merged;
     }
 
@@ -243,6 +255,7 @@
             ? effectiveAnnotations()
             : effectiveAnnotations;
         const knownAbsent = typeof opts.knownAbsent === 'function' ? opts.knownAbsent() : opts.knownAbsent;
+        const holding = readIds(opts.holdIds);
         const effectiveList = Array.isArray(effectiveRead) ? effectiveRead : [];
         const effectiveById = new Map();
         for (let i = 0; i < effectiveList.length; i++) {
@@ -308,11 +321,15 @@
         {
             const current = viewerRawObjects(viewer);
             const currentById = new Map();
+            const excluded = new Set();
             for (let i = 0; i < current.length; i++) {
                 const item = current[i];
                 const id = annotationId(item);
                 if (!id) continue;
-                if (isLinkLike(item)) continue;
+                if (isLinkLike(item)) {
+                    excluded.add(id);
+                    continue;
+                }
                 if (!isManaged(item) && !previously.has(id) && !effectiveById.has(id)) continue;
                 currentById.set(id, item);
             }
@@ -320,6 +337,14 @@
             // Deletes: only previously-known managed IDs absent from effective.
             for (const id of previously) {
                 if (effectiveById.has(id)) continue;
+                if (holding.has(id)) {
+                    if (currentById.has(id)) stats.held += 1;
+                    continue;
+                }
+                if (excluded.has(id)) {
+                    nextManaged.delete(id);
+                    continue;
+                }
                 if (!currentById.has(id)) {
                     // A load of this id may still be in flight: the viewer deletes after it, and ignores an id it never held.
                     if (typeof viewer.deleteAnnotation === 'function' &&
@@ -328,7 +353,6 @@
                     continue;
                 }
                 const live = currentById.get(id);
-                if (isLinkLike(live)) continue;
                 if (!isManaged(live) && !previously.has(id)) continue;
                 // As for an update: a user edit made while earlier writes waited is not in this state yet.
                 const now = viewerRawObject(viewer, id);
@@ -352,6 +376,11 @@
             for (const [id, desired] of effectiveById) {
                 nextManaged.add(id);
                 const live = currentById.get(id);
+                if (holding.has(id)) {
+                    if (!live || !semanticallyEqual(live, desired)) stats.held += 1;
+                    continue;
+                }
+                if (excluded.has(id)) continue;
                 if (!live) {
                     if (typeof viewer.createAnnotation === 'function') {
                         const page = pageIndexOf(desired);

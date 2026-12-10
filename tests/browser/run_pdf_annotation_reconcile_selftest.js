@@ -386,6 +386,47 @@ async function aReplacedProjectionKeepsItsDeletionSeeds() {
     assert.deepEqual(requiredStats, ackStats);
 }
 
+async function anAckReplacingAHoldingRestoreKeepsTheHold() {
+    // The restore holds `b`: its edit waits behind the durable write of `a`. The ACK that replaces
+    // the restore before it starts names no hold, and was submitted after the edit.
+    const viewer = gatedViewer([highlight('a', 'A0', 600), highlight('b', 'B0', 650)], 'a');
+    const first = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600), highlight('b', 'B0', 650)]);
+    viewer.userUpdate('b', { contents: 'Mine', custom: { prksComment: 'Mine' } });
+    const restore = globalThis.prksReconcileViewerAnnotations(
+        viewer, [highlight('a', 'A1', 600), highlight('b', 'B0', 650)], { holdIds: new Set(['b']) });
+    const ack = globalThis.prksReconcileViewerAnnotations(viewer, () => [highlight('a', 'A1', 600), highlight('b', 'B0', 650)]);
+    await viewer.release();
+    await first;
+    const [restoreStats, ackStats] = await Promise.all([restore, ack]);
+    assert.deepEqual(contentsOf(viewer), { a: 'A1', b: 'Mine' });
+    assert.deepEqual(viewer.written.filter(([id]) => id === 'b'), []);
+    assert.equal(ackStats.held, 1);
+    assert.deepEqual(restoreStats, ackStats);
+}
+
+async function aHeldEditIsNeitherWrittenNorDeleted() {
+    const viewer = fakeViewer([highlight('a', 'Mine', 600), highlight('b', 'Mine', 650)]);
+    viewer.__prksManagedAnnotationIds = new Set(['a', 'b']);
+    const holdIds = () => ['a', 'b', 'c'];
+    const stats = await globalThis.prksReconcileViewerAnnotations(
+        viewer, [highlight('a', 'Stored', 600), highlight('c', 'Stored', 700)], { holdIds });
+    assert.deepEqual(contentsOf(viewer), { a: 'Mine', b: 'Mine' });
+    assert.deepEqual(viewer.events, []);
+    assert.equal(stats.held, 3);
+}
+
+async function aLinkWithASeededIdIsNotDeleted() {
+    // The adapter gives a link `target`, not `action`. Its id can match a tombstone: imported PDF bytes.
+    const link = { id: 'link-id', type: 2, pageIndex: 0, target: { type: 'action', action: { type: 3, uri: 'https://example.test' } },
+        rect: { origin: { x: 10, y: 10 }, size: { width: 40, height: 12 } } };
+    const viewer = fakeViewer([link]);
+    const stats = await globalThis.prksReconcileViewerAnnotations(viewer, [], { knownAbsent: { 'link-id': 2 } });
+    assert.deepEqual(viewer.events, []);
+    assert.equal(stats.deleted, 0);
+    assert.equal(viewer.getAnnotations().length, 1);
+    assert.equal(viewer.__prksManagedAnnotationIds.has('link-id'), false);
+}
+
 async function aWaitingProjectionGivesWayToANewerOne() {
     const viewer = gatedViewer([highlight('a', 'A0')], 'a');
     const first = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1')]);
@@ -514,6 +555,9 @@ async function aViewerDestroyedBeforeItsLoadIsNotProjected() {
     await aUserEditMadeWhileAProjectionWaitsIsNotDeleted();
     await aUserEditMadeWhileAnEarlierDeleteWaitsIsNotDeleted();
     await aReplacedProjectionKeepsItsDeletionSeeds();
+    await anAckReplacingAHoldingRestoreKeepsTheHold();
+    await aHeldEditIsNeitherWrittenNorDeleted();
+    await aLinkWithASeededIdIsNotDeleted();
     await aWaitingProjectionGivesWayToANewerOne();
     await aRefusedProjectionDoesNotStopTheNextOne();
     await aUserEditDuringTheReconcileIsNotUndone();

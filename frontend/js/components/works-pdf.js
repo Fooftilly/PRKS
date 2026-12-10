@@ -1568,6 +1568,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
     // Comment edits the viewer took whose committed event (which enqueues
     // their durable write) has not arrived yet: id -> { comment, timer }.
     const uncommittedEdits = new Map();
+    runtime.unrecordedAnnotationEditIds = function () { return newerEditIds(); };
 
     // An edit the viewer shows that is not yet in the durable queue.
     function localEditUnrecorded() {
@@ -2665,29 +2666,11 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 ? window.prksEffectiveWorkAnnotations(ackOnly, String(workId))
                 : ackOnly;
         };
-        // Annotations with a newer edit still to be recorded keep what the
-        // viewer shows: that write reads the viewer when it runs (#401).
-        // Only the viewer projection holds them; the list stays on stored
-        // state.
-        const projected = function () {
-            const effective = effectiveNow();
-            const holdIds = (opts && opts.holdIds) || newerEditIds();
-            if (holdIds.size === 0) return effective;
-            const held = effective.filter(function (row) {
-                const id = typeof window.prksPdfAnnotationCanonicalId === 'function'
-                    ? window.prksPdfAnnotationCanonicalId(row)
-                    : row && row.id;
-                return !(id != null && holdIds.has(String(id)));
-            });
-            holdIds.forEach(function (id) {
-                const live = prksFindViewerAnnotation(activeViewer, id);
-                if (live) held.push(live);
-            });
-            return held;
-        };
         if (typeof window.prksReconcileViewerAnnotations === 'function') {
-            await window.prksReconcileViewerAnnotations(activeViewer, projected, {
+            await window.prksReconcileViewerAnnotations(activeViewer, effectiveNow, {
                 isManaged: prksIsUserMarkupAnnotation,
+                // An edit still to be recorded keeps what the viewer shows: its write reads the viewer when it runs (#401).
+                holdIds: (opts && opts.holdIds) || newerEditIds,
                 knownAbsent: () => window.prksKnownAbsentPdfAnnotations(runtime),
             });
         } else if (required) {

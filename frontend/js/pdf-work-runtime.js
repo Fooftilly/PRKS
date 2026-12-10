@@ -610,6 +610,9 @@
             },
             lastPage: opts.lastPage || null,
             annotationCache: emptyAnnotationCache(workId),
+            // Set by the annotation host: ids of user edits it has not recorded yet. Every
+            // projection holds them.
+            unrecordedAnnotationEditIds: null,
             annotationList: emptyAnnotationList(workId),
             annotationEditorState: opts.annotationEditorState || null,
             annotationPopup: emptyAnnotationPopup(),
