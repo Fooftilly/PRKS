@@ -297,11 +297,29 @@ class PdfViewerNavigationTests(unittest.TestCase):
         self._wait_focus(page, "Chapter 1.1")
         page.keyboard.press("Enter")
         self._wait_page(viewer, 2)
-        # The restore retries every 150 ms for 8 s after the PDF opens; give it
-        # several ticks to pull the reader back to page 4.
         # prks-allow-wait-for-timeout: absence window for the last-page restore retry
         page.wait_for_timeout(1000)
         self.assertEqual(self._current_page(viewer), 2)
+
+    def test_paging_right_after_the_last_page_restore_is_kept(self):
+        server, page = self._start(width=2000)
+        work_id = server.ids["work_b"]
+        page.evaluate(
+            "(id) => localStorage.setItem('prks.pdf.lastPage.' + id, JSON.stringify({ p: 4, n: 5 }))",
+            work_id,
+        )
+        self._open_work(page, work_id, WORK_B_TITLE)
+        viewer = page.locator(_VIEWER)
+        self._wait_page(viewer, 4)
+        viewer.get_by_role("button", name="Next page").click()
+        self._wait_page(viewer, 5)
+        viewer.get_by_role("button", name="Previous page").click()
+        self._wait_page(viewer, 4)
+        viewer.get_by_role("button", name="Previous page").click()
+        self._wait_page(viewer, 3)
+        # prks-allow-wait-for-timeout: absence window for a late last-page restore
+        page.wait_for_timeout(1000)
+        self.assertEqual(self._current_page(viewer), 3)
 
     def test_outline_and_find_bar_share_a_viewer_just_above_the_breakpoint(self):
         server, page = self._start(width=1550)
