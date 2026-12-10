@@ -596,11 +596,17 @@
                 throw new TypeError('Unknown conflict resolution: ' + String(choice));
             }
             if (typeof store.resolveConflict !== 'function') throw new TypeError('The durable queue cannot resolve a conflict.');
-            if (choice === 'discard') {
-                if (typeof deps.discardOperation !== 'function') throw new TypeError('No owner decides what a discard stales.');
-                deps.discardOperation(op);
-            }
             try {
+                if (choice === 'discard') {
+                    if (typeof deps.discardOperation !== 'function') throw new TypeError('No owner decides what a discard stales.');
+                    if (typeof store.getOperation !== 'function') throw new TypeError('The durable queue cannot read a conflict.');
+                    // A conflict another tab resolved must not stale the cache it refreshed.
+                    const row = await store.getOperation(op.op_id);
+                    if (!row || row.status !== 'conflict') {
+                        throw Object.assign(new Error('Conflict no longer available.'), { prksLocalStoreCode: 'not_conflict' });
+                    }
+                    deps.discardOperation(op);
+                }
                 await store.resolveConflict(op.op_id, choice === 'apply');
             } finally {
                 emit();

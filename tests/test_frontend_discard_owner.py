@@ -81,7 +81,8 @@ class DiscardOwnerTests(unittest.TestCase):
                 continue
             with self.subTest(path=path.relative_to(ROOT).as_posix()):
                 self.assertIsNone(STORE_RESOLVE.search(code(path)))
-        self.assertRegex(code(SYNC_RUNTIME), r"deps\.discardOperation\(op\);\s*\}\s*try \{\s*await store\.resolveConflict\(")
+        self.assertRegex(code(SYNC_RUNTIME), r"row\.status !== 'conflict'\)[^;]*;\s*\}\s*deps\.discardOperation\(op\);\s*\}\s*"
+                                             r"await store\.resolveConflict\(")
 
     def test_no_conflict_surface_names_the_discard_itself(self):
         for path in production_sources():
