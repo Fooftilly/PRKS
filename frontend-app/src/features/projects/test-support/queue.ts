@@ -151,12 +151,10 @@ export function fakeQueue() {
     },
   }
   const changed = vi.fn(() => emit())
-  // The sync runtime's conflict entry point: a discard asks the offline runtime first.
+  /** The offline runtime's discard, which the sync runtime asks first. */
+  const discardOperation = vi.fn((_op: unknown): void => undefined)
   const resolveConflict = async (op: unknown, choice: 'apply' | 'discard' | 'adopted') => {
-    if (choice === 'discard') {
-      if (typeof window.prksOfflineDiscardOperation !== 'function') throw new TypeError('No discard owner.')
-      window.prksOfflineDiscardOperation(op)
-    }
+    if (choice === 'discard') discardOperation(op)
     await store.resolveConflict((op as { op_id: string }).op_id, choice === 'apply')
     changed()
   }
@@ -170,6 +168,7 @@ export function fakeQueue() {
     rows,
     store,
     changed,
+    discardOperation,
     emit,
     /** The newest queued operation of `operation`. */
     last(operation: string): QueuedOperation {

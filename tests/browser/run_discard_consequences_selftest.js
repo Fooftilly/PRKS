@@ -189,10 +189,11 @@ async function test(name, run) {
 
     /* The sync runtime is the one way out of a conflict: a discard asks the
      * offline runtime before the row leaves the queue. */
-    const resolver = (discardOperation) => {
+    const resolver = (discardOperation, status = 'conflict') => {
         const calls = [];
         const store = {
             listOperations: async () => [],
+            getOperation: async opId => (status ? { op_id: opId, status } : null),
             resolveConflict: async (opId, apply) => { calls.push(['resolve', opId, apply]); },
         };
         const runtime = globalThis.createPrksSyncRuntime({
@@ -227,6 +228,20 @@ async function test(name, run) {
         assert.deepEqual(bare.calls, []);
         runtime.stop();
         bare.runtime.stop();
+    });
+
+    await test('aConflictResolvedElsewhereStalesNothing', async () => {
+        for (const status of ['pending', null]) {
+            const { store, left } = tabs();
+            await seed(store);
+            const { runtime, calls } = resolver(op => left.discardOperation(op), status);
+            await assert.rejects(runtime.resolveConflict(conflict('SET_WORK_SOURCE'), 'discard'),
+                err => err.prksLocalStoreCode === 'not_conflict');
+            assert.deepEqual(calls, []);
+            await settle();
+            assert.ok(await store.getEntity('work-source-state', ID), 'the cache another tab refreshed stays');
+            runtime.stop();
+        }
     });
 
     await test('applyAndAdoptedDoNotDiscard', async () => {

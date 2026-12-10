@@ -91,6 +91,7 @@ interface PrksSyncStore {
   /** Resolves the number of operations moved to review. */
   advanceEpoch?(epoch: string): Promise<number>
   resolveConflict?(opId: string, apply: boolean): Promise<unknown>
+  getOperation?(opId: string): Promise<PrksSyncOperation | null>
   onConflictsChanged?(fn: () => void): () => void
 }
 
