@@ -21,8 +21,10 @@ A new password MUST:
   about upper case, digits or symbols, and no forced periodic change;
 - not be on the bundled list of breached passwords;
 - not be made only of context words. PRKS removes the spaces, punctuation
-  and other separators, and the digits at the start and the end. When the
-  rest is one or more context words in a row, the password is refused. So
+  and other separators. When the rest is a context word, the password is
+  refused, so a numeric login is never its own password. Then PRKS also
+  removes the digits at the start and the end. When the rest is one or
+  more context words in a row, the password is refused. So
   `Alice Example 2026` and `prks-prks-prks!` are refused for the account
   `alice` (display name `Alice Example`); `alice keeps a long passphrase`
   is accepted.

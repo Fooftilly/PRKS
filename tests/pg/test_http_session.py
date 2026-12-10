@@ -117,10 +117,11 @@ class SessionFlowTests(HttpAuthTestCase):
         for header in res.header("Set-Cookie"):
             self.assertNotIn("domain=", header.lower())
         https = {"host": "prks.example", "origin": "https://prks.example"}
-        self.assertEqual(
-            self.call("GET", "/api/session", cookies={"prks_session": session["value"]}, **https).status, 401
-        )
-        out = self.call("POST", "/api/logout", cookies={"__Host-prks_session": session["value"]}, **https)
+        bare = self.call("GET", "/api/session", cookies={"prks_session": session["value"]},
+                         host=https["host"], origin=https["origin"])
+        self.assertEqual(bare.status, 401)
+        out = self.call("POST", "/api/logout", cookies={"__Host-prks_session": session["value"]},
+                        host=https["host"], origin=https["origin"])
         self.assert_cookie(out, "__Host-prks_session", "/", secure=True)
         self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.sessions WHERE revoked_at IS NULL"), [{"n": 0}])
 
