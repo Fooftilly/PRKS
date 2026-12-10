@@ -771,6 +771,7 @@ interface PrksClassicGlobals {
     selfId: null,
     stillOwns?: () => boolean,
   ) => Promise<string | undefined>
+  prksRepaintPdfAnnotationSyncStatus?: unknown
   prksResolveRoleCreditNameForLink?: (prefix: string, personId: string, searchInputId: string) => string
   prksRestoreAnnotationDrawerWidth?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksRestoreResearchNotesRecovery?: unknown

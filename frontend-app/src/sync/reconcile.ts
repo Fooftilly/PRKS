@@ -706,3 +706,134 @@ export function pinnedEdits(
   }
   return { changes, base, unknown }
 }
+
+/* ---- PDF annotations ------------------------------------------------------
+ * One acknowledged annotation patches a set that holds the annotation bodies
+ * (`items`), each live annotation's revision (`annotations`) and each deleted
+ * one's last revision (`known_absent`). The offline cache and a mounted PDF
+ * runtime hold the same set and apply the same rules. */
+
+const ANNOTATION_ID_KEYS = ['id', 'uuid', 'annotationId', '_id', 'annotation_id', 'ID'] as const
+
+export interface AnnotationRevisionRow {
+  annotation_id: string
+  revision: Revision
+}
+
+export interface AnnotationSet {
+  items: unknown[]
+  annotations: AnnotationRevisionRow[]
+  known_absent: Record<string, unknown>
+}
+
+/** A held set as stored: rows and tombstones are checked as they are read. */
+export interface HeldAnnotationSet {
+  items: readonly unknown[]
+  annotations: readonly unknown[]
+  known_absent?: unknown
+}
+
+export interface AnnotationAck {
+  annotation_id: unknown
+  server_revision: unknown
+  present?: unknown
+  annotation?: unknown
+  changed?: unknown
+  canonical_annotation_set_revision?: unknown
+}
+
+/** What a set holds for one annotation: its row's revision, or its deletion tombstone. */
+export interface HeldAnnotation {
+  revision: Revision
+  present: boolean
+}
+
+/** The id an annotation body carries under any of the keys a reader writes. */
+export function annotationItemId(item: unknown): string {
+  if (!item || typeof item !== 'object') return ''
+  const record = item as Record<string, unknown>
+  for (const key of ANNOTATION_ID_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(record, key)) continue
+    const value = record[key]
+    if (value == null || typeof value === 'boolean' || typeof value === 'object') continue
+    const text = String(value).trim()
+    if (text) return text
+  }
+  return ''
+}
+
+export function annotationAckPresent(ack: AnnotationAck): boolean {
+  return ack.present !== false && !!ack.annotation
+}
+
+function revisionRow(row: unknown): AnnotationRevisionRow | null {
+  if (!row || typeof row !== 'object') return null
+  const { annotation_id: id, revision } = row as Record<string, unknown>
+  return id != null && isRevision(revision) ? { annotation_id: String(id), revision } : null
+}
+
+function tombstones(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? { ...(value as Record<string, unknown>) } : {}
+}
+
+export function heldAnnotation(
+  set: { annotations?: unknown; known_absent?: unknown } | null | undefined,
+  annotationId: string,
+): HeldAnnotation | null {
+  if (!set) return null
+  const rows: readonly unknown[] = Array.isArray(set.annotations) ? set.annotations : []
+  for (const each of rows) {
+    const row = revisionRow(each)
+    if (row && row.annotation_id === annotationId) return { revision: row.revision, present: true }
+  }
+  const absent = tombstones(set.known_absent)[annotationId]
+  return isRevision(absent) ? { revision: absent, present: false } : null
+}
+
+/**
+ * An ACK older than what the holder has for its annotation. A lower revision
+ * is older. At one revision an absent ACK is older than a present row: a
+ * delete always advances the revision, so the only absent-then-present pair
+ * at one revision is a convergent delete of a never-created id followed by
+ * its creation.
+ */
+export function annotationAckSuperseded(held: HeldAnnotation | null, ack: AnnotationAck): boolean {
+  if (!held || !isRevision(ack.server_revision)) return false
+  if (decideAck({ ackRevision: ack.server_revision, heldRevision: held.revision }) === 'superseded') return true
+  return ack.server_revision === held.revision && held.present && !annotationAckPresent(ack)
+}
+
+/** `set` with the acknowledged annotation's body, revision row and tombstone replaced. */
+export function applyAnnotationAck(set: HeldAnnotationSet, ack: AnnotationAck): AnnotationSet {
+  const id = String(ack.annotation_id)
+  const present = annotationAckPresent(ack)
+  const items = set.items.filter((item) => !item || typeof item !== 'object' || annotationItemId(item) !== id)
+  const annotations = set.annotations
+    .map(revisionRow)
+    .filter((row): row is AnnotationRevisionRow => row !== null && row.annotation_id !== id)
+  const knownAbsent = tombstones(set.known_absent)
+  if (present) {
+    items.push(ack.annotation)
+    annotations.push({ annotation_id: id, revision: ack.server_revision as Revision })
+    delete knownAbsent[id]
+  } else if (isRevision(ack.server_revision)) {
+    knownAbsent[id] = ack.server_revision
+  }
+  annotations.sort((a, b) => String(a.annotation_id).localeCompare(String(b.annotation_id)))
+  return { items, annotations, known_absent: knownAbsent }
+}
+
+/**
+ * The annotation set revision a holder may claim after one ACK. An ACK patches
+ * one annotation, so it moves the set revision only when it holds the next
+ * set change (held + 1) and changed something. A gap means another device
+ * changed an annotation the holder does not have yet: the held revision stays
+ * until a full snapshot closes the gap.
+ */
+export function annotationSetAfterAck(held: unknown, ack: AnnotationAck): Revision | null {
+  const next = ack.canonical_annotation_set_revision
+  const prev = isRevision(held) ? held : null
+  if (!isRevision(next)) return prev
+  if (prev === null || next === prev || (ack.changed === true && next === prev + 1)) return next
+  return prev
+}
