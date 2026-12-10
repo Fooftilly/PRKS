@@ -2087,9 +2087,12 @@ export interface MessageParams {
   'settings.export.imported.importing': never
   'settings.export.imported.list': never
   'settings.export.imported.listFailed': never
+  'settings.export.imported.notStored': { file: string | number }
   'settings.export.imported.notUtf8': never
   'settings.export.imported.repository': never
+  'settings.export.imported.retry': never
   'settings.export.imported.tooLarge': never
+  'settings.export.imported.unconfirmed': { file: string | number }
   'settings.export.imported.unreachable': never
   'settings.export.lookup.doi': { host: string | number; name: string | number }
   'settings.export.lookup.heading': never
