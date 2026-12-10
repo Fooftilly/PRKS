@@ -40,6 +40,12 @@ class LoginOutcomeTests(IdentityTestCase):
         self.assertEqual(stored, [{"user_id": user_id}])
         self.assertEqual(self.hasher.verifies, 1)
 
+    def test_a_password_set_before_the_policy_still_signs_in(self) -> None:
+        user_id = self.user(password="owner")
+        stored = self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (user_id,))
+        self.assertIs(self.login(password="owner").outcome, LoginOutcome.SUCCEEDED)
+        self.assertEqual(self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (user_id,)), stored)
+
     def test_login_names_match_by_identity_key(self) -> None:
         self.user("Straße Owner")
         self.assertIs(self.login("  STRASSE   owner ").outcome, LoginOutcome.SUCCEEDED)
