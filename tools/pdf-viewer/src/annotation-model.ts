@@ -140,7 +140,7 @@ function flags(record: EngineRecord): string[] {
 
 function date(value: string | null | undefined): Date | null {
     if (!value) return null;
-    const parsed = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(value) ? value : `${value}Z`);
+    const parsed = new Date(/(?:[zZ]|[+-]\d\d:?\d\d)$/.test(value) ? value : `${value}Z`);
     return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
