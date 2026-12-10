@@ -90,6 +90,11 @@ interface PrksSyncStore {
   markDependentsFailed(opId: string): Promise<string[]>
   /** Resolves the number of operations moved to review. */
   advanceEpoch?(epoch: string): Promise<number>
+  resolveConflict?(
+    opId: string,
+    apply: boolean,
+    beforeDiscard?: (row: PrksSyncOperation) => void,
+  ): Promise<unknown>
   onConflictsChanged?(fn: () => void): () => void
 }
 
@@ -192,16 +197,24 @@ interface PrksSyncRuntimeDeps {
   /** Runs `fn` while this runtime holds the sender lock; skips it otherwise. */
   readonly lock?: ((fn: () => Promise<void>) => Promise<unknown>) | null
   readonly now?: () => number
+  /** Stales what a discarded operation covered; throws to keep the row. */
+  readonly discardOperation?: (op: PrksSyncOperation) => void
   /** Stales the cache for a merged refusal; false keeps the row. */
   readonly reconcileWorkMerged?: (ids: PrksMergedIds, op: PrksSyncOperation) => boolean | Promise<boolean>
   readonly reconcilePersonMerged?: (ids: PrksMergedIds, op: PrksSyncOperation) => boolean | Promise<boolean>
 }
+
+/** apply: queue the intent again; discard: stale and drop it; adopted: the
+ * caller reconciled the server's answer already. */
+type PrksConflictChoice = 'apply' | 'discard' | 'adopted'
 
 interface PrksSyncRuntime {
   wake(): Promise<void>
   settled(timeoutMs?: number): Promise<void>
   subscribe(fn: (event: PrksSyncEvent) => void): () => boolean
   readonly store: PrksSyncStore
+  /** Replaces or removes a refused operation; a discard stales its cache first. */
+  resolveConflict(op: PrksSyncOperation, choice: PrksConflictChoice): Promise<void>
   changed(): void
   stop(): void
   discarded(): { operation: string; entity_id: string; code: string }[]

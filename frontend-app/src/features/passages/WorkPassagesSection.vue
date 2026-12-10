@@ -266,7 +266,7 @@ async function discard(capture: RefusedCapture): Promise<void> {
   busy.value = capture.opId
   failure.value = null
   try {
-    await discardRefused(capture.opId)
+    await discardRefused(capture)
   } catch (error) {
     // `not_conflict`: the capture left the queue in another tab, and the read below shows that.
     if ((error as { prksLocalStoreCode?: unknown } | null)?.prksLocalStoreCode !== 'not_conflict' && owned(workId)) {

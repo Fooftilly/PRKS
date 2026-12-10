@@ -7586,11 +7586,14 @@
          *               would leave them naming an operation the store no
          *               longer has: never eligible, never surfaced, never
          *               retired.
+         * `beforeDiscard` runs on the stored conflict inside the removing
+         * transaction; when it throws, the row stays.
          * @param {string} opId
          * @param {unknown} apply
+         * @param {(row: PrksStoredOperation) => void} [beforeDiscard]
          * @returns {Promise<PrksStoredOperation | null>}
          */
-        function resolveConflict(opId, apply) {
+        function resolveConflict(opId, apply, beforeDiscard) {
             return runIntent(async (request, setResult) => {
                 const row = await request(STORE_OPERATIONS, s => s.get(opId));
                 if (!row || row.status !== STATUS_CONFLICT) throw localStoreError('not_conflict', 'Conflict no longer available.');
@@ -7633,6 +7636,7 @@
                         await request(STORE_OPERATIONS, s => s.put(next));
                     }
                 } else {
+                    if (beforeDiscard) beforeDiscard(row);
                     /* Read AFTER the delete would be too late and before it is
                      * too early: the walk must not stop at this row merely
                      * because it is itself a conflict. */

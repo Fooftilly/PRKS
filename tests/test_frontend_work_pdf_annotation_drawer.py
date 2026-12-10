@@ -213,7 +213,7 @@ class WorkPdfAnnotationDrawerTests(unittest.TestCase):
             : PDF.index("void maybeCatchUpMaterialization();", PDF.index("let nextList = ackList.filter"))
         ]
         self.assertNotIn("renderAnnotationFallbackList(nextList", decide)
-        resolved = decide.index("await window.prksSync.store.resolveConflict")
+        resolved = decide.index("await window.prksSync.resolveConflict")
         refreshed = decide.index("await window.prksRefreshPendingPdfAnnotations();")
         projected = decide.index("await restoreEffectiveViewerAnnotations()")
         self.assertLess(resolved, refreshed)
