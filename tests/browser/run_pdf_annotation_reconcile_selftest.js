@@ -268,6 +268,20 @@ async function aRefusedEngineWriteFailsTheReconcile() {
     assert.deepEqual(order, ['engine c', 'reconciled']);
 }
 
+async function anAnnotationTheReaderCannotDrawIsKeptOutWithoutFailing() {
+    const stamp = { id: 'stamp', type: 13, pageIndex: 0, rect: { origin: { x: 1, y: 1 }, size: { width: 9, height: 9 } } };
+    const viewer = fakeViewer([highlight('a', 'Old'), { ...stamp, contents: 'Loaded' }]);
+    viewer.canLoadAnnotation = (ann) => ann.type !== 13;
+    const stats = await globalThis.prksReconcileViewerAnnotations(viewer,
+        [highlight('a', 'New'), highlight('b', 'B'), { ...stamp, id: 'stamp-2' }, { ...stamp, contents: 'Edited' }]);
+    assert.deepEqual(stats.unshowable, ['stamp-2']);
+    assert.deepEqual(viewer.getAnnotations().map((x) => [x.raw.id, x.raw.contents]).sort(),
+        [['a', 'New'], ['b', 'B'], ['stamp', 'Edited']]);
+    const kind = await globalThis.prksReconcileViewerAnnotations(viewer,
+        [highlight('a', 'New'), highlight('b', 'B'), { ...highlight('stamp', 'Edited'), type: 13 }, { ...highlight('a2', 'x'), type: 13 }]);
+    assert.deepEqual(kind.unshowable, ['a2']);
+}
+
 async function aUserEditDuringTheReconcileIsNotUndone() {
     // The first write waits on the engine; the user edits `b` meanwhile. The
     // projection still holds the old `b`, so writing it would undo the edit.
@@ -586,6 +600,7 @@ async function aViewerDestroyedBeforeItsLoadIsNotProjected() {
     await aRefusedProjectionDoesNotStopTheNextOne();
     await aUserEditDuringTheReconcileIsNotUndone();
     await aRefusedEngineWriteFailsTheReconcile();
+    await anAnnotationTheReaderCannotDrawIsKeptOutWithoutFailing();
     await createUpdateIdempotent();
     await projectionWaitsForTheViewersOwnLoad();
     await aWaitingPassProjectsTheStateAfterTheLoad();

@@ -271,6 +271,8 @@ FEATURES = {
             "tests.e2e.test_app.PdfAnnotationUndoTests",
             "tests.e2e.test_pdf_viewer_handle",
             "tests.e2e.test_app.PdfAnnotationLoadFidelityTests",
+            "tests.e2e.test_app.PdfUnshowableAnnotationTests",
+            "tests.e2e.test_app.PdfExternalMarkupTests",
             "tests.e2e.test_offline.OfflineFoundationTests",
         ),
     },
@@ -283,6 +285,8 @@ FEATURES = {
             "tests.e2e.test_app.PdfAnnotationUndoTests",
             "tests.e2e.test_pdf_viewer_handle",
             "tests.e2e.test_app.PdfAnnotationLoadFidelityTests",
+            "tests.e2e.test_app.PdfUnshowableAnnotationTests",
+            "tests.e2e.test_app.PdfExternalMarkupTests",
         ),
     },
     "passages": {

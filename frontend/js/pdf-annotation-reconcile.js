@@ -39,6 +39,13 @@
         return 0;
     }
 
+    /** Whether `desired` needs a load this reader cannot do: a new annotation, or another kind or page. */
+    function cannotLoad(viewer, live, desired) {
+        if (typeof viewer.canLoadAnnotation !== 'function') return false;
+        if (live && Number(live.type) === Number(desired.type) && pageIndexOf(live) === pageIndexOf(desired)) return false;
+        return !viewer.canLoadAnnotation(viewerAnnotationObject(desired));
+    }
+
     function viewerRawObjects(viewer) {
         if (!viewer || typeof viewer.getAnnotations !== 'function') return [];
         const out = [];
@@ -245,7 +252,7 @@
 
     async function projectAnnotations(viewer, owner, effectiveAnnotations, options, baseline) {
         const opts = options || {};
-        const stats = { created: 0, updated: 0, deleted: 0, skipped: 0, held: 0 };
+        const stats = { created: 0, updated: 0, deleted: 0, skipped: 0, held: 0, unshowable: [] };
         // Until the viewer lists the PDF's own annotations, a known-absent one looks deleted already.
         if (typeof viewer.whenAnnotationsLoaded === 'function') await viewer.whenAnnotationsLoaded();
 
@@ -383,6 +390,12 @@
                 if (excluded.has(id)) {
                     // A link holds the id: the annotation cannot be shown, so the projection is incomplete.
                     refused.push({ id: id, error: new Error('a link holds this annotation id') });
+                    continue;
+                }
+                if (cannotLoad(viewer, live, desired)) {
+                    // Stays stored and listed: no write of this reader can draw it, so it neither fails the
+                    // projection nor keeps the other annotations out of the PDF.
+                    stats.unshowable.push(id);
                     continue;
                 }
                 if (!live) {

@@ -234,6 +234,35 @@ def seed_imported_highlight_library(storage_root: str) -> dict:
     return ids
 
 
+EXTERNAL_UNDERLINE_COMMENT = "Underline made elsewhere"
+EXTERNAL_STAMP_COMMENT = "Stamp made elsewhere"
+
+
+def _add_external_markup(pdf_path: str) -> None:
+    """A highlight, an underline and a stamp written into the PDF by another reader."""
+    import pymupdf
+
+    _add_imported_highlight(pdf_path)
+    doc = pymupdf.open(pdf_path)
+    try:
+        page = doc[0]
+        quads = page.search_for("Hello page one", quads=True)
+        underline = page.add_underline_annot(quads)
+        underline.set_info(content=EXTERNAL_UNDERLINE_COMMENT)
+        underline.update()
+        stamp = page.add_stamp_annot(pymupdf.Rect(300, 300, 420, 340), stamp=0)
+        stamp.set_info(content=EXTERNAL_STAMP_COMMENT)
+        stamp.update()
+        doc.saveIncr()
+    finally:
+        doc.close()
+
+
+def seed_external_markup_library(storage_root: str) -> dict:
+    """The default library, but Work B's PDF arrives with markup another reader made."""
+    return seed_library(storage_root, prepare_related_pdf=_add_external_markup)
+
+
 def seed_outline_library(storage_root: str) -> dict:
     """The default library, but Work B's PDF has a nested outline. Work A's has none."""
     return seed_library(

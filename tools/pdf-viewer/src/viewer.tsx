@@ -443,6 +443,7 @@ function ApiBinder({
                     const record = find(id);
                     return record ? normalizeAnnotation(toPrks(record, pageIndexOf(record), written.get(id), idOf)) : null;
                 },
+                canLoadAnnotation: (object) => toDraft(object) !== null,
                 jumpToAnnotation: (id, pageIndex) => {
                     const record = find(id);
                     if (!record) {
