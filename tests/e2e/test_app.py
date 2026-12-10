@@ -3618,6 +3618,61 @@ class PdfAnnotationStaleSnapshotTests(_BrowserE2E):
         self.assertEqual(len(_managed_pdf_annotation_contents(page, work_id)), 2)
 
 
+class PdfAnnotationUndoTests(_BrowserE2E):
+    """Undo in the reader takes back what the user did here, never what PRKS loaded."""
+
+    def test_undo_keeps_an_annotation_another_tab_saved(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        ann_id = page.evaluate(
+            """async (workId) => {
+                const id = crypto.randomUUID();
+                const rect = { origin: { x: 72, y: 600 }, size: { width: 160, height: 14 } };
+                const annotation = {
+                    id, type: 9, pageIndex: 0, rect, segmentRects: [rect],
+                    color: '#ffcd45', strokeColor: '#ffcd45', opacity: 1, blendMode: 1,
+                    contents: '', author: 'Another tab', created: '2020-01-02T03:04:05.000Z',
+                };
+                await window.prksSavePdfAnnotationDurably(
+                    workId,
+                    { annotation_id: id, annotation },
+                    { annotation_id: id, present: false, revision: 0, annotation: null },
+                );
+                return id;
+            }""",
+            work_id,
+        )
+        page.wait_for_function(
+            """(id) => {
+                const v = %s;
+                return !!v && (v.getAnnotations() || []).some(a => String(a.id) === id);
+            }"""
+            % _FOCUSED_VIEWER,
+            arg=ann_id,
+            timeout=30000,
+        )
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        # Undo answers only once the reader is back in work mode after the materialization.
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+
+        page.evaluate(
+            """() => new Promise(resolve => {
+                %s.undo();
+                requestAnimationFrame(() => requestAnimationFrame(resolve));
+            })"""
+            % _FOCUSED_VIEWER
+        )
+
+        self.assertIn(ann_id, _viewer_annotation_ids(page))
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        self.assertIsNotNone(_server_annotation(page, work_id, ann_id))
+
+
 class PdfAnnotationSaveKeepsViewerTests(_BrowserE2E):
     """An annotation-only save never reloads the open document.
 

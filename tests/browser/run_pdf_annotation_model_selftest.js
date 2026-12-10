@@ -9,7 +9,7 @@ const rootDir = path.resolve(__dirname, '../..');
 const modelPath = path.join(rootDir, 'tools/pdf-viewer/src/annotation-model.ts');
 
 const runner = `
-import { annotationId, holdsWritten, toDraft, toPatch, toPrks } from ${JSON.stringify(pathToFileURL(modelPath).href)};
+import { annotationId, holdsWritten, importRecord, toDraft, toPatch, toPrks } from ${JSON.stringify(pathToFileURL(modelPath).href)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
 const box = (x, y, width, height) => ({ origin: { x, y }, size: { width, height } });
@@ -70,6 +70,21 @@ check('a date without a zone is UTC', prks.created.toISOString(), '2026-12-10T08
 check('a date with a zone keeps it', prks.modified.toISOString(), '2026-12-10T06:00:00.000Z');
 check('a reply names its parent', prks.inReplyToId, 'parent');
 check('the engine blend mode is the stored number', prks.blendMode, 1);
+
+const pageRef = { kind: 'objectNumber', objectNumber: 3 };
+const two = { ...mark(1), segmentRects: [box(10, 20, 30, 5), box(8, 26, 20, 5)], author: 'Ana',
+    created: new Date('2020-01-02T03:04:05Z'), modified: '2021-05-06T07:08:09' };
+const loaded = importRecord(two, toDraft(two), pageRef);
+check('an import record sits on its page', [loaded.page, loaded.ref.page], [pageRef, pageRef]);
+check('an import record of markup bounds its quads', loaded.rect, { x: 8, y: 20, width: 32, height: 11 });
+check('an import record keeps the stored author and dates',
+    [loaded.author, loaded.createdAt, loaded.modifiedAt], ['Ana', '2020-01-02T03:04:05.000Z', '2021-05-06T07:08:09.000Z']);
+check('an import record keeps the PRKS name', loaded.nm, 'a');
+const bare = importRecord(mark(1), toDraft(mark(1)), pageRef);
+check('an import record without stored attribution leaves it to the engine',
+    ['author' in bare, 'createdAt' in bare, 'modifiedAt' in bare], [false, false, false]);
+const boxed = { id: 's', type: 5, rect: box(72, 400, 80, 40), strokeWidth: 1 };
+check('an import record of a box keeps its rect', importRecord(boxed, toDraft(boxed), pageRef).rect, { x: 72, y: 400, width: 80, height: 40 });
 
 console.log(JSON.stringify(rows));
 `;

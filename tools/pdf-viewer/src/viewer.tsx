@@ -32,6 +32,7 @@ import { SelectionActions } from './selection-menu';
 import { AnnotationActions, annotationActionsOf } from './annotation-menu';
 import { AnnotationIds, AnnotationIdsContext } from './annotation-ids';
 import {
+    importRecord,
     mergePrks,
     toDraft,
     toPatch,
@@ -115,6 +116,7 @@ function ApiBinder({
     selectingRef.current = selecting;
     const written = useRef(new Map<string, Written>()).current;
     const echoes = useRef(new Map<string, number>()).current;
+    const loading = useRef(new Map<string, Promise<void>>()).current;
     const searchFlight = useRef<PdfSearchFlightSlot>({ current: null });
     const initialPageDone = useRef(false);
     const callbacks = useRef({ onPageChange, onAnnotationSelect, onAnnotationCommentRequest, onAnnotationCommentDismiss });
@@ -261,6 +263,80 @@ function ApiBinder({
             if (index >= 0) search.goToHit(index);
         };
         const activeHit = (hit: unknown) => (hit ? search.getActiveHitIndex() : -1);
+        const update = (id: string, patch: Record<string, unknown>) => {
+            if (!controller.allowsAnnotationMutation()) return Promise.resolve();
+            const record = find(id);
+            if (!record) return Promise.resolve();
+            const before = written.get(id);
+            const stored = mergePrks(before ? before.stored : toPrks(record, pageIndexOf(record), null, idOf), patch);
+            const enginePatch = toPatch(patch, record);
+            written.set(id, { stored, fields: { ...(before ? before.fields : {}), ...enginePatch } });
+            if (!Object.keys(enginePatch).length) return Promise.resolve();
+            if (record.nm !== id) enginePatch.nm = id;
+            const echo = controller.allowsProgrammaticAnnotationMutation();
+            if (echo) expectEcho(id);
+            return engineWrite(annotation.update(record.ref as never, enginePatch as never), id, before, echo);
+        };
+        const remove = async (id: string) => {
+            if (!controller.allowsAnnotationMutation()) return;
+            const record = find(id);
+            if (!record) return;
+            const echo = controller.allowsProgrammaticAnnotationMutation();
+            if (echo) expectEcho(id);
+            await engineWrite(annotation.delete(record.ref as never), id, written.get(id), echo);
+        };
+        /**
+         * Loads a stored PRKS annotation. An import keeps it out of undo and
+         * keeps its author and dates; it shows only once the engine wrote it,
+         * so later writes for the same id wait for it.
+         */
+        const load = (pageIndex: number, object: Record<string, unknown>) => {
+            const draft = toDraft(object);
+            if (!draft) {
+                // A canonical annotation the engine cannot hold must fail the projection, not vanish.
+                const error = new Error(`PRKS cannot write annotation ${String(object.id)} of type ${String(object.type)}`);
+                controller.reportError(error);
+                return Promise.reject(error);
+            }
+            const id = String(object.id);
+            const page = documents.getPage(pageIndex);
+            if (!page) {
+                const error = new Error(`PRKS cannot write annotation ${id} on missing page ${pageIndex + 1}`);
+                controller.reportError(error);
+                return Promise.reject(error);
+            }
+            const before = written.get(id);
+            const { subtype: _subtype, nm: _nm, ...fields } = draft;
+            written.set(id, { stored: object, fields: { subtype: draft.subtype, ...fields } });
+            const echo = controller.allowsProgrammaticAnnotationMutation();
+            if (echo) expectEcho(id);
+            const bundle = {
+                format: 'embedpdf/annotations',
+                version: 1,
+                pages: [{ page: page.ref, position: page.index, size: page.size }],
+                items: [{ data: importRecord(object, draft, page.ref), resources: {} }],
+                resources: {},
+            };
+            const imported = annotation.import(bundle as never, { history: false }).then((result) => {
+                if (!result.dropped.length) return;
+                const reasons = result.dropped.map((drop) => (drop.field ? `${drop.field}: ${drop.reason}` : drop.reason));
+                const error = new Error(`The reader left out annotation ${id} or its fields: ${reasons.join(', ')}`);
+                if (result.annotations.length) controller.reportError(error);
+                else throw error;
+            });
+            const done = engineWrite(imported, id, before, echo);
+            loading.set(id, done);
+            const settle = () => {
+                if (loading.get(id) === done) loading.delete(id);
+            };
+            done.then(settle, settle);
+            return done;
+        };
+        /** Runs `run` once a load of `id` settled; a load that failed leaves nothing for it to change. */
+        const afterLoad = <T,>(id: string, run: () => Promise<T>) => {
+            const pending = loading.get(id);
+            return pending ? pending.then(run, run) : run();
+        };
         controller.attach(
             {
                 zoomIn: () => stage.zoomIn(),
@@ -286,11 +362,18 @@ function ApiBinder({
                 redo: () => {
                     if (controller.allowsUserAnnotationMutation()) void history.redo();
                 },
-                getAnnotations: () =>
-                    records().map((record) => {
+                getAnnotations: () => {
+                    const held = records().map((record) => {
                         const id = remember(record);
                         return normalizeAnnotation(toPrks(record, pageIndexOf(record), written.get(id), idOf));
-                    }),
+                    });
+                    const shown = new Set(held.map((item) => item.id));
+                    for (const id of loading.keys()) {
+                        const stored = written.get(id)?.stored;
+                        if (stored && !shown.has(id)) held.push(normalizeAnnotation(stored));
+                    }
+                    return held;
+                },
                 jumpToAnnotation: (id, pageIndex) => {
                     const record = find(id);
                     if (!record) {
@@ -305,45 +388,16 @@ function ApiBinder({
                     });
                     annotation.selection.select([record.ref as never]);
                 },
-                updateAnnotation: (id, patch) => {
-                    if (!controller.allowsAnnotationMutation()) return Promise.resolve();
-                    const record = find(id);
-                    if (!record) return Promise.resolve();
-                    const before = written.get(id);
-                    const stored = mergePrks(before ? before.stored : toPrks(record, pageIndexOf(record), null, idOf), patch);
-                    const enginePatch = toPatch(patch, record);
-                    written.set(id, { stored, fields: { ...(before ? before.fields : {}), ...enginePatch } });
-                    if (!Object.keys(enginePatch).length) return Promise.resolve();
-                    if (record.nm !== id) enginePatch.nm = id;
-                    const echo = controller.allowsProgrammaticAnnotationMutation();
-                    if (echo) expectEcho(id);
-                    return engineWrite(annotation.update(record.ref as never, enginePatch as never), id, before, echo);
-                },
+                updateAnnotation: (id, patch) => afterLoad(id, () => update(id, patch)),
                 createAnnotation: (pageIndex, object) => {
                     if (!controller.allowsAnnotationMutation()) return Promise.resolve();
-                    const draft = toDraft(object);
-                    if (!draft) {
-                        // A canonical annotation the engine cannot hold must fail the projection, not vanish.
-                        const error = new Error(`PRKS cannot write annotation ${String(object.id)} of type ${String(object.type)}`);
-                        controller.reportError(error);
-                        return Promise.reject(error);
-                    }
                     const id = String(object.id);
-                    const before = written.get(id);
-                    const { subtype: _subtype, nm: _nm, ...fields } = draft;
-                    written.set(id, { stored: object, fields: { subtype: draft.subtype, ...fields } });
-                    const echo = controller.allowsProgrammaticAnnotationMutation();
-                    if (echo) expectEcho(id);
-                    return engineWrite(annotation.create(pageIndex, draft as never), id, before, echo);
+                    // A second load of the same object joins the first: the engine would refuse its name.
+                    const pending = loading.get(id);
+                    if (pending) return pending.then(() => update(id, object));
+                    return load(pageIndex, object);
                 },
-                deleteAnnotation: async (id) => {
-                    if (!controller.allowsAnnotationMutation()) return;
-                    const record = find(id);
-                    if (!record) return;
-                    const echo = controller.allowsProgrammaticAnnotationMutation();
-                    if (echo) expectEcho(id);
-                    await engineWrite(annotation.delete(record.ref as never), id, written.get(id), echo);
-                },
+                deleteAnnotation: (id) => afterLoad(id, () => remove(id)),
                 selectAnnotation: (id) => {
                     const record = find(id);
                     if (!record) return;

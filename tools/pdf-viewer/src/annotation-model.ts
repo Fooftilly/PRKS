@@ -331,6 +331,41 @@ export function toDraft(object: Record<string, unknown>): Record<string, unknown
     return draft;
 }
 
+function isoDate(value: unknown): string | undefined {
+    const parsed = value instanceof Date ? value : typeof value === 'string' ? date(value) : null;
+    return parsed && !Number.isNaN(parsed.getTime()) ? parsed.toISOString() : undefined;
+}
+
+function bounds(quads: readonly Quad[]): Rect {
+    const boxes = quads.map(quadBox);
+    const x = Math.min(...boxes.map((b) => b.origin.x));
+    const y = Math.min(...boxes.map((b) => b.origin.y));
+    const right = Math.max(...boxes.map((b) => b.origin.x + b.size.width));
+    const bottom = Math.max(...boxes.map((b) => b.origin.y + b.size.height));
+    return { x, y, width: right - x, height: bottom - y };
+}
+
+/**
+ * The bundle record that loads a stored PRKS object, as `annotation.import`
+ * takes it: the draft fields plus the stored author and dates, which an
+ * import restores and a create would stamp.
+ */
+export function importRecord(object: Record<string, unknown>, draft: Record<string, unknown>, page: unknown): Record<string, unknown> {
+    const quads = draft.quadPoints as Quad[] | undefined;
+    const record: Record<string, unknown> = {
+        ...draft,
+        ref: { kind: 'baseIndex', page, baseIndex: 0 },
+        page,
+    };
+    if (!record.rect && quads && quads.length) record.rect = bounds(quads);
+    if (typeof object.author === 'string' && object.author) record.author = object.author;
+    const created = isoDate(object.created);
+    if (created) record.createdAt = created;
+    const modified = isoDate(object.modified);
+    if (modified) record.modifiedAt = modified;
+    return record;
+}
+
 /** The engine patch for a PRKS update, without the fields the record already holds. */
 export function toPatch(patch: Record<string, unknown>, record?: EngineRecord | null): Record<string, unknown> {
     const out: Record<string, unknown> = {};
