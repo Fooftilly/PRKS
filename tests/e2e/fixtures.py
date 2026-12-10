@@ -298,6 +298,63 @@ def seed_long_search_library(storage_root: str) -> dict:
     return seed_library(storage_root, prepare_related_pdf=_long_search_pdf)
 
 
+# Width, height and /Rotate of each page, and the line of text on it.
+MIXED_PAGES = [
+    (420, 595, 0, (40, 560), "Small page closing words"),
+    (842, 420, 0, (40, 60), "Wide page opening words"),
+    (612, 792, 90, (72, 120), "Turned page sentence here"),
+]
+
+
+def _mixed_pages_document():
+    import pymupdf
+
+    doc = pymupdf.open()
+    for width, height, rotation, origin, text in MIXED_PAGES:
+        page = doc.new_page(width=width, height=height)
+        page.insert_text(origin, text, fontsize=14)
+        page.set_rotation(rotation)
+    return doc
+
+
+def mixed_pages_words() -> list[list[dict]]:
+    """Per page, each word with its box in page space and its box as a part of the shown page."""
+    import pymupdf
+
+    doc = _mixed_pages_document()
+    try:
+        out = []
+        for page in doc:
+            shown = page.rect
+            words = []
+            for x0, y0, x1, y1, word, *_ in page.get_text("words"):
+                box = pymupdf.Rect(x0, y0, x1, y1)
+                view = box * page.rotation_matrix
+                words.append({
+                    "word": word,
+                    "box": [box.x0, box.y0, box.x1, box.y1],
+                    "shown": [view.x0 / shown.width, view.y0 / shown.height,
+                              view.x1 / shown.width, view.y1 / shown.height],
+                })
+            out.append(words)
+        return out
+    finally:
+        doc.close()
+
+
+def _mixed_pages_pdf(pdf_path: str) -> None:
+    doc = _mixed_pages_document()
+    try:
+        doc.save(pdf_path)
+    finally:
+        doc.close()
+
+
+def seed_mixed_pages_library(storage_root: str) -> dict:
+    """The default library, but Work B's PDF has pages of three sizes and a page turned 90 degrees."""
+    return seed_library(storage_root, prepare_related_pdf=_mixed_pages_pdf)
+
+
 PAGE_LABELS = ["i", "ii", "1", "2", "1"]
 
 
