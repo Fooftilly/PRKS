@@ -1469,9 +1469,11 @@ def harness(universe: Universe, workflow: str, exists: Callable[[str], bool] | N
                                               for command in WRAPPER_COMMANDS))))
         if reaches is None:
             edges = universe.edges(path)
-            queue.extend(edges.strong | edges.weak)
+            found = edges.strong | edges.weak
         else:
-            queue.extend(reaches(path))
+            found = reaches(path)
+        # The files that a TypeScript config checks are its input, not machinery: they relate as dependencies.
+        queue.extend(found if not is_tsconfig(path) else {name for name in found if is_tsconfig(name)})
     return frozenset(seen)
 
 

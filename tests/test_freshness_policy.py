@@ -816,9 +816,11 @@ class SharedAndEvidenceTests(unittest.TestCase):
                  "frontend-app/tsconfig.classic-sync.json": config, "frontend-app/types.d.ts": "x = 1\n",
                  "frontend-app/tsconfig.base.json": "{}", "frontend-app/scripts/dev.mjs": "x = 1\n"}
         harness = universe(extra).harness(".github/workflows/test-gate.yml")
-        for path in ("frontend-app/tsconfig.classic-sync.json", "frontend-app/tsconfig.base.json",
-                     "frontend-app/types.d.ts"):
+        for path in ("frontend-app/tsconfig.classic-sync.json", "frontend-app/tsconfig.base.json"):
             self.assertIn(path, harness)
+        self.assertNotIn("frontend-app/types.d.ts", harness)
+        self.assertEqual(decide(mod("frontend-app/types.d.ts", MASTER), mod("backend/jobs/worker.py", PULL),
+                                extra=extra).state, "success")
         worker = mod("backend/jobs/worker.py", PULL)
         for path in ("frontend-app/tsconfig.classic-sync.json", "frontend-app/tsconfig.base.json"):
             with self.subTest(path=path):
