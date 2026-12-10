@@ -3326,6 +3326,16 @@ def _wait_server_annotation_gone(page, work_id, ann_id):
     )
 
 
+def _wait_server_annotation_stored(page, work_id, ann_id):
+    wait_for_async(
+        page,
+        "([workId, annId]) => (%s)([workId, annId]).then(row => !!row)" % _SERVER_ANNOTATION_JS,
+        arg=[work_id, ann_id],
+        timeout=30000,
+        message="server never stored annotation %s" % ann_id,
+    )
+
+
 def _wait_new_viewer_annotation(page, old_id):
     """The one annotation the reader shows, once it is not `old_id`."""
     page.wait_for_function(
@@ -3777,8 +3787,7 @@ class PdfAnnotationUndoTests(_BrowserE2E):
 
         # The server keeps a deleted id from being used again.
         redone = _wait_new_viewer_annotation(page, ann_id)
-        _wait_pdf_annotation_ops_drained(page, work_id)
-        self.assertIsNotNone(_server_annotation(page, work_id, redone))
+        _wait_server_annotation_stored(page, work_id, redone)
         self.assertIsNone(_server_annotation(page, work_id, ann_id))
 
     def test_undo_of_a_delete_saves_the_annotation_again(self):
@@ -3803,8 +3812,7 @@ class PdfAnnotationUndoTests(_BrowserE2E):
         page.evaluate("() => %s.undo()" % _FOCUSED_VIEWER)
 
         restored = _wait_new_viewer_annotation(page, ann_id)
-        _wait_pdf_annotation_ops_drained(page, work_id)
-        self.assertIsNotNone(_server_annotation(page, work_id, restored))
+        _wait_server_annotation_stored(page, work_id, restored)
 
 class PdfAnnotationLoadFidelityTests(_BrowserE2E):
     """The managed PDF holds a loaded annotation as PRKS stored it, not as this reader would make it."""

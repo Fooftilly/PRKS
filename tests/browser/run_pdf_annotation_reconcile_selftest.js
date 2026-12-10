@@ -380,7 +380,17 @@ async function aProjectionFailsWhileTheViewerCannotListItsAnnotations() {
     assert.equal((await globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1')])).updated, 1);
 }
 
+async function aViewerDestroyedBeforeItsLoadIsNotProjected() {
+    const viewer = fakeViewer([]);
+    viewer.whenAnnotationsLoaded = () => Promise.reject(new Error('viewer destroyed'));
+    await assert.rejects(
+        globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A')]),
+        /viewer destroyed/);
+    assert.equal(viewer.getAnnotations().length, 0, 'nothing written');
+}
+
 (async () => {
+    await aViewerDestroyedBeforeItsLoadIsNotProjected();
     await aProjectionFailsWhileTheViewerCannotListItsAnnotations();
     await aNewerProjectionRestoresWhatAnOlderOneDeleted();
     await anOverlappingProjectionEndsOnTheNewerState();

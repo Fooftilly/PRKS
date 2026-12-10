@@ -105,8 +105,9 @@ export class ViewerController {
     /** Settles once the annotations are listed, or rejects while they could not load. */
     whenAnnotationsLoaded(): Promise<void> {
         const load = this.annotationLoad;
-        if (this.destroyed || load.status === 'ready') return Promise.resolve();
         if (load.status === 'failed') return Promise.reject(load.error);
+        if (this.destroyed) return Promise.reject(new Error('viewer destroyed'));
+        if (load.status === 'ready') return Promise.resolve();
         return new Promise((resolve, reject) => this.annotationWaiters.push({ resolve, reject }));
     }
 
@@ -320,6 +321,7 @@ export class ViewerController {
         if (this.destroyed || this.api || this.failed) return;
         this.failed = true;
         this.rejectReady(err);
+        this.markAnnotationsFailed(err);
     }
 
     emitAnnotation(event: PrksAnnotationEvent) {
@@ -338,7 +340,8 @@ export class ViewerController {
                 this.destroyed = true;
                 // A host that waits for a region or for the annotations must not wait for a viewer that is gone.
                 this.finishPassageRegion(null);
-                this.settleAnnotationWaiters((waiter) => waiter.resolve());
+                const gone = new Error('viewer destroyed');
+                this.settleAnnotationWaiters((waiter) => waiter.reject(gone));
                 this.destroyImpl();
                 this.api = null;
                 this.annotationListeners.clear();

@@ -33,7 +33,15 @@ const gone = new ViewerController();
 const handle = gone.asHandle();
 const beforeDestroy = handle.whenAnnotationsLoaded();
 handle.destroy();
-check('destroy ends the wait', await outcome(beforeDestroy), 'resolved');
+check('destroy ends the wait', await outcome(beforeDestroy), 'rejected: viewer destroyed');
+gone.markAnnotationsLoaded();
+check('a late load does not answer for a destroyed viewer', await outcome(handle.whenAnnotationsLoaded()), 'rejected: viewer destroyed');
+
+const unopened = new ViewerController();
+unopened.ready.catch(() => {});
+const beforeOpen = unopened.whenAnnotationsLoaded();
+unopened.fail(new Error('open failed'));
+check('a document that fails to open ends the wait', await outcome(beforeOpen), 'rejected: open failed');
 
 console.log(JSON.stringify(rows));
 `;
