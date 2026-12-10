@@ -90,15 +90,15 @@ first needs SQL execution as `prks`. Owner: #1789 (T-AUTHZ-5).
 
 | Status | L1 | L2 | Total |
 | --- | --- | --- | --- |
-| Verified | 36 | 61 | 97 |
-| Partial | 14 | 33 | 47 |
+| Verified | 36 | 59 | 95 |
+| Partial | 14 | 35 | 49 |
 | Missing | 5 | 19 | 24 |
 | N/A | 13 | 63 | 76 |
 | Not verified | 2 | 1 | 3 |
 | Planned | 0 | 6 | 6 |
 | **Total** | **70** | **183** | **253** |
 
-Of the 177 applicable rows, 97 are verified (55%). No suspected
+Of the 177 applicable rows, 95 are verified (54%). No suspected
 vulnerability was found that needs a private advisory. The gaps are missing
 hardening and missing features, all in public issues.
 
@@ -163,7 +163,7 @@ work, owner issue. "TM" points to `threat-model.md`.
 | 3.2.2 | 1 | Partial | Vue text interpolation; `sign-in.js` builds nodes with text | Legacy `innerHTML` writes not inventoried (see 1.1.2) | #1780 |
 | 3.3.1 | 1 | Partial | `Secure` under an `https` public origin or PRKS's own TLS (`backend/api/session.py`). `tests/pg/test_http_session.py` | No `__Host-` or `__Secure-` prefix. Plain-HTTP loopback (D1, D2) is exception E1 | #1783 |
 | 3.3.2 | 2 | Verified | `SameSite=Strict` on both cookies (`session._set_cookie`). `tests/pg/test_http_session.py` | | |
-| 3.3.3 | 2 | Missing | Cookie names `prks_session`, `prks_login_device` | `__Host-` for the session cookie under HTTPS; `__Secure-` for the device cookie (`Path=/api/login`) | #1783 |
+| 3.3.3 | 2 | Missing | Cookie names `prks_session`, `prks_login_device`; neither sets `Domain`; the device cookie has `Path=/api/login` | `__Host-` for both cookies under HTTPS. `__Host-` requires `Path=/`, so the device cookie then reaches every route; only the sign-in handler may read it. A `__Secure-` name with the narrow path does not meet this row: keeping it needs an exception under §4 | #1783 |
 | 3.3.4 | 2 | Verified | `HttpOnly`; tokens only in `Set-Cookie`, never in a body. `tests/pg/test_http_session.py` | | |
 | 3.4.1 | 1 | Partial | `max-age=31536000` on every response over PRKS's own TLS (`dispatch.HSTS_VALUE`). Behind a proxy (D4) the proxy sends it | No `includeSubDomains` (exception E2); document the proxy HSTS setting in `docs/https.md` | #1786 |
 | 3.4.2 | 1 | Verified (review) | No `Access-Control-Allow-*` header anywhere; cross-origin calls are refused by Origin checks | | |
@@ -184,9 +184,9 @@ work, owner issue. "TM" points to `threat-model.md`.
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
 | 4.1.1 | 1 | Partial | JSON `application/json; charset=utf-8`; errors `text/plain; charset=utf-8` | Static `text/*` and JavaScript responses take the type from `mimetypes` without `charset` (`backend/web/static.py`) | #1786 |
-| 4.1.2 | 2 | Verified (review) | PRKS sends no HTTP-to-HTTPS redirect; the proxy owns it in D4 | | |
+| 4.1.2 | 2 | Partial | PRKS sends no HTTP-to-HTTPS redirect | In D4 the proxy owns it. The `docs/https.md` Caddyfile uses Caddy's automatic HTTPS, which redirects every path, `/api/` included. Document a configuration that redirects only browser pages and refuses plain HTTP on `/api/`, then check it on a disposable D4 deployment | #1786 |
 | 4.1.3 | 2 | Verified | `proxy_headers=False`; `X-Forwarded-Host`/`Proto`/`Forwarded` never read; `X-Forwarded-For` only from `PRKS_TRUSTED_PROXIES`. `tests/pg/test_http_trust.py` | | |
-| 4.2.1 | 2 | Verified | h11 frames by `Transfer-Encoding`; unread body closes the connection; uploads refuse `Transfer-Encoding` (§2.2). `tests/test_web_asgi.py` | The operator's proxy chain is not verified | |
+| 4.2.1 | 2 | Partial | PRKS component only: h11 frames by `Transfer-Encoding`; unread body closes the connection; uploads refuse `Transfer-Encoding` (§2.2). `tests/test_web_asgi.py` | The row covers every component. Check the documented D4 chain (Caddy in front of PRKS) on a disposable deployment with conflicting `Content-Length` and `Transfer-Encoding` requests | #1786 |
 | 4.3.1 | 2 | N/A | No GraphQL | | |
 | 4.3.2 | 2 | N/A | No GraphQL | | |
 | 4.4.1 | 1 | N/A | No WebSocket (`ws="none"`) | | |
@@ -450,7 +450,7 @@ implementation work.
 | 4 | Database role separation (migration owner vs runtime), explicit TLS pins, Compose hardening, credential scope | 8.4.1, 12.1.1, 12.1.2, 13.2.1, 13.2.2, 13.3.2, 11.1.1 | T-AUTHZ-5, T-DB-4, T-SUP-3 | #1789 | P1 |
 | 5 | Account and membership administration with session revocation | 7.4.2, 7.4.5 | T-AUTHZ-4 | #1791 | P1 |
 | 6 | MFA (WebAuthn first) | 6.3.3, 6.4.4, 6.5.1 to 6.5.3, 7.5.1 | T-AUTH-4 | #1782 | P1 |
-| 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS proxy guidance, non-loopback plain-HTTP start warning | 3.2.1, 3.4.1, 4.1.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
+| 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check, non-loopback plain-HTTP start warning | 3.2.1, 3.4.1, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
 | 8 | Security events: taxonomy, sign-in and refusal events, UTC, inventory, forwarding | 16.1.1 to 16.4.3 | T-LOG-2, T-LOG-4 | #1787 | P2 |
 | 9 | Offline data protection: trusted and restricted device modes | 14.3.1, 14.3.3, 14.1.2 | T-OFF-1, T-OFF-4 | #1784 | P2 |
 | 10 | oEmbed on the shared outbound client; boundary for Web ingestion | 1.3.6, 15.3.2, 13.2.4 | T-OUT-3, T-OUT-4 | #1788 | P2 |
@@ -501,7 +501,8 @@ parallel; none of them waits for this whole list.
 - No browser was driven. Rows on the UI (6.2.6, 6.2.7, 7.4.4, 3.2.2) come
   from code review.
 - The reverse proxy chain (D4) and the operator's certificate were not
-  tested (4.2.1, 12.2.2).
+  tested (4.1.2, 4.2.1, 12.2.2). These rows stay Partial until a disposable
+  D4 deployment is checked end to end.
 - TLS results (§2.2) are from the build container's OpenSSL, not the
   release image.
 - The 89 legacy `innerHTML` writes and 63 `v-html` slots were counted, not

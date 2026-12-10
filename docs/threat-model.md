@@ -196,8 +196,10 @@ remote image fills and client error reports (T-API-4, #1780).
 ## 6. Threats by area
 
 Status words: **Mitigated** (control in code, with a test that fails
-without it), **Partial**, **Open** (no control yet), **Accepted** (proposed
-exception, needs maintainer decision), **Planned** (feature not built).
+without it), **Partial**, **Open** (no control yet), **Proposed exception**
+(an exception in `asvs-verification.md` §4 that the maintainer has not
+accepted; the risk stays open), **Accepted** (the maintainer accepted the
+exception on a recorded date; none so far), **Planned** (feature not built).
 
 ### 6.1 Authentication, accounts and sessions (TB1)
 
@@ -234,11 +236,11 @@ exception, needs maintainer decision), **Planned** (feature not built).
 | --- | --- | --- | --- | --- | --- | --- |
 | T-DB-1 | T, I | SQL injection | Bound parameters; `psycopg` query types checked by Pyright (typed slice covers `backend/`) | Pyright typed slice, Schemathesis | Mitigated | |
 | T-DB-2 | E | Superuser or `BYPASSRLS` connection skips RLS | `refuse_privileged_role` at start | `tests/pg/test_library_isolation.py` | Mitigated | |
-| T-DB-3 | I | Database traffic read on the network | None in PRKS; Compose keeps `db` on its own network | None | Accepted for D3 (E6); Open for a remote database | #1789 |
+| T-DB-3 | I | Database traffic read on the network | None in PRKS; Compose keeps `db` on its own network | None | Proposed exception for D3 (E6); Open for a remote database | #1789 |
 | T-DB-4 | E | One credential for `migrate`, `serve` and `worker` | Compose gives `prks_db_admin_password` to `db` only; all PRKS roles share `prks` | Review | Open | #1789 |
 | T-STO-1 | T, I | Path traversal into or out of the data root | `StorageKey`, `resolved_child_path`, no user path is identity | `INV-STORAGE-*` | Mitigated | |
 | T-STO-2 | T | Partial or torn writes of managed files | `INV-DURABILITY-*`, root lease and pairing | `INV-DURABILITY-*`, `tests/pg/test_restore_*` | Mitigated | |
-| T-STO-3 | I | Data at rest read from a stolen disk or backup | None (operator responsibility) | None | Accepted (E5) | |
+| T-STO-3 | I | Data at rest read from a stolen disk or backup | None (operator responsibility) | None | Proposed exception (E5) | |
 
 ### 6.4 HTTP API and browser security (TB1)
 
@@ -259,7 +261,7 @@ exception, needs maintainer decision), **Planned** (feature not built).
 
 | Id | STRIDE | Threat | Mitigation in code | Verification | Status | Owner |
 | --- | --- | --- | --- | --- | --- | --- |
-| T-OFF-1 | I | Next user of a shared device reads the offline Library copy | Stores scoped by instance, user and Library; nothing cleared at sign-out by design | Review | Accepted for trusted devices (E3); Open for shared devices | #1784 |
+| T-OFF-1 | I | Next user of a shared device reads the offline Library copy | Stores scoped by instance, user and Library; nothing cleared at sign-out by design | Review | Proposed exception for trusted devices (E3); Open for shared devices | #1784 |
 | T-OFF-2 | E | Replay of a queued operation after the user lost access | Server authorizes each replay as a new request (`library_command`); ledger idempotency | `tests/pg/test_cross_library_sync.py`, `tests/pg/sync_ledger_cases.py` (#1464) | Mitigated | |
 | T-OFF-3 | T | Cross-account adoption of pending operations or drafts | Store scope key; no automatic adoption | `frontend/AGENTS.md` "Offline / PWA" tests | Mitigated | #1784 (review) |
 | T-OFF-4 | I | Browser HTTP cache keeps private responses after sign-out | `private, no-cache` responses stay in the browser cache | Review | Partial | #1786, #1784 |
@@ -272,7 +274,7 @@ exception, needs maintainer decision), **Planned** (feature not built).
 | T-DOC-2 | E, I | A parser child compromise reads secrets | Children have a timeout, no shell, a scratch directory; they inherit the full environment, including `PRKS_DATABASE_URL` | Code review | Open | #1785 |
 | T-DOC-3 | D | Decompression bomb in an image | Pillow bomb check as error, pixel and edge limits, re-encode | `tests/test_person_image_fetch.py` | Mitigated | |
 | T-DOC-4 | T, D | Hostile backup archive (zip slip, bomb, link, duplicate) | Never extracted; name normalization; entry, size and ratio limits; manifest hashes | `tests/pg/test_restore_staging.py`, `INV-BACKUP-001` | Mitigated | |
-| T-DOC-5 | T | Restore of a backup that a third party altered | SHA-256 manifest detects accident only; owner-only restore | Review | Accepted (E7) | |
+| T-DOC-5 | T | Restore of a backup that a third party altered | SHA-256 manifest detects accident only; owner-only restore | Review | Proposed exception (E7) | |
 | T-DOC-6 | E | XXE or entity expansion in CSL import | DTD declarations refused; stdlib parser resolves no external entity | Code review | Mitigated | |
 | T-DOC-7 | T | Known malware passed on to other members | None | None | Open (evaluation) | #1785 |
 
