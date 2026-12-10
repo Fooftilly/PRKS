@@ -187,6 +187,13 @@ export async function refreshProjectOperations(): Promise<boolean> {
   return true
 }
 
+/** The cache consequences of discarding `op`, decided by the offline runtime. */
+export function discardOperation(op: ProjectOperation): void {
+  const discard = window.prksOfflineDiscardOperation
+  if (typeof discard !== 'function') throw new Error(t('projects.error.save'))
+  discard(op)
+}
+
 /**
  * Queue one Research Project change. The durable queue is the only write
  * path: the same operation is sent now when connected and later when not.

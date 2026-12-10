@@ -1,0 +1,192 @@
+'use strict';
+/* The offline runtime alone decides what a discarded durable operation stales.
+ * Every durable operation type has a rule; an unknown one is refused and drops
+ * nothing. The drops reach every tab through the shared cache, and a server
+ * read that started before the discard cannot put its answer back. */
+const strict = require('assert/strict');
+let checks = 0;
+const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },
+    { get: (_target, key) => (...args) => { checks += 1; return strict[key](...args); } });
+const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
+globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
+const { PRKS_LOCAL_OPERATION_TYPES } = require('../../frontend/js/local-store.js');
+const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
+const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
+
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+const settle = async () => { for (let i = 0; i < 40; i += 1) await tick(); };
+
+const ID = 'E-1';
+const QUEUED_WORK = 'W-7';
+const MEMBER = 'P-9';
+const OTHER = 'E-2';
+
+/* Every cached entity a discard can reach, under the operation's own id. */
+const KINDS = ['work', 'work-metadata-state', 'work-source-state', 'work-tag-options', 'work-people-state',
+    'work-annotations-snapshot', 'work-folder-state', 'work-playlist-state', 'folder', 'folder-state',
+    'folder-tag-options', 'position', 'position-state', 'concept', 'concept-state', 'playlist',
+    'playlist-state', 'argument', 'argument-state', 'person', 'person-group', 'person-group-state',
+    'research-graph-core', 'research-graph-people', 'project', 'project-index'];
+const LISTS = ['folders:index', 'positions:index', 'concepts:index', 'arguments:index', 'people:index',
+    'tags:index', 'person-groups:index', 'playlists:index', 'works-browse:index'];
+
+const own = kinds => kinds.map(kind => kind + ':' + ID);
+/* A domain sweep drops every entity of its kinds, not only the operation's. */
+const domain = (kinds, list) => kinds.flatMap(kind => [kind + ':' + ID, kind + ':' + OTHER]).concat(list);
+const workAnd = kind => own(['work', kind]);
+const folders = domain(['folder'], ['folders:index']);
+const positions = domain(['position'], ['positions:index']);
+const people = domain(['person'], ['people:index']);
+const RULES = {
+    work: own(['work']),
+    folder: folders.concat(own(['folder-state'])),
+    folderTag: own(['folder', 'folder-tag-options']),
+    position: positions.concat(own(['position-state'])),
+    concept: domain(['concept'], ['concepts:index']).concat(own(['concept-state'])),
+    playlist: domain(['playlist'], ['playlists:index']).concat(own(['playlist-state'])),
+    argument: domain(['argument'], ['arguments:index']).concat(positions, own(['argument-state']),
+        domain(['research-graph-core'], []), domain(['research-graph-people'], [])),
+    tag: ['tags:index'],
+    person: people,
+    personGroup: domain(['person-group'], ['person-groups:index']).concat(own(['person-group-state'])),
+    member: domain(['person-group'], ['person-groups:index']).concat(own(['person-group-state']), people,
+        ['person-group-memberships:' + MEMBER]),
+    passage: ['work-passages:' + QUEUED_WORK],
+    project: [],
+};
+const EXPECTED = {
+    MARK_WORK_OPENED: RULES.work, CREATE_WORK: RULES.work, DELETE_WORK: RULES.work,
+    SET_WORK_RESEARCH_NOTE: RULES.work, SET_WORK_PRIVATE_NOTE: RULES.work,
+    SET_WORK_METADATA_FIELD: workAnd('work-metadata-state'),
+    SET_WORK_SOURCE: workAnd('work-source-state'),
+    ADD_WORK_TAG: workAnd('work-tag-options'), REMOVE_WORK_TAG: workAnd('work-tag-options'),
+    ADD_WORK_PERSON_ROLE: workAnd('work-people-state'), REMOVE_WORK_PERSON_ROLE: workAnd('work-people-state'),
+    SET_WORK_PERSON_ROLE_CREDIT: workAnd('work-people-state'),
+    CREATE_PDF_ANNOTATION: workAnd('work-annotations-snapshot'),
+    SET_PDF_ANNOTATION: workAnd('work-annotations-snapshot'),
+    DELETE_PDF_ANNOTATION: workAnd('work-annotations-snapshot'),
+    SET_WORK_FOLDER: workAnd('work-folder-state'),
+    SET_WORK_PLAYLIST: workAnd('work-playlist-state'),
+    CREATE_FOLDER: RULES.folder, SET_FOLDER_FIELD: RULES.folder, DELETE_FOLDER: RULES.folder,
+    ADD_FOLDER_TAG: RULES.folderTag, REMOVE_FOLDER_TAG: RULES.folderTag,
+    CREATE_TAG: RULES.tag, DELETE_TAG: RULES.tag, MERGE_TAG: RULES.tag,
+    CREATE_PERSON: RULES.person, DELETE_PERSON: RULES.person, SET_PERSON_METADATA_FIELD: RULES.person,
+    CREATE_PERSON_GROUP: RULES.personGroup, SET_PERSON_GROUP_FIELD: RULES.personGroup,
+    DELETE_PERSON_GROUP: RULES.personGroup,
+    ADD_PERSON_GROUP_MEMBER: RULES.member, REMOVE_PERSON_GROUP_MEMBER: RULES.member,
+    CREATE_PLAYLIST: RULES.playlist, SET_PLAYLIST_FIELD: RULES.playlist,
+    REORDER_PLAYLIST_ITEMS: RULES.playlist, DELETE_PLAYLIST: RULES.playlist,
+    CREATE_CONCEPT: RULES.concept, SET_CONCEPT_FIELD: RULES.concept, SET_CONCEPT_IDENTITY: RULES.concept,
+    SET_CONCEPT_PARENTS: RULES.concept, DELETE_CONCEPT: RULES.concept,
+    CREATE_POSITION: RULES.position, SET_POSITION_FIELD: RULES.position, DELETE_POSITION: RULES.position,
+    CREATE_ARGUMENT: RULES.argument, SET_ARGUMENT_FIELD: RULES.argument, SET_ARGUMENT_SOURCES: RULES.argument,
+    SET_ARGUMENT_TARGETS: RULES.argument, DELETE_ARGUMENT: RULES.argument,
+    CREATE_PASSAGE: RULES.passage, SET_PASSAGE_FIELDS: RULES.passage, DELETE_PASSAGE: RULES.passage,
+};
+for (const name of PRKS_LOCAL_OPERATION_TYPES) {
+    if (name.includes('_PROJECT')) EXPECTED[name] = RULES.project;
+}
+
+function operation(name) {
+    const payload = name.endsWith('_PERSON_GROUP_MEMBER') ? { person_id: MEMBER } : {};
+    return { op_id: 'op-' + name, operation: name, entity_type: 'x', entity_id: ID, payload,
+        local_context: { work_id: QUEUED_WORK }, status: 'conflict' };
+}
+
+/** Two tabs over one cache: `left` discards, `right` reads. */
+function tabs() {
+    const db = createFakeIndexedDBFactory({ ordered: true });
+    const cache = () => createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: db });
+    const tab = () => createPrksOfflineRuntime({ store: cache(), window: null });
+    return { store: cache(), left: tab(), right: tab() };
+}
+
+async function seed(store) {
+    for (const kind of KINDS) {
+        for (const id of [ID, OTHER]) assert.ok(await store.putEntity(kind, id, { kind, id }, '', null));
+    }
+    assert.ok(await store.putEntity('work-passages', QUEUED_WORK, [], '', null));
+    assert.ok(await store.putEntity('person-group-memberships', MEMBER, [], '', null));
+    for (const list of LISTS) assert.ok(await store.putList(list, [], '', null));
+}
+
+async function held(store) {
+    const keys = [];
+    for (const kind of KINDS) {
+        for (const id of [ID, OTHER]) if (await store.getEntity(kind, id)) keys.push(kind + ':' + id);
+    }
+    if (await store.getEntity('work-passages', QUEUED_WORK)) keys.push('work-passages:' + QUEUED_WORK);
+    if (await store.getEntity('person-group-memberships', MEMBER)) keys.push('person-group-memberships:' + MEMBER);
+    for (const list of LISTS) if (await store.getList(list)) keys.push(list);
+    return keys;
+}
+
+const results = [];
+async function test(name, run) {
+    try {
+        await run();
+        results.push(['PASS', name]);
+    } catch (error) {
+        results.push(['FAIL', name, error && error.stack || String(error)]);
+    }
+}
+
+(async () => {
+    await test('everyDurableOperationHasARule', async () => {
+        assert.deepEqual(Object.keys(EXPECTED).sort(), [...PRKS_LOCAL_OPERATION_TYPES].sort());
+    });
+
+    for (const name of PRKS_LOCAL_OPERATION_TYPES) {
+        await test('discarding ' + name + ' drops what it stales in every tab', async () => {
+            const { store, left, right } = tabs();
+            await seed(store);
+            const before = await held(store);
+            left.discardOperation(operation(name));
+            await settle();
+            const after = await held(store);
+            const dropped = before.filter(key => after.indexOf(key) === -1);
+            assert.deepEqual(dropped.sort(), [...new Set(EXPECTED[name])].sort(), name);
+            for (const key of dropped.filter(each => !each.endsWith(':index'))) {
+                const at = key.indexOf(':');
+                assert.equal(await right.peekEntity(key.slice(0, at), key.slice(at + 1)), null, key);
+            }
+        });
+    }
+
+    await test('anUnknownOperationIsRefusedAndDropsNothing', async () => {
+        const { store, left } = tabs();
+        await seed(store);
+        const before = await held(store);
+        assert.throws(() => left.discardOperation(operation('RENAME_TAG')), /No discard rule/);
+        assert.throws(() => left.discardOperation(/** @type {never} */ (null)), /No discard rule/);
+        await settle();
+        assert.deepEqual(await held(store), before);
+    });
+
+    await test('aReadStartedBeforeTheDiscardCannotRestoreItsAnswer', async () => {
+        const { store, left } = tabs();
+        await seed(store);
+        const token = left.currentEntityGeneration('work-metadata-state', ID);
+        const mark = left.readMark();
+        left.discardOperation(operation('SET_WORK_METADATA_FIELD'));
+        await settle();
+        const kept = await left.cacheServerEntityIfCurrent('work-metadata-state', ID, { stale: true }, token, mark);
+        assert.equal(kept, false);
+        assert.equal(await store.getEntity('work-metadata-state', ID), null);
+    });
+
+    await test('aFolderTagDiscardDropsTheTagOptionsItWasMeasuredAgainst', async () => {
+        const { store, left } = tabs();
+        await seed(store);
+        left.discardOperation(operation('ADD_FOLDER_TAG'));
+        await settle();
+        assert.equal(await store.getEntity('folder-tag-options', ID), null);
+        assert.ok(await store.getList('folders:index'), 'the folder hierarchy does not hold Tags');
+    });
+
+    const failed = results.filter(row => row[0] === 'FAIL');
+    for (const row of results) console.log(row[0] + '  ' + row[1] + (row[2] ? '\n' + row[2] : ''));
+    console.log('OK ' + (results.length - failed.length) + ' passed, ' + failed.length + ' failed (' + checks + ' checks)');
+    if (failed.length) process.exit(1);
+    console.log('discard consequence checks passed');
+})();

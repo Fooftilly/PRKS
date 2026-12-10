@@ -457,6 +457,7 @@ interface PrksClassicGlobals {
     readFirst: boolean,
     detailPlan: unknown,
   ) => { action: 'keep' | 'write' | 'drop'; value: import('./src/api/projects').ProjectSummary[] }
+  prksOfflineDiscardOperation?: (op: unknown) => void
   prksEffectiveProjectDetail?: (
     detail: import('./src/api/projects').ProjectDetail | null,
     projectId: string,

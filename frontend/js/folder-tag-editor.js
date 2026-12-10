@@ -92,8 +92,7 @@
                             // Explicitly discard the intent and stale relationship.
                             // Catalog/lifecycle conflicts do not fabricate a target.
                             const work = ctx.getEntity('folder');
-                            root.prksOfflineMarkEntityChanged('folder', state.folderId);
-                            root.prksOfflineMarkEntityChanged('folder-tag-options', state.folderId);
+                            root.prksOfflineDiscardOperation(op);
                             ctx.setEntity('folder', { ...work, tags: work.tags.filter(t => t.id !== op.payload.tag_id) });
                             state.options = null;
                         }

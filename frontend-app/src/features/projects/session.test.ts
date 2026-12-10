@@ -36,6 +36,7 @@ afterEach(() => {
   delete window.prksReadProjectTitle
   delete window.prksPromptTextDialog
   delete window.prksConfirmDestructive
+  delete window.prksOfflineDiscardOperation
   delete window.prksAlertDialog
   delete window.prksNavigate
   delete window.prksOfflineReadEntity
@@ -1485,9 +1486,11 @@ describe('Research Projects session', () => {
     const again = el.querySelector('[data-prks-project-refused]') as HTMLElement
     expect(again.querySelector('[data-prks-role="project-refused-apply"]')).toBeNull()
     window.prksConfirmDestructive = vi.fn(async () => true)
+    window.prksOfflineDiscardOperation = vi.fn()
     ;(again.querySelector('[data-prks-role="project-refused-discard"]') as HTMLButtonElement).click()
     await flush()
     expect(window.prksConfirmDestructive).toHaveBeenCalled()
+    expect(window.prksOfflineDiscardOperation).toHaveBeenCalledWith(expect.objectContaining({ operation: 'SET_PROJECT_FIELDS' }))
     expect(queue.rows).toEqual([])
     expect(el.querySelector('[data-prks-project-refused]')).toBeNull()
   })

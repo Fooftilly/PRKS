@@ -156,6 +156,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         store = (FRONTEND / "local-store.js").read_text(encoding="utf-8")
         runtime = (FRONTEND / "sync-runtime.js").read_text(encoding="utf-8")
         diagnostics = (FRONTEND / "sync-diagnostics.js").read_text(encoding="utf-8")
+        discard = (FRONTEND / "offline-runtime.js").read_text(encoding="utf-8")
         index = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
         self.assertIn("pdf-annotation-state.js", index)
         for family in families:
@@ -163,7 +164,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
                 self.assertIn(family, envelope.supported_operations())
                 self.assertIn("'%s'," % family, store)
                 self.assertIn("%s: root.prksPdfAnnotationSyncHandler" % family, runtime)
-                self.assertIn(family, diagnostics)
+                self.assertIn("%s: workAnd('work-annotations-snapshot')" % family, discard)
         coordinator = runtime[: runtime.index("root.createPrksSyncRuntime = createRuntime;")]
         for leaked in families + ("annotation_id", "pdf-annotation"):
             self.assertNotIn(leaked, coordinator, leaked)

@@ -1802,6 +1802,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                                 known_absent: knownAbsent,
                             });
                         }
+                    } else if (!apply) {
+                        window.prksOfflineDiscardOperation(op);
                     }
                     await window.prksSync.store.resolveConflict(op.op_id, apply);
                     if (window.prksSync && typeof window.prksSync.changed === 'function') {

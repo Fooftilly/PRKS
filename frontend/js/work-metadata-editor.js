@@ -864,8 +864,7 @@
                 acceptAck(ctx, state, ack, op, true);
             } else if (!apply) {
                 if (!still() || !live(ctx, state)) return;
-                root.prksOfflineMarkEntityChanged('work', state.workId);
-                root.prksOfflineMarkEntityChanged('work-metadata-state', state.workId);
+                root.prksOfflineDiscardOperation(op);
                 state.observed = null;
             }
             if (!still() || !live(ctx, state)) return;

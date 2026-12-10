@@ -46,6 +46,7 @@ function world(server: PassageRow[] | null, operations: unknown[] = []): World {
       return () => undefined
     },
   }
+  window.prksOfflineDiscardOperation = vi.fn()
   window.prksWatchPassageSources = (listener) => {
     state.sourceChanged = listener
     return () => undefined
@@ -91,6 +92,7 @@ afterEach(() => {
   delete window.prksConfirmDestructive
   delete window.prksCapturedWorkPanelStill
   delete window.prksWatchPassageSources
+  delete window.prksOfflineDiscardOperation
   delete window.prksOfflineRuntimeState
   delete window.prksOfflineRuntimeSubscribe
   delete window.prksGetTabContext
@@ -377,6 +379,7 @@ describe('Passages in the Work panel', () => {
     expect(view.findAll('[data-prks-role="work-passage"]')).toHaveLength(0)
     await item.get('[data-prks-role="work-passage-refused-discard"]').trigger('click')
     await flushPromises()
+    expect(window.prksOfflineDiscardOperation).toHaveBeenCalledWith(refused)
     expect(resolveConflict).toHaveBeenCalledWith('op-PS-9', false)
     expect(view.find('[data-prks-role="work-passage-refused"]').exists()).toBe(false)
   })

@@ -188,8 +188,7 @@
                  * source REVISION at its pre-conflict value, which is the
                  * base the next save would have been measured against. */
                 if (still() && live(ctx, state)) state.observed = null;
-                root.prksOfflineMarkEntityChanged('work', state.workId);
-                root.prksOfflineMarkEntityChanged('work-source-state', state.workId);
+                root.prksOfflineDiscardOperation(op);
             }
             if (still() && live(ctx, state)) {
                 state.error = null;

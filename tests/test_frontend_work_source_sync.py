@@ -221,7 +221,8 @@ class WorkSourceSyncFrontendTests(unittest.TestCase):
         """
         source = (FRONTEND / 'sync-diagnostics.js').read_text()
         self.assertIn("t('sync.field.videoSource')", source, 'a source operation names itself')
-        self.assertIn('SET_WORK_SOURCE: \'work-source-state\'', source,
+        runtime = (FRONTEND / 'offline-runtime.js').read_text()
+        self.assertIn("SET_WORK_SOURCE: workAnd('work-source-state')", runtime,
                       'and discarding it invalidates its own projection')
 
         # No family may be described or invalidated by falling off the end.
@@ -234,7 +235,7 @@ class WorkSourceSyncFrontendTests(unittest.TestCase):
         families = ('WORK_TAG', 'WORK_PERSON_ROLE', 'WORK_SOURCE', 'WORK_METADATA',
                     'work-tag-options', 'work-source-state', 'work-metadata-state',
                     'work-people-state')
-        for function in ('function describe(', 'function invalidate('):
+        for function in ('function describe(',):
             at = source.index(function)
             body = source[at: source.index('\n    }', at)]
             tail = body[body.rindex('\n        '):]
@@ -249,9 +250,12 @@ class WorkSourceSyncFrontendTests(unittest.TestCase):
         listed = store[store.index('const OPERATION_TYPES = Object.freeze(['):]
         families = re.findall(r"'([A-Z_]+)'", listed[: listed.index(']')])
         self.assertIn('SET_WORK_SOURCE', families)
+        # Two families are described through the operation list their state module publishes.
+        described = source + ''.join(
+            (FRONTEND / name).read_text() for name in ('work-role-state.js', 'pdf-annotation-state.js'))
         for family in families:
             with self.subTest(family=family):
-                self.assertIn(family, source,
+                self.assertIn(family, described,
                               'sync-diagnostics.js must describe every durable family')
 
     def test_the_envelope_never_asserts_derived_values(self):

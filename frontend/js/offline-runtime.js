@@ -5713,8 +5713,141 @@
                 }
             }
 
+            /** @param {string} kind @returns {(op: PrksSyncOperation) => void} */
+            const entityOf = kind => op => { markEntityChanged(kind, op.entity_id); };
+            /** @param {string} kind @returns {(op: PrksSyncOperation) => void} */
+            const workAnd = kind => op => {
+                markEntityChanged('work', op.entity_id);
+                markEntityChanged(kind, op.entity_id);
+            };
+            /** @param {() => unknown} markDomain @param {string} kind @returns {(op: PrksSyncOperation) => void} */
+            const domainAnd = (markDomain, kind) => op => {
+                markDomain();
+                markEntityChanged(kind, op.entity_id);
+            };
+            /** @type {(op: PrksSyncOperation) => void} */
+            const unchanged = () => {};
+            const folder = domainAnd(markFoldersChanged, 'folder-state');
+            const position = domainAnd(markPositionsChanged, 'position-state');
+            const concept = domainAnd(markConceptsChanged, 'concept-state');
+            const playlist = domainAnd(markPlaylistsChanged, 'playlist-state');
+            /** @param {PrksSyncOperation} op */
+            const passage = op => {
+                const context = op.local_context;
+                const workId = context && typeof context.work_id === 'string' ? context.work_id : null;
+                if (workId) markEntityChanged('work-passages', workId);
+            };
+            /** @param {PrksSyncOperation} op */
+            const argument = op => {
+                markArgumentsChanged();
+                markPositionsChanged();
+                markEntityChanged('argument-state', op.entity_id);
+                markResearchGraphCoreChanged();
+                markResearchGraphPeopleChanged();
+            };
+            /** @param {PrksSyncOperation} op */
+            const personGroup = op => {
+                markPersonGroupsChanged();
+                markEntityChanged('person-group-state', op.entity_id);
+                /* A membership is cached from both ends: the Person's side is stale too. */
+                const personId = op.payload && op.payload.person_id;
+                if (typeof personId === 'string' && personId) {
+                    markEntityChanged('person-group-memberships', personId);
+                    markPeopleChanged();
+                }
+            };
+            /** @param {PrksSyncOperation} op */
+            const folderTag = op => {
+                markEntityChanged('folder', op.entity_id);
+                markEntityChanged('folder-tag-options', op.entity_id);
+            };
+            /* What the cached read models lose when the user discards a durable
+             * operation. Total over the durable operation types: a type missing
+             * here is refused, never guessed. A Research Project cache holds
+             * acknowledged values only, so a discarded intent leaves it current. */
+            /** @type {Readonly<Record<string, (op: PrksSyncOperation) => void>>} */
+            const DISCARD_CONSEQUENCES = Object.freeze({
+                MARK_WORK_OPENED: entityOf('work'),
+                CREATE_WORK: entityOf('work'),
+                DELETE_WORK: entityOf('work'),
+                SET_WORK_METADATA_FIELD: workAnd('work-metadata-state'),
+                SET_WORK_SOURCE: workAnd('work-source-state'),
+                SET_WORK_RESEARCH_NOTE: entityOf('work'),
+                SET_WORK_PRIVATE_NOTE: entityOf('work'),
+                ADD_WORK_TAG: workAnd('work-tag-options'),
+                REMOVE_WORK_TAG: workAnd('work-tag-options'),
+                ADD_WORK_PERSON_ROLE: workAnd('work-people-state'),
+                REMOVE_WORK_PERSON_ROLE: workAnd('work-people-state'),
+                SET_WORK_PERSON_ROLE_CREDIT: workAnd('work-people-state'),
+                CREATE_PDF_ANNOTATION: workAnd('work-annotations-snapshot'),
+                SET_PDF_ANNOTATION: workAnd('work-annotations-snapshot'),
+                DELETE_PDF_ANNOTATION: workAnd('work-annotations-snapshot'),
+                SET_WORK_FOLDER: workAnd('work-folder-state'),
+                SET_WORK_PLAYLIST: workAnd('work-playlist-state'),
+                CREATE_FOLDER: folder,
+                SET_FOLDER_FIELD: folder,
+                DELETE_FOLDER: folder,
+                ADD_FOLDER_TAG: folderTag,
+                REMOVE_FOLDER_TAG: folderTag,
+                CREATE_TAG: markTagsChanged,
+                DELETE_TAG: markTagsChanged,
+                MERGE_TAG: markTagsChanged,
+                CREATE_PERSON: markPeopleChanged,
+                DELETE_PERSON: markPeopleChanged,
+                SET_PERSON_METADATA_FIELD: markPeopleChanged,
+                CREATE_PERSON_GROUP: personGroup,
+                SET_PERSON_GROUP_FIELD: personGroup,
+                ADD_PERSON_GROUP_MEMBER: personGroup,
+                REMOVE_PERSON_GROUP_MEMBER: personGroup,
+                DELETE_PERSON_GROUP: personGroup,
+                CREATE_PLAYLIST: playlist,
+                SET_PLAYLIST_FIELD: playlist,
+                REORDER_PLAYLIST_ITEMS: playlist,
+                DELETE_PLAYLIST: playlist,
+                CREATE_CONCEPT: concept,
+                SET_CONCEPT_FIELD: concept,
+                SET_CONCEPT_IDENTITY: concept,
+                SET_CONCEPT_PARENTS: concept,
+                DELETE_CONCEPT: concept,
+                CREATE_POSITION: position,
+                SET_POSITION_FIELD: position,
+                DELETE_POSITION: position,
+                CREATE_ARGUMENT: argument,
+                SET_ARGUMENT_FIELD: argument,
+                SET_ARGUMENT_SOURCES: argument,
+                SET_ARGUMENT_TARGETS: argument,
+                DELETE_ARGUMENT: argument,
+                CREATE_PASSAGE: passage,
+                SET_PASSAGE_FIELDS: passage,
+                DELETE_PASSAGE: passage,
+                CREATE_PROJECT: unchanged,
+                SET_PROJECT_FIELDS: unchanged,
+                DELETE_PROJECT: unchanged,
+                CREATE_PROJECT_QUESTION: unchanged,
+                SET_PROJECT_QUESTION_FIELDS: unchanged,
+                MOVE_PROJECT_QUESTION: unchanged,
+                DELETE_PROJECT_QUESTION: unchanged,
+                CREATE_PROJECT_LINK: unchanged,
+                SET_PROJECT_LINK_FIELDS: unchanged,
+                DELETE_PROJECT_LINK: unchanged,
+                MOVE_PROJECT_LINK: unchanged,
+            });
+
+            /** The cache consequences of a durable operation the user discarded.
+             * Call before the operation leaves the queue.
+             * @param {PrksSyncOperation} op
+             */
+            function discardOperation(op) {
+                const name = op && op.operation;
+                if (typeof name !== 'string' || !Object.prototype.hasOwnProperty.call(DISCARD_CONSEQUENCES, name)) {
+                    throw new TypeError('No discard rule for operation ' + String(name));
+                }
+                DISCARD_CONSEQUENCES[name](op);
+            }
+
             return {
                 cacheEditBase,
+                discardOperation,
                 cacheEntityForDomain,
                 cacheEntityIfCurrent,
                 cacheListForDomain,
@@ -5994,6 +6127,7 @@
         const base = cacheScope(store, function (fn) { fn(); });
         const {
             cacheEditBase,
+            discardOperation,
             cacheEntityForDomain,
             cacheEntityIfCurrent,
             cacheListForDomain,
@@ -6812,6 +6946,7 @@
             invalidateList: invalidateList,
             markEntityChanged: markEntityChanged,
             markDomainChanged: markDomainChanged,
+            discardOperation: discardOperation,
             markConceptsChanged,
             markPositionsChanged,
             markProjectReferencesChanged,
@@ -7062,6 +7197,7 @@
         prksOfflineMarkWorkRoleDependenciesChanged: production.markWorkRoleDependenciesChanged,
         prksOfflineCacheEntityIfCurrent: prksOfflineCacheEntityIfCurrent,
         prksOfflineMarkEntityChanged: prksOfflineMarkEntityChanged,
+        prksOfflineDiscardOperation: production.discardOperation,
         prksOfflineDomainGeneration: prksOfflineDomainGeneration,
         prksOfflineIsDomainBlocked: prksOfflineIsDomainBlocked,
         prksOfflineMarkConceptsChanged: production.markConceptsChanged,
