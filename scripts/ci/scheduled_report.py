@@ -789,16 +789,18 @@ def infrastructure_failure(jobs: list[dict[str, Any]], attempt: int, aggregators
     return bool(failed)
 
 
+def failed_only_at_deferral(job: dict[str, Any]) -> bool:
+    """The job failed, and the review deferral step is its only step that did not pass."""
+    steps = [step.get("name") for step in job.get("steps") or []
+             if step.get("conclusion") not in (None, "success", "skipped", "neutral")]
+    return job.get("conclusion") == "failure" and steps == [DEFER_STEP]
+
+
 def deferred_attempt(jobs: list[dict[str, Any]], attempt: int) -> bool:
     """Every failed job of the attempt failed only at the review deferral step."""
     failed = [job for job in jobs if job.get("run_attempt", attempt) == attempt
               and job.get("conclusion") not in (None, "success", "skipped", "neutral")]
-    for job in failed:
-        steps = [step.get("name") for step in job.get("steps") or []
-                 if step.get("conclusion") not in (None, "success", "skipped", "neutral")]
-        if job.get("conclusion") != "failure" or steps != [DEFER_STEP]:
-            return False
-    return bool(failed)
+    return bool(failed) and all(failed_only_at_deferral(job) for job in failed)
 
 
 class _Jobs:
@@ -910,6 +912,7 @@ class WorkflowCost:
 def workflow_cost(client: Client, workflow: str, repo: str, since: datetime, *,
                   widths: Mapping[str, ci_timing.Widths] | None = None,
                   workers: Mapping[str, ci_timing.Workers] | None = None,
+                  cohorts: Mapping[str, str] | None = None,
                   window: tuple[datetime, datetime] | None = None) -> WorkflowCost:
     """Every run of the week, pull requests included, by class; job-minutes from a spread sample.
 
@@ -982,8 +985,8 @@ def workflow_cost(client: Client, workflow: str, repo: str, since: datetime, *,
             timed = _run_timing(workflow, repo, run, jobs)
             if timed is not None:
                 timing.sampled.append(timed)
-    master_week(client, workflow, repo, completed, jobs, timing, widths=widths, workers=workers, window=window,
-                earlier=earlier)
+    master_week(client, workflow, repo, completed, jobs, timing, widths=widths, workers=workers, cohorts=cohorts,
+                window=window, earlier=earlier)
     review: list[review_gate.Attempt] = []
     review_runs = 0
     if workflow in DEFERRING:
@@ -1041,12 +1044,13 @@ def _records(client: Client, timed: ci_timing.RunTiming, listed: list[dict[str, 
 def master_week(client: Client, workflow: str, repo: str, completed: list[dict[str, Any]], jobs: Jobs,
                 timing: ci_timing.WeekTiming, *, record_runs: int = ci_timing.RECORD_RUNS,
                 record_reads: int = ci_timing.RECORD_READS, widths: Mapping[str, ci_timing.Widths] | None = None,
-                workers: Mapping[str, ci_timing.Workers] | None = None,
+                workers: Mapping[str, ci_timing.Workers] | None = None, cohorts: Mapping[str, str] | None = None,
                 window: tuple[datetime, datetime] | None = None, earlier: Sequence[dict[str, Any]] = ()) -> None:
     """The week's master runs: their timing, runner-minutes, and the newest judged runs' timing records.
 
     Without ``widths`` (a new reference) each workflow's usual widths are used.
-    With ``workers``, a judged run must also prove the reference's test processes per job.
+    With ``workers``, a judged run must also prove the reference's test processes per job;
+    with ``cohorts``, it must also be created at or after its workflow's cohort.
     Records are read for at most ``record_runs`` runs of a workflow whose steps prove its workers;
     other workflows need them to prove workers, so their runs are read up to the read budget.
     ``earlier`` runs count only towards the judged ``window``, not the week's totals.
@@ -1070,7 +1074,7 @@ def master_week(client: Client, workflow: str, repo: str, completed: list[dict[s
                 or ((created := _time(timed.created)) is not None and window[0] <= created < window[1])]
 
     def judged(configuration: Mapping[str, ci_timing.Workers] | None = None) -> list[ci_timing.RunTiming]:
-        return ci_timing.comparable(inside(), chosen_widths, configuration)
+        return ci_timing.comparable(inside(), chosen_widths, configuration, cohorts)
 
     # Reads go to runs that can be judged: a reference candidate reads every configuration and
     # chooses after; a weekly run whose steps prove its workers must already match the reference.
@@ -1635,7 +1639,9 @@ def report_ci(client: ReportClient, run_url: str, server: str, repo: str, *, dry
     reference, reference_meta = ci_timing.load_reference(reference_path)
     widths = ci_timing.reference_widths(reference_meta)
     workers = ci_timing.reference_workers(reference_meta)
-    costs = [workflow_cost(client, workflow, repo, since, widths=widths, workers=workers, window=(start, end))
+    cohorts = ci_timing.reference_cohorts(reference_meta)
+    costs = [workflow_cost(client, workflow, repo, since, widths=widths, workers=workers, cohorts=cohorts,
+                           window=(start, end))
              for workflow in CI_WORKFLOWS]
     reads = [read_advisory(client, advisory, server, repo, since) for advisory in ADVISORIES]
     issue = _open_issue(client, CI_LABEL, CI_TITLE)
