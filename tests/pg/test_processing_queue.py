@@ -122,8 +122,8 @@ class QueueTestCase(MutationTestCase):
                                namespaces=(NAMESPACE_ASSET_OBJECTS,))
 
     def merge_persons(self, source: str, target: str, token: Optional[str] = None) -> dict[str, Any]:
-        token = token or person_commands.merge_preview(self.db, self.ctx, source, target)["plan_token"]
-        return person_commands.merge_persons(self.db, self.ctx, source, target, token, merge_key())
+        plan = token or person_commands.merge_preview(self.db, self.ctx, source, target)["plan_token"]
+        return person_commands.merge_persons(self.db, self.ctx, source, target, plan, merge_key())
 
     def assert_refused(self, code: str, fn: Callable[[], Any]) -> items.Refused:
         with self.assertRaises(items.Refused) as caught:
