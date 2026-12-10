@@ -92,7 +92,7 @@ async function closeHeld(): Promise<boolean> {
   return true
 }
 
-/** The Settings opening that was closed last. */
+/** The Settings opening that was closed last. Openings count up: every earlier one is closed too. */
 let closedOpening = -1
 
 async function send(csl: string, file: string): Promise<void> {
@@ -102,7 +102,7 @@ async function send(csl: string, file: string): Promise<void> {
   })
   if (sent.status === 'unconfirmed') {
     held.value = { attempt: sent.attempt, file }
-    if (closedOpening === opening) {
+    if (closedOpening >= opening) {
       void closeHeld()
       return
     }

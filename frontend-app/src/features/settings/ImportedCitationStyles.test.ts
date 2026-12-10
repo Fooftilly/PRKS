@@ -284,4 +284,21 @@ describe('ImportedCitationStyles', () => {
     expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(true)
     expect(wrapper.get('[role="alert"]').text()).toBe(UNCONFIRMED('other.csl'))
   })
+  it('closes an import answered without confirmation after Settings opened and closed again', async () => {
+    const wrapper = mount(ImportedCitationStyles)
+    await flushPromises()
+    openSettingsToLastCategory()
+    importAnswer = LOST
+    let answer = (): void => undefined
+    importGate = new Promise((resolve) => { answer = resolve })
+    await pick(wrapper, new File(['<style/>'], 'house.csl'))
+    dialogsClosed()
+    openSettingsToLastCategory()
+    dialogsClosed()
+    await flushPromises()
+    answer()
+    await flushPromises()
+    expect(closes()).toEqual([imports()[0].key])
+    expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(false)
+  })
 })
