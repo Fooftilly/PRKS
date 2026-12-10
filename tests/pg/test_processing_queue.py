@@ -862,6 +862,48 @@ class IsolationTests(QueueTestCase):
         self.assertNotEqual(theirs.item["id"], item["id"])
         self.assertEqual(require(self.get(item["id"]))["revision"], 0)
 
+    def test_another_librarys_person_merge_neither_reads_nor_moves_a_draft_role(self) -> None:
+        item, shared = self.ready(), self.ready()
+        source = people_fixtures.add_person(self.db, self.ctx, "A.", "Lovelace")
+        target = people_fixtures.add_person(self.db, self.ctx, "Ada", "Lovelace")
+        self.edit(item["id"], 0, {"roles": [{"person_id": source, "role_type": "Author", "credit_name": "A. L."}]})
+        self.edit(shared["id"], 0, {"roles": [{"person_id": source, "role_type": "Author", "credit_name": "A. L."},
+                                              {"person_id": target, "role_type": "Author"}]})
+        before = self.draft_roles(), self.revisions(item["id"], shared["id"])
+        ours = self.run_command(lambda scope: items.person_roles(scope, source, target))
+        self.assertEqual(len(ours), 2)
+
+        def merge_in_other_library(scope: LibraryScope) -> tuple[items.PersonRole, ...]:
+            items.hold_person_drafts(scope, source)
+            theirs = items.person_roles(scope, source, target)
+            items.move_person(scope, source, target, ours)
+            return theirs
+
+        self.assertEqual(self.run_command(merge_in_other_library, self.other_actor().context), ())
+        self.assertEqual((self.draft_roles(), self.revisions(item["id"], shared["id"])), before)
+
+    def test_another_librarys_work_merge_neither_reads_nor_repoints_an_imported_item(self) -> None:
+        item_id = self.ready()["id"]
+        source = self.import_(item_id).work_id
+        target = self.import_(self.ready()["id"]).work_id
+        before = self.row(item_id)
+
+        def merge_in_other_library(scope: LibraryScope) -> tuple[str, ...]:
+            theirs = imports.imported_from(scope, source)
+            imports.repoint(scope, source, target)
+            return theirs
+
+        self.assertEqual(self.run_command(merge_in_other_library, self.other_actor().context), ())
+        self.assertEqual(self.row(item_id), before)
+        self.assertEqual(self.run_command(lambda scope: imports.imported_from(scope, source)), (item_id,))
+
+    def draft_roles(self) -> list[dict[str, Any]]:
+        return self.sql("SELECT item_id, person_id, role_type, credit_name FROM prks.processing_item_roles"
+                        " ORDER BY item_id, person_id, role_type")
+
+    def revisions(self, *item_ids: str) -> list[int]:
+        return [int(self.row(item_id)["revision"]) for item_id in item_ids]
+
     def test_a_key_another_library_names_cannot_be_adopted(self) -> None:
         item = self.ready()
         row = self.row(item["id"])
