@@ -212,7 +212,7 @@ class WorkPdfAnnotationDrawerTests(unittest.TestCase):
             PDF.index("window.prksAdoptServerPdfAnnotation(runtime, ack);")
             : PDF.index("void maybeCatchUpMaterialization();", PDF.index("window.prksAdoptServerPdfAnnotation(runtime, ack);"))
         ]
-        resolved = decide.index("await window.prksSync.store.resolveConflict")
+        resolved = decide.index("await window.prksSync.resolveConflict")
         refreshed = decide.index("await window.prksRefreshPendingPdfAnnotations();")
         projected = decide.index("await restoreEffectiveViewerAnnotations()")
         self.assertLess(resolved, refreshed)

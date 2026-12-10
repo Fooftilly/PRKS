@@ -151,7 +151,21 @@ export function fakeQueue() {
     },
   }
   const changed = vi.fn(() => emit())
-  window.prksSync = { subscribe: (listener) => (listeners.add(listener), () => listeners.delete(listener)), store, changed }
+  // The sync runtime's conflict entry point: a discard asks the offline runtime first.
+  const resolveConflict = async (op: unknown, choice: 'apply' | 'discard' | 'adopted') => {
+    if (choice === 'discard') {
+      if (typeof window.prksOfflineDiscardOperation !== 'function') throw new TypeError('No discard owner.')
+      window.prksOfflineDiscardOperation(op)
+    }
+    await store.resolveConflict((op as { op_id: string }).op_id, choice === 'apply')
+    changed()
+  }
+  window.prksSync = {
+    subscribe: (listener) => (listeners.add(listener), () => listeners.delete(listener)),
+    store,
+    changed,
+    resolveConflict,
+  }
   return {
     rows,
     store,

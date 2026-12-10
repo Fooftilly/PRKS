@@ -12,6 +12,7 @@ globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
 const { PRKS_LOCAL_OPERATION_TYPES } = require('../../frontend/js/local-store.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
+require('../../frontend/js/sync-runtime.js');
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 const settle = async () => { for (let i = 0; i < 40; i += 1) await tick(); };
@@ -167,12 +168,75 @@ async function test(name, run) {
         const { store, left } = tabs();
         await seed(store);
         const token = left.currentEntityGeneration('work-metadata-state', ID);
-        const mark = left.readMark();
+        const mark = await left.readMark();
         left.discardOperation(operation('SET_WORK_METADATA_FIELD'));
         await settle();
         const kept = await left.cacheServerEntityIfCurrent('work-metadata-state', ID, { stale: true }, token, mark);
         assert.equal(kept, false);
         assert.equal(await store.getEntity('work-metadata-state', ID), null);
+    });
+
+    await test('theSameReadWithoutADiscardIsStored', async () => {
+        const { store, left } = tabs();
+        await seed(store);
+        await settle();
+        const token = left.currentEntityGeneration('work-metadata-state', ID);
+        const mark = await left.readMark();
+        const kept = await left.cacheServerEntityIfCurrent('work-metadata-state', ID, { fresh: true }, token, mark);
+        assert.equal(kept, true);
+        assert.deepEqual((await store.getEntity('work-metadata-state', ID)).value, { fresh: true });
+    });
+
+    /* The sync runtime is the one way out of a conflict: a discard asks the
+     * offline runtime before the row leaves the queue. */
+    const resolver = (discardOperation) => {
+        const calls = [];
+        const store = {
+            listOperations: async () => [],
+            resolveConflict: async (opId, apply) => { calls.push(['resolve', opId, apply]); },
+        };
+        const runtime = globalThis.createPrksSyncRuntime({
+            store, online: () => false, request: async () => { throw new Error('offline'); },
+            discardOperation: discardOperation && (op => { calls.push(['discard', op.operation]); discardOperation(op); }),
+        });
+        return { runtime, calls };
+    };
+    const conflict = name => Object.assign(operation(name), { op_id: 'op-' + name, status: 'conflict' });
+
+    await test('aDiscardStalesTheCacheBeforeTheRowLeavesTheQueue', async () => {
+        const { store, left } = tabs();
+        await seed(store);
+        const seen = [];
+        const { runtime, calls } = resolver(op => left.discardOperation(op));
+        runtime.store.resolveConflict = async (opId, apply) => {
+            calls.push(['resolve', opId, apply]);
+            seen.push(left.peekEntity('work-source-state', ID));
+        };
+        await runtime.resolveConflict(conflict('SET_WORK_SOURCE'), 'discard');
+        assert.deepEqual(calls, [['discard', 'SET_WORK_SOURCE'], ['resolve', 'op-SET_WORK_SOURCE', false]]);
+        assert.equal(await seen[0], null, 'the stale source is already ineligible when the row goes');
+        runtime.stop();
+    });
+
+    await test('aRefusedDiscardKeepsTheRow', async () => {
+        const { runtime, calls } = resolver(() => { throw new TypeError('No discard rule'); });
+        await assert.rejects(runtime.resolveConflict(conflict('SET_WORK_SOURCE'), 'discard'), /No discard rule/);
+        assert.deepEqual(calls, [['discard', 'SET_WORK_SOURCE']]);
+        const bare = resolver(null);
+        await assert.rejects(bare.runtime.resolveConflict(conflict('SET_WORK_SOURCE'), 'discard'), /No owner/);
+        assert.deepEqual(bare.calls, []);
+        runtime.stop();
+        bare.runtime.stop();
+    });
+
+    await test('applyAndAdoptedDoNotDiscard', async () => {
+        const { runtime, calls } = resolver(() => {});
+        await runtime.resolveConflict(conflict('ADD_WORK_TAG'), 'apply');
+        await runtime.resolveConflict(conflict('ADD_WORK_TAG'), 'adopted');
+        assert.deepEqual(calls, [['resolve', 'op-ADD_WORK_TAG', true], ['resolve', 'op-ADD_WORK_TAG', false]]);
+        await assert.rejects(runtime.resolveConflict(conflict('ADD_WORK_TAG'), false), /Unknown conflict resolution/);
+        assert.equal(calls.length, 2);
+        runtime.stop();
     });
 
     await test('aFolderTagDiscardDropsTheTagOptionsItWasMeasuredAgainst', async () => {

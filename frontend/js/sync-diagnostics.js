@@ -635,15 +635,13 @@
                     }
                     discard.disabled = true;
                     try {
-                        root.prksOfflineDiscardOperation(op);
-                        await root.prksSync.store.resolveConflict(op.op_id, false);
+                        await root.prksSync.resolveConflict(op, 'discard');
                         if (typeof root.prksResearchNotesConflictDiscarded === 'function') {
                             root.prksResearchNotesConflictDiscarded(op);
                         }
                         if (typeof root.prksWorkPrivateNoteConflictDiscarded === 'function') {
                             root.prksWorkPrivateNoteConflictDiscarded(op);
                         }
-                        root.prksSync.changed();
                         await root.prksRenderSyncDiagnostics(host);
                     } catch (_) {
                         discard.disabled = false;

@@ -24,7 +24,6 @@ afterEach(() => {
   delete window.prksSavePassageTitleDurably
   delete window.prksDeletePassageDurably
   delete window.prksShowWorkPdfPage
-  delete window.prksOfflineDiscardOperation
 })
 
 const capture = {
@@ -46,28 +45,16 @@ describe('Passage records', () => {
     ])
   })
 
-  it('discards a refused capture without a new operation', async () => {
-    const order: string[] = []
-    const resolveConflict = vi.fn(async () => { order.push('resolve'); return null })
-    const changed = vi.fn()
-    window.prksSync = { store: { listOperations: async () => [], resolveConflict }, subscribe: () => () => undefined, changed }
-    window.prksOfflineDiscardOperation = vi.fn(() => { order.push('discard') })
+  it('discards a refused capture through the sync entry point', async () => {
+    const resolveConflict = vi.fn(async () => undefined)
+    window.prksSync = { store: { listOperations: async () => [] }, subscribe: () => () => undefined, resolveConflict }
     await discardRefused(capture)
-    expect(window.prksOfflineDiscardOperation).toHaveBeenCalledWith(capture.op)
-    expect(resolveConflict).toHaveBeenCalledWith('op-PS-1', false)
-    // The runtime drops what the operation stales while the queue still holds it.
-    expect(order).toEqual(['discard', 'resolve'])
-    // The store tells only other tabs; this tab's queue ribbon hears it from sync.
-    expect(changed).toHaveBeenCalledTimes(1)
+    expect(resolveConflict).toHaveBeenCalledWith(capture.op, 'discard')
   })
 
-  it('tells sync nothing when the discard fails', async () => {
-    const changed = vi.fn()
-    const resolveConflict = vi.fn(async () => { throw new Error('gone') })
-    window.prksSync = { store: { listOperations: async () => [], resolveConflict }, subscribe: () => () => undefined, changed }
-    window.prksOfflineDiscardOperation = vi.fn()
-    await expect(discardRefused(capture)).rejects.toThrow('gone')
-    expect(changed).not.toHaveBeenCalled()
+  it('refuses to discard without the sync runtime', async () => {
+    window.prksSync = { store: { listOperations: async () => [] }, subscribe: () => () => undefined }
+    await expect(discardRefused(capture)).rejects.toThrow('The durable queue is not available.')
   })
 
   it('shows the rows that were read under the operations that wait', async () => {
