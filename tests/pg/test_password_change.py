@@ -210,6 +210,24 @@ class PasswordChangeDomainTests(IdentityTestCase):
         self.assertEqual(
             self.run_sql("SELECT count(*) AS n FROM prks.sessions WHERE expires_at > clock_timestamp()")[0]["n"], 0)
 
+    def test_a_change_and_a_request_on_the_same_session_do_not_deadlock(self) -> None:
+        session = self.session()
+        results: list[credentials.ChangeResult] = []
+        with psycopg.connect(self.harness.fixture_conninfo(self.name), autocommit=True) as request:
+            request.execute("BEGIN")
+            # Authorization's order: the session, then its user.
+            request.execute("SELECT 1 FROM prks.sessions WHERE id = %s FOR SHARE", (session.session_id,))
+            thread = threading.Thread(target=lambda: results.append(self.change(session)))
+            thread.start()
+            self.wait_until("the change to wait on the session row", lambda: bool(self.run_sql(
+                "SELECT 1 FROM pg_locks WHERE NOT granted"
+                " AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())")))
+            request.execute("SET LOCAL lock_timeout = '10s'")
+            request.execute("SELECT 1 FROM prks.users WHERE id = %s FOR SHARE", (self.owner,))
+            request.execute("COMMIT")
+            thread.join(30)
+        self.assertEqual([r.outcome for r in results], [credentials.ChangeOutcome.CHANGED])
+
     def test_a_concurrent_change_wins_and_the_other_writes_nothing(self) -> None:
         first, second = self.session(), self.session()
         barrier = threading.Barrier(2, timeout=30)
