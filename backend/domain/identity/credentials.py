@@ -98,6 +98,18 @@ def _session_still_live(tx: Transaction, session: ValidSession, *, lifetime: Ses
     return live is not None and bool(live["live"])
 
 
+def _lock_sessions(tx: Transaction, user_id: str) -> None:
+    """Lock every unrevoked session of the user, in id order, before the user row.
+
+    Authorization locks a session before its user; taking the same order here
+    keeps a password write from deadlocking with a concurrent request.
+    """
+    tx.execute(
+        "SELECT 1 FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE",
+        (user_id,),
+    )
+
+
 def _lock_account(tx: Transaction, account: _Account, *, expected_hash: Optional[str]) -> bool:
     """Lock the user row; False when the account is disabled or its hash moved since it was read."""
     current = tx.execute(
@@ -227,6 +239,7 @@ def change_password(
 
     def write(tx: Transaction) -> ChangeResult:
         with enter_instance_scope(tx, InstanceScope.SESSION):
+            _lock_sessions(tx, account.user_id)
             if not _lock_account(tx, account, expected_hash=stored):
                 return ChangeResult(ChangeOutcome.CONFLICT)
             if not _session_still_live(tx, session, lifetime=lifetime):
@@ -283,6 +296,7 @@ def reset_password(
                 return None
             if _is_current(account.password_hash, accepted, hasher):
                 raise PasswordRefused(password_policy.UNCHANGED)
+            _lock_sessions(tx, account.user_id)
             ended = tx.execute(
                 "SELECT count(*) AS n FROM prks.sessions "
                 "WHERE user_id = %s AND revoked_at IS NULL AND expires_at > now()",
