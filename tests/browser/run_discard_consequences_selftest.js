@@ -9,7 +9,7 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
     { get: (_target, key) => (...args) => { checks += 1; return strict[key](...args); } });
 const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
-const { PRKS_LOCAL_OPERATION_TYPES } = require('../../frontend/js/local-store.js');
+const { PRKS_LOCAL_OPERATION_TYPES, createPrksLocalStore } = require('../../frontend/js/local-store.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 require('../../frontend/js/sync-runtime.js');
@@ -188,13 +188,18 @@ async function test(name, run) {
     });
 
     /* The sync runtime is the one way out of a conflict: a discard asks the
-     * offline runtime before the row leaves the queue. */
+     * offline runtime inside the transaction that removes the row. */
     const resolver = (discardOperation, status = 'conflict') => {
         const calls = [];
         const store = {
             listOperations: async () => [],
-            getOperation: async opId => (status ? { op_id: opId, status } : null),
-            resolveConflict: async (opId, apply) => { calls.push(['resolve', opId, apply]); },
+            resolveConflict: async (opId, apply, beforeDiscard) => {
+                if (status !== 'conflict') {
+                    throw Object.assign(new Error('Conflict no longer available.'), { prksLocalStoreCode: 'not_conflict' });
+                }
+                if (beforeDiscard) beforeDiscard({ op_id: opId, operation: opId.slice(3), entity_id: ID, status });
+                calls.push(['resolve', opId, apply]);
+            },
         };
         const runtime = globalThis.createPrksSyncRuntime({
             store, online: () => false, request: async () => { throw new Error('offline'); },
@@ -208,11 +213,10 @@ async function test(name, run) {
         const { store, left } = tabs();
         await seed(store);
         const seen = [];
-        const { runtime, calls } = resolver(op => left.discardOperation(op));
-        runtime.store.resolveConflict = async (opId, apply) => {
-            calls.push(['resolve', opId, apply]);
+        const { runtime, calls } = resolver(op => {
+            left.discardOperation(op);
             seen.push(left.peekEntity('work-source-state', ID));
-        };
+        });
         await runtime.resolveConflict(conflict('SET_WORK_SOURCE'), 'discard');
         assert.deepEqual(calls, [['discard', 'SET_WORK_SOURCE'], ['resolve', 'op-SET_WORK_SOURCE', false]]);
         assert.equal(await seen[0], null, 'the stale source is already ineligible when the row goes');
@@ -242,6 +246,49 @@ async function test(name, run) {
             assert.ok(await store.getEntity('work-source-state', ID), 'the cache another tab refreshed stays');
             runtime.stop();
         }
+    });
+
+    /* Two tabs resolve one conflict at once against the real queue. The tab
+     * that keeps the server's answer refreshes the cache; the discard that
+     * lost must not stale it. */
+    await test('aLosingDiscardKeepsTheCacheTheWinnerRefreshed', async () => {
+        const { store, left, right } = tabs();
+        await seed(store);
+        const queue = createPrksLocalStore({ dbName: 'prks-local-v2:test',
+            indexedDB: createFakeIndexedDBFactory({ ordered: true }) });
+        const op = await queue.enqueueOperation({ operation: 'ADD_WORK_TAG', entity_type: 'work', entity_id: ID,
+            payload: { tag_id: 'T-1' } });
+        await queue.claimOperation(op.op_id);
+        await queue.updateOperationSyncState(op.op_id, { status: 'conflict',
+            server_result: { code: 'REVISION_CONFLICT', current_revision: 2 } });
+        /** @type {Promise<unknown>} */
+        let keep;
+        /* A separate read of the conflict would let the other tab win in between. */
+        const reading = Object.assign({}, queue, {
+            getOperation: async opId => { const row = await queue.getOperation(opId); await keep; return row; },
+        });
+        const runtime = globalThis.createPrksSyncRuntime({
+            store: reading, online: () => false, request: async () => { throw new Error('offline'); },
+            discardOperation: row => right.discardOperation(row),
+        });
+        const outcome = promise => promise.then(() => 'resolved', err => err.prksLocalStoreCode || err);
+        const discard = outcome(runtime.resolveConflict(op, 'discard'));
+        keep = outcome((async () => {
+            await queue.resolveConflict(op.op_id, false);
+            const token = left.currentEntityGeneration('work-tag-options', ID);
+            const mark = await left.readMark();
+            assert.equal(await left.cacheServerEntityIfCurrent('work-tag-options', ID, { fresh: true }, token, mark), true);
+        })());
+        const outcomes = [await discard, await keep].sort();
+        assert.deepEqual(outcomes, ['not_conflict', 'resolved'], 'exactly one tab resolves the conflict');
+        await settle();
+        const cached = await store.getEntity('work-tag-options', ID);
+        if (await discard === 'not_conflict') {
+            assert.deepEqual(cached && cached.value, { fresh: true }, 'the refreshed Tag options stay');
+        } else {
+            assert.equal(cached, null, 'the discard that won staled the Tag options');
+        }
+        runtime.stop();
     });
 
     await test('applyAndAdoptedDoNotDiscard', async () => {

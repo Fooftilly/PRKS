@@ -586,6 +586,39 @@ async function run() {
         assertEq('retired conflict removed atomically', await store.getOperation(op.op_id), null);
     }
 
+    /* A discard's consequences run on the stored conflict inside the removing
+     * transaction: a conflict another tab already resolved runs nothing. */
+    {
+        const factory = createFakeIndexedDBFactory({ ordered: true });
+        const opts = { dbName: 'prks-local-v2:test', indexedDB: factory, uuid: seqUuid };
+        const left = mod.createPrksLocalStore(opts);
+        const right = mod.createPrksLocalStore(opts);
+        const conflict = async workId => {
+            const op = await left.enqueueOperation(tagOp(workId, 'T-D'));
+            await left.claimOperation(op.op_id);
+            await left.updateOperationSyncState(op.op_id, { status: 'conflict', server_result: { code: 'REVISION_CONFLICT', current_revision: 2 } });
+            return op;
+        };
+        const seen = [];
+        const refused = await conflict('W-D1');
+        await assertRejects('a refused discard rejects',
+            right.resolveConflict(refused.op_id, false, () => { throw new Error('refused'); }));
+        assertEq('a refused discard keeps the row', (await left.getOperation(refused.op_id)).status, 'conflict');
+        await right.resolveConflict(refused.op_id, false, row => { seen.push(row.op_id + ':' + row.status); });
+        assertEq('the discard sees the stored conflict', seen, [refused.op_id + ':conflict']);
+        assertEq('the discarded conflict leaves the queue', await left.getOperation(refused.op_id), null);
+
+        const raced = await conflict('W-D2');
+        seen.length = 0;
+        const outcomes = await Promise.allSettled([
+            left.resolveConflict(raced.op_id, false),
+            right.resolveConflict(raced.op_id, false, row => { seen.push(row.op_id); }),
+        ]);
+        assertEq('the earlier resolution wins', outcomes.map(o => o.status), ['fulfilled', 'rejected']);
+        assertEq('the losing discard is told the conflict is gone', outcomes[1].reason && outcomes[1].reason.prksLocalStoreCode, 'not_conflict');
+        assertEq('the losing discard runs no consequence', seen, []);
+    }
+
     /* An ACK this device has stored but not yet emitted is the newer base.
      *
      * The sync runtime marks the row acknowledged, THEN emits the ACK to the
