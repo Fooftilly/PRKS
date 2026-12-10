@@ -883,8 +883,6 @@ window.deletePdfAnnotationFromList = async function (ctx, annId) {
         prksRefusePdfUserMutation(pdf);
         return false;
     }
-    if (pdf.annotationMutationDurable !== true &&
-        typeof prksOfflineGuardMutation === 'function' && prksOfflineGuardMutation()) return false;
     const viewer = ticket.viewer;
     if (viewer && pdf.viewer === viewer && typeof viewer.deleteAnnotation === 'function') {
         try {
@@ -1172,6 +1170,8 @@ function prksAnnotationMaterializationReclaimed(pdf, deadline) {
 function prksPdfUserMutationStillAllowed(pdf) {
     if (!pdf) return false;
     if (pdf.annotationMutationAllowed === false) return false;
+    // Without the durable queue there is no save path: markup is read-only.
+    if (pdf.annotationMutationDurable !== true) return false;
     if (pdf._annotationCatchUpBlocksMutation) return false;
     if (pdf._annotationMaterializationHandoff) return false;
     if (pdf._annotationMaterializing) return false;
@@ -1217,10 +1217,6 @@ window.deletePdfAnnotationFromEditor = async function (ctx, captured) {
             prksRefusePdfUserMutation(pdf);
             return;
         }
-        if (pdf.annotationMutationDurable !== true &&
-            typeof prksOfflineGuardMutation === 'function' && prksOfflineGuardMutation()) {
-            return;
-        }
         const viewer = ticket.viewer;
         if (!viewer || pdf.viewer !== viewer || typeof viewer.deleteAnnotation !== 'function') return;
         // User path: plain delete after lock releases — never beginProgrammatic.
@@ -1251,10 +1247,6 @@ window.savePdfAnnotationComment = async function (ctx, text, captured) {
         prksRefusePdfUserMutation(pdf);
         return;
     }
-    if (pdf.annotationMutationDurable !== true &&
-        typeof prksOfflineGuardMutation === 'function' && prksOfflineGuardMutation()) {
-        return;
-    }
     try {
         const untilGate = prksAnnotationMutationWaitDeadline();
         do {
@@ -1269,10 +1261,6 @@ window.savePdfAnnotationComment = async function (ctx, text, captured) {
         // Do not patch a newer popup as though this update belonged to it.
         if (!prksPdfUserMutationStillAllowed(pdf)) {
             prksRefusePdfUserMutation(pdf);
-            return;
-        }
-        if (pdf.annotationMutationDurable !== true &&
-            typeof prksOfflineGuardMutation === 'function' && prksOfflineGuardMutation()) {
             return;
         }
         const viewer = ticket.viewer;
@@ -1304,7 +1292,7 @@ window.savePdfAnnotationComment = async function (ctx, text, captured) {
         };
         // User path: plain update after lock — never beginProgrammatic.
         // The viewer's committed update event is what records the durable
-        // SET intent (or, legacy, the full-set POST); this function never
+        // SET intent; this function never
         // writes the acknowledged annotation cache — that cache is the
         // `observed` base the intent is measured against (#401).
         if (typeof pdf.noteAnnotationEditAttempt === 'function') {
@@ -1323,11 +1311,6 @@ window.savePdfAnnotationComment = async function (ctx, text, captured) {
                 pdf.noteAnnotationPopupComment(ticket, val)) {
                 prksSyncAnnotationPopup(owner);
             }
-        }
-        // Durable: PDF bytes materialize only after the intent's ACK, so a
-        // flush here has nothing to export. Legacy still posts the full set.
-        if (pdf.annotationMutationDurable !== true && typeof pdf.flushAnnotations === 'function') {
-            void pdf.flushAnnotations();
         }
     } catch (_e) {
         prksReportPdfAnnotationEditNotSaved(pdf, ticket.annId, val);
@@ -2848,64 +2831,6 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 prksEndAnnotationMaterializationGate(runtime);
             }
         }
-        // Legacy (online_legacy): annotations metadata first, then PDF bytes
-        // claiming that exact replace generation. If PDF fails, canonical >
-        // materialized is correct. Never PDF-first: the claimed generation is
-        // the proof of which metadata the bytes embed.
-        const legacyViewer = liveAnnotationViewer();
-        const itemsFound = prksViewerAnnotationObjects(legacyViewer).filter(isLikelyAnnotationObject);
-        renderAnnotationFallbackList(
-            itemsFound,
-            legacyViewer && legacyViewer.getDocumentId ? legacyViewer.getDocumentId() : null,
-            workId,
-            ctx
-        );
-        const userItems = sortAnnotationsByPage(itemsFound.filter(prksIsUserMarkupAnnotation));
-        const serialized = JSON.stringify(userItems);
-        if (!stillLive()) return;
-        const baseSetRev = (runtime.annotationRevisions && runtime.annotationRevisions.coherent) || 0;
-        const annRes = await prksRequest(`/api/works/${workId}/annotations`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                annotations_json: serialized,
-                canonical_annotation_set_revision: baseSetRev,
-            }),
-        }, {
-            dedupe: false,
-            retry: false,
-            freshForMs: 0,
-        });
-        if (!annRes.ok) {
-            let staleCode = '';
-            try {
-                const errBody = await annRes.json();
-                staleCode = (errBody && errBody.code) || '';
-            } catch (_eErr) { /* ignore */ }
-            if (staleCode === 'ANNOTATION_SET_STALE') {
-                throw new Error('ANNOTATION_SET_STALE');
-            }
-            throw new Error(`Annotation save failed (${annRes.status})`);
-        }
-        let replaceGen = null;
-        try {
-            const annBody = await annRes.json();
-            if (annBody && Number.isSafeInteger(annBody.canonical_annotation_set_revision)) {
-                replaceGen = annBody.canonical_annotation_set_revision;
-            }
-        } catch (_eAnnBody) {
-            replaceGen = null;
-        }
-        if (!Number.isSafeInteger(replaceGen) || replaceGen < 0) {
-            throw new Error('Annotation save missing generation');
-        }
-        window.prksNotePdfAnnotationSetReplaced(runtime, replaceGen);
-        if (typeof prksOfflineMarkEntityChanged === 'function') {
-            prksOfflineMarkEntityChanged('work', workId, { refill: true });
-        }
-        if (!stillLive()) return;
-        const persisted = await exportAndPersistPdfCopy(replaceGen);
-        return persisted === true;
     }
 
     let queueRequested = false;
@@ -2913,9 +2838,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
     let queueDrainPromise = Promise.resolve();
     let worker = null;
 
-    // A flush never settles a failed local annotation edit: durable flushes
-    // only materialize PDF bytes, and a legacy full-set POST carries the
-    // viewer state, which never took the refused edit. The edit stays unsaved
+    // A flush never settles a failed local annotation edit: a flush only
+    // materializes PDF bytes. The edit stays unsaved
     // in the popup until its own write is recorded (onAnnotationEvent) or the
     // popup is closed, so keep 'local_save_failed', and with it the
     // hasPendingSync() leave guard, across flush passes (#401).
@@ -2960,13 +2884,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 // the "Saved · PDF updated <time>" stamp (#401).
                 const persisted = await runWorkAnnotationAndPdfPersistencePass();
                 if (!stillLive()) break;
-                // Each POST answers 200 only after its commit, so the answers
-                // are the confirmation (#1331). Durable path: the PDF POST alone
-                // materializes; metadata already lives in the sync family. A
-                // legacy pass is saved only once both its POSTs succeeded.
-                if (!runtime.annotationMutationDurable && persisted !== true) {
-                    throw new Error('PDF save not written');
-                }
+                // The PDF POST answers 200 only after its commit (#1331); the
+                // annotation metadata already lives in the sync family.
                 if (persisted === true) {
                     syncState.lastConfirmedToken = saveToken;
                     syncState.lastSuccessAt = Date.now();
@@ -3582,21 +3501,6 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             return;
         }
 
-        // Legacy: the viewer took this edit and the flush below posts it.
-        if (evt.kind !== 'create' && syncState.lastError === 'local_save_failed') {
-            const legacyAnnId = evt.annotationId || (evt.annotation && (
-                evt.annotation.id || evt.annotation.uuid || evt.annotation.annotationId
-            ));
-            // The committed viewer row carries the saved comment; the event
-            // may carry only the id.
-            const legacyAnn = legacyAnnId
-                ? prksFindViewerAnnotation(liveAnnotationViewer(), legacyAnnId) ||
-                  rawViewerAnnotation(evt, String(legacyAnnId))
-                : null;
-            settleLocalSaveFailure(legacyAnnId, legacyAnn ? prksAnnotationCommentText(legacyAnn) : null);
-        }
-        syncState.localMutationSeen = true;
-        void requestFlush('annotation-event');
     }
 
     // Final eligibility gate, immediately before the worker is actually
@@ -3678,8 +3582,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 if (!stillLive() || (worker && worker.destroyed)) return;
                 try {
                     syncState.localMutationSeen = true;
-                    // Durable: PDF-only materialization. Legacy: full handshake.
-                    await requestFlush(runtime.annotationMutationDurable ? 'materialize' : 'manual');
+                    await requestFlush('materialize');
                 } catch (_e) {}
             };
             runtime._annotationEventHandler = onAnnotationEvent;
@@ -3978,7 +3881,6 @@ function createPdfLastPageController(work, runtime) {
  * capability on the runtime (`annotationMutationAllowed`). Until that
  * resolves, stay conservative: online → work, offline → preview.
  *
- * A stale online_legacy capability must not keep work mode after disconnect.
  * online_durable with an acknowledged base and installed durable bridge may
  * remain work while async re-resolve confirms cached PDF bytes (offline durable).
  * online_awaiting_base / awaiting_bridge must stay preview until ready.
@@ -4726,8 +4628,7 @@ async function prksMountPdfViewer(ctx, work, runtime, targetNode, initialPage, m
         runtime.annotationMutationReason === 'online_awaiting_bridge' ||
         runtime.annotationMutationReason === 'offline_awaiting_bridge';
     if (needsPersistenceSetup) {
-        // Durable: hydrate + event bridge while still preview, then enable.
-        // Legacy: work mode installs the full-list flush worker.
+        // Hydrate + event bridge while still preview, then enable.
         prksEnsureAnnotationPersistence(ctx, runtime, work.id, viewer, setupToken);
     }
     return viewer;
@@ -4913,7 +4814,7 @@ if (typeof prksOfflineRuntimeSubscribe === 'function') {
         prksForEachLiveTabContext(function (ctx) {
             const runtime = ctx && ctx.getResource ? ctx.getResource('pdf') : null;
             if (!runtime) return;
-            // Synchronously drop stale online_legacy / awaiting_* so mutation
+            // Synchronously drop stale awaiting_* so mutation
             // locks flip before async re-resolve. Keep work only when durable
             // + base + bridge are already known — offline durable editing must
             // not blink into preview.

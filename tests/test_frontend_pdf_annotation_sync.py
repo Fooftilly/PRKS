@@ -378,19 +378,9 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertIn("restoreEffectiveViewerAnnotations", mat_pass)
         self.assertIn("await window.prksReconcileViewerAnnotations(matLive, ackOnly", mat_pass)
         self.assertNotIn("catch (_eRec)", mat_pass)
-        # Legacy path: annotations first, then PDF with claimed replace generation.
-        legacy_ann = mat_pass.index("`/api/works/${workId}/annotations`")
-        legacy_claim = mat_pass.index("await exportAndPersistPdfCopy(replaceGen)")
-        self.assertLess(legacy_ann, legacy_claim)
-        self.assertIn("Annotation save missing generation", mat_pass)
-        self.assertIn("canonical_annotation_set_revision", mat_pass[legacy_ann:legacy_claim + 80])
-        # Stale full-list guard: send acknowledged tip; refuse ANNOTATION_SET_STALE.
-        self.assertIn("runtime.annotationRevisions.coherent", mat_pass)
-        self.assertIn("ANNOTATION_SET_STALE", mat_pass)
-        self.assertIn(
-            "canonical_annotation_set_revision: baseSetRev",
-            mat_pass,
-        )
+        # One save path: the durable queue. The page never posts the full set.
+        self.assertNotIn("`/api/works/${workId}/annotations`", works_pdf)
+        self.assertNotIn("annotations_json", works_pdf)
         # Materialization finally: clear handoff + enable + end gate synchronously
         # (no await after enabling controller mutation before gate ends).
         self.assertIn("prksClearMaterializationHandoff(runtime)", mat_pass)

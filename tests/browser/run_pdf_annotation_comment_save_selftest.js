@@ -98,7 +98,7 @@ function makeOwner(viewer, ackItems, state, opts) {
         viewer: viewer,
         mode: 'work',
         annotationMutationAllowed: true,
-        annotationMutationDurable: !(opts && opts.legacy),
+        annotationMutationDurable: !(opts && opts.durable === false),
         annotationCache: { items: ackItems },
         annotationState: state,
         annotationPopup: { open: true, annId: 'ann-1', epoch: 1, comment: '' },
@@ -249,15 +249,14 @@ async function throwingViewerUpdateIsReported() {
     assert.equal(world.runtime.annotationPopup.comment, 'kept');
 }
 
-async function legacyModeStillFlushes() {
+async function withoutTheDurableQueueMarkupIsReadOnly() {
     const ack = [highlight('ann-1', 'old')];
     const state = { work_id: WORK, annotations: [], known_absent: {} };
     const viewer = makeViewer(ack);
-    const world = makeOwner(viewer, ack, state, { legacy: true });
-    await window.savePdfAnnotationComment(world.owner, 'legacy edit', captured);
-    assert.equal(world.flushes.length, 1, 'legacy full-set save keeps its flush');
-    assert.equal(world.reported.length, 0);
-    assert.equal(viewer.getAnnotations()[0].contents, 'legacy edit');
+    const world = makeOwner(viewer, ack, state, { durable: false });
+    await window.savePdfAnnotationComment(world.owner, 'not saved', captured);
+    assert.equal(world.flushes.length, 0, 'no full-set save');
+    assert.equal(viewer.getAnnotations()[0].contents, 'old', 'the viewer is not changed');
 }
 
 async function importedAnnotationEditedRepeatedly() {
@@ -290,7 +289,7 @@ async function main() {
     await importedAnnotationEditedRepeatedly();
     await refusedViewerUpdateIsReported();
     await throwingViewerUpdateIsReported();
-    await legacyModeStillFlushes();
+    await withoutTheDurableQueueMarkupIsReadOnly();
     console.log(checks + ' checks passed');
 }
 

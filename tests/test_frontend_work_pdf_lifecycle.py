@@ -64,7 +64,7 @@ class WorkPdfLifecycleTests(unittest.TestCase):
         self.assertNotIn("savePdfAnnotation(", BUNDLE)
         self.assertNotIn("savePdfAnnotation", SURFACE + VIEW)
         self.assertNotIn("works-pdf.js", SURFACE + VIEW)
-        self.assertIn("`/api/works/${workId}/annotations`", PDF)
+        self.assertNotIn("`/api/works/${workId}/annotations`", PDF)
         self.assertIn("ctx.registerResource(_pdfTicket", PDF)
         self.assertIn("kind: 'pdf'", PDF)
         self.assertNotIn("ctx.setResource('pdf'", PDF)

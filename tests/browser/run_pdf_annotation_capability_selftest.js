@@ -101,15 +101,15 @@ async function onlineDurableWithBridge() {
     assert.equal(cap.reason, 'online_durable');
 }
 
-async function onlineLegacyWithoutDurable() {
+async function onlineWithoutDurableIsReadOnly() {
     installGlobals({ state: 'online', durable: false });
     const cap = await globalThis.prksResolvePdfAnnotationMutationCapability(
         { id: 'W1', file_path: '/api/assets/AS-a-pdf/content' },
         {}
     );
-    assert.equal(cap.mode, 'work');
+    assert.equal(cap.mode, 'preview');
     assert.equal(cap.durable, false);
-    assert.equal(cap.reason, 'online_legacy');
+    assert.equal(cap.reason, 'durable_unavailable');
 }
 
 async function offlineNeedsPdfAndBase() {
@@ -233,7 +233,7 @@ async function unresolvedOpsHelper() {
     await onlineAwaitingBaseIsPreview();
     await onlineAwaitingBridgeIsPreview();
     await onlineDurableWithBridge();
-    await onlineLegacyWithoutDurable();
+    await onlineWithoutDurableIsReadOnly();
     await offlineNeedsPdfAndBase();
     await pendingDeleteBlocks();
     await saveWakesSyncViaChanged();

@@ -215,9 +215,7 @@ function annotationPosts() {
 }
 
 function assertPdfSourceContract() {
-    const legacyPost = pdfSource.indexOf('`/api/works/${workId}/annotations`') !== -1
-        && pdfSource.indexOf("method: 'POST'") !== -1;
-    assert('legacy annotation POST path is still in works-pdf.js', legacyPost);
+    assert('works-pdf.js posts no full annotation set', pdfSource.indexOf('`/api/works/${workId}/annotations`') === -1);
     const initStart = pdfSource.indexOf('function initPdfViewerForWork');
     const initEnd = pdfSource.indexOf('function prksReconcilePdfMutationMode');
     const initBody = pdfSource.slice(initStart, initEnd);

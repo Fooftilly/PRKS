@@ -353,11 +353,12 @@
             } catch (_e) { /* best-effort */ }
         }
 
-        const durableOk = await durableStoreWritable();
+        // Every annotation save goes through the durable queue: without it
+        // markup is read-only.
+        if (!(await durableStoreWritable())) {
+            return { mode: 'preview', durable: false, reason: 'durable_unavailable' };
+        }
         if (online) {
-            if (!durableOk) {
-                return { mode: 'work', durable: false, reason: 'online_legacy' };
-            }
             if (!(await hasAcknowledgedAnnotationBase(workId, runtime))) {
                 // Durable store is up, but coherent snapshot is missing — never
                 // invent base_revision 0, and never enable mutation yet.
@@ -367,9 +368,6 @@
                 return { mode: 'preview', durable: true, reason: 'online_awaiting_bridge' };
             }
             return { mode: 'work', durable: true, reason: 'online_durable' };
-        }
-        if (!durableOk) {
-            return { mode: 'preview', durable: false, reason: 'durable_unavailable' };
         }
         if (!(await hasCachedManagedPdf(filePath))) {
             return { mode: 'preview', durable: false, reason: 'pdf_bytes_unavailable' };
