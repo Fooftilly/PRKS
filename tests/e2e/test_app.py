@@ -3344,8 +3344,8 @@ def _wait_pdf_materialized(page, work_id, timeout=30000):
     )
 
 
-def _managed_pdf_annotation_contents(page, work_id):
-    """Every annotation /Contents in the managed PDF bytes the server holds.
+def _managed_pdf_annotations(page, work_id):
+    """Every annotation of page 1 in the managed PDF bytes the server holds, as PyMuPDF reads it.
 
     Read through the server's own PDF route, so the bytes are the ones the
     store names on either backend (a file under ``pdfs/`` on SQLite, a
@@ -3369,9 +3369,23 @@ def _managed_pdf_annotation_contents(page, work_id):
     )
     doc = pymupdf.open(stream=base64.b64decode(encoded), filetype="pdf")
     try:
-        return [a.info.get("content", "") for a in doc[0].annots()]
+        return [
+            {
+                "name": a.info.get("id", ""),
+                "content": a.info.get("content", ""),
+                "author": a.info.get("title", ""),
+                "created": a.info.get("creationDate", ""),
+                "flags": a.flags,
+            }
+            for a in doc[0].annots()
+        ]
     finally:
         doc.close()
+
+
+def _managed_pdf_annotation_contents(page, work_id):
+    """Every annotation /Contents in the managed PDF bytes the server holds."""
+    return [a["content"] for a in _managed_pdf_annotations(page, work_id)]
 
 
 def _viewer_annotation_ids(page):
@@ -3671,6 +3685,57 @@ class PdfAnnotationUndoTests(_BrowserE2E):
         self.assertIn(ann_id, _viewer_annotation_ids(page))
         _wait_pdf_annotation_ops_drained(page, work_id)
         self.assertIsNotNone(_server_annotation(page, work_id, ann_id))
+
+
+class PdfAnnotationLoadFidelityTests(_BrowserE2E):
+    """The managed PDF holds a loaded annotation as PRKS stored it, not as this reader would make it."""
+
+    def test_the_managed_pdf_keeps_the_stored_author_date_and_print_only_flags(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        self.assertNotEqual(page.evaluate("() => getPrksAnnotationAuthor()"), "Reader")
+        ann_id = page.evaluate(
+            """async (workId) => {
+                const id = crypto.randomUUID();
+                const rect = { origin: { x: 72, y: 600 }, size: { width: 160, height: 14 } };
+                const annotation = {
+                    id, type: 9, pageIndex: 0, rect, segmentRects: [rect],
+                    color: '#ffcd45', strokeColor: '#ffcd45', opacity: 1, blendMode: 1,
+                    contents: '', author: 'Reader', created: '2020-01-02T03:04:05.000Z',
+                    flags: ['print', 'noView'],
+                };
+                await window.prksSavePdfAnnotationDurably(
+                    workId,
+                    { annotation_id: id, annotation },
+                    { annotation_id: id, present: false, revision: 0, annotation: null },
+                );
+                return id;
+            }""",
+            work_id,
+        )
+        page.wait_for_function(
+            """(id) => {
+                const v = %s;
+                return !!v && (v.getAnnotations() || []).some(a => String(a.id) === id);
+            }"""
+            % _FOCUSED_VIEWER,
+            arg=ann_id,
+            timeout=30000,
+        )
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+
+        stored = [a for a in _managed_pdf_annotations(page, work_id) if a["name"] == ann_id]
+        self.assertEqual(len(stored), 1, _managed_pdf_annotations(page, work_id))
+        self.assertEqual(stored[0]["author"], "Reader")
+        self.assertTrue(stored[0]["created"].startswith("D:20200102030405"), stored[0]["created"])
+        # PDF annotation flags: 4 is Print, 32 is NoView.
+        self.assertEqual(stored[0]["flags"], 4 | 32)
 
 
 class PdfTouchSelectionTests(_BrowserE2E):

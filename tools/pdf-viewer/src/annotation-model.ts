@@ -32,7 +32,10 @@ export interface EngineRecord {
     strokeWidth?: number | null;
     icon?: string | null;
     reply?: { to: Ref; type: string } | null;
+    invisible?: boolean;
     print?: boolean;
+    noView?: boolean;
+    toggleNoView?: boolean;
     noZoom?: boolean;
     noRotate?: boolean;
     hidden?: boolean;
@@ -127,7 +130,19 @@ export function annotationId(record: Pick<EngineRecord, 'nm' | 'ref'>): string {
     return `pdf-index-${page}-${ref.baseIndex ?? 'x'}`;
 }
 
-const FLAGS = ['print', 'noZoom', 'noRotate', 'hidden', 'readOnly', 'locked', 'lockedContents'] as const;
+/** The PDF annotation flags, in bit order, as PRKS stores them by name. */
+const FLAGS = [
+    'invisible',
+    'hidden',
+    'print',
+    'noZoom',
+    'noRotate',
+    'noView',
+    'readOnly',
+    'locked',
+    'toggleNoView',
+    'lockedContents',
+] as const;
 
 function flags(record: EngineRecord): string[] {
     return FLAGS.filter((name) => !!record[name]);

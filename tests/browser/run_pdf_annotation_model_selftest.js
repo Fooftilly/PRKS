@@ -71,6 +71,16 @@ check('a date with a zone keeps it', prks.modified.toISOString(), '2026-12-10T06
 check('a reply names its parent', prks.inReplyToId, 'parent');
 check('the engine blend mode is the stored number', prks.blendMode, 1);
 
+const printOnly = { ...mark(1), flags: ['print', 'noView'] };
+check('a print-only mark stays hidden on screen when drawn again',
+    [toDraft(printOnly).print, toDraft(printOnly).noView, toDraft(printOnly).invisible, toDraft(printOnly).toggleNoView],
+    [true, true, false, false]);
+const printOnlyRecord = { ref: { kind: 'objectNumber', objectNumber: 12 }, nm: 'p', subtype: 'highlight',
+    rect: { x: 1, y: 2, width: 3, height: 4 }, print: true, noView: true };
+check('a print-only record keeps its flags in bit order', toPrks(printOnlyRecord, 0).flags, ['print', 'noView']);
+check('a record that lost noView does not hold a print-only write',
+    holdsWritten({ ...printOnlyRecord, noView: false }, toDraft(printOnly)), false);
+
 const pageRef = { kind: 'objectNumber', objectNumber: 3 };
 const two = { ...mark(1), segmentRects: [box(10, 20, 30, 5), box(8, 26, 20, 5)], author: 'Ana',
     created: new Date('2020-01-02T03:04:05Z'), modified: '2021-05-06T07:08:09' };
