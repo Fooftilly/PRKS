@@ -209,7 +209,7 @@ class FrontendOfflinePdfViewerTests(unittest.TestCase):
         # cancels the retry timer) asks for it again.
         drain = src[src.index("async function drainFlushQueue"):]
         self.assertIn("syncState.pendingChanges = queueRequested || persisted === PDF_PASS_NOT_WRITTEN;", drain)
-        self.assertIn("const persisted = await exportAndPersistPdfCopy(replaceGen);\n        return persisted === true;", pass_src)
+        self.assertEqual(pass_src.count("exportAndPersistPdfCopy("), 1)
 
     def test_a_failed_local_edit_is_kept_until_saved_or_abandoned(self):
         """#401: no flush (durable or legacy) clears 'local_save_failed'; the
@@ -219,10 +219,7 @@ class FrontendOfflinePdfViewerTests(unittest.TestCase):
         self.assertIn("return syncState.lastError === 'local_save_failed';", keeps)
         self.assertIn("runtime._onAnnotationPopupClosed = function (annId)", src)
         self.assertIn("if (forgetLocalSaveFailure(annId)) renderSyncIndicator();", src)
-        legacy = src[src.index("// Legacy: the viewer took this edit"):src.index("void requestFlush('annotation-event');")]
-        self.assertIn("settleLocalSaveFailure(", legacy)
-        # The event may carry only the id: read the comment from the viewer.
-        self.assertIn("prksFindViewerAnnotation(liveAnnotationViewer(), legacyAnnId)", legacy)
+        self.assertNotIn("requestFlush('annotation-event')", src)
         # Materialization never exports an annotation that failed to save;
         # it keeps the claim inside the locked section until that settles.
         pass_src = src[src.index("async function runWorkAnnotationAndPdfPersistencePass"):src.index("async function drainFlushQueue")]
@@ -303,14 +300,18 @@ class FrontendOfflinePdfViewerTests(unittest.TestCase):
                 snippet,
                 "%s must check capability" % fn_name,
             )
-            self.assertIn("prksOfflineGuardMutation", snippet, "%s must retain legacy online guard" % fn_name)
+            # Only the durable queue saves markup, offline or online.
+            self.assertNotIn("prksOfflineGuardMutation", snippet)
+        allowed = src[src.index("function prksPdfUserMutationStillAllowed(pdf)"):]
+        allowed = allowed[: allowed.index("\n}\n")]
+        self.assertIn("if (pdf.annotationMutationDurable !== true) return false;", allowed)
 
     def test_sidebar_row_delete_is_guarded(self):
         src = _read(_WORKS_PDF)
         at = src.index("window.deletePdfAnnotationFromList = async function")
         snippet = src[at : at + 2500]
         self.assertIn("prksPdfUserMutationStillAllowed", snippet)
-        self.assertIn("prksOfflineGuardMutation", snippet)
+        self.assertNotIn("prksOfflineGuardMutation", snippet)
 
     def test_vendor_handle_exposes_set_mutation_enabled(self):
         types_path = os.path.join(_PROJECT_DIR, "tools", "pdf-viewer", "src", "types.ts")
@@ -455,12 +456,12 @@ class FrontendOfflinePdfViewerTests(unittest.TestCase):
 
     def test_a_save_is_confirmed_by_its_answers_alone(self):
         """No save-confirm poll (#1331): each POST answers after its commit,
-        and a legacy pass counts as saved only once its PDF POST succeeded."""
+        and a pass counts as saved only once its PDF POST succeeded."""
         src = _read(_WORKS_PDF)
         self.assertNotIn("save-confirm", src)
         self.assertNotIn("save_token", src)
-        drain = src[src.index("async function drainFlushQueue"):]
-        self.assertIn("if (!runtime.annotationMutationDurable && persisted !== true) {", drain)
+        drain = src[src.index("async function drainFlushQueue"):src.index("function requestFlush(")]
+        self.assertRegex(drain, r"if \(persisted === true\) \{\s*syncState\.lastConfirmedToken = saveToken;")
 
 
 if __name__ == "__main__":
