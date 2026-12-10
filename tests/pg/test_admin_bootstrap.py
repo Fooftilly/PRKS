@@ -29,7 +29,7 @@ from backend.storage.root_marker import MARKER_FILENAME
 from tests.pg.harness import fetch_one
 from tests.pg.test_root_pairing import RootPairingTestCase
 
-PASSWORD = "an owner passphrase"
+PASSWORD = "a long operator passphrase"
 
 
 class _Tty(io.StringIO):
@@ -449,7 +449,7 @@ class AdminBootstrapTests(RootPairingTestCase):
         self.password_file = self.secret_file("nul-password", "pass\x00word\n")
         done = self.complete_with_file()
         self.assertEqual(done.code, 1)
-        self.assertIn("cannot contain a NUL character", done.err)
+        self.assertIn("without control characters", done.err)
         self.assertNotIn("pass", done.err.replace("password", ""))
         self.assertNotEqual(self.setup_state(), "ready")
         self.assertIsNotNone(self.outstanding_digest())  # the token was not spent

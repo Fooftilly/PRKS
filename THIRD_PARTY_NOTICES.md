@@ -34,6 +34,12 @@ from [upstream PDFium](https://pdfium.googlesource.com/pdfium/), as shipped
 by the [EmbedPDF runtime fork](https://github.com/embedpdf/runtime).
 Generated JavaScript and WebAssembly are not relicensed by the PRKS root license.
 
+## Bundled data
+
+| Data | Source and notice |
+| --- | --- |
+| Breached password list (`backend/domain/identity/common_passwords.txt.gz`) | Entries of 15 or more characters from the xato.net 10 million password list in [SecLists](https://github.com/danielmiessler/SecLists), case-folded; [MIT license](backend/domain/identity/common_passwords.LICENSE). Built by `scripts/build_common_passwords.py` |
+
 ## Packages installed separately
 
 Runtime Python dependencies are pinned in [requirements.txt](requirements.txt):

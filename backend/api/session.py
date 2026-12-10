@@ -18,8 +18,17 @@ either runs the route (:class:`Admitted`) or sends the :class:`Reply`.
   instance, user, Library (id, name, role, ``epoch``) and expiry, the scope
   key of §10.3. It also refreshes the session cookie's lifetime.
 
-In loopback-owner mode there is no login or logout (404); every request acts
-as the owner.
+- ``POST /api/account/password`` ``{"current_password", "new_password"}``:
+  the signed-in member changes their own password
+  (:func:`credentials.change_password`). 200 ends every session of the user
+  and sets a new ``prks_session`` for this browser; 403
+  ``current_password_invalid``; 400 ``password_refused`` with the policy
+  ``reason``; 409 ``password_changed`` when another change won; 429
+  ``too_many_attempts`` with ``Retry-After`` (the login limiter's account
+  and address keys).
+
+In loopback-owner mode there is no login, logout or password change (404);
+every request acts as the owner.
 
 **Every other ``/api/`` route** needs a live session for the one Library this
 process serves (401), then ``authorize()`` for the route's capability in its
@@ -72,8 +81,9 @@ from backend.web.http import Headers
 from typing import Any, Optional, Union
 
 from backend.db.errors import DatabaseError, TransientDatabaseError
-from backend.domain.identity import sessions
+from backend.domain.identity import credentials, sessions
 from backend.domain.identity.authorization import AccessRefused, Capability, Refusal
+from backend.domain.identity.credentials import ChangeOutcome
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.login import DEVICE_TOKEN_LIFETIME, LoginOutcome, login
 from backend.domain.identity.login_limiter import ClientAddress
@@ -91,6 +101,7 @@ EPOCH_HEADER = "PRKS-Library-Epoch"
 LOGIN_PATH = "/api/login"
 LOGOUT_PATH = "/api/logout"
 SESSION_PATH = "/api/session"
+PASSWORD_PATH = "/api/account/password"
 
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _READ_METHODS = frozenset({"GET", "HEAD"})
@@ -456,16 +467,52 @@ def _logout(auth: WebAuth, request: HttpRequest) -> Reply:
     return Reply(200, {"signed_out": True}, (_cleared_session_cookie(auth, request),))
 
 
+def _change_password(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
+    try:
+        session = _principal(auth, request)
+        if session is None:
+            return _refused(Refusal.NOT_AUTHENTICATED)
+        # A member of the served Library, as for any other route.
+        library_query(auth.db, RequestContext.for_session(session), _current_epoch)
+    except AccessRefused as exc:
+        return _refused(exc.refusal)
+    except DatabaseError:
+        return _UNAVAILABLE
+    data = request.read_json()
+    if isinstance(data, _Answered):
+        return data
+    if not isinstance(data, dict):
+        return _error(400, "invalid_request")
+    try:
+        client = _client(auth, request)
+    except ValueError:
+        return _error(400, "invalid_request")
+    result = credentials.change_password(
+        auth.db, session, data.get("current_password"), data.get("new_password"),
+        client=client, limits=auth.settings.limits, idle=auth.settings.idle, hasher=auth.hasher,
+    )
+    if result.outcome is ChangeOutcome.THROTTLED:
+        return _error(429, result.outcome.value, (("Retry-After", str(result.retry_after_seconds or 1)),))
+    if result.outcome is ChangeOutcome.PASSWORD_REFUSED:
+        return Reply(400, {"error": result.outcome.value, "reason": result.refusal})
+    if result.outcome is not ChangeOutcome.CHANGED or result.session is None:
+        return _error(result.http_status, result.outcome.value)
+    token = result.session.token.reveal()
+    return Reply(200, {"changed": True}, (_session_cookie(auth, request, token, result.session.expires_at),))
+
+
 def _identity_route(auth: WebAuth, request: HttpRequest) -> Optional[Outcome]:
     path, method = request.path, request.method
     if path == SESSION_PATH:
         return _get_session(auth, request) if method in _READ_METHODS else _error(405, "method_not_allowed")
-    if path not in (LOGIN_PATH, LOGOUT_PATH):
+    if path not in (LOGIN_PATH, LOGOUT_PATH, PASSWORD_PATH):
         return None
     if auth.mode is AuthMode.LOOPBACK_OWNER:
         return _error(404, "not_found")
     if method != "POST":
         return _error(405, "method_not_allowed")
+    if path == PASSWORD_PATH:
+        return _change_password(auth, request)
     return _login(auth, request) if path == LOGIN_PATH else _logout(auth, request)
 
 

@@ -1,0 +1,108 @@
+import { VueQueryPlugin } from '@tanstack/vue-query'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createPrksQueryClient } from '../../query/client'
+import { activateSettingsCategory, resetSettingsNavigationForTests } from './navigation'
+import SettingsAccount from './SettingsAccount.vue'
+
+const SESSION = { auth_mode: 'session' }
+const CURRENT = 'the current long passphrase'
+const NEXT = 'a fresh and long passphrase'
+
+const mounted: VueWrapper[] = []
+
+afterEach(() => {
+  for (const wrapper of mounted.splice(0)) wrapper.unmount()
+  resetSettingsNavigationForTests()
+  vi.unstubAllGlobals()
+})
+
+type Answer = { status: number; body: unknown }
+
+function answers(change: Answer, session: unknown = SESSION): ReturnType<typeof vi.fn> {
+  const fetchMock = vi.fn(async (url: string) => {
+    const { status, body } = String(url).endsWith('/api/session') ? { status: 200, body: session } : change
+    return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+async function mountPanel(): Promise<VueWrapper> {
+  activateSettingsCategory('account')
+  const wrapper = mount(SettingsAccount, {
+    global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
+  })
+  mounted.push(wrapper)
+  await flushPromises()
+  return wrapper
+}
+
+async function fill(wrapper: VueWrapper, current = CURRENT, next = NEXT, again = next): Promise<void> {
+  await wrapper.get('#prks-account-current').setValue(current)
+  await wrapper.get('#prks-account-new').setValue(next)
+  await wrapper.get('#prks-account-again').setValue(again)
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+}
+
+function sentBodies(fetchMock: ReturnType<typeof vi.fn>): unknown[] {
+  return fetchMock.mock.calls
+    .filter(([url]) => String(url).endsWith('/api/account/password'))
+    .map(([, init]) => JSON.parse(String((init as RequestInit).body)))
+}
+
+describe('SettingsAccount', () => {
+  it('reads nothing until the Account category opens', async () => {
+    const fetchMock = answers({ status: 200, body: { changed: true } })
+    mount(SettingsAccount, { global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] } })
+    await flushPromises()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('changes the password and clears every field', async () => {
+    const fetchMock = answers({ status: 200, body: { changed: true } })
+    const wrapper = await mountPanel()
+    expect(wrapper.get('#prks-account-current').attributes('autocomplete')).toBe('current-password')
+    expect(wrapper.get('#prks-account-new').attributes('autocomplete')).toBe('new-password')
+    await fill(wrapper)
+    expect(sentBodies(fetchMock)).toEqual([{ current_password: CURRENT, new_password: NEXT }])
+    expect(wrapper.text()).toContain('Password changed. Other browsers and devices are signed out.')
+    for (const id of ['#prks-account-current', '#prks-account-new', '#prks-account-again']) {
+      expect((wrapper.get(id).element as HTMLInputElement).value).toBe('')
+    }
+  })
+
+  it('checks the fields before sending', async () => {
+    const fetchMock = answers({ status: 200, body: { changed: true } })
+    const wrapper = await mountPanel()
+    await fill(wrapper, '', 'too short', 'too short')
+    expect(wrapper.get('#prks-account-current-error').text()).toBe('Enter your current password.')
+    expect(wrapper.get('#prks-account-new-error').text()).toBe('Use at least 15 characters.')
+    await fill(wrapper, CURRENT, NEXT, `${NEXT}!`)
+    expect(wrapper.get('#prks-account-again-error').text()).toBe('The two new passwords differ.')
+    expect(sentBodies(fetchMock)).toEqual([])
+  })
+
+  it.each([
+    [{ status: 403, body: { error: 'current_password_invalid' } }, '#prks-account-current-error', 'The current password is wrong.'],
+    [{ status: 400, body: { error: 'password_refused', reason: 'password_common' } }, '#prks-account-new-error',
+      'This password is on a list of breached passwords. Choose another.'],
+    [{ status: 400, body: { error: 'password_refused', reason: 'password_context' } }, '#prks-account-new-error',
+      'This password is too close to the login, a name or PRKS. Choose another.'],
+  ])('shows a refusal by its field', async (change, field, message) => {
+    answers(change)
+    const wrapper = await mountPanel()
+    await fill(wrapper)
+    expect(wrapper.get(field).text()).toBe(message)
+    expect(wrapper.text()).not.toContain('Password changed')
+  })
+
+  it('says when there is no password to change', async () => {
+    const fetchMock = answers({ status: 200, body: { changed: true } }, { auth_mode: 'loopback-owner' })
+    const wrapper = await mountPanel()
+    expect(wrapper.find('#prks-account-loopback').exists()).toBe(true)
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(sentBodies(fetchMock)).toEqual([])
+  })
+})

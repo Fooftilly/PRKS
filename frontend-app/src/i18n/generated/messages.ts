@@ -2,6 +2,13 @@
 
 /** Every message key and the parameters it takes. `never` means no parameters. */
 export interface MessageParams {
+  'account.password.common': never
+  'account.password.context': never
+  'account.password.help': never
+  'account.password.invalid': never
+  'account.password.required': never
+  'account.password.tooLong': never
+  'account.password.tooShort': never
   'aliases.add': never
   'aliases.aliases': never
   'aliases.canonical': { name: string | number }
@@ -1984,6 +1991,25 @@ export interface MessageParams {
   'search.title.queryPublisher': { publisher: string | number; q: string | number }
   'search.title.tag': { tag: string | number }
   'search.unsavable': never
+  'settings.account.again': never
+  'settings.account.change': never
+  'settings.account.changed': never
+  'settings.account.changedElsewhere': never
+  'settings.account.changing': never
+  'settings.account.current': never
+  'settings.account.currentWrong': never
+  'settings.account.differ': never
+  'settings.account.enterCurrent': never
+  'settings.account.failed': never
+  'settings.account.loadFailed': never
+  'settings.account.loading': never
+  'settings.account.loopback': never
+  'settings.account.new': never
+  'settings.account.passwordHeading': never
+  'settings.account.passwordHint': never
+  'settings.account.signedOut': never
+  'settings.account.title': never
+  'settings.account.tooMany': never
   'settings.backup.choose': never
   'settings.backup.chooseFirst': never
   'settings.backup.createHeading': never
@@ -2020,6 +2046,7 @@ export interface MessageParams {
   'settings.backup.verify': never
   'settings.backup.verifying': never
   'settings.categories': never
+  'settings.category.account': never
   'settings.category.backup': never
   'settings.category.deployment': never
   'settings.category.diagnostics': never
@@ -2234,7 +2261,6 @@ export interface MessageParams {
   'setup.error.displayNameRefused': never
   'setup.error.displayNameTooLong': never
   'setup.error.enterLogin': never
-  'setup.error.enterPassword': never
   'setup.error.enterToken': never
   'setup.error.failed': never
   'setup.error.folderChosen': never
@@ -2246,8 +2272,6 @@ export interface MessageParams {
   'setup.error.loginTooLong': never
   'setup.error.notToken': never
   'setup.error.origin': never
-  'setup.error.passwordRefused': never
-  'setup.error.passwordTooLong': never
   'setup.error.passwordsDiffer': never
   'setup.error.refused': never
   'setup.error.retryIn': { count: number }

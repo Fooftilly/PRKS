@@ -1,0 +1,192 @@
+"""Password change over HTTP and operator reset (#1781; ``backend/domain/identity/credentials.py``)."""
+
+from __future__ import annotations
+
+import threading
+from typing import Any
+from unittest import mock
+
+from backend.domain.identity import credentials, passwords
+from backend.domain.identity.login_limiter import LoginLimits
+from backend.domain.identity.password_policy import PasswordRefused
+from backend.domain.identity.secret_tokens import SessionToken
+from tests.pg.http_fixtures import HttpAuthTestCase
+from tests.pg.identity_fixtures import PASSWORD, IdentityTestCase
+
+NEW = "a brand new passphrase for this account"
+PATH = "/api/account/password"
+
+
+class PasswordChangeHttpTests(HttpAuthTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.serve()
+
+    def change(self, cookies: Any, current: object = PASSWORD, new: object = NEW, **kwargs: Any):
+        return self.call("POST", PATH, body={"current_password": current, "new_password": new},
+                         cookies=cookies, **kwargs)
+
+    def stored_hash(self, user_id: str) -> str:
+        return self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (user_id,))[0]["password_hash"]
+
+    def test_a_change_ends_every_session_and_keeps_this_browser_signed_in(self) -> None:
+        other = self.session_cookie()
+        mine = self.session_cookie()
+        self.sign_in()  # a login device on file
+        res = self.change(mine)
+        self.assertEqual(res.status, 200, res.raw)
+        self.assertEqual(res.body, {"changed": True})
+        fresh = {"prks_session": res.cookies["prks_session"]["value"]}
+        self.assertNotEqual(fresh, mine)
+        for old in (mine, other):
+            self.assertEqual(self.call("GET", "/api/session", cookies=old).status, 401)
+        self.assertEqual(self.call("GET", "/api/session", cookies=fresh).status, 200)
+        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.login_device_tokens")[0]["n"], 0)
+        self.assertEqual(self.sign_in().status, 401)
+        self.assertEqual(self.sign_in(password=NEW).status, 200)
+        self.assertNotIn(NEW, self.logs.getvalue())
+        self.assertNotIn(NEW, res.text)
+
+    def test_a_wrong_current_password_changes_nothing_and_counts(self) -> None:
+        cookies = self.session_cookie()
+        before = self.stored_hash(self.owner)
+        res = self.change(cookies, current="not the passphrase at all")
+        self.assertEqual((res.status, res.body), (403, {"error": "current_password_invalid"}))
+        self.assertEqual(self.stored_hash(self.owner), before)
+        self.assertEqual(self.call("GET", "/api/session", cookies=cookies).status, 200)
+        # The sign-in counted the address once and cleared its account count.
+        self.assertEqual(self.attempts(), {"acct:owner": 1, "ip:127.0.0.1": 2})
+
+    def test_a_refused_new_password_changes_nothing(self) -> None:
+        cookies = self.session_cookie()
+        before = self.stored_hash(self.owner)
+        cases = {"short": "password_too_short", "123456789qwerty": "password_common",
+                 "Owner Owner Owner 1": "password_context", "": "password_empty",
+                 "x" * 1025: "password_too_long", "tab\there passphrase": "password_invalid"}
+        for new, reason in cases.items():
+            with self.subTest(reason=reason):
+                res = self.change(cookies, new=new)
+                self.assertEqual((res.status, res.body), (400, {"error": "password_refused", "reason": reason}))
+        self.assertEqual(self.stored_hash(self.owner), before)
+        self.assertEqual(self.call("GET", "/api/session", cookies=cookies).status, 200)
+
+    def test_throttled_after_the_account_limit(self) -> None:
+        self.serve(self.settings(limits=LoginLimits(account=2)))
+        cookies = self.session_cookie()
+        for _ in range(2):
+            self.assertEqual(self.change(cookies, current="wrong wrong wrong!").status, 403)
+        checked = self.hasher.verifies
+        res = self.change(cookies)
+        self.assertEqual(res.status, 429)
+        self.assertTrue(res.header("Retry-After"))
+        self.assertEqual(self.hasher.verifies, checked)  # refused before any Argon2 check
+        self.assertTrue(passwords.verify_password(self.stored_hash(self.owner), PASSWORD))
+
+    def test_refused_without_a_session_or_from_another_origin(self) -> None:
+        before = self.stored_hash(self.owner)
+        self.assertEqual(self.change(None).status, 401)
+        cookies = self.session_cookie()
+        self.assertEqual(self.change(cookies, origin="http://evil.example").status, 403)
+        self.assertEqual(self.call("GET", PATH, cookies=cookies).status, 405)
+        self.assertEqual(self.call("POST", PATH, body=["x"], cookies=cookies).status, 400)
+        self.assertEqual(self.stored_hash(self.owner), before)
+
+    def test_a_reader_changes_only_their_own_password(self) -> None:
+        reader = self.user("Reader", library=self.lib, role="reader")
+        owner_hash = self.stored_hash(self.owner)
+        res = self.change(self.session_cookie("Reader"))
+        self.assertEqual(res.status, 200, res.raw)
+        self.assertEqual(self.stored_hash(self.owner), owner_hash)
+        self.assertTrue(passwords.verify_password(self.stored_hash(reader), NEW))
+
+    def test_a_session_of_another_library_is_refused(self) -> None:
+        elsewhere = self.user("Elsewhere")  # a member of another Library only
+        before = self.stored_hash(elsewhere)
+        token = SessionToken.new()
+        other_lib = self.run_sql(
+            "SELECT library_id FROM prks.library_memberships WHERE user_id = %s", (elsewhere,))[0]["library_id"]
+        self.run_sql(
+            "INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at) "
+            "VALUES (%s, %s, %s, now() + interval '1 day')", (token.digest, elsewhere, other_lib))
+        self.assertEqual(self.change({"prks_session": token.reveal()}).status, 401)
+        self.assertEqual(self.stored_hash(elsewhere), before)
+
+    def test_loopback_owner_mode_has_no_password_change(self) -> None:
+        from backend.domain.identity.web_start import AuthMode
+
+        self.serve(self.settings(mode=AuthMode.LOOPBACK_OWNER))
+        self.assertEqual(self.change(None).status, 404)
+
+
+class PasswordChangeDomainTests(IdentityTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.owner = self.user("Owner")
+        self.lib = self.run_sql(
+            "SELECT library_id FROM prks.library_memberships WHERE user_id = %s", (self.owner,))[0]["library_id"]
+
+    def session(self) -> Any:
+        from backend.domain.identity import sessions
+
+        new = self.db.command(lambda tx: sessions.create_session(tx, user_id=self.owner, library_id=self.lib))
+        return sessions.resolve_session(self.db, new.token.reveal())
+
+    def change(self, session: Any, new: str = NEW) -> credentials.ChangeResult:
+        from tests.pg.identity_fixtures import CLIENT
+
+        return credentials.change_password(self.db, session, PASSWORD, new, client=CLIENT, hasher=self.hasher)
+
+    def test_a_concurrent_change_wins_and_the_other_writes_nothing(self) -> None:
+        first, second = self.session(), self.session()
+        barrier = threading.Barrier(2, timeout=30)
+        real = passwords.hash_password
+
+        def slow_hash(password: str, **kwargs: Any) -> str:
+            result = real(password, **kwargs)
+            barrier.wait()
+            return result
+
+        results: dict[str, credentials.ChangeResult] = {}
+        with mock.patch.object(passwords, "hash_password", side_effect=slow_hash):
+            threads = [
+                threading.Thread(target=lambda: results.__setitem__("a", self.change(first, NEW))),
+                threading.Thread(target=lambda: results.__setitem__("b", self.change(second, NEW + " two"))),
+            ]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+        outcomes = sorted(r.outcome.value for r in results.values())
+        self.assertEqual(outcomes, ["changed", "password_changed"])
+        winner = next(k for k, r in results.items() if r.outcome is credentials.ChangeOutcome.CHANGED)
+        stored = self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (self.owner,))[0]["password_hash"]
+        self.assertTrue(passwords.verify_password(stored, NEW if winner == "a" else NEW + " two"))
+        live = self.run_sql("SELECT count(*) AS n FROM prks.sessions WHERE revoked_at IS NULL")[0]["n"]
+        self.assertEqual(live, 1)
+
+    def test_a_disabled_account_cannot_change(self) -> None:
+        session = self.session()
+        self.run_sql("UPDATE prks.users SET disabled_at = now()")
+        self.assertIs(self.change(session).outcome, credentials.ChangeOutcome.NOT_AUTHENTICATED)
+
+    def test_reset_sets_the_password_and_ends_every_session(self) -> None:
+        self.session()
+        self.session()
+        self.run_sql("INSERT INTO prks.login_attempts (key, attempts, window_start) VALUES ('acct:owner', 5, now())")
+        self.assertEqual(credentials.reset_password(self.db, "OWNER", NEW, hasher=self.hasher), 2)
+        stored = self.run_sql("SELECT password_hash FROM prks.users")[0]["password_hash"]
+        self.assertTrue(passwords.verify_password(stored, NEW))
+        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.sessions WHERE revoked_at IS NULL")[0]["n"], 0)
+        self.assertEqual(self.attempts(), {})
+
+    def test_reset_refuses_a_weak_password_and_an_unknown_or_disabled_account(self) -> None:
+        before = self.everything_stored()
+        with self.assertRaises(PasswordRefused) as caught:
+            credentials.reset_password(self.db, "Owner", "Owner password 1", hasher=self.hasher)
+        self.assertEqual(caught.exception.reason, "password_context")
+        self.assertIsNone(credentials.reset_password(self.db, "Nobody", NEW, hasher=self.hasher))
+        self.run_sql("UPDATE prks.users SET disabled_at = now()")
+        disabled = self.everything_stored()
+        self.assertIsNone(credentials.reset_password(self.db, "Owner", NEW, hasher=self.hasher))
+        self.assertEqual(self.everything_stored(), disabled)
+        self.assertNotEqual(before, disabled)

@@ -44,7 +44,7 @@ from argon2 import PasswordHasher
 
 from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
-from backend.domain.identity import bootstrap_tokens, passwords, root_pairing, sessions
+from backend.domain.identity import bootstrap_tokens, password_policy, passwords, root_pairing, sessions
 from backend.domain.identity.bootstrap_tokens import BootstrapToken
 from backend.domain.identity.errors import RootPairingRefused
 from backend.domain.identity.sessions import NewSession
@@ -78,6 +78,16 @@ class SetupInputError(ValueError):
         super().__init__(reason)
         self.reason = reason
         self.field = field_name
+
+
+_PASSWORD_REASONS = {
+    password_policy.EMPTY: "required",
+    password_policy.INVALID: "invalid",
+    password_policy.TOO_LONG: "too_long",
+    password_policy.TOO_SHORT: "too_short",
+    password_policy.COMMON: "common",
+    password_policy.CONTEXT: "context",
+}
 
 
 class SetupBusy(Exception):
@@ -147,12 +157,13 @@ def parse_request(data: object) -> SetupRequest:
     display_name = _text(data.get("display_name"), "display_name", required=False) or login
     library_name = _text(data.get("library_name"), "library_name", required=False) or DEFAULT_LIBRARY_NAME
     password = data.get("password")
-    if not isinstance(password, str) or not password:
-        raise SetupInputError("required", "password")
-    if len(password.encode("utf-8", "surrogatepass")) > passwords.MAX_PASSWORD_BYTES:
-        raise SetupInputError("too_long", "password")
-    if not passwords.usable_password(password):
-        raise SetupInputError("invalid", "password")
+    try:
+        password_policy.check_new_password(
+            password, context=password_policy.context_words(login, display_name, library_name)
+        )
+    except password_policy.PasswordRefused as exc:
+        raise SetupInputError(_PASSWORD_REASONS[exc.reason], "password") from None
+    assert isinstance(password, str)
     return SetupRequest(token, login, display_name, password, library_name)
 
 

@@ -132,10 +132,11 @@ and the backup files.
 | Pathway | Who | Strength | Controls | Doc |
 | --- | --- | --- | --- | --- |
 | `POST /api/login` | Any account | Password (single factor) | Argon2id, attempt limits by account, address and login device, uniform failure, Origin check | `docs/login-security.md` |
+| `POST /api/account/password` | Signed-in member, for their own account | Session plus the current password | Login limiter (account and address), password policy, every session and login device ended, Origin check | `docs/login-security.md` |
 | Session cookie | Signed-in browser | 256-bit reference token | Server-side row, idle expiry, revocation, Library match | `docs/login-security.md` |
 | `POST /api/setup` | First-run owner | One-time setup token | Single use, expiry, refused-token limit, same-origin check; answers 409 after setup | `docs/admin-bootstrap.md` |
 | `loopback-owner` | Testing instance only | None (loopback peer) | Refuses to start without `--testing` and a loopback bind; refuses non-loopback peers | `docs/login-security.md` |
-| Admin CLI (`python -m backend.domain.identity.admin`, `prks_app.py admin`) | Host operator | Host account and database credential | Root pairing check, start check | `docs/admin-bootstrap.md` |
+| Admin CLI (`python -m backend.domain.identity.admin`, `prks_app.py admin`) | Host operator | Host account and database credential | Root pairing check, start check; `reset-password` applies the password policy and ends every session | `docs/admin-bootstrap.md`, `docs/login-security.md` |
 | Job worker | `worker` process | Job lease | `RequestContext.for_job`, `authorize()` on the job row | `docs/job-worker.md` |
 
 There is no other pathway. `tests/pg/test_http_authorization_matrix.py`
@@ -206,12 +207,12 @@ exception on a recorded date; none so far), **Planned** (feature not built).
 | Id | STRIDE | Threat | Mitigation in code | Verification | Status | Owner |
 | --- | --- | --- | --- | --- | --- | --- |
 | T-AUTH-1 | S | Password guessing and credential stuffing | Attempt limits by account, address (`/64`), device; device tokens keep the owner in | `tests/pg/test_login_limiter.py`, `test_login.py` | Mitigated | |
-| T-AUTH-2 | I | Account enumeration by answer or timing | Uniform `invalid_credentials`; dummy Argon2id work | `tests/pg/test_login.py` | Mitigated (Argon2 parameter change caveat) | #1781 |
-| T-AUTH-3 | S | Weak, common or breached passwords | Non-empty, 1024-byte maximum only | None | Open | #1781 |
+| T-AUTH-2 | I | Account enumeration by answer or timing | Uniform `invalid_credentials`; dummy Argon2id work | `tests/pg/test_login.py` | Mitigated (a parameter change needs the timing review in `docs/login-security.md`) | |
+| T-AUTH-3 | S | Weak, common or breached passwords | One policy for every new password: 15 code points, bundled breached list, context words (`password_policy.py`); every hashing caller guarded | `tests/test_password_policy.py`, `tests/pg/test_web_setup.py`, `tests/pg/test_password_change.py` | Mitigated (passwords set before the policy stay until changed) | |
 | T-AUTH-4 | S | Stolen password with no second factor | None | None | Open | #1782 |
 | T-AUTH-5 | E | Setup token reuse or guessing to claim a new instance | One-time token, expiry, refused-token limit, Origin check, 409 after setup | `tests/pg/test_web_setup.py` | Mitigated | |
 | T-AUTH-6 | E | `loopback-owner` reachable from the network | Start refused without `--testing` and loopback bind; peer check | `tests/pg/test_web_start.py` | Mitigated | |
-| T-AUTH-7 | S | Lost or compromised password with no change or reset path | Operator unlock only | None | Open | #1781 |
+| T-AUTH-7 | S | Lost or compromised password with no change or reset path | Signed-in change with the current password, counted by the login limiter; operator `admin reset-password`; both end every session and login device | `tests/pg/test_password_change.py`, `tests/pg/test_admin_reset_password.py` | Mitigated (reset needs host access; no self-service recovery without e-mail) | |
 | T-SES-1 | S | Session token theft by script | `HttpOnly`, CSP without inline script, token never in a body | `tests/pg/test_http_session.py`, `tests/test_frontend_csp.py` | Mitigated | |
 | T-SES-2 | S | Session token theft on the network | `Secure` cookie and HSTS only under HTTPS (D4, D5) | `tests/pg/test_http_session.py` | Partial: no `__Host-` prefix | #1783 |
 | T-SES-3 | S | Long-lived stolen session | 30-day sliding idle expiry, revocation | `tests/pg/test_sessions.py` | Partial: no absolute lifetime, no session list | #1783 |
@@ -343,7 +344,7 @@ V9 and V10 become applicable then.
 
 | Id | Abuse case | Threats | Outcome today |
 | --- | --- | --- | --- |
-| A1 | Internet attacker sprays common passwords at a D4 instance | T-AUTH-1, T-AUTH-3 | Slowed by limits; a short password can still be guessed in time |
+| A1 | Internet attacker sprays common passwords at a D4 instance | T-AUTH-1, T-AUTH-3 | Slowed by limits; new passwords are 15 or more characters and not on the breached list. A password set before the policy stays until changed |
 | A2 | Former editor keeps using an old browser tab | T-AUTHZ-3 | Refused at the next command once the membership is gone; no UI to remove it (#1791) |
 | A3 | Editor uploads a PDF that loops MuPDF in the thumbnail renderer | T-DOC-1 | Holds a request thread; repeated requests exhaust the pool |
 | A4 | Editor names `http://169.254.169.254/` as a portrait URL | T-OUT-1 | Refused |
@@ -362,8 +363,8 @@ V9 and V10 become applicable then.
 Ranked by impact and likelihood for the D4 deployment, the riskiest
 supported one. The full ranked work list is `asvs-verification.md` §5.
 
-1. Single-factor, policy-free passwords on an Internet-facing instance
-   (T-AUTH-3, T-AUTH-4, T-AUTH-7).
+1. Single-factor passwords on an Internet-facing instance (T-AUTH-4). The
+   password policy, change and reset (T-AUTH-3, T-AUTH-7) are in place.
 2. Native document parsers in privileged processes (T-DOC-1, T-DOC-2),
    before OCR and LaTeX add more (T-OCR-1, T-TEX-*).
 3. Session lifecycle on shared devices (T-SES-3, T-SES-4, T-OFF-1).

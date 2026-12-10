@@ -189,6 +189,11 @@ python -m backend.domain.identity.admin bootstrap complete --root /srv/prks \
   deleted the configuration-directory token file, the next bootstrap command
   deletes that file while it refuses, but only when this database issued its
   token: another deployment sharing the directory keeps its file.
+- The owner password follows the password policy (at least 15 characters,
+  not a breached password, not built from the login, names or `prks`;
+  [login security](login-security.md), "Password policy"). Browser setup and
+  `complete` check it before the token is used, so a refused password spends
+  nothing.
 - Tokens and passwords never appear in output, logs or error messages. The one
   exception is the token printed once by `issue-token` on a terminal.
 - Token and password files must be regular files readable only by their owner

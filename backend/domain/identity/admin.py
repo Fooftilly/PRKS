@@ -1,7 +1,7 @@
 """``prks admin`` (``docs/postgresql-architecture.md`` §9.2, §9.3, §12; L-ID-1 #626).
 
 Run as ``python -m backend.domain.identity.admin …`` until the ``prks``
-entry point exists (L-D-1). Five commands:
+entry point exists (L-D-1). Six commands:
 
 ``unlock-login LOGIN --root ROOT`` deletes the account-wide (``acct:``) row
 of the login attempt limiter for the account named ``LOGIN`` (matched by its
@@ -10,6 +10,12 @@ while a guessing campaign keeps the limit tripped. Address and device rows
 are left alone. An unknown login is refused. Like every data-changing
 command it first runs the start check and bump against the bound data root
 (§11.1) and refuses a database that is not paired with it.
+
+``reset-password LOGIN --root ROOT [--password-file FILE]`` is the host
+operator's recovery for a forgotten password: it reads the new password
+(the file, else a hidden prompt typed twice), checks it against the password
+policy, stores it and ends every session and login device of the account
+(:func:`credentials.reset_password`). An unknown or disabled login is refused.
 
 ``rebuild-derived --root ROOT [--library ID] [--only search|text|research]``
 queues one ``derived.rebuild`` job per Library (every Library, or the one
@@ -75,7 +81,14 @@ from typing import Optional, TextIO
 from backend.db.config import load_database_config
 from backend.db.database import Database
 from backend.db.errors import DatabaseConfigError, DatabaseError
-from backend.domain.identity import bootstrap_tokens, login_limiter, passwords, root_pairing
+from backend.domain.identity import (
+    bootstrap_tokens,
+    credentials,
+    login_limiter,
+    password_policy,
+    passwords,
+    root_pairing,
+)
 from backend.domain.identity.bootstrap_tokens import BootstrapToken
 from backend.domain.identity.errors import RootPairingRefused
 from backend.domain.text_identity import UnsupportedTextError, identity_key
@@ -140,6 +153,14 @@ def _parser() -> argparse.ArgumentParser:
     unlock.add_argument("login", help="the account's login name")
     unlock.add_argument("--root", required=True, help="the bound PRKS data root")
     unlock.add_argument("--testing", action="store_true", help="a disposable testing instance")
+
+    reset = commands.add_parser(
+        "reset-password", help="set a new password for one account and end all of its sessions"
+    )
+    reset.add_argument("login", help="the account's login name")
+    reset.add_argument("--root", required=True, help="the bound PRKS data root")
+    reset.add_argument("--password-file", help="owner-only file holding the new password")
+    reset.add_argument("--testing", action="store_true", help="a disposable testing instance")
 
     rebuild = commands.add_parser(
         "rebuild-derived", help="queue the rebuild of the derived search, PDF text and research rows"
@@ -367,14 +388,18 @@ def _complete_token(environ: Mapping[str, str], io: _Io) -> BootstrapToken:
 
 
 def _complete_password(args: argparse.Namespace, io: _Io) -> str:
+    return _new_password(args, io, "Owner password")
+
+
+def _new_password(args: argparse.Namespace, io: _Io, label: str) -> str:
     if args.password_file:
         return _read_password_file(args.password_file)
     if not io.can_prompt():
         raise RootPairingRefused(
-            "password_missing", "No owner password: pass --password-file or run this on a terminal."
+            "password_missing", f"No {label.lower()}: pass --password-file or run this on a terminal."
         )
-    first = io.secret("Owner password: ")
-    second = io.secret("Owner password again: ")
+    first = io.secret(f"{label}: ")
+    second = io.secret(f"{label} again: ")
     if first != second:
         raise RootPairingRefused("password_mismatch", "The two passwords differ.")
     return first
@@ -423,9 +448,13 @@ def _complete(args: argparse.Namespace, environ: Mapping[str, str], db: Database
     root_pairing.check_owner_login(args.login)  # before any secret is asked for
     token = _complete_token(environ, io)
     password = _complete_password(args, io)
+    display_name = args.display_name or args.login
+    password_policy.check_new_password(
+        password, context=password_policy.context_words(args.login, display_name, args.library_name)
+    )
     owner = root_pairing.OwnerSpec(
         login_name=args.login,
-        display_name=args.display_name or args.login,
+        display_name=display_name,
         library_name=args.library_name,
         password_hash=passwords.hash_password(password),
     )
@@ -561,6 +590,44 @@ def _unlock_login(args: argparse.Namespace, db: Database, io: _Io) -> int:
     else:
         io.say("The account-wide login limit was not set; nothing to clear.")
     return EXIT_OK
+
+
+def _reset_password(args: argparse.Namespace, db: Database, io: _Io) -> int:
+    try:
+        identity_key(args.login)
+    except UnsupportedTextError:  # no stored login holds such text
+        io.refuse("No enabled account has that login.")
+        return EXIT_REFUSED
+    password = _new_password(args, io, "New password")
+    ended: list[Optional[int]] = []
+
+    def reset() -> int:
+        try:
+            ended.append(credentials.reset_password(db, args.login, password))
+        except DatabaseError:
+            io.refuse("The database could not be reached; nothing was changed.")
+            return EXIT_REFUSED
+        return EXIT_OK
+
+    try:
+        code = _started_root(args, db, reset)
+    except RootPairingRefused as exc:
+        if exc.reason == "setup_pending":
+            raise RootPairingRefused(
+                "setup_pending", "Setup is not complete; there is no account to reset."
+            ) from None
+        raise
+    if code != EXIT_OK:
+        return code
+    if ended[0] is None:
+        io.refuse("No enabled account has that login.")
+        return EXIT_REFUSED
+    io.say(f"Set the new password and signed out {_sessions(ended[0])}.")
+    return EXIT_OK
+
+
+def _sessions(n: int) -> str:
+    return "1 session" if n == 1 else f"{n} sessions"
 
 
 def _libraries(n: int) -> str:
@@ -769,8 +836,9 @@ def main(
     except DatabaseConfigError as exc:
         io.refuse(exc.message)
         return EXIT_USAGE
-    if args.command in ("unlock-login", "rebuild-derived", "check-consistency", "backup", "restore"):
-        run = {"unlock-login": _unlock_login, "rebuild-derived": _rebuild_derived,
+    if args.command in ("unlock-login", "reset-password", "rebuild-derived", "check-consistency", "backup",
+                        "restore"):
+        run = {"unlock-login": _unlock_login, "reset-password": _reset_password, "rebuild-derived": _rebuild_derived,
                "check-consistency": _check_consistency, "backup": _backup, "restore": _restore}[args.command]
         try:
             with db:

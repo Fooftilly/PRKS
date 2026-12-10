@@ -1,0 +1,11 @@
+{
+  "password": {
+    "help": "At least 15 characters. A long passphrase works well; any characters are allowed.",
+    "tooShort": "Use at least 15 characters.",
+    "tooLong": "This password is too long.",
+    "common": "This password is on a list of breached passwords. Choose another.",
+    "context": "This password is too close to the login, a name or PRKS. Choose another.",
+    "invalid": "This password cannot contain control characters such as a tab or a line break.",
+    "required": "Enter a password."
+  }
+}

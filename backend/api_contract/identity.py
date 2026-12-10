@@ -67,6 +67,28 @@ class SignedOut(BaseModel):
     signed_out: Literal[True]
 
 
+class PasswordChangeRequest(BaseModel):
+    model_config = _IGNORE
+    current_password: str
+    new_password: str = Field(description="At least 15 characters; checked against the password policy.")
+
+
+class PasswordChanged(BaseModel):
+    model_config = _FORBID
+    changed: Literal[True]
+
+
+class PasswordRefusal(BaseModel):
+    """A new password the policy refused."""
+
+    model_config = _FORBID
+    error: Literal["password_refused"]
+    reason: Literal[
+        "password_empty", "password_invalid", "password_too_short", "password_too_long",
+        "password_common", "password_context",
+    ]
+
+
 SetupStateName = Literal["unconfigured", "bootstrapping", "ready"]
 
 

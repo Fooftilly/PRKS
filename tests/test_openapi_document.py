@@ -61,6 +61,7 @@ class OpenApiDocumentTests(unittest.TestCase):
     def test_the_paths_admission_answers_are_not_routed(self) -> None:
         self.assertFalse(_ADMISSION & {(r.method, r.pattern) for r in ROUTES})
         self.assertEqual(_ADMISSION, {("POST", "/api/login"), ("POST", "/api/logout"), ("GET", "/api/session"),
+                                      ("POST", "/api/account/password"),
                                       ("HEAD", "/api/session"), ("GET", "/api/setup"), ("HEAD", "/api/setup"),
                                       ("POST", "/api/setup"), ("POST", "/api/setup/storage")})
 
@@ -80,6 +81,8 @@ class OpenApiDocumentTests(unittest.TestCase):
             with self.subTest(method=method, path=path):
                 if (method, path) in optional:
                     self.assertEqual(op["security"], [{"session": []}, {}])
+                elif (method, path) == ("POST", "/api/account/password"):
+                    self.assertEqual(op["security"], [{"session": []}])
                 elif (method, path) in _ADMISSION or not path.startswith("/api/"):
                     self.assertEqual(op["security"], [])
                 else:
