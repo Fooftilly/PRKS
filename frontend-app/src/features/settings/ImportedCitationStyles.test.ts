@@ -14,6 +14,7 @@ let styles: Array<{ id: string; title: string; created_at: string }>
 let importAnswer: { status: number; body: unknown }
 let closeAnswer: { status: number; body: unknown } | null
 let importGate: Promise<void> | null
+let closeGates: Array<Promise<void>>
 
 beforeEach(() => {
   resetImportedStylesForTests()
@@ -23,11 +24,14 @@ beforeEach(() => {
   importAnswer = { status: 201, body: { id: `custom-${'f'.repeat(32)}`, title: 'New Style', created_at: 'x' } }
   closeAnswer = null
   importGate = null
+  closeGates = []
   vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     const key = new Headers(init?.headers).get('PRKS-Request-Key')
     calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : null, key })
     if (path.startsWith('/api/request-outcomes/')) {
+      const gate = closeGates.shift()
+      if (gate) await gate
       const answer = closeAnswer ?? { status: 200, body: { request_key: path.split('/')[3], outcome: 'closed' } }
       return new Response(JSON.stringify(answer.body), { status: answer.status })
     }
@@ -259,5 +263,25 @@ describe('ImportedCitationStyles', () => {
     await flushPromises()
     expect(closes()).toEqual([imports()[0].key])
     expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(false)
+  })
+  it('keeps a newer held import when an older close answers last', async () => {
+    const wrapper = mount(ImportedCitationStyles)
+    await flushPromises()
+    openSettingsToLastCategory()
+    importAnswer = LOST
+    await pick(wrapper, new File(['<style/>'], 'house.csl'))
+    const key = imports()[0].key
+    let answerClose = (): void => undefined
+    closeGates = [new Promise((resolve) => { answerClose = resolve })]
+    dialogsClosed()
+    await flushPromises()
+    openSettingsToLastCategory()
+    await pick(wrapper, new File(['<other/>'], 'other.csl'))
+    expect(closes()).toEqual([key, key])
+    expect(imports()).toHaveLength(2)
+    answerClose()
+    await flushPromises()
+    expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(true)
+    expect(wrapper.get('[role="alert"]').text()).toBe(UNCONFIRMED('other.csl'))
   })
 })

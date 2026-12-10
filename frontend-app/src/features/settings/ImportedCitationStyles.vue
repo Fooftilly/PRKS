@@ -83,10 +83,11 @@ async function closeHeld(): Promise<boolean> {
   try {
     made = await closeStyleImport(current.attempt.key)
   } catch {
-    error.value = () => t('settings.export.imported.unconfirmed', { file: current.file })
+    if (held.value === current) error.value = () => t('settings.export.imported.unconfirmed', { file: current.file })
     return false
   }
-  held.value = null
+  // A close that answers late must not clear an import held after it.
+  if (held.value === current) held.value = null
   if (made) await imported(made)
   return true
 }
