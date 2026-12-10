@@ -12,6 +12,7 @@
 
     const ID_KEYS = ['id', 'uuid', 'annotationId', '_id', 'annotation_id', 'ID'];
     const MANAGED_IDS = '__prksManagedAnnotationIds';
+    const PROJECTION = '__prksAnnotationProjection';
 
     function annotationId(item) {
         if (!item || typeof item !== 'object') return '';
@@ -161,10 +162,44 @@
      * @returns {Promise<{created:number,updated:number,deleted:number,skipped:number,held:number}>}
      *   `held`: annotations the user changed while this pass waited; their own events record them.
      */
-    async function reconcileViewerAnnotations(viewer, effectiveAnnotations, options) {
+    function reconcileViewerAnnotations(viewer, effectiveAnnotations, options) {
+        if (!viewer || typeof viewer.getAnnotations !== 'function') {
+            return Promise.resolve({ created: 0, updated: 0, deleted: 0, skipped: 0, held: 0 });
+        }
+        // One pass at a time per viewer: an overlapping pass would read the other pass's writes as
+        // user edits and keep them. A waiting pass gives way to a later call, whose state is newer,
+        // and settles with that call's result.
+        const owner = viewer[PROJECTION] || (viewer[PROJECTION] = { running: false, next: null });
+        if (!owner.running) return startProjection(viewer, owner, effectiveAnnotations, options);
+        if (!owner.next) {
+            const next = { effective: null, options: null };
+            next.result = new Promise(function (resolve, reject) {
+                next.resolve = resolve;
+                next.reject = reject;
+            });
+            owner.next = next;
+        }
+        owner.next.effective = effectiveAnnotations;
+        owner.next.options = options;
+        return owner.next.result;
+    }
+
+    function startProjection(viewer, owner, effectiveAnnotations, options) {
+        owner.running = true;
+        const pass = projectAnnotations(viewer, effectiveAnnotations, options);
+        const after = function () {
+            owner.running = false;
+            const next = owner.next;
+            owner.next = null;
+            if (next) startProjection(viewer, owner, next.effective, next.options).then(next.resolve, next.reject);
+        };
+        pass.then(after, after);
+        return pass;
+    }
+
+    async function projectAnnotations(viewer, effectiveAnnotations, options) {
         const opts = options || {};
         const stats = { created: 0, updated: 0, deleted: 0, skipped: 0, held: 0 };
-        if (!viewer || typeof viewer.getAnnotations !== 'function') return stats;
         // Until the viewer lists the PDF's own annotations, a known-absent one looks deleted already.
         if (typeof viewer.whenAnnotationsLoaded === 'function') await viewer.whenAnnotationsLoaded();
 

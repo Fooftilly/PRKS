@@ -288,7 +288,92 @@ async function aUserEditDuringTheReconcileIsNotUndone() {
     assert.equal(held.contents, 'Mine');
 }
 
+/** A viewer whose writes to `held` wait until the test releases them, oldest first. */
+function gatedViewer(initial, held) {
+    const viewer = fakeViewer(initial);
+    const gates = [];
+    const written = [];
+    const update = viewer.updateAnnotation.bind(viewer);
+    viewer.updateAnnotation = (id, patch) => {
+        written.push([String(id), patch.contents]);
+        if (String(id) !== held) return update(id, patch);
+        return new Promise((done) => gates.push(done)).then(() => update(id, patch));
+    };
+    viewer.release = async () => {
+        while (!gates.length) await new Promise((done) => setImmediate(done));
+        gates.shift()();
+    };
+    viewer.written = written;
+    return viewer;
+}
+
+const contentsOf = (viewer) => Object.fromEntries(viewer.getAnnotations().map((a) => [a.raw.id, a.raw.contents]));
+
+async function anOverlappingProjectionEndsOnTheNewerState() {
+    // Two ACKs project one after the other while the engine holds the first write. The newer pass
+    // must not read the older pass's write of `b` as a user edit.
+    const viewer = gatedViewer([highlight('a', 'A0', 600), highlight('b', 'B0', 650)], 'a');
+    const older = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600), highlight('b', 'B1', 650)]);
+    const newer = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A2', 600), highlight('b', 'B2', 650)]);
+    await viewer.release();
+    await older;
+    await viewer.release();
+    const stats = await newer;
+    assert.deepEqual(contentsOf(viewer), { a: 'A2', b: 'B2' });
+    assert.equal(stats.held, 0);
+    assert.equal(stats.updated, 2);
+}
+
+async function aWaitingProjectionGivesWayToANewerOne() {
+    const viewer = gatedViewer([highlight('a', 'A0')], 'a');
+    const first = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1')]);
+    const stale = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'Stale')]);
+    const latest = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'Latest')]);
+    await viewer.release();
+    await first;
+    await viewer.release();
+    const [staleStats, latestStats] = await Promise.all([stale, latest]);
+    assert.deepEqual(viewer.written.map(([, contents]) => contents), ['A1', 'Latest']);
+    assert.deepEqual(staleStats, latestStats);
+    assert.deepEqual(contentsOf(viewer), { a: 'Latest' });
+}
+
+async function aRefusedProjectionDoesNotStopTheNextOne() {
+    const viewer = fakeViewer([highlight('a', 'A0')]);
+    const update = viewer.updateAnnotation.bind(viewer);
+    let refuse = true;
+    viewer.updateAnnotation = (id, patch) => {
+        if (refuse) { refuse = false; return Promise.reject(new Error('refused')); }
+        return update(id, patch);
+    };
+    const refused = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1')]);
+    const next = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A2')]);
+    await assert.rejects(refused, /refused/);
+    assert.equal((await next).updated, 1);
+    assert.deepEqual(contentsOf(viewer), { a: 'A2' });
+}
+
+async function aNewerProjectionRestoresWhatAnOlderOneDeleted() {
+    // The older ACK state lacks `c`, the newer one has it again: the older delete must land first.
+    const viewer = fakeViewer([]);
+    await globalThis.prksReconcileViewerAnnotations(viewer, [highlight('c', 'C')]);
+    let release = () => {};
+    const remove = viewer.deleteAnnotation.bind(viewer);
+    viewer.deleteAnnotation = (id) => new Promise((done) => { release = done; }).then(() => remove(id));
+    const older = globalThis.prksReconcileViewerAnnotations(viewer, []);
+    const newer = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('c', 'C')]);
+    await new Promise((done) => setImmediate(done));
+    release();
+    await older;
+    await newer;
+    assert.deepEqual(contentsOf(viewer), { c: 'C' });
+}
+
 (async () => {
+    await aNewerProjectionRestoresWhatAnOlderOneDeleted();
+    await anOverlappingProjectionEndsOnTheNewerState();
+    await aWaitingProjectionGivesWayToANewerOne();
+    await aRefusedProjectionDoesNotStopTheNextOne();
     await aUserEditDuringTheReconcileIsNotUndone();
     await aRefusedEngineWriteFailsTheReconcile();
     await createUpdateIdempotent();
