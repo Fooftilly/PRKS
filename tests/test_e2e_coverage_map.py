@@ -387,33 +387,23 @@ class SelectForDiffTests(unittest.TestCase):
         self.assertEqual(result["mode"], "full")
         self.assertEqual(result["files"]["frontend-app/src/values.ts"]["why"], "frontend-full")
 
-    def test_a_types_only_source_selects_nothing(self):
+    def test_a_declaration_file_selects_nothing(self):
         overrides = self._vue_repo()
-        (self.repo / "frontend-app" / "src" / "types.ts").write_text("export type X = 1\n")
         (self.repo / "frontend-app" / "env.d.ts").write_text("declare const x: number\n")
         self._commit()
         result = self._select(**overrides)
         self.assertEqual(result["mode"], "skip")
-        self.assertEqual(result["files"]["frontend-app/src/types.ts"], {"rule": "no-runtime"})
         self.assertEqual(result["files"]["frontend-app/env.d.ts"], {"rule": "no-runtime"})
 
-    def test_a_types_only_source_that_gains_code_runs_the_full_suite(self):
-        overrides = self._vue_repo()
-        types = self.repo / "frontend-app" / "src" / "types.ts"
-        types.write_text("export type X = 1\n")
-        self._commit()
-        overrides["commit"] = self.base = _git(self.repo, "rev-parse", "HEAD")
-        types.write_text("export type X = 1\nexport const y = 2\n")
-        self._commit()
-        self.assertEqual(self._select(**overrides)["files"]["frontend-app/src/types.ts"]["why"], "frontend-full")
-
-    def test_a_type_assertion_after_a_semicolonless_alias_runs_the_full_suite(self):
+    def test_a_typescript_module_of_types_still_runs_the_full_suite(self):
+        # A scanner cannot prove that TypeScript emits nothing: a line break in a
+        # comment or a type assertion turns a type module into code.
         overrides = self._vue_repo()
         types = self.repo / "frontend-app" / "src" / "types.ts"
         types.write_text("export type T = string\n")
         self._commit()
         overrides["commit"] = self.base = _git(self.repo, "rev-parse", "HEAD")
-        types.write_text("export type T = string\n<unknown>document.body.classList.add('ready')\n")
+        types.write_text("export type T = string /*\n*/ document.body.classList.add('ready')\n")
         self._commit()
         result = self._select(**overrides)
         self.assertEqual(result["mode"], "full")
@@ -466,48 +456,6 @@ CARD = "".join([
     ".card { color: red }\n",               # 12
     "</style>\n",                           # 13
 ])
-
-
-class TypesOnlyTests(unittest.TestCase):
-    def test_declarations_and_type_modules_emit_nothing(self):
-        for text in (
-            "",
-            "// x\n/* y */\nimport type { A } from './a'\n",
-            "export interface A {\n  b: string\n  c(): void\n}\n",
-            "export type A =\n  | 'x'\n  | 'y'\n",
-            "type A = { b: '{' }\nexport type { A }\nexport {}\n",
-            "declare global {\n  interface Window { x: number }\n}\n",
-            "export type { A } from './a'; import type { B } from './b'\n",
-            "type A = { b: 1 } & B\ntype C = Map<string, { d: 1 }>\n",
-        ):
-            with self.subTest(text=text):
-                self.assertTrue(cm.declares_types_only("frontend-app/src/a.ts", text))
-
-    def test_anything_that_could_emit_code_counts_as_code(self):
-        for text in (
-            "export const a = 1\n",
-            "export interface A { b: string }\nfunction f() {}\n",
-            "import { a } from './a'\n",
-            "export { a } from './a'\n",
-            "export enum E { A }\n",
-            "type A = 1\nsideEffect()\n",
-            "export type A = `x${string}`\n",
-            "export interface A {\n",
-            "type A = 'unterminated\n",
-            "export type T = string; export const value = 1;\n",
-            "export interface A {\n  b: string\n}; export const value = 1;\n",
-            "interface A {} export const value = 1\n",
-            "export type { A } from './a'; export const value = 1\n",
-            "export type T = string\n<unknown>document.body.classList.add('ready')\n",
-            "type T =\n  | 'a'\n<unknown>window\n",
-        ):
-            with self.subTest(text=text):
-                self.assertFalse(cm.declares_types_only("frontend-app/src/a.ts", text))
-
-    def test_only_typescript_modules_and_declaration_files_qualify(self):
-        self.assertTrue(cm.declares_types_only("frontend-app/env.d.ts", "declare const x: () => void\n"))
-        self.assertFalse(cm.declares_types_only("frontend-app/src/A.vue", ""))
-        self.assertFalse(cm.declares_types_only("frontend-app/src/a.tsx", "export type A = 1\n"))
 
 
 class SourceMapTests(unittest.TestCase):

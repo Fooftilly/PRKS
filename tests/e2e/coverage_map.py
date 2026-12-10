@@ -612,113 +612,6 @@ def active_styles(text: str) -> list[str]:
     return [m.group(1) for m in _SFC_BLOCK.finditer(text) if m.group(1)]
 
 
-# A top-level statement that emits no JavaScript. A TypeScript module made only
-# of these changes types, never the shipped code. Anything else counts as code.
-_TYPE_STATEMENT = re.compile(
-    r"(?:export\s+)?declare\s|(?:export\s+)?(?:interface|type)\s+[A-Za-z_$][\w$]*"
-    r"|import\s+type\s|export\s+type\s*\{|export\s*\{\s*\}\s*;?\s*\Z"
-)
-# Characters that cannot start a JavaScript statement, so a line that starts
-# with one continues the type alias above it. ``<`` is not one: it can start a
-# type assertion such as ``<unknown>document.body``.
-_TYPE_CONTINUATION = "|&?:=>,"
-
-
-def _top_level_statements(text: str) -> list[str] | None:
-    """The depth-zero text of each top-level statement, without comments and literals.
-
-    Bracketed content is elided to its brackets. A statement ends at a
-    depth-zero newline, ``;`` (kept as its own ``";"`` entry) or closing ``}``.
-    None when the text does not scan as balanced TypeScript.
-    """
-    statements: list[str] = []
-    depth = 0
-    current: list[str] = []
-
-    def end() -> None:
-        if "".join(current).strip():
-            statements.append("".join(current).strip())
-        current.clear()
-
-    i, n = 0, len(text)
-    while i < n:
-        ch = text[i]
-        if text.startswith("//", i):
-            i = text.find("\n", i)
-            i = n if i < 0 else i
-            continue
-        if text.startswith("/*", i):
-            close = text.find("*/", i + 2)
-            if close < 0:
-                return None
-            i = close + 2
-            continue
-        if ch in "'\"`":
-            j = i + 1
-            while j < n and text[j] != ch:
-                if text[j] == "\\":
-                    j += 1
-                elif ch == "`" and text.startswith("${", j):
-                    return None
-                elif ch != "`" and text[j] == "\n":
-                    return None
-                j += 1
-            if j >= n:
-                return None
-            if depth == 0:
-                current.append('""')
-            i = j + 1
-            continue
-        i += 1
-        if ch in "({[":
-            if depth == 0:
-                current.append(ch)
-            depth += 1
-        elif ch in ")}]":
-            depth -= 1
-            if depth < 0:
-                return None
-            if depth == 0:
-                current.append(ch)
-                if ch == "}":
-                    end()
-        elif depth:
-            continue
-        elif ch == "\n":
-            end()
-        elif ch == ";":
-            end()
-            statements.append(";")
-        else:
-            current.append(ch)
-    end()
-    return statements if depth == 0 else None
-
-
-def declares_types_only(rel: str, text: str) -> bool:
-    """Whether a frontend TypeScript source emits no JavaScript: a declaration
-    file, or a module made only of interfaces, type aliases and type imports."""
-    if rel.endswith(".d.ts"):
-        return True
-    if not rel.endswith(".ts"):
-        return False
-    statements = _top_level_statements(text)
-    if statements is None:
-        return False
-    in_alias = type_list = False
-    for statement in statements:
-        if statement == ";":
-            in_alias = type_list = False
-        elif _TYPE_STATEMENT.match(statement):
-            in_alias = bool(re.match(r"(?:export\s+)?type\s+[A-Za-z_$][\w$]*", statement))
-            type_list = bool(re.match(r"(?:import|export)\s+type\s*\{\}\Z", statement))
-        elif type_list and re.fullmatch(r'from\s*""', statement):
-            type_list = False
-        elif not (in_alias and statement[0] in _TYPE_CONTINUATION):
-            return False
-    return True
-
-
 def adds_messages_only(rel: str, old: str, new: str) -> bool:
     """Whether an English message catalogue only gains keys.
 
@@ -891,10 +784,10 @@ def select_for_diff(
             files[rel] = {"rule": "coverage-map", "tests": len(picked)}
             continue
         if rel.startswith("frontend-app/"):
-            before, after = _show(repo, merge_base, rel), _show(repo, head, rel)
-            if declares_types_only(rel, before) and declares_types_only(rel, after):
+            if rel.endswith(".d.ts"):
                 files[rel] = {"rule": "no-runtime"}
                 continue
+            before, after = _show(repo, merge_base, rel), _show(repo, head, rel)
             if adds_messages_only(rel, before, after):
                 files[rel] = {"rule": "added-messages"}
                 continue

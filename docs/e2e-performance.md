@@ -62,7 +62,7 @@ Profiled runs never write timing or last-failed history (`policy.benchmark_modes
 - each changed `backend/**`, `prks_app.py`, `frontend/js/**` or `frontend-app/src/**` line selects the tests that ran it (an insertion selects the tests that ran the lines on either side; a Vue source line that produced no bundle code, such as a prop default, selects through the nearest lines that did);
 - a change inside a `.vue` file's `<style>` keeps the full suite, since CSS is not measured;
 - lines changed on master since the map was recorded are translated back to the map's commit;
-- a `frontend-app/**` TypeScript file that emits no JavaScript on either side (a `.d.ts` file, or a module of interfaces, type aliases, type imports and `declare` statements only) selects nothing. Anything the check cannot read as types only counts as code;
+- a `frontend-app/**` declaration file (`.d.ts`) selects nothing, because it emits no JavaScript. Other TypeScript modules count as code, even when they declare only types: a line break inside a comment or a type assertion can make such a module emit code;
 - an English message catalogue (`frontend-app/src/i18n/locales/**.json`) that only gains keys selects nothing: a new key reaches a page only through code that names it, and that code is a changed line of its own. A changed or removed message keeps the planner's rule;
 - every other file keeps the planner's rule, and one that would run the full suite keeps the whole selection full;
 - smoke is always added.
