@@ -91,7 +91,8 @@ class UnitWorkersTests(unittest.TestCase):
         # test_zz_sets_the_gate changes the environment when discovery imports it:
         # workers discover in the environment the runner discovered in.
         out = io.StringIO()
-        master = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/master"}
+        master = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/master",
+                  "PRKS_TIMING_RECORDS": ""}
         with contextlib.redirect_stdout(out), mock.patch.dict(os.environ, master):
             outcome = unit_workers.run(str(self.root), 2)
         text = out.getvalue()
