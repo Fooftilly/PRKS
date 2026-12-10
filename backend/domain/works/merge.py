@@ -66,6 +66,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, LiteralString, Optional
 
 from backend.domain.identity.library_scope import LibraryScope
+from backend.domain.processing import imports
 from backend.domain.works import commands, lifecycle, lifecycle_rules, revisions
 
 if TYPE_CHECKING:
@@ -369,11 +370,6 @@ _NOTES: LiteralString = """
 SELECT work_id, kind, body FROM prks.work_notes
 WHERE library_id = %(library_id)s AND work_id = ANY(ARRAY[%(source)s, %(target)s])
 """
-_IMPORTED_ITEMS: LiteralString = """
-SELECT id FROM prks.processing_items
-WHERE library_id = %(library_id)s AND imported_work_id = %(work_id)s
-ORDER BY id COLLATE "C"
-"""
 _DECISIONS: LiteralString = """
 SELECT low_id, high_id FROM prks.duplicate_decisions
 WHERE library_id = %(library_id)s AND entity_type = 'work'
@@ -492,7 +488,7 @@ def prepare(scope: LibraryScope, source_id: str, target_id: str) -> MergePlan:
         source_scopes=tuple(source_scopes),
         duplicate_decisions=tuple((str(row["low_id"]), str(row["high_id"]))
                                   for row in scope.execute(_DECISIONS, {"work_id": source_id})),
-        imported_items=tuple(str(row["id"]) for row in scope.execute(_IMPORTED_ITEMS, {"work_id": source_id})),
+        imported_items=imports.imported_from(scope, source_id),
         project_links=project_links.source_links(scope, "work_id", source_id, target_id),
         blocked=blocked,
     )
@@ -749,10 +745,6 @@ _LOCK_ARGUMENTS: LiteralString = """
 SELECT id FROM prks.arguments WHERE library_id = %(library_id)s AND id = ANY(%(ids)s::text[])
 ORDER BY id COLLATE "C" FOR NO KEY UPDATE
 """
-_MOVE_IMPORTS: LiteralString = """
-UPDATE prks.processing_items SET imported_work_id = %(target)s
-WHERE library_id = %(library_id)s AND imported_work_id = %(source)s
-"""
 _DROP_DECISIONS: LiteralString = """
 DELETE FROM prks.duplicate_decisions
 WHERE library_id = %(library_id)s AND entity_type = 'work' AND (low_id = %(source)s OR high_id = %(source)s)
@@ -821,7 +813,7 @@ def _write(scope: LibraryScope, plan: MergePlan, outcome: Outcome) -> None:
             arguments.repoint_citations(scope, argument_id, source, target, kept)
         arguments.advance_sources(scope, sorted(plan.citing_arguments))
     if plan.imported_items:
-        scope.execute(_MOVE_IMPORTS, pair)
+        imports.repoint(scope, source, target)
     if plan.project_links:
         project_links.move_work(scope, source, target)
     if plan.duplicate_decisions:
