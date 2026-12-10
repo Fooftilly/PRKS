@@ -34,3 +34,16 @@ merge_protections:
     success_conditions:
       - head != project3-assignment-requests
       - head != project3-agent-queue
+
+  # docs/secure-coding.md §7. The Markdown comments of the template do not
+  # count: Mergify's `body` has them removed.
+  - name: PRKS / Security impact recorded
+    description: >-
+      The PR description has a non-empty "Security impact" section: the
+      touched boundaries, controls and negative tests, or "No material
+      impact:" with the reason.
+    if:
+      - base = master
+      - author != dependabot[bot]
+    success_conditions:
+      - 'body ~= (?m)^##[ \t]+Security impact[ \t]*\r?\n\s*[^#\s]'

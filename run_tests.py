@@ -170,7 +170,13 @@ def run_unit_tests(project_dir: str) -> int:
             verbosity=2,
             resultclass=JUnitTextTestResult if junit_path else None,
         )
-        result = runner.run(unit_workers.discover(project_dir))
+        from scripts.ci import timing_record
+
+        os.environ[timing_record.SILENCE] = "off"
+        try:
+            result = runner.run(unit_workers.discover(project_dir))
+        finally:
+            os.environ.pop(timing_record.SILENCE, None)
         successful = result.wasSuccessful()
     if junit_path:
         try_write_junit_report(result, junit_path, suite_name="PRKS unit and API tests")

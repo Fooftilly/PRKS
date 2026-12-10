@@ -151,11 +151,24 @@ export function fakeQueue() {
     },
   }
   const changed = vi.fn(() => emit())
-  window.prksSync = { subscribe: (listener) => (listeners.add(listener), () => listeners.delete(listener)), store, changed }
+  /** The offline runtime's discard, which the sync runtime asks first. */
+  const discardOperation = vi.fn((_op: unknown): void => undefined)
+  const resolveConflict = async (op: unknown, choice: 'apply' | 'discard' | 'adopted') => {
+    if (choice === 'discard') discardOperation(op)
+    await store.resolveConflict((op as { op_id: string }).op_id, choice === 'apply')
+    changed()
+  }
+  window.prksSync = {
+    subscribe: (listener) => (listeners.add(listener), () => listeners.delete(listener)),
+    store,
+    changed,
+    resolveConflict,
+  }
   return {
     rows,
     store,
     changed,
+    discardOperation,
     emit,
     /** The newest queued operation of `operation`. */
     last(operation: string): QueuedOperation {

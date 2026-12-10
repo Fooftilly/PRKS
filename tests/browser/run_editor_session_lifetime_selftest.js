@@ -56,6 +56,9 @@ require(path.join(rootDir, 'frontend/js/work-metadata-state.js'));
 global.prksSync = {
     subscribe: function (fn) { return track(fn); },
     changed: function () {},
+    resolveConflict: async function () {
+        resolveConflictCalls += 1;
+    },
     store: {
         listOperations: async function () { return []; },
         saveWorkPersonRole: async function () {
@@ -63,9 +66,6 @@ global.prksSync = {
         },
         coalesceWorkTag: async function () {
             tagWrites.push(Array.prototype.slice.call(arguments));
-        },
-        resolveConflict: async function () {
-            resolveConflictCalls += 1;
         },
     },
 };
@@ -1101,22 +1101,22 @@ async function main() {
         'await root.prksOfflineReconcileWorkTag', 'await paint(ctx, state)');
     assert('work tag rechecks identity after reconciliation',
         tagResolve.indexOf('if (!live(ctx, state)) return;') !== -1 &&
-        tagResolve.indexOf('if (!live(ctx, state)) return;') < tagResolve.indexOf('store.resolveConflict'));
+        tagResolve.indexOf('if (!live(ctx, state)) return;') < tagResolve.indexOf('prksSync.resolveConflict'));
     const folderResolve = mountSlice(source('frontend/js/folder-tag-editor.js'),
         'await root.prksOfflineReconcileFolderTag', 'await paint(ctx, state)');
     assert('folder tag rechecks identity after reconciliation',
         folderResolve.indexOf('if (!live(ctx, state)) return;') !== -1 &&
-        folderResolve.indexOf('if (!live(ctx, state)) return;') < folderResolve.indexOf('store.resolveConflict'));
+        folderResolve.indexOf('if (!live(ctx, state)) return;') < folderResolve.indexOf('prksSync.resolveConflict'));
     const metaResolve = mountSlice(source('frontend/js/work-metadata-editor.js'),
         'async function resolveOnce', 'root.prksResolveWorkMetadataFieldConflict');
     assert('metadata rechecks the edit session before resolveConflict',
         metaResolve.indexOf('if (!still() || !live(ctx, state)) return;') !== -1 &&
-        metaResolve.indexOf('if (!still() || !live(ctx, state)) return;') < metaResolve.indexOf('store.resolveConflict'));
+        metaResolve.indexOf('if (!still() || !live(ctx, state)) return;') < metaResolve.indexOf('prksSync.resolveConflict'));
     assert('metadata still() return stays after the sync change',
-        metaResolve.indexOf('prksSync.changed()') < metaResolve.indexOf('if (!still()) return;'));
+        metaResolve.indexOf('prksSync.resolveConflict') < metaResolve.indexOf('if (!still()) return;'));
     const sourceResolve = mountSlice(source('frontend/js/work-source-editor.js'),
         'async function resolveSourceOnce', 'function writeInput');
-    const sourceResolveAt = sourceResolve.indexOf('store.resolveConflict');
+    const sourceResolveAt = sourceResolve.indexOf('prksSync.resolveConflict');
     const sourceBeforeResolve = sourceResolve.slice(0, sourceResolve.lastIndexOf('\n', sourceResolveAt));
     assert('work source does not await reconciliation before resolveConflict',
         sourceBeforeResolve.indexOf('await ') === -1);

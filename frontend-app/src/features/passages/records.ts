@@ -89,6 +89,8 @@ export interface RefusedCapture {
   /** The server's refusal code. */
   code: string
   pageIndex: number
+  /** The queued operation, for the offline runtime's discard rule. */
+  op: unknown
 }
 
 /** The Work's captures that the server refused. Their text exists only in the queue. */
@@ -110,17 +112,16 @@ export function refusedOf(waiting: readonly unknown[], workId: string): RefusedC
       quote: typeof op.payload?.quote === 'string' ? op.payload.quote : '',
       code: typeof op.server_result?.code === 'string' ? op.server_result.code : '',
       pageIndex: Number(op.payload?.page_index_start) || 0,
+      op: entry,
     })
   }
   return refused
 }
 
-export async function discardRefused(opId: string): Promise<void> {
-  const resolve = window.prksSync?.store?.resolveConflict
-  if (typeof resolve !== 'function') throw new Error('The durable queue is not available.')
-  await resolve(opId, false)
-  // The store tells only other tabs about a resolved conflict.
-  window.prksSync?.changed?.()
+export async function discardRefused(capture: RefusedCapture): Promise<void> {
+  const sync = window.prksSync
+  if (typeof sync?.resolveConflict !== 'function') throw new Error('The durable queue is not available.')
+  await sync.resolveConflict(capture.op, 'discard')
 }
 
 /**

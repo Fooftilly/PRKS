@@ -144,7 +144,7 @@ class PostgresWorkersTests(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         environment = {"PRKS_INTERACTION_EVIDENCE": evidence or "", "GITHUB_ACTIONS": "true" if master else "",
                        "GITHUB_EVENT_NAME": "schedule", "GITHUB_REF": "refs/heads/master" if master else "",
-                       "PRKS_PG_SHARD": "2"}
+                       "PRKS_PG_SHARD": "2", "PRKS_TIMING_RECORDS": ""}
         with mock.patch.dict(os.environ, environment), mock.patch.object(pg_workers, "load_seconds", return_value={}), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             os.environ.pop("PRKS_TEST_DATABASE_URL", None)

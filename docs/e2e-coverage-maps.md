@@ -15,6 +15,7 @@ Per-family KEEP / SPLIT / MOVE decisions (rule in `tests/e2e/AGENTS.md`): which 
 | --- | --- | --- |
 | Coalescing across reload and repeated intent | `tests/browser/run_local_store_selftest.js` owns repeated intent and opposite cancel across a reopened store; `test_post_reload_opposite_edit_cancels_pending` keeps the thin remount → Manage tags boundary for both opposite UI directions (chip remove and picker re-add) | SPLIT |
 | Lost response replays once with the same operation identity | `tests/browser/run_work_tag_sync_selftest.js` proves a transport loss leaves the original envelope pending and replays the exact same `op_id`/envelope; `tests/pg/test_tags_sync.py` `ReplayTests` proves server replay of an existing `op_id` is exact/idempotent | SPLIT → fast layers |
+| `test_missing_work_is_terminal_and_stays_discoverable` (held 2.5 s to prove no retry) | `run_work_tag_sync_selftest.js` answers `ENTITY_NOT_FOUND` for the Work: one request, a second drain sends nothing, the row stays a conflict with attempt 1. `tests/pg/test_tags_sync.py` `test_the_decision_table` proves the server answer | MOVE (saves 9.3 test-seconds per run) |
 
 ## Work-Open
 
@@ -168,3 +169,35 @@ Per-family KEEP / SPLIT / MOVE decisions (rule in `tests/e2e/AGENTS.md`): which 
 | Position index search matches title and description; Argument filtered empty state names the active kind | `PositionsIndexRoute.vue` and `ArgumentsIndexRoute.vue` mounted through the Vue `session.test.ts` route bridge (Chromium keeps clear-search, kind-aware filtered search and Concept index search) | MOVE |
 | Position relationship rows use the shared research row language; Argument detail counts and empty wording | `PositionDetailRoute.vue` and `ArgumentDetailRoute.vue` fixtures in `session.test.ts` (`PrksResearchRow`, `PrksResearchSectionHead`) | MOVE |
 | Position code no longer applies its own Argument offline policy | `PositionDetailRoute.vue` fixture in `session.test.ts` checks the rendered href and absent guard attributes | MOVE |
+
+## Research Graph cache validation
+
+| Former browser scenario | Replacement fast coverage | Decision |
+| --- | --- | --- |
+| `ResearchGraphOfflineTests.test_corrupted_cache_never_mounts` ran 8 cache corruptions in one browser test | `run_research_graph_offline_selftest.js` reads each of the 8 corrupted cached copies offline through the shipped `prksOfflineResearchGraphFetch` (validator wired into the read) and gets `unavailable`; the uncorrupted control gets `cache`. The browser test keeps one corruption: offline-unavailable route, IndexedDB eviction, no mounted graph | SPLIT |
+| `ResearchGraphOfflineTests.test_malformed_authoritative_core` | The same selftest answers both variants with a malformed 200: the read rejects, the cached copy stays and the runtime stays online. `test_malformed_authoritative_people` keeps the browser error text, kept cache and offline mount | MOVE |
+
+Saving: the two Research Graph tests took 20.4 test-seconds per Full E2E run (CI medians 15.7 and 4.7). The kept corruption test takes 5.5 s locally.
+
+## Work metadata conflict permutations
+
+| Former browser scenario | Replacement fast coverage | Decision |
+| --- | --- | --- |
+| `test_different_fields_synchronize_independently` | `tests/pg/test_works_metadata_sync.py` `test_different_fields_never_conflict_with_each_other`; Node `independence()`. `test_same_field_conflict_leaves_the_other_fields_working` keeps a second field synchronizing through reconnect | MOVE |
+| `test_a_convergent_edit_is_not_a_conflict` | PG `test_a_stale_but_convergent_edit_is_not_a_conflict`; Node `convergenceAndWireFormConflicts()` drives a stale-base `changed: false` ACK through the shipped handler and offline reconciliation: the cache takes the server value and revision, and the edit retires | MOVE |
+| `test_a_bulk_status_change_conflicts_with_an_offline_device` | PG `test_a_bulk_change_makes_an_offline_device_conflict` and `test_bulk_status_advances_the_revisions_every_other_path_uses`. `test_a_status_conflict_uses_the_existing_field_level_ux` keeps the browser status conflict | MOVE |
+| `test_a_thumb_page_conflict_uses_the_existing_field_level_ux` | PG `test_a_stale_but_convergent_page_is_not_a_conflict` (wire-form `current_value`/`requested_value`) and `test_the_column_stays_typed_whichever_path_writes_it`; Node `convergenceAndWireFormConflicts()` (Apply my value resends `"7"` at the reported revision; a typed page is refused as a result) and `thumbPageCodec()`. The doi tests keep the shared conflict UI | MOVE |
+| `test_a_publisher_conflict_uses_the_existing_field_path` | PG `test_publisher_and_location_are_ordinary_independent_fields`; Vitest `WorkMetadataEditor.fields.test.ts` holds each field in turn and checks that only its input is disabled; the doi tests keep Use server and Apply my value | MOVE |
+| `test_status_left_the_online_save`, `test_publisher_and_location_left_the_online_save` | Merged into `test_online_save_uses_the_same_durable_queue`: one online Save of status, DOI, publisher and location, no PATCH, every field at revision 1 | SPLIT (one browser boundary) |
+
+Saving: the seven removed tests took 49.4 test-seconds per Full E2E run (CI medians). The merged test takes about 1.3 s longer locally.
+
+## Audited browser families kept in Chromium
+
+| Family | Why Chromium |
+| --- | --- |
+| `PdfAnnotationCommentEditTests` | PDF.js editor commits, the comment popup, reload and the materialized PDF |
+| Research Notes recovery and tab close, Folder reminders recovery | Reload, tab close, Web Locks, cross-tab notice and the real clipboard |
+| Work Tag conflicts (`REVISION_CONFLICT`, `TAG_MERGED`, `TAG_DELETED`, diagnostics discard) | Each outcome renders its own wording and actions in the Work editor or Settings |
+| Person Group refusals | A refusal reaches other open pages, chips and the person editor leave guard |
+| Work metadata status conflict and doi conflict, Use server, Apply my value | The field-level conflict UI and the disabled input; PG and Node own the permutations above |

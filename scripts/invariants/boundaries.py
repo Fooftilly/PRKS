@@ -456,11 +456,26 @@ OWNED_SQL_WRITES = (
         for table in ("prks.arguments", "prks.argument_sources", "prks.argument_target_positions",
                       "prks.argument_target_arguments")
     ),
+    *(
+        (table, None, frozenset({"backend/domain/processing/items.py"}),
+         "a processing draft's Tags and roles change through backend.domain.processing.items")
+        for table in ("prks.processing_item_tags", "prks.processing_item_roles")
+    ),
     (
-        "prks.processing_item_tags",
+        "prks.processing_item_drafts",
         None,
-        frozenset({"backend/domain/processing/items.py"}),
-        "a processing draft's Tags change through backend.domain.processing.items",
+        frozenset({"backend/domain/processing/items.py", "backend/domain/processing/uploads.py"}),
+        "processing drafts change through backend.domain.processing",
+    ),
+    (
+        "prks.processing_items",
+        None,
+        frozenset({
+            "backend/domain/processing/items.py",
+            "backend/domain/processing/uploads.py",
+            "backend/domain/processing/imports.py",
+        }),
+        "processing items change through backend.domain.processing",
     ),
     *(
         (table, None, frozenset({"backend/domain/projects/%s.py" % module}),

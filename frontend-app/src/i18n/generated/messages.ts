@@ -2770,6 +2770,8 @@ export interface MessageParams {
   'work.annotations.pinNarrow': never
   'work.annotations.pinTitle': never
   'work.annotations.popup': never
+  'work.annotations.readOnlyNoStorage': never
+  'work.annotations.reloading': never
   'work.annotations.saveComment': never
   'work.annotations.type.comment': never
   'work.annotations.type.highlight': never
@@ -2779,6 +2781,7 @@ export interface MessageParams {
   'work.annotations.type.underline': never
   'work.annotations.unpin': never
   'work.annotations.unpinTitle': never
+  'work.annotations.unreadable': never
   'work.bibtex.copied': never
   'work.bibtex.empty': never
   'work.bibtex.profileUnsaved': never

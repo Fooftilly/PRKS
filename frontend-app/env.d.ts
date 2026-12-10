@@ -405,8 +405,9 @@ interface PrksClassicGlobals {
     subscribe?: (listener: (event?: unknown) => void) => () => void
     store?: {
       listOperations?: () => Promise<unknown>
-      resolveConflict?: (opId: string, apply: boolean) => Promise<unknown>
     }
+    /** Replaces or removes a refused operation; a discard stales its cache first. */
+    resolveConflict?: (op: unknown, choice: 'apply' | 'discard' | 'adopted') => Promise<void>
     /** Tells sync the queue changed. */
     changed?: () => void
   }
@@ -770,6 +771,7 @@ interface PrksClassicGlobals {
     selfId: null,
     stillOwns?: () => boolean,
   ) => Promise<string | undefined>
+  prksRepaintPdfAnnotationSyncStatus?: unknown
   prksResolveRoleCreditNameForLink?: (prefix: string, personId: string, searchInputId: string) => string
   prksRestoreAnnotationDrawerWidth?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksRestoreResearchNotesRecovery?: unknown

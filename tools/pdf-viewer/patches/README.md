@@ -20,6 +20,7 @@ Each `.patch` file must include:
 - `embedpdf-plugin-selection-2.15.1.patch` — text-selection drag captures the pointer when the drag actually begins; `pointerup` / `pointercancel` share one idempotent end. So a release outside the page still ends `selecting`.
 - `embedpdf-plugin-pan-2.15.1.patch` — pan uses Pointer Events with capture on down; drag does not end on leave.
 - `embedpdf-plugin-viewport-2.15.1.patch` — `behavior === 'auto'` calls `scrollTo` synchronously. Smooth scrolling keeps the scheduled path.
+- `embedpdf-plugin-annotation-2.15.1.patch` — a rejected first annotation read emits `loadFailed` and is kept in `initialLoadFailed` for a viewer that subscribes later. The plugin ignored it, so nothing told the viewer that its annotations will never load.
 
 Do not add an `@embedpdf/plugin-interaction-manager` patch unless selection-local capture cannot receive an outside-page `pointerup`. If that happens, stop and report before widening.
 

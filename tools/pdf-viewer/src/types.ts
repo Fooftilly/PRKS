@@ -104,6 +104,11 @@ export interface PrksPdfViewerHandle {
     undo(): void;
     redo(): void;
     getAnnotations(): PrksAnnotation[];
+    /**
+     * Resolves once the viewer holds the PDF's own annotations. It replaces its whole set then: a projection made before is lost.
+     * Rejects when the viewer is destroyed or fails to open first, and with code ANNOTATIONS_UNREADABLE when the PDF's annotations cannot be read.
+     */
+    whenAnnotationsLoaded(): Promise<void>;
     jumpToAnnotation(annotationId: string, pageIndex?: number): void;
     updateAnnotation(annotationId: string, patch: Record<string, unknown>): void;
     createAnnotation(pageIndex: number, annotation: Record<string, unknown>): void;
