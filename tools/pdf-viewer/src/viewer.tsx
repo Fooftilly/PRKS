@@ -118,11 +118,16 @@ function ApiBinder({
 
     useEffect(() => {
         if (!annotationCap) return;
-        // Subscribes before the first document read: the plugin does not replay 'loaded'.
-        return annotationCap.onAnnotationEvent((evt) => {
+        const stop = annotationCap.onAnnotationEvent((evt) => {
             if (evt.type === 'loaded') controller.markAnnotationsLoaded();
         });
-    }, [annotationCap, controller]);
+        // The plugin does not replay 'loaded', and its read can finish before this effect runs.
+        const plugin = registry?.getPlugin('annotation') as { isInitialLoadComplete?: Map<string, boolean> } | null;
+        if (activeDocumentId && plugin?.isInitialLoadComplete?.get(activeDocumentId)) {
+            controller.markAnnotationsLoaded();
+        }
+        return stop;
+    }, [annotationCap, controller, registry, activeDocumentId]);
 
     useEffect(() => {
         if (!registry || !docs || !activeDocumentId) return;
