@@ -284,7 +284,9 @@ class WorkflowTests(unittest.TestCase):
             'git diff --quiet "$BASE" HEAD -- scripts/release/upgrade_check.sh || series=changed',
             'if [[ "$series" == "same" ]]; then',
             'docker build --tag prks-ci-base:latest "$base_tree"',
-            "bash scripts/release/upgrade_check.sh prks-ci-base:latest prks-ci-runtime-smoke:latest",
+            "[[ -z \"$(git diff --name-only --diff-filter=DMR \"$BASE\" HEAD -- 'backend/db/schema/*.sql')\" ]] \\",
+            "|| expect=(--expect-recreate)",
+            'bash scripts/release/upgrade_check.sh "${expect[@]}" prks-ci-base:latest prks-ci-runtime-smoke:latest',
         ]
         self.assertEqual([line for line in lines if line in order], order)
         self.assertIn("scripts/release/upgrade_check.sh", deploy_scope.DEPLOYMENT_FILES)
