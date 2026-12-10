@@ -352,6 +352,25 @@ async function aUserEditMadeWhileAProjectionWaitsIsNotDeleted() {
     assert.equal(stats.held, 1);
 }
 
+async function aUserEditMadeWhileAnEarlierDeleteWaitsIsNotDeleted() {
+    const viewer = fakeViewer([highlight('a', 'A0', 600), highlight('b', 'B0', 650)]);
+    let release = null;
+    const remove = viewer.deleteAnnotation.bind(viewer);
+    const update = viewer.updateAnnotation.bind(viewer);
+    viewer.deleteAnnotation = (id) => (String(id) === 'a'
+        ? new Promise((done) => { release = done; }).then(() => remove(id))
+        : remove(id));
+    await globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A0', 600), highlight('b', 'B0', 650)]);
+    const running = globalThis.prksReconcileViewerAnnotations(viewer, []);
+    while (!release) await new Promise((done) => setImmediate(done));
+    update('b', { contents: 'Mine', custom: { prksComment: 'Mine' } });
+    release();
+    const stats = await running;
+    assert.deepEqual(contentsOf(viewer), { b: 'Mine' });
+    assert.equal(stats.deleted, 1);
+    assert.equal(stats.held, 1);
+}
+
 async function aWaitingProjectionGivesWayToANewerOne() {
     const viewer = gatedViewer([highlight('a', 'A0')], 'a');
     const first = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1')]);
@@ -424,6 +443,7 @@ async function aViewerDestroyedBeforeItsLoadIsNotProjected() {
     await anOverlappingProjectionEndsOnTheNewerState();
     await aUserEditMadeWhileAProjectionWaitsIsKept();
     await aUserEditMadeWhileAProjectionWaitsIsNotDeleted();
+    await aUserEditMadeWhileAnEarlierDeleteWaitsIsNotDeleted();
     await aWaitingProjectionGivesWayToANewerOne();
     await aRefusedProjectionDoesNotStopTheNextOne();
     await aUserEditDuringTheReconcileIsNotUndone();

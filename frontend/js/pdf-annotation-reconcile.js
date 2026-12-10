@@ -303,7 +303,14 @@
                 const live = currentById.get(id);
                 if (isLinkLike(live)) continue;
                 if (!isManaged(live) && !previously.has(id)) continue;
-                if (editedSinceSubmitted(id, live)) {
+                // As for an update: a user edit made while earlier writes waited is not in this state yet.
+                const now = viewerRawObject(viewer, id);
+                if (!now) {
+                    nextManaged.delete(id);
+                    currentById.delete(id);
+                    continue;
+                }
+                if (!semanticallyEqual(now, live) || editedSinceSubmitted(id, live)) {
                     stats.held += 1;
                     continue;
                 }
