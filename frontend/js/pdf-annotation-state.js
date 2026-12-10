@@ -813,9 +813,13 @@
                     (runtime.annotationCache && runtime.annotationCache.items) || [],
                     String(data.work_id)
                 );
+                const knownAbsent = runtime.annotationState && runtime.annotationState.known_absent;
                 void root.prksReconcileViewerAnnotations(runtime.viewer, effective, {
                     isManaged: typeof root.prksIsUserMarkupAnnotation === 'function'
                         ? root.prksIsUserMarkupAnnotation
+                        : undefined,
+                    knownAbsent: knownAbsent && typeof knownAbsent === 'object' && !Array.isArray(knownAbsent)
+                        ? knownAbsent
                         : undefined,
                 });
             }

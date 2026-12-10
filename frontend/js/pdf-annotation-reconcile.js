@@ -187,9 +187,25 @@
             owner.next = next;
         }
         owner.next.effective = effectiveAnnotations;
-        owner.next.options = options;
+        owner.next.options = withDeletionSeeds(options, owner.next.options);
         owner.next.baseline = baseline;
         return owner.next.result;
+    }
+
+    /**
+     * A replaced caller settles with the newer pass, so that pass keeps every id the replaced one
+     * was told is deleted. A newer present row still wins: a pass never deletes an effective id.
+     */
+    function withDeletionSeeds(options, replaced) {
+        if (!replaced) return options;
+        const merged = Object.assign({}, options || {});
+        const seeds = new Set(merged.seedManagedIds || []);
+        for (const id of replaced.seedManagedIds || []) seeds.add(id);
+        if (seeds.size) merged.seedManagedIds = seeds;
+        const map = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
+        const absent = Object.assign({}, map(replaced.knownAbsent), map(merged.knownAbsent));
+        if (Object.keys(absent).length) merged.knownAbsent = absent;
+        return merged;
     }
 
     function startProjection(viewer, owner, effectiveAnnotations, options, baseline) {

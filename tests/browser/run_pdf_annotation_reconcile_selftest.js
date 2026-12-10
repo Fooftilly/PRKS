@@ -371,6 +371,20 @@ async function aUserEditMadeWhileAnEarlierDeleteWaitsIsNotDeleted() {
     assert.equal(stats.held, 1);
 }
 
+async function aReplacedProjectionKeepsItsDeletionSeeds() {
+    // `g` is markup from the PDF bytes that PRKS never projected; only the required pass knows it is deleted.
+    const viewer = gatedViewer([highlight('a', 'A0', 600), highlight('g', 'Stale', 700)], 'a');
+    const first = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600)]);
+    const required = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600)], { knownAbsent: { g: 3 } });
+    const ack = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600)]);
+    await viewer.release();
+    await first;
+    const [requiredStats, ackStats] = await Promise.all([required, ack]);
+    assert.deepEqual(contentsOf(viewer), { a: 'A1' });
+    assert.equal(requiredStats.deleted, 1);
+    assert.deepEqual(requiredStats, ackStats);
+}
+
 async function aWaitingProjectionGivesWayToANewerOne() {
     const viewer = gatedViewer([highlight('a', 'A0')], 'a');
     const first = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1')]);
@@ -444,6 +458,7 @@ async function aViewerDestroyedBeforeItsLoadIsNotProjected() {
     await aUserEditMadeWhileAProjectionWaitsIsKept();
     await aUserEditMadeWhileAProjectionWaitsIsNotDeleted();
     await aUserEditMadeWhileAnEarlierDeleteWaitsIsNotDeleted();
+    await aReplacedProjectionKeepsItsDeletionSeeds();
     await aWaitingProjectionGivesWayToANewerOne();
     await aRefusedProjectionDoesNotStopTheNextOne();
     await aUserEditDuringTheReconcileIsNotUndone();
