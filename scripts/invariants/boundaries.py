@@ -462,6 +462,18 @@ OWNED_SQL_WRITES = (
         frozenset({"backend/domain/processing/items.py"}),
         "a processing draft's Tags change through backend.domain.processing.items",
     ),
+    *(
+        (table, None, frozenset({"backend/domain/projects/%s.py" % module}),
+         "Research Projects, their questions and links change through backend.domain.projects")
+        for table, module in (("prks.research_projects", "projects"), ("prks.research_questions", "questions"),
+                              ("prks.research_project_links", "links"))
+    ),
+    (
+        "prks.passages",
+        None,
+        frozenset({"backend/domain/passages/passages.py"}),
+        "Passages change through backend.domain.passages; a Work merge moves them by cascade",
+    ),
     (
         "prks.jobs",
         None,
