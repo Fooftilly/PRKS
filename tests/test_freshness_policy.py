@@ -703,7 +703,8 @@ class SharedAndEvidenceTests(unittest.TestCase):
         self.assertNotIn("scripts/ci/ci_timing.py", universe().harness(".github/workflows/test-gate.yml"))
         both_ways(self, "scripts/ci/ci_timing.py", "backend/jobs/worker.py", related=False)
         for reader in ("steps.timing.outputs.x", "steps['timing'].outputs.x", 'steps[ "timing" ].outputs.x',
-                       "steps[format('{0}', 'timing')].outputs.x", "steps['' || 'timing'].outputs.x"):
+                       "steps[format('{0}', 'timing')].outputs.x", "steps['' || 'timing'].outputs.x",
+                       "steps ['timing'].outputs.x", "steps . timing .outputs.x"):
             read = TEST_GATE.replace("continue-on-error: true", "continue-on-error: true\n        id: timing") \
                 .replace("    runs-on: ubuntu-24.04\n", f"    runs-on: ubuntu-24.04\n    outputs:\n      x: ${{{{ {reader} }}}}\n")
             with self.subTest(reader=reader):

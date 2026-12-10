@@ -1505,7 +1505,7 @@ def _reporting_steps(flow: dict[str, Any], text: str) -> dict[int, int] | None:
     uploads no artifact that this workflow downloads, and only such steps follow
     it, so it cannot change what the job's checks decide.
     """
-    used = set(re.findall(r"""steps(?:\.([\w-]+)\.|\[\s*['"]([\w-]+)['"]\s*\])""", text))
+    used = set(re.findall(r"""steps\s*(?:\.\s*([\w-]+)\s*\.|\[\s*['"]([\w-]+)['"]\s*\])""", text))
     used = {name for pair in used for name in pair if name}
     containers = list((flow.get("jobs") or {}).values()) if isinstance(flow.get("jobs"), dict) else []
     if isinstance(flow.get("runs"), dict):
