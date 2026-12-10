@@ -16,6 +16,8 @@ from collections.abc import Iterable, Mapping
 from typing import Any, TextIO
 
 TITLE = "PRKS timing record"
+#: Set to "off" while tests run: a test that drives a runner must not write a record into its job.
+SILENCE = "PRKS_TIMING_RECORDS"
 SCHEMA = "prks-timing-record/v1"
 TOP = 10
 MAX_NAME = 120
@@ -47,7 +49,7 @@ def record(suite: str, *, tests: int, seconds: float, modules: Mapping[str, floa
 
 def enabled(environ: Mapping[str, str] = os.environ) -> bool:
     return (environ.get("GITHUB_ACTIONS") == "true" and environ.get("GITHUB_EVENT_NAME") != "pull_request"
-            and environ.get("GITHUB_REF") == "refs/heads/master")
+            and environ.get("GITHUB_REF") == "refs/heads/master" and environ.get(SILENCE) != "off")
 
 
 def emit(suite: str, *, tests: int, seconds: float, modules: Mapping[str, float] | None = None,
