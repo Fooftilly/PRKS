@@ -16,16 +16,17 @@ either runs the route (:class:`Admitted`) or sends the :class:`Reply`.
   always 200 (signing out twice is not an error).
 - ``GET /api/session``: 401 ``not_authenticated``, or the session payload:
   instance, user, Library (id, name, role, ``epoch``) and expiry, the scope
-  key of §10.3. It also refreshes the session cookie's lifetime.
+  key of §10.3. It renews the session row; it never sets the cookie.
 
 - ``POST /api/account/password`` ``{"current_password", "new_password"}``:
   the signed-in member changes their own password
   (:func:`credentials.change_password`). 200 ends every session of the user
   and sets a new session cookie for this browser; 403
   ``current_password_invalid``; 400 ``password_refused`` with the policy
-  ``reason``; 409 ``password_changed`` when another change won; 429
-  ``too_many_attempts`` with ``Retry-After`` (the login limiter's account
-  and address keys).
+  ``reason`` (``password_unchanged`` for the current password); 401 when
+  the session ended before the write; 409 ``password_changed`` when another
+  change won; 429 ``too_many_attempts`` with ``Retry-After`` (the user's
+  ``reauth:`` limiter key, apart from sign-in attempts).
 
 In loopback-owner mode there is no login, logout or password change (404);
 every request acts as the owner.
@@ -77,7 +78,7 @@ from __future__ import annotations
 import ipaddress
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import timezone
 from backend.web.http import Headers
 from typing import Any, Optional, Union
 
@@ -235,11 +236,13 @@ def set_cookie(
     return ("Set-Cookie", "; ".join(parts))
 
 
-def session_cookie(
-    settings: WebAuthSettings, request: HttpRequest, token: str, expires_at: datetime
-) -> tuple[str, str]:
-    remaining = int((expires_at - datetime.now(timezone.utc)).total_seconds())
-    return set_cookie(settings, request, SESSION_COOKIE, token, max_age=remaining)
+def session_cookie(settings: WebAuthSettings, request: HttpRequest, token: str) -> tuple[str, str]:
+    """The cookie of a session just created. It is set once and lives to the session's maximum lifetime.
+
+    The server enforces the idle period. A renewal never sets the cookie again, so a
+    late answer cannot put back a token that a password change or sign-out ended.
+    """
+    return set_cookie(settings, request, SESSION_COOKIE, token, max_age=int(settings.lifetime.maximum.total_seconds()))
 
 
 def _cleared_session_cookie(auth: WebAuth, request: HttpRequest) -> tuple[str, str]:
@@ -436,12 +439,7 @@ def _get_session(auth: WebAuth, request: HttpRequest) -> Reply:
         return _refused(exc.refusal)
     except DatabaseError:
         return _UNAVAILABLE
-    headers: list[tuple[str, str]] = [(EPOCH_HEADER, str(epoch))]
-    presented = _read_cookie(auth, request, SESSION_COOKIE)
-    if auth.mode is AuthMode.SESSION and presented is not None:
-        # Sliding expiry: the cookie lives as long as the renewed row.
-        headers.append(session_cookie(auth.settings, request, presented, session.expires_at))
-    return Reply(200, body, tuple(headers))
+    return Reply(200, body, ((EPOCH_HEADER, str(epoch)),))
 
 
 def _client(auth: WebAuth, request: HttpRequest) -> ClientAddress:
@@ -498,7 +496,7 @@ def _signed_in(auth: WebAuth, request: HttpRequest, token: str, device_token: st
         return _error(401, "invalid_credentials", tuple(headers))
     except DatabaseError:
         return Reply(503, {"error": "unavailable"}, tuple(headers))
-    headers += [session_cookie(auth.settings, request, token, session.expires_at), (EPOCH_HEADER, str(epoch))]
+    headers += [session_cookie(auth.settings, request, token), (EPOCH_HEADER, str(epoch))]
     return Reply(200, {"signed_in": True, "session": body}, tuple(headers))
 
 
@@ -528,13 +526,9 @@ def _change_password(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answe
         return data
     if not isinstance(data, dict):
         return _error(400, "invalid_request")
-    try:
-        client = _client(auth, request)
-    except ValueError:
-        return _error(400, "invalid_request")
     result = credentials.change_password(
         auth.db, session, data.get("current_password"), data.get("new_password"),
-        client=client, limits=auth.settings.limits, lifetime=auth.settings.lifetime, hasher=auth.hasher,
+        limits=auth.settings.limits, lifetime=auth.settings.lifetime, hasher=auth.hasher,
     )
     if result.outcome is ChangeOutcome.THROTTLED:
         return _error(429, result.outcome.value, (("Retry-After", str(result.retry_after_seconds or 1)),))
@@ -543,19 +537,21 @@ def _change_password(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answe
     if result.outcome is not ChangeOutcome.CHANGED or result.session is None:
         return _error(result.http_status, result.outcome.value)
     token = result.session.token.reveal()
-    return Reply(200, {"changed": True}, (session_cookie(auth.settings, request, token, result.session.expires_at),))
+    return Reply(200, {"changed": True}, (session_cookie(auth.settings, request, token),))
 
 
 def _identity_route(auth: WebAuth, request: HttpRequest) -> Optional[Outcome]:
     path, method = request.path, request.method
     if path == SESSION_PATH:
-        return _get_session(auth, request) if method in _READ_METHODS else _error(405, "method_not_allowed")
+        if method not in _READ_METHODS:
+            return _error(405, "method_not_allowed", (("Allow", "GET, HEAD"),))
+        return _get_session(auth, request)
     if path not in (LOGIN_PATH, LOGOUT_PATH, PASSWORD_PATH):
         return None
     if auth.mode is AuthMode.LOOPBACK_OWNER:
         return _error(404, "not_found")
     if method != "POST":
-        return _error(405, "method_not_allowed")
+        return _error(405, "method_not_allowed", (("Allow", "POST"),))
     if path == PASSWORD_PATH:
         return _change_password(auth, request)
     return _login(auth, request) if path == LOGIN_PATH else _logout(auth, request)

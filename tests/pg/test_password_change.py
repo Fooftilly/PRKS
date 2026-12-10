@@ -54,14 +54,32 @@ class PasswordChangeHttpTests(HttpAuthTestCase):
         self.assertEqual((res.status, res.body), (403, {"error": "current_password_invalid"}))
         self.assertEqual(self.stored_hash(self.owner), before)
         self.assertEqual(self.call("GET", "/api/session", cookies=cookies).status, 200)
-        # The sign-in counted the address once and cleared its account count.
-        self.assertEqual(self.attempts(), {"acct:owner": 1, "ip:127.0.0.1": 2})
+        # The sign-in counted the address once; the change counts only under reauth.
+        self.assertEqual(self.attempts(), {"ip:127.0.0.1": 1, f"reauth:{self.owner}": 1})
+
+    def test_the_current_password_is_refused_as_the_new_one(self) -> None:
+        cookies = self.session_cookie()
+        before = self.stored_hash(self.owner)
+        res = self.change(cookies, new=PASSWORD)
+        self.assertEqual((res.status, res.body), (400, {"error": "password_refused", "reason": "password_unchanged"}))
+        self.assertEqual(self.stored_hash(self.owner), before)
+        self.assertEqual(self.call("GET", "/api/session", cookies=cookies).status, 200)
+
+    def test_a_sign_in_lockout_does_not_block_a_change(self) -> None:
+        self.serve(self.settings(limits=LoginLimits(account=2)))
+        cookies = self.session_cookie()
+        for _ in range(3):
+            self.sign_in(password="wrong wrong wrong!")
+        self.assertEqual(self.sign_in().status, 429)
+        res = self.change(cookies)
+        self.assertEqual(res.status, 200, res.raw)
+        self.assertEqual(self.attempts().get("acct:owner"), None)
 
     def test_a_refused_new_password_changes_nothing(self) -> None:
         cookies = self.session_cookie()
         before = self.stored_hash(self.owner)
         cases = {"short": "password_too_short", "123456789qwerty": "password_common",
-                 "Owner Owner Owner 1": "password_context", "": "password_empty",
+                 "Owner Owner Owner 1": "password_context", "owner-owner-owner!": "password_context", "": "password_empty",
                  "x" * 1025: "password_too_long", "tab\there passphrase": "password_invalid"}
         for new, reason in cases.items():
             with self.subTest(reason=reason):
@@ -70,11 +88,11 @@ class PasswordChangeHttpTests(HttpAuthTestCase):
         self.assertEqual(self.stored_hash(self.owner), before)
         self.assertEqual(self.call("GET", "/api/session", cookies=cookies).status, 200)
 
-    def test_throttled_after_the_account_limit(self) -> None:
+    def test_throttled_after_the_account_limit_across_sessions(self) -> None:
         self.serve(self.settings(limits=LoginLimits(account=2)))
-        cookies = self.session_cookie()
-        for _ in range(2):
-            self.assertEqual(self.change(cookies, current="wrong wrong wrong!").status, 403)
+        cookies, other = self.session_cookie(), self.session_cookie()
+        for each in (cookies, other):
+            self.assertEqual(self.change(each, current="wrong wrong wrong!").status, 403)
         checked = self.hasher.verifies
         res = self.change(cookies)
         self.assertEqual(res.status, 429)
@@ -87,7 +105,10 @@ class PasswordChangeHttpTests(HttpAuthTestCase):
         self.assertEqual(self.change(None).status, 401)
         cookies = self.session_cookie()
         self.assertEqual(self.change(cookies, origin="http://evil.example").status, 403)
-        self.assertEqual(self.call("GET", PATH, cookies=cookies).status, 405)
+        res = self.call("GET", PATH, cookies=cookies)
+        self.assertEqual((res.status, res.header("Allow")), (405, ["POST"]))
+        res = self.call("POST", "/api/session", cookies=cookies)
+        self.assertEqual((res.status, res.header("Allow")), (405, ["GET, HEAD"]))
         self.assertEqual(self.call("POST", PATH, body=["x"], cookies=cookies).status, 400)
         self.assertEqual(self.stored_hash(self.owner), before)
 
@@ -132,9 +153,28 @@ class PasswordChangeDomainTests(IdentityTestCase):
         return sessions.resolve_session(self.db, new.token.reveal())
 
     def change(self, session: Any, new: str = NEW) -> credentials.ChangeResult:
-        from tests.pg.identity_fixtures import CLIENT
+        return credentials.change_password(self.db, session, PASSWORD, new, hasher=self.hasher)
 
-        return credentials.change_password(self.db, session, PASSWORD, new, client=CLIENT, hasher=self.hasher)
+    def stored_hash(self) -> str:
+        return self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (self.owner,))[0]["password_hash"]
+
+    def test_a_session_ended_before_the_write_changes_nothing(self) -> None:
+        session = self.session()
+        real = passwords.hash_password
+
+        def sign_out_meanwhile(password: str, **kwargs: Any) -> str:
+            self.run_sql("UPDATE prks.sessions SET revoked_at = now() WHERE id = %s", (session.session_id,))
+            return real(password, **kwargs)
+
+        before = self.everything_stored()
+        with mock.patch.object(passwords, "hash_password", side_effect=sign_out_meanwhile):
+            result = self.change(session)
+        self.assertIs(result.outcome, credentials.ChangeOutcome.NOT_AUTHENTICATED)
+        self.assertIsNone(result.session)
+        self.assertTrue(passwords.verify_password(self.stored_hash(), PASSWORD))
+        self.assertEqual(
+            self.run_sql("SELECT count(*) AS n FROM prks.sessions WHERE revoked_at IS NULL")[0]["n"], 0)
+        self.assertNotEqual(self.everything_stored(), before)  # only the sign-out and the reauth count
 
     def test_a_concurrent_change_wins_and_the_other_writes_nothing(self) -> None:
         first, second = self.session(), self.session()
@@ -172,17 +212,43 @@ class PasswordChangeDomainTests(IdentityTestCase):
     def test_reset_sets_the_password_and_ends_every_session(self) -> None:
         self.session()
         self.session()
-        self.run_sql("INSERT INTO prks.login_attempts (key, attempts, window_start) VALUES ('acct:owner', 5, now())")
+        self.run_sql("INSERT INTO prks.login_attempts (key, attempts, window_start) VALUES ('acct:owner', 5, now()), "
+                     "(%s, 5, now())", (f"reauth:{self.owner}",))
         self.assertEqual(credentials.reset_password(self.db, "OWNER", NEW, hasher=self.hasher), 2)
         stored = self.run_sql("SELECT password_hash FROM prks.users")[0]["password_hash"]
         self.assertTrue(passwords.verify_password(stored, NEW))
         self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.sessions WHERE revoked_at IS NULL")[0]["n"], 0)
         self.assertEqual(self.attempts(), {})
 
+    def test_a_session_past_its_maximum_lifetime_before_the_write_changes_nothing(self) -> None:
+        session = self.session()
+        real = passwords.hash_password
+
+        def age_meanwhile(password: str, **kwargs: Any) -> str:
+            self.run_sql("UPDATE prks.sessions SET created_at = now() - interval '31 days' WHERE id = %s",
+                         (session.session_id,))
+            return real(password, **kwargs)
+
+        with mock.patch.object(passwords, "hash_password", side_effect=age_meanwhile):
+            result = self.change(session)
+        self.assertIs(result.outcome, credentials.ChangeOutcome.NOT_AUTHENTICATED)
+        self.assertTrue(passwords.verify_password(self.stored_hash(), PASSWORD))
+
+    def test_reset_refuses_the_current_password_but_recovers_an_unusable_hash(self) -> None:
+        self.session()
+        before = self.everything_stored()
+        with self.assertRaises(PasswordRefused) as caught:
+            credentials.reset_password(self.db, "Owner", PASSWORD, hasher=self.hasher)
+        self.assertEqual(caught.exception.reason, "password_unchanged")
+        self.assertEqual(self.everything_stored(), before)
+        self.run_sql("UPDATE prks.users SET password_hash = 'not an argon2 hash' WHERE id = %s", (self.owner,))
+        self.assertEqual(credentials.reset_password(self.db, "Owner", PASSWORD, hasher=self.hasher), 1)
+        self.assertTrue(passwords.verify_password(self.stored_hash(), PASSWORD))
+
     def test_reset_refuses_a_weak_password_and_an_unknown_or_disabled_account(self) -> None:
         before = self.everything_stored()
         with self.assertRaises(PasswordRefused) as caught:
-            credentials.reset_password(self.db, "Owner", "Owner password 1", hasher=self.hasher)
+            credentials.reset_password(self.db, "Owner", "Owner-Owner-Owner 1", hasher=self.hasher)
         self.assertEqual(caught.exception.reason, "password_context")
         self.assertIsNone(credentials.reset_password(self.db, "Nobody", NEW, hasher=self.hasher))
         self.run_sql("UPDATE prks.users SET disabled_at = now()")

@@ -119,7 +119,7 @@ def _complete(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
         return _refusal(exc)
     headers: tuple[tuple[str, str], ...] = ()
     if done.session is not None:
-        headers = (session_cookie(phase.settings, request, done.session.token.reveal(), done.session.expires_at),)
+        headers = (session_cookie(phase.settings, request, done.session.token.reveal()),)
     return Reply(
         200,
         {"state": STATE_READY, "created": done.created, "signed_in": done.session is not None},

@@ -50,12 +50,22 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(password=password):
                 self.assertEqual(refusal(password), policy.COMMON)
 
-    def test_context_words_cannot_carry_the_password(self) -> None:
-        for password in ("alice alice alice", "Alice Example 2026", "PRKS password 1!", "lab library 12345",
-                         "alice" + "123456789qwerty", "Personal Research Knowledge System"):
+    def test_a_password_made_only_of_context_words_is_refused(self) -> None:
+        for password in ("alice alice alice", "Alice Example 2026", "PRKS-PRKS-PRKS-1!", "lab library 12345",
+                         "2026 alice.example.alice", "Personal Research Knowledge System", "ＡＬＩＣＥ_alice_alice"):
             with self.subTest(password=password):
                 self.assertEqual(refusal(password), policy.CONTEXT)
-        self.assertIsNone(refusal("alice keeps a long private passphrase"))
+
+    def test_a_context_word_inside_a_longer_password_is_allowed(self) -> None:
+        for password in ("alice keeps a long private passphrase", "PRKS password 1!", "alice2026example2026",
+                         "my lab library notes"):
+            with self.subTest(password=password):
+                self.assertIsNone(refusal(password))
+
+    def test_a_short_login_does_not_shorten_the_minimum(self) -> None:
+        context = policy.context_words("a", "a", "Library")
+        self.assertIsNone(refusal("aX9!vQ7#sL2@kM5", context))
+        self.assertEqual(refusal("a" * 15, context), policy.CONTEXT)
 
     def test_the_documented_context_words(self) -> None:
         self.assertEqual(
@@ -67,9 +77,15 @@ class PolicyTests(unittest.TestCase):
             self.assertIn(f"`{word}`", doc)
         self.assertIn(f"{policy.MIN_PASSWORD_CHARS} characters", doc)
 
-    def test_the_policy_returns_the_password_unchanged(self) -> None:
+    def test_the_policy_returns_the_password_unchanged_and_hidden(self) -> None:
         password = "  Spaces Kept, Case Kept  "
-        self.assertIs(policy.check_new_password(password, context=CONTEXT), password)
+        accepted = policy.check_new_password(password, context=CONTEXT)
+        self.assertIs(accepted.text, password)
+        self.assertNotIn("Spaces", repr(accepted))
+
+    def test_only_an_accepted_password_is_hashed(self) -> None:
+        with self.assertRaises(TypeError):
+            policy.hash_new_password("a raw string that skipped the policy")  # type: ignore[arg-type]
 
 
 class BreachedListTests(unittest.TestCase):
@@ -87,41 +103,67 @@ class BreachedListTests(unittest.TestCase):
             self.assertFalse(policy.has_control_character(entry))
 
 
-# Modules that hash a password. Every module but the two named below must run
-# the policy first. login.py rehashes a password it just verified; web_start.py
-# hashes a random secret that no one ever types.
-HASH_CALLERS = {
-    "backend/domain/identity/admin.py",
-    "backend/domain/identity/credentials.py",
-    "backend/domain/identity/web_setup.py",
+# The only calls of passwords.hash_password. Every new password goes through
+# password_policy.hash_new_password, which takes only the NewPassword that
+# check_new_password returns. login.py rehashes a password it just verified;
+# web_start.py hashes a random secret that no one ever types.
+HASH_SITES = {
+    ("backend/domain/identity/password_policy.py", "hash_new_password"),
+    ("backend/domain/identity/login.py", "_commit"),
+    ("backend/domain/identity/web_start.py", "bootstrap_testing_instance"),
 }
-NOT_A_NEW_PASSWORD = {"backend/domain/identity/login.py", "backend/domain/identity/web_start.py"}
+NEW_PASSWORD_SITES = {("backend/domain/identity/password_policy.py", "check_new_password")}
 
 
-def _calls(tree: ast.AST, name: str) -> bool:
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            func = node.func
-            if (isinstance(func, ast.Attribute) and func.attr == name) or (
-                isinstance(func, ast.Name) and func.id == name
-            ):
-                return True
-    return False
+def _sites(source: str, rel: str, name: str) -> list[tuple[str, str]]:
+    """``(module, enclosing function)`` of every call or import of ``name``, one entry per occurrence."""
+    sites: list[tuple[str, str]] = []
+
+    def visit(node: ast.AST, function: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            inner = child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) else function
+            if isinstance(child, ast.Call):
+                func = child.func
+                if (isinstance(func, ast.Attribute) and func.attr == name) or (
+                    isinstance(func, ast.Name) and func.id == name
+                ):
+                    sites.append((rel, function))
+            elif isinstance(child, ast.ImportFrom) and any(alias.name == name for alias in child.names):
+                sites.append((rel, f"import {name}"))
+            visit(child, inner)
+
+    visit(ast.parse(source), "<module>")
+    return sites
+
+
+def _backend_sites(name: str, *, extra: tuple[tuple[str, str], ...] = ()) -> list[tuple[str, str]]:
+    sites: list[tuple[str, str]] = []
+    for path in sorted((ROOT / "backend").rglob("*.py")):
+        rel = path.relative_to(ROOT).as_posix()
+        if rel != "backend/domain/identity/passwords.py":
+            sites += _sites(path.read_text(encoding="utf-8"), rel, name)
+    for rel, source in extra:
+        sites += _sites(source, rel, name)
+    return sorted(sites)
 
 
 class EveryNewPasswordPassesThePolicyTests(unittest.TestCase):
-    def test_every_module_that_hashes_a_password_runs_the_policy(self) -> None:
-        found = set()
-        for path in sorted((ROOT / "backend").rglob("*.py")):
-            rel = path.relative_to(ROOT).as_posix()
-            if rel == "backend/domain/identity/passwords.py":
-                continue
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-            if _calls(tree, passwords.hash_password.__name__):
-                found.add(rel)
-                if rel not in NOT_A_NEW_PASSWORD:
-                    self.assertTrue(_calls(tree, "check_new_password"), f"{rel} hashes without the policy")
-        self.assertEqual(found, HASH_CALLERS | NOT_A_NEW_PASSWORD)
+    def test_only_the_known_sites_hash_a_password(self) -> None:
+        self.assertEqual(_backend_sites(passwords.hash_password.__name__), sorted(HASH_SITES))
+
+    def test_only_the_policy_makes_a_new_password(self) -> None:
+        self.assertEqual(_backend_sites(policy.NewPassword.__name__), sorted(NEW_PASSWORD_SITES))
+
+    def test_an_extra_unchecked_hash_in_an_allowed_module_fails_the_guard(self) -> None:
+        rel = "backend/domain/identity/login.py"
+        mutated = (ROOT / rel).read_text(encoding="utf-8") + (
+            "\n\ndef _unchecked(password):\n    return passwords.hash_password(password)\n"
+        )
+        sites = _backend_sites(passwords.hash_password.__name__, extra=((rel, mutated),))
+        self.assertIn((rel, "_unchecked"), sites)
+        self.assertNotEqual(sorted(set(sites)), sorted(HASH_SITES))
+        aliased = "from backend.domain.identity.passwords import hash_password as h\n"
+        self.assertEqual(_sites(aliased, rel, "hash_password"), [(rel, "import hash_password")])
 
 
 if __name__ == "__main__":

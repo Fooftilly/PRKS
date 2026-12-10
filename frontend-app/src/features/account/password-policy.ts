@@ -33,6 +33,8 @@ export function passwordRefusalMessage(reason: string | undefined): string {
       return t('account.password.common')
     case 'context':
       return t('account.password.context')
+    case 'unchanged':
+      return t('account.password.unchanged')
     default:
       return t('account.password.invalid')
   }
