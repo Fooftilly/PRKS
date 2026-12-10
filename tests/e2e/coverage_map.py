@@ -612,6 +612,125 @@ def active_styles(text: str) -> list[str]:
     return [m.group(1) for m in _SFC_BLOCK.finditer(text) if m.group(1)]
 
 
+# A top-level statement that emits no JavaScript. A TypeScript module made only
+# of these changes types, never the shipped code. Anything else counts as code.
+_TYPE_STATEMENT = re.compile(
+    r"(?:export\s+)?declare\s|(?:export\s+)?(?:interface|type)\s+[A-Za-z_$][\w$]*"
+    r"|import\s+type\s|export\s+type\s*\{|export\s*\{\s*\}\s*;?\s*\Z"
+)
+_TYPE_CONTINUATION = "|&?:=<>)]},"
+
+
+def _top_level_starts(text: str) -> list[str] | None:
+    """The text of each line that starts at bracket depth zero, without comments and literals.
+
+    None when the text does not scan as balanced TypeScript.
+    """
+    starts: list[str] = []
+    depth = 0
+    line: list[str] = []
+    at_start = True
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if text.startswith("//", i):
+            i = text.find("\n", i)
+            i = n if i < 0 else i
+            continue
+        if text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            if end < 0:
+                return None
+            i = end + 2
+            continue
+        if ch in "'\"`":
+            j = i + 1
+            while j < n and text[j] != ch:
+                if text[j] == "\\":
+                    j += 1
+                elif ch == "`" and text.startswith("${", j):
+                    return None
+                elif ch != "`" and text[j] == "\n":
+                    return None
+                j += 1
+            if j >= n:
+                return None
+            line.append('""')
+            i = j + 1
+            continue
+        if ch == "\n":
+            if at_start and "".join(line).strip():
+                starts.append("".join(line).strip())
+            line, at_start = [], depth == 0
+            i += 1
+            continue
+        if ch in "({[":
+            depth += 1
+        elif ch in ")}]":
+            depth -= 1
+            if depth < 0:
+                return None
+        line.append(ch)
+        i += 1
+    if at_start and "".join(line).strip():
+        starts.append("".join(line).strip())
+    return starts if depth == 0 else None
+
+
+def declares_types_only(rel: str, text: str) -> bool:
+    """Whether a frontend TypeScript source emits no JavaScript: a declaration
+    file, or a module made only of interfaces, type aliases and type imports."""
+    if rel.endswith(".d.ts"):
+        return True
+    if not rel.endswith(".ts"):
+        return False
+    starts = _top_level_starts(text)
+    if starts is None:
+        return False
+    in_alias = False
+    for start in starts:
+        if _TYPE_STATEMENT.match(start):
+            in_alias = bool(re.match(r"(?:export\s+)?type\s+[A-Za-z_$][\w$]*", start))
+            continue
+        if in_alias and start[0] in _TYPE_CONTINUATION:
+            continue
+        return False
+    return True
+
+
+def adds_messages_only(rel: str, old: str, new: str) -> bool:
+    """Whether an English message catalogue only gains keys.
+
+    A new key reaches a page only through code that names it, and that code is
+    a changed line of its own.
+    """
+    if not (rel.startswith(_VUE_ROOT + "i18n/locales/") and rel.endswith(".json")):
+        return False
+    try:
+        before, after = json.loads(old), json.loads(new)
+    except ValueError:
+        return False
+
+    def flat(value: Any, prefix: str = "") -> dict[str, Any] | None:
+        if not isinstance(value, dict):
+            return None
+        out: dict[str, Any] = {}
+        for key, item in value.items():
+            if isinstance(item, dict):
+                inner = flat(item, prefix + key + ".")
+                if inner is None:
+                    return None
+                out.update(inner)
+            else:
+                out[prefix + key] = item
+        return out
+
+    before_keys, after_keys = flat(before), flat(after)
+    if before_keys is None or after_keys is None:
+        return False
+    return all(key in after_keys and after_keys[key] == value for key, value in before_keys.items())
+
+
 def parse_hunks(diff_text: str) -> list[tuple[int, int, int, int]]:
     """``(old_start, old_count, new_start, new_count)`` per ``-U0`` hunk."""
     hunks = []
@@ -691,6 +810,9 @@ def _touches_style(repo: Path, rel: str, old_rev: str, new_rev: str) -> bool:
     return active_styles(_show(repo, old_rev, rel)) != active_styles(_show(repo, new_rev, rel))
 
 
+_SELECTS_NOTHING = ("skip", "no-runtime", "added-messages")
+
+
 def select_for_diff(
     maps: Sequence[Mapping[str, Any]], *, repo: Path, base: str, head: str, all_ids: Iterable[str]
 ) -> dict[str, Any]:
@@ -700,6 +822,8 @@ def select_for_diff(
     other file keeps the planner's rule; one that would run the full suite
     makes the whole selection full. A mapped file the map has never seen
     (new, or never executed by any test) falls back to the planner too.
+    A frontend TypeScript file that emits no JavaScript, and an English
+    message catalogue that only gains keys, select nothing.
     ``maps`` are the shard maps of one recording run (disjoint tests).
     """
     from tests.e2e import policy
@@ -745,6 +869,14 @@ def select_for_diff(
             tests |= picked
             files[rel] = {"rule": "coverage-map", "tests": len(picked)}
             continue
+        if rel.startswith("frontend-app/"):
+            before, after = _show(repo, merge_base, rel), _show(repo, head, rel)
+            if declares_types_only(rel, before) and declares_types_only(rel, after):
+                files[rel] = {"rule": "no-runtime"}
+                continue
+            if adds_messages_only(rel, before, after):
+                files[rel] = {"rule": "added-messages"}
+                continue
         if policy.frontend_browser_change_requires_full_ci([rel]):
             # Shipped browser code the map does not measure (CSS, Vue, HTML):
             # the CI planner runs the full suite for it, so this does too.
@@ -764,7 +896,7 @@ def select_for_diff(
         files[rel] = {"rule": "features", "features": list(classified["features"]), "tests": len(feature_ids)}
     if fallback:
         return {"mode": "full", "tests": len(all_ids), "total": len(all_ids), "full_because": fallback, "files": files}
-    if not tests and all(f["rule"] == "skip" for f in files.values()):
+    if not tests and all(f["rule"] in _SELECTS_NOTHING for f in files.values()):
         return {"mode": "skip", "tests": 0, "total": len(all_ids), "files": files}
     tests |= set(policy.select_smoke(all_ids))
     return {"mode": "subset", "tests": len(tests), "total": len(all_ids), "selected": sorted(tests), "files": files}

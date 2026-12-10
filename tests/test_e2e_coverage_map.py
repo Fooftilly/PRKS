@@ -298,8 +298,11 @@ class SelectForDiffTests(unittest.TestCase):
         (self.repo / VUE).write_text(CARD)
         self._commit()
         self.base = _git(self.repo, "rev-parse", "HEAD")
-        return {"commit": self.base, "files": {VUE: [[2, 2, 0], [6, 6, 1], [9, 9, 1]]},
-                "code_lines": {VUE: [[2, 2], [6, 6], [9, 9]]}}
+        return {"commit": self.base, **self._vue_map()}
+
+    @staticmethod
+    def _vue_map():
+        return {"files": {VUE: [[2, 2, 0], [6, 6, 1], [9, 9, 1]]}, "code_lines": {VUE: [[2, 2], [6, 6], [9, 9]]}}
 
     def test_a_vue_change_selects_from_the_map(self):
         overrides = self._vue_repo()
@@ -378,11 +381,52 @@ class SelectForDiffTests(unittest.TestCase):
 
     def test_a_vue_source_the_map_never_saw_runs_the_full_suite(self):
         overrides = self._vue_repo()
-        (self.repo / "frontend-app" / "src" / "types.ts").write_text("export type X = 1\n")
+        (self.repo / "frontend-app" / "src" / "values.ts").write_text("export const x = 1\n")
         self._commit()
         result = self._select(**overrides)
         self.assertEqual(result["mode"], "full")
-        self.assertEqual(result["files"]["frontend-app/src/types.ts"]["why"], "frontend-full")
+        self.assertEqual(result["files"]["frontend-app/src/values.ts"]["why"], "frontend-full")
+
+    def test_a_types_only_source_selects_nothing(self):
+        overrides = self._vue_repo()
+        (self.repo / "frontend-app" / "src" / "types.ts").write_text("export type X = 1\n")
+        (self.repo / "frontend-app" / "env.d.ts").write_text("declare const x: number\n")
+        self._commit()
+        result = self._select(**overrides)
+        self.assertEqual(result["mode"], "skip")
+        self.assertEqual(result["files"]["frontend-app/src/types.ts"], {"rule": "no-runtime"})
+        self.assertEqual(result["files"]["frontend-app/env.d.ts"], {"rule": "no-runtime"})
+
+    def test_a_types_only_source_that_gains_code_runs_the_full_suite(self):
+        overrides = self._vue_repo()
+        types = self.repo / "frontend-app" / "src" / "types.ts"
+        types.write_text("export type X = 1\n")
+        self._commit()
+        overrides["commit"] = self.base = _git(self.repo, "rev-parse", "HEAD")
+        types.write_text("export type X = 1\nexport const y = 2\n")
+        self._commit()
+        self.assertEqual(self._select(**overrides)["files"]["frontend-app/src/types.ts"]["why"], "frontend-full")
+
+    def _catalogue(self, before, after):
+        overrides = self._vue_repo() if not (self.repo / VUE).exists() else {}
+        catalogue = self.repo / "frontend-app" / "src" / "i18n" / "locales" / "en" / "cards.json"
+        catalogue.parent.mkdir(parents=True, exist_ok=True)
+        catalogue.write_text(json.dumps(before))
+        self._commit()
+        overrides = {**self._vue_map(), "commit": _git(self.repo, "rev-parse", "HEAD")}
+        self.base = overrides["commit"]
+        catalogue.write_text(json.dumps(after))
+        self._commit()
+        return self._select(**overrides)["files"]["frontend-app/src/i18n/locales/en/cards.json"]
+
+    def test_new_message_keys_select_nothing(self):
+        self.assertEqual(self._catalogue({"a": {"b": "B"}}, {"a": {"b": "B", "c": "C"}, "d": "D"}),
+                         {"rule": "added-messages"})
+
+    def test_a_changed_or_removed_message_runs_the_full_suite(self):
+        for after in ({"a": {"b": "Changed"}}, {"a": {}}, {"a": "B"}):
+            with self.subTest(after=after):
+                self.assertEqual(self._catalogue({"a": {"b": "B"}}, after)["why"], "frontend-full")
 
     def test_a_map_commit_that_is_not_a_sha_is_refused(self):
         for commit in ("--output=/tmp/x", "main", ""):
@@ -410,6 +454,40 @@ CARD = "".join([
     ".card { color: red }\n",               # 12
     "</style>\n",                           # 13
 ])
+
+
+class TypesOnlyTests(unittest.TestCase):
+    def test_declarations_and_type_modules_emit_nothing(self):
+        for text in (
+            "",
+            "// x\n/* y */\nimport type { A } from './a'\n",
+            "export interface A {\n  b: string\n  c(): void\n}\n",
+            "export type A =\n  | 'x'\n  | 'y'\n",
+            "type A = { b: '{' }\nexport type { A }\nexport {}\n",
+            "declare global {\n  interface Window { x: number }\n}\n",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(cm.declares_types_only("frontend-app/src/a.ts", text))
+
+    def test_anything_that_could_emit_code_counts_as_code(self):
+        for text in (
+            "export const a = 1\n",
+            "export interface A { b: string }\nfunction f() {}\n",
+            "import { a } from './a'\n",
+            "export { a } from './a'\n",
+            "export enum E { A }\n",
+            "type A = 1\nsideEffect()\n",
+            "export type A = `x${string}`\n",
+            "export interface A {\n",
+            "type A = 'unterminated\n",
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(cm.declares_types_only("frontend-app/src/a.ts", text))
+
+    def test_only_typescript_modules_and_declaration_files_qualify(self):
+        self.assertTrue(cm.declares_types_only("frontend-app/env.d.ts", "declare const x: () => void\n"))
+        self.assertFalse(cm.declares_types_only("frontend-app/src/A.vue", ""))
+        self.assertFalse(cm.declares_types_only("frontend-app/src/a.tsx", "export type A = 1\n"))
 
 
 class SourceMapTests(unittest.TestCase):
