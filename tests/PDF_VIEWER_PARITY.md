@@ -20,6 +20,7 @@ Coverage tokens use a prefix and a slug. KEEP coverage cannot be empty or `—`.
 browser:slug       data-parity="slug" in tests/browser/pdf_viewer.html
 playwright:slug    # parity: slug in tests/browser/pointer_capture.py
 python:slug        # parity: slug in tests/test_*.py
+e2e:slug           # parity: slug in tests/e2e/test_*.py
 manual:slug        [manual:slug] in tests/PDF_VIEWER_MANUAL.md
 ```
 
@@ -52,7 +53,7 @@ Comma-separated tokens are allowed. Future viewer changes that keep, drop, or re
 | Annotation metadata persistence | KEEP | browser:annotation-delete-reload, manual:annotation-persistence |
 | Save confirmation | KEEP | manual:save-confirm |
 | Coarse-pointer selection lifecycle | KEEP | playwright:selection-outside-release, playwright:pan-outside-release, playwright:no-native-drag, manual:touch-selection |
-| Word snapping on coarse pointer | PRKS_REPLACEMENT | python:touch-selection-api-probe |
+| Word snapping on coarse pointer | KEEP | e2e:touch-word-snap, python:touch-selection-api-probe |
 | Selection adjustment handles | KEEP | python:selection-handles, manual:selection-handles, manual:touch-selection |
 | Zoom percentage control | KEEP | browser:zoom-menu, manual:zoom-menu |
 | Fit width and fit page | KEEP | browser:zoom-menu, manual:fit-commands |
@@ -99,7 +100,7 @@ Rotate and Spread are `INTENTIONALLY_REMOVED`. Neither plugin is registered. The
 
 The stage of EmbedPDF 3.x draws selection handles. The viewer mounts `SelectionHandles` in the stage overlay. PRKS does not change the selection range itself: no PRKS code calls a selection mutation API.
 
-Word snapping on a coarse pointer is not verified on a real touch device. It stays `PRKS_REPLACEMENT` until a manual check proves it.
+A long press selects one whole word. An E2E test emulates touch input and highlights the word it selected. A handle drag moves the selection end by characters, not by words. That is EmbedPDF behaviour; PRKS does not change it. A real touch device was not used.
 
 Do not restore `prks-selection-touch.js` or store actions. Do not patch the selection plugin. The coarse-pointer start/end/popup/Highlight lifecycle remains `KEEP`.
 

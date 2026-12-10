@@ -24,7 +24,7 @@ _MINIMAL_PDF = os.path.join(_PROJECT_DIR, "tests", "browser", "assets", "minimal
 _LARGE_PDF = os.path.join(_PROJECT_DIR, "tests", "browser", "assets", "large.pdf")
 _PARITY = os.path.join(_PROJECT_DIR, "tests", "PDF_VIEWER_PARITY.md")
 _MANUAL = os.path.join(_PROJECT_DIR, "tests", "PDF_VIEWER_MANUAL.md")
-_COVERAGE_TOKEN = re.compile(r"^(browser|playwright|python|manual):([a-z0-9-]+)$")
+_COVERAGE_TOKEN = re.compile(r"^(browser|playwright|python|e2e|manual):([a-z0-9-]+)$")
 _COVERAGE_EMPTY = frozenset({"", "—", "-", "–"})
 
 _BANNED = ("@embedpdf/snippet", "@embedpdf/react-pdf-viewer")
@@ -43,7 +43,7 @@ def _read(path: str) -> str:
 def _parity_marker(kind: str, slug: str) -> str:
     if kind == "browser":
         return f'data-parity="{slug}"'
-    if kind in ("playwright", "python"):
+    if kind in ("playwright", "python", "e2e"):
         return f"# parity: {slug}"
     if kind == "manual":
         return f"[manual:{slug}]"
@@ -57,6 +57,13 @@ def _parity_artifact_text(kind: str) -> str:
         return _read(_POINTER)
     if kind == "manual":
         return _read(_MANUAL)
+    if kind == "e2e":
+        e2e_dir = os.path.join(_PROJECT_DIR, "tests", "e2e")
+        return "\n".join(
+            _read(os.path.join(e2e_dir, name))
+            for name in sorted(os.listdir(e2e_dir))
+            if name.startswith("test_") and name.endswith(".py")
+        )
     if kind == "python":
         tests_dir = os.path.join(_PROJECT_DIR, "tests")
         chunks = []

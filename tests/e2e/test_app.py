@@ -3673,6 +3673,53 @@ class PdfAnnotationUndoTests(_BrowserE2E):
         self.assertIsNotNone(_server_annotation(page, work_id, ann_id))
 
 
+class PdfTouchSelectionTests(_BrowserE2E):
+    """A finger selects text the way a phone does: a long press takes one whole word."""
+
+    def test_a_long_press_selects_the_word_and_highlights_it(self):
+        # parity: touch-word-snap
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        import pymupdf as fitz
+
+        doc = fitz.open(str(MINIMAL_PDF))
+        try:
+            x0, y0, x1, y1, word = doc[0].get_text("words")[1][:5]
+            width = float(doc[0].rect.width)
+        finally:
+            doc.close()
+        self.assertEqual(word, "page")
+        geo = _pdf_selection_geometry(page, _pdf_text_band_fractions(1, 1))
+        scale = geo["host"]["w"] / width
+        x = geo["host"]["x"] + (x0 + x1) / 2 * scale
+        y = geo["sy"]
+        cdp = page.context.new_cdp_session(page)
+        cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y, "id": 1}]})
+        # prks-allow-wait-for-timeout: a long press is a finger held still for this long
+        page.wait_for_timeout(900)
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        highlight = page.locator(".prks-pdf-selection-popup [aria-label='Highlight']")
+        highlight.wait_for(state="visible", timeout=8000)
+        highlight.click()
+        page.wait_for_function(
+            """() => { const v = %s; return !!v && (v.getAnnotations() || []).length === 1; }""" % _FOCUSED_VIEWER,
+            timeout=15000,
+        )
+        rects = page.evaluate(
+            """() => (%s.getAnnotations()[0].raw.segmentRects || [])
+                .map(r => [r.origin.x, r.origin.x + r.size.width])""" % _FOCUSED_VIEWER
+        )
+        self.assertEqual(len(rects), 1, rects)
+        self.assertAlmostEqual(rects[0][0], x0, delta=2)
+        self.assertAlmostEqual(rects[0][1], x1, delta=2)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+
+
 class PdfAnnotationSaveKeepsViewerTests(_BrowserE2E):
     """An annotation-only save never reloads the open document.
 
