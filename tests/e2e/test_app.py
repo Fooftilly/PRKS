@@ -4073,6 +4073,64 @@ class PdfAnnotationLoadFidelityTests(_BrowserE2E):
         self.assertEqual(stored[0]["flags"], 4 | 32)
 
 
+class PdfViewerReplacementTests(_BrowserE2E):
+    """A stored PDF write the page cannot prove is its own export replaces the viewer.
+
+    The new viewer shows the stored annotations and takes the next edit to the
+    server and into the managed PDF.
+    """
+
+    def test_markup_made_after_the_viewer_is_replaced_is_saved(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        page.evaluate("() => { window.__prksFirstViewer = %s; }" % _FOCUSED_VIEWER)
+
+        pattern = re.compile(r".*/api/works/%s/pdf(\?.*)?$" % re.escape(work_id))
+
+        def unproven_write(route):
+            if route.request.method != "POST":
+                route.fallback()
+                return
+            answer = route.fetch()
+            body = answer.json()
+            body.pop("export_sha256", None)
+            body.pop("content_sha256", None)
+            route.fulfill(response=answer, json=body)
+
+        page.route(pattern, unproven_write)
+        try:
+            _commit_pdf_highlight(page)
+            first = _only_viewer_annotation_id(page)
+            _wait_server_annotation(page, work_id, first)
+            page.wait_for_function(
+                "() => { const v = %s; return !!v && v !== window.__prksFirstViewer; }" % _FOCUSED_VIEWER,
+                timeout=30000,
+            )
+        finally:
+            page.unroute(pattern, unproven_write)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        page.wait_for_function(
+            "(id) => { const v = %s; return !!v && (v.getAnnotations() || []).some(a => String(a.id) === id); }"
+            % _FOCUSED_VIEWER,
+            arg=first,
+            timeout=15000,
+        )
+
+        _commit_pdf_highlight(page, _pdf_text_band_fractions(3, 6))
+        second = [i for i in _viewer_annotation_ids(page) if i != first]
+        self.assertEqual(len(second), 1, _viewer_annotation_ids(page))
+        _wait_server_annotation(page, work_id, second[0])
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        names = sorted(a["name"] for a in _managed_pdf_annotations(page, work_id))
+        self.assertEqual(names, sorted([first, second[0]]))
+
+
 class PdfUnshowableAnnotationTests(_BrowserE2E):
     """A stored annotation this reader cannot draw is kept, and never stops other annotations from saving."""
 
