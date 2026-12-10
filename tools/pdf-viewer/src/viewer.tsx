@@ -36,6 +36,7 @@ import { AnnotationIds, AnnotationIdsContext } from './annotation-ids';
 import {
     importRecord,
     mergePrks,
+    subtypeName,
     toDraft,
     toPatch,
     toPrks,
@@ -302,6 +303,12 @@ function ApiBinder({
             if (!record) return Promise.resolve();
             const before = written.get(id);
             const stored = mergePrks(before ? before.stored : toPrks(record, pageIndexOf(record), null, idOf), patch);
+            const page = typeof patch.pageIndex === 'number' ? patch.pageIndex : pageIndexOf(record);
+            if (('type' in patch && subtypeName(patch.type) !== record.subtype) || page !== pageIndexOf(record)) {
+                // The engine changes neither the kind nor the page of an annotation in place.
+                if (!toDraft(stored)) return load(page, stored, caller);
+                return remove(id, caller).then(() => load(page, stored, caller));
+            }
             const enginePatch = toPatch(patch, record);
             written.set(id, { stored, fields: { ...(before ? before.fields : {}), ...enginePatch } });
             if (!Object.keys(enginePatch).length) return Promise.resolve();

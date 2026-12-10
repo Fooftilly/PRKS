@@ -346,3 +346,69 @@ class PdfAnnotationLoadShapeTests(_HandleE2E):
                 "polygon": ["fulfilled", True],
             },
         )
+
+    def test_an_update_that_changes_the_kind_or_page_recreates_the_annotation(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        page.evaluate(
+            """async () => {
+                const v = %s;
+                await v.whenAnnotationsLoaded();
+                const rect = { origin: { x: 72, y: 600 }, size: { width: 160, height: 14 } };
+                const stored = {
+                    id: 'kind-change', type: 9, pageIndex: 0, rect, segmentRects: [rect], color: '#ffcd45',
+                    contents: '', author: 'Reader', created: '2020-01-02T03:04:05.000Z',
+                };
+                const write = (call) => {
+                    v.beginProgrammaticAnnotationMutation();
+                    try { return call(); } finally { v.endProgrammaticAnnotationMutation(); }
+                };
+                await write(() => v.createAnnotation(0, stored));
+                window.__kindChange = { v, stored, write };
+            }"""
+            % _FOCUSED_VIEWER
+        )
+        page.evaluate(
+            "() => { const t = window.__kindChange; return t.write(() => t.v.updateAnnotation(t.stored.id, { ...t.stored, type: 10 })); }"
+        )
+        self.assertEqual(
+            _saved_annotations(page, "kind-change"), [(0, "Underline", "Reader")]
+        )
+        page.evaluate(
+            "() => { const t = window.__kindChange; "
+            "return t.write(() => t.v.updateAnnotation(t.stored.id, { ...t.stored, type: 10, pageIndex: 1 })); }"
+        )
+        self.assertEqual(
+            _saved_annotations(page, "kind-change"), [(1, "Underline", "Reader")]
+        )
+
+
+def _saved_annotations(page, name):
+    """(page, subtype, author) of each annotation named `name` in the reader's own saved copy."""
+    import base64
+
+    import pymupdf
+
+    encoded = page.evaluate(
+        """async () => {
+            const bytes = new Uint8Array(await window.__kindChange.v.saveCopy());
+            let text = '';
+            for (let i = 0; i < bytes.length; i += 0x8000) {
+                text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+            }
+            return btoa(text);
+        }"""
+    )
+    doc = pymupdf.open(stream=base64.b64decode(encoded), filetype="pdf")
+    try:
+        return [
+            (number, annot.type[1], annot.info.get("title"))
+            for number in range(doc.page_count)
+            for annot in doc[number].annots()
+            if annot.info.get("id") == name
+        ]
+    finally:
+        doc.close()
