@@ -34,6 +34,7 @@ _REQUIRED_PATCH_TEMPLATES = (
     "embedpdf-plugin-selection-{ver}.patch",
     "embedpdf-plugin-pan-{ver}.patch",
     "embedpdf-plugin-viewport-{ver}.patch",
+    "embedpdf-plugin-annotation-{ver}.patch",
 )
 
 _BANNED = ("@embedpdf/snippet", "@embedpdf/react-pdf-viewer")
@@ -148,7 +149,7 @@ class PdfViewerIntegrationTests(unittest.TestCase):
                 digest = hashlib.sha256(fh.read()).hexdigest()
             self.assertEqual(manifest["outputSha256"][key], digest, name)
         patches = manifest.get("embedpdfPatches") or []
-        self.assertEqual(len(patches), 3, patches)
+        self.assertEqual(len(patches), 4, patches)
         names = {p["package"] for p in patches}
         self.assertEqual(
             names,
@@ -156,6 +157,7 @@ class PdfViewerIntegrationTests(unittest.TestCase):
                 "@embedpdf/plugin-selection",
                 "@embedpdf/plugin-pan",
                 "@embedpdf/plugin-viewport",
+                "@embedpdf/plugin-annotation",
             },
         )
         listed = {p["patch"] for p in patches}

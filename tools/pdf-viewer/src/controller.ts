@@ -112,6 +112,10 @@ export class ViewerController {
         this.resolveAnnotationsLoaded();
     }
 
+    failAnnotationsLoaded() {
+        this.rejectAnnotationsLoaded(Object.assign(new Error('annotations unreadable'), { code: 'ANNOTATIONS_UNREADABLE' }));
+    }
+
     setUserMutationEnabled(enabled: boolean) {
         this.userMutationEnabled = !!enabled;
     }

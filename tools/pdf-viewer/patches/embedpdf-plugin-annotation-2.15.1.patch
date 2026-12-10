@@ -1,0 +1,18 @@
+# package: @embedpdf/plugin-annotation
+# version: 2.15.1
+# file: dist/index.js
+# why: a failed first annotation read was ignored, so a host waiting for 'loaded' waited forever
+# what: a rejected first read emits { type: "loadFailed", documentId, error }; an aborted read stays silent
+# must-not: emit 'loaded' or set the initial-load flag for a failed read; change the success path
+--- a/dist/index.js
++++ b/dist/index.js
+@@
+         )
+       });
+-    }, ignore);
++    }, (error) => {
++      if ((error == null ? void 0 : error.type) === "abort") return;
++      this.events$.emit(documentId, { type: "loadFailed", documentId, error });
++    });
+   }
+   getPageAnnotations(options, documentId) {

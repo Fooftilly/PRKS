@@ -353,6 +353,9 @@
             } catch (_e) { /* best-effort */ }
         }
 
+        if (runtime && runtime.viewer && runtime.unreadableAnnotationViewer === runtime.viewer) {
+            return { mode: 'preview', durable: false, reason: 'annotations_unreadable' };
+        }
         // Every annotation save goes through the durable queue: without it
         // markup is read-only. Online, the saved annotations still load.
         if (!(await durableStoreWritable())) {
@@ -785,11 +788,12 @@
                     (runtime.annotationCache && runtime.annotationCache.items) || [],
                     String(data.work_id)
                 );
-                void root.prksReconcileViewerAnnotations(runtime.viewer, effective, {
+                // A viewer that is gone or cannot read its annotations shows nothing.
+                root.prksReconcileViewerAnnotations(runtime.viewer, effective, {
                     isManaged: typeof root.prksIsUserMarkupAnnotation === 'function'
                         ? root.prksIsUserMarkupAnnotation
                         : undefined,
-                });
+                }).catch(function () {});
             }
         }
         if (typeof root.prksForEachLiveTabContext === 'function') {

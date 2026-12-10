@@ -2780,6 +2780,7 @@ export interface MessageParams {
   'work.annotations.type.underline': never
   'work.annotations.unpin': never
   'work.annotations.unpinTitle': never
+  'work.annotations.unreadable': never
   'work.bibtex.copied': never
   'work.bibtex.empty': never
   'work.bibtex.profileUnsaved': never

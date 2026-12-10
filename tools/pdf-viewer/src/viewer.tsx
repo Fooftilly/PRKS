@@ -120,6 +120,8 @@ function ApiBinder({
         if (!annotationCap) return;
         const stop = annotationCap.onAnnotationEvent((evt) => {
             if (evt.type === 'loaded') controller.markAnnotationsLoaded();
+            // Emitted by the PRKS plugin patch; not in the plugin's event types.
+            if ((evt.type as string) === 'loadFailed') controller.failAnnotationsLoaded();
         });
         // The plugin does not replay 'loaded', and its read can finish before this effect runs.
         const plugin = registry?.getPlugin('annotation') as { isInitialLoadComplete?: Map<string, boolean> } | null;

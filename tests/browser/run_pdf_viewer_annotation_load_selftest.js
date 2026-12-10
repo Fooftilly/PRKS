@@ -51,6 +51,17 @@ const outcome = (promise) => Promise.race([
 
 {
     const controller = new ViewerController();
+    const handle = controller.asHandle();
+    controller.attach({}, () => {});
+    controller.failAnnotationsLoaded();
+    const code = await handle.whenAnnotationsLoaded().then(() => 'loaded', (err) => err.code);
+    check('an opened PDF whose annotations cannot be read rejects the waiter', code, 'ANNOTATIONS_UNREADABLE');
+    controller.markAnnotationsLoaded();
+    check('a failed read is never made a load', await outcome(handle.whenAnnotationsLoaded()), 'rejected: annotations unreadable');
+}
+
+{
+    const controller = new ViewerController();
     controller.attach({}, () => {});
     check('a waiter stays open until the viewer answers', await outcome(controller.asHandle().whenAnnotationsLoaded()), 'pending');
 }

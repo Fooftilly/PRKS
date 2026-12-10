@@ -1522,6 +1522,25 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         runtime._persistenceSetupStarted = false;
     }
 
+    // A viewer that cannot read the PDF's own annotations stays read-only.
+    function watchAnnotationRead(target) {
+        if (!target || typeof target.whenAnnotationsLoaded !== 'function') return;
+        target.whenAnnotationsLoaded().catch(async function (err) {
+            if (!err || err.code !== 'ANNOTATIONS_UNREADABLE') return;
+            if (!stillLive() || liveAnnotationViewer() !== target) return;
+            runtime.unreadableAnnotationViewer = target;
+            try {
+                await prksApplyPdfAnnotationCapability(ctx, runtime, {
+                    id: workId,
+                    file_path: runtime.filePath,
+                });
+            } finally {
+                renderSyncIndicator();
+            }
+        });
+    }
+    watchAnnotationRead(viewer);
+
     const syncState = runtime.syncState || {
         workId: String(workId),
         pendingChanges: false,
@@ -1663,6 +1682,9 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 label = runtime.annotationMutationAllowed === true
                     ? 'Offline · editable'
                     : 'Offline · read-only';
+            } else if (runtime.annotationMutationReason === 'annotations_unreadable') {
+                tone = 'error';
+                label = prksI18n.t('work.annotations.unreadable');
             } else if (runtime.annotationMutationReason === 'online_read_only') {
                 tone = 'offline';
                 label = prksI18n.t('work.annotations.readOnlyNoStorage');
@@ -2387,6 +2409,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         // distinct from "a viewer exists" (old shared viewer may still be live
         // until this point).
         viewer = newViewer;
+        watchAnnotationRead(newViewer);
         runtime.viewer = newViewer;
         prksShowPdfPageLabels(runtime);
         if (typeof window.prksPassageSourceChanged === 'function') {

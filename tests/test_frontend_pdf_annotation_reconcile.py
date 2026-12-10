@@ -74,6 +74,20 @@ class PdfAnnotationReconcileContractTests(unittest.TestCase):
                 self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
                 self.assertIn(passed, proc.stdout)
 
+    def test_an_unreadable_annotation_set_reaches_the_host(self) -> None:
+        patch = (ROOT / "tools" / "pdf-viewer" / "patches" / "embedpdf-plugin-annotation-2.15.1.patch").read_text(
+            encoding="utf-8")
+        self.assertIn('this.events$.emit(documentId, { type: "loadFailed", documentId, error });', patch)
+        viewer = (ROOT / "tools" / "pdf-viewer" / "src" / "viewer.tsx").read_text(encoding="utf-8")
+        self.assertIn("if ((evt.type as string) === 'loadFailed') controller.failAnnotationsLoaded();", viewer)
+        works = (ROOT / "frontend" / "js" / "components" / "works-pdf.js").read_text(encoding="utf-8")
+        watch = works[works.index("function watchAnnotationRead(target)"):works.index("watchAnnotationRead(viewer);")]
+        self.assertIn("err.code !== 'ANNOTATIONS_UNREADABLE'", watch)
+        self.assertIn("runtime.unreadableAnnotationViewer = target;", watch)
+        self.assertIn("renderSyncIndicator();", watch)
+        rebound = works.index("        viewer = newViewer;\n        watchAnnotationRead(newViewer);")
+        self.assertGreater(rebound, 0)
+
 
 if __name__ == "__main__":
     unittest.main()
