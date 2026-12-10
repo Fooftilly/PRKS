@@ -613,6 +613,9 @@
             // Set by the annotation host: ids of user edits it has not recorded yet. Every
             // projection holds them.
             unrecordedAnnotationEditIds: null,
+            // Set by the annotation host: resolves true once the durable queue holds
+            // the viewer's edits of one annotation.
+            whenAnnotationEditRecorded: null,
             annotationList: emptyAnnotationList(workId),
             annotationEditorState: opts.annotationEditorState || null,
             annotationPopup: emptyAnnotationPopup(),

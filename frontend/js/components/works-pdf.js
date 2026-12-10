@@ -1313,6 +1313,14 @@ window.savePdfAnnotationComment = async function (ctx, text, captured) {
             prksReportPdfAnnotationEditNotSaved(pdf, ticket.annId, val);
             return;
         }
+        // The popup draft stays unsaved, and leaving keeps asking, until the
+        // durable queue holds the edit: the viewer alone loses it on close.
+        if (typeof pdf.whenAnnotationEditRecorded === 'function' &&
+            !(await pdf.whenAnnotationEditRecorded(ticket.annId))) {
+            return;
+        }
+        if (owner && owner.destroyed) return;
+        if (!prksAnnotationPopupGenerationCurrent(owner, ticket)) return;
         if (typeof pdf.annotationPopupStill === 'function' && pdf.annotationPopupStill(ticket)) {
             if (typeof pdf.noteAnnotationPopupComment === 'function' &&
                 pdf.noteAnnotationPopupComment(ticket, val)) {
@@ -3221,10 +3229,12 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
 
     function noteUncommittedEdit(id, comment) {
         forgetUncommittedEdit(id);
-        const entry = { comment: comment, timer: null };
+        const entry = { comment: comment, timer: null, settle: null, settled: null };
+        entry.settled = new Promise(function (resolve) { entry.settle = resolve; });
         entry.timer = setTimeout(function () {
             if (uncommittedEdits.get(id) !== entry) return;
             uncommittedEdits.delete(id);
+            entry.settle();
             if (!stillLive()) return;
             runtime.reportAnnotationEditNotSaved(id, comment);
         }, UNCOMMITTED_EDIT_TIMEOUT_MS);
@@ -3237,7 +3247,22 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         if (!entry) return;
         clearTimeout(entry.timer);
         uncommittedEdits.delete(id);
+        entry.settle();
     }
+
+    // Whether the durable queue now holds the viewer's edits of `annId`:
+    // their committed events arrived and their writes ran without a failure.
+    runtime.whenAnnotationEditRecorded = async function (annId) {
+        const id = String(annId || '');
+        let entry;
+        while ((entry = uncommittedEdits.get(id))) await entry.settled;
+        let queued;
+        do {
+            queued = runtime._annotationDurableWriteChain;
+            await queued;
+        } while (queued !== runtime._annotationDurableWriteChain);
+        return stillLive() && !localSaveFailures.has(id);
+    };
 
     function countQueuedWrite(id, delta) {
         const n = (queuedWriteIds.get(id) || 0) + delta;

@@ -392,14 +392,14 @@ describe('work PDF adapter', () => {
     pdfWindow.closePdfAnnotationEditor = (_owner, options) => {
       closes.push(options.annId)
     }
-    expect(intentSaveWorkPdfAnnotationComment(ctx, 'typed A', ticketA)).toBe(true)
+    expect(intentSaveWorkPdfAnnotationComment(ctx, 'typed A', ticketA)).toBeInstanceOf(Promise)
     runtime.openAnnotationPopup?.({
       annId: 'B',
       comment: 'from B',
       pageIndex: 1,
       generation: ctx.generation,
     })
-    expect(intentSaveWorkPdfAnnotationComment(ctx, 'typed A late', ticketA)).toBe(false)
+    expect(intentSaveWorkPdfAnnotationComment(ctx, 'typed A late', ticketA)).toBeNull()
     expect(intentCloseWorkPdfAnnotationPopup(ctx, ticketA)).toBe(false)
     expect(saves).toEqual(['typed A'])
     expect(closes).toEqual([])

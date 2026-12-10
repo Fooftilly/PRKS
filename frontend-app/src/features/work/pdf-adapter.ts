@@ -373,15 +373,11 @@ export function intentSaveWorkPdfAnnotationComment(
   ctx: WorkPdfOwner | null | undefined,
   text: string,
   captured: WorkPdfAnnotationPopupCapture | null | undefined,
-  settled?: () => void,
-): boolean {
-  if (!ctx || !popupRuntime(ctx, captured) || !captured) return false
+): Promise<void> | null {
+  if (!ctx || !popupRuntime(ctx, captured) || !captured) return null
   const save = (globalThis as AnnotationPopupWindow).savePdfAnnotationComment
-  if (typeof save !== 'function') return false
-  void Promise.resolve(save(ctx, text == null ? '' : String(text), captured))
-    .catch(() => undefined)
-    .finally(() => settled?.())
-  return true
+  if (typeof save !== 'function') return null
+  return Promise.resolve(save(ctx, text == null ? '' : String(text), captured)).catch(() => undefined)
 }
 
 export function intentCloseWorkPdfAnnotationPopup(

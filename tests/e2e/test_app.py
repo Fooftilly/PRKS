@@ -4615,6 +4615,80 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
         page.wait_for_function("() => location.hash === '#/recent'")
         self.assertEqual(page.locator("#prks-modal-confirm:not(.hidden)").count(), 0)
 
+    def _open_comment_draft(self, text):
+        server, page, _collector = self._start_app()
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        _commit_pdf_highlight(page)
+        ann_id = _only_viewer_annotation_id(page)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        popup = _open_annotation_popup(page, ann_id)
+        popup.locator('[data-prks-role="pdf-annotation-popup-text"]').fill(text)
+        page.evaluate(
+            """() => {
+                const ask = window.prksConfirmUnsavedRouteLeave;
+                window.__prksLeaveAsked = 0;
+                window.prksConfirmUnsavedRouteLeave = function (...args) {
+                    window.__prksLeaveAsked += 1;
+                    return ask.apply(this, args);
+                };
+            }"""
+        )
+        return page, work_id, ann_id, popup
+
+    def test_closing_a_work_while_a_comment_save_waits_keeps_the_comment(self):
+        page, work_id, ann_id, popup = self._open_comment_draft("Held note")
+        page.evaluate("() => { %s._annotationMaterializationGate = new Promise(() => {}); }" % _FOCUSED_PDF)
+        popup.get_by_role("button", name="Save comment").click()
+        page.evaluate("() => { void window.prksNavigate('#/recent'); }")
+        page.evaluate("() => { %s._annotationMaterializationGate = null; }" % _FOCUSED_PDF)
+
+        page.wait_for_function("() => location.hash === '#/recent'")
+        self.assertEqual(page.evaluate("() => window.__prksLeaveAsked"), 0)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        self.assertEqual(_server_annotation(page, work_id, ann_id)["contents"], "Held note")
+
+    def test_leaving_after_a_comment_save_that_was_not_recorded_asks(self):
+        page, work_id, _ann_id, popup = self._open_comment_draft("Lost note")
+        page.evaluate(
+            """() => {
+                const store = window.prksSync.store;
+                const real = store.savePdfAnnotation;
+                store.savePdfAnnotation = function () {
+                    store.savePdfAnnotation = real;
+                    return Promise.reject(Object.assign(new Error('disk full'), { code: 'write_failed' }));
+                };
+                window.prksTabLeave.registerProbe({
+                    id: 'pdf-sync',
+                    order: 10,
+                    assess: (ctx, destination) => {
+                        window.__prksPdfSyncProbed = true;
+                        return window.prksAssessPendingPdfSyncLeave(ctx, destination);
+                    },
+                });
+                window.confirm = (m) => { window.__prksNativeAsked = m; return false; };
+            }"""
+        )
+        page.evaluate("() => { %s._annotationMaterializationGate = new Promise(() => {}); }" % _FOCUSED_PDF)
+        popup.get_by_role("button", name="Save comment").click()
+        page.evaluate("() => { void window.prksNavigate('#/recent'); }")
+        # The write fails after the PDF sync probe found nothing pending.
+        page.wait_for_function("() => window.__prksPdfSyncProbed === true")
+        page.evaluate("() => { %s._annotationMaterializationGate = null; }" % _FOCUSED_PDF)
+
+        confirm = page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard comment?")
+        confirm.wait_for()
+        page.locator("#prks-modal-confirm-cancel").click()
+        confirm.wait_for(state="hidden")
+        self.assertIsNone(page.evaluate("() => window.__prksNativeAsked || null"))
+        self.assertIn("#/works/" + work_id, page.url)
+        self.assertEqual(
+            popup.locator('[data-prks-role="pdf-annotation-popup-text"]').input_value(), "Lost note"
+        )
+
     def test_a_discarded_comment_does_not_return_with_a_parked_tab(self):
         server, page, _collector = self._start_app()
         page.set_viewport_size({"width": 1600, "height": 900})
