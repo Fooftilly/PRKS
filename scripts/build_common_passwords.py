@@ -8,8 +8,8 @@ policy would otherwise accept are kept: at least
 comparison form (NFKC, case-folded), sorted and unique, so the output is
 reproducible byte for byte.
 
-Usage: ``python scripts/build_common_passwords.py SOURCE_FILE`` with the file
-downloaded from ``SOURCE_URL``; the script checks its SHA-256 first.
+Usage: ``python scripts/build_common_passwords.py < SOURCE_FILE`` with the
+file downloaded from ``SOURCE_URL``; the script checks its SHA-256 first.
 """
 
 from __future__ import annotations
@@ -51,10 +51,10 @@ def entries(source: bytes) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
+    if len(argv) != 1 or sys.stdin.isatty():
         print(__doc__, file=sys.stderr)
         return 2
-    source = Path(argv[1]).read_bytes()
+    source = sys.stdin.buffer.read()
     digest = hashlib.sha256(source).hexdigest()
     if digest != SOURCE_SHA256:
         print(f"SHA-256 {digest} is not the pinned {SOURCE_SHA256}", file=sys.stderr)

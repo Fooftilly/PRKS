@@ -34,19 +34,19 @@ class ResetPasswordTests(RootPairingTestCase):
             conn.execute("SELECT set_config('prks.scope', 'instance', true)")
             return fetch_one(conn.execute(query))  # type: ignore[arg-type]
 
-    def password_file(self, text: str) -> str:
-        path = os.path.join(self.tmp, "new-password")
+    def secret_file(self, text: str) -> str:
+        path = os.path.join(self.tmp, "secret")
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(text + "\n")
         os.chmod(path, 0o600)
         return path
 
-    def run_cli(self, login: str, *, password: Optional[str] = NEW,
+    def run_cli(self, login: str, *, file_text: Optional[str] = NEW,
                 prompts: Optional[list[str]] = None) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         argv = ["reset-password", login, "--root", self.root, "--testing"]
-        if password is not None:
-            argv += ["--password-file", self.password_file(password)]
+        if file_text is not None:
+            argv += ["--password-file", self.secret_file(file_text)]
         answers = list(prompts or [])
         code = admin.main(
             argv, environ={}, stdin=io.StringIO(), stdout=out, stderr=err,
@@ -72,9 +72,9 @@ class ResetPasswordTests(RootPairingTestCase):
         self.assertEqual(self.sql("SELECT count(*) FROM prks.sessions WHERE revoked_at IS NULL")[0], 0)
 
     def test_a_prompted_password_is_asked_twice(self) -> None:
-        code, _out, err = self.run_cli("owner", password=None, prompts=[NEW, NEW + "x"])
+        code, _out, err = self.run_cli("owner", file_text=None, prompts=[NEW, NEW + "x"])
         self.assertEqual((code, err.strip()), (admin.EXIT_REFUSED, "reset-password: The two passwords differ."))
-        code, _out, _err = self.run_cli("owner", password=None, prompts=[NEW, NEW])
+        code, _out, _err = self.run_cli("owner", file_text=None, prompts=[NEW, NEW])
         self.assertEqual(code, admin.EXIT_OK)
 
     def test_refusals_change_nothing(self) -> None:
@@ -84,12 +84,12 @@ class ResetPasswordTests(RootPairingTestCase):
             "123456789qwerty": "breached passwords",
             "Owner Library 2026": "too close to the login",
         }
-        for password, message in cases.items():
-            with self.subTest(password=password):
-                code, out, err = self.run_cli("owner", password=password)
+        for candidate, message in cases.items():
+            with self.subTest(candidate=candidate):
+                code, out, err = self.run_cli("owner", file_text=candidate)
                 self.assertEqual((code, out), (admin.EXIT_REFUSED, ""))
                 self.assertIn(message, err)
-                self.assertNotIn(password, err)
+                self.assertNotIn(candidate, err)
         code, _out, err = self.run_cli("nobody")
         self.assertEqual((code, err), (admin.EXIT_REFUSED, "reset-password: No enabled account has that login.\n"))
         with psycopg.connect(self.harness.conninfo(self.name)) as conn:
