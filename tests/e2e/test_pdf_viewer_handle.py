@@ -565,7 +565,7 @@ class PdfAnnotationLoadShapeTests(_HandleE2E):
                 const shapes = {
                     highlight: { type: 9, rect, segmentRects: [rect], color: '#ffcd45' },
                     ink: { type: 15, inkList: [[{ x: 100, y: 100 }, { x: 150, y: 120 }]], strokeWidth: 2, color: '#2563eb' },
-                    polygon: { type: 7, vertices: [{ x: 200, y: 200 }, { x: 240, y: 200 }, { x: 240, y: 250 }], strokeWidth: 1, color: '#2563eb' },
+                    polygon: { type: 7, vertices: [{ x: 200, y: 200 }, { x: 240, y: 200 }, { x: 240, y: 250 }], strokeWidth: 1, color: '#2563eb', blendMode: 1 },
                     line: {
                         type: 4, linePoints: { start: { x: 100, y: 300 }, end: { x: 220, y: 300 } },
                         lineEndings: { start: 0, end: 5 }, strokeWidth: 2, strokeColor: '#e44234',
@@ -588,10 +588,12 @@ class PdfAnnotationLoadShapeTests(_HandleE2E):
                 });
                 const line = v.getAnnotation(ids.line);
                 out.lineShape = line ? [line.raw.type, line.raw.linePoints, line.raw.lineEndings] : null;
+                out.polygonId = ids.polygon;
                 return out;
             }"""
             % _FOCUSED_VIEWER
         )
+        polygon_id = result.pop("polygonId")
         self.assertEqual(
             result,
             {
@@ -607,6 +609,13 @@ class PdfAnnotationLoadShapeTests(_HandleE2E):
                 ],
             },
         )
+        doc = _saved_document(page, _FOCUSED_VIEWER)
+        blends = [
+            annot.blendmode
+            for annot in doc[0].annots()
+            if annot.info.get("id") == polygon_id
+        ]
+        self.assertEqual(blends, ["Multiply"])
 
     def test_an_update_that_changes_the_kind_or_page_recreates_the_annotation(self):
         server, page, collector = self._start_app()
@@ -664,7 +673,7 @@ class PdfAnnotationLoadShapeTests(_HandleE2E):
         )
 
 
-def _saved_document(page):
+def _saved_document(page, viewer="window.__kindChange.v"):
     """The reader's own saved copy, opened with PyMuPDF."""
     import base64
 
@@ -672,13 +681,14 @@ def _saved_document(page):
 
     encoded = page.evaluate(
         """async () => {
-            const bytes = new Uint8Array(await window.__kindChange.v.saveCopy());
+            const bytes = new Uint8Array(await (%s).saveCopy());
             let text = '';
             for (let i = 0; i < bytes.length; i += 0x8000) {
                 text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
             }
             return btoa(text);
         }"""
+        % viewer
     )
     return pymupdf.open(stream=base64.b64decode(encoded), filetype="pdf")
 

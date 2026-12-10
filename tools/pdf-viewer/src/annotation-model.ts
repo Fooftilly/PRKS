@@ -403,7 +403,6 @@ export function toDraft(object: Record<string, unknown>): Record<string, unknown
     if (MARKUP.has(subtype)) {
         if (!rect) return null;
         draft.quadPoints = (segments.length ? segments : [rect]).map(boxQuad);
-        draft.blendMode = blendOf(object.blendMode) ?? 'normal';
     } else if (BOXED.has(subtype) || subtype === 'ink' || VERTEX.has(subtype) || subtype === 'line') {
         Object.assign(draft, geometry(subtype, object));
         if (BOXED.has(subtype) && !draft.rect) return null;
@@ -416,6 +415,8 @@ export function toDraft(object: Record<string, unknown>): Record<string, unknown
     const color = hex(object.color) || hex(object.strokeColor);
     if (color) draft.color = color;
     if (typeof object.opacity === 'number') draft.opacity = object.opacity;
+    const blend = blendOf(object.blendMode) ?? (MARKUP.has(subtype) ? 'normal' : undefined);
+    if (blend) draft.blendMode = blend;
     Object.assign(draft, flagFields(object));
     return draft;
 }
