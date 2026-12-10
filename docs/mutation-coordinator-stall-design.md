@@ -44,7 +44,7 @@ Every mutation route (POST, PUT, PATCH, DELETE) declares `outcome` in its route 
 - The recorded answer is the route's whole `200` body. A replay and a close return it as the original request did.
 - Every user-visible effect of a keyed route commits in the keyed transaction. Example: `POST /api/works` puts the Work in its Playlist there. Work outside the transaction is limited to derived files (thumbnails), and it does not run on a replay (`RequestKey.replayed`).
 
-Keyed routes: `POST /api/works`, `POST /api/works/import`, `POST /api/works/{work_id}/merge`, `POST /api/persons/{person_id}/merge`, `POST /api/saved-views`.
+Keyed routes: `POST /api/works`, `POST /api/works/import`, `POST /api/works/{work_id}/merge`, `POST /api/persons/{person_id}/merge`, `POST /api/saved-views`, `POST /api/citation-styles`.
 
 A backup restores the outcome rows with their Library. A restore maps an unknown user to the restoring owner, so the key, not the user, is unique.
 
@@ -55,6 +55,7 @@ A backup restores the outcome rows with their Library. A restore maps an unknown
 | Work and Person merge | Reload (merge repair record in IndexedDB) | An attempt whose answer was lost is closed after a grace period. `committed` repairs the cache; `closed` drops the attempt. |
 | BibTeX and RIS import | The open review | A retry with the same key answers the first import. |
 | Saved View create | The open page | An unanswered create holds its key and input, and the fields stay fixed. Save resends them. A refused resend closes the key: `committed` is the created view, `closed` is a confirmed failure. Leaving the dialog, or opening it again, closes the key. Until PRKS answers that close, the create stays held: the next create opening waits for the close, and shows the held create again if the close fails. A close that answers `committed` is reported at the next opening. A reload drops the hold. |
+| Citation style import | The open Settings page | An unanswered import holds its key and file text. Retry resends them. A refused resend closes the key: `committed` is the imported style, `closed` is a confirmed failure. Another file closes the held key first, and is not sent while that close fails. Leaving Settings closes the key. A reload drops the hold. |
 | Work create (PDF) | One request | The key protects against a duplicate commit of one request. Retry with the same key after a lost answer is not built yet. |
 
 Not built yet, per family: a deadline per operation class, a visible unknown state, and a held ordering barrier until the outcome is known. Until a family has them, the mutation lane keeps its current behavior: one write at a time, no deadline, no automatic retry.
@@ -81,6 +82,7 @@ Tests for the server contract:
 - `tests/pg/test_person_merge.py`: a close that waits for the merge answers `committed`; a merge that waits for the close is refused.
 - `tests/test_web_routing.py`: every mutation route declares a class; the dispatcher's key rules.
 - `tests/browser/run_ack_projection_write_selftest.js`: merge attempt recovery across reload.
+- `tests/pg/test_citation_styles_api.py`: a keyed import replays, a closed key imports nothing, a refused import leaves its key unused.
 
 Each family that gains client recovery adds: a request that never answers, a late success after the deadline, a late refusal, a second tab, a reconnect and a reload.
 

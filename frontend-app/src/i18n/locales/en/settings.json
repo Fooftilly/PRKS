@@ -112,6 +112,8 @@
       "fileLabel": "Citation style file",
       "import": "Import .csl style…",
       "importing": "Importing…",
+      "retry": "Retry import",
+      "unconfirmed": "PRKS did not confirm the import of {{file}}. Retry sends the same file again, and PRKS stores it at most once.",
       "unreachable": "PRKS could not be reached. Try again when it is.",
       "listFailed": "The imported styles could not be listed. Try again when PRKS is reachable.",
       "tooLarge": "The style file is larger than 1 MB.",

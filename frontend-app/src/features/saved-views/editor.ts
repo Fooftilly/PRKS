@@ -8,6 +8,7 @@
  */
 import { t } from '../../i18n'
 import { PrksApiError } from '../../api/http'
+import { sendKeyedOnce, type KeyedAttempt } from '../../api/request-outcomes'
 import { SAVED_VIEW_REVISION_CONFLICT, type SavedView, type SavedViewInput, type SavedViewMode } from '../../api/saved-views'
 import { parseRoute } from '../../routing/route-model'
 import { definitionFromRoute, SEARCH_UNSAVABLE_MESSAGE } from '../search/codec'
@@ -51,10 +52,7 @@ export interface SavedViewDraft {
 }
 
 /** A create PRKS did not answer. Sent again with its key and input, it creates nothing twice. */
-export interface SavedViewCreateAttempt {
-  key: string
-  input: SavedViewInput
-}
+export type SavedViewCreateAttempt = KeyedAttempt<SavedViewInput>
 
 export interface SavedViewDialogState {
   viewId: string
@@ -201,41 +199,22 @@ export async function saveSavedView(
   return createSavedViewOnce(state.unconfirmed ?? null, input, deps)
 }
 
-function offlineRefusal(err: unknown): boolean {
-  return (err as { prksOfflineRefused?: unknown } | null)?.prksOfflineRefused === true
-}
-
 function created(view: Pick<SavedView, 'id'>): SavedViewSaveOutcome {
   return { status: 'created', id: typeof view?.id === 'string' ? view.id : '' }
 }
 
-/**
- * A create, or the resend of one PRKS did not answer. Only a refusal from
- * PRKS, or a request never sent, proves a request commits nothing. A
- * refused resend does not prove that of the first request: closing its key
- * decides.
- */
 async function createSavedViewOnce(
   unconfirmed: SavedViewCreateAttempt | null,
   draftInput: SavedViewInput,
   deps: SavedViewSaveDeps,
 ): Promise<SavedViewSaveOutcome> {
-  const attempt = unconfirmed ?? { key: deps.newKey(), input: draftInput }
-  const pending = (message = SAVED_VIEW_CREATE_UNCONFIRMED()): SavedViewSaveOutcome =>
-    ({ status: 'unconfirmed', message, attempt })
-  try {
-    return created(await deps.create(attempt.input, attempt.key))
-  } catch (err) {
-    const refused = err instanceof PrksApiError && !err.local && err.status >= 400 && err.status < 500
-    if (!refused && !offlineRefusal(err)) return pending()
-    if (!unconfirmed) return { status: 'failed', message: deps.actionMessage(err, SAVED_VIEW_CREATE_FAILURE()) }
-    if (!refused) return pending(deps.actionMessage(err, SAVED_VIEW_CREATE_UNCONFIRMED()))
-    let made: Pick<SavedView, 'id'> | null
-    try {
-      made = await deps.closeCreate(attempt.key)
-    } catch {
-      return pending()
-    }
-    return made ? created(made) : { status: 'failed', message: deps.actionMessage(err, SAVED_VIEW_CREATE_FAILURE()) }
-  }
+  const sent = await sendKeyedOnce(unconfirmed, draftInput, {
+    send: deps.create, close: deps.closeCreate, newKey: deps.newKey,
+  })
+  if (sent.status === 'done') return created(sent.answer)
+  if (sent.status === 'refused') return { status: 'failed', message: deps.actionMessage(sent.error, SAVED_VIEW_CREATE_FAILURE()) }
+  const message = sent.refusal == null
+    ? SAVED_VIEW_CREATE_UNCONFIRMED()
+    : deps.actionMessage(sent.refusal, SAVED_VIEW_CREATE_UNCONFIRMED())
+  return { status: 'unconfirmed', message, attempt: sent.attempt }
 }

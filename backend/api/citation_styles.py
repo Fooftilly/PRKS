@@ -4,9 +4,11 @@
   Library's imported styles by title.
 - ``GET /api/citation-styles/:id``: ``{id, title, csl}``, the style's text for
   the browser's formatter; ``404`` when the Library has no such style.
-- ``POST /api/citation-styles`` with ``{"csl": "<style …>"}``: checks and stores
-  the style (``backend.domain.works.custom_citation_styles``) and answers its
-  summary with ``201``; a refused file is ``400`` with the reason.
+- ``POST /api/citation-styles`` with ``{"csl": "<style …>"}`` and a
+  ``PRKS-Request-Key``: checks and stores the style
+  (``backend.domain.works.custom_citation_styles``) and answers its summary
+  with ``201``; the same key and body again answer it with ``200``; a refused
+  file is ``400`` with the reason.
 - ``DELETE /api/citation-styles/:id``: ``{"deleted": id}``, or ``404``.
 
 An import or a delete is Library administration (``backend/api/session.py``
@@ -51,7 +53,7 @@ def create(req: Request) -> Response:
     from backend.domain.works import custom_citation_styles
 
     try:
-        summary = custom_citation_styles.imported(*req.actor, req.data)
+        summary = custom_citation_styles.imported(*req.actor, req.data, req.keyed)
     except custom_citation_styles.StyleRefused as e:
         return json_response(req, 400, {"error": str(e)})
     return json_response(req, 201, summary)
@@ -73,10 +75,13 @@ ROUTES = (
     route("GET", "/api/citation-styles", list_styles, contract=Operation(
         "listCitationStyles", "The Library's imported CSL styles", _TAG,
         {200: ok(CitationStyleList, "By title.")})),
-    route("POST", "/api/citation-styles", create, outcome=Outcome.UNPROTECTED, contract=Operation(
+    route("POST", "/api/citation-styles", create, outcome=Outcome.KEYED, contract=Operation(
         "importCitationStyle", "Import a CSL style", _TAG,
         {201: ok(CitationStyleSummary, "Imported."),
-         400: error("Not a usable independent CSL style, too large, or the Library holds the most styles.")},
+         200: ok(CitationStyleSummary, "The same request key and body again: the recorded style; nothing changed."),
+         400: error("Missing or invalid PRKS-Request-Key, not a usable independent CSL style, too large, or the "
+                    "Library holds the most styles."),
+         409: error("Request key already used for another request (REQUEST_KEY_REUSED), or closed (REQUEST_CLOSED).")},
         request=body(CitationStyleImportRequest),
         description="Needs the Library owner.")),
     route("GET", "/api/citation-styles/{style_id}", read, contract=Operation(

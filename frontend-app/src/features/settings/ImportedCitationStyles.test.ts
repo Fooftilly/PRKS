@@ -7,10 +7,11 @@ import ImportedCitationStyles from './ImportedCitationStyles.vue'
 const HOUSE = `custom-${'e'.repeat(32)}`
 const win = window as Window & { prksConfirmDestructive?: (options: unknown) => Promise<boolean> }
 
-interface Call { method: string; path: string; body: unknown }
+interface Call { method: string; path: string; body: unknown; key: string | null }
 let calls: Call[]
 let styles: Array<{ id: string; title: string; created_at: string }>
 let importAnswer: { status: number; body: unknown }
+let closeAnswer: { status: number; body: unknown } | null
 
 beforeEach(() => {
   resetImportedStylesForTests()
@@ -18,9 +19,15 @@ beforeEach(() => {
   calls = []
   styles = [{ id: HOUSE, title: 'House Style', created_at: 'x' }]
   importAnswer = { status: 201, body: { id: `custom-${'f'.repeat(32)}`, title: 'New Style', created_at: 'x' } }
+  closeAnswer = null
   vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
-    calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : null })
+    const key = new Headers(init?.headers).get('PRKS-Request-Key')
+    calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : null, key })
+    if (path.startsWith('/api/request-outcomes/')) {
+      const answer = closeAnswer ?? { status: 200, body: { request_key: path.split('/')[3], outcome: 'closed' } }
+      return new Response(JSON.stringify(answer.body), { status: answer.status })
+    }
     if (method === 'POST') {
       if (importAnswer.status === 201) styles = [...styles, importAnswer.body as (typeof styles)[number]]
       return new Response(JSON.stringify(importAnswer.body), { status: importAnswer.status })
@@ -46,6 +53,19 @@ async function pick(wrapper: ReturnType<typeof mount>, file: File): Promise<void
   Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
   await input.trigger('change')
   await flushPromises()
+}
+
+const LOST = { status: 503, body: { error: 'The database is unavailable.', code: 'DATABASE_UNAVAILABLE' } }
+const NEW_STYLE = { id: `custom-${'f'.repeat(32)}`, title: 'New Style', created_at: 'x' }
+const UNCONFIRMED = (file: string) =>
+  `PRKS did not confirm the import of ${file}. Retry sends the same file again, and PRKS stores it at most once.`
+
+function imports(): Call[] {
+  return calls.filter((call) => call.path === '/api/citation-styles' && call.method === 'POST')
+}
+
+function closes(): string[] {
+  return calls.filter((call) => call.path.startsWith('/api/request-outcomes/')).map((call) => call.path.split('/')[3])
 }
 
 function names(wrapper: ReturnType<typeof mount>): string[] {
@@ -75,7 +95,9 @@ describe('ImportedCitationStyles', () => {
     const wrapper = mount(ImportedCitationStyles)
     await flushPromises()
     await pick(wrapper, new File(['<style/>'], 'new.csl'))
-    expect(calls.find((call) => call.method === 'POST')).toEqual({ method: 'POST', path: '/api/citation-styles', body: { csl: '<style/>' } })
+    expect(calls.find((call) => call.method === 'POST')).toEqual({
+      method: 'POST', path: '/api/citation-styles', body: { csl: '<style/>' }, key: expect.any(String),
+    })
     expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
     expect(names(wrapper)).toEqual(['House Style', 'New Style'])
     expect(wrapper.emitted('changed')).toEqual([[null]])
@@ -101,7 +123,7 @@ describe('ImportedCitationStyles', () => {
     const wrapper = mount(ImportedCitationStyles)
     await flushPromises()
     await pick(wrapper, new File(['<style/>'], 'house.csl'))
-    expect(wrapper.get('[role="alert"]').text()).toBe('PRKS could not complete the request.')
+    expect(wrapper.get('[role="alert"]').text()).toBe(UNCONFIRMED('house.csl'))
   })
 
   it('refuses a file that is not UTF-8 before sending it, and sends UTF-8 text as it is', async () => {
@@ -135,5 +157,67 @@ describe('ImportedCitationStyles', () => {
     await flushPromises()
     expect(calls.some((call) => call.method === 'DELETE')).toBe(false)
     expect(names(wrapper)).toEqual(['House Style'])
+  })
+
+  it('holds an import PRKS did not answer, and Retry sends the same key and text', async () => {
+    const wrapper = mount(ImportedCitationStyles)
+    await flushPromises()
+    importAnswer = LOST
+    await pick(wrapper, new File(['<style/>'], 'house.csl'))
+    expect(wrapper.get('[role="alert"]').text()).toBe(UNCONFIRMED('house.csl'))
+    importAnswer = { status: 200, body: NEW_STYLE }
+    await wrapper.get('[data-prks-role="retry-citation-style-import"]').trigger('click')
+    await flushPromises()
+    const [first, again] = imports()
+    expect(again).toEqual(first)
+    expect(first.key).toEqual(expect.any(String))
+    expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
+    expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(false)
+    expect(closes()).toEqual([])
+  })
+
+  it('closes the key of a refused resend: a committed close is the import', async () => {
+    const wrapper = mount(ImportedCitationStyles)
+    await flushPromises()
+    importAnswer = LOST
+    await pick(wrapper, new File(['<style/>'], 'house.csl'))
+    const key = imports()[0].key
+    importAnswer = { status: 409, body: { error: 'This request key was used for another request.', code: 'REQUEST_KEY_REUSED' } }
+    closeAnswer = { status: 200, body: { request_key: key, outcome: 'committed', route: 'POST /api/citation-styles', response: NEW_STYLE } }
+    await wrapper.get('[data-prks-role="retry-citation-style-import"]').trigger('click')
+    await flushPromises()
+    expect(closes()).toEqual([key])
+    expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
+    expect(wrapper.emitted('changed')).toEqual([[null]])
+  })
+
+  it('closes a held import before it sends another file, and keeps it when the close fails', async () => {
+    const wrapper = mount(ImportedCitationStyles)
+    await flushPromises()
+    importAnswer = LOST
+    await pick(wrapper, new File(['<style/>'], 'house.csl'))
+    const key = imports()[0].key
+    closeAnswer = LOST
+    await pick(wrapper, new File(['<other/>'], 'other.csl'))
+    expect(closes()).toEqual([key])
+    expect(imports()).toHaveLength(1)
+    expect(wrapper.get('[role="alert"]').text()).toBe(UNCONFIRMED('house.csl'))
+    closeAnswer = null
+    importAnswer = { status: 201, body: NEW_STYLE }
+    await pick(wrapper, new File(['<other/>'], 'other.csl'))
+    expect(closes()).toEqual([key, key])
+    expect(imports().map((call) => call.body)).toEqual([{ csl: '<style/>' }, { csl: '<other/>' }])
+    expect(imports()[1].key).not.toBe(key)
+    expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(false)
+  })
+
+  it('closes a held import when Settings unmounts', async () => {
+    const wrapper = mount(ImportedCitationStyles)
+    await flushPromises()
+    importAnswer = LOST
+    await pick(wrapper, new File(['<style/>'], 'house.csl'))
+    wrapper.unmount()
+    await flushPromises()
+    expect(closes()).toEqual([imports()[0].key])
   })
 })

@@ -95,7 +95,7 @@ class RouteTableTests(unittest.TestCase):
 # when its family gains one; no route joins it.
 _UNPROTECTED = frozenset({
     "POST /api/arguments", "POST /api/backups/progress", "POST /api/backups/restore", "POST /api/backups/stage",
-    "POST /api/citation-styles", "POST /api/concepts", "POST /api/folders", "POST /api/folders/{folder_id}/works",
+    "POST /api/concepts", "POST /api/folders", "POST /api/folders/{folder_id}/works",
     "POST /api/folders/{owner_id}/tags", "POST /api/person-groups", "POST /api/person-groups/{group_id}/members",
     "POST /api/persons", "POST /api/playlists", "POST /api/playlists/{playlist_id}/items", "POST /api/positions",
     "POST /api/processing-items", "POST /api/processing-items/import",
@@ -108,7 +108,7 @@ _UNPROTECTED = frozenset({
 _KEYED = frozenset({
     "POST /api/works", "POST /api/works/import", "POST /api/works/{work_id}/merge",
     "POST /api/persons/{person_id}/merge", "POST /api/projects", "POST /api/projects/{project_id}/questions",
-    "POST /api/passages", "POST /api/saved-views",
+    "POST /api/passages", "POST /api/saved-views", "POST /api/citation-styles",
 })
 
 

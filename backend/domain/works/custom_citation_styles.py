@@ -45,6 +45,8 @@ from backend.db.database import Database
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
+from backend.domain import request_outcomes
+from backend.domain.request_outcomes import RequestKey
 from backend.domain.works.citation_styles import is_custom_style_id
 
 MAX_CSL_BYTES = 1024 * 1024
@@ -191,8 +193,9 @@ def read(db: Database, ctx: RequestContext, style_id: str) -> Optional[dict[str,
     return library_query(db, ctx, lambda scope: get_style(scope, style_id))
 
 
-def imported(db: Database, ctx: RequestContext, data: Any) -> dict[str, Any]:
-    return library_command(db, ctx, Capability.ADMIN_LIBRARY, lambda scope: import_style(scope, data))
+def imported(db: Database, ctx: RequestContext, data: Any, key: RequestKey) -> dict[str, Any]:
+    return library_command(db, ctx, Capability.ADMIN_LIBRARY, lambda scope: request_outcomes.keyed(
+        scope, ctx, key, lambda keyed: import_style(keyed, data)))
 
 
 def deleted(db: Database, ctx: RequestContext, style_id: str) -> bool:

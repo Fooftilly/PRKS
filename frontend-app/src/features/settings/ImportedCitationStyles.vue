@@ -9,12 +9,20 @@
  * use the default again, and a file that used it is cited in the Library's
  * style. The links point to where styles come from. The list is read each
  * time the Export category is shown.
+ *
+ * An import PRKS did not answer may have stored the style (#822). It is held
+ * with its request key and text: Retry sends them again, and PRKS stores the
+ * style at most once. Another file, or leaving Settings, closes the key first.
  */
-import { ref, shallowRef, watch } from 'vue'
+import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
-import { MAX_CSL_BYTES, deleteImportedStyle, importStyle } from '../../api/citation-styles'
+import {
+  MAX_CSL_BYTES, closeStyleImport, deleteImportedStyle, importStyle, type ImportedStyleSummary,
+} from '../../api/citation-styles'
 import { PrksApiError } from '../../api/http'
 import { requestFailureText } from '../../api/failure-text'
+import { newRequestId } from '../../api/request-id'
+import { sendKeyedOnce, type KeyedAttempt } from '../../api/request-outcomes'
 import { importedStyles, loadImportedStyles } from '../citations/styles'
 import { settingsActiveCategory } from './navigation'
 import { NO_TEXT, t, type LiveText } from '../../i18n'
@@ -31,6 +39,8 @@ const deleting = ref('')
 const status = shallowRef<LiveText>(NO_TEXT)
 const error = shallowRef<LiveText>(NO_TEXT)
 const listError = shallowRef<LiveText>(NO_TEXT)
+/** The import PRKS did not answer, and the name of its file. */
+const held = shallowRef<{ attempt: KeyedAttempt<string>; file: string } | null>(null)
 
 function messageOf(caught: unknown): LiveText {
   return requestFailureText(caught, () => t('settings.export.imported.unreachable'))
@@ -58,6 +68,44 @@ function choose(): void {
   fileInput.value?.click()
 }
 
+async function imported(style: ImportedStyleSummary): Promise<void> {
+  status.value = () => t('settings.export.imported.done', { title: style.title })
+  await refresh()
+  emit('changed', null)
+}
+
+/** True when no import is held any more. */
+async function closeHeld(): Promise<boolean> {
+  const current = held.value
+  if (!current) return true
+  let made: ImportedStyleSummary | null
+  try {
+    made = await closeStyleImport(current.attempt.key)
+  } catch {
+    error.value = () => t('settings.export.imported.unconfirmed', { file: current.file })
+    return false
+  }
+  held.value = null
+  if (made) await imported(made)
+  return true
+}
+
+async function send(csl: string, file: string): Promise<void> {
+  const sent = await sendKeyedOnce(held.value?.attempt ?? null, csl, {
+    send: importStyle, close: closeStyleImport, newKey: newRequestId,
+  })
+  if (sent.status === 'unconfirmed') {
+    held.value = { attempt: sent.attempt, file }
+    error.value = sent.refusal == null
+      ? () => t('settings.export.imported.unconfirmed', { file })
+      : messageOf(sent.refusal)
+    return
+  }
+  held.value = null
+  if (sent.status === 'refused') error.value = messageOf(sent.error)
+  else await imported(sent.answer)
+}
+
 async function onFile(event: Event): Promise<void> {
   const input = event.target instanceof HTMLInputElement ? event.target : null
   const file = input?.files?.[0]
@@ -76,10 +124,22 @@ async function onFile(event: Event): Promise<void> {
       error.value = () => t('settings.export.imported.notUtf8')
       return
     }
-    const imported = await importStyle(text)
-    status.value = () => t('settings.export.imported.done', { title: imported.title })
-    await refresh()
-    emit('changed', null)
+    if (await closeHeld()) await send(text, file.name)
+  } catch (caught) {
+    error.value = messageOf(caught)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function retry(): Promise<void> {
+  const current = held.value
+  if (!current || busy.value) return
+  status.value = NO_TEXT
+  error.value = NO_TEXT
+  busy.value = true
+  try {
+    await send(current.attempt.input, current.file)
   } catch (caught) {
     error.value = messageOf(caught)
   } finally {
@@ -116,6 +176,11 @@ async function remove(id: string, title: string): Promise<void> {
   await refresh()
   emit('changed', id)
 }
+
+onBeforeUnmount(() => {
+  const current = held.value
+  if (current) void closeStyleImport(current.attempt.key).catch(() => undefined)
+})
 
 // Read when the Export category is shown, not when Settings mounts hidden at startup.
 watch(settingsActiveCategory, (category) => {
@@ -166,6 +231,12 @@ watch(settingsActiveCategory, (category) => {
       :aria-busy="busy ? 'true' : undefined"
       @click="choose"
     >{{ t(busy ? 'settings.export.imported.importing' : 'settings.export.imported.import') }}</PrksButton>
+    <PrksButton
+      v-if="held"
+      data-prks-role="retry-citation-style-import"
+      :disabled="busy"
+      @click="retry"
+    >{{ t('settings.export.imported.retry') }}</PrksButton>
     <p v-if="status()" class="prks-settings-hint" role="status">{{ status() }}</p>
     <p v-if="error()" class="prks-settings-hint prks-inline-message--error" role="alert">{{ error() }}</p>
     <p v-if="listError()" class="prks-settings-hint prks-inline-message--error" role="alert">{{ listError() }}</p>
