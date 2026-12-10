@@ -465,6 +465,8 @@ class TypesOnlyTests(unittest.TestCase):
             "export type A =\n  | 'x'\n  | 'y'\n",
             "type A = { b: '{' }\nexport type { A }\nexport {}\n",
             "declare global {\n  interface Window { x: number }\n}\n",
+            "export type { A } from './a'; import type { B } from './b'\n",
+            "type A = { b: 1 } & B\ntype C = Map<string, { d: 1 }>\n",
         ):
             with self.subTest(text=text):
                 self.assertTrue(cm.declares_types_only("frontend-app/src/a.ts", text))
@@ -480,6 +482,10 @@ class TypesOnlyTests(unittest.TestCase):
             "export type A = `x${string}`\n",
             "export interface A {\n",
             "type A = 'unterminated\n",
+            "export type T = string; export const value = 1;\n",
+            "export interface A {\n  b: string\n}; export const value = 1;\n",
+            "interface A {} export const value = 1\n",
+            "export type { A } from './a'; export const value = 1\n",
         ):
             with self.subTest(text=text):
                 self.assertFalse(cm.declares_types_only("frontend-app/src/a.ts", text))

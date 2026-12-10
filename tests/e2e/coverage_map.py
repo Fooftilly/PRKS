@@ -621,15 +621,22 @@ _TYPE_STATEMENT = re.compile(
 _TYPE_CONTINUATION = "|&?:=<>)]},"
 
 
-def _top_level_starts(text: str) -> list[str] | None:
-    """The text of each line that starts at bracket depth zero, without comments and literals.
+def _top_level_statements(text: str) -> list[str] | None:
+    """The depth-zero text of each top-level statement, without comments and literals.
 
+    Bracketed content is elided to its brackets. A statement ends at a
+    depth-zero newline, ``;`` (kept as its own ``";"`` entry) or closing ``}``.
     None when the text does not scan as balanced TypeScript.
     """
-    starts: list[str] = []
+    statements: list[str] = []
     depth = 0
-    line: list[str] = []
-    at_start = True
+    current: list[str] = []
+
+    def end() -> None:
+        if "".join(current).strip():
+            statements.append("".join(current).strip())
+        current.clear()
+
     i, n = 0, len(text)
     while i < n:
         ch = text[i]
@@ -638,10 +645,10 @@ def _top_level_starts(text: str) -> list[str] | None:
             i = n if i < 0 else i
             continue
         if text.startswith("/*", i):
-            end = text.find("*/", i + 2)
-            if end < 0:
+            close = text.find("*/", i + 2)
+            if close < 0:
                 return None
-            i = end + 2
+            i = close + 2
             continue
         if ch in "'\"`":
             j = i + 1
@@ -655,26 +662,34 @@ def _top_level_starts(text: str) -> list[str] | None:
                 j += 1
             if j >= n:
                 return None
-            line.append('""')
+            if depth == 0:
+                current.append('""')
             i = j + 1
             continue
-        if ch == "\n":
-            if at_start and "".join(line).strip():
-                starts.append("".join(line).strip())
-            line, at_start = [], depth == 0
-            i += 1
-            continue
+        i += 1
         if ch in "({[":
+            if depth == 0:
+                current.append(ch)
             depth += 1
         elif ch in ")}]":
             depth -= 1
             if depth < 0:
                 return None
-        line.append(ch)
-        i += 1
-    if at_start and "".join(line).strip():
-        starts.append("".join(line).strip())
-    return starts if depth == 0 else None
+            if depth == 0:
+                current.append(ch)
+                if ch == "}":
+                    end()
+        elif depth:
+            continue
+        elif ch == "\n":
+            end()
+        elif ch == ";":
+            end()
+            statements.append(";")
+        else:
+            current.append(ch)
+    end()
+    return statements if depth == 0 else None
 
 
 def declares_types_only(rel: str, text: str) -> bool:
@@ -684,17 +699,20 @@ def declares_types_only(rel: str, text: str) -> bool:
         return True
     if not rel.endswith(".ts"):
         return False
-    starts = _top_level_starts(text)
-    if starts is None:
+    statements = _top_level_statements(text)
+    if statements is None:
         return False
-    in_alias = False
-    for start in starts:
-        if _TYPE_STATEMENT.match(start):
-            in_alias = bool(re.match(r"(?:export\s+)?type\s+[A-Za-z_$][\w$]*", start))
-            continue
-        if in_alias and start[0] in _TYPE_CONTINUATION:
-            continue
-        return False
+    in_alias = type_list = False
+    for statement in statements:
+        if statement == ";":
+            in_alias = type_list = False
+        elif _TYPE_STATEMENT.match(statement):
+            in_alias = bool(re.match(r"(?:export\s+)?type\s+[A-Za-z_$][\w$]*", statement))
+            type_list = bool(re.match(r"(?:import|export)\s+type\s*\{\}\Z", statement))
+        elif type_list and re.fullmatch(r'from\s*""', statement):
+            type_list = False
+        elif not (in_alias and statement[0] in _TYPE_CONTINUATION):
+            return False
     return True
 
 
