@@ -326,7 +326,8 @@ def _child_programs(path: str, text: str, exists: Callable[[str], bool]) -> set[
         return set()
     root = npm_root(path)
     return {name for name in named_paths(path, literal_text(path, text), exists, (root,) if root else ())
-            if is_code(name) and not name.startswith(PRODUCT) and not _test_program(name)}
+            if (is_code(name) or (names_paths(name) and not name.endswith((".yml", ".yaml", ".html"))))
+            and not name.startswith(PRODUCT) and not _test_program(name)}
 
 
 def _test_program(path: str) -> bool:
@@ -1361,6 +1362,7 @@ WRAPPER_COMMANDS = tuple(command for island in build_frontend.ISLANDS for comman
     f"npm ci {'' if island.lifecycle_scripts else '--ignore-scripts '}--no-audit --no-fund --prefix {island.directory}",
     f"npm run build --prefix {island.directory}",
     *([f"npm run guard --prefix {island.directory}"] if island.guard else [])))
+_TOOL_CONFIG = re.compile(r"[\w-]+\.config\.(?:js|mjs|cjs|ts|mts|cts)")
 _NPM_COMMAND = re.compile(r"""\bnpm\s+([^;&|"'\\]*)""")
 _WORKING_DIRECTORY = re.compile(r'"working-directory":\s*"([^"]+)"')
 
@@ -1445,6 +1447,7 @@ def harness(universe: Universe, workflow: str, exists: Callable[[str], bool] | N
                 roots.add(module_path)
         roots |= _script_files(chunk, universe.texts.get, exists)
     seen: set[str] = set()
+    configured: set[str] = set()
     queue = deque(sorted(roots))
     while queue:
         path = queue.popleft()
@@ -1452,6 +1455,12 @@ def harness(universe: Universe, workflow: str, exists: Callable[[str], bool] | N
                 or (path.startswith(".github/workflows/") and path != workflow) or not (is_code(path) or names_paths(path)):
             continue
         seen.add(path)
+        root = npm_root(path)
+        if root and root not in configured:
+            # Vite, Vitest and ESLint load these from the folder they run in, without a name.
+            configured.add(root)
+            queue.extend(sorted(name for name in (universe.files if names is None else names)
+                                if posixpath.dirname(name) == root and _TOOL_CONFIG.fullmatch(posixpath.basename(name))))
         if path == BUILD_WRAPPER:
             queue.extend(sorted(set().union(*(_script_files(command, universe.texts.get, exists)
                                               for command in WRAPPER_COMMANDS))))

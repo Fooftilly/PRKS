@@ -784,15 +784,24 @@ class SharedAndEvidenceTests(unittest.TestCase):
                                                                       step + "      - name: Report timing"),
                  "scripts/build_frontend.py": "import subprocess\n",
                  "frontend-app/package.json": json.dumps({**MANIFEST, "scripts": {"build": "node scripts/build.mjs"}}),
-                 "frontend-app/scripts/build.mjs": build, "frontend-app/scripts/build-i18n.mjs": "x = 1\n",
-                 "frontend-app/scripts/build-old.mjs": "x = 1\n"}
+                 "frontend-app/scripts/build.mjs": build + 'spawnSync("sh", ["scripts/stamp.sh"]);\n',
+                 "frontend-app/scripts/build-i18n.mjs": "x = 1\n", "frontend-app/scripts/build-old.mjs": "x = 1\n",
+                 "frontend-app/scripts/stamp.sh": "#!/bin/sh\necho\n",
+                 "frontend-app/vite.config.ts": "import { plugin } from './scripts/vite-plugin.mjs'\n",
+                 "frontend-app/scripts/vite-plugin.mjs": "x = 1\n", "frontend-app/sub/vite.config.ts": "x = 1\n"}
         harness = universe(extra).harness(".github/workflows/test-gate.yml")
-        self.assertIn("frontend-app/scripts/build-i18n.mjs", harness)
+        for path in ("frontend-app/scripts/build-i18n.mjs", "frontend-app/scripts/stamp.sh",
+                     "frontend-app/vite.config.ts", "frontend-app/scripts/vite-plugin.mjs"):
+            self.assertIn(path, harness)
         self.assertNotIn("frontend-app/scripts/build-old.mjs", harness)
+        self.assertNotIn("frontend-app/sub/vite.config.ts", harness)
         worker = mod("backend/jobs/worker.py", PULL)
-        decision = decide(mod("frontend-app/scripts/build-i18n.mjs", MASTER), worker, extra=extra)
-        self.assertEqual(decision.state, "failure")
-        self.assertEqual([reason.rule for reason in decision.reasons], ["evidence"], decision.reasons)
+        for path in ("frontend-app/scripts/build-i18n.mjs", "frontend-app/scripts/stamp.sh", "frontend-app/vite.config.ts"):
+            with self.subTest(path=path):
+                decision = decide(mod(path, MASTER, old=extra[path], new=extra[path] + "\n// x\nthrow 1\n"), worker,
+                                  extra=extra)
+                self.assertEqual(decision.state, "failure")
+                self.assertEqual([reason.rule for reason in decision.reasons], ["evidence"], decision.reasons)
 
     def test_an_install_script_that_the_frontend_build_runs_is_evidence(self):
         island = next(island for island in fp.build_frontend.ISLANDS if island.lifecycle_scripts)
@@ -929,6 +938,7 @@ class SourceOfTruthTests(unittest.TestCase):
         self.assertIn("frontend-app/scripts/generate-openapi-types.mjs", evidence)
         self.assertIn("frontend-app/scripts/build.mjs", evidence)
         self.assertIn("frontend-app/scripts/build-i18n.mjs", evidence)
+        self.assertIn("frontend-app/vite.config.ts", evidence)
 
 
 if __name__ == "__main__":
