@@ -7,6 +7,8 @@ name: Integration freshness
 # runs master's classifier and reads the pull request's files as text with
 # git (the API when git cannot). Every run checks every open pull request, so a fork pull request,
 # whose own run has a read-only token, gets its status from the next run.
+# The candidate classifier (scripts/ci/freshness_policy.py) judges the same
+# heads in its own job: it writes only the job summary and an artifact.
 on:
   pull_request:
     types: [opened, reopened, synchronize, edited]
@@ -22,9 +24,49 @@ on:
 permissions: {}
 
 jobs:
+  record:
+    name: Record the tested master
+    # Outside the queue below: a run that waits there can be replaced, and
+    # with it the merge that this event's gates test.
+    if: >-
+      github.repository == 'Fooftilly/PRKS' && github.event_name == 'pull_request'
+      && github.event.action != 'edited' && !github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: write # a pending "Integration freshness" status that names the tested master
+    steps:
+      - name: Checkout master
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Record the master this event's gates test
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if ! grep -q -- '--record' scripts/ci/integration_freshness.py; then
+            echo "::notice::master's classifier cannot record the tested master yet."
+            # The weekly report reads one usage record per executed job; this run made no request.
+            python3 -c 'from scripts.ci import github_api; github_api.emit_usage(github_api.Usage(), "integration_freshness")'
+            exit 0
+          fi
+          python3 scripts/ci/integration_freshness.py --record
+
   freshness:
     name: Freshness check
-    if: github.repository == 'Fooftilly/PRKS' && !github.event.pull_request.head.repo.fork
+    needs: record
+    # A failed or skipped record only loses evidence; the status then falls back to an older base.
+    if: >-
+      !cancelled() && github.repository == 'Fooftilly/PRKS' && !github.event.pull_request.head.repo.fork
     # One queue for every run that writes, so two never write out of order.
     # On the job, so a skipped fork run cannot replace a pending one. Each run
     # checks every open pull request; a replaced pending run loses only its
@@ -59,4 +101,74 @@ jobs:
             echo "::notice::master has no freshness classifier yet; no status set."
             exit 0
           fi
-          python3 scripts/ci/integration_freshness.py --all
+          judged=()
+          if grep -q -- '--judged' scripts/ci/integration_freshness.py; then
+            judged=(--judged "$RUNNER_TEMP/freshness-judged.jsonl")
+          fi
+          python3 scripts/ci/integration_freshness.py --all "${judged[@]}"
+
+      - name: Keep what each verdict compared
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: freshness-judged
+          path: ${{ runner.temp }}/freshness-judged.jsonl
+          retention-days: 30
+          if-no-files-found: ignore
+
+  shadow:
+    name: Shadow freshness classifier
+    # Apart from the check and its queue: the candidate's setup, time and
+    # failures cannot delay or change a status.
+    needs: freshness
+    if: ${{ !cancelled() && needs.freshness.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout master
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install the locked PyYAML
+        run: |
+          mapfile -t yaml_pin < <(grep -oE '^pyyaml==[^[:space:]]+' requirements-lock.txt)
+          if [[ "${#yaml_pin[@]}" -ne 1 ]]; then
+            echo "Expected one pinned pyyaml package in requirements-lock.txt" >&2
+            exit 1
+          fi
+          python -m pip install --disable-pip-version-check --only-binary=:all: --no-deps "${yaml_pin[0]}"
+
+      - name: Download what each verdict compared
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: freshness-judged
+          path: ${{ runner.temp }}/judged
+
+      - name: Judge the same heads with the candidate classifier
+        run: |
+          if [[ ! -f scripts/ci/freshness_shadow.py ]]; then
+            echo "::notice::master has no candidate classifier yet."
+            exit 0
+          fi
+          python3 scripts/ci/freshness_shadow.py --judged "$RUNNER_TEMP/judged/freshness-judged.jsonl" \
+            --out "$RUNNER_TEMP/freshness-shadow.jsonl"
+
+      - name: Keep the shadow comparison
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: integration-freshness-shadow
+          path: ${{ runner.temp }}/freshness-shadow.jsonl
+          retention-days: 30
+          if-no-files-found: ignore
