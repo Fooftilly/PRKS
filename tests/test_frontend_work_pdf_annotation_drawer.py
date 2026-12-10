@@ -219,19 +219,27 @@ class WorkPdfAnnotationDrawerTests(unittest.TestCase):
         self.assertLess(refreshed, projected)
         self.assertIn("window.prksEffectiveWorkAnnotations(ackItems, String(workId))", decide[projected:])
 
-    def test_a_bodyless_conflict_replaces_the_held_base(self):
-        decide = PDF[PDF.index("reread = true;") : PDF.index("void maybeCatchUpMaterialization();", PDF.index("reread = true;"))]
+    def test_a_bodyless_conflict_reads_the_set_again_with_input_locked(self):
+        start = PDF.index("reread = true;")
+        decide = PDF[start : PDF.index("void maybeCatchUpMaterialization();", start)]
         self.assertRegex(decide, r"await window\.prksSync\.resolveConflict\(op, choice\);\s*"
-                                 r"if \(reread\) await replaceAnnotationBaseFromServer\(\);")
-        replace = PDF[
-            PDF.index("async function replaceAnnotationBaseFromServer")
-            : PDF.index("function scheduleAnnotationBaseHydrationRetry")
+                                 r"(//[^\n]*\s*)?if \(reread\) await maybeCatchUpMaterialization\(\);")
+        catch_up = PDF[
+            PDF.index("async function maybeCatchUpMaterialization")
+            : PDF.index("function scheduleStaleSnapshotCatchUp")
         ]
-        self.assertRegex(replace, r"runtime\.annotationBaseReady = false;\s*"
-                                  r"if \(await hydrateAnnotationBaseFromServer\(\)\) return;")
-        self.assertIn("runtime._annotationBaseHydrationNeedsRetry = true;", replace)
-        self.assertLess(replace.index("prksApplyPdfAnnotationCapability(ctx, runtime"),
-                        replace.index("scheduleAnnotationBaseHydrationRetry();"))
+        locked = catch_up.index("catchUpLock.setMutationEnabled(false);")
+        read = catch_up.index("await prksRequestAnnotationSnapshot(workId);")
+        adopted = catch_up.index("applyAnnotationSnapshotToRuntime(snapBody, 'DB')")
+        blocked = catch_up.index("runtime._annotationCatchUpBlocksMutation = true;", adopted)
+        shown = catch_up.index("await restoreEffectiveViewerAnnotations({ paintList: true, required: true });")
+        unblocked = catch_up.index("runtime._annotationCatchUpBlocksMutation = false;", shown)
+        self.assertLess(locked, read)
+        self.assertLess(read, adopted)
+        self.assertLess(adopted, blocked)
+        self.assertLess(blocked, shown)
+        self.assertLess(shown, unblocked)
+        self.assertNotIn("replaceAnnotationBaseFromServer", PDF)
 
     def test_popup_session_republishes_the_drawer(self):
         sync = PDF[
