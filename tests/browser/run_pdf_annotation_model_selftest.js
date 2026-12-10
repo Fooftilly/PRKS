@@ -20,7 +20,26 @@ check('stored number 1 blends as multiply', toDraft(mark(1)).blendMode, 'multipl
 check('stored Normal blends as normal', toDraft(mark('Normal')).blendMode, 'normal');
 check('no blend mode is normal', toDraft(mark(undefined)).blendMode, 'normal');
 check('a patch with the PDF name sets multiply', toPatch({ blendMode: 'Multiply' }).blendMode, 'multiply');
-check('a patch with an unknown blend mode sets none', toPatch({ blendMode: 'Screen' }).blendMode, undefined);
+check('a patch with an unknown blend mode sets none', toPatch({ blendMode: 'Sparkle' }).blendMode, undefined);
+check('stored number 2 blends as screen', toDraft(mark(2)).blendMode, 'screen');
+check('stored PDF name ColorDodge blends as color-dodge', toDraft(mark('ColorDodge')).blendMode, 'color-dodge');
+check('stored number 15 blends as luminosity', toDraft(mark(15)).blendMode, 'luminosity');
+check('every stored blend number comes back from the engine', Array.from({ length: 16 }, (_, n) =>
+    toPrks({ ref: { kind: 'objectNumber', objectNumber: 1 }, subtype: 'highlight', rect: { x: 0, y: 0, width: 1, height: 1 },
+        blendMode: toDraft(mark(n)).blendMode }, 0).blendMode), Array.from({ length: 16 }, (_, n) => n));
+const line = { id: 'ln', type: 4, linePoints: { start: { x: 10, y: 20 }, end: { x: 110, y: 20 } },
+    lineEndings: { start: 0, end: 5 }, strokeWidth: 2, strokeColor: '#E44234' };
+check('a line takes its end points and endings', [toDraft(line).subtype, toDraft(line).linePoints, toDraft(line).lineEndings, toDraft(line).strokeWidth],
+    ['line', line.linePoints, { start: 'none', end: 'closed-arrow' }, 2]);
+check('a line without end points is not written', toDraft({ id: 'ln', type: 4, linePoints: { start: { x: 1, y: 1 } } }), null);
+const lineRecord = { ref: { kind: 'objectNumber', objectNumber: 13 }, nm: 'ln', subtype: 'line', rect: { x: 8, y: 18, width: 104, height: 4 },
+    linePoints: { start: { x: 10, y: 20 }, end: { x: 110, y: 20 } }, lineEndings: { start: 'none', end: 'closed-arrow' }, strokeWidth: 2, color: '#e44234' };
+check('a line record stores its end points and ending numbers', [toPrks(lineRecord, 0).type, toPrks(lineRecord, 0).linePoints, toPrks(lineRecord, 0).lineEndings],
+    [4, line.linePoints, { start: 0, end: 5 }]);
+check('an unmoved line patches nothing', toPatch({ linePoints: line.linePoints, lineEndings: line.lineEndings, strokeWidth: 2 }, lineRecord), {});
+check('a moved line end patches its end points', toPatch({ linePoints: { start: { x: 10, y: 20 }, end: { x: 90, y: 40 } } }, lineRecord).linePoints,
+    { start: { x: 10, y: 20 }, end: { x: 90, y: 40 } });
+check('a line record holds the line PRKS wrote', holdsWritten(lineRecord, toDraft(line)), true);
 check('markup keeps the PRKS id and quads', [toDraft(mark(1)).nm, toDraft(mark(1)).quadPoints.length], ['a', 1]);
 check('square takes its rect', toDraft({ id: 's', type: 5, rect: box(72, 400, 80, 40), strokeWidth: 1 }).rect,
     { x: 72, y: 400, width: 80, height: 40 });
@@ -97,7 +116,7 @@ check('an import record keeps the stored author and dates',
 check('an import record keeps the PRKS name', loaded.nm, 'a');
 const bare = importRecord(mark(1), toDraft(mark(1)), pageRef);
 check('an import record without stored attribution names none',
-    [bare.author, bare.createdAt, bare.modifiedAt], [null, null, null]);
+    [bare.author === null, bare.createdAt === null, bare.modifiedAt === null], [true, true, true]);
 const boxed = { id: 's', type: 5, rect: box(72, 400, 80, 40), strokeWidth: 1 };
 check('an import record of a box keeps its rect', importRecord(boxed, toDraft(boxed), pageRef).rect, { x: 72, y: 400, width: 80, height: 40 });
 
@@ -107,6 +126,8 @@ console.log(JSON.stringify(rows));
 const result = spawnSync(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', runner], {
     cwd: rootDir,
     encoding: 'utf8',
+    // A zone-less engine date must read as UTC, which a UTC host cannot tell from local time.
+    env: { ...process.env, TZ: 'America/New_York' },
 });
 let rows = [];
 try {

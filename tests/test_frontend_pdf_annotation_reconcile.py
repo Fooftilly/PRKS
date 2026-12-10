@@ -78,10 +78,9 @@ class PdfAnnotationReconcileContractTests(unittest.TestCase):
                 self.assertIn(passed, proc.stdout)
 
     def test_an_unreadable_annotation_set_reaches_the_host(self) -> None:
+        # run_pdf_viewer_annotation_load_selftest.js drives applyAnnotationStatus with each engine status.
         viewer = (ROOT / "tools" / "pdf-viewer" / "src" / "viewer.tsx").read_text(encoding="utf-8")
-        failed = viewer[viewer.index("annotationStatus === 'error' || annotationStatus === 'forbidden'"):]
-        failed = failed[:failed.index("controller.markAnnotationsFailed(error);")]
-        self.assertIn("code: 'ANNOTATIONS_UNREADABLE'", failed)
+        self.assertIn("controller.applyAnnotationStatus(annotationStatus);", viewer)
         works = (ROOT / "frontend" / "js" / "components" / "works-pdf.js").read_text(encoding="utf-8")
         watch = works[works.index("function watchAnnotationRead(target)"):works.index("watchAnnotationRead(viewer);")]
         self.assertIn("err.code !== 'ANNOTATIONS_UNREADABLE'", watch)

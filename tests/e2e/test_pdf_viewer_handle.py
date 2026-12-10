@@ -61,6 +61,12 @@ class _HandleE2E(unittest.TestCase):
         self.addCleanup(collector.assert_clean)
         return server, page, collector
 
+    def _excuse_console_error(self, collector, text):
+        """Drops the one console error this test caused on purpose; any other stays for teardown."""
+        caused = [e for e in collector.console_errors if text in e]
+        self.assertEqual(len(caused), 1, collector.console_errors)
+        collector.console_errors.remove(caused[0])
+
 
 class PdfAnnotationEventOwnerTests(_HandleE2E):
     """The reader reports every annotation change except the writes of a reconcile."""
@@ -77,7 +83,10 @@ class PdfAnnotationEventOwnerTests(_HandleE2E):
                 const v = %s;
                 await v.whenAnnotationsLoaded();
                 const events = [];
-                const off = v.onAnnotationEvent((event) => events.push([event.kind, event.annotationId]));
+                const off = v.onAnnotationEvent((event) => {
+                    const held = v.getAnnotation(event.annotationId);
+                    events.push([event.kind, event.annotationId, held ? held.raw.color : null]);
+                });
                 const id = crypto.randomUUID();
                 const rect = { origin: { x: 72, y: 600 }, size: { width: 160, height: 14 } };
                 const stored = {
@@ -91,18 +100,21 @@ class PdfAnnotationEventOwnerTests(_HandleE2E):
                 const joined = v.createAnnotation(0, { ...stored, color: '#4aa3ff', strokeColor: '#4aa3ff' });
                 v.endProgrammaticAnnotationMutation();
                 await Promise.all([loaded, joined]);
-                // A user change after it: its event comes after any event of the joined write.
+                const programmatic = events.filter(([, eventId]) => eventId === id).map(([kind]) => kind);
+                const mark = events.length;
+                // A user change after it reports itself, with the color it wrote.
                 await v.updateAnnotation(id, { color: '#7bd88f', strokeColor: '#7bd88f' });
                 const deadline = Date.now() + 10000;
-                while (!events.some(([kind, eventId]) => kind === 'update' && eventId === id) && Date.now() < deadline) {
+                while (!events.slice(mark).some(([kind, eventId]) => kind === 'update' && eventId === id) && Date.now() < deadline) {
                     await new Promise((resolve) => requestAnimationFrame(resolve));
                 }
                 off();
-                return events.filter(([, eventId]) => eventId === id).map(([kind]) => kind);
+                const user = events.slice(mark).filter(([, eventId]) => eventId === id).map(([kind, , color]) => [kind, color]);
+                return { programmatic, user };
             }"""
             % _FOCUSED_VIEWER
         )
-        self.assertEqual(events, ["update"])
+        self.assertEqual(events, {"programmatic": [], "user": [["update", "#7bd88f"]]})
         _wait_pdf_annotation_ops_drained(page, work_id)
 
     def test_a_user_highlight_made_while_a_reconcile_runs_is_saved(self):
@@ -117,7 +129,14 @@ class PdfAnnotationEventOwnerTests(_HandleE2E):
                 const v = %s;
                 const create = v.createAnnotation;
                 window.__heldReconcile = new Promise((release) => { window.__releaseReconcile = release; });
-                v.createAnnotation = (pageIndex, object) => window.__heldReconcile.then(() => create.call(v, pageIndex, object));
+                v.createAnnotation = (pageIndex, object) => {
+                    window.__fixtureCreateStarted = true;
+                    // Released, it runs as the reconcile's own write, as it would unheld.
+                    return window.__heldReconcile.then(() => {
+                        v.beginProgrammaticAnnotationMutation();
+                        try { return create.call(v, pageIndex, object); } finally { v.endProgrammaticAnnotationMutation(); }
+                    });
+                };
                 window.__restoreCreate = () => { v.createAnnotation = create; };
                 const rect = { origin: { x: 72, y: 640 }, size: { width: 120, height: 14 } };
                 const stored = {
@@ -130,6 +149,7 @@ class PdfAnnotationEventOwnerTests(_HandleE2E):
             }"""
             % _FOCUSED_VIEWER
         )
+        page.wait_for_function("() => window.__fixtureCreateStarted === true")
         before = set(_viewer_annotation_ids(page))
         _commit_pdf_highlight(page)
         added = sorted(set(_viewer_annotation_ids(page)) - before)
@@ -172,7 +192,14 @@ class PdfAnnotationEventOwnerTests(_HandleE2E):
                 const v = %s;
                 const create = v.createAnnotation;
                 window.__heldReconcile = new Promise((release) => { window.__releaseReconcile = release; });
-                v.createAnnotation = (pageIndex, object) => window.__heldReconcile.then(() => create.call(v, pageIndex, object));
+                v.createAnnotation = (pageIndex, object) => {
+                    window.__fixtureCreateStarted = true;
+                    // Released, it runs as the reconcile's own write, as it would unheld.
+                    return window.__heldReconcile.then(() => {
+                        v.beginProgrammaticAnnotationMutation();
+                        try { return create.call(v, pageIndex, object); } finally { v.endProgrammaticAnnotationMutation(); }
+                    });
+                };
                 window.__restoreCreate = () => { v.createAnnotation = create; };
                 const rect = { origin: { x: 72, y: 640 }, size: { width: 120, height: 14 } };
                 const stored = {
@@ -185,6 +212,7 @@ class PdfAnnotationEventOwnerTests(_HandleE2E):
             }"""
             % _FOCUSED_VIEWER
         )
+        page.wait_for_function("() => window.__fixtureCreateStarted === true")
         try:
             # A user path calls the handle without the programmatic bracket.
             page.evaluate(
@@ -230,7 +258,14 @@ class PdfAnnotationEventOwnerTests(_HandleE2E):
                 const v = %s;
                 const create = v.createAnnotation;
                 window.__heldReconcile = new Promise((release) => { window.__releaseReconcile = release; });
-                v.createAnnotation = (pageIndex, object) => window.__heldReconcile.then(() => create.call(v, pageIndex, object));
+                v.createAnnotation = (pageIndex, object) => {
+                    window.__fixtureCreateStarted = true;
+                    // Released, it runs as the reconcile's own write, as it would unheld.
+                    return window.__heldReconcile.then(() => {
+                        v.beginProgrammaticAnnotationMutation();
+                        try { return create.call(v, pageIndex, object); } finally { v.endProgrammaticAnnotationMutation(); }
+                    });
+                };
                 window.__restoreCreate = () => { v.createAnnotation = create; };
                 const rect = { origin: { x: 72, y: 640 }, size: { width: 120, height: 14 } };
                 const stored = {
@@ -249,6 +284,7 @@ class PdfAnnotationEventOwnerTests(_HandleE2E):
             }"""
             % _FOCUSED_VIEWER
         )
+        page.wait_for_function("() => window.__fixtureCreateStarted === true")
         try:
             page.evaluate(
                 "(id) => (%s).updateAnnotation(id, { color: '#4aa3ff', strokeColor: '#4aa3ff' })"
@@ -260,9 +296,12 @@ class PdfAnnotationEventOwnerTests(_HandleE2E):
                 """async () => {
                     window.__restoreCreate();
                     window.__releaseReconcile();
-                    await window.__firstDone;
-                    await window.__queuedDone;
-                    window.__releaseWrites();
+                    try {
+                        await window.__firstDone;
+                        await window.__queuedDone;
+                    } finally {
+                        window.__releaseWrites();
+                    }
                 }"""
             )
         self.assertEqual(
@@ -301,7 +340,14 @@ class PdfAnnotationEventOwnerTests(_HandleE2E):
                 const v = %s;
                 const create = v.createAnnotation;
                 window.__heldReconcile = new Promise((release) => { window.__releaseReconcile = release; });
-                v.createAnnotation = (pageIndex, object) => window.__heldReconcile.then(() => create.call(v, pageIndex, object));
+                v.createAnnotation = (pageIndex, object) => {
+                    window.__fixtureCreateStarted = true;
+                    // Released, it runs as the reconcile's own write, as it would unheld.
+                    return window.__heldReconcile.then(() => {
+                        v.beginProgrammaticAnnotationMutation();
+                        try { return create.call(v, pageIndex, object); } finally { v.endProgrammaticAnnotationMutation(); }
+                    });
+                };
                 window.__restoreCreate = () => { v.createAnnotation = create; };
                 const rect = { origin: { x: 72, y: 640 }, size: { width: 120, height: 14 } };
                 const stored = {
@@ -317,6 +363,7 @@ class PdfAnnotationEventOwnerTests(_HandleE2E):
             }"""
             % _FOCUSED_VIEWER
         )
+        page.wait_for_function("() => window.__fixtureCreateStarted === true")
         try:
             page.evaluate(
                 "(id) => (%s).updateAnnotation(id, { color: '#4aa3ff', strokeColor: '#4aa3ff' })"
@@ -346,10 +393,13 @@ class PdfAnnotationEventOwnerTests(_HandleE2E):
                 """async () => {
                     window.__restoreCreate();
                     window.__releaseReconcile();
-                    await window.__firstDone;
-                    await window.__restoreDone;
-                    await window.__ackDone;
-                    window.__releaseWrites();
+                    try {
+                        await window.__firstDone;
+                        await window.__restoreDone;
+                        await window.__ackDone;
+                    } finally {
+                        window.__releaseWrites();
+                    }
                 }"""
             )
         self.assertEqual(
@@ -445,15 +495,14 @@ class PdfAnnotationLoadOrderTests(_HandleE2E):
                 const [load, write] = await Promise.allSettled([refused, update]);
                 const held = v.getAnnotations().find((a) => a.id === id);
                 return {
-                    listedWhileLoading, listedAfter, load: load.status, write: write.status,
+                    id, listedWhileLoading, listedAfter, load: load.status, write: write.status,
                     color: held ? held.raw.color : null,
                 };
             }"""
             % _FOCUSED_VIEWER
         )
-        collector.console_errors[:] = [
-            e for e in collector.console_errors if "name-conflict" not in e
-        ]
+        self._excuse_console_error(collector, "The reader left out annotation " + result["id"] + " or its fields: name-conflict")
+        del result["id"]
         self.assertEqual(
             result,
             {
@@ -517,6 +566,10 @@ class PdfAnnotationLoadShapeTests(_HandleE2E):
                     highlight: { type: 9, rect, segmentRects: [rect], color: '#ffcd45' },
                     ink: { type: 15, inkList: [[{ x: 100, y: 100 }, { x: 150, y: 120 }]], strokeWidth: 2, color: '#2563eb' },
                     polygon: { type: 7, vertices: [{ x: 200, y: 200 }, { x: 240, y: 200 }, { x: 240, y: 250 }], strokeWidth: 1, color: '#2563eb' },
+                    line: {
+                        type: 4, linePoints: { start: { x: 100, y: 300 }, end: { x: 220, y: 300 } },
+                        lineEndings: { start: 0, end: 5 }, strokeWidth: 2, strokeColor: '#e44234',
+                    },
                 };
                 const ids = {};
                 v.beginProgrammaticAnnotationMutation();
@@ -532,6 +585,8 @@ class PdfAnnotationLoadShapeTests(_HandleE2E):
                     const r = held && held.raw.rect;
                     out[kind] = [settled[i].status, !!r && r.size.width > 0 && r.size.height > 0];
                 });
+                const line = v.getAnnotation(ids.line);
+                out.lineShape = line ? [line.raw.type, line.raw.linePoints, line.raw.lineEndings] : null;
                 return out;
             }"""
             % _FOCUSED_VIEWER
@@ -542,6 +597,12 @@ class PdfAnnotationLoadShapeTests(_HandleE2E):
                 "highlight": ["fulfilled", True],
                 "ink": ["fulfilled", True],
                 "polygon": ["fulfilled", True],
+                "line": ["fulfilled", True],
+                "lineShape": [
+                    4,
+                    {"start": {"x": 100, "y": 300}, "end": {"x": 220, "y": 300}},
+                    {"start": 0, "end": 5},
+                ],
             },
         )
 
@@ -579,6 +640,23 @@ class PdfAnnotationLoadShapeTests(_HandleE2E):
             "() => { const t = window.__kindChange; "
             "return t.write(() => t.v.updateAnnotation(t.stored.id, { ...t.stored, type: 10, pageIndex: 1 })); }"
         )
+        self.assertEqual(
+            _saved_annotations(page, "kind-change"), [(1, "Underline", "Reader")]
+        )
+        missing = page.evaluate(
+            """async () => {
+                const t = window.__kindChange;
+                const pageIndex = t.v.getPageCount();
+                try {
+                    await t.write(() => t.v.updateAnnotation(t.stored.id, { ...t.stored, type: 10, pageIndex }));
+                    return 'fulfilled';
+                } catch (error) {
+                    return String(error && error.message);
+                }
+            }"""
+        )
+        self.assertIn("on missing page", missing)
+        self._excuse_console_error(collector, missing)
         self.assertEqual(
             _saved_annotations(page, "kind-change"), [(1, "Underline", "Reader")]
         )

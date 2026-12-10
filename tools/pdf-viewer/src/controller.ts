@@ -125,6 +125,22 @@ export class ViewerController {
         this.settleAnnotationWaiters((waiter) => waiter.reject(error));
     }
 
+    /** Follows the engine's annotation status for the document. */
+    applyAnnotationStatus(status: string | undefined) {
+        if (status === 'ready') {
+            this.markAnnotationsLoaded();
+        } else if (status === 'error' || status === 'forbidden') {
+            // An empty list here would read as "the PDF has no annotations".
+            const error = Object.assign(new Error(`The reader could not list the PDF's annotations (${status})`), {
+                code: 'ANNOTATIONS_UNREADABLE',
+            });
+            this.markAnnotationsFailed(error);
+            this.reportError(error);
+        } else {
+            this.markAnnotationsLoading();
+        }
+    }
+
     private settleAnnotationWaiters(settle: (waiter: { resolve: () => void; reject: (error: Error) => void }) => void) {
         const waiters = this.annotationWaiters;
         this.annotationWaiters = [];

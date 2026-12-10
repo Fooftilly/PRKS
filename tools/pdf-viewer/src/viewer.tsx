@@ -230,20 +230,8 @@ function ApiBinder({
     };
 
     useEffect(() => {
-        if (annotationStatus === 'ready') {
-            records().forEach((record) => ids.show(record));
-            controller.markAnnotationsLoaded();
-        } else if (annotationStatus === 'error' || annotationStatus === 'forbidden') {
-            // An empty list here would read as "the PDF has no annotations".
-            const error = Object.assign(
-                new Error(`The reader could not list the PDF's annotations (${annotationStatus})`),
-                { code: 'ANNOTATIONS_UNREADABLE' },
-            );
-            controller.markAnnotationsFailed(error);
-            controller.reportError(error);
-        } else {
-            controller.markAnnotationsLoading();
-        }
+        if (annotationStatus === 'ready') records().forEach((record) => ids.show(record));
+        controller.applyAnnotationStatus(annotationStatus);
     }, [annotationStatus]);
 
     useEffect(() => {
@@ -339,8 +327,15 @@ function ApiBinder({
             const page = typeof patch.pageIndex === 'number' ? patch.pageIndex : pageIndexOf(record);
             if (('type' in patch && subtypeName(patch.type) !== record.subtype) || page !== pageIndexOf(record)) {
                 // The engine changes neither the kind nor the page of an annotation in place.
-                if (!toDraft(stored)) return load(page, stored, caller);
-                return remove(id, caller).then(() => load(page, stored, caller));
+                // A replacement that cannot load fails before the delete, or puts the original back.
+                if (!toDraft(stored) || !documents.getPage(page)) return load(page, stored, caller);
+                const original = toPrks(record, pageIndexOf(record), before ?? null, idOf);
+                return remove(id, caller).then(() =>
+                    load(page, stored, caller).catch(async (error: unknown) => {
+                        await load(pageIndexOf(record), original, caller).catch(() => undefined);
+                        throw error;
+                    }),
+                );
             }
             const enginePatch = toPatch(patch, record);
             written.set(id, { stored, fields: { ...(before ? before.fields : {}), ...enginePatch } });

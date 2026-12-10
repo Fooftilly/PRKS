@@ -29,6 +29,8 @@ export interface EngineRecord {
     quadPoints?: readonly Quad[] | null;
     inkList?: readonly (readonly Point[])[] | null;
     vertices?: readonly Point[] | null;
+    linePoints?: { start: Point; end: Point } | null;
+    lineEndings?: { start: string; end: string } | null;
     strokeWidth?: number | null;
     icon?: string | null;
     reply?: { to: Ref; type: string } | null;
@@ -71,7 +73,52 @@ const SUBTYPE_CODE: Record<string, number> = {
 export const HIGHLIGHT = 9;
 export const UNDERLINE = 10;
 
-const BLEND_CODE: Record<string, number> = { normal: 0, multiply: 1 };
+/** Blend modes by the number PRKS stores. */
+const BLEND = [
+    'normal',
+    'multiply',
+    'screen',
+    'overlay',
+    'darken',
+    'lighten',
+    'color-dodge',
+    'color-burn',
+    'hard-light',
+    'soft-light',
+    'difference',
+    'exclusion',
+    'hue',
+    'saturation',
+    'color',
+    'luminosity',
+] as const;
+
+/** Line endings by the number PRKS stores. */
+const LINE_ENDING = [
+    'none',
+    'square',
+    'circle',
+    'diamond',
+    'open-arrow',
+    'closed-arrow',
+    'butt',
+    'r-open-arrow',
+    'r-closed-arrow',
+    'slash',
+] as const;
+
+/** A name from `names` for a stored number or a PDF name in any case and spelling. */
+function named<T extends string>(names: readonly T[], value: unknown): T | undefined {
+    if (typeof value === 'number') return names[value];
+    if (typeof value !== 'string') return undefined;
+    const key = value.replace(/[-_\s]/g, '').toLowerCase();
+    return names.find((name) => name.replace(/-/g, '') === key);
+}
+
+function code(names: readonly string[], name: string | null | undefined, fallback: number): number {
+    const index = name ? names.indexOf(name) : -1;
+    return index >= 0 ? index : fallback;
+}
 
 export function subtypeCode(subtype: string): number {
     return SUBTYPE_CODE[subtype] ?? 0;
@@ -192,12 +239,15 @@ export function heldFields(record: EngineRecord): Record<string, unknown> {
         rect: record.rect,
         inkList: record.inkList || null,
         vertices: record.vertices || null,
+        linePoints: record.linePoints || null,
+        lineEndings: record.lineEndings || null,
         strokeWidth: record.strokeWidth ?? null,
         ...Object.fromEntries(FLAGS.map((name) => [name, !!record[name]])),
     };
 }
 
-const GEOMETRY = new Set(['rect', 'inkList', 'vertices', 'strokeWidth']);
+/** Fields compared by value, numbers within NEAR. */
+const STRUCTURED = new Set(['rect', 'inkList', 'vertices', 'linePoints', 'lineEndings', 'strokeWidth']);
 
 function near(a: unknown, b: unknown): boolean {
     if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) <= NEAR;
@@ -214,7 +264,7 @@ function near(a: unknown, b: unknown): boolean {
 
 function same(key: string, a: unknown, b: unknown): boolean {
     if (key === 'quadPoints') return nearQuads(a, b);
-    return GEOMETRY.has(key) ? near(a, b) : a === b;
+    return STRUCTURED.has(key) ? near(a, b) : a === b;
 }
 
 /** Whether the record still holds what PRKS wrote. Markup never writes `rect`: the engine derives it from the quads. */
@@ -248,6 +298,16 @@ export function toPrks(
     if (record.quadPoints && record.quadPoints.length) out.segmentRects = record.quadPoints.map(quadBox);
     if (record.inkList) out.inkList = record.inkList.map((points) => ({ points: points.map((p) => ({ x: p.x, y: p.y })) }));
     if (record.vertices) out.vertices = record.vertices.map((p) => ({ x: p.x, y: p.y }));
+    if (record.linePoints) {
+        const { start, end } = record.linePoints;
+        out.linePoints = { start: { x: start.x, y: start.y }, end: { x: end.x, y: end.y } };
+    }
+    if (record.lineEndings) {
+        out.lineEndings = {
+            start: code(LINE_ENDING, record.lineEndings.start, 0),
+            end: code(LINE_ENDING, record.lineEndings.end, 0),
+        };
+    }
     if (color) {
         out.strokeColor = color;
         out.color = color;
@@ -260,7 +320,7 @@ export function toPrks(
     out.created = date(record.createdAt);
     out.flags = flags(record);
     out.custom = null;
-    out.blendMode = BLEND_CODE[record.blendMode || 'normal'] ?? 0;
+    out.blendMode = code(BLEND, record.blendMode, 0);
     out.inReplyToId = record.reply && record.reply.type === 'reply' ? idOf(record.reply.to) : null;
     if (record.target) out.target = record.target;
     const custom = written && written.stored.custom;
@@ -274,10 +334,8 @@ export function toPrks(
 }
 
 /** Stored objects hold the blend mode as the v2 number or as the PDF name. */
-function blendOf(value: unknown): 'normal' | 'multiply' | undefined {
-    if (value === 1 || (typeof value === 'string' && /^multiply$/i.test(value))) return 'multiply';
-    if (value === 0 || (typeof value === 'string' && /^normal$/i.test(value))) return 'normal';
-    return undefined;
+function blendOf(value: unknown): (typeof BLEND)[number] | undefined {
+    return named(BLEND, value);
 }
 
 function hex(value: unknown): string | undefined {
@@ -310,6 +368,16 @@ function geometry(subtype: string, object: Record<string, unknown>): Record<stri
     }
     if (subtype === 'ink' && 'inkList' in object) out.inkList = strokes(object.inkList);
     if (VERTEX.has(subtype) && 'vertices' in object) out.vertices = points(object.vertices);
+    if (subtype === 'line') {
+        const ends = object.linePoints as { start?: unknown; end?: unknown } | null | undefined;
+        const [start] = points(ends ? [ends.start] : []);
+        const [end] = points(ends ? [ends.end] : []);
+        if (start && end) out.linePoints = { start, end };
+        const endings = object.lineEndings as { start?: unknown; end?: unknown } | null | undefined;
+        if (endings && typeof endings === 'object') {
+            out.lineEndings = { start: named(LINE_ENDING, endings.start) ?? 'none', end: named(LINE_ENDING, endings.end) ?? 'none' };
+        }
+    }
     if (!MARKUP.has(subtype) && typeof object.strokeWidth === 'number') out.strokeWidth = object.strokeWidth;
     return out;
 }
@@ -336,9 +404,10 @@ export function toDraft(object: Record<string, unknown>): Record<string, unknown
         if (!rect) return null;
         draft.quadPoints = (segments.length ? segments : [rect]).map(boxQuad);
         draft.blendMode = blendOf(object.blendMode) ?? 'normal';
-    } else if (BOXED.has(subtype) || subtype === 'ink' || VERTEX.has(subtype)) {
+    } else if (BOXED.has(subtype) || subtype === 'ink' || VERTEX.has(subtype) || subtype === 'line') {
         Object.assign(draft, geometry(subtype, object));
         if (BOXED.has(subtype) && !draft.rect) return null;
+        if (subtype === 'line' && !draft.linePoints) return null;
         if (subtype === 'ink' && !(draft.inkList as Point[][] | undefined)?.length) return null;
         if (VERTEX.has(subtype) && ((draft.vertices as Point[] | undefined)?.length ?? 0) < 2) return null;
     } else {
