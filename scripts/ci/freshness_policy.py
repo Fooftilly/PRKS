@@ -590,7 +590,10 @@ def named_paths(path: str, text: str, exists: Callable[[str], bool], bases: Iter
     """Repository paths that a script, workflow or page names, from the root, its folder or ``bases``."""
     folder = posixpath.dirname(path)
     found = set()
-    for token in {token for run in set(_PATH_RUN.findall(text)) for token in path_tokens(run)}:
+    runs = set(_PATH_RUN.findall(text))
+    # A lone name with more than one dot, such as tsconfig.classic-sync.json, is one token.
+    dotted = {run.strip(".") for run in runs if "/" not in run and run.strip(".").count(".") > 1}
+    for token in {token for run in runs for token in path_tokens(run)} | dotted:
         token = token.strip("./") if token.startswith("./") else token
         for candidate in (token, *(posixpath.normpath(posixpath.join(base, token)) for base in (folder, *bases))):
             if candidate != path and exists(candidate):
@@ -1362,7 +1365,7 @@ WRAPPER_COMMANDS = tuple(command for island in build_frontend.ISLANDS for comman
     f"npm ci {'' if island.lifecycle_scripts else '--ignore-scripts '}--no-audit --no-fund --prefix {island.directory}",
     f"npm run build --prefix {island.directory}",
     *([f"npm run guard --prefix {island.directory}"] if island.guard else [])))
-_TOOL_CONFIG = re.compile(r"[\w-]+\.config\.(?:js|mjs|cjs|ts|mts|cts)")
+_TOOL_CONFIG = re.compile(r"[\w-]+\.config\.(?:js|mjs|cjs|ts|mts|cts)|tsconfig\.json")
 _NPM_COMMAND = re.compile(r"""\bnpm\s+([^;&|"'\\]*)""")
 _WORKING_DIRECTORY = re.compile(r'"working-directory":\s*"([^"]+)"')
 
@@ -1423,7 +1426,7 @@ def npm_scripts(chunk: str, read: Callable[[str], str | None]) -> list[tuple[str
 def _script_files(commands: str, read: Callable[[str], str | None], exists: Callable[[str], bool]) -> set[str]:
     """Files that the package scripts which ``commands`` run name."""
     return {path for manifest, _, script in npm_scripts(commands, read)
-            for path in named_paths(manifest, script, exists) if is_code(path) or names_paths(path)}
+            for path in named_paths(manifest, script, exists) if has_edges(path)}
 
 
 def harness(universe: Universe, workflow: str, exists: Callable[[str], bool] | None = None,
@@ -1438,7 +1441,7 @@ def harness(universe: Universe, workflow: str, exists: Callable[[str], bool] | N
     roots: set[str] = set()
     for chunk in universe.evidence_texts(workflow):
         # Files that a step runs; a data file that a step reads relates through its readers.
-        roots |= {path for path in named_paths(workflow, chunk, exists) if is_code(path) or names_paths(path)}
+        roots |= {path for path in named_paths(workflow, chunk, exists) if has_edges(path)}
         for action in _USES_ACTION.findall(chunk):
             roots.update(name for name in (universe.files if names is None else names) if name.startswith(action + "/"))
         for dotted in re.findall(r"python3?\s+-m\s+([\w.]+)", chunk):
@@ -1452,12 +1455,12 @@ def harness(universe: Universe, workflow: str, exists: Callable[[str], bool] | N
     while queue:
         path = queue.popleft()
         if path in seen or path.startswith(PRODUCT) or _test_program(path) \
-                or (path.startswith(".github/workflows/") and path != workflow) or not (is_code(path) or names_paths(path)):
+                or (path.startswith(".github/workflows/") and path != workflow) or not has_edges(path):
             continue
         seen.add(path)
         root = npm_root(path)
         if root and root not in configured:
-            # Vite, Vitest and ESLint load these from the folder they run in, without a name.
+            # Vite, Vitest, ESLint and tsc load these from the folder they run in, without a name.
             configured.add(root)
             queue.extend(sorted(name for name in (universe.files if names is None else names)
                                 if posixpath.dirname(name) == root and _TOOL_CONFIG.fullmatch(posixpath.basename(name))))

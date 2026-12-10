@@ -637,6 +637,9 @@ class SharedAndEvidenceTests(unittest.TestCase):
         self.assertLess(time.monotonic() - start, 1.0)
         self.assertEqual(fp.named_paths("scripts/x.sh", "python scripts/ci/a.py ./b.sh", {
             "scripts/ci/a.py", "scripts/b.sh"}.__contains__), {"scripts/ci/a.py", "scripts/b.sh"})
+        self.assertEqual(fp.named_paths("app/package.json", "tsc -p tsconfig.classic-sync.json && vite -c vite.config.ts.", {
+            "app/tsconfig.classic-sync.json", "app/vite.config.ts"}.__contains__),
+            {"app/tsconfig.classic-sync.json", "app/vite.config.ts"})
 
     def test_path_tokens_match_the_path_pattern(self):
         pattern = re.compile(r"[\w.@-]+(?:/[\w.@-]+)+|[\w-]+\.(?:py|sh|js|mjs|ts|json|yml|yaml|html|css|sql|txt|toml)\b")
@@ -803,6 +806,27 @@ class SharedAndEvidenceTests(unittest.TestCase):
                 self.assertEqual(decision.state, "failure")
                 self.assertEqual([reason.rule for reason in decision.reasons], ["evidence"], decision.reasons)
 
+    def test_a_typescript_config_that_a_gate_checks_with_is_evidence(self):
+        step = "      - run: npm run typecheck --prefix frontend-app\n"
+        scripts = {"typecheck": "tsc --noEmit -p tsconfig.classic-sync.json", "dev": "node scripts/dev.mjs"}
+        config = json.dumps({"extends": "./tsconfig.base.json", "files": ["types.d.ts"]})
+        extra = {".github/workflows/test-gate.yml": TEST_GATE.replace("      - name: Report timing",
+                                                                      step + "      - name: Report timing"),
+                 "frontend-app/package.json": json.dumps({**MANIFEST, "scripts": scripts}),
+                 "frontend-app/tsconfig.classic-sync.json": config, "frontend-app/types.d.ts": "x = 1\n",
+                 "frontend-app/tsconfig.base.json": "{}", "frontend-app/scripts/dev.mjs": "x = 1\n"}
+        harness = universe(extra).harness(".github/workflows/test-gate.yml")
+        for path in ("frontend-app/tsconfig.classic-sync.json", "frontend-app/tsconfig.base.json",
+                     "frontend-app/types.d.ts"):
+            self.assertIn(path, harness)
+        worker = mod("backend/jobs/worker.py", PULL)
+        for path in ("frontend-app/tsconfig.classic-sync.json", "frontend-app/tsconfig.base.json"):
+            with self.subTest(path=path):
+                changed = Changed(path, MASTER, extra[path], json.dumps({"compilerOptions": {"strict": True}}))
+                decision = decide(changed, worker, extra=extra)
+                self.assertEqual(decision.state, "failure")
+                self.assertIn("evidence", {reason.rule for reason in decision.reasons}, decision.reasons)
+
     def test_an_install_script_that_the_frontend_build_runs_is_evidence(self):
         island = next(island for island in fp.build_frontend.ISLANDS if island.lifecycle_scripts)
         manifest = f"{island.directory}/package.json"
@@ -939,6 +963,8 @@ class SourceOfTruthTests(unittest.TestCase):
         self.assertIn("frontend-app/scripts/build.mjs", evidence)
         self.assertIn("frontend-app/scripts/build-i18n.mjs", evidence)
         self.assertIn("frontend-app/vite.config.ts", evidence)
+        self.assertIn("frontend-app/tsconfig.classic-sync.json", evidence)
+        self.assertIn("frontend-app/tsconfig.json", evidence)
 
 
 if __name__ == "__main__":
