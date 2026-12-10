@@ -264,6 +264,36 @@ async function run() {
         assertEq('an offline viewer entry comes from the cache', await res.text(), 'part ' + base + 'prks-pdf-viewer.js');
         assertEq('an offline viewer entry fills nothing', offlineKept.length, 0);
     }
+    /* ---- fillViewerBuild: a fill that missed a part is retried until one pass completes ---- */
+    {
+        const cacheStorage = makeFakeCacheStorage();
+        const base = 'https://prks.example/vendor/prks-pdf-viewer/';
+        const manifest = { engineFiles: { worker: 'embedpdf-worker.js' }, chunks: { 'font-a.js': 'x', 'font-b.js': 'y' } };
+        const fetched = [];
+        let down = new Set([base + 'chunks/font-a.js']);
+        const fetchImpl = function (input) {
+            const url = typeof input === 'string' ? input : input.url;
+            fetched.push(url);
+            if (down.has(url)) return Promise.reject(new TypeError('network error'));
+            if (url === base + 'BUILD-MANIFEST.json') return Promise.resolve(new Response(JSON.stringify(manifest), { status: 200 }));
+            return Promise.resolve(new Response('part ' + url, { status: 200 }));
+        };
+        const handlers = sw.createHandlers({ caches: cacheStorage, fetchImpl: fetchImpl, origin: 'https://prks.example' });
+        const staticCache = await cacheStorage.open(sw.PRKS_SW_STATIC_CACHE);
+        const first = handlers.fillViewerBuild();
+        assert('concurrent asks share one fill', handlers.fillViewerBuild() === first);
+        assertEq('a fill with a failed part is incomplete', await first, false);
+        assert('a failed part does not stop the fill', !!(await staticCache.match(base + 'chunks/font-b.js')));
+        assert('the failed part stays missing', !(await staticCache.match(base + 'chunks/font-a.js')));
+        down = new Set();
+        assertEq('the next ask fills what was missing', await handlers.fillViewerBuild(), true);
+        assertEq('the retried part is cached', await (await staticCache.match(base + 'chunks/font-a.js')).text(), 'part ' + base + 'chunks/font-a.js');
+        const before = fetched.length;
+        assertEq('a complete build stays complete', await handlers.fillViewerBuild(), true);
+        assertEq('a complete build fetches nothing', fetched.length, before);
+        const runtime = require('fs').readFileSync(path.join(rootDir, 'frontend/js/pdf-viewer-runtime.js'), 'utf8');
+        assert('the page asks with the worker\'s message type', runtime.indexOf("'" + sw.PRKS_SW_VIEWER_BUILD_MESSAGE + "'") >= 0);
+    }
     /* ---- handleStatic: network success caches, failure falls back to cache ---- */
     {
         const cacheStorage = makeFakeCacheStorage();
