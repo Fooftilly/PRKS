@@ -307,6 +307,7 @@ def start_web_identity(
         raise RootPairingRefused(
             "library_not_unique", "This web process serves exactly one Library; the database has several."
         )
+    sessions.apply_lifetime(db, settings.lifetime)
     auth = WebAuth(db, settings, started.instance_id, libraries[0]["id"], hasher=hasher)
     if settings.mode is AuthMode.SESSION:
         warm_dummy_hash(hasher)

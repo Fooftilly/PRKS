@@ -130,7 +130,6 @@ SELECT s.id, s.user_id, s.library_id,
  WHERE s.token_sha256 = %(digest)s
    AND s.revoked_at IS NULL
    AND s.expires_at > clock_timestamp()
-   AND s.created_at + make_interval(secs => %(maximum)s) > clock_timestamp()
    AND u.disabled_at IS NULL
 """
 
@@ -196,7 +195,13 @@ def resolve_session(
             live = locked is not None and tx.execute(
                 "SELECT %s > clock_timestamp() AS live", (locked["expires_at"],)
             ).fetchone()
-            if not live or not live["live"]:  # revoked or expired since the lookup
+            if not live or not live["live"]:  # revoked, expired or past the maximum
+                if locked is not None:
+                    # Stored, so a later higher maximum cannot bring the session back.
+                    tx.execute(
+                        "UPDATE prks.sessions SET expires_at = %(cap)s WHERE id = %(id)s AND expires_at > %(cap)s",
+                        {"cap": locked["expires_at"], "id": row["id"]},
+                    )
                 return None
             renewed = tx.execute(
                 _RENEW_SQL,
@@ -206,6 +211,31 @@ def resolve_session(
                 return None
             expires_at = renewed["expires_at"]
         return ValidSession(row["id"], row["user_id"], row["library_id"], expires_at)
+
+    return db.command(run)
+
+
+def apply_lifetime(db: Database, lifetime: SessionLifetime) -> int:
+    """Store the configured limits in every live session's expiry; the number of sessions shortened.
+
+    A web process runs this at start. Authorization checks only the stored
+    expiry, and a later, longer setting must not revive a session that a
+    shorter one ended.
+    """
+
+    def run(tx: Transaction) -> int:
+        with enter_instance_scope(tx, InstanceScope.SESSION):
+            return tx.execute(
+                """
+                UPDATE prks.sessions
+                   SET expires_at = least(created_at + make_interval(secs => %(maximum)s),
+                                          last_used_at + make_interval(secs => %(idle)s))
+                 WHERE revoked_at IS NULL
+                   AND expires_at > least(created_at + make_interval(secs => %(maximum)s),
+                                          last_used_at + make_interval(secs => %(idle)s))
+                """,
+                {"maximum": lifetime.maximum.total_seconds(), "idle": lifetime.idle.total_seconds()},
+            ).rowcount
 
     return db.command(run)
 

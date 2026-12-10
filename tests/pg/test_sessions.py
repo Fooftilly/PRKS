@@ -5,7 +5,7 @@ from __future__ import annotations
 import pickle
 import threading
 import unittest
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from backend.domain.identity import sessions
@@ -279,7 +279,22 @@ class SessionTests(IdentityTestCase):
         )
         shorter = sessions.SessionLifetime(idle=timedelta(days=1), maximum=timedelta(days=2))
         self.assertIsNone(sessions.resolve_session(self.db, created.token.reveal(), lifetime=shorter))
-        self.assertIsNotNone(sessions.resolve_session(self.db, created.token.reveal()))
+        self.assertIsNone(sessions.resolve_session(self.db, created.token.reveal()), "a higher maximum revived it")
+
+    def test_a_start_stores_the_configured_limits_in_every_session(self) -> None:
+        old, idle, fresh = self.new(), self.new(), self.new()
+        self.run_sql("UPDATE prks.sessions SET created_at = now() - interval '3 days' WHERE id = %s",
+                     (old.session_id,))
+        self.run_sql("UPDATE prks.sessions SET last_used_at = now() - interval '2 days' WHERE id = %s",
+                     (idle.session_id,))
+        shorter = sessions.SessionLifetime(idle=timedelta(days=1), maximum=timedelta(days=2))
+        self.assertEqual(sessions.apply_lifetime(self.db, shorter), 3)
+        self.assertEqual(sessions.apply_lifetime(self.db, sessions.DEFAULT_LIFETIME), 0)
+        for ended in (old, idle):
+            self.assertIsNone(sessions.resolve_session(self.db, ended.token.reveal()))
+        resolved = sessions.resolve_session(self.db, fresh.token.reveal())
+        assert resolved is not None
+        self.assertLessEqual(resolved.expires_at - datetime.now(timezone.utc), timedelta(days=1))
 
     def test_the_reported_expiry_honours_a_lower_maximum(self) -> None:
         created = self.new()
