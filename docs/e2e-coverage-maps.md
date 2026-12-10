@@ -168,3 +168,10 @@ Per-family KEEP / SPLIT / MOVE decisions (rule in `tests/e2e/AGENTS.md`): which 
 | Position index search matches title and description; Argument filtered empty state names the active kind | `PositionsIndexRoute.vue` and `ArgumentsIndexRoute.vue` mounted through the Vue `session.test.ts` route bridge (Chromium keeps clear-search, kind-aware filtered search and Concept index search) | MOVE |
 | Position relationship rows use the shared research row language; Argument detail counts and empty wording | `PositionDetailRoute.vue` and `ArgumentDetailRoute.vue` fixtures in `session.test.ts` (`PrksResearchRow`, `PrksResearchSectionHead`) | MOVE |
 | Position code no longer applies its own Argument offline policy | `PositionDetailRoute.vue` fixture in `session.test.ts` checks the rendered href and absent guard attributes | MOVE |
+
+## Research Graph cache validation
+
+| Former browser scenario | Replacement fast coverage | Decision |
+| --- | --- | --- |
+| `ResearchGraphOfflineTests.test_corrupted_cache_never_mounts` ran 8 cache corruptions in one browser test | `run_research_graph_offline_selftest.js` reads each of the 8 corrupted cached copies offline through the shipped `prksOfflineResearchGraphFetch` (validator wired into the read) and gets `unavailable`; the uncorrupted control gets `cache`. The browser test keeps one corruption: offline-unavailable route, IndexedDB eviction, no mounted graph | SPLIT |
+| `ResearchGraphOfflineTests.test_malformed_authoritative_core` | The same selftest answers both variants with a malformed 200: the read rejects, the cached copy stays and the runtime stays online. `test_malformed_authoritative_people` keeps the browser error text, kept cache and offline mount | MOVE |

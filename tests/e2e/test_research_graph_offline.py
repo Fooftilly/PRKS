@@ -337,55 +337,40 @@ class ResearchGraphOfflineTests(unittest.TestCase):
             self.assertFalse(page.evaluate('() => !!prksGetResearchGraphDebug().cy'),
                              'no graph may be mounted here')
 
-    def malformed_authoritative(self, people):
+    def test_malformed_authoritative_people(self):
         server, page, context = self.start()
-        self.cache(page, server.ids, (people,))
-        kind = PEOPLE if people else CORE
-        good = o._cached_entity(page, kind, 'snapshot')['value']
+        self.cache(page, server.ids, (True,))
+        good = o._cached_entity(page, PEOPLE, 'snapshot')['value']
         broken = copy.deepcopy(good)
         broken['nodes'].append(broken['nodes'][0])
         broken['meta']['node_count'] += 1
         handler = lambda route: route.fulfill(status=200, content_type='application/json', body=json.dumps(broken))
         page.route('**/api/research-graph**', handler)
-        self.graph(page, 'person:' + server.ids['person'] if people else '')
+        focus = 'person:' + server.ids['person']
+        self.graph(page, focus)
         page.get_by_text('Could not load Research Graph.', exact=True).wait_for()
-        self.assertEqual(o._cached_entity(page, kind, 'snapshot')['value'], good)
+        self.assertEqual(o._cached_entity(page, PEOPLE, 'snapshot')['value'], good)
         self.assertEqual(page.evaluate('prksOfflineRuntimeState()'), 'online')
         page.unroute('**/api/research-graph**', handler)
         self.offline(page, context)
-        self.graph(page, 'person:' + server.ids['person'] if people else '')
+        self.graph(page, focus)
         self.mounted(page)
         o._wait_offline_banner(page)
 
-    def test_malformed_authoritative_core(self):
-        self.malformed_authoritative(False)
-
-    def test_malformed_authoritative_people(self):
-        self.malformed_authoritative(True)
-
     def test_corrupted_cache_never_mounts(self):
+        # One corruption proves the route, the eviction and the unmounted graph;
+        # the selftest owns the matrix of refused corruptions.
         server, page, context = self.start()
         self.cache(page, server.ids, (False,))
         good = o._cached_entity(page, CORE, 'snapshot')['value']
         self.offline(page, context)
-        mutations = [
-            "s.nodes.push(s.nodes[0]); s.meta.node_count++",
-            "s.nodes[0].route = 'https://example.com'",
-            "s.nodes[0].type = 'unknown'",
-            "s.edges[0].source = 'work:missing'; s.edges[0].id = s.edges[0].type + ':' + s.edges[0].source + '>' + s.edges[0].target",
-            "s.edges[0].target = 'work:missing'; s.edges[0].id = s.edges[0].type + ':' + s.edges[0].source + '>' + s.edges[0].target",
-            "s.edges[0].type = 'unknown'",
-            "s.edges.push(s.edges[0]); s.meta.edge_count++",
-            "s.edges[0].type = 'work_author'; s.edges[0].id = 'work_author:' + s.edges[0].source + '>' + s.edges[0].target",
-        ]
-        for change in mutations:
-            with self.subTest(change=change):
-                page.evaluate('async s => { ' + change + '; await createPrksOfflineStore().putEntity("research-graph-core", "snapshot", s); }', good)
-                self.graph(page)
-                o._wait_offline_unavailable(page)
-                o._wait_entity_uncached(page, CORE, 'snapshot')
-                self.assertFalse(page.evaluate('() => !!prksGetResearchGraphDebug().cy'),
-                                 'no graph may be mounted here')
+        page.evaluate('async s => { s.nodes.push(s.nodes[0]); s.meta.node_count++; '
+                      'await createPrksOfflineStore().putEntity("research-graph-core", "snapshot", s); }', good)
+        self.graph(page)
+        o._wait_offline_unavailable(page)
+        o._wait_entity_uncached(page, CORE, 'snapshot')
+        self.assertFalse(page.evaluate('() => !!prksGetResearchGraphDebug().cy'),
+                         'no graph may be mounted here')
 
     def test_413_preserves_online_too_large_ui_without_fallback(self):
         server, page, context = self.start()
