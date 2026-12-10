@@ -3752,7 +3752,7 @@ class PdfManagedExportOwnerTests(_BrowserE2E):
         from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, LocalFilesystemStorage, StorageKey
         from tests.e2e.library_store import library_for
 
-        objects = LocalFilesystemStorage.for_config(library_for(server).storage)
+        objects = LocalFilesystemStorage.for_config(require(library_for(server).storage))
         with objects.open_read(StorageKey(NAMESPACE_ASSET_OBJECTS, name)) as handle:
             return handle.read()
 
@@ -3771,7 +3771,7 @@ class PdfManagedExportOwnerTests(_BrowserE2E):
         theirs["custom"] = dict(theirs.get("custom") or {}, prksComment="theirs")
         store.run(annotation_commands.replace_all, work_id, items + [theirs],
                   base_set_revision=held["canonical_annotation_set_revision"])
-        objects = LocalFilesystemStorage.for_config(store.storage)
+        objects = LocalFilesystemStorage.for_config(require(store.storage))
         labels = store.run(page_labels.read, objects, work_id)
         store.run(page_labels.save, objects, work_id, {
             "base_revision": labels["revision"],
