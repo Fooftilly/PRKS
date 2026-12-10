@@ -236,6 +236,23 @@ def revoke_user_sessions(tx: Transaction, user_id: str) -> int:
     return cursor.rowcount
 
 
+def lock_unrevoked_sessions(tx: Transaction, user_id: Optional[str]) -> None:
+    """Lock the unrevoked sessions of ``user_id``, or of every user with ``None``, in id order.
+
+    Every writer that ends or replaces sessions takes these locks first, in
+    one order, and reads the sessions again in a later statement: that
+    statement sees a session that a writer it waited for inserted.
+    """
+    with enter_instance_scope(tx, InstanceScope.SESSION):
+        if user_id is None:
+            tx.execute("SELECT 1 FROM prks.sessions WHERE revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE")
+        else:
+            tx.execute(
+                "SELECT 1 FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE",
+                (user_id,),
+            )
+
+
 def end_sessions(db: Database, login_name: Optional[str]) -> Optional[int]:
     """Revoke the live sessions of one account, or of all with ``None`` (``prks admin end-sessions``).
 
@@ -245,6 +262,7 @@ def end_sessions(db: Database, login_name: Optional[str]) -> Optional[int]:
 
     def run(tx: Transaction) -> Optional[int]:
         if login_name is None:
+            lock_unrevoked_sessions(tx, None)
             with enter_instance_scope(tx, InstanceScope.SESSION):
                 return tx.execute(
                     "UPDATE prks.sessions SET revoked_at = now() WHERE revoked_at IS NULL"
@@ -252,7 +270,10 @@ def end_sessions(db: Database, login_name: Optional[str]) -> Optional[int]:
         user = tx.execute(
             "SELECT id FROM prks.users WHERE login_key = prks.identity_key(%s)", (login_name,)
         ).fetchone()
-        return None if user is None else revoke_user_sessions(tx, user["id"])
+        if user is None:
+            return None
+        lock_unrevoked_sessions(tx, user["id"])
+        return revoke_user_sessions(tx, user["id"])
 
     return db.command(run)
 

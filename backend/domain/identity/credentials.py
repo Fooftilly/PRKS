@@ -44,6 +44,7 @@ from backend.domain.identity.sessions import (
     SessionLifetime,
     ValidSession,
     create_session,
+    lock_unrevoked_sessions,
     revoke_user_sessions,
 )
 
@@ -100,10 +101,7 @@ def _lock_sessions(tx: Transaction, user_id: str) -> None:
     Authorization locks a session before its user; taking the same order here
     keeps a password write from deadlocking with a concurrent request.
     """
-    tx.execute(
-        "SELECT 1 FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE",
-        (user_id,),
-    )
+    lock_unrevoked_sessions(tx, user_id)
 
 
 def _lock_account(tx: Transaction, account: _Account, *, expected_hash: Optional[str]) -> bool:
