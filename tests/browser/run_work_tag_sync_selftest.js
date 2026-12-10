@@ -351,6 +351,23 @@ async function transport() {
         assert.deepEqual(row.server_result, { code }, code + ' persists a bounded structured result');
     }
 
+    /* A Work deleted on the server is terminal: the change stays for the user
+     * to discard, and a later drain sends nothing. */
+    {
+        const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
+        const op = await store.coalesceWorkTag('W-T', tag.id, true, false, 0, tag);
+        let calls = 0;
+        const runtime = syncRuntime(store, async () => {
+            calls += 1;
+            return { ok: false, status: 404, json: async () => ({ code: 'ENTITY_NOT_FOUND', work_id: 'W-T', tag_id: tag.id }) };
+        }, async () => { throw new Error('must not reconcile a missing Work'); });
+        await runtime.wake(); await settle();
+        await runtime.wake(); await settle(); runtime.stop();
+        const row = await store.getOperation(op.op_id);
+        assert.equal(calls, 1, 'a missing Work is not retried');
+        assert.deepEqual([row.status, row.attempt_count, (row.server_result || {}).code], ['conflict', 1, 'ENTITY_NOT_FOUND']);
+    }
+
     /* FUTURE_REVISION is a domain outcome, not a transport fault. */
     const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
     const op = await store.coalesceWorkTag('W-T', tag.id, true, false, 0, tag);
