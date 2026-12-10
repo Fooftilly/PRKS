@@ -129,6 +129,17 @@ class SecureCodingPolicyTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertFalse(self.needs_label([path]))
 
+    def test_every_guard_test_of_the_policy_needs_the_label(self):
+        text = (ROOT / POLICY).read_text(encoding="utf-8")
+        table = text.split("## 3.", 1)[1].split("## 4.", 1)[0]
+        guards = {Path(__file__).relative_to(ROOT).as_posix()} | {
+            token for token in re.findall(r"`(tests/[^`\s]+\.py)`", table)
+        }
+        self.assertGreater(len(guards), 10)
+        for path in sorted(guards):
+            with self.subTest(path=path):
+                self.assertTrue(self.needs_label([path]))
+
     def test_claude_file_tools_cannot_reach_production_data_or_env(self):
         settings = json.loads((ROOT / ".claude/settings.json").read_text(encoding="utf-8"))
         deny = set(settings["permissions"]["deny"])
