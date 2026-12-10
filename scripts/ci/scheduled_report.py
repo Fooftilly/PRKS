@@ -789,16 +789,18 @@ def infrastructure_failure(jobs: list[dict[str, Any]], attempt: int, aggregators
     return bool(failed)
 
 
+def failed_only_at_deferral(job: dict[str, Any]) -> bool:
+    """The job failed, and the review deferral step is its only step that did not pass."""
+    steps = [step.get("name") for step in job.get("steps") or []
+             if step.get("conclusion") not in (None, "success", "skipped", "neutral")]
+    return job.get("conclusion") == "failure" and steps == [DEFER_STEP]
+
+
 def deferred_attempt(jobs: list[dict[str, Any]], attempt: int) -> bool:
     """Every failed job of the attempt failed only at the review deferral step."""
     failed = [job for job in jobs if job.get("run_attempt", attempt) == attempt
               and job.get("conclusion") not in (None, "success", "skipped", "neutral")]
-    for job in failed:
-        steps = [step.get("name") for step in job.get("steps") or []
-                 if step.get("conclusion") not in (None, "success", "skipped", "neutral")]
-        if job.get("conclusion") != "failure" or steps != [DEFER_STEP]:
-            return False
-    return bool(failed)
+    return bool(failed) and all(failed_only_at_deferral(job) for job in failed)
 
 
 class _Jobs:

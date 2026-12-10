@@ -169,28 +169,17 @@
             root.prksWorkMetaSessionStill(ctx, state.workId, session);
         let resolvedElsewhere = false;
         try {
+            /* "Use server" adopts a source this device has never held, and
+             * the terminal result cannot supply it: its URL is a bounded,
+             * shortenable preview. So the Work and the source revision are
+             * dropped and re-read. */
             try {
-                await root.prksSync.store.resolveConflict(op.op_id, apply);
+                await root.prksSync.resolveConflict(op, apply ? 'apply' : 'discard');
             } catch (error) {
                 if (!error || error.prksLocalStoreCode !== 'not_conflict') throw error;
                 resolvedElsewhere = true;
             }
-            root.prksSync.changed();
-            if (!apply && !resolvedElsewhere) {
-                /* "Use server" is a decision to adopt a source this device
-                 * has never held, and the terminal result cannot supply
-                 * it: the URL came back as a BOUNDED PREVIEW, deliberately
-                 * shortenable, so fabricating a Work from it could store a
-                 * truncated URL as though it were canonical.
-                 *
-                 * So both representations are dropped and re-read
-                 * authoritatively. Dropping only the Work left the cached
-                 * source REVISION at its pre-conflict value, which is the
-                 * base the next save would have been measured against. */
-                if (still() && live(ctx, state)) state.observed = null;
-                root.prksOfflineMarkEntityChanged('work', state.workId);
-                root.prksOfflineMarkEntityChanged('work-source-state', state.workId);
-            }
+            if (!apply && !resolvedElsewhere && still() && live(ctx, state)) state.observed = null;
             if (still() && live(ctx, state)) {
                 state.error = null;
                 if (apply && !resolvedElsewhere) {

@@ -88,6 +88,45 @@ async function run() {
         if(Array.isArray(s.edges) && s.edges.length!==1) s.meta.edge_count=s.edges.length;
         assert.equal(ctx.prksIsResearchGraphSnapshot(s,false),false,change.toString());
     }
+    // The offline Graph read refuses a corrupted cached copy. The control reads
+    // the uncorrupted copy through the same path. Edge cases keep a matching
+    // edge id, so only the endpoint or type rule can refuse them.
+    const offlineCachedRead = async change => {
+        const e=environment();
+        const s=copy(snapshot);change(s);
+        e.entities.set(core,{value:s,cachedAt:1000});
+        e.ctx.prksOfflineNoteRequestFailure();
+        e.setRequest(async()=>{throw new Error('offline');});
+        return (await e.ctx.prksOfflineResearchGraphFetch(false)).source;
+    };
+    assert.equal(await offlineCachedRead(()=>{}),'cache');
+    const edgeId = e => e.type+':'+e.source+'>'+e.target;
+    const withEdgeIds = change => s => {change(s);for(const edge of s.edges)edge.id=edgeId(edge);};
+    const cachedCorruptions = [
+        s=>{s.nodes.push(s.nodes[0]);s.meta.node_count++;},
+        s=>{s.nodes[0].route='https://example.com';},
+        s=>{s.nodes[0].type='unknown';},
+        withEdgeIds(s=>{s.edges[0].source='work:missing';}),
+        withEdgeIds(s=>{s.edges[0].target='concept:missing';}),
+        s=>{s.edges[0].type='unknown';},
+        s=>{s.edges.push(s.edges[0]);s.meta.edge_count++;},
+        withEdgeIds(s=>{s.edges[0].type='work_author';}),
+    ];
+    for (const [index, change] of cachedCorruptions.entries()) {
+        assert.equal(await offlineCachedRead(change),'unavailable','cached corruption '+index);
+    }
+    // A malformed authoritative answer is refused before it replaces the cached copy.
+    for (const variant of [false,true]) {
+        const e=environment();
+        const good=copy(snapshot);good.meta.people_included=variant;
+        const kind=variant?people:core;
+        e.entities.set(kind,{value:copy(good),cachedAt:1000});
+        const broken=copy(good);broken.nodes.push(broken.nodes[0]);broken.meta.node_count++;
+        e.setRequest(async()=>({ok:true,status:200,json:async()=>copy(broken)}));
+        await assert.rejects(e.ctx.prksOfflineResearchGraphFetch(variant));
+        assert.deepEqual(e.entities.get(kind).value,good,'variant '+variant);
+        assert.equal(e.ctx.prksOfflineRuntimeState(),'online');
+    }
     for (const [type,pair] of Object.entries({concept_parent:['concept:C','concept:C'],argument_position:['argument:A','position:P'],argument_argument:['argument:A','argument:A'],argument_source:['argument:A','work:W']})) {
         const s=copy(snapshot);s.edges=[{type,id:type+':'+pair[0]+'>'+pair[1],source:pair[0],target:pair[1]}];
         assert(ctx.prksIsResearchGraphSnapshot(s,false));

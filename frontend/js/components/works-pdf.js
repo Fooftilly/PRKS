@@ -1723,6 +1723,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             button.textContent = label;
             button.onclick = async function () {
                 button.disabled = true;
+                let choice = apply ? 'apply' : 'discard';
                 try {
                     if (!apply &&
                         (result.code === 'REVISION_CONFLICT' || result.code === 'FUTURE_REVISION')) {
@@ -1802,11 +1803,9 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                                 known_absent: knownAbsent,
                             });
                         }
+                        choice = 'adopted';
                     }
-                    await window.prksSync.store.resolveConflict(op.op_id, apply);
-                    if (window.prksSync && typeof window.prksSync.changed === 'function') {
-                        window.prksSync.changed();
-                    }
+                    await window.prksSync.resolveConflict(op, choice);
                     // Project only after the resolved operation leaves the
                     // pending set, so other pending changes stay displayed.
                     try {

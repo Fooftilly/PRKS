@@ -585,8 +585,34 @@
                 await new Promise(resolve => { setTimeout(resolve, SETTLE_POLL_MS); });
             }
         }
+        /** The one way out of a conflict. 'apply' queues the intent again
+         * on the server's revision. 'discard' first stales what the operation
+         * covered, so a refused discard keeps the row. 'adopted' is for a
+         * caller that already reconciled the server's answer into the cache.
+         * @param {PrksSyncOperation} op
+         * @param {'apply' | 'discard' | 'adopted'} choice */
+        async function resolveConflict(op, choice) {
+            if (choice !== 'apply' && choice !== 'discard' && choice !== 'adopted') {
+                throw new TypeError('Unknown conflict resolution: ' + String(choice));
+            }
+            if (typeof store.resolveConflict !== 'function') throw new TypeError('The durable queue cannot resolve a conflict.');
+            try {
+                if (choice === 'discard') {
+                    const discardOperation = deps.discardOperation;
+                    if (typeof discardOperation !== 'function') throw new TypeError('No owner decides what a discard stales.');
+                    // Inside the removing transaction: a conflict another tab
+                    // resolved first must not stale the cache it refreshed.
+                    await store.resolveConflict(op.op_id, false, row => { discardOperation(row); });
+                } else {
+                    await store.resolveConflict(op.op_id, choice === 'apply');
+                }
+            } finally {
+                emit();
+                void wake();
+            }
+        }
         return { wake, settled, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-            store, changed() { emit(); void wake(); },
+            store, resolveConflict, changed() { emit(); void wake(); },
             stop() { clearTimeout(timer); clearTimeout(leaseTimer); if (stopConflictRelay) stopConflictRelay(); },
             discarded: () => discarded.slice(), held: () => held };
     }
@@ -655,6 +681,10 @@
     runtime = createRuntime({ store, online, session: root.prksBrowserScope,
         relay: createAckRelay(root.prksBrowserScope),
         request: (...args) => root.prksRequest(...args),
+        discardOperation: op => {
+            if (typeof root.prksOfflineDiscardOperation !== 'function') throw new TypeError('The offline runtime is not loaded.');
+            root.prksOfflineDiscardOperation(op);
+        },
         reconcileWorkMerged: (result, op) => typeof root.prksOfflineReconcileMergedWork === 'function'
             ? root.prksOfflineReconcileMergedWork(result, op) : true,
         reconcilePersonMerged: (result, op) => typeof root.prksOfflineReconcileMergedPerson === 'function'
