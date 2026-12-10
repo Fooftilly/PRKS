@@ -618,7 +618,10 @@ _TYPE_STATEMENT = re.compile(
     r"(?:export\s+)?declare\s|(?:export\s+)?(?:interface|type)\s+[A-Za-z_$][\w$]*"
     r"|import\s+type\s|export\s+type\s*\{|export\s*\{\s*\}\s*;?\s*\Z"
 )
-_TYPE_CONTINUATION = "|&?:=<>)]},"
+# Characters that cannot start a JavaScript statement, so a line that starts
+# with one continues the type alias above it. ``<`` is not one: it can start a
+# type assertion such as ``<unknown>document.body``.
+_TYPE_CONTINUATION = "|&?:=>,"
 
 
 def _top_level_statements(text: str) -> list[str] | None:

@@ -118,6 +118,38 @@ def _job(name: str, conclusion: str) -> dict[str, Any]:
             "completed_at": "2026-11-21T12:09:30Z"}
 
 
+def _deferred(name: str, failed_step: str = "Defer expensive tests") -> dict[str, Any]:
+    return {**_job(name, "failure"), "steps": [
+        {"name": "Set up job", "conclusion": "success"},
+        {"name": failed_step, "conclusion": "failure"},
+        {"name": "Complete job", "conclusion": "success"}]}
+
+
+class ReviewDeferredTests(unittest.TestCase):
+    def test_a_deferral_fails_the_gate_and_summary_only_at_the_deferral_step(self):
+        self.assertTrue(acc.review_deferred([
+            _deferred("Review-aware CI"), _job("E2E plan", "success"), _job("E2E (1/8)", "skipped"),
+            _deferred("Full E2E gate")]))
+
+    def test_any_other_failure_is_not_a_deferral(self):
+        plan, skipped = _job("E2E plan", "success"), _job("E2E (1/8)", "skipped")
+        for jobs in (
+            # The review gate failed while it set up, so it never decided to defer.
+            [_deferred("Review-aware CI", "Checkout the base commit's policy"), plan, skipped,
+             _job("Full E2E gate", "success")],
+            [{**_job("Review-aware CI", "timed_out"), "steps": [
+                {"name": "Decide from the live review threads (any doubt runs the tests)",
+                 "conclusion": "cancelled"}]}, plan, skipped],
+            [_deferred("Review-aware CI"), plan, skipped, _deferred("Full E2E gate", "Aggregate shard outcomes")],
+            [_job("Review-aware CI", "failure"), plan, skipped, _job("Full E2E gate", "failure")],
+            [_deferred("Review-aware CI"), _job("E2E plan", "failure"), skipped, _deferred("Full E2E gate")],
+            [_deferred("Review-aware CI"), plan, _job("E2E (1/8)", "success"), _deferred("Full E2E gate")],
+            [plan, skipped, _deferred("Full E2E gate")],
+        ):
+            with self.subTest(jobs=[(j["name"], j["conclusion"]) for j in jobs]):
+                self.assertFalse(acc.review_deferred(jobs))
+
+
 class _Api:
     def __init__(self, routes: dict[str, Any]):
         self.routes = routes
@@ -327,7 +359,7 @@ class CollectTests(unittest.TestCase):
 
 
     def test_a_run_held_back_by_review_aware_ci_is_not_compared(self):
-        held = [_job("Review-aware CI", "failure"), _job("E2E (1/8)", "skipped"), _job("Full E2E gate", "failure")]
+        held = [_deferred("Review-aware CI"), _job("E2E (1/8)", "skipped"), _deferred("Full E2E gate")]
         api = _Api({
             r"GET actions/workflows/e2e-selection-shadow\.yml/runs.*": {"workflow_runs": [
                 {"id": 50, "head_sha": "a" * 40}, {"id": 51, "head_sha": "b" * 40}]},

@@ -407,6 +407,18 @@ class SelectForDiffTests(unittest.TestCase):
         self._commit()
         self.assertEqual(self._select(**overrides)["files"]["frontend-app/src/types.ts"]["why"], "frontend-full")
 
+    def test_a_type_assertion_after_a_semicolonless_alias_runs_the_full_suite(self):
+        overrides = self._vue_repo()
+        types = self.repo / "frontend-app" / "src" / "types.ts"
+        types.write_text("export type T = string\n")
+        self._commit()
+        overrides["commit"] = self.base = _git(self.repo, "rev-parse", "HEAD")
+        types.write_text("export type T = string\n<unknown>document.body.classList.add('ready')\n")
+        self._commit()
+        result = self._select(**overrides)
+        self.assertEqual(result["mode"], "full")
+        self.assertEqual(result["files"]["frontend-app/src/types.ts"]["why"], "frontend-full")
+
     def _catalogue(self, before, after):
         overrides = self._vue_repo() if not (self.repo / VUE).exists() else {}
         catalogue = self.repo / "frontend-app" / "src" / "i18n" / "locales" / "en" / "cards.json"
@@ -486,6 +498,8 @@ class TypesOnlyTests(unittest.TestCase):
             "export interface A {\n  b: string\n}; export const value = 1;\n",
             "interface A {} export const value = 1\n",
             "export type { A } from './a'; export const value = 1\n",
+            "export type T = string\n<unknown>document.body.classList.add('ready')\n",
+            "type T =\n  | 'a'\n<unknown>window\n",
         ):
             with self.subTest(text=text):
                 self.assertFalse(cm.declares_types_only("frontend-app/src/a.ts", text))

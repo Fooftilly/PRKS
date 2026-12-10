@@ -185,11 +185,17 @@ def latest_jobs(client: sr.Client, run_id: int) -> list[dict[str, Any]]:
 
 
 def review_deferred(jobs: list[dict[str, Any]]) -> bool:
-    """Whether review-aware CI held the run's tests back, so that no shard ran."""
-    failed = {str(job.get("name", "")) for job in jobs if job.get("conclusion") in ("failure", "timed_out")}
+    """Whether review-aware CI held the run's tests back, so that no shard ran.
+
+    Each failed job must have failed only at the deferral step: a review gate
+    that failed anywhere else never held the tests back.
+    """
+    failed = [job for job in jobs if job.get("conclusion") not in (None, "success", "skipped", "neutral")]
     ran = any(_SHARD_JOB.match(str(job.get("name", ""))) and job.get("conclusion") not in ("skipped", None)
               for job in jobs)
-    return _REVIEW_GATE_JOB in failed and failed <= {_REVIEW_GATE_JOB, _GATE_SUMMARY_JOB} and not ran
+    return (not ran and _REVIEW_GATE_JOB in {str(job.get("name", "")) for job in failed}
+            and all(str(job.get("name", "")) in (_REVIEW_GATE_JOB, _GATE_SUMMARY_JOB)
+                    and sr.failed_only_at_deferral(job) for job in failed))
 
 
 def gate_failures(client: sr.Client, download: Download, run_id: int,
