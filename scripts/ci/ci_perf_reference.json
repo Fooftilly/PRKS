@@ -1,5 +1,12 @@
 {
  "accepted": "2026-12-10",
+ "cohorts": {
+  "e2e-classic-distribution-gate.yml": "2026-12-09T16:36:38Z",
+  "e2e-gate.yml": "2026-12-09T16:36:38Z",
+  "sonarcloud.yml": "2026-12-09T16:36:38Z",
+  "static-analysis.yml": "2026-12-09T16:36:38Z",
+  "test-gate.yml": "2026-12-09T16:36:38Z"
+ },
  "configuration": "master full-gate runs that passed (workflow_dispatch by master-ci.yml); GitHub-hosted ubuntu runners as each workflow names them",
  "metrics": {
   "deployment-validation.yml:control": {
@@ -42,208 +49,68 @@
    "median": 159.0,
    "n": 4
   },
-  "e2e-classic-distribution-gate.yml:control": {
-   "mad": 40.0,
-   "median": 410.0,
-   "n": 3
-  },
-  "e2e-classic-distribution-gate.yml:install": {
-   "mad": 2.0,
-   "median": 171.0,
-   "n": 3
-  },
-  "e2e-classic-distribution-gate.yml:queue": {
-   "mad": 2.0,
-   "median": 24.0,
-   "n": 3
-  },
-  "e2e-classic-distribution-gate.yml:runner": {
-   "mad": 176.0,
-   "median": 2497.0,
-   "n": 3
-  },
-  "e2e-classic-distribution-gate.yml:setup": {
-   "mad": 16.0,
-   "median": 239.0,
-   "n": 3
-  },
-  "e2e-classic-distribution-gate.yml:shards:Packaged classic bundles": {
-   "mad": 0.0093,
-   "median": 1.133,
-   "n": 3
-  },
-  "e2e-classic-distribution-gate.yml:suite:e2e-w3:control": {
-   "mad": 40.0,
-   "median": 410.0,
-   "n": 3
-  },
-  "e2e-classic-distribution-gate.yml:suite:e2e-w3:ms_per_test": {
-   "mad": 151.04,
-   "median": 2077.9979,
-   "n": 3
-  },
-  "e2e-classic-distribution-gate.yml:suite:e2e-w3:tests": {
-   "mad": 0.0,
-   "median": 927.0,
-   "n": 3
-  },
-  "e2e-classic-distribution-gate.yml:teardown": {
-   "mad": 0.0,
-   "median": 24.0,
-   "n": 3
-  },
-  "e2e-classic-distribution-gate.yml:wall": {
-   "mad": 42.0,
-   "median": 400.0,
-   "n": 3
-  },
-  "e2e-classic-distribution-gate.yml:work": {
-   "mad": 195.0,
-   "median": 2106.0,
-   "n": 3
-  },
   "e2e-gate.yml:control": {
-   "mad": 8.5,
-   "median": 386.0,
-   "n": 6
+   "mad": 1.0,
+   "median": 388.0,
+   "n": 3
   },
   "e2e-gate.yml:install": {
-   "mad": 2.0,
-   "median": 163.5,
-   "n": 6
+   "mad": 1.0,
+   "median": 165.0,
+   "n": 3
   },
   "e2e-gate.yml:queue": {
-   "mad": 1.5,
-   "median": 24.5,
-   "n": 6
+   "mad": 2.0,
+   "median": 22.0,
+   "n": 3
   },
   "e2e-gate.yml:runner": {
-   "mad": 82.0,
-   "median": 2614.5,
-   "n": 6
+   "mad": 30.0,
+   "median": 2677.0,
+   "n": 3
   },
   "e2e-gate.yml:setup": {
-   "mad": 9.5,
-   "median": 225.0,
-   "n": 6
+   "mad": 2.0,
+   "median": 224.0,
+   "n": 3
   },
   "e2e-gate.yml:shards:E2E": {
-   "mad": 0.0639,
-   "median": 1.148,
-   "n": 6
+   "mad": 0.0173,
+   "median": 1.1134,
+   "n": 3
   },
   "e2e-gate.yml:suite:e2e-w3:control": {
-   "mad": 8.5,
-   "median": 386.0,
-   "n": 6
+   "mad": 1.0,
+   "median": 388.0,
+   "n": 3
   },
   "e2e-gate.yml:suite:e2e-w3:ms_per_test": {
-   "mad": 80.7376,
-   "median": 2276.7264,
-   "n": 6
+   "mad": 34.3836,
+   "median": 2331.6754,
+   "n": 3
   },
   "e2e-gate.yml:suite:e2e-w3:tests": {
-   "mad": 7.5,
-   "median": 941.5,
-   "n": 6
+   "mad": 0.0,
+   "median": 949.0,
+   "n": 3
   },
   "e2e-gate.yml:teardown": {
-   "mad": 1.5,
-   "median": 30.5,
-   "n": 6
+   "mad": 0.0,
+   "median": 29.0,
+   "n": 3
   },
   "e2e-gate.yml:wall": {
-   "mad": 41.0,
-   "median": 434.0,
-   "n": 6
+   "mad": 2.0,
+   "median": 435.0,
+   "n": 3
   },
   "e2e-gate.yml:work": {
-   "mad": 80.5,
-   "median": 2177.0,
-   "n": 6
-  },
-  "sonarcloud.yml:control": {
-   "mad": 2.0,
-   "median": 30.0,
+   "mad": 46.0,
+   "median": 2259.0,
    "n": 3
-  },
-  "sonarcloud.yml:install": {
-   "mad": 1.0,
-   "median": 10.0,
-   "n": 3
-  },
-  "sonarcloud.yml:queue": {
-   "mad": 1.0,
-   "median": 4.0,
-   "n": 3
-  },
-  "sonarcloud.yml:runner": {
-   "mad": 8.0,
-   "median": 423.0,
-   "n": 3
-  },
-  "sonarcloud.yml:setup": {
-   "mad": 1.0,
-   "median": 20.0,
-   "n": 3
-  },
-  "sonarcloud.yml:teardown": {
-   "mad": 0.0,
-   "median": 2.0,
-   "n": 3
-  },
-  "sonarcloud.yml:wall": {
-   "mad": 7.0,
-   "median": 430.0,
-   "n": 3
-  },
-  "sonarcloud.yml:work": {
-   "mad": 13.0,
-   "median": 386.0,
-   "n": 3
-  },
-  "static-analysis.yml:control": {
-   "mad": 3.5,
-   "median": 97.5,
-   "n": 4
-  },
-  "static-analysis.yml:install": {
-   "mad": 4.0,
-   "median": 41.0,
-   "n": 4
-  },
-  "static-analysis.yml:queue": {
-   "mad": 1.0,
-   "median": 12.5,
-   "n": 4
-  },
-  "static-analysis.yml:runner": {
-   "mad": 14.5,
-   "median": 321.5,
-   "n": 4
-  },
-  "static-analysis.yml:setup": {
-   "mad": 4.0,
-   "median": 52.5,
-   "n": 4
-  },
-  "static-analysis.yml:teardown": {
-   "mad": 0.5,
-   "median": 6.5,
-   "n": 4
-  },
-  "static-analysis.yml:wall": {
-   "mad": 13.5,
-   "median": 154.0,
-   "n": 4
-  },
-  "static-analysis.yml:work": {
-   "mad": 9.5,
-   "median": 215.5,
-   "n": 4
   }
  },
- "note": "Master runs 2026-12-08..2026-12-10: E2E and packaged 8 shards x 3 workers. Test Gate has no proven workers in this window (unit tests wrote stray timing records), so it is not judged until the next refresh.",
+ "note": "Master runs 2026-12-08..2026-12-10. Workflows that #1759 (frontend build job, 2026-12-09 16:36 UTC) changed count only runs after it; a workflow with fewer than 3 such runs is left out until the next refresh. Test Gate has no proven workers in this window (unit tests wrote stray timing records).",
  "runs": {
   "deployment-validation.yml": [
    48088778002,
@@ -251,48 +118,21 @@
    48293388784,
    48569574396
   ],
-  "e2e-classic-distribution-gate.yml": [
-   48088731871,
-   48098026696,
-   48569529862
-  ],
   "e2e-gate.yml": [
-   48088486949,
-   48097769900,
-   48293163830,
    48494321097,
    48495695697,
    48497540857
-  ],
-  "sonarcloud.yml": [
-   48099394069,
-   48293773268,
-   48570244846
-  ],
-  "static-analysis.yml": [
-   48088586871,
-   48097877398,
-   48293241165,
-   48569388943
   ]
  },
  "schema": "prks-ci-perf-reference/v1",
  "shards": {
   "deployment-validation.yml": [],
-  "e2e-classic-distribution-gate.yml": [
-   [
-    "Packaged classic bundles",
-    8
-   ]
-  ],
   "e2e-gate.yml": [
    [
     "E2E",
     8
    ]
-  ],
-  "sonarcloud.yml": [],
-  "static-analysis.yml": []
+  ]
  },
  "shas": [
   "04c63f58ca78",
@@ -306,19 +146,11 @@
  },
  "workers": {
   "deployment-validation.yml": [],
-  "e2e-classic-distribution-gate.yml": [
-   [
-    "Packaged classic bundles",
-    3
-   ]
-  ],
   "e2e-gate.yml": [
    [
     "E2E",
     3
    ]
-  ],
-  "sonarcloud.yml": [],
-  "static-analysis.yml": []
+  ]
  }
 }

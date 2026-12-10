@@ -353,7 +353,7 @@ class ComparableTests(unittest.TestCase):
         workers = ci_timing.reference_workers(meta)
         self.assertEqual(workers["e2e-gate.yml"], (("E2E", 3),))
         self.assertNotIn("test-gate.yml", workers)
-        self.assertEqual(workers["static-analysis.yml"], ())
+        self.assertEqual(workers["deployment-validation.yml"], ())
         width = {"e2e-gate.yml": ci_timing.reference_widths(meta)["e2e-gate.yml"]}
         shards = tuple(1.0 for _ in range(dict(width["e2e-gate.yml"])["E2E"]))
         self.assertEqual(len(ci_timing.comparable([_timed(1, shards=shards, workers=3)], width, workers)), 1)
@@ -412,12 +412,30 @@ class ReferenceTests(unittest.TestCase):
     def test_only_master_full_runs_make_a_reference(self):
         run = _master(1, 1)
         jobs = _e2e_jobs(1, NOW, work=100)
-        full = ci_timing.run_timing("e2e-gate.yml", run, jobs, kind="full", master=True)
+        full = [ci_timing.run_timing("e2e-gate.yml", dict(run, id=n), jobs, kind="full", master=True) for n in (1, 4, 5)]
         pull = ci_timing.run_timing("e2e-gate.yml", dict(run, id=2), jobs, kind="full", master=False)
         smoke = ci_timing.run_timing("e2e-gate.yml", dict(run, id=3), jobs, kind="affected", master=True)
-        built = ci_timing.build_reference([full, pull, smoke], since="a", until="b")
-        self.assertEqual(built["runs"], {"e2e-gate.yml": [1]})
+        built = ci_timing.build_reference([*full, pull, smoke], since="a", until="b")
+        self.assertEqual(built["runs"], {"e2e-gate.yml": [1, 4, 5]})
         self.assertEqual(built["metrics"]["e2e-gate.yml:work"]["median"], 200)
+
+    def test_a_workflow_enters_a_reference_only_with_three_runs_of_its_cohort(self):
+        def static(run_id: int, hours: float) -> ci_timing.RunTiming:
+            return ci_timing.run_timing("static-analysis.yml", _master(run_id, hours),
+                                        [_job(run_id * 10, "Ruff", NOW, [("Run", 30)])], kind="full", master=True)
+
+        e2e = [_timed(n) for n in (1, 2, 3)]
+        older = [static(n, 48) for n in (4, 5, 6)]
+        newer = [static(n, 2) for n in (7, 8)]
+        cutoff = _stamp(NOW - timedelta(hours=24))
+        built = ci_timing.build_reference([*e2e, *older, *newer], since="a", until="b",
+                                          cohorts={"static-analysis.yml": cutoff})
+        self.assertEqual(built["runs"], {"e2e-gate.yml": [1, 2, 3]})
+        self.assertNotIn("static-analysis.yml", built["workers"])
+        self.assertFalse(any(metric.startswith("static-analysis.yml") for metric in built["metrics"]))
+        self.assertEqual(built["cohorts"], {"static-analysis.yml": cutoff})
+        mixed = ci_timing.build_reference([*older, *newer], since="a", until="b")
+        self.assertEqual(mixed["runs"], {"static-analysis.yml": [4, 5, 6, 7, 8]})
 
     def test_an_unreadable_reference_is_no_reference(self):
         with tempfile.TemporaryDirectory() as tmp:
