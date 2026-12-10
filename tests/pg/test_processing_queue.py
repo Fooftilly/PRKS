@@ -26,7 +26,7 @@ from backend.domain.identity.request_context import RequestContext
 from backend.domain.objects import lifecycle
 from backend.domain.objects.lifecycle import ObjectMissing, Settled
 from backend.domain.organization import folders
-from backend.domain.people import persons
+from backend.domain.people import person_commands, persons
 from backend.domain.processing import commands, imports, items, uploads
 from backend.domain.works import merge
 from tests import acting_context as facade_context
@@ -39,6 +39,8 @@ from backend.domain.organization import folder_commands
 from backend.domain.organization import links
 from backend.domain.organization import tag_commands
 from tests import people_fixtures
+from tests.pg.test_person_merge import merge_key
+from tests.request_keys import test_key
 from backend.domain.works import work_commands
 from tests import works_fixtures
 
@@ -118,6 +120,10 @@ class QueueTestCase(MutationTestCase):
     def sweep(self) -> int:
         return lifecycle.sweep(self.db, self.objects, grace=timedelta(0), now=time.time() + 60,
                                namespaces=(NAMESPACE_ASSET_OBJECTS,))
+
+    def merge_persons(self, source: str, target: str, token: Optional[str] = None) -> dict[str, Any]:
+        token = token or person_commands.merge_preview(self.db, self.ctx, source, target)["plan_token"]
+        return person_commands.merge_persons(self.db, self.ctx, source, target, token, merge_key())
 
     def assert_refused(self, code: str, fn: Callable[[], Any]) -> items.Refused:
         with self.assertRaises(items.Refused) as caught:
@@ -510,6 +516,36 @@ class EditTests(QueueTestCase):
         self.assertEqual((moved["revision"], [tag["id"] for tag in moved["draft"]["tags"]]),
                          (edited["revision"] + 1, [target]))
 
+    def test_a_person_merge_refuses_an_edit_made_before_it(self) -> None:
+        item, untouched = self.ready(), self.ready()
+        source = people_fixtures.add_person(self.db, self.ctx, "A.", "Lovelace")
+        target = people_fixtures.add_person(self.db, self.ctx, "Ada", "Lovelace")
+        seen = self.edit(item["id"], 0, {"roles": [{"person_id": source, "role_type": "Author"}]})
+        self.merge_persons(source, target)
+        moved = require(self.get(item["id"]))
+        self.assertEqual(moved["revision"], seen["revision"] + 1)
+        self.assertEqual(require(self.get(untouched["id"]))["revision"], 0)
+        refused = self.assert_refused(items.REVISION_CONFLICT, lambda: self.edit(
+            item["id"], seen["revision"], {"roles": [{"person_id": source, "role_type": "Editor"}]}))
+        self.assertEqual(refused.item, moved)
+        self.assertEqual([role["person_id"] for role in require(self.get(item["id"]))["draft"]["roles"]], [target])
+
+    def test_a_person_merge_waiting_on_an_edit_moves_and_advances_its_role(self) -> None:
+        item = self.ready()
+        source = people_fixtures.add_person(self.db, self.ctx, "A.", "Lovelace")
+        target = people_fixtures.add_person(self.db, self.ctx, "Ada", "Lovelace")
+        credit = {"roles": [{"person_id": source, "role_type": "Author"}]}
+        seen = self.edit(item["id"], 0, credit)
+        token = person_commands.merge_preview(self.db, self.ctx, source, target)["plan_token"]
+        request = items.parse_update({"title": "Notes", **credit})
+        edited, merged = self.hold_then(lambda scope: items.update(scope, item["id"], seen["revision"], request),
+                                        lambda: self.merge_persons(source, target, token), serializable=True)
+        self.assertEqual(merged["status"], "merged")
+        moved = require(self.get(item["id"]))
+        self.assertEqual((moved["revision"], moved["draft"]["title"],
+                          [role["person_id"] for role in moved["draft"]["roles"]]),
+                         (edited["revision"] + 1, "Notes", [target]))
+
     def test_a_synced_tag_merge_takes_the_draft_before_the_tags(self) -> None:
         from datetime import datetime, timezone
 
@@ -691,12 +727,20 @@ class ImportTests(QueueTestCase):
         self.assertEqual(require(self.get(failing["id"]))["status"], "ready")
         self.assertEqual(self.count("works"), 2)
 
-    def test_a_work_merge_plan_lists_the_items_its_source_was_imported_from(self) -> None:
+    def test_a_work_merge_points_the_items_its_source_was_imported_from_at_the_target(self) -> None:
         source = self.import_(self.ready()["id"]).work_id
         target = self.import_(self.ready()["id"]).work_id
         item_id = self.sql("SELECT id FROM prks.processing_items WHERE imported_work_id = %s", (source,))[0]["id"]
         plan = self.serializable(lambda scope: merge.prepare(scope, source, target))
         self.assertEqual(plan.imported_items, (item_id,))
+        before = require(self.get(item_id))["revision"]
+        preview = work_commands.merge_preview(self.db, self.ctx, source, target)
+        work_commands.merge_works(self.db, self.ctx, source, target, preview["plan_token"],
+                                  {name: "target" for name in preview["choices"]},
+                                  test_key("POST /api/works/{work_id}/merge"))
+        marker = require(self.get(item_id))
+        self.assertEqual((marker["imported_work_id"], marker["revision"]), (target, before))
+        self.assertEqual(self.import_(item_id), imports.Imported(item_id, target, False))
 
 
 class ImportRaceTests(QueueTestCase):
