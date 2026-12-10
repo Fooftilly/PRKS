@@ -3753,7 +3753,8 @@ class PdfTouchSelectionTests(_BrowserE2E):
 
         doc = fitz.open(str(MINIMAL_PDF))
         try:
-            x0, y0, x1, y1, word = doc[0].get_text("words")[1][:5]
+            entry = doc[0].get_text("words")[1]
+            x0, x1, word = float(entry[0]), float(entry[2]), str(entry[4])
             width = float(doc[0].rect.width)
         finally:
             doc.close()
