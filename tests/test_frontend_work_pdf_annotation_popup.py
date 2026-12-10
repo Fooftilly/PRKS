@@ -51,13 +51,12 @@ class WorkPdfAnnotationPopupTests(unittest.TestCase):
         self.assertNotIn("Edit comment", MENU)
         # The engine keeps the selection when a page leaves the stage, so a
         # popup closes only on a real change of selection.
-        selection = VIEWER[VIEWER.index("annotation.onSelectionChanged(") : VIEWER.index("controller.attach")]
-        self.assertIn("deletable: !!actions.deletable", selection)
-        self.assertLess(
-            selection.index("onAnnotationCommentDismiss"),
-            selection.index("onAnnotationSelect"),
-        )
-        self.assertIn("if (id && id !== currentId)", selection)
+        settle_at = VIEWER.index("const settleSelection = ")
+        settle = VIEWER[settle_at : VIEWER.index("const pinNames = ", settle_at)]
+        self.assertIn("deletable: !!actions.deletable", settle)
+        self.assertLess(settle.index("onAnnotationCommentDismiss"), settle.index("onAnnotationSelect"))
+        self.assertIn("if (previous && previous !== currentId)", settle)
+        self.assertIn("annotation.onSelectionChanged(() => settleSelection(selectedRecord()))", VIEWER)
         close_popup = RUNTIME[
             RUNTIME.index("runtime.closeAnnotationPopup") : RUNTIME.index(
                 "runtime.captureAnnotationPopupTicket"
