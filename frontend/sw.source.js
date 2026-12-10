@@ -87,8 +87,8 @@
     // Deliberately excluded: the PDF-viewer-specific bundle
     // (`/vendor/prks-pdf-viewer/*`, including the engine wasm and workers) is not needed to
     // launch the ordinary shell -- `pdf-viewer-runtime.js` only `import()`s it
-    // lazily the first time a PDF viewer is actually created. It stays
-    // cache-on-first-PDF-use via the static-path rule below.
+    // lazily the first time a PDF viewer is actually created. The first fetch
+    // of its entry caches the whole viewer build (handleStatic).
     // Decorative subset of STATIC_PRECACHE_PATHS (manifest/icons): the shell
     // boots and works fully offline without any of these, so they stay
     // best-effort during install and must never fail/block it. Every other
@@ -217,6 +217,7 @@
     ];
 
     const STATIC_PATH_PREFIXES = ['/js/', '/vendor/', '/css/', '/icons/', '/vue/'];
+    const PDF_VIEWER_ENTRY = '/vendor/prks-pdf-viewer/prks-pdf-viewer.js';
     const STATIC_EXTRA_PATHS = ['/manifest.webmanifest', '/favicon.svg', '/logo.svg'];
 
     function isGetRequest(request) {
@@ -755,12 +756,35 @@
             }
         }
 
-        async function handleStatic(request) {
+        /**
+         * The PDF viewer loads its engine files and code chunks only when a
+         * document needs them (a font, a worker). Its build manifest names
+         * them all, so a document opened offline later finds every part.
+         */
+        async function cacheViewerBuild(entryUrl, cache) {
+            const manifestRes = await fetchImpl(new URL('BUILD-MANIFEST.json', entryUrl).href);
+            if (!isCacheableStaticResponse(manifestRes)) return;
+            const manifest = await manifestRes.json();
+            const names = Object.values(manifest.engineFiles || {})
+                .concat(Object.keys(manifest.chunks || {}).map(function (name) { return 'chunks/' + name; }));
+            for (const name of names) {
+                const url = new URL(name, entryUrl).href;
+                if (await cache.match(url)) continue;
+                const res = await fetchImpl(url);
+                if (isCacheableStaticResponse(res)) await cache.put(url, res);
+            }
+        }
+
+        async function handleStatic(request, waitUntil) {
             const cache = await cachesApi.open(STATIC_CACHE);
             try {
                 const res = await fetchImpl(request);
                 if (isCacheableStaticResponse(res)) {
                     cache.put(request, res.clone()).catch(function () {});
+                    if (typeof waitUntil === 'function' &&
+                            pathnameOf(request.url, env.origin || 'http://localhost/') === PDF_VIEWER_ENTRY) {
+                        waitUntil(cacheViewerBuild(request.url, cache).catch(function () {}));
+                    }
                 }
                 return res;
             } catch (err) {
@@ -1227,7 +1251,8 @@
                 return;
             }
             if (isStaticEligiblePath(pathname)) {
-                event.respondWith(handlers.handleStatic(request));
+                const keepAlive = typeof event.waitUntil === 'function' ? event.waitUntil.bind(event) : null;
+                event.respondWith(handlers.handleStatic(request, keepAlive));
             }
             // Everything else -- notably /api/... JSON -- passes straight through.
         });

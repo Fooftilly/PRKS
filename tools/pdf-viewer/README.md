@@ -10,7 +10,7 @@ python scripts/build_frontend.py --island pdf-viewer
 
 Pins EmbedPDF **3.6.0** (`@embedpdf/react` and `@embedpdf/engine`, one exact version) and React **19.3.1** / React DOM **19.3.1**. React exists only inside the generated bundle.
 
-The build copies the engine files from `node_modules` into the output folder: `embedpdf.wasm`, `embedpdf-worker.js` and `encoder-worker.js`. `src/plugins.ts` names each of them, so the engine never falls back to a CDN. `defaultFallbackFonts` is `false`: no CDN latin/CJK font packs. esbuild splits the code the engine loads on demand into `chunks/`. `BUILD-MANIFEST.json` lists every chunk with its SHA-256.
+The build copies the engine files from `node_modules` into the output folder: `embedpdf.wasm`, `embedpdf-worker.js` and `encoder-worker.js`. `src/plugins.ts` names each of them, so the engine never falls back to a CDN. `defaultFallbackFonts` is `false`: no CDN latin/CJK font packs. esbuild splits the code the engine loads on demand into `chunks/`. `BUILD-MANIFEST.json` lists every chunk with its SHA-256. The service worker reads that list when it first caches `prks-pdf-viewer.js` and caches every engine file and chunk, so a document opened offline later finds the parts it needs.
 
 The viewer applies no patches to EmbedPDF and runs no install scripts. Do not add `@embedpdf/snippet`. Do not fork the EmbedPDF repository.
 
