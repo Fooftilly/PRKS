@@ -11,9 +11,11 @@ const path = require('path');
 
 const rootDir = path.resolve(__dirname, '../..');
 const controllerPath = path.join(rootDir, 'tools/pdf-viewer/src/controller.ts');
+const eventsPath = path.join(rootDir, 'tools/pdf-viewer/src/annotation-events.ts');
 
 const runner = `
 import { ViewerController } from ${JSON.stringify(controllerPath)};
+import { applyAnnotationLoadEvent, forwardAnnotationMutation } from ${JSON.stringify(eventsPath)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
 const outcome = (promise) => Promise.race([
@@ -58,6 +60,29 @@ const outcome = (promise) => Promise.race([
     check('an opened PDF whose annotations cannot be read rejects the waiter', code, 'ANNOTATIONS_UNREADABLE');
     controller.markAnnotationsLoaded();
     check('a failed read is never made a load', await outcome(handle.whenAnnotationsLoaded()), 'rejected: annotations unreadable');
+}
+
+{
+    // Both plugin listeners of viewer.tsx, given the event the plugin patch emits.
+    const controller = new ViewerController();
+    const handle = controller.asHandle();
+    controller.attach({}, () => {});
+    const forwarded = [];
+    handle.onAnnotationEvent((event) => forwarded.push(event.kind + ' ' + event.annotationId));
+    const listeners = [
+        (evt) => applyAnnotationLoadEvent(controller, evt),
+        (evt) => forwardAnnotationMutation(controller, evt),
+    ];
+    const dispatch = (evt) => listeners.map((listener) => {
+        try { listener(evt); return 'ok'; } catch (err) { return String(err); }
+    });
+    check('a failed read passes both listeners',
+        dispatch({ type: 'loadFailed', documentId: 'doc', error: new Error('read failed') }), ['ok', 'ok']);
+    const code = await handle.whenAnnotationsLoaded().then(() => 'loaded', (err) => err.code);
+    check('a failed read event rejects the waiter', code, 'ANNOTATIONS_UNREADABLE');
+    dispatch({ type: 'loaded', documentId: 'doc' });
+    dispatch({ type: 'create', documentId: 'doc', annotation: { id: 'a1' }, pageIndex: 0, committed: true });
+    check('only changes reach the host', forwarded, ['create a1']);
 }
 
 {

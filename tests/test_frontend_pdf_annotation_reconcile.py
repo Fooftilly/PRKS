@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import unittest
 from pathlib import Path
@@ -79,7 +80,10 @@ class PdfAnnotationReconcileContractTests(unittest.TestCase):
             encoding="utf-8")
         self.assertIn('this.events$.emit(documentId, { type: "loadFailed", documentId, error });', patch)
         viewer = (ROOT / "tools" / "pdf-viewer" / "src" / "viewer.tsx").read_text(encoding="utf-8")
-        self.assertIn("if ((evt.type as string) === 'loadFailed') controller.failAnnotationsLoaded();", viewer)
+        # Every plugin listener goes through the event module the load selftest runs.
+        self.assertIn("onAnnotationEvent((evt) => applyAnnotationLoadEvent(controller, evt))", viewer)
+        self.assertIn("const mutation = forwardAnnotationMutation(controller, evt);", viewer)
+        self.assertEqual(len(re.findall(r"annotationCap\??\.onAnnotationEvent\(", viewer)), 2)
         self.assertIn(".set(documentId, error);", patch)
         self.assertIn("plugin?.initialLoadFailed?.has(activeDocumentId)", viewer)
         works = (ROOT / "frontend" / "js" / "components" / "works-pdf.js").read_text(encoding="utf-8")
