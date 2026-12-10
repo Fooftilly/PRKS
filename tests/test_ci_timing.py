@@ -348,15 +348,16 @@ class ComparableTests(unittest.TestCase):
                                     kind="full", master=True)
         self.assertEqual(bare.workers, ())
 
-    def test_the_shipped_reference_judges_no_test_workflow_until_a_refresh(self):
+    def test_the_shipped_reference_judges_only_the_workers_it_proved(self):
         meta = ci_timing.load_reference()[1]
         workers = ci_timing.reference_workers(meta)
-        self.assertNotIn("e2e-gate.yml", workers)
+        self.assertEqual(workers["e2e-gate.yml"], (("E2E", 3),))
         self.assertNotIn("test-gate.yml", workers)
         self.assertEqual(workers["static-analysis.yml"], ())
         width = {"e2e-gate.yml": ci_timing.reference_widths(meta)["e2e-gate.yml"]}
         shards = tuple(1.0 for _ in range(dict(width["e2e-gate.yml"])["E2E"]))
-        self.assertEqual(ci_timing.comparable([_timed(1, shards=shards, workers=3)], width, workers), [])
+        self.assertEqual(len(ci_timing.comparable([_timed(1, shards=shards, workers=3)], width, workers)), 1)
+        self.assertEqual(ci_timing.comparable([_timed(1, shards=shards, workers=1)], width, workers), [])
 
     def test_a_suite_is_judged_by_the_control_of_its_own_runs(self):
         runs = [_timed(1, setup=100), _timed(2, setup=100), _timed(3, setup=300, records=False),
