@@ -2,7 +2,8 @@
 
 PRKS welcomes bug reports, fixes, documentation and tests. Start with
 [Development Workflow](docs/wiki/Development-Workflow.md),
-[AGENTS.md](AGENTS.md) and [DESIGN.md](DESIGN.md) for implementation rules.
+[AGENTS.md](AGENTS.md) and [DESIGN.md](DESIGN.md) for implementation rules,
+and [Secure coding](docs/secure-coding.md) for security rules.
 Use a pull request for proposed changes; the maintainer reviews and approves
 merges explicitly. Automated agents must not merge their own changes.
 

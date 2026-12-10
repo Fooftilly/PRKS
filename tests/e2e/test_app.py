@@ -4032,6 +4032,310 @@ class PdfAnnotationSaveKeepsViewerTests(_BrowserE2E):
         self.assertIsNotNone(_server_annotation(page, work_id, ann_id))
 
 
+class PdfManagedExportOwnerTests(_BrowserE2E):
+    """#1677: one export coordinator; the reopened managed bytes are the proof.
+
+    Another device changes the annotation set and the page labels while this
+    page's export is on its way to the server. The obsolete export must not
+    become the Work's bytes. The bytes PRKS ends with hold the newer set and
+    the labels, and the pristine upload stays unchanged.
+    """
+
+    def _asset(self, server, work_id):
+        from tests.e2e.library_store import library_for
+
+        rows = library_for(server).query(
+            "SELECT storage_locator, source_locator FROM prks.assets"
+            " WHERE work_id = %s AND kind = 'managed_file' AND state = 'active'",
+            params=(work_id,),
+        )
+        self.assertEqual(len(rows), 1)
+        return rows[0]
+
+    def _object(self, server, name):
+        from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, LocalFilesystemStorage, StorageKey
+        from tests.e2e.library_store import library_for
+
+        objects = LocalFilesystemStorage.for_config(require(library_for(server).storage))
+        with objects.open_read(StorageKey(NAMESPACE_ASSET_OBJECTS, name)) as handle:
+            return handle.read()
+
+    def _other_device_writes(self, server, work_id):
+        from backend.domain.annotations import annotation_commands
+        from backend.domain.page_labels import commands as page_labels
+        from backend.storage.objects import LocalFilesystemStorage
+        from tests.e2e.library_store import library_for
+
+        store = library_for(server)
+        held = require(store.run(annotation_commands.snapshot, work_id))
+        items = json.loads(store.run(annotation_commands.annotations_json, work_id))
+        theirs = json.loads(json.dumps(items[0]))
+        theirs["id"] = "other-device-highlight"
+        theirs["contents"] = "theirs"
+        theirs["custom"] = dict(theirs.get("custom") or {}, prksComment="theirs")
+        store.run(annotation_commands.replace_all, work_id, items + [theirs],
+                  base_set_revision=held["canonical_annotation_set_revision"])
+        objects = LocalFilesystemStorage.for_config(require(store.storage))
+        labels = store.run(page_labels.read, objects, work_id)
+        store.run(page_labels.save, objects, work_id, {
+            "base_revision": labels["revision"],
+            "base_document_version": labels["document_version"],
+            "ranges": [{"page_index": 0, "style": "decimal", "prefix": "p", "first_number": 7}],
+        })
+
+    def test_an_export_overtaken_by_another_device_is_not_installed(self):
+        import hashlib
+
+        import pymupdf
+
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        upload = self._object(server, self._asset(server, work_id)["storage_locator"])
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        _commit_pdf_highlight(page)
+        ann_id = _only_viewer_annotation_id(page)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+
+        held = []
+        pattern = re.compile(r".*/api/works/%s/pdf(\?.*)?$" % re.escape(work_id))
+
+        def hold_export(route):
+            if route.request.method == "POST":
+                held.append(route)
+                return
+            route.fallback()
+
+        answers = []
+        page.on("response", lambda r: answers.append(r.status)
+                if r.request.method == "POST" and pattern.match(r.url) else None)
+        page.route(pattern, hold_export)
+        try:
+            _wait_pdf_annotation_durable(page)
+            with page.expect_request(
+                lambda r: r.method == "POST" and bool(pattern.match(r.url)), timeout=30000,
+            ):
+                _save_annotation_comment(page, ann_id, "mine")
+            _wait_server_comment(page, work_id, ann_id, "mine")
+            self.assertTrue(held, "the export never started")
+
+            # Another device: a second highlight, and page labels. Written
+            # by the server's own commands: this page's requests queue behind
+            # the held export.
+            self._other_device_writes(server, work_id)
+        finally:
+            _continue_held_routes(held)
+            page.unroute(pattern, hold_export)
+
+        _wait_server_annotation(page, work_id, "other-device-highlight")
+        wait_for_async(
+            page,
+            """async (workId) => {
+                const b = '/api/works/' + workId;
+                const m = await (await fetch(b + '/pdf-materialization', { cache: 'no-store' })).json();
+                const l = await (await fetch(b + '/page-labels', { cache: 'no-store' })).json();
+                return m.stale === false && m.materialized_pdf_annotation_revision === m.canonical_annotation_set_revision
+                    && l.pdf_current === true;
+            }""",
+            arg=work_id,
+            timeout=60000,
+            message="the managed PDF never caught up with the other device",
+        )
+        # The held export claimed a revision the other device moved past.
+        self.assertEqual(answers[0], 409)
+        self.assertEqual(answers[-1], 200)
+        asset = self._asset(server, work_id)
+        stored = self._object(server, asset["storage_locator"])
+        doc = pymupdf.open(stream=stored, filetype="pdf")
+        try:
+            contents = sorted(a.info.get("content", "") for a in doc[0].annots())
+            labels = [doc[i].get_label() for i in range(doc.page_count)]
+        finally:
+            doc.close()
+        self.assertEqual(contents, ["mine", "theirs"])
+        self.assertEqual(labels[0], "p7")
+        self.assertEqual(sorted(_managed_pdf_annotation_contents(page, work_id)), ["mine", "theirs"])
+        self.assertIsNotNone(asset["source_locator"])
+        self.assertEqual(
+            hashlib.sha256(self._object(server, asset["source_locator"])).hexdigest(),
+            hashlib.sha256(upload).hexdigest(),
+        )
+
+
+class PdfAnnotationBodylessConflictTests(_BrowserE2E):
+    """#1677: "Keep server" on a refusal without the server's body reads the set again.
+
+    The refusal is too large to carry the server's annotation, so the page
+    holds only a stale copy. Markup stays read-only through a failed read and
+    offline time, and only a fresh snapshot shown in the viewer unlocks it.
+    """
+
+    _VIEWER_COMMENT_JS = """(annId) => {
+        const v = %s;
+        const a = v && (v.getAnnotations() || []).find(x => String(x.id) === annId);
+        return a ? String((a.custom && a.custom.prksComment) || a.contents || a.text || '') : null;
+    }""" % _FOCUSED_VIEWER
+
+    _LOCK_JS = """() => {
+        const pdf = window.prksGetFocusedTabContext().getResource('pdf');
+        return { blocked: !!pdf._annotationCatchUpBlocksMutation,
+                 allowed: pdf.annotationMutationAllowed === true };
+    }"""
+
+    def test_keep_server_without_a_body_stays_read_only_until_a_fresh_set_is_shown(self):
+        from backend.domain.annotations import annotation_commands
+        from tests.e2e.library_store import library_for
+
+        server, page, collector = self._start_app()
+        self.collector = collector
+        context = page.context
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        _commit_pdf_highlight(page)
+        ann_id = _only_viewer_annotation_id(page)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_gates_idle(page)
+
+        # No read may show the page the other device's change before its own save.
+        snapshot = re.compile(r".*/api/works/%s/annotations-snapshot(\?.*)?$" % re.escape(work_id))
+        refused = []
+
+        def refuse(route):
+            refused.append(route.request.url)
+            route.fulfill(status=503, body="")
+
+        page.route(snapshot, refuse)
+        try:
+            # Another device writes a comment too large for a refusal to carry.
+            theirs = "theirs " + "x" * 4000
+            store = library_for(server)
+            held = require(store.run(annotation_commands.snapshot, work_id))
+            items = json.loads(store.run(annotation_commands.annotations_json, work_id))
+            items[0]["contents"] = theirs
+            items[0]["custom"] = dict(items[0].get("custom") or {}, prksComment=theirs)
+            store.run(annotation_commands.replace_all, work_id, items,
+                      base_set_revision=held["canonical_annotation_set_revision"])
+
+            _save_annotation_comment(page, ann_id, "mine")
+            _close_annotation_popup(page)
+            conflict = page.locator('[data-prks-annotation-conflict="%s"]' % ann_id)
+            conflict.wait_for(state="visible", timeout=30000)
+
+            before = len(refused)
+            conflict.get_by_role("button", name="Keep server").click()
+            conflict.wait_for(state="detached", timeout=30000)
+            # The first read and at least one retry fail.
+            while len(refused) < before + 2:
+                page.wait_for_event("request", lambda r: bool(snapshot.match(r.url)), timeout=30000)
+            self.assertEqual(page.evaluate(self._LOCK_JS), {"blocked": True, "allowed": False})
+            self.assertNotEqual(page.evaluate(self._VIEWER_COMMENT_JS, ann_id), theirs)
+
+            offline_from = (len(collector.failed_requests), len(collector.console_errors))
+            context.set_offline(True)
+            page.evaluate("() => prksOfflineNoteRequestFailure()")
+            page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'")
+            self.assertEqual(page.evaluate(self._LOCK_JS), {"blocked": True, "allowed": False})
+        finally:
+            page.unroute(snapshot, refuse)
+
+        # Requests that failed while the browser was offline are this test's own.
+        offline_to = (len(collector.failed_requests), len(collector.console_errors))
+        disconnected = [
+            e for e in collector.console_errors[offline_from[1]:offline_to[1]]
+            if "ERR_INTERNET_DISCONNECTED" in e
+        ]
+        del collector.failed_requests[offline_from[0]:offline_to[0]]
+        context.set_offline(False)
+        page.evaluate("() => window.dispatchEvent(new Event('online'))")
+        page.wait_for_function("() => prksOfflineRuntimeState() === 'online'")
+        page.wait_for_function(
+            "([annId, text]) => (%s)(annId) === text" % self._VIEWER_COMMENT_JS,
+            arg=[ann_id, theirs],
+            timeout=30000,
+        )
+        page.wait_for_function("() => (%s)().allowed === true" % self._LOCK_JS, timeout=30000)
+        self.assertFalse(page.evaluate(self._LOCK_JS)["blocked"])
+        # The next write builds on the fresh base: no second conflict.
+        _save_annotation_comment(page, ann_id, "after")
+        _wait_server_comment(page, work_id, ann_id, "after")
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        self.assertEqual(conflict.count(), 0)
+        # The refusal and the refused reads are this test's own.
+        snapshot_path = "/api/works/%s/annotations-snapshot" % work_id
+
+        def drop(failures, matches, count):
+            for failure in [f for f in failures if matches(f)][:count]:
+                failures.remove(failure)
+
+        drop(collector.http_5xx, lambda f: f == "GET %s -> 503" % snapshot_path, len(refused))
+        drop(collector.console_errors,
+             lambda f: "status of 503" in f and snapshot_path in f, len(refused))
+        drop(collector.console_errors, lambda f: "409 (Conflict)" in f, 1)
+        drop(collector.console_errors, lambda f: f in disconnected, len(disconnected))
+
+
+class PdfAnnotationUnreadableTests(_BrowserE2E):
+    """A viewer that cannot read the PDF's own annotations keeps markup read-only."""
+
+    _BUNDLE = re.compile(r".*/vendor/prks-pdf-viewer/prks-pdf-viewer\.js$")
+    # The viewer bundle, with every handle reporting a failed annotation read.
+    _UNREADABLE_BUNDLE = """
+        import * as real from './prks-pdf-viewer.js?readable';
+        export * from './prks-pdf-viewer.js?readable';
+        export async function createPrksPdfViewer(options) {
+            const viewer = await real.createPrksPdfViewer(options);
+            viewer.whenAnnotationsLoaded = () => Promise.reject(
+                Object.assign(new Error('annotations unreadable'), { code: 'ANNOTATIONS_UNREADABLE' }));
+            return viewer;
+        }
+    """
+
+    _STATE_JS = """() => {
+        const pdf = window.prksGetFocusedTabContext().getResource('pdf');
+        return pdf ? { reason: pdf.annotationMutationReason || '',
+                       allowed: pdf.annotationMutationAllowed === true } : null;
+    }"""
+
+    def test_markup_stays_read_only_while_the_viewer_cannot_read_its_annotations(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+
+        def unreadable(route):
+            route.fulfill(status=200, content_type="text/javascript", body=self._UNREADABLE_BUNDLE)
+
+        page.route(self._BUNDLE, unreadable)
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        page.wait_for_function(
+            "() => ((%s)() || {}).reason === 'annotations_unreadable'" % self._STATE_JS,
+            timeout=30000,
+        )
+        self.assertFalse(page.evaluate(self._STATE_JS)["allowed"])
+        page.wait_for_function(
+            """() => {
+                const ctx = window.prksGetFocusedTabContext();
+                const el = ctx && ctx.root && ctx.root.querySelector('.work-annotation-sync-status__label');
+                return !!el && el.textContent === "Read-only · the PDF's annotations could not be read";
+            }""",
+            timeout=15000,
+        )
+
+        # Control: the same Work in a viewer that reads its annotations is editable.
+        page.unroute(self._BUNDLE, unreadable)
+        page.reload(wait_until="domcontentloaded")
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        state = page.evaluate(self._STATE_JS)
+        self.assertTrue(state["allowed"])
+        self.assertNotEqual(state["reason"], "annotations_unreadable")
+
+
 class PdfAnnotationAckDuringLocalWriteTests(_BrowserE2E):
     """#1212: an ACK that lands while its own local write settles is kept.
 

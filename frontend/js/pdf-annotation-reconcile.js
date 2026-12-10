@@ -151,14 +151,17 @@
      * Align the viewer to effectiveAnnotations (present PRKS-managed set).
      *
      * @param {object} viewer EmbedPDF / PrksPdfViewer handle
-     * @param {Array} effectiveAnnotations present annotations (ack + pending overlay)
+     * @param {Array|function(): Array} effectiveAnnotations present annotations (ack + pending
+     *   overlay); a function is read after the viewer's own annotation load, so a pass
+     *   that waited projects the state of that moment
      * @param {object} [options]
      * @param {function} [options.isManaged] user-markup predicate
      * @param {Iterable<string>} [options.seedManagedIds] ids known managed before this pass
      *   (include known-absent tombstone ids so stale deleted markup is removed
      *   when the viewer opens a lagging PDF with an empty managed-ID set)
-     * @param {object} [options.knownAbsent] map of tombstone annotation id → revision;
-     *   keys are merged into the managed seed (same role as seedManagedIds)
+     * @param {object|function(): object} [options.knownAbsent] map of tombstone annotation id →
+     *   revision; keys are merged into the managed seed (same role as seedManagedIds). A
+     *   function is read together with a reader of effectiveAnnotations
      * @returns {Promise<{created:number,updated:number,deleted:number,skipped:number,held:number}>}
      *   `held`: annotations the user changed while this pass waited; their own events record them.
      */
@@ -202,9 +205,13 @@
         const seeds = new Set(merged.seedManagedIds || []);
         for (const id of replaced.seedManagedIds || []) seeds.add(id);
         if (seeds.size) merged.seedManagedIds = seeds;
-        const map = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
-        const absent = Object.assign({}, map(replaced.knownAbsent), map(merged.knownAbsent));
-        if (Object.keys(absent).length) merged.knownAbsent = absent;
+        const read = (value) => {
+            const known = typeof value === 'function' ? value() : value;
+            return known && typeof known === 'object' && !Array.isArray(known) ? known : {};
+        };
+        const older = replaced.knownAbsent;
+        const newer = merged.knownAbsent;
+        if (older || newer) merged.knownAbsent = () => Object.assign({}, read(older), read(newer));
         return merged;
     }
 
@@ -231,7 +238,12 @@
         if (typeof viewer.whenAnnotationsLoaded === 'function') await viewer.whenAnnotationsLoaded();
 
         const isManaged = typeof opts.isManaged === 'function' ? opts.isManaged : defaultIsManaged;
-        const effectiveList = Array.isArray(effectiveAnnotations) ? effectiveAnnotations : [];
+        // Bodies and tombstones are read in one turn, after the wait: one state.
+        const effectiveRead = typeof effectiveAnnotations === 'function'
+            ? effectiveAnnotations()
+            : effectiveAnnotations;
+        const knownAbsent = typeof opts.knownAbsent === 'function' ? opts.knownAbsent() : opts.knownAbsent;
+        const effectiveList = Array.isArray(effectiveRead) ? effectiveRead : [];
         const effectiveById = new Map();
         for (let i = 0; i < effectiveList.length; i++) {
             const rt = roundTrip(effectiveList[i]);
@@ -248,7 +260,6 @@
                 if (id) previously.add(String(id));
             }
         }
-        const knownAbsent = opts.knownAbsent;
         if (knownAbsent && typeof knownAbsent === 'object' && !Array.isArray(knownAbsent)) {
             Object.keys(knownAbsent).forEach(function (id) {
                 if (id) previously.add(String(id));

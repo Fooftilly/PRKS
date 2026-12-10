@@ -1485,9 +1485,20 @@ describe('Research Projects session', () => {
     const again = el.querySelector('[data-prks-project-refused]') as HTMLElement
     expect(again.querySelector('[data-prks-role="project-refused-apply"]')).toBeNull()
     window.prksConfirmDestructive = vi.fn(async () => true)
+    // A discard the cache owner refuses keeps the refused change queued.
+    queue.discardOperation.mockImplementationOnce(() => {
+      throw new Error('refused')
+    })
     ;(again.querySelector('[data-prks-role="project-refused-discard"]') as HTMLButtonElement).click()
     await flush()
+    expect(queue.rows).toHaveLength(1)
+    expect(el.querySelector('[data-prks-project-refused]')).not.toBeNull()
+    expect(el.querySelector('[data-prks-project-refused] .prks-inline-message--error[role="status"]')?.textContent?.trim())
+      .toBeTruthy()
+    ;(el.querySelector('[data-prks-role="project-refused-discard"]') as HTMLButtonElement).click()
+    await flush()
     expect(window.prksConfirmDestructive).toHaveBeenCalled()
+    expect(queue.discardOperation).toHaveBeenLastCalledWith(expect.objectContaining({ operation: 'SET_PROJECT_FIELDS' }))
     expect(queue.rows).toEqual([])
     expect(el.querySelector('[data-prks-project-refused]')).toBeNull()
   })

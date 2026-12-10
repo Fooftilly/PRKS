@@ -98,6 +98,9 @@ def _start(project_dir: str, storage: str, environment: dict[str, str], expected
     os.environ.clear()
     os.environ.update(environment)
     os.environ["PRKS_STORAGE"] = tempfile.mkdtemp(prefix="worker-", dir=storage)
+    from scripts.ci import timing_record
+
+    os.environ[timing_record.SILENCE] = "off"
     global _opened
     _opened = watch(project_dir)
     suite = discover(project_dir)

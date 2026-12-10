@@ -106,6 +106,7 @@
                 button.onclick = async () => {
                     if (!live(ctx, state)) return;
                     button.disabled = true;
+                    let choice = apply ? 'apply' : 'discard';
                     try {
                         if (!apply && result.code === 'REVISION_CONFLICT') {
                             const ack = { work_id: state.workId, tag_id: op.payload.tag_id,
@@ -114,20 +115,19 @@
                             if (!await root.prksOfflineReconcileWorkTag(ack)) throw new Error();
                             if (!live(ctx, state)) return;
                             acceptAck(ctx, state, ack);
+                            choice = 'adopted';
                         } else if (!apply) {
                             if (!live(ctx, state)) return;
                             // Explicitly discard the intent and stale relationship.
                             // Catalog/lifecycle conflicts do not fabricate a target.
                             const work = ctx.getEntity('work');
-                            root.prksOfflineMarkEntityChanged('work', state.workId);
-                            root.prksOfflineMarkEntityChanged('work-tag-options', state.workId);
                             ctx.setEntity('work', { ...work, tags: work.tags.filter(t => t.id !== op.payload.tag_id) });
                             state.options = null;
                         }
                         if (!live(ctx, state)) return;
-                        await root.prksSync.store.resolveConflict(op.op_id, apply);
+                        await root.prksSync.resolveConflict(op, choice);
                         if (!live(ctx, state)) return;
-                        state.error = null; root.prksSync.changed();
+                        state.error = null;
                     } catch (_) {
                         if (!live(ctx, state)) return;
                         state.error = root.prksI18n.t('sync.editor.resolutionFailed');

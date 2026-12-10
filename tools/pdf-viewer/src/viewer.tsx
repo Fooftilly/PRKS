@@ -233,7 +233,10 @@ function ApiBinder({
             controller.markAnnotationsLoaded();
         } else if (annotationStatus === 'error' || annotationStatus === 'forbidden') {
             // An empty list here would read as "the PDF has no annotations".
-            const error = new Error(`The reader could not list the PDF's annotations (${annotationStatus})`);
+            const error = Object.assign(
+                new Error(`The reader could not list the PDF's annotations (${annotationStatus})`),
+                { code: 'ANNOTATIONS_UNREADABLE' },
+            );
             controller.markAnnotationsFailed(error);
             controller.reportError(error);
         } else {

@@ -62,12 +62,18 @@ Profiled runs never write timing or last-failed history (`policy.benchmark_modes
 - each changed `backend/**`, `prks_app.py`, `frontend/js/**` or `frontend-app/src/**` line selects the tests that ran it (an insertion selects the tests that ran the lines on either side; a Vue source line that produced no bundle code, such as a prop default, selects through the nearest lines that did);
 - a change inside a `.vue` file's `<style>` keeps the full suite, since CSS is not measured;
 - lines changed on master since the map was recorded are translated back to the map's commit;
+- a `frontend-app/**` declaration file (`.d.ts`) selects nothing, because it emits no JavaScript. Other TypeScript modules count as code, even when they declare only types: a line break inside a comment or a type assertion can make such a module emit code;
+- an English message catalogue (`frontend-app/src/i18n/locales/**.json`) that only gains keys selects nothing: a new key reaches a page only through code that names it, and that code is a changed line of its own. A changed or removed message keeps the planner's rule;
 - every other file keeps the planner's rule, and one that would run the full suite keeps the whole selection full;
 - smoke is always added.
 
 On every pull request, `.github/workflows/e2e-selection-shadow.yml` (advisory, not required) runs `scripts/ci/e2e_selection_shadow.py`: it takes the newest complete map recorded on master and writes both what the map would run and what the gate plan runs to the job summary, and to the `e2e-selection-shadow` artifact (kept 90 days) for later comparison with the gate's failures.
 
 Daily, `.github/workflows/e2e-selection-accuracy.yml` (advisory) runs `scripts/ci/e2e_selection_accuracy.py`: for each pull request head of the last 7 days (gate failure logs keep 7 days), it compares the gate's failed tests with that head's shadow selection. The standing issue **E2E selection accuracy** (label `e2e-selection-report`) keeps one summary comment, edited in place, of the tests the gate planned against the tests the map would have selected (planned counts, not timings). New comments list each gate failure the map would not have run, once, so each miss can be checked as a real regression or a flake. When GitHub refuses an artifact download (for example, the account's artifact egress is over its limit), that head's row says so, the summary counts it, and the next daily run tries it again. A miss that a later run finds for the same gate run gets its own new comment.
+
+A gate run that review-aware CI held back ran no tests. The report counts it on its own line and does not compare it.
+
+What limits the selection (measured in December 2026 on 99 pull request heads against a map of the same week): 41% of the executed `frontend/js` lines, 51% of the executed Python lines and 23% of the executed Vue and TypeScript lines run in at least 95% of the tests. They run when the server imports its modules (route tables, definitions) or when the shell mounts (components that every page mounts). A pull request that changes such a line selects nearly every test: of the 33 heads with a subset selection, 27 selected 931 of 949 tests and the other 6 selected 669. A newer map does not change this. A narrower selection would need the recorder to tell load-time lines from the lines a test's own actions run, and a rule for a changed load-time line.
 
 The gate does not read the map. It is evidence for deciding whether it should. Not measured: vendored scripts, CSS and HTML, service and web workers, and app-side reloads no test call started.
 

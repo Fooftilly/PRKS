@@ -45,6 +45,7 @@ function fakeViewer(initial) {
             const raw = store.get(String(id));
             return raw ? { raw: JSON.parse(JSON.stringify(raw)) } : null;
         },
+        whenAnnotationsLoaded: () => Promise.resolve(),
         getAnnotations() {
             return Array.from(store.values()).map((raw) => ({ raw: JSON.parse(JSON.stringify(raw)) }));
         },
@@ -441,6 +442,60 @@ async function aProjectionFailsWhileTheViewerCannotListItsAnnotations() {
     assert.equal((await globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1')])).updated, 1);
 }
 
+async function projectionWaitsForTheViewersOwnLoad() {
+    const viewer = fakeViewer([]);
+    let loaded;
+    // The viewer replaces its whole set when it reads the PDF.
+    viewer.whenAnnotationsLoaded = () => new Promise((resolve) => {
+        loaded = () => {
+            viewer.getAnnotations().forEach((x) => viewer.deleteAnnotation(x.raw.id));
+            resolve();
+        };
+    });
+    const pass = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A')]);
+    await Promise.resolve();
+    assert.equal(viewer.getAnnotations().length, 0, 'nothing projected before the load');
+    loaded();
+    const stats = await pass;
+    assert.equal(stats.created, 1);
+    assert.deepEqual(viewer.getAnnotations().map((x) => x.raw.id), ['a']);
+}
+
+async function aWaitingPassProjectsTheStateAfterTheLoad() {
+    const viewer = fakeViewer([]);
+    let loaded;
+    viewer.whenAnnotationsLoaded = () => new Promise((resolve) => { loaded = resolve; });
+    let held = [highlight('a', 'old')];
+    const pass = globalThis.prksReconcileViewerAnnotations(viewer, () => held);
+    await Promise.resolve();
+    // An acknowledgement lands while the pass waits.
+    held = [highlight('a', 'new')];
+    loaded();
+    await pass;
+    assert.deepEqual(viewer.getAnnotations().map((x) => x.raw.contents), ['new']);
+}
+
+async function aDeletionAcknowledgedDuringTheLoadRemovesTheLaggingCopy() {
+    const viewer = fakeViewer([]);
+    let loaded;
+    const load = new Promise((resolve) => {
+        loaded = () => {
+            // The PDF bytes lag: they still hold the deleted annotation.
+            viewer.createAnnotation(0, highlight('a', 'A'));
+            resolve();
+        };
+    });
+    viewer.whenAnnotationsLoaded = () => load;
+    let state = { annotations: [highlight('a', 'A')], knownAbsent: null };
+    const options = { knownAbsent: () => state.knownAbsent };
+    const startup = globalThis.prksReconcileViewerAnnotations(viewer, () => state.annotations, options);
+    state = { annotations: [], knownAbsent: { a: 2 } };
+    const ack = globalThis.prksReconcileViewerAnnotations(viewer, () => state.annotations, options);
+    loaded();
+    await Promise.all([startup, ack]);
+    assert.deepEqual(viewer.getAnnotations().map((x) => x.raw.id), [], 'the deleted annotation is gone');
+}
+
 async function aViewerDestroyedBeforeItsLoadIsNotProjected() {
     const viewer = fakeViewer([]);
     viewer.whenAnnotationsLoaded = () => Promise.reject(new Error('viewer destroyed'));
@@ -464,6 +519,9 @@ async function aViewerDestroyedBeforeItsLoadIsNotProjected() {
     await aUserEditDuringTheReconcileIsNotUndone();
     await aRefusedEngineWriteFailsTheReconcile();
     await createUpdateIdempotent();
+    await projectionWaitsForTheViewersOwnLoad();
+    await aWaitingPassProjectsTheStateAfterTheLoad();
+    await aDeletionAcknowledgedDuringTheLoadRemovesTheLaggingCopy();
     await updateAndManagedDelete();
     await writesAreProgrammatic();
     await neverTouchLink();

@@ -347,6 +347,14 @@ def reference_workers(meta: Mapping[str, Any]) -> dict[str, Workers]:
         return {}
 
 
+def reference_cohorts(meta: Mapping[str, Any]) -> dict[str, str]:
+    """Per workflow, the creation time of the first run with the job structure the reference measured."""
+    found = meta.get("cohorts")
+    if not isinstance(found, Mapping):
+        return {}
+    return {str(workflow): str(moment) for workflow, moment in found.items()}
+
+
 # --- metrics ---------------------------------------------------------------
 
 def suite_name(record: Mapping[str, Any]) -> str:
@@ -407,15 +415,19 @@ def candidates(timings: Iterable[RunTiming]) -> list[RunTiming]:
 
 
 def comparable(timings: Iterable[RunTiming], widths: Mapping[str, Widths],
-               workers: Mapping[str, Workers] | None = None) -> list[RunTiming]:
+               workers: Mapping[str, Workers] | None = None,
+               cohorts: Mapping[str, str] | None = None) -> list[RunTiming]:
     """The candidates measured with the reference's shard widths and, with ``workers``, its proven workers.
 
     A run whose workers are unknown never compares: the default-options input names a policy,
-    not the worker count it had when the reference was measured.
+    not the worker count it had when the reference was measured. A run created before its
+    workflow's cohort had another job structure, which widths and workers do not show.
     """
+    cohorts = cohorts or {}
     return [timing for timing in candidates(timings)
             if timing.workflow in widths and shard_widths(timing) == widths[timing.workflow]
-            and (workers is None or (timing.workflow in workers and timing.workers == workers[timing.workflow]))]
+            and (workers is None or (timing.workflow in workers and timing.workers == workers[timing.workflow]))
+            and timing.created >= cohorts.get(timing.workflow, "")]
 
 
 def usual_widths(timings: Iterable[RunTiming]) -> dict[str, Widths]:
@@ -503,9 +515,22 @@ def load_reference(path: Path = REFERENCE) -> tuple[dict[str, perf_signal.Stat],
     return metrics, {key: value for key, value in data.items() if key != "metrics"}
 
 
-def build_reference(timings: Iterable[RunTiming], *, since: str, until: str, note: str = "") -> dict[str, Any]:
-    timings = list(timings)
+#: A workflow enters a reference only with this many comparable runs.
+REFERENCE_RUNS = 3
+
+
+def build_reference(timings: Iterable[RunTiming], *, since: str, until: str, note: str = "",
+                    cohorts: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """``cohorts`` maps a workflow to the creation time of its first run with the current job structure:
+    widths and workers do not show a new job or step, so earlier runs never join the median."""
+    cohorts = cohorts or {}
+    timings = [timing for timing in timings if timing.created >= cohorts.get(timing.workflow, "")]
     configurations = usual_configurations(timings)
+    counts = Counter(timing.workflow for timing in comparable(
+        timings, {workflow: found[0] for workflow, found in configurations.items()},
+        {workflow: found[1] for workflow, found in configurations.items()}))
+    configurations = {workflow: found for workflow, found in configurations.items()
+                      if counts[workflow] >= REFERENCE_RUNS}
     widths = {workflow: found[0] for workflow, found in configurations.items()}
     workers = {workflow: found[1] for workflow, found in configurations.items()}
     chosen = comparable(timings, widths, workers)
@@ -520,6 +545,7 @@ def build_reference(timings: Iterable[RunTiming], *, since: str, until: str, not
         "configuration": "master full-gate runs that passed (workflow_dispatch by master-ci.yml); "
                          "GitHub-hosted ubuntu runners as each workflow names them",
         "note": note,
+        **({"cohorts": dict(sorted(cohorts.items()))} if cohorts else {}),
         "runs": {workflow: sorted(ids) for workflow, ids in sorted(runs.items())},
         "shards": {workflow: [list(width) for width in found] for workflow, found in sorted(widths.items())},
         "workers": {workflow: [list(pair) for pair in found] for workflow, found in sorted(workers.items())},
@@ -921,6 +947,18 @@ def render(weeks: Sequence[WeekTiming], verdicts: Verdicts, findings: Sequence[p
 
 # --- command line ----------------------------------------------------------
 
+def _cohort(value: str) -> tuple[str, str]:
+    """``WORKFLOW=TIME``, normalized to a run's ``created_at`` form so the comparison is exact."""
+    workflow, _, moment = value.partition("=")
+    try:
+        when = datetime.fromisoformat(moment.replace("Z", "+00:00"))
+    except ValueError:
+        when = None
+    if not workflow.endswith(".yml") or when is None or when.tzinfo is None:
+        raise argparse.ArgumentTypeError("expected WORKFLOW.yml=TIME with a UTC offset, as e2e-gate.yml=2026-12-09T16:36:38Z")
+    return workflow, when.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -928,6 +966,8 @@ def main(argv: list[str] | None = None) -> int:
     ref.add_argument("--since", required=True, help="ISO date: first day of the window")
     ref.add_argument("--until", default=None, help="ISO date: end of the window (default now)")
     ref.add_argument("--note", default="")
+    ref.add_argument("--cohort", action="append", default=[], type=_cohort, metavar="WORKFLOW=TIME",
+                     help="only runs of WORKFLOW created at or after TIME (UTC, as 2026-12-09T16:37:00Z)")
     args = parser.parse_args(argv)
     from scripts.ci import scheduled_report
 
@@ -937,8 +977,9 @@ def main(argv: list[str] | None = None) -> int:
     since = datetime.fromisoformat(args.since).replace(tzinfo=UTC)
     until = datetime.fromisoformat(args.until).replace(tzinfo=UTC) if args.until else datetime.now(UTC)
     timings = scheduled_report.master_timings(client, repo, since, until)
+    cohorts = dict(args.cohort)
     json.dump(build_reference(timings, since=since.strftime("%Y-%m-%d"), until=until.strftime("%Y-%m-%d"),
-                              note=args.note), sys.stdout, indent=1, sort_keys=True)
+                              note=args.note, cohorts=cohorts), sys.stdout, indent=1, sort_keys=True)
     sys.stdout.write("\n")
     return 0
 

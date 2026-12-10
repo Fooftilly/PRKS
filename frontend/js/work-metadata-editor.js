@@ -855,6 +855,7 @@
              * so taking the server's version discards the local intent and
              * lets the next read fetch the real text rather than trusting a
              * truncated copy. */
+            let choice = apply ? 'apply' : 'discard';
             if (!apply && typeof result.current_value === 'string') {
                 const ack = { work_id: state.workId, field: op.payload.field,
                     value: result.current_value, server_revision: result.current_revision,
@@ -862,20 +863,18 @@
                 if (!await root.prksOfflineReconcileWorkField(ack, op)) throw new Error();
                 if (!still() || !live(ctx, state)) return;
                 acceptAck(ctx, state, ack, op, true);
+                choice = 'adopted';
             } else if (!apply) {
                 if (!still() || !live(ctx, state)) return;
-                root.prksOfflineMarkEntityChanged('work', state.workId);
-                root.prksOfflineMarkEntityChanged('work-metadata-state', state.workId);
                 state.observed = null;
             }
             if (!still() || !live(ctx, state)) return;
             try {
-                await root.prksSync.store.resolveConflict(op.op_id, apply);
+                await root.prksSync.resolveConflict(op, choice);
             } catch (error) {
                 // Another tab resolved it first.
                 if (!error || error.prksLocalStoreCode !== 'not_conflict') throw error;
             }
-            root.prksSync.changed();
             if (!still()) return;
             if (!live(ctx, state)) return;
             setError(state, group, null);

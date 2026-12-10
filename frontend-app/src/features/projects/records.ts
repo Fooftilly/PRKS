@@ -187,6 +187,15 @@ export async function refreshProjectOperations(): Promise<boolean> {
   return true
 }
 
+/** Queue a refused change again on the server's revision, or discard it and what it staled. */
+export function resolveProjectConflict(op: ProjectOperation, apply: boolean): Promise<void> {
+  return projectWrite(async () => {
+    const sync = window.prksSync
+    if (typeof sync?.resolveConflict !== 'function') throw new Error(t('projects.error.save'))
+    await sync.resolveConflict(op, apply ? 'apply' : 'discard')
+  })
+}
+
 /**
  * Queue one Research Project change. The durable queue is the only write
  * path: the same operation is sent now when connected and later when not.

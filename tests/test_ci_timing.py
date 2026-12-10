@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import argparse
 import json
 import re
 import subprocess
@@ -348,15 +349,16 @@ class ComparableTests(unittest.TestCase):
                                     kind="full", master=True)
         self.assertEqual(bare.workers, ())
 
-    def test_the_shipped_reference_judges_no_test_workflow_until_a_refresh(self):
+    def test_the_shipped_reference_judges_only_the_workers_it_proved(self):
         meta = ci_timing.load_reference()[1]
         workers = ci_timing.reference_workers(meta)
-        self.assertNotIn("e2e-gate.yml", workers)
+        self.assertEqual(workers["e2e-gate.yml"], (("E2E", 3),))
         self.assertNotIn("test-gate.yml", workers)
-        self.assertEqual(workers["static-analysis.yml"], ())
+        self.assertEqual(workers["deployment-validation.yml"], ())
         width = {"e2e-gate.yml": ci_timing.reference_widths(meta)["e2e-gate.yml"]}
         shards = tuple(1.0 for _ in range(dict(width["e2e-gate.yml"])["E2E"]))
-        self.assertEqual(ci_timing.comparable([_timed(1, shards=shards, workers=3)], width, workers), [])
+        self.assertEqual(len(ci_timing.comparable([_timed(1, shards=shards, workers=3)], width, workers)), 1)
+        self.assertEqual(ci_timing.comparable([_timed(1, shards=shards, workers=1)], width, workers), [])
 
     def test_a_suite_is_judged_by_the_control_of_its_own_runs(self):
         runs = [_timed(1, setup=100), _timed(2, setup=100), _timed(3, setup=300, records=False),
@@ -411,12 +413,35 @@ class ReferenceTests(unittest.TestCase):
     def test_only_master_full_runs_make_a_reference(self):
         run = _master(1, 1)
         jobs = _e2e_jobs(1, NOW, work=100)
-        full = ci_timing.run_timing("e2e-gate.yml", run, jobs, kind="full", master=True)
+        full = [ci_timing.run_timing("e2e-gate.yml", dict(run, id=n), jobs, kind="full", master=True) for n in (1, 4, 5)]
         pull = ci_timing.run_timing("e2e-gate.yml", dict(run, id=2), jobs, kind="full", master=False)
         smoke = ci_timing.run_timing("e2e-gate.yml", dict(run, id=3), jobs, kind="affected", master=True)
-        built = ci_timing.build_reference([full, pull, smoke], since="a", until="b")
-        self.assertEqual(built["runs"], {"e2e-gate.yml": [1]})
+        built = ci_timing.build_reference([*full, pull, smoke], since="a", until="b")
+        self.assertEqual(built["runs"], {"e2e-gate.yml": [1, 4, 5]})
         self.assertEqual(built["metrics"]["e2e-gate.yml:work"]["median"], 200)
+
+    def test_a_workflow_enters_a_reference_only_with_three_runs_of_its_cohort(self):
+        def static(run_id: int, hours: float) -> ci_timing.RunTiming:
+            return ci_timing.run_timing("static-analysis.yml", _master(run_id, hours),
+                                        [_job(run_id * 10, "Ruff", NOW, [("Run", 30)])], kind="full", master=True)
+
+        e2e = [_timed(n) for n in (1, 2, 3)]
+        older = [static(n, 48) for n in (4, 5, 6)]
+        newer = [static(n, 2) for n in (7, 8)]
+        cutoff = _stamp(NOW - timedelta(hours=24))
+        built = ci_timing.build_reference([*e2e, *older, *newer], since="a", until="b",
+                                          cohorts={"static-analysis.yml": cutoff})
+        self.assertEqual(built["runs"], {"e2e-gate.yml": [1, 2, 3]})
+        self.assertNotIn("static-analysis.yml", built["workers"])
+        self.assertFalse(any(metric.startswith("static-analysis.yml") for metric in built["metrics"]))
+        self.assertEqual(built["cohorts"], {"static-analysis.yml": cutoff})
+        self.assertEqual(ci_timing._cohort("e2e-gate.yml=2026-12-09T17:36:38+01:00"),
+                         ("e2e-gate.yml", "2026-12-09T16:36:38Z"))
+        for bad in ("e2e-gate.yml", "e2e-gate.yml=2026-12-09", "e2e-gate.yml=yesterday", "=2026-12-09T16:36:38Z"):
+            with self.subTest(bad=bad), self.assertRaises(argparse.ArgumentTypeError):
+                ci_timing._cohort(bad)
+        mixed = ci_timing.build_reference([*older, *newer], since="a", until="b")
+        self.assertEqual(mixed["runs"], {"static-analysis.yml": [4, 5, 6, 7, 8]})
 
     def test_an_unreadable_reference_is_no_reference(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -620,6 +645,17 @@ class ReportFlowTests(unittest.TestCase):
         samples = ci_timing.collect(timing.judged)
         self.assertEqual(len(samples["e2e-gate.yml:suite:e2e:ms_per_test"]), 3)
         self.assertEqual(sum(1 for call in self.gh.calls if call == ("GET", "annotations")), 6)
+
+    def test_a_week_across_a_cohort_cutoff_judges_only_the_runs_after_it(self):
+        self._cohort([*[(n, 100.0 + n, 2, 1) for n in (1, 2, 3)], *[(n, 10.0 + n, 2, 1) for n in (4, 5, 6)]])
+        timing = ci_timing.WeekTiming("e2e-gate.yml")
+        cutoff = _stamp(NOW - timedelta(hours=50))
+        report.master_week(self.gh, "e2e-gate.yml", REPO, self.gh.runs["e2e-gate.yml"], report._Jobs(self.gh), timing,
+                           widths=TWO, workers={"e2e-gate.yml": (("E2E", 1),)}, cohorts={"e2e-gate.yml": cutoff})
+        self.assertEqual(sorted(timed.run_id for timed in timing.judged), [4, 5, 6])
+        self.assertEqual(timing.master_runs, 6)
+        self.assertEqual(ci_timing.reference_cohorts({"cohorts": {"e2e-gate.yml": cutoff}}), {"e2e-gate.yml": cutoff})
+        self.assertEqual(ci_timing.reference_cohorts({"cohorts": ["e2e-gate.yml"]}), {})
 
     def test_a_reference_reads_every_configuration_before_it_chooses(self):
         self._cohort([(1, 30, 2, 1), (2, 31, 2, 1), (3, 32, 2, 3), (4, 33, 2, 3),

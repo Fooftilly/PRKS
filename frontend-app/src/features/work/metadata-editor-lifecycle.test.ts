@@ -89,6 +89,7 @@ type LifecycleWindow = {
       saveWorkSource: (workId: string, source: unknown, observed: unknown) => Promise<void>
       resolveConflict: (opId: string, apply: boolean) => Promise<void>
     }
+    resolveConflict?: (op: unknown, choice: string) => Promise<void>
   }
   prksOfflineRuntimeSubscribe: (listener: () => void) => () => void
   prksReadWorkMetadataState: (workId: string) => Promise<{ value: unknown }>
@@ -116,6 +117,25 @@ type LifecycleWindow = {
 }
 
 const panelWindow = window as unknown as LifecycleWindow
+
+// Each test sets a fake queue; the sync runtime's conflict entry point runs over it and then wakes sync.
+let fakeSync: LifecycleWindow['prksSync'] | undefined
+Object.defineProperty(panelWindow, 'prksSync', {
+  configurable: true,
+  get: () => fakeSync,
+  set: (value: LifecycleWindow['prksSync'] | undefined) => {
+    fakeSync = value && {
+      ...value,
+      resolveConflict: async (op: unknown, choice: string) => {
+        try {
+          await value.store.resolveConflict((op as { op_id: string }).op_id, choice === 'apply')
+        } finally {
+          value.changed()
+        }
+      },
+    }
+  },
+})
 
 const THUMB_ERROR = 'Enter a page number of 1 or more, or leave it empty for page 1.'
 const DATE_ERROR = 'Use dd/mm/yyyy.'
@@ -340,7 +360,7 @@ describe('work metadata editor lifecycle', () => {
     release(true)
     await pending
     // The edit-session fence is stale after reconciliation, so this continuation
-    // returns before store.resolveConflict and does not resolve.
+    // returns before prksSync.resolveConflict and does not resolve.
     expect(resolved).toBe(0)
     expect(ctx.getEntity('work')?.title).toBe('Alpha')
     expect(ctx.ui.workMetaDraft.title).toBe('Fresh')

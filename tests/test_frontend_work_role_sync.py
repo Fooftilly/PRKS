@@ -38,14 +38,14 @@ class WorkRoleSyncFrontendTests(unittest.TestCase):
                     'SET_WORK_PERSON_ROLE_CREDIT')
         store = (FRONTEND / 'local-store.js').read_text()
         runtime = (FRONTEND / 'sync-runtime.js').read_text()
-        diagnostics = (FRONTEND / 'sync-diagnostics.js').read_text()
+        discard = (FRONTEND / 'offline-runtime.js').read_text()
         for family in families:
             with self.subTest(family=family):
                 self.assertIn(family, envelope.supported_operations())
                 self.assertIn("'%s'," % family, store, 'the durable store must accept it')
                 self.assertIn('%s: root.prksWorkRoleSyncHandler' % family, runtime)
-                self.assertIn(family, diagnostics,
-                              'diagnostics must describe and invalidate it explicitly')
+                self.assertIn("%s: workAnd('work-people-state')" % family, discard,
+                              'discarding it drops the Work and its role state')
         # The coordinator stays family-agnostic.
         coordinator = runtime[: runtime.index('root.createPrksSyncRuntime = createRuntime;')]
         for leaked in families + ('person_id', 'role_type'):
