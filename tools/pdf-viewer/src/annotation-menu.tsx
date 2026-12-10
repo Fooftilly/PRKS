@@ -1,7 +1,8 @@
 import { useDocuments, type PageContextValue } from '@embedpdf/react/runtime';
 import { useAnnotation, useAnnotationState } from '@embedpdf/react/annotation';
 import { prksAnnotationActions } from './annotation-actions';
-import { annotationId, subtypeCode, type EngineRecord } from './annotation-model';
+import { subtypeCode, type EngineRecord } from './annotation-model';
+import { useAnnotationIds } from './annotation-ids';
 import { MenuBar, MenuButton } from './floating-menu';
 
 export function annotationActionsOf(record: EngineRecord & { locked?: boolean; lockedContents?: boolean }) {
@@ -21,6 +22,7 @@ function sameRef(a: unknown, b: unknown) {
  * anchors to it; it takes no pointer input and stores nothing.
  */
 export function AnnotationAnchor({ page }: { page: PageContextValue }) {
+    const ids = useAnnotationIds();
     const selected = useAnnotationState((state) => state.selected);
     const record = selected.length === 1 ? (selected[0] as unknown as EngineRecord & { page: unknown }) : null;
     if (!record || !sameRef(record.page, page.ref) || !annotationActionsOf(record).commentable) return null;
@@ -32,7 +34,7 @@ export function AnnotationAnchor({ page }: { page: PageContextValue }) {
     return (
         <div
             data-prks-role="pdf-annotation-anchor"
-            data-prks-annotation-id={annotationId(record)}
+            data-prks-annotation-id={ids.keep(record)}
             data-no-interaction=""
             style={{
                 position: 'absolute',
@@ -54,6 +56,7 @@ export function AnnotationActions({
 }) {
     const annotation = useAnnotation();
     const documents = useDocuments();
+    const ids = useAnnotationIds();
     const selected = useAnnotationState((state) => state.selected);
     const record = selected.length === 1 ? (selected[0] as unknown as EngineRecord & { page: unknown }) : null;
     if (!record || !onDeleteRequest) return null;
@@ -66,7 +69,7 @@ export function AnnotationActions({
                 className="prks-pdf-floating-menu__danger"
                 title="Delete"
                 aria-label="Delete"
-                onActivate={() => onDeleteRequest({ annotationId: annotationId(record), pageIndex })}
+                onActivate={() => onDeleteRequest({ annotationId: ids.keep(record), pageIndex })}
             >
                 Delete
             </MenuButton>

@@ -217,7 +217,7 @@ export function toPrks(
     written?: Written | null,
     idOf: (ref: Ref) => string | null = () => null,
 ): Record<string, unknown> {
-    const id = annotationId(record);
+    const id = idOf(record.ref) || annotationId(record);
     const type = subtypeCode(record.subtype);
     const color = record.color ? record.color.toLowerCase() : null;
     const out: Record<string, unknown> = {

@@ -211,7 +211,8 @@ class PdfViewerIntegrationTests(unittest.TestCase):
         viewer = _read(_VIEWER_SRC)
         plugins = _read(_PLUGINS_SRC)
         self.assertIn("defaultFallbackFonts: false", plugins)
-        self.assertIn("wasmUrl: `${assetBase}embedpdf.wasm`", plugins)
+        self.assertIn("fetch(`${assetBase}embedpdf.wasm`", plugins)
+        self.assertNotIn("wasmUrl", plugins)
         self.assertIn("worker: `${assetBase}embedpdf-worker.js`", plugins)
         self.assertIn("encoderWorker: `${assetBase}encoder-worker.js`", plugins)
         # parity: fit-width-default

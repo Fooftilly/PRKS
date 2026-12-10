@@ -2794,7 +2794,7 @@ def _commit_pdf_highlight(page, band=None):
             return b && b.getAttribute('aria-pressed') === 'true';
         }"""
     )
-    before = _viewer_annotation_count(page)
+    before = _viewer_annotation_ids(page)
     geo = _pdf_selection_geometry(page, band)
     page.mouse.move(geo["sx"], geo["sy"])
     page.mouse.down()
@@ -2811,12 +2811,16 @@ def _commit_pdf_highlight(page, band=None):
     highlight = popup.locator("[aria-label='Highlight']")
     highlight.wait_for(state="visible")
     highlight.click()
+    # The viewer selects the new highlight once the engine holds it; a test
+    # that closes its popup before then would see it open again.
     page.wait_for_function(
-        """(n) => {
+        """(known) => {
             const ctx = window.prksGetFocusedTabContext && window.prksGetFocusedTabContext();
             const pdf = ctx && ctx.getResource ? ctx.getResource('pdf') : null;
             const v = pdf && pdf.viewer;
-            return !!(v && v.getAnnotations && v.getAnnotations().length > n);
+            if (!(v && v.getAnnotations && v.getAnnotations().length > known.length)) return false;
+            const anchor = ctx.root.querySelector('[data-prks-role="pdf-annotation-anchor"]');
+            return !!anchor && !known.includes(anchor.getAttribute('data-prks-annotation-id'));
         }""",
         arg=before,
         timeout=10000,
@@ -4513,9 +4517,18 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
             timeout=15000,
         )
         # Let the rollback finish: the user's committed update, then the
-        # viewer's commit echo of putting the stored comment back, and the
-        # durable write that echo starts. None of it may clear the error.
-        page.wait_for_function("() => window.__prksCommittedUpdates >= 2", timeout=15000)
+        # stored comment back in the viewer. None of it may clear the error.
+        page.wait_for_function(
+            """([annId, comment]) => {
+                if (window.__prksCommittedUpdates < 1) return false;
+                const pdf = window.prksGetFocusedTabContext().getResource('pdf');
+                const ann = (pdf.viewer.getAnnotations() || []).find((a) => String(a.id) === annId);
+                const shown = ann && ((ann.custom && ann.custom.prksComment) || ann.contents);
+                return !!ann && shown !== comment;
+            }""",
+            arg=[str(ann_id), text_value],
+            timeout=15000,
+        )
         wait_for_async(
             page,
             """() => {

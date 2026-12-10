@@ -83,9 +83,13 @@ export type PdfSearchSession = {
     getHitCount: () => number;
     getActiveHitIndex: () => number;
     goToHit: (index: number) => unknown;
+    revealActiveHit: () => void;
 };
 
-/** A finished search makes its first hit active, so the count reads 1 of N and Next goes to the second. */
+/**
+ * A finished search shows its active hit. EmbedPDF makes the first hit active
+ * but leaves the camera alone, so the count reads 1 of N and Next goes to the second.
+ */
 export function searchCommitScope(session: PdfSearchSession): PdfSearchCommitScope {
     return {
         searchAllPages: (query) => {
@@ -97,9 +101,9 @@ export function searchCommitScope(session: PdfSearchSession): PdfSearchCommitSco
             return {
                 toPromise: async () => {
                     const result = await session.search({ text });
-                    if (result.status === 'complete' && result.hitCount > 0 && session.getActiveHitIndex() < 0) {
-                        session.goToHit(0);
-                    }
+                    if (result.status !== 'complete' || result.hitCount <= 0) return;
+                    if (session.getActiveHitIndex() < 0) session.goToHit(0);
+                    else session.revealActiveHit();
                 },
             };
         },

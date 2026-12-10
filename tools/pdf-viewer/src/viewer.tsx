@@ -30,8 +30,8 @@ import { PassageMarkersContext, useControllerPassageMarkers } from './passage-ma
 import { PassageRegionContext, PassageRegionCover, usePassageRegionTool } from './passage-region';
 import { SelectionActions } from './selection-menu';
 import { AnnotationActions, annotationActionsOf } from './annotation-menu';
+import { AnnotationIds, AnnotationIdsContext } from './annotation-ids';
 import {
-    annotationId,
     mergePrks,
     toDraft,
     toPatch,
@@ -60,10 +60,6 @@ function normalizeAnnotation(raw: Record<string, unknown>): PrksAnnotation {
     };
 }
 
-function refKey(ref: unknown) {
-    return JSON.stringify(ref);
-}
-
 function isFindShortcut(event: KeyboardEvent) {
     if (event.repeat || (event.key !== 'f' && event.key !== 'F')) return false;
     return (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey;
@@ -88,6 +84,7 @@ function isNarrowViewer(inside: Element | null) {
  */
 function ApiBinder({
     controller,
+    ids,
     mode,
     initialPage,
     onPageChange,
@@ -96,6 +93,7 @@ function ApiBinder({
     onAnnotationCommentDismiss,
 }: {
     controller: ViewerController;
+    ids: AnnotationIds;
     mode: ViewerMode;
     initialPage?: number;
     onPageChange?: PrksPdfViewerOptions['onPageChange'];
@@ -116,7 +114,6 @@ function ApiBinder({
     const selectingRef = useRef(selecting);
     selectingRef.current = selecting;
     const written = useRef(new Map<string, Written>()).current;
-    const idsByRef = useRef(new Map<string, string>()).current;
     const echoes = useRef(new Map<string, number>()).current;
     const searchFlight = useRef<PdfSearchFlightSlot>({ current: null });
     const initialPageDone = useRef(false);
@@ -126,13 +123,9 @@ function ApiBinder({
     modeRef.current = mode;
 
     const records = () => annotation.list() as unknown as Record_[];
-    const remember = (record: Record_) => {
-        const id = annotationId(record);
-        idsByRef.set(refKey(record.ref), id);
-        return id;
-    };
+    const remember = (record: Record_) => ids.keep(record);
     const idOf = (ref: unknown) => {
-        const held = idsByRef.get(refKey(ref));
+        const held = ids.held(ref);
         if (held) return held;
         const record = annotation.get(ref as never) as unknown as Record_ | null;
         return record ? remember(record) : null;
@@ -168,6 +161,55 @@ function ApiBinder({
         return done;
     };
 
+    const shown = useRef('');
+    const selectedRecord = () => {
+        const selected = annotation.selection.getSelected();
+        return selected.length === 1 ? (selected[0] as unknown as Record_) : null;
+    };
+    /**
+     * Tells the host which annotation is selected, once per change. The engine
+     * coalesces a clear and a select in one tick into no event, so the handle
+     * settles its own selections too. Outside work mode nothing is told;
+     * `again` tells the current selection once work mode returns.
+     */
+    const settleSelection = (current: Record_ | null, again = false) => {
+        if (modeRef.current !== 'work') return;
+        const currentId = current ? remember(current) : '';
+        const previous = shown.current;
+        if (currentId === previous && !again) return;
+        shown.current = currentId;
+        if (previous && previous !== currentId) callbacks.current.onAnnotationCommentDismiss?.({ annotationId: previous });
+        if (!current) return;
+        const pageIndex = pageIndexOf(current);
+        callbacks.current.onAnnotationSelect?.({ annotationId: currentId, pageIndex });
+        const actions = annotationActionsOf(current);
+        if (actions.commentable) {
+            callbacks.current.onAnnotationCommentRequest?.({
+                annotationId: currentId,
+                pageIndex,
+                deletable: !!actions.deletable,
+            });
+        }
+    };
+
+    useEffect(() => {
+        if (mode === 'work' && annotationsReady) settleSelection(selectedRecord(), true);
+    }, [mode, annotationsReady]);
+
+    /**
+     * Writes each PRKS id as the record's /NM, so the id survives a save. The
+     * engine names a nameless create with its own UUID, and a file without
+     * names gets ids from object numbers.
+     */
+    const pinNames = async () => {
+        for (const record of records()) {
+            const id = remember(record);
+            if (record.nm === id) continue;
+            expectEcho(id);
+            await engineWrite(annotation.update(record.ref as never, { nm: id } as never), id, written.get(id), true);
+        }
+    };
+
     useEffect(() => {
         if (annotationsReady) records().forEach(remember);
     }, [annotationsReady]);
@@ -196,33 +238,15 @@ function ApiBinder({
         });
         const offDeleted = annotation.onDeleted(({ refs }) => {
             for (const ref of refs) {
-                const id = idsByRef.get(refKey(ref));
+                const id = ids.held(ref);
                 if (!id) continue;
-                idsByRef.delete(refKey(ref));
+                ids.forget(ref);
                 written.delete(id);
                 emit('delete', id);
             }
         });
-        const offSelection = annotation.onSelectionChanged(({ refs, previousRefs }) => {
-            if (modeRef.current !== 'work') return;
-            const current = refs.length === 1 ? (annotation.get(refs[0]) as unknown as Record_ | null) : null;
-            const currentId = current ? remember(current) : '';
-            for (const ref of previousRefs) {
-                const id = idsByRef.get(refKey(ref));
-                if (id && id !== currentId) callbacks.current.onAnnotationCommentDismiss?.({ annotationId: id });
-            }
-            if (!current) return;
-            const pageIndex = pageIndexOf(current);
-            callbacks.current.onAnnotationSelect?.({ annotationId: currentId, pageIndex });
-            const actions = annotationActionsOf(current);
-            if (actions.commentable) {
-                callbacks.current.onAnnotationCommentRequest?.({
-                    annotationId: currentId,
-                    pageIndex,
-                    deletable: !!actions.deletable,
-                });
-            }
-        });
+        // An event can arrive after the handle already settled a later select, so it reads the selection now.
+        const offSelection = annotation.onSelectionChanged(() => settleSelection(selectedRecord()));
         return () => {
             offPage();
             offCreated();
@@ -286,10 +310,11 @@ function ApiBinder({
                     const record = find(id);
                     if (!record) return Promise.resolve();
                     const before = written.get(id);
-                    const stored = mergePrks(before ? before.stored : toPrks(record, pageIndexOf(record)), patch);
+                    const stored = mergePrks(before ? before.stored : toPrks(record, pageIndexOf(record), null, idOf), patch);
                     const enginePatch = toPatch(patch, record);
                     written.set(id, { stored, fields: { ...(before ? before.fields : {}), ...enginePatch } });
                     if (!Object.keys(enginePatch).length) return Promise.resolve();
+                    if (record.nm !== id) enginePatch.nm = id;
                     const echo = controller.allowsProgrammaticAnnotationMutation();
                     if (echo) expectEcho(id);
                     return engineWrite(annotation.update(record.ref as never, enginePatch as never), id, before, echo);
@@ -320,10 +345,16 @@ function ApiBinder({
                 },
                 selectAnnotation: (id) => {
                     const record = find(id);
-                    if (record) annotation.selection.select([record.ref as never]);
+                    if (!record) return;
+                    annotation.selection.select([record.ref as never]);
+                    settleSelection(record);
                 },
-                deselectAnnotation: () => annotation.selection.clear(),
+                deselectAnnotation: () => {
+                    annotation.selection.clear();
+                    settleSelection(null);
+                },
                 saveCopy: async () => {
+                    await pinNames();
                     const bytes = await documents.download(undefined, { mode: 'rewrite' });
                     return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
                 },
@@ -418,6 +449,7 @@ function Reader({
     const outlinePanelId = useId();
     const region = usePassageRegionTool(controller);
     const host = useRef<HTMLElement | null>(controller.host);
+    const ids = useRef(new AnnotationIds()).current;
 
     useEffect(() => {
         // In a narrow viewer the outline and the find bar would overlap, so one closes the other.
@@ -445,9 +477,11 @@ function Reader({
     }, [outlineOpen, controller, outlinePanelId]);
 
     return (
+        <AnnotationIdsContext.Provider value={ids}>
         <PassageRegionContext.Provider value={region}>
             <ApiBinder
                 controller={controller}
+                ids={ids}
                 mode={mode}
                 initialPage={options.initialPage}
                 onPageChange={options.onPageChange}
@@ -499,6 +533,7 @@ function Reader({
                 </div>
             </div>
         </PassageRegionContext.Provider>
+        </AnnotationIdsContext.Provider>
     );
 }
 

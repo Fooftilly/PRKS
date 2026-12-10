@@ -22,7 +22,13 @@ export function createEngine(assetBase: string) {
     return localEngine({
         worker: `${assetBase}embedpdf-worker.js`,
         encoderWorker: `${assetBase}encoder-worker.js`,
-        wasmUrl: `${assetBase}embedpdf.wasm`,
+        // The page fetches the wasm: the service worker caches what the page
+        // loads, so the reader opens offline after one online open.
+        wasmLoader: async () => {
+            const response = await fetch(`${assetBase}embedpdf.wasm`, { credentials: 'same-origin' });
+            if (!response.ok) throw new Error(`embedpdf.wasm request failed: ${response.status}`);
+            return response.arrayBuffer();
+        },
         defaultFallbackFonts: false,
     });
 }
