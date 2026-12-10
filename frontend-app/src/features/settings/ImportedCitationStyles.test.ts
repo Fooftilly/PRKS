@@ -360,4 +360,62 @@ describe('ImportedCitationStyles', () => {
     expect(closes()).toEqual([])
     expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
   })
+
+  it('does not import the held file again when a close stores it while the file is read', async () => {
+    const wrapper = mount(ImportedCitationStyles)
+    await flushPromises()
+    openSettingsToLastCategory()
+    importAnswer = LOST
+    await pick(wrapper, new File(['<style/>'], 'house.csl'))
+    const key = imports()[0].key
+    let answerClose = (): void => undefined
+    closeGates = [new Promise((resolve) => { answerClose = resolve })]
+    closeAnswer = { status: 200, body: { request_key: key, outcome: 'committed', route: 'POST /api/citation-styles', response: NEW_STYLE } }
+    dialogsClosed()
+    await flushPromises()
+    openSettingsToLastCategory()
+    let read = (): void => undefined
+    const file = new File(['<style/>'], 'house.csl')
+    const bytes = file.arrayBuffer.bind(file)
+    Object.defineProperty(file, 'arrayBuffer', {
+      value: () => new Promise<ArrayBuffer>((resolve) => { read = () => { void bytes().then(resolve) } }),
+    })
+    await pick(wrapper, file)
+    answerClose()
+    await flushPromises()
+    read()
+    await flushPromises()
+    expect(imports()).toHaveLength(1)
+    expect(closes()).toEqual([key])
+    expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
+  })
+
+  it('imports the held file again under a new key when a close finds it unused while the file is read', async () => {
+    const wrapper = mount(ImportedCitationStyles)
+    await flushPromises()
+    openSettingsToLastCategory()
+    importAnswer = LOST
+    await pick(wrapper, new File(['<style/>'], 'house.csl'))
+    const key = imports()[0].key
+    let answerClose = (): void => undefined
+    closeGates = [new Promise((resolve) => { answerClose = resolve })]
+    dialogsClosed()
+    await flushPromises()
+    openSettingsToLastCategory()
+    let read = (): void => undefined
+    const file = new File(['<style/>'], 'house.csl')
+    const bytes = file.arrayBuffer.bind(file)
+    Object.defineProperty(file, 'arrayBuffer', {
+      value: () => new Promise<ArrayBuffer>((resolve) => { read = () => { void bytes().then(resolve) } }),
+    })
+    importAnswer = { status: 201, body: NEW_STYLE }
+    await pick(wrapper, file)
+    answerClose()
+    await flushPromises()
+    read()
+    await flushPromises()
+    const [, again] = imports()
+    expect(again.key).not.toBe(key)
+    expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
+  })
 })

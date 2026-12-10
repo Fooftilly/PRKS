@@ -43,6 +43,8 @@ const error = shallowRef<LiveText>(NO_TEXT)
 const listError = shallowRef<LiveText>(NO_TEXT)
 /** The import PRKS did not answer, and the name of its file. */
 const held = shallowRef<{ attempt: KeyedAttempt<string>; file: string } | null>(null)
+/** The last close sent for each held attempt. */
+const closings = new WeakMap<KeyedAttempt<string>, Promise<ImportedStyleSummary | null>>()
 
 function messageOf(caught: unknown): LiveText {
   return requestFailureText(caught, () => t('settings.export.imported.unreachable'))
@@ -82,7 +84,9 @@ async function closeHeld(): Promise<boolean> {
   if (!current) return true
   let made: ImportedStyleSummary | null
   try {
-    made = await closeStyleImport(current.attempt.key)
+    const closing = closeStyleImport(current.attempt.key)
+    closings.set(current.attempt, closing)
+    made = await closing
   } catch {
     if (held.value === current) error.value = () => t('settings.export.imported.unconfirmed', { file: current.file })
     return false
@@ -125,6 +129,12 @@ async function send(csl: string, file: string): Promise<void> {
   else await imported(sent.answer)
 }
 
+/** True when a close stored the import that was held as the file was picked, and the file is its text. */
+async function storedByClose(before: typeof held.value, text: string): Promise<boolean> {
+  if (before?.attempt.input !== text) return false
+  return (await closings.get(before.attempt)?.catch(() => null)) != null
+}
+
 async function onFile(event: Event): Promise<void> {
   const input = event.target instanceof HTMLInputElement ? event.target : null
   const file = input?.files?.[0]
@@ -137,6 +147,7 @@ async function onFile(event: Event): Promise<void> {
     return
   }
   busy.value = true
+  const before = held.value
   try {
     const text = await utf8Text(file)
     if (text === null) {
@@ -145,6 +156,7 @@ async function onFile(event: Event): Promise<void> {
     }
     // The same file again is the held import: its key keeps PRKS from storing it twice.
     if (held.value?.attempt.input === text) await send(text, file.name)
+    else if (await storedByClose(before, text)) return
     else if (await closeHeld()) {
       error.value = NO_TEXT
       await send(text, file.name)
