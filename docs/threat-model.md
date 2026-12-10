@@ -147,9 +147,9 @@ fails when an `/api/` route family has no row.
 | --- | --- | --- | --- |
 | `api.crossref.org`, `openlibrary.org` (HTTPS) | `backend/domain/works/lookup.py` | Editor asks for DOI or ISBN metadata | Fixed hosts, HTTPS only, no redirects, 8 s total deadline, 2 MiB body |
 | `www.youtube.com/oembed` (HTTPS) | `backend/api/works.py` `fetch_youtube_oembed` | New File YouTube autofill | Fixed host and canonical URL. Follows redirects. 6 s per socket operation, no total deadline, no body bound (T-OUT-3, #1788) |
-| User-named public image URL (HTTP or HTTPS) | `backend/media/person_image.py` | Person portrait miss, saved remote image miss (`/api/remote-images`, only URLs that Library content names) | Public unicast only, address pinned, no redirects, 6 s total deadline, 8 MiB body, content type and format allowlist, pixel limits, re-encode |
+| User-named public image URL (HTTP or HTTPS) | `backend/media/person_image.py` | Person portrait miss, saved remote image miss (`/api/remote-images`, only URLs that Library content names) | Public unicast only, address pinned, no redirects, 6 s total deadline, 8 MiB body, content type and format allowlist, pixel limits, re-encode. HTTPS verifies certificate and host name; `http` has neither encryption nor server identity (E12) |
 | `www.youtube.com` player frame | Browser | User opens a video Work | CSP `frame-src` |
-| PostgreSQL | All process roles | Always | `PRKS_DATABASE_URL`; TLS only if the operator sets `sslmode` (T-DB-3) |
+| PostgreSQL | All process roles | Always | `PRKS_DATABASE_URL`. Encryption only if the operator sets `sslmode=require` or stronger; server identity verified only with `sslmode=verify-full` (T-DB-3, #1789) |
 
 No other outbound request exists. CSP `connect-src` and `img-src` keep the
 browser to the same origin (and YouTube for oEmbed and the player).
@@ -283,7 +283,7 @@ exception on a recorded date; none so far), **Planned** (feature not built).
 | Id | STRIDE | Threat | Required control | Status | Owner |
 | --- | --- | --- | --- | --- | --- |
 | T-OCR-1 | D, E | Hostile image or PDF exploits the OCR engine | Same restricted processor as T-DOC-1; no network, no secrets, memory and time limits | Planned | #1704, #1785 |
-| T-TEX-1 | E | TeX `\write18` or `--shell-escape` runs commands | Shell escape off; restricted `openin`/`openout`; no `latexmkrc` from the project; isolated processor | Planned | #1707, #1785 |
+| T-TEX-1 | E | TeX `\write18` or `--shell-escape` runs commands | Shell escape off with an empty restricted-command allowlist; restricted `openin`/`openout`; no `latexmkrc` from the project; isolated processor | Planned | #1707, #1785 |
 | T-TEX-2 | I | TeX reads host files (`\input{/etc/...}`) | Confined working directory; `openin_any=p` | Planned | #1707 |
 | T-TEX-3 | D | Infinite loop or huge output | Time, output and page limits | Planned | #1707 |
 

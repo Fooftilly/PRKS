@@ -90,15 +90,15 @@ first needs SQL execution as `prks`. Owner: #1789 (T-AUTHZ-5).
 
 | Status | L1 | L2 | Total |
 | --- | --- | --- | --- |
-| Verified | 36 | 59 | 95 |
-| Partial | 14 | 35 | 49 |
+| Verified | 36 | 56 | 92 |
+| Partial | 14 | 38 | 52 |
 | Missing | 5 | 19 | 24 |
 | N/A | 13 | 63 | 76 |
 | Not verified | 2 | 1 | 3 |
 | Planned | 0 | 6 | 6 |
 | **Total** | **70** | **183** | **253** |
 
-Of the 177 applicable rows, 95 are verified (54%). No suspected
+Of the 177 applicable rows, 92 are verified (52%). No suspected
 vulnerability was found that needs a private advisory. The gaps are missing
 hardening and missing features, all in public issues.
 
@@ -120,7 +120,7 @@ work, owner issue. "TM" points to `threat-model.md`.
 | 1.2.5 | 1 | Verified | Every `subprocess.run` uses a fixed argv, no shell (`pdf_text.py`, `pdf_page_labels.py`, `pdf_linearize.py`, `root_binding.py`). `tests/test_pdf_text_bounded.py` | | |
 | 1.2.6 | 2 | N/A | No LDAP | | |
 | 1.2.7 | 2 | N/A | No XPath on untrusted input; CSL checks use fixed `ElementTree` paths | | |
-| 1.2.8 | 2 | Planned | LaTeX not built | Shell escape off, restricted file access (TM T-TEX-*) | #1707, #51 |
+| 1.2.8 | 2 | Planned | LaTeX not built | Secure processor configuration and an allowlist of commands: shell escape off with an empty restricted-command list, restricted file access (TM T-TEX-*). If the selected engine or a supported workflow cannot use a strict allowlist, the design gate MUST propose a justified exception under §4 | #1707, #51 |
 | 1.2.9 | 2 | Verified (review) | No regular expression is built from user input (backend and frontend search: all `new RegExp` use constants) | | |
 | 1.3.1 | 1 | Verified | Markdown preview through DOMPurify with tag, attribute and scheme allowlists (`frontend/js/markdown-sanitize.js`; Vue through `research-index/markdown.ts`). `tests/test_markdown_security.py` | | |
 | 1.3.2 | 1 | Verified | CSP `script-src 'self' 'wasm-unsafe-eval'`: no `unsafe-eval`. No `eval`/`new Function` in PRKS code. `tests/test_frontend_csp.py` | | |
@@ -174,7 +174,7 @@ work, owner issue. "TM" points to `threat-model.md`.
 | 3.5.1 | 1 | Verified | Origin and `Sec-Fetch-Site` check on every `/api/` mutation, sign-in included (`session.origin_allowed`). `tests/pg/test_http_admission.py`, `test_http_trust.py` | | |
 | 3.5.2 | 1 | N/A | PRKS does not rely on CORS preflight; 3.5.1 applies | | |
 | 3.5.3 | 1 | Partial | Mutations use POST, PUT, PATCH, DELETE. Two GET routes fill a derived cache and fetch a URL (`/api/remote-images`, Person `profile-image`); `SameSite=Strict` keeps cross-site loads unauthenticated | Exception E4 (idempotent cache fill on GET) or require `Sec-Fetch-Site: same-origin` on those two routes | #1786 |
-| 3.5.4 | 2 | Verified (review) | PRKS serves from the origin root; it has no sub-path mode, so it cannot share an origin with another application | | |
+| 3.5.4 | 2 | Partial | PRKS serves from the origin root and has no sub-path mode. The `docs/https.md` example uses a dedicated hostname | In D4 the operator's proxy can route other paths on the same hostname to another application. State a dedicated hostname as a required deployment constraint in `docs/https.md`, and check it on a disposable D4 deployment | #1786 |
 | 3.5.5 | 2 | Verified (review) | Only `BroadcastChannel`, `MessageChannel` and the service worker (same origin); handlers check message shape | | |
 | 3.7.1 | 2 | Verified | No plugins or deprecated client technology | | |
 | 3.7.2 | 2 | Verified (review) | The server sends no `Location` to another host | | |
@@ -311,7 +311,7 @@ identity provider is added: 10.1.1, 10.1.2, 10.2.1, 10.2.2, 10.3.1 to
 | 11.1.2 | 2 | Verified | Inventory in TM §5.3 | | |
 | 11.2.1 | 2 | Verified | `argon2-cffi`, `hashlib`, `secrets`, `hmac`, OpenSSL through `ssl` | | |
 | 11.2.2 | 2 | Partial | Argon2id parameters in each hash; rehash on login. Changing them needs the timing review (`docs/login-security.md`) | Plan the parameter-change review; token digest algorithm is fixed | #1781 |
-| 11.2.3 | 2 | Verified | 256-bit tokens, SHA-256, TLS defaults (§2.2) | | |
+| 11.2.3 | 2 | Partial | 256-bit tokens, SHA-256, AEAD-only TLS suites in the build container (§2.2) | The certificate key is the operator's: a PEM for D5, the proxy's for D4. PRKS does not check its strength, and RSA 2048 gives 112 bits. Require at least 128-bit keys (RSA 3072, P-256), refuse a weaker D5 key at start, and check the D4 chain on a disposable deployment | #1789 |
 | 11.3.1 | 1 | N/A | No application-level encryption; TLS is OpenSSL's | | |
 | 11.3.2 | 1 | N/A | Same | | |
 | 11.3.3 | 2 | N/A | Same | | |
@@ -331,8 +331,8 @@ identity provider is added: 10.1.1, 10.1.2, 10.2.1, 10.2.2, 10.3.1 to
 | 12.1.3 | 2 | N/A | No mTLS | | |
 | 12.2.1 | 1 | Partial | HTTPS through D4 or D5; beyond a trusted network only HTTPS is supported (`SECURITY.md`) | Not enforced: a non-loopback bind without TLS or a public origin starts. Exception E1 covers loopback | #1786 |
 | 12.2.2 | 1 | Not verified | Operator supplies the certificate (`docs/https.md`) | | |
-| 12.3.1 | 2 | Partial | Outbound HTTPS for lookups and oEmbed; user image URLs may be `http`; database connection plain by default | Exception E6 (Compose network); `sslmode` guidance for a remote database | #1789 |
-| 12.3.2 | 2 | Verified | `ssl.create_default_context()` and urllib defaults verify certificates and host names. `tests/test_person_image_fetch.py` | | |
+| 12.3.1 | 2 | Partial | Outbound HTTPS for lookups and oEmbed | Three plain connections: the database (E6; `sslmode` guidance for a remote database, #1789), the D4 proxy-to-PRKS hop (E11, #1789) and user image URLs with `http` (E12, #1788) | #1789, #1788 |
+| 12.3.2 | 2 | Partial | HTTP clients: `ssl.create_default_context()` and urllib defaults verify certificates and host names. `tests/test_person_image_fetch.py` | Database client: `backend/db/config.py` passes the operator's URL to libpq, which does not verify the server certificate unless `sslmode=verify-full`. Document a verifying remote-database configuration (`sslmode=verify-full`, `sslrootcert`) and test it on a disposable TLS PostgreSQL | #1789 |
 | 12.3.3 | 2 | N/A | No internal HTTP services (GROBID #1705 would add one) | | |
 | 12.3.4 | 2 | N/A | Same | | |
 
@@ -432,6 +432,8 @@ then, the row stays Partial or Missing. An accepted exception is recorded as
 | E8 | 13.2.4, 13.2.5 | User-named public image URLs are a feature, so no host allowlist | Public unicast only, pinned address, no redirects, size, type and time limits |
 | E9 | 14.2.1 | Search terms and remote image URLs may stay in query strings | `no-referrer`; routes logged as templates; no shared cache for those responses (after #1786) |
 | E10 | 6.3.3 | Password-only sign-in on D1 to D3 if the maintainer decides MFA is optional there | Decided in #1782; D4 should not rely on it |
+| E11 | 12.3.1 | Plain HTTP between the D4 proxy and PRKS on a private network | Dedicated Compose `edge` network or loopback; PRKS port not published; `PRKS_TRUSTED_PROXIES` limited to the proxy address |
+| E12 | 12.3.1 | User-named `http` image URLs are fetched | Public unicast only, pinned address, no redirects, size, type and pixel limits, re-encode; the browser never loads the remote URL |
 
 ## 5. Remaining work, ranked
 
@@ -447,13 +449,13 @@ implementation work.
 | 1 | Password policy: 15-character minimum, local common and breached list, context words; change with current password; reset | 6.1.2, 6.2.1 to 6.2.4, 6.2.11, 6.2.12, 6.4.3, 7.4.3 | T-AUTH-3, T-AUTH-7 | #1781 | P1 |
 | 2 | Session lifecycle: absolute lifetime, visible sign-out, session list and revocation, owner revocation, `__Host-` prefix, concurrency policy | 3.3.1, 3.3.3, 7.1.1, 7.1.2, 7.3.1, 7.3.2, 7.4.4, 7.4.5, 7.5.2 | T-SES-2 to T-SES-4 | #1783 | P1 |
 | 3 | Restricted processor for MuPDF, qpdf and image decoding: thumbnail render out of the web process, no secrets in child environments, memory and time limits; then OCR and LaTeX on it | 1.4.1, 5.2.1, 13.3.1, 13.3.2, 15.2.2, 5.4.3 (evaluation) | T-DOC-1, T-DOC-2, T-OCR-1, T-TEX-* | #1785 | P1 |
-| 4 | Database role separation (migration owner vs runtime), explicit TLS pins, Compose hardening, credential scope | 8.4.1, 12.1.1, 12.1.2, 13.2.1, 13.2.2, 13.3.2, 11.1.1 | T-AUTHZ-5, T-DB-4, T-SUP-3 | #1789 | P1 |
+| 4 | Database role separation (migration owner vs runtime), explicit TLS pins, certificate key strength, verifying database TLS, Compose hardening, credential scope | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.2 | T-AUTHZ-5, T-DB-3, T-DB-4, T-SUP-3 | #1789 | P1 |
 | 5 | Account and membership administration with session revocation | 7.4.2, 7.4.5 | T-AUTHZ-4 | #1791 | P1 |
 | 6 | MFA (WebAuthn first) | 6.3.3, 6.4.4, 6.5.1 to 6.5.3, 7.5.1 | T-AUTH-4 | #1782 | P1 |
-| 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check, non-loopback plain-HTTP start warning | 3.2.1, 3.4.1, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
+| 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check, non-loopback plain-HTTP start warning | 3.2.1, 3.4.1, 3.5.4, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
 | 8 | Security events: taxonomy, sign-in and refusal events, UTC, inventory, forwarding | 16.1.1 to 16.4.3 | T-LOG-2, T-LOG-4 | #1787 | P2 |
 | 9 | Offline data protection: trusted and restricted device modes | 14.3.1, 14.3.3, 14.1.2 | T-OFF-1, T-OFF-4 | #1784 | P2 |
-| 10 | oEmbed on the shared outbound client; boundary for Web ingestion | 1.3.6, 15.3.2, 13.2.4 | T-OUT-3, T-OUT-4 | #1788 | P2 |
+| 10 | oEmbed on the shared outbound client; boundary for Web ingestion | 1.3.6, 12.3.1 (E12), 13.2.4, 15.3.2 | T-OUT-3, T-OUT-4 | #1788 | P2 |
 | 11 | Remediation time frames for vulnerable components | 15.1.1, 15.2.1 | T-SUP-1 | #861 | P3 |
 
 ### 5.2 Verification and guards
@@ -501,7 +503,7 @@ parallel; none of them waits for this whole list.
 - No browser was driven. Rows on the UI (6.2.6, 6.2.7, 7.4.4, 3.2.2) come
   from code review.
 - The reverse proxy chain (D4) and the operator's certificate were not
-  tested (4.1.2, 4.2.1, 12.2.2). These rows stay Partial until a disposable
+  tested (3.5.4, 4.1.2, 4.2.1, 11.2.3, 12.2.2). These rows stay Partial until a disposable
   D4 deployment is checked end to end.
 - TLS results (§2.2) are from the build container's OpenSSL, not the
   release image.
