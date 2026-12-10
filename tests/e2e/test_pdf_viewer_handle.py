@@ -40,8 +40,15 @@ def setUpModule():
 
 
 def tearDownModule():
-    _BROWSER.close()
-    _PW.stop()
+    global _PW, _BROWSER
+    try:
+        if _BROWSER is not None:
+            _BROWSER.close()
+    finally:
+        if _PW is not None:
+            _PW.stop()
+        _PW = None
+        _BROWSER = None
 
 
 class _HandleE2E(unittest.TestCase):
