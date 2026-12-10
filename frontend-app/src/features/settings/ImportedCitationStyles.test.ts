@@ -266,7 +266,7 @@ describe('ImportedCitationStyles', () => {
     expect(closes()).toEqual([imports()[0].key])
     expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(false)
   })
-  it('keeps a newer held import when an older close answers last', async () => {
+  it('sends another file only after the held close answers', async () => {
     const wrapper = mount(ImportedCitationStyles)
     await flushPromises()
     openSettingsToLastCategory()
@@ -279,10 +279,11 @@ describe('ImportedCitationStyles', () => {
     await flushPromises()
     openSettingsToLastCategory()
     await pick(wrapper, new File(['<other/>'], 'other.csl'))
-    expect(closes()).toEqual([key, key])
-    expect(imports()).toHaveLength(2)
+    expect(closes()).toEqual([key])
+    expect(imports()).toHaveLength(1)
     answerClose()
     await flushPromises()
+    expect(imports()).toHaveLength(2)
     expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(true)
     expect(wrapper.get('[role="alert"]').text()).toBe(UNCONFIRMED('other.csl'))
   })
@@ -326,7 +327,7 @@ describe('ImportedCitationStyles', () => {
     expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(false)
   })
 
-  it('leaves a newer import on screen when an older close answers committed last', async () => {
+  it('shows the import a shared close stored, then sends the other file', async () => {
     const wrapper = mount(ImportedCitationStyles)
     await flushPromises()
     openSettingsToLastCategory()
@@ -335,19 +336,18 @@ describe('ImportedCitationStyles', () => {
     const key = imports()[0].key
     let answerClose = (): void => undefined
     closeGates = [new Promise((resolve) => { answerClose = resolve })]
+    closeAnswer = { status: 200, body: { request_key: key, outcome: 'committed', route: 'POST /api/citation-styles', response: NEW_STYLE } }
     dialogsClosed()
     await flushPromises()
     openSettingsToLastCategory()
     await pick(wrapper, new File(['<other/>'], 'other.csl'))
-    const listed = calls.filter((call) => call.method === 'GET').length
-    closeAnswer = { status: 200, body: { request_key: key, outcome: 'committed', route: 'POST /api/citation-styles', response: NEW_STYLE } }
     answerClose()
     await flushPromises()
+    expect(closes()).toEqual([key])
+    expect(imports()).toHaveLength(2)
+    expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
     expect(wrapper.get('[role="alert"]').text()).toBe(UNCONFIRMED('other.csl'))
-    expect(wrapper.find('[role="status"]').exists()).toBe(false)
-    expect(calls.filter((call) => call.method === 'GET').length).toBe(listed + 1)
   })
-
   it('sends the same file again under the held key', async () => {
     const wrapper = mount(ImportedCitationStyles)
     await flushPromises()
@@ -416,6 +416,39 @@ describe('ImportedCitationStyles', () => {
     await flushPromises()
     const [, again] = imports()
     expect(again.key).not.toBe(key)
+    expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
+  })
+
+  it('shares one close between Settings closes, so a stored import is not sent again', async () => {
+    const wrapper = mount(ImportedCitationStyles)
+    await flushPromises()
+    openSettingsToLastCategory()
+    importAnswer = LOST
+    await pick(wrapper, new File(['<style/>'], 'house.csl'))
+    const key = imports()[0].key
+    let answerClose = (): void => undefined
+    closeGates = [new Promise((resolve) => { answerClose = resolve })]
+    closeAnswer = { status: 200, body: { request_key: key, outcome: 'committed', route: 'POST /api/citation-styles', response: NEW_STYLE } }
+    dialogsClosed()
+    openSettingsToLastCategory()
+    closeAnswer = LOST
+    dialogsClosed()
+    await flushPromises()
+    openSettingsToLastCategory()
+    let read = (): void => undefined
+    const file = new File(['<style/>'], 'house.csl')
+    const bytes = file.arrayBuffer.bind(file)
+    Object.defineProperty(file, 'arrayBuffer', {
+      value: () => new Promise<ArrayBuffer>((resolve) => { read = () => { void bytes().then(resolve) } }),
+    })
+    await pick(wrapper, file)
+    closeAnswer = { status: 200, body: { request_key: key, outcome: 'committed', route: 'POST /api/citation-styles', response: NEW_STYLE } }
+    answerClose()
+    await flushPromises()
+    read()
+    await flushPromises()
+    expect(closes()).toEqual([key])
+    expect(imports()).toHaveLength(1)
     expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
   })
 })

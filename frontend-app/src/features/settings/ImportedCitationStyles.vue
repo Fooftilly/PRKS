@@ -43,7 +43,7 @@ const error = shallowRef<LiveText>(NO_TEXT)
 const listError = shallowRef<LiveText>(NO_TEXT)
 /** The import PRKS did not answer, and the name of its file. */
 const held = shallowRef<{ attempt: KeyedAttempt<string>; file: string } | null>(null)
-/** The last close sent for each held attempt. */
+/** Each attempt's close: callers share one in flight, and a settled answer is kept. */
 const closings = new WeakMap<KeyedAttempt<string>, Promise<ImportedStyleSummary | null>>()
 
 function messageOf(caught: unknown): LiveText {
@@ -78,15 +78,25 @@ async function imported(style: ImportedStyleSummary): Promise<void> {
   emit('changed', null)
 }
 
+/** The attempt's close outcome. A close that fails is forgotten, so the next caller asks again. */
+function closeOnce(attempt: KeyedAttempt<string>): Promise<ImportedStyleSummary | null> {
+  const known = closings.get(attempt)
+  if (known) return known
+  const closing = closeStyleImport(attempt.key)
+  closings.set(attempt, closing)
+  closing.catch(() => {
+    if (closings.get(attempt) === closing) closings.delete(attempt)
+  })
+  return closing
+}
+
 /** True when no import is held any more. Only the import still held shows its outcome. */
 async function closeHeld(): Promise<boolean> {
   const current = held.value
   if (!current) return true
   let made: ImportedStyleSummary | null
   try {
-    const closing = closeStyleImport(current.attempt.key)
-    closings.set(current.attempt, closing)
-    made = await closing
+    made = await closeOnce(current.attempt)
   } catch {
     if (held.value === current) error.value = () => t('settings.export.imported.unconfirmed', { file: current.file })
     return false
@@ -225,7 +235,7 @@ setDialogLifecycle('settings-modal', settingsClosed)
 onBeforeUnmount(() => {
   clearDialogLifecycle('settings-modal', settingsClosed)
   const current = held.value
-  if (current) void closeStyleImport(current.attempt.key).catch(() => undefined)
+  if (current) void closeOnce(current.attempt).catch(() => undefined)
 })
 
 // Read when the Export category is shown, not when Settings mounts hidden at startup.
