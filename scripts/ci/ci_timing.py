@@ -935,6 +935,18 @@ def render(weeks: Sequence[WeekTiming], verdicts: Verdicts, findings: Sequence[p
 
 # --- command line ----------------------------------------------------------
 
+def _cohort(value: str) -> tuple[str, str]:
+    """``WORKFLOW=TIME``, normalized to a run's ``created_at`` form so the comparison is exact."""
+    workflow, _, moment = value.partition("=")
+    try:
+        when = datetime.fromisoformat(moment.replace("Z", "+00:00"))
+    except ValueError:
+        when = None
+    if not workflow.endswith(".yml") or when is None or when.tzinfo is None:
+        raise argparse.ArgumentTypeError("expected WORKFLOW.yml=TIME with a UTC offset, as e2e-gate.yml=2026-12-09T16:36:38Z")
+    return workflow, when.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -942,7 +954,7 @@ def main(argv: list[str] | None = None) -> int:
     ref.add_argument("--since", required=True, help="ISO date: first day of the window")
     ref.add_argument("--until", default=None, help="ISO date: end of the window (default now)")
     ref.add_argument("--note", default="")
-    ref.add_argument("--cohort", action="append", default=[], metavar="WORKFLOW=TIME",
+    ref.add_argument("--cohort", action="append", default=[], type=_cohort, metavar="WORKFLOW=TIME",
                      help="only runs of WORKFLOW created at or after TIME (UTC, as 2026-12-09T16:37:00Z)")
     args = parser.parse_args(argv)
     from scripts.ci import scheduled_report
@@ -953,7 +965,7 @@ def main(argv: list[str] | None = None) -> int:
     since = datetime.fromisoformat(args.since).replace(tzinfo=UTC)
     until = datetime.fromisoformat(args.until).replace(tzinfo=UTC) if args.until else datetime.now(UTC)
     timings = scheduled_report.master_timings(client, repo, since, until)
-    cohorts = dict(item.split("=", 1) for item in args.cohort)
+    cohorts = dict(args.cohort)
     json.dump(build_reference(timings, since=since.strftime("%Y-%m-%d"), until=until.strftime("%Y-%m-%d"),
                               note=args.note, cohorts=cohorts), sys.stdout, indent=1, sort_keys=True)
     sys.stdout.write("\n")

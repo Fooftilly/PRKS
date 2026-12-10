@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import argparse
 import json
 import re
 import subprocess
@@ -434,6 +435,11 @@ class ReferenceTests(unittest.TestCase):
         self.assertNotIn("static-analysis.yml", built["workers"])
         self.assertFalse(any(metric.startswith("static-analysis.yml") for metric in built["metrics"]))
         self.assertEqual(built["cohorts"], {"static-analysis.yml": cutoff})
+        self.assertEqual(ci_timing._cohort("e2e-gate.yml=2026-12-09T17:36:38+01:00"),
+                         ("e2e-gate.yml", "2026-12-09T16:36:38Z"))
+        for bad in ("e2e-gate.yml", "e2e-gate.yml=2026-12-09", "e2e-gate.yml=yesterday", "=2026-12-09T16:36:38Z"):
+            with self.subTest(bad=bad), self.assertRaises(argparse.ArgumentTypeError):
+                ci_timing._cohort(bad)
         mixed = ci_timing.build_reference([*older, *newer], since="a", until="b")
         self.assertEqual(mixed["runs"], {"static-analysis.yml": [4, 5, 6, 7, 8]})
 
