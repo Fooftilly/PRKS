@@ -54,6 +54,9 @@ _TEST_ID = re.compile(r"tests\.e2e\.[\w.]+\Z")
 _SHARD_JOB = re.compile(r"E2E \(([1-9][0-9]*)/([1-9][0-9]*)\)\Z")
 # e2e-gate.yml's last job, which fails whenever a shard or pointer capture did.
 _GATE_SUMMARY_JOB = "Full E2E gate"
+# e2e-gate.yml's first job. It fails, with the summary job, when it holds the tests back.
+_REVIEW_GATE_JOB = "Review-aware CI"
+_DEFERRED = "deferred by review-aware CI, no tests ran"
 _UPLOAD_SLACK = dt.timedelta(minutes=2)
 _ROWS_SHOWN = 60
 
@@ -177,7 +180,26 @@ _MALFORMED = (ValueError, RuntimeError, zipfile.BadZipFile, UnicodeDecodeError)
 _UNREADABLE = (OSError, *_MALFORMED)
 
 
-def gate_failures(client: sr.Client, download: Download, run_id: int) -> tuple[set[str], bool]:
+def latest_jobs(client: sr.Client, run_id: int) -> list[dict[str, Any]]:
+    return (client.request("GET", f"actions/runs/{run_id}/jobs?filter=latest&per_page=100") or {}).get("jobs", [])
+
+
+def review_deferred(jobs: list[dict[str, Any]]) -> bool:
+    """Whether review-aware CI held the run's tests back, so that no shard ran.
+
+    Each failed job must have failed only at the deferral step: a review gate
+    that failed anywhere else never held the tests back.
+    """
+    failed = [job for job in jobs if job.get("conclusion") not in (None, "success", "skipped", "neutral")]
+    ran = any(_SHARD_JOB.match(str(job.get("name", ""))) and job.get("conclusion") not in ("skipped", None)
+              for job in jobs)
+    return (not ran and _REVIEW_GATE_JOB in {str(job.get("name", "")) for job in failed}
+            and all(str(job.get("name", "")) in (_REVIEW_GATE_JOB, _GATE_SUMMARY_JOB)
+                    and sr.failed_only_at_deferral(job) for job in failed))
+
+
+def gate_failures(client: sr.Client, download: Download, run_id: int,
+                  jobs: list[dict[str, Any]] | None = None) -> tuple[set[str], bool]:
     """The test IDs a failed gate run's latest attempt reported, and whether that is every failure.
 
     Complete means each failed shard job of the latest attempt uploaded a log
@@ -186,7 +208,8 @@ def gate_failures(client: sr.Client, download: Download, run_id: int) -> tuple[s
     """
     artifacts = [a for a in (client.request("GET", f"actions/runs/{run_id}/artifacts?per_page=100") or {}).get(
         "artifacts", []) if _SHARD_LOG.match(str(a.get("name"))) and not a.get("expired")]
-    jobs = (client.request("GET", f"actions/runs/{run_id}/jobs?filter=latest&per_page=100") or {}).get("jobs", [])
+    if jobs is None:
+        jobs = latest_jobs(client, run_id)
     failed = [job for job in jobs if job.get("conclusion") in ("failure", "timed_out")]
     ids: set[str] = set()
     complete = bool(failed)
@@ -259,6 +282,7 @@ def summary_comment(rows: list[dict[str, Any]], days: int, run_url: str) -> str:
     would = sum(int(r["map_tests"] or 0) for r in compared)
     misses = [r for r in compared if r["missed"]]
     incomplete = [r for r in compared if r["status"] == "failed, test IDs incomplete"]
+    deferred = sum(1 for r in rows if r.get("status") == _DEFERRED)
     lines = [
         _SUMMARY_MARKER,
         f"### Last {days} days (updated by {run_url})",
@@ -269,6 +293,8 @@ def summary_comment(rows: list[dict[str, Any]], days: int, run_url: str) -> str:
         f"- Gate runs with a failure the map would not have run: **{len(misses)}**",
         f"- Failed gate runs whose failed tests are not all known: {len(incomplete)}",
     ]
+    if deferred:
+        lines.append(f"- Gate runs that review-aware CI held back (no tests ran, not compared): {deferred}")
     refused = sum(1 for r in rows if str(r.get("status", "")).startswith("shadow report not downloaded"))
     if refused:
         lines.append(f"- Shadow reports GitHub did not let this run download: {refused} "
@@ -361,8 +387,12 @@ def collect(client: sr.Client, download: Download, days: int, now: dt.datetime) 
         failed, complete = set(), True
         # Failure logs matter only when there is a selection to check them against.
         if run["conclusion"] == "failure" and shadow and shadow.get("selection") is not None:
+            jobs = latest_jobs(client, int(run["id"]))
+            if review_deferred(jobs):
+                rows.append(compare(run, {"selection": None, "status": _DEFERRED}, set(), True))
+                continue
             try:
-                failed, complete = gate_failures(client, download, int(run["id"]))
+                failed, complete = gate_failures(client, download, int(run["id"]), jobs)
             except _UNREADABLE:
                 failed, complete = set(), False
         rows.append(compare(run, shadow, failed, complete))
