@@ -427,6 +427,17 @@ async function aLinkWithASeededIdIsNotDeleted() {
     assert.equal(viewer.__prksManagedAnnotationIds.has('link-id'), false);
 }
 
+async function aRequiredAnnotationALinkHoldsIsRefused() {
+    const link = { id: 'link-id', type: 2, pageIndex: 0, target: { type: 'action', action: { type: 3, uri: 'https://example.test' } },
+        rect: { origin: { x: 10, y: 10 }, size: { width: 40, height: 12 } } };
+    const viewer = fakeViewer([link]);
+    await assert.rejects(
+        globalThis.prksReconcileViewerAnnotations(viewer, [highlight('link-id', 'Stored')]),
+        (error) => JSON.stringify(error.refusedIds) === JSON.stringify(['link-id']));
+    assert.deepEqual(viewer.events, []);
+    assert.equal(viewer.getAnnotation('link-id').raw.type, 2);
+}
+
 async function aWaitingProjectionGivesWayToANewerOne() {
     const viewer = gatedViewer([highlight('a', 'A0')], 'a');
     const first = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1')]);
@@ -558,6 +569,7 @@ async function aViewerDestroyedBeforeItsLoadIsNotProjected() {
     await anAckReplacingAHoldingRestoreKeepsTheHold();
     await aHeldEditIsNeitherWrittenNorDeleted();
     await aLinkWithASeededIdIsNotDeleted();
+    await aRequiredAnnotationALinkHoldsIsRefused();
     await aWaitingProjectionGivesWayToANewerOne();
     await aRefusedProjectionDoesNotStopTheNextOne();
     await aUserEditDuringTheReconcileIsNotUndone();

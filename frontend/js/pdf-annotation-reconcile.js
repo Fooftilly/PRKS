@@ -380,7 +380,11 @@
                     if (!live || !semanticallyEqual(live, desired)) stats.held += 1;
                     continue;
                 }
-                if (excluded.has(id)) continue;
+                if (excluded.has(id)) {
+                    // A link holds the id: the annotation cannot be shown, so the projection is incomplete.
+                    refused.push({ id: id, error: new Error('a link holds this annotation id') });
+                    continue;
+                }
                 if (!live) {
                     if (typeof viewer.createAnnotation === 'function') {
                         const page = pageIndexOf(desired);
