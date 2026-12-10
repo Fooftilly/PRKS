@@ -11,8 +11,9 @@
  * time the Export category is shown.
  *
  * An import PRKS did not answer may have stored the style (#822). It is held
- * with its request key and text: Retry sends them again, and PRKS stores the
- * style at most once. Another file, or leaving Settings, closes the key first.
+ * with its request key and text: Retry, or picking the same file again, sends
+ * them again, and PRKS stores the style at most once. Another file, or leaving
+ * Settings, closes the key first.
  */
 import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
@@ -75,7 +76,7 @@ async function imported(style: ImportedStyleSummary): Promise<void> {
   emit('changed', null)
 }
 
-/** True when no import is held any more. */
+/** True when no import is held any more. Only the import still held shows its outcome. */
 async function closeHeld(): Promise<boolean> {
   const current = held.value
   if (!current) return true
@@ -86,9 +87,17 @@ async function closeHeld(): Promise<boolean> {
     if (held.value === current) error.value = () => t('settings.export.imported.unconfirmed', { file: current.file })
     return false
   }
-  // A close that answers late must not clear an import held after it.
-  if (held.value === current) held.value = null
+  if (held.value !== current) {
+    if (made) {
+      await refresh()
+      emit('changed', null)
+    }
+    return true
+  }
+  held.value = null
+  error.value = NO_TEXT
   if (made) await imported(made)
+  else error.value = () => t('settings.export.imported.notStored', { file: current.file })
   return true
 }
 
@@ -134,7 +143,9 @@ async function onFile(event: Event): Promise<void> {
       error.value = () => t('settings.export.imported.notUtf8')
       return
     }
-    if (await closeHeld()) await send(text, file.name)
+    // The same file again is the held import: its key keeps PRKS from storing it twice.
+    if (held.value?.attempt.input === text) await send(text, file.name)
+    else if (await closeHeld()) await send(text, file.name)
   } catch (caught) {
     error.value = messageOf(caught)
   } finally {

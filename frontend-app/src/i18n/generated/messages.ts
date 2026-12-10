@@ -2087,6 +2087,7 @@ export interface MessageParams {
   'settings.export.imported.importing': never
   'settings.export.imported.list': never
   'settings.export.imported.listFailed': never
+  'settings.export.imported.notStored': { file: string | number }
   'settings.export.imported.notUtf8': never
   'settings.export.imported.repository': never
   'settings.export.imported.retry': never

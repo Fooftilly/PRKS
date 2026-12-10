@@ -301,4 +301,61 @@ describe('ImportedCitationStyles', () => {
     expect(closes()).toEqual([imports()[0].key])
     expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(false)
   })
+
+  it('shows the outcome a close settles for the held import', async () => {
+    const wrapper = mount(ImportedCitationStyles)
+    await flushPromises()
+    openSettingsToLastCategory()
+    importAnswer = LOST
+    await pick(wrapper, new File(['<style/>'], 'house.csl'))
+    const key = imports()[0].key
+    closeAnswer = { status: 200, body: { request_key: key, outcome: 'committed', route: 'POST /api/citation-styles', response: NEW_STYLE } }
+    dialogsClosed()
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
+
+    openSettingsToLastCategory()
+    await pick(wrapper, new File(['<other/>'], 'other.csl'))
+    closeAnswer = null
+    dialogsClosed()
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('PRKS did not store other.csl. Import it again to add it.')
+    expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(false)
+  })
+
+  it('leaves a newer import on screen when an older close answers committed last', async () => {
+    const wrapper = mount(ImportedCitationStyles)
+    await flushPromises()
+    openSettingsToLastCategory()
+    importAnswer = LOST
+    await pick(wrapper, new File(['<style/>'], 'house.csl'))
+    const key = imports()[0].key
+    let answerClose = (): void => undefined
+    closeGates = [new Promise((resolve) => { answerClose = resolve })]
+    dialogsClosed()
+    await flushPromises()
+    openSettingsToLastCategory()
+    await pick(wrapper, new File(['<other/>'], 'other.csl'))
+    const listed = calls.filter((call) => call.method === 'GET').length
+    closeAnswer = { status: 200, body: { request_key: key, outcome: 'committed', route: 'POST /api/citation-styles', response: NEW_STYLE } }
+    answerClose()
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe(UNCONFIRMED('other.csl'))
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    expect(calls.filter((call) => call.method === 'GET').length).toBe(listed + 1)
+  })
+
+  it('sends the same file again under the held key', async () => {
+    const wrapper = mount(ImportedCitationStyles)
+    await flushPromises()
+    importAnswer = LOST
+    await pick(wrapper, new File(['<style/>'], 'house.csl'))
+    importAnswer = { status: 200, body: NEW_STYLE }
+    await pick(wrapper, new File(['<style/>'], 'house.csl'))
+    const [first, again] = imports()
+    expect(again.key).toBe(first.key)
+    expect(closes()).toEqual([])
+    expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
+  })
 })
