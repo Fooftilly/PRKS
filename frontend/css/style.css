@@ -10125,6 +10125,7 @@ textarea[data-prks-autosize="1"] {
     background: var(--danger);
 }
 
+.document-view--work .work-annotation-sync-status--warning .work-annotation-sync-status__label::before,
 .document-view--work .work-annotation-sync-status--conflict .work-annotation-sync-status__label::before {
     background: var(--warning, #c47b1a);
 }

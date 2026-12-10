@@ -1624,7 +1624,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         void refreshAnnotationSyncUi();
     }
 
-    const SYNC_TONES = ['hidden', 'saving', 'saved', 'error', 'conflict', 'local', 'materializing', 'offline'];
+    const SYNC_TONES = ['hidden', 'saving', 'saved', 'warning', 'error', 'conflict', 'local', 'materializing', 'offline'];
 
     function paintSyncLabel(el, tone, label) {
         SYNC_TONES.forEach(function (t) { el.classList.remove('work-annotation-sync-status--' + t); });
@@ -1709,7 +1709,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 tone = 'offline';
                 label = prksI18n.t('work.annotations.readOnlyNoStorage');
             } else if (durable && window.prksPdfAnnotationsMissingFromPdf(runtime).length) {
-                tone = 'error';
+                tone = 'warning';
                 label = prksI18n.t('work.annotations.pdfIncomplete', {
                     count: window.prksPdfAnnotationsMissingFromPdf(runtime).length,
                 });

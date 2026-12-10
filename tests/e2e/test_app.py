@@ -4173,7 +4173,7 @@ class PdfUnshowableAnnotationTests(_BrowserE2E):
         # The bytes are current but say what they lack, and the export is not retried.
         self.assertEqual(self._missing(page, work_id), [stamp_id])
         self._wait_export_settled(page)
-        self._wait_status(page, "lacks 1 annotation")
+        self._wait_warning(page, "lacks 1 annotation")
 
         self._save(page, work_id, stamp_id, None)
         _wait_pdf_annotation_ops_drained(page, work_id)
@@ -4214,7 +4214,7 @@ class PdfUnshowableAnnotationTests(_BrowserE2E):
         self.assertNotIn(own_id, [a["name"] for a in _managed_pdf_annotations(page, work_id)])
         self.assertNotIn(own_id, _viewer_annotation_ids(page))
         self.assertEqual(_server_annotation(page, work_id, own_id)["contents"], "Now a stamp")
-        self._wait_status(page, "lacks 1 annotation")
+        self._wait_warning(page, "lacks 1 annotation")
 
     @staticmethod
     def _missing(page, work_id):
@@ -4249,12 +4249,13 @@ class PdfUnshowableAnnotationTests(_BrowserE2E):
         )
 
     @staticmethod
-    def _wait_status(page, text):
+    def _wait_warning(page, text):
         page.wait_for_function(
             """(text) => {
                 const ctx = window.prksGetFocusedTabContext && window.prksGetFocusedTabContext();
                 const el = ctx && ctx.root && ctx.root.querySelector('.work-annotation-sync-status__label');
-                return !!el && el.textContent.includes(text);
+                return !!el && el.textContent.includes(text)
+                    && el.parentElement.classList.contains('work-annotation-sync-status--warning');
             }""",
             arg=text,
             timeout=15000,
