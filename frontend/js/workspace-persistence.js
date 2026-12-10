@@ -1603,13 +1603,17 @@
         prksActiveNamedWorkspaceId: prksActiveNamedWorkspaceId,
         prksSetActiveNamedWorkspace: prksSetActiveNamedWorkspace,
         prksSubscribeNamedWorkspaces: prksSubscribeNamedWorkspaces,
+        PRKS_WORKSPACE_PERSISTENCE_DEBOUNCE_MS: DEBOUNCE_MS,
+    };
+
+    // Not on root: a page write through these names would skip this module's rules.
+    const storageNames = {
         PRKS_WORKSPACE_PERSISTENCE_KEY: STORAGE_KEY,
         PRKS_ACTIVE_WORKSPACE_KEY: ACTIVE_KEY,
         PRKS_UNSAVED_WORKSPACE_KEY_PREFIX: UNSAVED_KEY_PREFIX,
         PRKS_LEGACY_NAMED_WORKSPACE_KEY_PREFIX: LEGACY_NAMED_KEY_PREFIX,
         PRKS_LEGACY_PENDING_WORKSPACE_KEY_PREFIX: LEGACY_PENDING_KEY_PREFIX,
         PRKS_WORKSPACE_DATABASE_NAME: DB_NAME,
-        PRKS_WORKSPACE_PERSISTENCE_DEBOUNCE_MS: DEBOUNCE_MS,
     };
 
     Object.keys(api).forEach(function (k) {
@@ -1617,6 +1621,6 @@
     });
 
     if (typeof module !== 'undefined' && module.exports) {
-        module.exports = api;
+        module.exports = Object.assign({}, api, storageNames);
     }
 })(typeof window !== 'undefined' ? window : globalThis);

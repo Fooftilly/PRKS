@@ -278,6 +278,21 @@
         };
     }
 
+    function defaultQueueOwnedWrite(method, path) {
+        const core = root.prksSyncReconcile;
+        if (!core || typeof core.queueOwnedWrite !== 'function') {
+            throw new Error('sync-reconcile.js must load before a PRKS mutation is sent.'); // i18n-exempt: load-order fault
+        }
+        return core.queueOwnedWrite(method, path);
+    }
+
+    function queueOwnedWriteError() {
+        const err = new Error('Research Projects and Passages change only through queued sync operations.'); // i18n-exempt: programming fault
+        err.name = 'PrksQueueOwnedWrite';
+        err.code = 'queue_owned_route';
+        return err;
+    }
+
     function defaultOrigin() {
         if (typeof location !== 'undefined' && location && location.origin) return location.origin;
         return 'http://127.0.0.1';
@@ -453,6 +468,7 @@
         const random = options.random || defaultRandom;
         const online = options.online || defaultOnline;
         const origin = options.origin || defaultOrigin();
+        const queueOwnedWrite = options.queueOwnedWrite || defaultQueueOwnedWrite;
         const setTimer = options.setTimeout || (typeof setTimeout === 'function' ? setTimeout : null);
         const clearTimer = options.clearTimeout || (typeof clearTimeout === 'function' ? clearTimeout : null);
         const readHeaderTimeoutMs = options.readHeaderTimeoutMs == null
@@ -935,6 +951,16 @@
             }
 
             if (mode === 'mutation') {
+                let refusal = null;
+                try {
+                    if (queueOwnedWrite(method, parsed.pathname)) refusal = queueOwnedWriteError();
+                } catch (err) {
+                    refusal = err;
+                }
+                if (refusal) {
+                    counts.failed += 1;
+                    return Promise.reject(refusal);
+                }
                 return new Promise(function (resolve, reject) {
                     enqueueMutation({
                         href: href,

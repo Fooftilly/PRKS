@@ -15,8 +15,9 @@ References: [OWASP Cheat Sheet Series](https://cheatsheetseries.owasp.org/),
 [OWASP Secure Coding with AI](https://cheatsheetseries.owasp.org/cheatsheets/Secure_Coding_with_AI_Cheat_Sheet.html),
 [OWASP ASVS 5.0](https://asvs.owasp.org/),
 [NIST SP 800-218 (SSDF)](https://csrc.nist.gov/pubs/sp/800/218/final).
-The ASVS mapping and the threat model are #1778. Boundary guards and
-negative tests are #1780.
+The ASVS 5.0.0 verification matrix is [`asvs-verification.md`](asvs-verification.md).
+The threat model is [`threat-model.md`](threat-model.md). Boundary guards
+and negative tests are #1780.
 
 ## 1. When to read this
 
@@ -244,8 +245,8 @@ CI logs and repository files. Anyone can write some of these.
     environment.
 - Agents MUST run code from the repository only against disposable
   synthetic instances (`python prks_app.py --testing`, `scripts/test-postgres`).
-- Agents MUST NOT approve or merge their own PR, enable auto-merge, or add
-  the `security-reviewed` label. Agents MUST NOT change repository settings,
+- Agents MUST NOT approve or merge their own PR or enable auto-merge.
+  Agents MUST NOT change repository settings,
   rulesets, environments, secrets or permissions without the maintainer's
   explicit approval for that change.
 - Agents MUST NOT invent test results. A claim in a PR MUST match a check
@@ -291,13 +292,12 @@ negative test, widening an allowlist or `INSTANCE_SCOPE_CALLERS`, adding a
 scanner ignore rule, adding a workflow write permission, removing a required
 check, and raising a resource limit.
 
-`.mergify.yml` lists the paths that define controls: every owner and guard
-test in section 3, the CI gate runners, and the review configuration. The
-only exception is `docs/postgresql-architecture.md`, whose mutation owner
-inventory `INV-OWNER-001` enforces; a label on every edit of that document
-would gate unrelated design work. A PR that changes one of them needs the `security-reviewed` label, which only the maintainer adds,
-after reviewing the change. The label stays after a new push. The maintainer
-SHOULD remove it when a later push changes one of those paths again.
+Changes to canonical controls, their guard tests, CI gate runners, security
+policy or review configuration MUST receive independent review. Intentional
+reductions in protection still require explicit maintainer approval. No
+manual security review label is required for merging. These review and
+approval duties are procedural until the repository can enforce independent
+approval of the reviewed revision (#1779).
 
 ## 9. Enforcement and review
 
@@ -306,17 +306,19 @@ Instructions do not make code secure. This table shows what holds each rule.
 | Kind | What | Where |
 | --- | --- | --- |
 | Enforced by the platform | No direct push, force push or deletion on `master`; required checks; resolved review threads before merge | GitHub ruleset "Default" |
-| Enforced by Mergify (rules read from `master`) | Non-empty **Security impact** section; `security-reviewed` label on control-defining paths | `.mergify.yml` |
+| Enforced by Mergify (rules read from `master`) | Non-empty **Security impact** section | `.mergify.yml` |
 | Enforced by CI | RLS writer boundary, storage and durability boundaries, mutation owners, route outcome classes, authorization matrix registry, workflow supply-chain rules, CodeQL, zizmor, dependency gate | `scripts/check_invariants.py`, `tests/`, workflows |
 | Enforced in local Claude Code sessions only | File tools cannot read or edit `data/` or `.env`. Not applied in cloud project threads, and not to shell commands (§5) | `.claude/settings.json` |
 | Enforced at run time | Host/Origin admission, body limits, `LibraryScope` refusal of an unscoped statement, forced RLS, refusal of a superuser or `BYPASSRLS` role | `backend/web/dispatch.py`, `backend/domain/identity/`, PostgreSQL |
 | Verified by an independent reviewer | Correct row predicates in each statement, negative test quality, every entry point covered, privacy of logs, the PR's security claims | `AGENTS.md` "Code Review Rules", review bots, maintainer |
 | Instruction only | Sections 2, 4 and 5 where no guard exists; agent conduct with credentials and untrusted content; file access in cloud project threads | this document |
 
-A PR changes the workflows that test it: GitHub runs `pull_request`
-workflows from the PR's own files. So CI cannot protect itself. Mergify
-rules come from `master`, and the maintainer's review of control-defining
-paths is the protection for those changes.
+A PR can change the workflows that test it. GitHub runs `pull_request`
+workflows from the PR's own files, while Mergify evaluates its rules from
+`master`. Mergify enforces the presence of the Security impact section,
+not the quality or completion of independent review. The maintainer must
+review intentional reductions in protection before authorizing a merge.
+Independent approval tied to the reviewed revision remains open in #1779.
 
 ### Reviewer duties
 

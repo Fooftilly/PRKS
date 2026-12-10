@@ -37,7 +37,7 @@ Please do not publicly disclose an unresolved vulnerability before the maintaine
 
 ## Secure Development
 
-The rules for writing and reviewing PRKS code, and the security evidence that each pull request records, are in [docs/secure-coding.md](docs/secure-coding.md).
+The rules for writing and reviewing PRKS code, and the security evidence that each pull request records, are in [docs/secure-coding.md](docs/secure-coding.md). The threat model is [docs/threat-model.md](docs/threat-model.md); the OWASP ASVS 5.0.0 verification matrix, with its proposed exceptions and ranked remaining work, is [docs/asvs-verification.md](docs/asvs-verification.md).
 
 ## Automated Scan Reports
 
