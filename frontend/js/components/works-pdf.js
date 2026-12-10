@@ -699,6 +699,12 @@ function prksLayoutAnnotationDrawer(ctx) {
 }
 window.prksLayoutAnnotationDrawer = prksLayoutAnnotationDrawer;
 
+// The Research Notes pane mounts a new header, with an empty status element.
+window.prksRepaintPdfAnnotationSyncStatus = function (ctx) {
+    const runtime = ctx && typeof ctx.getResource === 'function' ? ctx.getResource('pdf') : null;
+    if (runtime && typeof runtime.repaintSyncStatus === 'function') runtime.repaintSyncStatus();
+};
+
 function prksWatchAnnotationDrawerPane(ctx, runtime, generation) {
     if (!runtime || runtime._drawerPaneObserver) return;
     const pane = ctx && typeof ctx.query === 'function' ? ctx.query('.work-pdf-pane') : null;
@@ -1540,6 +1546,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         });
     }
     watchAnnotationRead(viewer);
+    runtime.repaintSyncStatus = renderSyncIndicator;
 
     const syncState = runtime.syncState || {
         workId: String(workId),
@@ -1677,14 +1684,17 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             } else if (materializing) {
                 tone = 'materializing';
                 label = 'Materialization pending';
+            } else if (runtime.annotationMutationReason === 'annotations_unreadable') {
+                tone = 'error';
+                label = prksI18n.t('work.annotations.unreadable');
             } else if (!online) {
                 tone = 'offline';
                 label = runtime.annotationMutationAllowed === true
                     ? 'Offline · editable'
                     : 'Offline · read-only';
-            } else if (runtime.annotationMutationReason === 'annotations_unreadable') {
-                tone = 'error';
-                label = prksI18n.t('work.annotations.unreadable');
+            } else if (runtime._annotationCatchUpBlocksMutation) {
+                tone = 'offline';
+                label = prksI18n.t('work.annotations.reloading');
             } else if (runtime.annotationMutationReason === 'online_read_only') {
                 tone = 'offline';
                 label = prksI18n.t('work.annotations.readOnlyNoStorage');
@@ -2089,13 +2099,14 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
     // viewer. PDF bytes may lag; the reconciler is the authority for
     // PRKS-managed user markup and never touches Links / widgets.
     if (typeof window.prksReconcileViewerAnnotations === 'function') {
-        const ackItems = Array.isArray(runtime.annotationCache.items)
-            ? runtime.annotationCache.items
-            : [];
-        const effective =
-            typeof window.prksEffectiveWorkAnnotations === 'function'
+        const effective = function () {
+            const ackItems = Array.isArray(runtime.annotationCache.items)
+                ? runtime.annotationCache.items
+                : [];
+            return typeof window.prksEffectiveWorkAnnotations === 'function'
                 ? window.prksEffectiveWorkAnnotations(ackItems, String(workId))
                 : ackItems;
+        };
         try {
             await window.prksReconcileViewerAnnotations(viewer, effective, {
                 isManaged: prksIsUserMarkupAnnotation,
@@ -2643,21 +2654,23 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             return false;
         }
         const paintList = !opts || opts.paintList !== false;
-        const ackOnly = Array.isArray(runtime.annotationCache && runtime.annotationCache.items)
-            ? runtime.annotationCache.items
-            : [];
-        const effective =
-            typeof window.prksEffectiveWorkAnnotations === 'function'
+        const effectiveNow = function () {
+            const ackOnly = Array.isArray(runtime.annotationCache && runtime.annotationCache.items)
+                ? runtime.annotationCache.items
+                : [];
+            return typeof window.prksEffectiveWorkAnnotations === 'function'
                 ? window.prksEffectiveWorkAnnotations(ackOnly, String(workId))
                 : ackOnly;
+        };
         // Annotations with a newer edit still to be recorded keep what the
         // viewer shows: that write reads the viewer when it runs (#401).
         // Only the viewer projection holds them; the list stays on stored
         // state.
-        let projected = effective;
-        const holdIds = (opts && opts.holdIds) || newerEditIds();
-        if (holdIds.size > 0) {
-            projected = effective.filter(function (row) {
+        const projected = function () {
+            const effective = effectiveNow();
+            const holdIds = (opts && opts.holdIds) || newerEditIds();
+            if (holdIds.size === 0) return effective;
+            const held = effective.filter(function (row) {
                 const id = typeof window.prksPdfAnnotationCanonicalId === 'function'
                     ? window.prksPdfAnnotationCanonicalId(row)
                     : row && row.id;
@@ -2665,9 +2678,10 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             });
             holdIds.forEach(function (id) {
                 const live = prksFindViewerAnnotation(activeViewer, id);
-                if (live) projected.push(live);
+                if (live) held.push(live);
             });
-        }
+            return held;
+        };
         if (typeof window.prksReconcileViewerAnnotations === 'function') {
             await window.prksReconcileViewerAnnotations(activeViewer, projected, {
                 isManaged: prksIsUserMarkupAnnotation,
@@ -2685,7 +2699,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         // sidebar would detach a live delete-confirm opener under load.
         if (!paintList) return true;
         renderAnnotationFallbackList(
-            effective,
+            effectiveNow(),
             activeViewer.getDocumentId ? activeViewer.getDocumentId() : (
                 runtime.annotationCache && runtime.annotationCache.docId
             ),
@@ -2789,9 +2803,11 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                     return;
                 }
                 // Project ACKNOWLEDGED-only state — require success (fail closed).
-                const ackOnly = Array.isArray(runtime.annotationCache && runtime.annotationCache.items)
-                    ? runtime.annotationCache.items
-                    : [];
+                const ackOnly = function () {
+                    return Array.isArray(runtime.annotationCache && runtime.annotationCache.items)
+                        ? runtime.annotationCache.items
+                        : [];
+                };
                 const matLive = liveAnnotationViewer();
                 if (typeof window.prksReconcileViewerAnnotations === 'function' && matLive) {
                     await window.prksReconcileViewerAnnotations(matLive, ackOnly, {
@@ -3077,7 +3093,9 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             if (typeof window.prksRefreshPendingPdfAnnotations !== 'function') {
                 throw new Error('ANNOTATION_PENDING_HYDRATION_UNAVAILABLE');
             }
-            await window.prksRefreshPendingPdfAnnotations();
+            if (await window.prksRefreshPendingPdfAnnotations() === null) {
+                throw new Error('ANNOTATION_PENDING_UNREADABLE');
+            }
             if (!stillLive()) return;
             // Project fresh ack+pending into the live viewer + sidebar before
             // unlocking user mutation (even when no PDF export is needed).
@@ -3161,6 +3179,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             }
             // Always end the catch-up gate here — never hand it to materialization.
             prksEndAnnotationMaterializationGate(runtime);
+            if (stillLive()) renderSyncIndicator();
             // Here, not after the try: the stale branch returns from it.
             if (staleSnapshot && stillLive()) scheduleStaleSnapshotCatchUp();
         }

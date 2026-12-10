@@ -171,13 +171,15 @@
         return pendingGeneration;
     }
 
+    /* Resolves null when the queue could not be read: the overlay then keeps
+     * its last rows, which may hold an operation that is gone. */
     async function refreshPending() {
         if (!root.prksSync) return [];
         let rows;
         try {
             rows = await root.prksSync.store.listOperations();
         } catch (_e) {
-            return [];
+            return null;
         }
         setPending(rows);
         return rows;
@@ -334,6 +336,16 @@
      * first, install the durable bridge, then enable mutations.
      */
     async function resolvePdfAnnotationMutationCapability(work, runtime) {
+        const capability = await resolveReadableCapability(work, runtime);
+        // Checked after every await: the viewer can report its failed read meanwhile.
+        if (capability.reason !== 'work_pending_delete' && runtime && runtime.viewer &&
+            runtime.unreadableAnnotationViewer === runtime.viewer) {
+            return { mode: 'preview', durable: false, reason: 'annotations_unreadable' };
+        }
+        return capability;
+    }
+
+    async function resolveReadableCapability(work, runtime) {
         const workId = work && work.id ? String(work.id) : (runtime && runtime.workId) || '';
         const filePath = (work && work.file_path) || (runtime && runtime.filePath) || '';
         const online = typeof root.prksOfflineRuntimeState === 'function'
@@ -353,9 +365,6 @@
             } catch (_e) { /* best-effort */ }
         }
 
-        if (runtime && runtime.viewer && runtime.unreadableAnnotationViewer === runtime.viewer) {
-            return { mode: 'preview', durable: false, reason: 'annotations_unreadable' };
-        }
         // Every annotation save goes through the durable queue: without it
         // markup is read-only. Online, the saved annotations still load.
         if (!(await durableStoreWritable())) {
@@ -784,10 +793,12 @@
             if (!patchRuntimeAcknowledged(runtime, data, op)) return;
             touched.push(runtime);
             if (typeof root.prksReconcileViewerAnnotations === 'function' && runtime.viewer) {
-                const effective = effectiveWorkAnnotations(
-                    (runtime.annotationCache && runtime.annotationCache.items) || [],
-                    String(data.work_id)
-                );
+                const effective = function () {
+                    return effectiveWorkAnnotations(
+                        (runtime.annotationCache && runtime.annotationCache.items) || [],
+                        String(data.work_id)
+                    );
+                };
                 // A viewer that is gone or cannot read its annotations shows nothing.
                 root.prksReconcileViewerAnnotations(runtime.viewer, effective, {
                     isManaged: typeof root.prksIsUserMarkupAnnotation === 'function'

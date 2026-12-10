@@ -93,7 +93,9 @@
             reason === 'online_awaiting_base' ||
             reason === 'online_awaiting_bridge' ||
             reason === 'online_read_only';
-        if (runtime.annotationMutationDurable === true || onlineOnly || reason === 'offline_awaiting_bridge') {
+        // An unreadable viewer stays read-only, but the page still lists the saved set.
+        if (runtime.annotationMutationDurable === true || onlineOnly ||
+            reason === 'offline_awaiting_bridge' || reason === 'annotations_unreadable') {
             if (onlineOnly) {
                 if (typeof root.prksOfflineRuntimeState === 'function' &&
                     root.prksOfflineRuntimeState() !== 'online') {

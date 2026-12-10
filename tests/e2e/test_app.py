@@ -3963,6 +3963,62 @@ class PdfAnnotationBodylessConflictTests(_BrowserE2E):
             failures[:] = [f for f in failures if not any(o in f for o in own)]
 
 
+class PdfAnnotationUnreadableTests(_BrowserE2E):
+    """A viewer that cannot read the PDF's own annotations keeps markup read-only."""
+
+    _BUNDLE = re.compile(r".*/vendor/prks-pdf-viewer/prks-pdf-viewer\.js$")
+    # The viewer bundle, with every handle reporting a failed annotation read.
+    _UNREADABLE_BUNDLE = """
+        import * as real from './prks-pdf-viewer.js?readable';
+        export * from './prks-pdf-viewer.js?readable';
+        export async function createPrksPdfViewer(options) {
+            const viewer = await real.createPrksPdfViewer(options);
+            viewer.whenAnnotationsLoaded = () => Promise.reject(
+                Object.assign(new Error('annotations unreadable'), { code: 'ANNOTATIONS_UNREADABLE' }));
+            return viewer;
+        }
+    """
+
+    _STATE_JS = """() => {
+        const pdf = window.prksGetFocusedTabContext().getResource('pdf');
+        return pdf ? { reason: pdf.annotationMutationReason || '',
+                       allowed: pdf.annotationMutationAllowed === true } : null;
+    }"""
+
+    def test_markup_stays_read_only_while_the_viewer_cannot_read_its_annotations(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+
+        def unreadable(route):
+            route.fulfill(status=200, content_type="text/javascript", body=self._UNREADABLE_BUNDLE)
+
+        page.route(self._BUNDLE, unreadable)
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        page.wait_for_function(
+            "() => ((%s)() || {}).reason === 'annotations_unreadable'" % self._STATE_JS,
+            timeout=30000,
+        )
+        self.assertFalse(page.evaluate(self._STATE_JS)["allowed"])
+        page.wait_for_function(
+            """() => {
+                const ctx = window.prksGetFocusedTabContext();
+                const el = ctx && ctx.root && ctx.root.querySelector('.work-annotation-sync-status__label');
+                return !!el && el.textContent === "Read-only · the PDF's annotations could not be read";
+            }""",
+            timeout=15000,
+        )
+
+        # Control: the same Work in a viewer that reads its annotations is editable.
+        page.unroute(self._BUNDLE, unreadable)
+        page.reload(wait_until="domcontentloaded")
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        state = page.evaluate(self._STATE_JS)
+        self.assertTrue(state["allowed"])
+        self.assertNotEqual(state["reason"], "annotations_unreadable")
+
+
 class PdfAnnotationAckDuringLocalWriteTests(_BrowserE2E):
     """#1212: an ACK that lands while its own local write settles is kept.
 

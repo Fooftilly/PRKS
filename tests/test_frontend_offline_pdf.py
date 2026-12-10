@@ -267,7 +267,7 @@ class FrontendOfflinePdfViewerTests(unittest.TestCase):
         restore = src[src.index("async function restoreEffectiveViewerAnnotations("):src.index("const PDF_PASS_NOT_WRITTEN")]
         self.assertIn("const holdIds = (opts && opts.holdIds) || newerEditIds();", restore)
         self.assertIn("window.prksReconcileViewerAnnotations(activeViewer, projected, {", restore)
-        self.assertIn("renderAnnotationFallbackList(\n            effective,", restore)
+        self.assertIn("renderAnnotationFallbackList(\n            effectiveNow(),", restore)
         # An edit whose commit never comes (a failed engine write) is
         # reported after a bound, not left pending for the session.
         note = src[src.index("function noteUncommittedEdit("):src.index("function forgetUncommittedEdit(")]

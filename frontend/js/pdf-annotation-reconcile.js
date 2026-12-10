@@ -162,7 +162,9 @@
      * Align the viewer to effectiveAnnotations (present PRKS-managed set).
      *
      * @param {object} viewer EmbedPDF / PrksPdfViewer handle
-     * @param {Array} effectiveAnnotations present annotations (ack + pending overlay)
+     * @param {Array|function(): Array} effectiveAnnotations present annotations (ack + pending
+     *   overlay); a function is read after the viewer's own annotation load, so a pass
+     *   that waited projects the state of that moment
      * @param {object} [options]
      * @param {function} [options.isManaged] user-markup predicate
      * @param {Iterable<string>} [options.seedManagedIds] ids known managed before this pass
@@ -179,7 +181,10 @@
         await viewer.whenAnnotationsLoaded();
 
         const isManaged = typeof opts.isManaged === 'function' ? opts.isManaged : defaultIsManaged;
-        const effectiveList = Array.isArray(effectiveAnnotations) ? effectiveAnnotations : [];
+        const effectiveRead = typeof effectiveAnnotations === 'function'
+            ? effectiveAnnotations()
+            : effectiveAnnotations;
+        const effectiveList = Array.isArray(effectiveRead) ? effectiveRead : [];
         const effectiveById = new Map();
         for (let i = 0; i < effectiveList.length; i++) {
             const rt = roundTrip(effectiveList[i]);

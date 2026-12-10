@@ -235,6 +235,20 @@ async function projectionWaitsForTheViewersOwnLoad() {
     assert.deepEqual(viewer.getAnnotations().map((x) => x.raw.id), ['a']);
 }
 
+async function aWaitingPassProjectsTheStateAfterTheLoad() {
+    const viewer = fakeViewer([]);
+    let loaded;
+    viewer.whenAnnotationsLoaded = () => new Promise((resolve) => { loaded = resolve; });
+    let held = [highlight('a', 'old')];
+    const pass = globalThis.prksReconcileViewerAnnotations(viewer, () => held);
+    await Promise.resolve();
+    // An acknowledgement lands while the pass waits.
+    held = [highlight('a', 'new')];
+    loaded();
+    await pass;
+    assert.deepEqual(viewer.getAnnotations().map((x) => x.raw.contents), ['new']);
+}
+
 async function aViewerDestroyedBeforeItsLoadIsNotProjected() {
     const viewer = fakeViewer([]);
     viewer.whenAnnotationsLoaded = () => Promise.reject(new Error('viewer destroyed'));
@@ -248,6 +262,7 @@ async function aViewerDestroyedBeforeItsLoadIsNotProjected() {
     await createUpdateIdempotent();
     await aViewerDestroyedBeforeItsLoadIsNotProjected();
     await projectionWaitsForTheViewersOwnLoad();
+    await aWaitingPassProjectsTheStateAfterTheLoad();
     await updateAndManagedDelete();
     await suppressDepth();
     await neverTouchLink();

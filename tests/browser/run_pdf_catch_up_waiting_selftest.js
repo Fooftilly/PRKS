@@ -46,6 +46,7 @@ function harness() {
             return false;
         },
         scheduleCatchUpProjectionRetry: () => { retries.push(ctx.runtime._annotationCatchUpBlocksMutation); },
+        renderSyncIndicator: () => {},
     };
     vm.createContext(ctx);
     vm.runInContext(shippedCatchUp(), ctx);
@@ -165,6 +166,29 @@ async function anOlderReadDoesNotLiftANewerStaleBase() {
     assert.equal(viewer.enabled[viewer.enabled.length - 1], true, 'input unlocks');
 }
 
+async function aFailedQueueReadDoesNotLiftTheBlock() {
+    const { ctx, viewer, reads, projected, retries, ok, staleBaseFound } = projectingHarness();
+    staleBaseFound();
+    let queueReadable = false;
+    ctx.window.prksRefreshPendingPdfAnnotations = async () => (queueReadable ? [] : null);
+    const unread = ctx.maybeCatchUpMaterialization();
+    await new Promise((resolve) => setImmediate(resolve));
+    reads[0](ok(1));
+    await unread;
+    assert.deepEqual(projected, [], 'the last overlay is not shown');
+    assert.equal(ctx.runtime._annotationCatchUpBlocksMutation, true, 'markup stays read-only');
+    assert.equal(viewer.enabled.includes(true), false, 'input never unlocks');
+    assert.deepEqual(retries, [true], 'the queue is read again later');
+
+    queueReadable = true;
+    const read = ctx.maybeCatchUpMaterialization();
+    await new Promise((resolve) => setImmediate(resolve));
+    reads[1](ok(2));
+    await read;
+    assert.deepEqual(projected, [2]);
+    assert.equal(ctx.runtime._annotationCatchUpBlocksMutation, false, 'a read queue lifts it');
+}
+
 async function anOfflineCatchUpIsNeverCounted() {
     const { ctx, seenAtGate } = harness();
     ctx.window.prksOfflineRuntimeState = () => 'offline';
@@ -178,6 +202,7 @@ async function anOfflineCatchUpIsNeverCounted() {
     await aCatchUpThatMissesTheGateTriesAgain();
     await aProjectionIntoADestroyedViewerKeepsTheBlockAndEndsTheGate();
     await anOlderReadDoesNotLiftANewerStaleBase();
+    await aFailedQueueReadDoesNotLiftTheBlock();
     await anOfflineCatchUpIsNeverCounted();
     console.log('All ' + checks + ' catch-up waiting checks passed');
 })().catch((err) => {

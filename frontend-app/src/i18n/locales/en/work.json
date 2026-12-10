@@ -174,7 +174,8 @@
     "keepServer": "Keep server",
     "applyMine": "Apply mine",
     "readOnlyNoStorage": "Read-only · browser storage unavailable",
-    "unreadable": "Read-only · the PDF's annotations could not be read"
+    "unreadable": "Read-only · the PDF's annotations could not be read",
+    "reloading": "Read-only · loading the saved annotations again"
   },
   "notes": {
     "drafting": "Drafting...",

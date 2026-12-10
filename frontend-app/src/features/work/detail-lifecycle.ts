@@ -285,6 +285,8 @@ export async function mountWorkDetail(
           ? String(readNotes(current.id as never, current.text_content as never, ctx as never) || '')
           : ''
         const vueNotes = presentWorkResearchNotes(ctx, current, notesText)
+        const repaintPdfStatus = classic('prksRepaintPdfAnnotationSyncStatus')
+        if (vueNotes && repaintPdfStatus) repaintPdfStatus(ctx as never)
         if (!vueNotes) {
           const notesTaLive = ctx.query ? ctx.query('[data-prks-role="research-notes-editor"]') : null
           if (

@@ -2771,6 +2771,7 @@ export interface MessageParams {
   'work.annotations.pinTitle': never
   'work.annotations.popup': never
   'work.annotations.readOnlyNoStorage': never
+  'work.annotations.reloading': never
   'work.annotations.saveComment': never
   'work.annotations.type.comment': never
   'work.annotations.type.highlight': never

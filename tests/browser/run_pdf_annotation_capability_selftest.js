@@ -133,6 +133,26 @@ async function aViewerThatCannotReadItsAnnotationsIsReadOnly() {
     assert.equal(cap.reason, 'online_durable', 'a new viewer reads again');
 }
 
+async function aReadThatFailsDuringTheCheckMakesItReadOnly() {
+    installGlobals({ state: 'online', durable: true });
+    const viewer = {};
+    const runtime = {
+        viewer,
+        annotationBaseReady: true,
+        annotationDurableBridgeReady: true,
+        annotationState: { work_id: 'W1', annotations: [], known_absent: {} },
+        annotationCache: { items: [] },
+    };
+    globalThis.prksSync.store.isAvailable = async () => {
+        runtime.unreadableAnnotationViewer = viewer;
+        return true;
+    };
+    const cap = await globalThis.prksResolvePdfAnnotationMutationCapability(
+        { id: 'W1', file_path: '/api/assets/AS-a-pdf/content' }, runtime);
+    assert.equal(cap.mode, 'preview');
+    assert.equal(cap.reason, 'annotations_unreadable');
+}
+
 async function offlineNeedsPdfAndBase() {
     installGlobals({
         state: 'offline',
@@ -256,6 +276,7 @@ async function unresolvedOpsHelper() {
     await onlineDurableWithBridge();
     await onlineWithoutDurableIsReadOnly();
     await aViewerThatCannotReadItsAnnotationsIsReadOnly();
+    await aReadThatFailsDuringTheCheckMakesItReadOnly();
     await offlineNeedsPdfAndBase();
     await pendingDeleteBlocks();
     await saveWakesSyncViaChanged();
