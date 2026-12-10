@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -59,6 +60,19 @@ class PdfAnnotationReconcileContractTests(unittest.TestCase):
         self.assertIn("seedManagedIds", text)
         self.assertIn("knownAbsentRemovesStaleDeletedMarkup", text)
         self.assertIn("knownAbsent:", text)
+
+    def test_selftests_pass(self) -> None:
+        for name, passed in (
+            ("run_pdf_annotation_reconcile_selftest.js", "checks passed"),
+            ("run_pdf_viewer_annotation_load_selftest.js", " passed, 0 failed"),
+        ):
+            with self.subTest(name):
+                proc = subprocess.run(
+                    ["node", str(ROOT / "tests" / "browser" / name)],
+                    cwd=ROOT, capture_output=True, text=True, timeout=180, check=False,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                self.assertIn(passed, proc.stdout)
 
 
 if __name__ == "__main__":

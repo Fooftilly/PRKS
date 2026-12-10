@@ -71,6 +71,35 @@ async function aCatchUpThatMissesTheGateTriesAgain() {
     assert.deepEqual(retries, [true], 'a stale base is read again later');
 }
 
+async function aProjectionIntoADestroyedViewerKeepsTheBlockAndEndsTheGate() {
+    const { ctx, retries } = harness();
+    const viewer = { enabled: [], setMutationEnabled(on) { this.enabled.push(on); } };
+    const gate = [];
+    Object.assign(ctx, {
+        workId: 'W-1',
+        prksWaitOutAnnotationMaterialization: async () => {},
+        prksBeginAnnotationMaterializationGate: () => { gate.push('begin'); return true; },
+        prksEndAnnotationMaterializationGate: () => { gate.push('end'); },
+        liveAnnotationViewer: () => viewer,
+        prksRequestAnnotationSnapshot: async () => ({
+            response: { ok: true, json: async () => ({ canonical_annotation_set_revision: 2 }) },
+            mark: null,
+        }),
+        applyAnnotationSnapshotToRuntime: () => true,
+        restoreEffectiveViewerAnnotations: async () => {
+            throw new Error('viewer destroyed');
+        },
+        scheduleStaleSnapshotCatchUp: () => {},
+    });
+    ctx.window.prksRefreshPendingPdfAnnotations = async () => {};
+    await ctx.maybeCatchUpMaterialization();
+    assert.deepEqual(gate, ['begin', 'end'], 'the gate ends');
+    assert.equal(ctx.runtime._annotationCatchUpBlocksMutation, true, 'markup stays read-only');
+    assert.equal(ctx.runtime.annotationMutationAllowed, false);
+    assert.deepEqual(viewer.enabled, [false, false], 'input never unlocks');
+    assert.deepEqual(retries, [true], 'a later catch-up projects again');
+}
+
 async function anOfflineCatchUpIsNeverCounted() {
     const { ctx, seenAtGate } = harness();
     ctx.window.prksOfflineRuntimeState = () => 'offline';
@@ -82,6 +111,7 @@ async function anOfflineCatchUpIsNeverCounted() {
 (async function main() {
     await aQueuedCatchUpCountsUntilItsGate();
     await aCatchUpThatMissesTheGateTriesAgain();
+    await aProjectionIntoADestroyedViewerKeepsTheBlockAndEndsTheGate();
     await anOfflineCatchUpIsNeverCounted();
     console.log('All ' + checks + ' catch-up waiting checks passed');
 })().catch((err) => {

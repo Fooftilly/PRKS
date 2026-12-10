@@ -235,8 +235,18 @@ async function projectionWaitsForTheViewersOwnLoad() {
     assert.deepEqual(viewer.getAnnotations().map((x) => x.raw.id), ['a']);
 }
 
+async function aViewerDestroyedBeforeItsLoadIsNotProjected() {
+    const viewer = fakeViewer([]);
+    viewer.whenAnnotationsLoaded = () => Promise.reject(new Error('viewer destroyed'));
+    await assert.rejects(
+        globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A')]),
+        /viewer destroyed/);
+    assert.equal(viewer.getAnnotations().length, 0, 'nothing written');
+}
+
 (async () => {
     await createUpdateIdempotent();
+    await aViewerDestroyedBeforeItsLoadIsNotProjected();
     await projectionWaitsForTheViewersOwnLoad();
     await updateAndManagedDelete();
     await suppressDepth();

@@ -2651,7 +2651,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         } else if (required) {
             throw new Error('ANNOTATION_PROJECTION_UNAVAILABLE');
         }
-        if (!stillLive()) {
+        // A projection into a viewer that was replaced meanwhile shows nothing.
+        if (!stillLive() || liveAnnotationViewer() !== activeViewer) {
             if (required) throw new Error('ANNOTATION_PROJECTION_UNAVAILABLE');
             return false;
         }

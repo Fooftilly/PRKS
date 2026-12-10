@@ -59,6 +59,7 @@ export class ViewerController {
     private resolveReady!: () => void;
     readonly annotationsLoaded: Promise<void>;
     private resolveAnnotationsLoaded!: () => void;
+    private rejectAnnotationsLoaded!: (err: Error) => void;
     private rejectReady!: (err: Error) => void;
     private api: ReadyApi | null = null;
     private annotationListeners = new Set<(event: PrksAnnotationEvent) => void>();
@@ -99,9 +100,12 @@ export class ViewerController {
             this.resolveReady = resolve;
             this.rejectReady = reject;
         });
-        this.annotationsLoaded = new Promise((resolve) => {
+        this.annotationsLoaded = new Promise((resolve, reject) => {
             this.resolveAnnotationsLoaded = resolve;
+            this.rejectAnnotationsLoaded = reject;
         });
+        // Rejected on destroy even when no projection waits for it.
+        this.annotationsLoaded.catch(() => {});
     }
 
     markAnnotationsLoaded() {
@@ -298,6 +302,7 @@ export class ViewerController {
         if (this.destroyed || this.api || this.failed) return;
         this.failed = true;
         this.rejectReady(err);
+        this.rejectAnnotationsLoaded(err);
     }
 
     emitAnnotation(event: PrksAnnotationEvent) {
@@ -316,6 +321,7 @@ export class ViewerController {
                 this.destroyed = true;
                 // A host that waits for a region must not wait for a viewer that is gone.
                 this.finishPassageRegion(null);
+                this.rejectAnnotationsLoaded(new Error('viewer destroyed'));
                 this.destroyImpl();
                 this.api = null;
                 this.annotationListeners.clear();
