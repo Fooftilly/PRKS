@@ -3706,6 +3706,50 @@ class PdfAnnotationUndoTests(_BrowserE2E):
         self.assertIsNotNone(_server_annotation(page, work_id, ann_id))
 
 
+class PdfAnnotationEventOwnerTests(_BrowserE2E):
+    """The reader reports every annotation change except the writes of a reconcile."""
+
+    def test_a_reconcile_write_that_waits_for_a_load_is_not_reported(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        events = page.evaluate(
+            """async () => {
+                const v = %s;
+                await v.whenAnnotationsLoaded();
+                const events = [];
+                const off = v.onAnnotationEvent((event) => events.push([event.kind, event.annotationId]));
+                const id = crypto.randomUUID();
+                const rect = { origin: { x: 72, y: 600 }, size: { width: 160, height: 14 } };
+                const stored = {
+                    id, type: 9, pageIndex: 0, rect, segmentRects: [rect],
+                    color: '#ffcd45', strokeColor: '#ffcd45', opacity: 1, blendMode: 1, contents: '',
+                    author: 'Reader', created: '2020-01-02T03:04:05.000Z',
+                };
+                v.beginProgrammaticAnnotationMutation();
+                const loaded = v.createAnnotation(0, stored);
+                // Joins the load above, so it runs after this reconcile ended.
+                const joined = v.createAnnotation(0, { ...stored, color: '#4aa3ff', strokeColor: '#4aa3ff' });
+                v.endProgrammaticAnnotationMutation();
+                await Promise.all([loaded, joined]);
+                // A user change after it: its event comes after any event of the joined write.
+                await v.updateAnnotation(id, { color: '#7bd88f', strokeColor: '#7bd88f' });
+                const deadline = Date.now() + 10000;
+                while (!events.some(([kind, eventId]) => kind === 'update' && eventId === id) && Date.now() < deadline) {
+                    await new Promise((resolve) => requestAnimationFrame(resolve));
+                }
+                off();
+                return events.filter(([, eventId]) => eventId === id).map(([kind]) => kind);
+            }"""
+            % _FOCUSED_VIEWER
+        )
+        self.assertEqual(events, ["update"])
+        _wait_pdf_annotation_ops_drained(page, work_id)
+
+
 class PdfAnnotationLoadFidelityTests(_BrowserE2E):
     """The managed PDF holds a loaded annotation as PRKS stored it, not as this reader would make it."""
 

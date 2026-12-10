@@ -18,6 +18,10 @@ PRKS stores annotations in its own object shape. `src/annotation-model.ts` maps 
 
 `createAnnotation` loads a stored annotation with `annotation.import(bundle, { history: false })`. Undo MUST NOT take back what PRKS loaded: an undone load reaches the host as a user delete. The import also writes the stored author, dates and `/NM`. A later write for the same id waits for its import. Updates and deletes still use `update` and `delete`, which EmbedPDF 3.6 always records in the undo history.
 
+The viewer reports every annotation change to the host except the writes of a reconcile (between `beginProgrammaticAnnotationMutation` and `endProgrammaticAnnotationMutation`). A handle write reads that state when it is called, not when the engine runs it. A user change during a reconcile is reported.
+
+`getAnnotations()` misses the PDF's own annotations until the engine lists them. `whenAnnotationsLoaded()` resolves then. A reconcile MUST wait for it.
+
 Viewer-shell KEEP / INTENTIONALLY_REMOVED / PRKS_REPLACEMENT lives in `tests/PDF_VIEWER_PARITY.md`. Manual UX checks live in `tests/PDF_VIEWER_MANUAL.md`. Highlight and underline colors come from `src/markup.ts` through the tool defaults of the annotation plugin. The toolbar tools and the selection menu use the same tools. Application JS talks only through `PrksPdfViewerHandle`.
 
 The outline panel reads bookmarks from the outline plugin. It ignores the destination zoom so the reader keeps theirs.

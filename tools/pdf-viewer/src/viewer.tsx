@@ -45,6 +45,7 @@ import type { PrksAnnotation, PrksPdfViewerHandle, PrksPdfViewerOptions, ViewerM
 import './styles.css';
 
 type Record_ = EngineRecord & { page: PageRef };
+type Caller = { allowed: boolean; echo: boolean };
 
 function normalizeAnnotation(raw: Record<string, unknown>): PrksAnnotation {
     const custom = raw.custom as { prksComment?: unknown } | null | undefined;
@@ -213,7 +214,9 @@ function ApiBinder({
     };
 
     useEffect(() => {
-        if (annotationsReady) records().forEach(remember);
+        if (!annotationsReady) return;
+        records().forEach(remember);
+        controller.markAnnotationsLoaded();
     }, [annotationsReady]);
 
     useEffect(() => {
@@ -263,8 +266,17 @@ function ApiBinder({
             if (index >= 0) search.goToHit(index);
         };
         const activeHit = (hit: unknown) => (hit ? search.getActiveHitIndex() : -1);
-        const update = (id: string, patch: Record<string, unknown>) => {
-            if (!controller.allowsAnnotationMutation()) return Promise.resolve();
+        /**
+         * Who asked for a write, read when the handle is called: a write that
+         * waits for a load runs after the caller's reconcile may have ended.
+         * Only a reconcile's writes are PRKS's own, so only their events are dropped.
+         */
+        const callerOf = (): Caller => ({
+            allowed: controller.allowsAnnotationMutation(),
+            echo: controller.allowsProgrammaticAnnotationMutation(),
+        });
+        const update = (id: string, patch: Record<string, unknown>, caller: Caller) => {
+            if (!caller.allowed) return Promise.resolve();
             const record = find(id);
             if (!record) return Promise.resolve();
             const before = written.get(id);
@@ -273,24 +285,22 @@ function ApiBinder({
             written.set(id, { stored, fields: { ...(before ? before.fields : {}), ...enginePatch } });
             if (!Object.keys(enginePatch).length) return Promise.resolve();
             if (record.nm !== id) enginePatch.nm = id;
-            const echo = controller.allowsProgrammaticAnnotationMutation();
-            if (echo) expectEcho(id);
-            return engineWrite(annotation.update(record.ref as never, enginePatch as never), id, before, echo);
+            if (caller.echo) expectEcho(id);
+            return engineWrite(annotation.update(record.ref as never, enginePatch as never), id, before, caller.echo);
         };
-        const remove = async (id: string) => {
-            if (!controller.allowsAnnotationMutation()) return;
+        const remove = async (id: string, caller: Caller) => {
+            if (!caller.allowed) return;
             const record = find(id);
             if (!record) return;
-            const echo = controller.allowsProgrammaticAnnotationMutation();
-            if (echo) expectEcho(id);
-            await engineWrite(annotation.delete(record.ref as never), id, written.get(id), echo);
+            if (caller.echo) expectEcho(id);
+            await engineWrite(annotation.delete(record.ref as never), id, written.get(id), caller.echo);
         };
         /**
          * Loads a stored PRKS annotation. An import keeps it out of undo and
          * keeps its author and dates; it shows only once the engine wrote it,
          * so later writes for the same id wait for it.
          */
-        const load = (pageIndex: number, object: Record<string, unknown>) => {
+        const load = (pageIndex: number, object: Record<string, unknown>, caller: Caller) => {
             const draft = toDraft(object);
             if (!draft) {
                 // A canonical annotation the engine cannot hold must fail the projection, not vanish.
@@ -308,7 +318,7 @@ function ApiBinder({
             const before = written.get(id);
             const { subtype: _subtype, nm: _nm, ...fields } = draft;
             written.set(id, { stored: object, fields: { subtype: draft.subtype, ...fields } });
-            const echo = controller.allowsProgrammaticAnnotationMutation();
+            const echo = caller.echo;
             if (echo) expectEcho(id);
             const bundle = {
                 format: 'embedpdf/annotations',
@@ -388,16 +398,23 @@ function ApiBinder({
                     });
                     annotation.selection.select([record.ref as never]);
                 },
-                updateAnnotation: (id, patch) => afterLoad(id, () => update(id, patch)),
+                updateAnnotation: (id, patch) => {
+                    const caller = callerOf();
+                    return afterLoad(id, () => update(id, patch, caller));
+                },
                 createAnnotation: (pageIndex, object) => {
-                    if (!controller.allowsAnnotationMutation()) return Promise.resolve();
+                    const caller = callerOf();
+                    if (!caller.allowed) return Promise.resolve();
                     const id = String(object.id);
                     // A second load of the same object joins the first: the engine would refuse its name.
                     const pending = loading.get(id);
-                    if (pending) return pending.then(() => update(id, object));
-                    return load(pageIndex, object);
+                    if (pending) return pending.then(() => update(id, object, caller));
+                    return load(pageIndex, object, caller);
                 },
-                deleteAnnotation: (id) => afterLoad(id, () => remove(id)),
+                deleteAnnotation: (id) => {
+                    const caller = callerOf();
+                    return afterLoad(id, () => remove(id, caller));
+                },
                 selectAnnotation: (id) => {
                     const record = find(id);
                     if (!record) return;

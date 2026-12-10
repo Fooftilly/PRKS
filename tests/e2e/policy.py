@@ -269,6 +269,7 @@ FEATURES = {
             "tests.e2e.test_app.PdfAnnotationCommentEditTests",
             "tests.e2e.test_app.PdfAnnotationAckDuringLocalWriteTests",
             "tests.e2e.test_app.PdfAnnotationUndoTests",
+            "tests.e2e.test_app.PdfAnnotationEventOwnerTests",
             "tests.e2e.test_app.PdfAnnotationLoadFidelityTests",
             "tests.e2e.test_offline.OfflineFoundationTests",
         ),

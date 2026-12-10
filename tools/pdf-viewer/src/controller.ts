@@ -57,6 +57,8 @@ type SearchChrome = {
 export class ViewerController {
     readonly ready: Promise<void>;
     private resolveReady!: () => void;
+    readonly annotationsLoaded: Promise<void>;
+    private resolveAnnotationsLoaded!: () => void;
     private rejectReady!: (err: Error) => void;
     private api: ReadyApi | null = null;
     private annotationListeners = new Set<(event: PrksAnnotationEvent) => void>();
@@ -97,6 +99,13 @@ export class ViewerController {
             this.resolveReady = resolve;
             this.rejectReady = reject;
         });
+        this.annotationsLoaded = new Promise((resolve) => {
+            this.resolveAnnotationsLoaded = resolve;
+        });
+    }
+
+    markAnnotationsLoaded() {
+        this.resolveAnnotationsLoaded();
     }
 
     setUserMutationEnabled(enabled: boolean) {
@@ -335,6 +344,7 @@ export class ViewerController {
             undo: () => need().undo(),
             redo: () => need().redo(),
             getAnnotations: () => (this.api ? this.api.getAnnotations() : []),
+            whenAnnotationsLoaded: () => this.annotationsLoaded,
             jumpToAnnotation: (id, pageIndex) => need().jumpToAnnotation(id, pageIndex),
             updateAnnotation: (id, patch) => need().updateAnnotation(id, patch),
             createAnnotation: (pageIndex, annotation) => need().createAnnotation(pageIndex, annotation),
