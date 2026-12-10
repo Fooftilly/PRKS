@@ -123,10 +123,15 @@ function ApiBinder({
             // Emitted by the PRKS plugin patch; not in the plugin's event types.
             if ((evt.type as string) === 'loadFailed') controller.failAnnotationsLoaded();
         });
-        // The plugin does not replay 'loaded', and its read can finish before this effect runs.
-        const plugin = registry?.getPlugin('annotation') as { isInitialLoadComplete?: Map<string, boolean> } | null;
+        // The plugin does not replay its events, and its read can finish before this effect runs.
+        const plugin = registry?.getPlugin('annotation') as {
+            isInitialLoadComplete?: Map<string, boolean>;
+            initialLoadFailed?: Map<string, unknown>;
+        } | null;
         if (activeDocumentId && plugin?.isInitialLoadComplete?.get(activeDocumentId)) {
             controller.markAnnotationsLoaded();
+        } else if (activeDocumentId && plugin?.initialLoadFailed?.has(activeDocumentId)) {
+            controller.failAnnotationsLoaded();
         }
         return stop;
     }, [annotationCap, controller, registry, activeDocumentId]);

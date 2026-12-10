@@ -80,6 +80,8 @@ class PdfAnnotationReconcileContractTests(unittest.TestCase):
         self.assertIn('this.events$.emit(documentId, { type: "loadFailed", documentId, error });', patch)
         viewer = (ROOT / "tools" / "pdf-viewer" / "src" / "viewer.tsx").read_text(encoding="utf-8")
         self.assertIn("if ((evt.type as string) === 'loadFailed') controller.failAnnotationsLoaded();", viewer)
+        self.assertIn(".set(documentId, error);", patch)
+        self.assertIn("plugin?.initialLoadFailed?.has(activeDocumentId)", viewer)
         works = (ROOT / "frontend" / "js" / "components" / "works-pdf.js").read_text(encoding="utf-8")
         watch = works[works.index("function watchAnnotationRead(target)"):works.index("watchAnnotationRead(viewer);")]
         self.assertIn("err.code !== 'ANNOTATIONS_UNREADABLE'", watch)
