@@ -67,14 +67,18 @@ Records are written on master runs only (`GITHUB_REF` is `refs/heads/master` and
 
 ### Reference baseline
 
-The accepted reference is `scripts/ci/ci_perf_reference.json`. It records the window, the runs, the commit SHAs, the configuration, each workflow's shard widths and test processes per job (`workers`) and, per metric, `n`, median, MAD and (from 10 samples) p90. The builder takes each workflow's most common widths and workers among the runs that prove them; a tie leaves the workflow out, so a reference never mixes the runs before and after a worker change. Check the widths and workers before you accept a candidate. A workflow enters the reference only with at least 3 comparable runs. Shard widths and workers do not show a new job or step, so give each changed workflow a `--cohort WORKFLOW=TIME` with the creation time of its first run after the change; earlier runs of that workflow are left out. The reference of 2026-12-10 judges only the E2E gate and deployment validation: the other workflows changed with #1759 and had fewer than 3 runs after it, and Test Gate had no proven workers (the unit tests wrote stray records into the unit job).
+The accepted reference is `scripts/ci/ci_perf_reference.json`. It records the window, the runs, the commit SHAs, the configuration, each workflow's shard widths and test processes per job (`workers`) and, per metric, `n`, median, MAD and (from 10 samples) p90. The builder takes each workflow's most common widths and workers among the runs that prove them; a tie leaves the workflow out, so a reference never mixes the runs before and after a worker change. Check the widths and workers before you accept a candidate. A workflow enters the reference only with at least 3 comparable runs. Shard widths and workers do not show a new job or step, so give each changed workflow a `--cohort WORKFLOW=TIME` with the creation time of its first run after the change; earlier runs of that workflow are left out. Keep every cohort of the accepted reference (its `cohorts` field) unless a later change replaces it: a workflow without a cohort takes every run of the window. The weekly report reads the same cohorts and never judges a run created before its workflow's cohort; such a run still counts in the week's cost totals. The reference of 2026-12-10 judges only the E2E gate and deployment validation: the other workflows changed with #1759 and had fewer than 3 runs after it, and Test Gate had no proven workers (the unit tests wrote stray records into the unit job).
 
 Build a candidate:
 
 ```bash
 GITHUB_TOKEN=... GITHUB_REPOSITORY=Fooftilly/PRKS \
   python scripts/ci/ci_timing.py reference --since 2026-12-08 \
-    --cohort e2e-gate.yml=2026-12-09T16:36:38Z --note "after #1759" \
+    --cohort e2e-gate.yml=2026-12-09T16:36:38Z \
+    --cohort e2e-classic-distribution-gate.yml=2026-12-09T16:36:38Z \
+    --cohort static-analysis.yml=2026-12-09T16:36:38Z \
+    --cohort sonarcloud.yml=2026-12-09T16:36:38Z \
+    --cohort test-gate.yml=2026-12-09T16:36:38Z --note "after #1759" \
   > scripts/ci/ci_perf_reference.json
 ```
 

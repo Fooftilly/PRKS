@@ -646,6 +646,17 @@ class ReportFlowTests(unittest.TestCase):
         self.assertEqual(len(samples["e2e-gate.yml:suite:e2e:ms_per_test"]), 3)
         self.assertEqual(sum(1 for call in self.gh.calls if call == ("GET", "annotations")), 6)
 
+    def test_a_week_across_a_cohort_cutoff_judges_only_the_runs_after_it(self):
+        self._cohort([*[(n, 100.0 + n, 2, 1) for n in (1, 2, 3)], *[(n, 10.0 + n, 2, 1) for n in (4, 5, 6)]])
+        timing = ci_timing.WeekTiming("e2e-gate.yml")
+        cutoff = _stamp(NOW - timedelta(hours=50))
+        report.master_week(self.gh, "e2e-gate.yml", REPO, self.gh.runs["e2e-gate.yml"], report._Jobs(self.gh), timing,
+                           widths=TWO, workers={"e2e-gate.yml": (("E2E", 1),)}, cohorts={"e2e-gate.yml": cutoff})
+        self.assertEqual(sorted(timed.run_id for timed in timing.judged), [4, 5, 6])
+        self.assertEqual(timing.master_runs, 6)
+        self.assertEqual(ci_timing.reference_cohorts({"cohorts": {"e2e-gate.yml": cutoff}}), {"e2e-gate.yml": cutoff})
+        self.assertEqual(ci_timing.reference_cohorts({"cohorts": ["e2e-gate.yml"]}), {})
+
     def test_a_reference_reads_every_configuration_before_it_chooses(self):
         self._cohort([(1, 30, 2, 1), (2, 31, 2, 1), (3, 32, 2, 3), (4, 33, 2, 3),
                       (5, 34, 3, 3), (6, 35, 3, 3), (7, 36, 3, 3)])

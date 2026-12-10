@@ -347,6 +347,14 @@ def reference_workers(meta: Mapping[str, Any]) -> dict[str, Workers]:
         return {}
 
 
+def reference_cohorts(meta: Mapping[str, Any]) -> dict[str, str]:
+    """Per workflow, the creation time of the first run with the job structure the reference measured."""
+    found = meta.get("cohorts")
+    if not isinstance(found, Mapping):
+        return {}
+    return {str(workflow): str(moment) for workflow, moment in found.items()}
+
+
 # --- metrics ---------------------------------------------------------------
 
 def suite_name(record: Mapping[str, Any]) -> str:
@@ -407,15 +415,19 @@ def candidates(timings: Iterable[RunTiming]) -> list[RunTiming]:
 
 
 def comparable(timings: Iterable[RunTiming], widths: Mapping[str, Widths],
-               workers: Mapping[str, Workers] | None = None) -> list[RunTiming]:
+               workers: Mapping[str, Workers] | None = None,
+               cohorts: Mapping[str, str] | None = None) -> list[RunTiming]:
     """The candidates measured with the reference's shard widths and, with ``workers``, its proven workers.
 
     A run whose workers are unknown never compares: the default-options input names a policy,
-    not the worker count it had when the reference was measured.
+    not the worker count it had when the reference was measured. A run created before its
+    workflow's cohort had another job structure, which widths and workers do not show.
     """
+    cohorts = cohorts or {}
     return [timing for timing in candidates(timings)
             if timing.workflow in widths and shard_widths(timing) == widths[timing.workflow]
-            and (workers is None or (timing.workflow in workers and timing.workers == workers[timing.workflow]))]
+            and (workers is None or (timing.workflow in workers and timing.workers == workers[timing.workflow]))
+            and timing.created >= cohorts.get(timing.workflow, "")]
 
 
 def usual_widths(timings: Iterable[RunTiming]) -> dict[str, Widths]:
