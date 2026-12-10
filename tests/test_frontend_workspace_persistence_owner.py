@@ -2,7 +2,8 @@
 
 ``frontend/js/workspace-persistence.js`` is the only module that names the
 workspace autosave keys, the write-ahead entries, the named workspace
-database or its channel. It takes every save, link, switch, archive and
+database or its channel. It keeps those names off ``window``: only tests read
+them, from ``module.exports``. It takes every save, link, switch, archive and
 recovery decision from ``frontend-app/src/workspace/named-decisions.ts``
 through the workspace model. Behaviour: ``run_workspace_named_selftest.js``,
 ``run_workspace_persistence_model_selftest.js``.
@@ -19,10 +20,11 @@ DECISIONS = FRONTEND_APP / "workspace" / "named-decisions.ts"
 # Built from frontend-app/src/workspace; it holds the decisions it was built from.
 MODEL_BUNDLE = FRONTEND_JS / "workspace-model.js"
 
-STORAGE_NAMES = re.compile(
-    r"""['"`](?:prks\.workspace\.(?:v1|active\.v1|unsaved\.v1:|named\.v1:|pending\.v1:)"""
-    r"""|prks-workspaces-v1|prks-workspaces)['"`]"""
-)
+# Any literal under the key namespace, also a prefix that a key is built from.
+STORAGE_NAMES = re.compile(r"""['"`](?:prks\.workspace\.|(?:prks-workspaces-v1|prks-workspaces)['"`])""")
+STORAGE_CONSTANTS = re.compile(
+    r"\bPRKS_(?:WORKSPACE_PERSISTENCE_KEY|ACTIVE_WORKSPACE_KEY|UNSAVED_WORKSPACE_KEY_PREFIX"
+    r"|LEGACY_(?:NAMED|PENDING)_WORKSPACE_KEY_PREFIX|WORKSPACE_DATABASE_NAME)\b")
 DECISION_NAMES = ("decideChange", "decideDamagedChange", "decideSwitchLink", "observeLink",
                   "obligationApplies", "archivesAfter")
 DEFINES = re.compile(r"\bfunction\s+(%s)\s*\(|\b(?:const|let|var)\s+(%s)\s*=" % (
@@ -42,7 +44,9 @@ class WorkspacePersistenceOwnerTests(unittest.TestCase):
             if path == PERSISTENCE:
                 continue
             with self.subTest(path=path.relative_to(ROOT).as_posix()):
-                self.assertIsNone(STORAGE_NAMES.search(path.read_text(encoding="utf-8")))
+                text = path.read_text(encoding="utf-8")
+                self.assertIsNone(STORAGE_NAMES.search(text))
+                self.assertIsNone(STORAGE_CONSTANTS.search(text))
         self.assertGreaterEqual(len(STORAGE_NAMES.findall(PERSISTENCE.read_text(encoding="utf-8"))), 7)
 
     def test_persistence_takes_each_decision_from_the_model(self):
@@ -61,6 +65,14 @@ class WorkspacePersistenceOwnerTests(unittest.TestCase):
         self.assertIsNotNone(STORAGE_NAMES.search("indexedDB.open(\"prks-workspaces-v1\", 1)"))
         self.assertIsNotNone(STORAGE_NAMES.search("new BroadcastChannel('prks-workspaces')"))
         self.assertIsNone(STORAGE_NAMES.search('<div class="form-pane prks-workspaces">'))
+        self.assertIsNone(STORAGE_NAMES.search("const OPEN_BUTTON_ID = 'prks-workspaces-btn'"))
+        self.assertIsNotNone(STORAGE_NAMES.search("localStorage.removeItem(`prks.workspace.unsaved.v1:${id}`)"))
+        self.assertIsNotNone(STORAGE_NAMES.search("const key = 'prks.workspace.named.v1:' + id;"))
+        self.assertIsNotNone(STORAGE_CONSTANTS.search(
+            "window.localStorage.setItem(window.PRKS_WORKSPACE_PERSISTENCE_KEY, text);"))
+        self.assertIsNotNone(STORAGE_CONSTANTS.search(
+            "window.localStorage.removeItem(window.PRKS_ACTIVE_WORKSPACE_KEY);"))
+        self.assertIsNotNone(STORAGE_CONSTANTS.search("root.PRKS_UNSAVED_WORKSPACE_KEY_PREFIX + id"))
         self.assertIsNotNone(DEFINES.search("function decideChange(state, change) {"))
         self.assertIsNotNone(DEFINES.search("const observeLink = (link, state) => null;"))
         self.assertIsNone(DEFINES.search("const d = model.decideChange(state, change);"))

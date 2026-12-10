@@ -7,6 +7,8 @@ const vm = require('vm');
 
 const rootDir = path.resolve(__dirname, '../..');
 const api = require(path.join(rootDir, 'frontend/js/request-coordinator.js'));
+const syncCore = require(path.join(rootDir, 'frontend/js/sync-reconcile.js'));
+globalThis.prksSyncReconcile = syncCore;
 
 const {
     createPrksRequestCoordinator,
@@ -1750,6 +1752,43 @@ async function testMarkedReadsShareOnlyMarkedRequests() {
     record('a marked read takes a marked burst entry', bBox.calls.length === 2 && prksSharedResponseStart(third) === mark, '');
 }
 
+async function testQueueOwnedWrites() {
+    const coord = makeCoordinator();
+    const refused = [];
+    for (const [url, init] of [
+        ['/api/projects', { method: 'POST', body: '{}' }],
+        ['http://127.0.0.1/api/projects/P-1/links/L-1', { method: 'PATCH', body: '{}' }],
+        ['/api/passages/S-1', { method: 'delete' }],
+        ['/api/works/W-1/passages', { method: 'POST', body: '{}' }],
+    ]) {
+        const error = await coord.prksRequest(url, init).then(function () { return null; }, function (e) { return e; });
+        refused.push(error && error.code === 'queue_owned_route' && !(error instanceof TypeError));
+    }
+    record('a Project or Passage route write is refused before it is sent',
+        refused.every(Boolean) && coord.__calls.length === 0, JSON.stringify(refused));
+
+    const allowed = [
+        coord.prksRequest('/api/projects/P-1', {}),
+        coord.prksRequest('/api/works/W-1/passage-ids', {}),
+        coord.prksRequest('/api/sync/operations', { method: 'POST', body: '{}' }),
+    ];
+    await waitUntil(function () { return coord.__calls.length === 3; });
+    record('reads of those routes and other writes are sent', coord.__calls.length === 3, 'calls=' + coord.__calls.length);
+    coord.__calls.forEach(function (call) { call.resolve(jsonResponse({})); });
+    await Promise.all(allowed);
+
+    delete globalThis.prksSyncReconcile;
+    try {
+        const early = makeCoordinator();
+        const error = await early.prksRequest('/api/works/W-1', { method: 'PATCH', body: '{}' })
+            .then(function () { return null; }, function (e) { return e; });
+        record('a write before the sync core loads is not sent',
+            error !== null && early.__calls.length === 0, String(error && error.message));
+    } finally {
+        globalThis.prksSyncReconcile = syncCore;
+    }
+}
+
 async function main() {
     record('exports createPrksRequestCoordinator', typeof createPrksRequestCoordinator === 'function', '');
     record('does not monkeypatch fetch', typeof fetch === 'function', '');
@@ -1771,6 +1810,7 @@ async function main() {
     await testApiWarningOwnership();
     await testSettingsReadRetry();
     await testLibraryEpoch();
+    await testQueueOwnedWrites();
     console.log(passed + ' passed, ' + failed + ' failed');
     process.exit(failed ? 1 : 0);
 }
