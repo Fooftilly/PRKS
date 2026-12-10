@@ -3932,7 +3932,7 @@ class PdfAnnotationBodylessConflictTests(_BrowserE2E):
             self.assertEqual(page.evaluate(self._LOCK_JS), {"blocked": True, "allowed": False})
             self.assertNotEqual(page.evaluate(self._VIEWER_COMMENT_JS, ann_id), theirs)
 
-            offline_from = len(collector.failed_requests)
+            offline_from = (len(collector.failed_requests), len(collector.console_errors))
             context.set_offline(True)
             page.evaluate("() => prksOfflineNoteRequestFailure()")
             page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'")
@@ -3940,11 +3940,16 @@ class PdfAnnotationBodylessConflictTests(_BrowserE2E):
         finally:
             page.unroute(snapshot, refuse)
 
+        # Requests that failed while the browser was offline are this test's own.
+        offline_to = (len(collector.failed_requests), len(collector.console_errors))
+        disconnected = [
+            e for e in collector.console_errors[offline_from[1]:offline_to[1]]
+            if "ERR_INTERNET_DISCONNECTED" in e
+        ]
+        del collector.failed_requests[offline_from[0]:offline_to[0]]
         context.set_offline(False)
         page.evaluate("() => window.dispatchEvent(new Event('online'))")
         page.wait_for_function("() => prksOfflineRuntimeState() === 'online'")
-        # Requests that failed while the browser was offline are this test's own.
-        del collector.failed_requests[offline_from:]
         page.wait_for_function(
             "([annId, text]) => (%s)(annId) === text" % self._VIEWER_COMMENT_JS,
             arg=[ann_id, theirs],
@@ -3958,9 +3963,17 @@ class PdfAnnotationBodylessConflictTests(_BrowserE2E):
         _wait_pdf_annotation_ops_drained(page, work_id)
         self.assertEqual(conflict.count(), 0)
         # The refusal and the refused reads are this test's own.
-        own = ("409 (Conflict)", "/annotations-snapshot", "ERR_INTERNET_DISCONNECTED")
-        for failures in (collector.console_errors, collector.http_5xx):
-            failures[:] = [f for f in failures if not any(o in f for o in own)]
+        snapshot_path = "/api/works/%s/annotations-snapshot" % work_id
+
+        def drop(failures, matches, count):
+            for failure in [f for f in failures if matches(f)][:count]:
+                failures.remove(failure)
+
+        drop(collector.http_5xx, lambda f: f == "GET %s -> 503" % snapshot_path, len(refused))
+        drop(collector.console_errors,
+             lambda f: "status of 503" in f and snapshot_path in f, len(refused))
+        drop(collector.console_errors, lambda f: "409 (Conflict)" in f, 1)
+        drop(collector.console_errors, lambda f: f in disconnected, len(disconnected))
 
 
 class PdfAnnotationUnreadableTests(_BrowserE2E):
