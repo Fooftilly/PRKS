@@ -700,6 +700,7 @@ export function createPdfExportCoordinator(deps) {
     }
 
     let queueRequested = false;
+    let saveCount = 0;
     let queueRunning = false;
     let queueDrainPromise = Promise.resolve();
 
@@ -741,7 +742,8 @@ export function createPdfExportCoordinator(deps) {
             syncState.inFlight = true;
             clearFlushError();
             renderSyncIndicator();
-            const saveToken = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+            saveCount += 1;
+            const saveToken = String(saveCount);
             syncState.activeToken = saveToken;
             try {
                 // `true` only when PDF bytes were persisted. A durable pass with
