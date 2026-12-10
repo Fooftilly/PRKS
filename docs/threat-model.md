@@ -35,14 +35,16 @@ application and its offline stores, the build and release pipeline.
 | Id | Deployment | Network exposure | TLS | Auth mode |
 | --- | --- | --- | --- | --- |
 | D1 | Testing instance (`--testing`) | Loopback only | No | `loopback-owner` |
-| D2 | Direct run, default | Loopback | Optional (`PRKS_TLS_*`) | `session` |
-| D3 | Docker Compose, default | Published on host loopback; `db` on the Compose network | Optional | `session` |
+| D2 | Direct run, default | Loopback bind, no proxy | Optional (`PRKS_TLS_*`); plain HTTP only here (E1) | `session` |
+| D3 | Docker Compose, default | Published on host loopback; `db` on the Compose network | Required: PRKS's own TLS from `PRKS_TLS_DIR`, or D4 | `session` |
 | D4 | D2 or D3 behind an HTTPS reverse proxy | Network or Internet | At the proxy (`PRKS_PUBLIC_ORIGIN`, `PRKS_TRUSTED_PROXIES`) | `session` |
 | D5 | D2 or D3 with PRKS's own TLS | Network | PRKS (`docs/https.md`) | `session` |
 
-`SECURITY.md` "Security Scope" states which configurations are supported
-beyond a trusted network: D4 and D5 only. Plain HTTP beyond a trusted
-network is out of scope.
+Password sign-in serves plain HTTP only in D1 and D2 (exception E1,
+accepted). The server refuses to start any other plain-HTTP shape, and
+refuses a plain-HTTP request from a non-loopback peer, or one with a
+forwarded header, unless it comes from a trusted proxy behind an https
+public origin (D4).
 
 Out of scope: native apps (#617, #52), the browser extension and share
 target (#59), the Windows installer (#46), S3 storage (#649), local AI (#53).
@@ -214,7 +216,7 @@ exception on a recorded date; none so far), **Planned** (feature not built).
 | T-AUTH-6 | E | `loopback-owner` reachable from the network | Start refused without `--testing` and loopback bind; peer check | `tests/pg/test_web_start.py` | Mitigated | |
 | T-AUTH-7 | S | Lost or compromised password with no change or reset path | Signed-in change with the current password, counted by the login limiter; operator `admin reset-password`; both end every session and login device | `tests/pg/test_password_change.py`, `tests/pg/test_admin_reset_password.py` | Mitigated (reset needs host access; no self-service recovery without e-mail) | |
 | T-SES-1 | S | Session token theft by script | `HttpOnly`, CSP without inline script, token never in a body | `tests/pg/test_http_session.py`, `tests/test_frontend_csp.py` | Mitigated | |
-| T-SES-2 | S | Session token theft on the network | Under HTTPS (D4, D5): `Secure` `__Host-` cookies, bare names ignored, HSTS | `tests/pg/test_http_session.py` | Partial: plain HTTP keeps bare cookies (proposed E1) | #1783 |
+| T-SES-2 | S | Session token theft on the network | Under HTTPS (D4, D5): `Secure` `__Host-` cookies, bare names ignored, HSTS | `tests/pg/test_http_session.py` | Partial (accepted exception): loopback-only plain HTTP keeps bare cookies (E1, 2026-12-10) | |
 | T-SES-3 | S | Long-lived stolen session | 7-day sliding idle expiry under a 30-day maximum from sign-in; revocation; `prks admin end-sessions` | `tests/pg/test_sessions.py`, `tests/pg/test_admin_end_sessions.py` | Partial: no session list for the user | #1783 |
 | T-SES-4 | R | User cannot end a session on a shared device | `POST /api/logout` exists; no UI control calls it | Code search | Open | #1783 |
 | T-SES-5 | S | Session fixation | New token at login; earlier browser session revoked | `tests/pg/test_http_session.py` | Mitigated | |
@@ -249,6 +251,7 @@ exception on a recorded date; none so far), **Planned** (feature not built).
 | --- | --- | --- | --- | --- | --- | --- |
 | T-API-1 | S | Host header and DNS rebinding | `hosts.py` trusted-host check (421) | `tests/pg/test_http_admission.py` | Mitigated | |
 | T-API-2 | S | Forged `X-Forwarded-*` | `proxy_headers=False`; only `X-Forwarded-For` from `PRKS_TRUSTED_PROXIES` | `tests/pg/test_http_trust.py` | Mitigated | |
+| T-API-6 | I, S | Passwords and session cookies sent over plain HTTP beyond the host | Start refuses plain HTTP off a loopback bind, with a trusted proxy, or with an `http` public origin; a plain-HTTP request needs a loopback peer and no forwarded header, or a trusted proxy behind an https origin (403 `https_required`) | `tests/pg/test_web_start.py`, `tests/pg/test_http_admission.py`, `scripts/ci/test_postgres_compose.sh` | Mitigated; loopback plain HTTP is E1 (accepted) | |
 | T-API-3 | D | Slow or oversized requests | Head deadline, body limits, idle and rate deadline for uploads, bounded wait queue | `tests/test_web_asgi.py`, `tests/pg/test_http_request_fuzz_regressions.py` | Mitigated | |
 | T-API-4 | D | Expensive authenticated calls in a loop (search, thumbnails, fills, client error reports) | Thread pool bound only | None | Partial | #1780 |
 | T-API-5 | I | Stack traces, SQL or paths in errors | `internal_error` logs type and route, answers a fixed body | `tests/pg/test_http_route_failures.py` | Mitigated | |

@@ -112,7 +112,7 @@ Every service sets `PRKS_MIGRATE_ON_START=0`, so `migrate` is the only schema ru
 
 Docker images build the classic frontend into two ordered JavaScript bundles (rather than 84 separate requests); the raw Python source checkout remains unbundled. To rebuild the previous frontend without bundles, use `docker compose build --build-arg PRKS_CLASSIC_BUNDLES=0` followed by `docker compose up -d`. This affects packaged static assets only, not library files or the database. Build details, cache versioning and validation: [Classic-script distribution](docs/classic-script-distribution.md).
 
-The `web` container binds **0.0.0.0:8080** so Docker port forwarding can reach it. Compose then publishes that port on the **host loopback** only (`127.0.0.1:8080`). Container `0.0.0.0` is not the same as exposing PRKS on every host interface.
+The `web` container binds **0.0.0.0:8080** so Docker port forwarding can reach it. Compose then publishes that port on the **host loopback** only (`127.0.0.1:8080`). Inside the container PRKS cannot tell that the host publishes it on loopback only, so **Compose always serves HTTPS**: by default PRKS's own TLS from a certificate in `secrets/tls/`, or an HTTPS reverse proxy you set up instead ([HTTPS](docs/https.md)). Without either, `web` refuses to start and says what to set.
 
 **1. Secrets and data directory.** Create them once, owner-only, outside version control (`secrets/` and `.env` are ignored by Git and by Docker builds):
 
@@ -126,6 +126,16 @@ printf 'postgresql://prks:%s@db:5432/prks\n' "$(cat secrets/db_password)" > secr
 cp .env.example .env   # then set UID/GID to `id -u`/`id -g`
 ```
 
+**TLS certificate.** Put a certificate and its unencrypted key in `secrets/tls/` as `cert.pem` and `key.pem`, readable by `UID`. For use on this computer only, [`mkcert`](https://github.com/FiloSottile/mkcert) makes one your browser trusts:
+
+```bash
+install -d -m 700 secrets/tls
+mkcert -install
+mkcert -cert-file secrets/tls/cert.pem -key-file secrets/tls/key.pem localhost 127.0.0.1
+```
+
+For other machines on your network, issue the certificate for the name they use. Behind an HTTPS reverse proxy instead, follow [HTTPS](docs/https.md) "Behind Caddy" and leave `secrets/tls/` empty.
+
 **Do not regenerate `secrets/db_password` on an initialized volume:** changing the file does not change the `prks` role's password. Rotate it with an authenticated `ALTER ROLE` and update both secret files together.
 
 `secrets/db_admin_password` belongs to `postgres`, the database superuser, for your own maintenance only. On a new volume the `db` service creates `prks`, a role without `SUPERUSER` or `BYPASSRLS`, as the owner of the `prks` database, and every PRKS service connects as it: row-level security keeps each Library's rows apart only for such a role, so `migrate`, `web` and `worker` refuse a superuser. A volume created by a Compose file without `secrets/db_admin_password` has `prks` as its superuser, which PostgreSQL cannot demote: make a Library backup, then start on a new volume and a new data directory, set up, and restore the backup there ([Storage, Backup, and Restore](docs/wiki/Storage-Backup-and-Restore.md)).
@@ -137,13 +147,13 @@ cp .env.example .env   # then set UID/GID to `id -u`/`id -g`
 docker compose up -d
 ```
 
-On a new, empty data directory `web` binds it as a PRKS data root (`prks-root.json`) and then **waits for setup**: it serves only the setup page, and `/readyz` answers 503 (the container is unhealthy) until you create the owner and the Library. `worker` waits too. Get a setup token in the waiting `web` container, then open [http://127.0.0.1:8080](http://127.0.0.1:8080) and finish setup in the browser ([admin bootstrap](docs/admin-bootstrap.md) has the terminal-only and unattended ways):
+On a new, empty data directory `web` binds it as a PRKS data root (`prks-root.json`) and then **waits for setup**: it serves only the setup page, and `/readyz` answers 503 (the container is unhealthy) until you create the owner and the Library. `worker` waits too. Get a setup token in the waiting `web` container, then open [https://127.0.0.1:8080](https://127.0.0.1:8080) and finish setup in the browser ([admin bootstrap](docs/admin-bootstrap.md) has the terminal-only and unattended ways):
 
 ```bash
 docker compose exec web python /app/prks_app.py admin bootstrap issue-token --root /data
 ```
 
-`web` then starts serving at [http://127.0.0.1:8080](http://127.0.0.1:8080) and turns healthy. Loopback is the default publish address. Expose PRKS on a network only over HTTPS: behind a reverse proxy such as Caddy, with `PRKS_PUBLISH_HOST`, `PRKS_PUBLIC_ORIGIN` and `PRKS_TRUSTED_PROXIES` set in `.env` (recommended for the internet), or with PRKS's own TLS (`PRKS_TLS_CERT_FILE`, `PRKS_TLS_KEY_FILE`). [HTTPS](docs/https.md) has a Compose example of each. `PRKS_TRUSTED_PROXIES` must name only the proxy, as `web` sees it, and the web port must then be reachable only by that proxy: drop the published port and put the proxy on the Compose network with an address of its own. A proxy on the host reaches `web` through Docker's bridge gateway, not from `127.0.0.1`, so `PRKS_TRUSTED_PROXIES=127.0.0.1` does not match it ([HTTPS](docs/https.md) has the Compose example). Anyone who reaches the port from a trusted address can set `X-Forwarded-For` and spread their sign-in attempts over invented addresses.
+`web` then starts serving at [https://127.0.0.1:8080](https://127.0.0.1:8080) and turns healthy. Loopback is the default publish address. To reach PRKS from other machines, either publish the port (`PRKS_PUBLISH_HOST`) with a certificate for the name they use, or put an HTTPS reverse proxy such as Caddy in front, with `PRKS_PUBLIC_ORIGIN` and `PRKS_TRUSTED_PROXIES` set and the two TLS variables set to empty in `.env` (recommended for the internet). Behind a proxy, `web` answers plain HTTP only from the trusted proxy address. [HTTPS](docs/https.md) has a Compose example of each. `PRKS_TRUSTED_PROXIES` must name only the proxy, as `web` sees it, and the web port must then be reachable only by that proxy: drop the published port and put the proxy on the Compose network with an address of its own. A proxy on the host reaches `web` through Docker's bridge gateway, not from `127.0.0.1`, so `PRKS_TRUSTED_PROXIES=127.0.0.1` does not match it ([HTTPS](docs/https.md) has the Compose example). Anyone who reaches the port from a trusted address can set `X-Forwarded-For` and spread their sign-in attempts over invented addresses.
 
 **Health and stopping.** `GET /healthz` answers 200 while the process runs. `GET /readyz` answers 200 only when the database is reachable, its schema is exactly this image's, setup is complete and the data root is still paired with this database; otherwise 503. Neither shows any detail. On `docker compose stop` (SIGTERM) `web` stops accepting connections and exits, and `worker` claims nothing more and finishes its running job or hands it back, within `stop_grace_period` (30 s).
 

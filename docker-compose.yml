@@ -84,10 +84,15 @@ services:
       PRKS_PUBLIC_ORIGIN: "${PRKS_PUBLIC_ORIGIN:-}"
       PRKS_TRUSTED_PROXIES: "${PRKS_TRUSTED_PROXIES:-}"
       PRKS_HTTP_THREADS: "${PRKS_HTTP_THREADS:-}"
-      # PRKS's own TLS (docs/https.md): paths inside the container, mounted
-      # by an override file. Empty serves plain HTTP.
-      PRKS_TLS_CERT_FILE: "${PRKS_TLS_CERT_FILE:-}"
-      PRKS_TLS_KEY_FILE: "${PRKS_TLS_KEY_FILE:-}"
+      # Password sign-in needs HTTPS here: web binds every container
+      # interface, so it is never loopback-only. By default PRKS serves TLS
+      # itself from PRKS_TLS_DIR. Behind an HTTPS proxy set both to empty and
+      # set PRKS_PUBLIC_ORIGIN and PRKS_TRUSTED_PROXIES (docs/https.md).
+      PRKS_TLS_CERT_FILE: "${PRKS_TLS_CERT_FILE-/run/prks-tls/cert.pem}"
+      PRKS_TLS_KEY_FILE: "${PRKS_TLS_KEY_FILE-/run/prks-tls/key.pem}"
+    volumes:
+      - "${PRKS_DATA_DIR:-./data}:/data"
+      - "${PRKS_TLS_DIR:-./secrets/tls}:/run/prks-tls:ro"
     ports:
       - "${PRKS_PUBLISH_HOST:-127.0.0.1}:${PRKS_PUBLISH_PORT:-8080}:8080"
     healthcheck:

@@ -398,7 +398,7 @@ class CsrfTests(AdmissionTestCase):
         self.assertEqual(self.call("GET", "/api/session", cookies=self.cookies).status, 200)
 
     def test_public_https_origin(self) -> None:
-        self.serve(self.settings(public_origin=("https", "prks.example", None)))
+        self.serve(self.settings(public_origin=("https", "prks.example", None), trusted_proxies=TrustedProxies.parse("127.0.0.1")))
         login = self.sign_in(host="prks.example", origin="https://prks.example")
         self.assertEqual(login.status, 200, login.raw)
         cookies = {"__Host-prks_session": login.cookies["__Host-prks_session"]["value"]}
@@ -419,26 +419,94 @@ class ProxyTests(AdmissionTestCase):
         ("X-Forwarded-Host", "evil.example"),
         ("X-Forwarded-Proto", "https"),
         ("Forwarded", "for=203.0.113.9;host=evil.example;proto=https"),
+        ("X-Real-IP", "203.0.113.9"),
     ]
+    HTTPS = {"host": "prks.example", "origin": "https://prks.example"}
 
-    def test_an_untrusted_peer_cannot_choose_its_address(self) -> None:
+    def behind_proxy(self, trusted: str) -> None:
+        self.serve(self.settings(
+            public_origin=("https", "prks.example", None), trusted_proxies=TrustedProxies.parse(trusted),
+        ))
+
+    def test_forwarded_headers_cannot_enable_plain_http(self) -> None:
+        # Each one alone means a proxy is in between: plain HTTP is then no
+        # longer the loopback exception, so it is refused, not trusted.
         self.serve()
-        self.sign_in("Nobody", headers=self.SPOOF)
-        self.assertEqual(sorted(self.attempts()), ["acct:nobody", "ip:127.0.0.1"])
+        cookies = self.session_cookie()
+        before = self.attempts()
+        for header in self.SPOOF:
+            with self.subTest(header=header[0]):
+                self.assert_refused(self.sign_in("Nobody", headers=[header]), 403, "https_required")
+                self.assert_refused(
+                    self.call("GET", "/api/session", cookies=cookies, headers=[header]), 403, "https_required"
+                )
+                self.assert_refused(self.add_tag(cookies, headers=[header]), 403, "https_required")
+        self.assertEqual(self.attempts(), before)
 
     def test_a_trusted_proxy_forwards_the_address(self) -> None:
-        self.serve(self.settings(trusted_proxies=TrustedProxies.parse("127.0.0.1")))
-        self.sign_in("Nobody", headers=[("X-Forwarded-For", "198.51.100.1, 203.0.113.9")])
+        self.behind_proxy("127.0.0.1")
+        res = self.sign_in("Nobody", headers=[("X-Forwarded-For", "198.51.100.1, 203.0.113.9")], **self.HTTPS)
+        self.assertEqual(res.status, 401, res.raw)
         self.assertEqual(sorted(self.attempts()), ["acct:nobody", "ip:203.0.113.9"])
 
+    def test_behind_a_proxy_only_the_proxy_gets_plain_http(self) -> None:
+        # The process trusts 192.0.2.10 only; this test's peer is 127.0.0.1,
+        # a direct connection past the proxy.
+        self.behind_proxy("192.0.2.10")
+        for headers in ([], self.SPOOF):
+            with self.subTest(headers=bool(headers)):
+                self.assert_refused(self.sign_in(headers=headers, **self.HTTPS), 403, "https_required")
+                self.assert_refused(self.call("GET", "/api/session", headers=headers, **self.HTTPS), 403,
+                                    "https_required")
+        self.assertEqual(sorted(self.attempts()), [])
+
     def test_forwarded_headers_never_set_the_expected_origin(self) -> None:
-        for trusted in ("", "127.0.0.1"):
-            with self.subTest(trusted=trusted):
-                self.serve(self.settings(trusted_proxies=TrustedProxies.parse(trusted)))
-                cookies = self.session_cookie()
-                for origin in ("https://evil.example", f"https://127.0.0.1:{self.port}"):
-                    res = self.add_tag(cookies, origin=origin, headers=self.SPOOF)
-                    self.assert_refused(res, 403, "origin_not_allowed")
+        self.behind_proxy("127.0.0.1")
+        session = self.sign_in(**self.HTTPS).cookies["__Host-prks_session"]["value"]
+        cookies = {"__Host-prks_session": session}
+        for origin in ("https://evil.example", f"https://127.0.0.1:{self.port}"):
+            res = self.add_tag(cookies, host="prks.example", origin=origin, headers=self.SPOOF)
+            self.assert_refused(res, 403, "origin_not_allowed")
+
+
+class PlainHttpBoundaryTests(AdmissionTestCase):
+    def request(self, peer: str, *, headers: Optional[list[tuple[str, str]]] = None,
+                scheme: str = "http") -> Any:
+        return session_api.HttpRequest(
+            method="GET", path="/api/session", headers=Headers(headers or []), peer=peer,
+            request_host=("127.0.0.1", self.port), scheme=scheme, parse_origin=parse_request_origin,
+            read_json=lambda: {},
+        )
+
+    def test_a_non_loopback_plain_http_peer_is_refused(self) -> None:
+        auth = require(self.serve())
+        for peer in ("192.0.2.7", "10.8.0.2", "::ffff:192.0.2.7", "fe80::1%eth0", "not-an-address"):
+            with self.subTest(peer=peer):
+                outcome = session_api.handle(auth, self.request(peer))
+                assert isinstance(outcome, session_api.Reply)
+                self.assertEqual((outcome.status, outcome.body["error"]), (403, "https_required"))
+        for peer in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+            with self.subTest(peer=peer):
+                outcome = session_api.handle(auth, self.request(peer))
+                assert isinstance(outcome, session_api.Reply)
+                self.assertEqual(outcome.status, 401)  # past the transport check, then not signed in
+
+    def test_https_served_by_prks_is_accepted_from_any_peer(self) -> None:
+        auth = require(self.serve())
+        outcome = session_api.handle(auth, self.request("192.0.2.7", scheme="https"))
+        assert isinstance(outcome, session_api.Reply)
+        self.assertEqual(outcome.status, 401)
+
+    def test_a_proxy_peer_must_be_trusted(self) -> None:
+        auth = require(self.serve(self.settings(
+            public_origin=("https", "prks.example", None), trusted_proxies=TrustedProxies.parse("192.0.2.10"),
+        )))
+        refused = session_api.handle(auth, self.request("192.0.2.11", headers=[("X-Forwarded-Proto", "https")]))
+        assert isinstance(refused, session_api.Reply)
+        self.assertEqual((refused.status, refused.body["error"]), (403, "https_required"))
+        trusted = session_api.handle(auth, self.request("192.0.2.10"))
+        assert isinstance(trusted, session_api.Reply)
+        self.assertEqual(trusted.status, 401)
 
 
 class LoopbackOwnerTests(AdmissionTestCase):

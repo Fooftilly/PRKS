@@ -78,12 +78,19 @@ class PostgresComposeFileTests(unittest.TestCase):
         self.assertIn("/readyz", web)
         self.assertIn('PRKS_EMBEDDED_WORKER: "0"', web)
 
-    def test_web_passes_its_own_tls_and_probes_https_with_it(self) -> None:
+    def test_web_serves_its_own_tls_by_default_and_probes_https_with_it(self) -> None:
+        # web binds every container interface, so plain HTTP is never the
+        # loopback exception: TLS is on unless an operator names a proxy.
         web = _service(self.text, "web")
+        self.assertIn('PRKS_TLS_CERT_FILE: "${PRKS_TLS_CERT_FILE-/run/prks-tls/cert.pem}"', web)
+        self.assertIn('PRKS_TLS_KEY_FILE: "${PRKS_TLS_KEY_FILE-/run/prks-tls/key.pem}"', web)
+        self.assertIn('"${PRKS_TLS_DIR:-./secrets/tls}:/run/prks-tls:ro"', web)
+        self.assertIn('"${PRKS_DATA_DIR:-./data}:/data"', web)
+        example = _read(".env.example")
         for name in ("PRKS_TLS_CERT_FILE", "PRKS_TLS_KEY_FILE"):
             with self.subTest(variable=name):
-                self.assertIn(f'{name}: "${{{name}:-}}"', web)
-                self.assertRegex(_read(".env.example"), rf"(?m)^{name}=$")
+                # An active empty line would turn TLS off for everyone who copies the file.
+                self.assertNotRegex(example, rf"(?m)^{name}=")
         self.assertIn("os.environ.get('PRKS_TLS_CERT_FILE', '').strip()", web)
         self.assertIn("('https' if tls else 'http') + '://127.0.0.1:8080/readyz'", web)
 

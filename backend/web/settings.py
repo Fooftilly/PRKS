@@ -50,6 +50,11 @@ def _no_passphrase() -> str:
     raise ValueError("encrypted private key")
 
 
+def tls_configured(env: Mapping[str, str]) -> bool:
+    """Whether ``env`` asks for PRKS's own TLS; :meth:`HttpServerSettings.from_env` checks the pair."""
+    return bool(env.get(ENV_TLS_CERT_FILE, "").strip() or env.get(ENV_TLS_KEY_FILE, "").strip())
+
+
 def _tls_files(env: Mapping[str, str]) -> tuple[Optional[str], Optional[str]]:
     cert = env.get(ENV_TLS_CERT_FILE, "").strip()
     key = env.get(ENV_TLS_KEY_FILE, "").strip()

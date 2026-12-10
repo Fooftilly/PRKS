@@ -11,7 +11,10 @@ PRKS can be reached over HTTPS in two ways:
   manage (an internal CA, or one your router or `mkcert` issues). PRKS does
   not obtain or renew certificates.
 
-Do not expose PRKS over plain HTTP beyond a trusted network.
+Password sign-in requires one of these two, or a direct run bound to a
+loopback address with no proxy (`docs/login-security.md`, "HTTPS is required
+beyond loopback"). PRKS refuses to start otherwise, and Docker Compose always
+needs one of them.
 
 ## PRKS's own TLS
 
@@ -66,21 +69,12 @@ python prks_app.py --host 0.0.0.0
 
 ### In Docker Compose
 
-`docker-compose.yml` passes both variables to `web`, and its health check
-switches to `https` when they are set. The files must be inside the container,
-so mount them with an override file next to `docker-compose.yml` (Compose
-reads `docker-compose.override.yml` by itself):
-
-```yaml
-# docker-compose.override.yml
-services:
-  web:
-    volumes:
-      - ./secrets/tls:/run/prks-tls:ro
-    environment:
-      PRKS_TLS_CERT_FILE: /run/prks-tls/cert.pem
-      PRKS_TLS_KEY_FILE: /run/prks-tls/key.pem
-```
+This is the default. `docker-compose.yml` mounts the host directory
+`PRKS_TLS_DIR` (default `./secrets/tls`) read-only at `/run/prks-tls` in
+`web` and sets `PRKS_TLS_CERT_FILE=/run/prks-tls/cert.pem` and
+`PRKS_TLS_KEY_FILE=/run/prks-tls/key.pem`. Its health check speaks `https`.
+Put `cert.pem` and `key.pem` there (README.md, "Docker", has an `mkcert`
+example). Without them `web` refuses to start and names the files.
 
 Keep the files under `secrets/`, which Git and Docker builds ignore, never in
 a tracked directory. The `web` container runs as `UID`:`GID` from `.env`, so
@@ -96,10 +90,12 @@ reaches, and is told about the proxy:
 - `PRKS_PUBLIC_ORIGIN`: the address browsers use, such as
   `https://prks.example.org`. Cookies become `Secure`, and the cross-site
   check expects this origin.
-- `PRKS_TRUSTED_PROXIES`: Caddy's address only. PRKS believes
-  `X-Forwarded-For` only from it, for the sign-in attempt limits. Anyone else
-  who can reach the PRKS port from that address could spread sign-in attempts
-  over invented addresses, so nothing else may reach it.
+- `PRKS_TRUSTED_PROXIES`: Caddy's address only. It is required: PRKS
+  answers plain HTTP only from these addresses (403 `https_required` for any
+  other peer), and believes `X-Forwarded-For` only from them, for the sign-in
+  attempt limits. Anyone else who can reach the PRKS port from that address
+  could spread sign-in attempts over invented addresses, so nothing else may
+  reach it.
 
 Caddy forwards the browser's `Host` header unchanged, and overwrites any
 `X-Forwarded-For` a client sends (it trusts no upstream proxy by default), so
@@ -123,6 +119,9 @@ services:
     environment:
       PRKS_PUBLIC_ORIGIN: https://prks.example.org
       PRKS_TRUSTED_PROXIES: 172.31.250.2
+      # Caddy holds the certificate; web speaks plain HTTP to Caddy only.
+      PRKS_TLS_CERT_FILE: ""
+      PRKS_TLS_KEY_FILE: ""
 
   caddy:
     # Pin a digest, as docker-compose.yml pins PostgreSQL.
@@ -177,11 +176,11 @@ Caddy an address that is its alone.
 
 Caddy on the host works for a **direct run** of PRKS (no Docker): run
 `python prks_app.py --host 127.0.0.1`, point `reverse_proxy` at
-`127.0.0.1:8080`, and set `PRKS_TRUSTED_PROXIES=127.0.0.1`. PRKS then sees
+`127.0.0.1:8080`, and set `PRKS_PUBLIC_ORIGIN` and `PRKS_TRUSTED_PROXIES=127.0.0.1`. PRKS then sees
 Caddy's connections from `127.0.0.1`, and believes Caddy's `X-Forwarded-For`
 (`tests/pg/test_http_admission.py`, `ProxyTests`, checks exactly this
 topology). Every local process can also reach the port as a trusted proxy, so
 use this only on a machine you alone control.
 
-Do not combine the two: with Caddy in front, leave `PRKS_TLS_CERT_FILE` and
-`PRKS_TLS_KEY_FILE` unset.
+Do not combine the two: with Caddy in front, set `PRKS_TLS_CERT_FILE` and
+`PRKS_TLS_KEY_FILE` to empty (Compose) or leave them unset (direct run).

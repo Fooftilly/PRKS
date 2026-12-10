@@ -57,6 +57,7 @@ READ_MARKDOWN_FILES = frozenset({
     "docs/b5-browser-baselines.md",
     "docs/configuration-reference.md",
     "docs/frontend-migration-boundaries.md",
+    "docs/https.md",
     "docs/local-first-rollout-status.md",
     "docs/local-first-sync.md",
     "docs/login-security.md",

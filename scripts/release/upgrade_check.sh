@@ -13,9 +13,16 @@ name="prks-upgrade-${GITHUB_RUN_ID:-$$}-${GITHUB_RUN_ATTEMPT:-1}"
 database="${name}-db"
 network="${name}-net"
 volume="${name}-data"
-url="http://127.0.0.1:18081"
+url="https://127.0.0.1:18081"
 jar="$(mktemp)"
 sign_in="$(mktemp)"
+tls="$(mktemp -d)"
+# shellcheck source=scripts/ci/disposable_tls.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../ci/disposable_tls.sh"
+# The images run as user 1000, not the runner, so this throwaway key is
+# world-readable. They bind every interface, so they must serve HTTPS.
+disposable_tls "$tls" 644
+curl() { command curl --cacert "$tls/cert.pem" "$@"; }
 cleanup() {
   rc=$?
   if [[ "$rc" -ne 0 ]]; then
@@ -26,6 +33,7 @@ cleanup() {
   docker network rm "$network" >/dev/null 2>&1 || true
   docker volume rm "$volume" >/dev/null 2>&1 || true
   rm -f "$jar" "$sign_in"
+  rm -rf "$tls"
 }
 trap cleanup EXIT
 
@@ -50,6 +58,8 @@ docker run --rm --user 0 --volume "$volume:/data" --entrypoint chown "$old" 1000
 start() {
   docker run -d --name "$name" --network "$network" --publish 127.0.0.1:18081:8080 \
     --volume "$volume:/data" --env PRKS_STORAGE=/data \
+    --volume "$tls:/run/prks-tls:ro" \
+    --env PRKS_TLS_CERT_FILE=/run/prks-tls/cert.pem --env PRKS_TLS_KEY_FILE=/run/prks-tls/key.pem \
     --env PRKS_DATABASE_URL="postgresql://prks:${db_secret}@db:5432/prks" \
     "$1" >/dev/null
 }
