@@ -20367,7 +20367,7 @@
       },
       "PasswordRefusal": {
         "additionalProperties": false,
-        "description": "A new password the policy refused.",
+        "description": "A new password the policy refused, or the current password given as the new one.",
         "properties": {
           "error": {
             "const": "password_refused",
@@ -20381,7 +20381,8 @@
               "password_too_short",
               "password_too_long",
               "password_common",
-              "password_context"
+              "password_context",
+              "password_unchanged"
             ],
             "title": "Reason",
             "type": "string"

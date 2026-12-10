@@ -90,6 +90,8 @@ describe('SettingsAccount', () => {
       'This password is on a list of breached passwords. Choose another.'],
     [{ status: 400, body: { error: 'password_refused', reason: 'password_context' } }, '#prks-account-new-error',
       'This password is too close to the login, a name or PRKS. Choose another.'],
+    [{ status: 400, body: { error: 'password_refused', reason: 'password_unchanged' } }, '#prks-account-new-error',
+      'This is your current password. Choose a new one.'],
   ])('shows a refusal by its field', async (change, field, message) => {
     answers(change)
     const wrapper = await mountPanel()

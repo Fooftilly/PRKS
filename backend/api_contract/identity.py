@@ -79,13 +79,13 @@ class PasswordChanged(BaseModel):
 
 
 class PasswordRefusal(BaseModel):
-    """A new password the policy refused."""
+    """A new password the policy refused, or the current password given as the new one."""
 
     model_config = _FORBID
     error: Literal["password_refused"]
     reason: Literal[
         "password_empty", "password_invalid", "password_too_short", "password_too_long",
-        "password_common", "password_context",
+        "password_common", "password_context", "password_unchanged",
     ]
 
 

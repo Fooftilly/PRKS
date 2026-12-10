@@ -44,7 +44,7 @@ from argon2 import PasswordHasher
 
 from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
-from backend.domain.identity import bootstrap_tokens, password_policy, passwords, root_pairing, sessions
+from backend.domain.identity import bootstrap_tokens, password_policy, root_pairing, sessions
 from backend.domain.identity.bootstrap_tokens import BootstrapToken
 from backend.domain.identity.errors import RootPairingRefused
 from backend.domain.identity.sessions import NewSession
@@ -109,7 +109,7 @@ class SetupRequest:
     token: BootstrapToken
     login: str
     display_name: str
-    password: str = field(repr=False)
+    password: password_policy.NewPassword
     library_name: str
 
 
@@ -156,14 +156,12 @@ def parse_request(data: object) -> SetupRequest:
         raise SetupInputError("invalid", "login") from None
     display_name = _text(data.get("display_name"), "display_name", required=False) or login
     library_name = _text(data.get("library_name"), "library_name", required=False) or DEFAULT_LIBRARY_NAME
-    password = data.get("password")
     try:
-        password_policy.check_new_password(
-            password, context=password_policy.context_words(login, display_name, library_name)
+        password = password_policy.check_new_password(
+            data.get("password"), context=password_policy.context_words(login, display_name, library_name)
         )
     except password_policy.PasswordRefused as exc:
         raise SetupInputError(_PASSWORD_REASONS[exc.reason], "password") from None
-    assert isinstance(password, str)
     return SetupRequest(token, login, display_name, password, library_name)
 
 
@@ -410,7 +408,7 @@ class SetupPhase:
             login_name=request.login,
             display_name=request.display_name,
             library_name=request.library_name,
-            password_hash=passwords.hash_password(request.password, hasher=self._hasher),
+            password_hash=password_policy.hash_new_password(request.password, hasher=self._hasher),
         )
         with self._settle:
             # Under the config lock, so no choice interleaves with the claim,

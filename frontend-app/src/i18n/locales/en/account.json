@@ -5,6 +5,7 @@
     "tooLong": "This password is too long.",
     "common": "This password is on a list of breached passwords. Choose another.",
     "context": "This password is too close to the login, a name or PRKS. Choose another.",
+    "unchanged": "This is your current password. Choose a new one.",
     "invalid": "This password cannot contain control characters such as a tab or a line break.",
     "required": "Enter a password."
   }

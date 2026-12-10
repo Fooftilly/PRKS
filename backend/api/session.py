@@ -23,9 +23,10 @@ either runs the route (:class:`Admitted`) or sends the :class:`Reply`.
   (:func:`credentials.change_password`). 200 ends every session of the user
   and sets a new ``prks_session`` for this browser; 403
   ``current_password_invalid``; 400 ``password_refused`` with the policy
-  ``reason``; 409 ``password_changed`` when another change won; 429
-  ``too_many_attempts`` with ``Retry-After`` (the login limiter's account
-  and address keys).
+  ``reason`` (``password_unchanged`` for the current password); 401 when
+  the session ended before the write; 409 ``password_changed`` when another
+  change won; 429 ``too_many_attempts`` with ``Retry-After`` (the user's
+  ``reauth:`` limiter key, apart from sign-in attempts).
 
 In loopback-owner mode there is no login, logout or password change (404);
 every request acts as the owner.
@@ -483,13 +484,9 @@ def _change_password(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answe
         return data
     if not isinstance(data, dict):
         return _error(400, "invalid_request")
-    try:
-        client = _client(auth, request)
-    except ValueError:
-        return _error(400, "invalid_request")
     result = credentials.change_password(
         auth.db, session, data.get("current_password"), data.get("new_password"),
-        client=client, limits=auth.settings.limits, idle=auth.settings.idle, hasher=auth.hasher,
+        limits=auth.settings.limits, idle=auth.settings.idle, hasher=auth.hasher,
     )
     if result.outcome is ChangeOutcome.THROTTLED:
         return _error(429, result.outcome.value, (("Retry-After", str(result.retry_after_seconds or 1)),))
@@ -504,13 +501,15 @@ def _change_password(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answe
 def _identity_route(auth: WebAuth, request: HttpRequest) -> Optional[Outcome]:
     path, method = request.path, request.method
     if path == SESSION_PATH:
-        return _get_session(auth, request) if method in _READ_METHODS else _error(405, "method_not_allowed")
+        if method not in _READ_METHODS:
+            return _error(405, "method_not_allowed", (("Allow", "GET, HEAD"),))
+        return _get_session(auth, request)
     if path not in (LOGIN_PATH, LOGOUT_PATH, PASSWORD_PATH):
         return None
     if auth.mode is AuthMode.LOOPBACK_OWNER:
         return _error(404, "not_found")
     if method != "POST":
-        return _error(405, "method_not_allowed")
+        return _error(405, "method_not_allowed", (("Allow", "POST"),))
     if path == PASSWORD_PATH:
         return _change_password(auth, request)
     return _login(auth, request) if path == LOGIN_PATH else _logout(auth, request)

@@ -4870,7 +4870,7 @@ export interface components {
              */
             new_password: string;
         };
-        /** @description A new password the policy refused. */
+        /** @description A new password the policy refused, or the current password given as the new one. */
         PasswordRefusal: {
             /**
              * Error
@@ -4881,7 +4881,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "password_empty" | "password_invalid" | "password_too_short" | "password_too_long" | "password_common" | "password_context";
+            reason: "password_empty" | "password_invalid" | "password_too_short" | "password_too_long" | "password_common" | "password_context" | "password_unchanged";
         };
         /** @description One stored annotation as the viewer creates it: the canonical columns and its geometry keys. */
         PdfAnnotation: {
