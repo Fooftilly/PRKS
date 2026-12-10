@@ -2450,6 +2450,72 @@ class OfflineFoundationTests(unittest.TestCase):
             except Exception:
                 pass
 
+    def test_without_writable_browser_storage_saved_annotations_still_show(self):
+        """Without the durable queue markup is read-only, but the page still
+        loads the saved annotations, also those the PDF bytes do not hold."""
+        server, page, context, _collector = self._start()
+        work_a = server.ids["work_a"]
+        pdf_post = "/api/works/%s/pdf" % work_a
+
+        def refuse_pdf_save(route):
+            if route.request.method == "POST" and urlparse(route.request.url).path == pdf_post:
+                route.fulfill(status=503, content_type="application/json", body='{"error":"held"}')
+                return
+            route.fallback()
+
+        page.route("**/api/works/**", refuse_pdf_save)
+        _wait_sw_active(page)
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        page.wait_for_function(_PDF_WORK_CAPABLE_ONLINE_JS, timeout=30000)
+        _wait_pdf_markup_tools_settled(page)
+        _commit_pdf_highlight(page)
+        ann_id = _only_viewer_annotation_id(page)
+        _wait_server_annotation(page, work_a, ann_id)
+        _drain_durable(page)
+
+        page.add_init_script("""(() => {
+            let sync;
+            Object.defineProperty(window, 'prksSync', {
+                configurable: true,
+                get() { return sync; },
+                set(value) {
+                    if (value && value.store) value.store.isAvailable = async () => false;
+                    sync = value;
+                },
+            });
+        })();""")
+        page.reload(wait_until="domcontentloaded")
+        _wait_pdf_viewer(page)
+        page.wait_for_function(
+            """() => {
+                const pdf = %s;
+                return !!(pdf && pdf.annotationMutationReason === 'online_read_only'
+                    && pdf.annotationBaseReady);
+            }""" % _FOCUSED_PDF,
+            timeout=30000,
+        )
+        self.assertEqual(_pdf_mode(page), "preview")
+        self.assertFalse(_pdf_markup_tools_available(page))
+        page.wait_for_function(
+            """(annId) => {
+                const v = %s;
+                return !!(v && typeof v.getAnnotations === 'function'
+                    && (v.getAnnotations() || []).some(a => String(a.id) === annId));
+            }""" % _FOCUSED_VIEWER,
+            arg=ann_id,
+            timeout=30000,
+        )
+        page.wait_for_function(
+            """() => {
+                const ctx = window.prksGetFocusedTabContext();
+                const el = ctx && ctx.root && ctx.root.querySelector('.work-annotation-sync-status__label');
+                return !!el && el.textContent === 'Read-only · browser storage unavailable';
+            }""",
+            timeout=30000,
+        )
+        page.unroute("**/api/works/**", refuse_pdf_save)
+
     def test_transport_failure_while_browser_stays_online_goes_offline_and_recovers(self):
         """Server-unreachable while navigator.onLine remains true: an ordinary
         prksRequest() transport failure must flip the runtime offline without

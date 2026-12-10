@@ -2185,23 +2185,15 @@
                      * repopulates. Do not invent a partial snapshot. */
                     return true;
                 }
-                const present = result.present !== false && !!result.annotation;
-                /* Shared ordering rule (#1425, #1074): the snapshot holds this
-                 * annotation's revision (its row, or its deletion tombstone), and
-                 * an ACK older than that is superseded -- the body and revision it
-                 * carries would undo another device's newer edit. An equal
-                 * revision cannot turn a live annotation into a deleted one. An id
-                 * the snapshot does not name is proven by the snapshot's read
-                 * order; an unproven snapshot is dropped for re-hydration. */
-                const heldRow = snap.annotations.find(row => row && row.annotation_id === annotationId);
-                const tombstones = snap.known_absent;
-                const tombstone = isRow(tombstones) ? tombstones[annotationId] : undefined;
-                const held = heldRow && reconcileCore.isRevision(heldRow.revision)
-                    ? { revision: heldRow.revision, present: true }
-                    : (reconcileCore.isRevision(tombstone) ? { revision: tombstone, present: false } : null);
+                /* Shared ordering rule (#1425, #1074): an ACK older than what the
+                 * snapshot holds for this annotation (its row or its tombstone)
+                 * would undo another device's newer edit. An id the snapshot does
+                 * not name is proven by the snapshot's read order; an unproven
+                 * snapshot is dropped for re-hydration. */
+                const present = reconcileCore.annotationAckPresent(result);
+                const held = reconcileCore.heldAnnotation(snap, String(annotationId));
                 if (held) {
-                    if (superseded(result.server_revision, held.revision)) return true;
-                    if (held.revision === result.server_revision && held.present && !present) return true;
+                    if (reconcileCore.annotationAckSuperseded(held, result)) return true;
                 } else {
                     const plan = reconcileCore.planAck({
                         ackRevision: result.server_revision,
@@ -2219,50 +2211,10 @@
                      * would find nothing to supersede it and revive the row. */
                     if (plan !== 'apply' && !(plan === 'unchanged' && !present)) return true;
                 }
-                let nextItems = snap.items.filter(function (item) {
-                    if (!item || typeof item !== 'object') return true;
-                    const itemId = item.id || item.uuid || item.annotationId || item.annotation_id;
-                    return String(itemId) !== String(annotationId);
-                });
-                if (present) nextItems = nextItems.concat([result.annotation]);
-                const annotations = snap.annotations.filter(function (row) {
-                    return !(row && row.annotation_id === annotationId);
-                });
-                /** @type {Record<string, unknown>} */
-                const knownAbsent = Object.assign({}, snap.known_absent || {});
-                if (present) {
-                    annotations.push({
-                        annotation_id: annotationId,
-                        revision: result.server_revision,
-                    });
-                    delete knownAbsent[annotationId];
-                } else {
-                    knownAbsent[annotationId] = result.server_revision;
-                }
-                annotations.sort(function (a, b) {
-                    return String(a.annotation_id).localeCompare(String(b.annotation_id));
-                });
-                const nextSnap = Object.assign({}, snap, {
-                    items: nextItems,
-                    annotations: annotations,
-                    known_absent: knownAbsent,
-                });
-                // Patch the ACKed annotation body, but do not relabel the cached
-                // object as a newer coherent snapshot unless generation continuity
-                // proves no unseen set changes (cached gen + 1 === ACK gen) and the
-                // ACK changed something (changed:false cannot own a gen increment).
-                if (isSafeInteger(result.canonical_annotation_set_revision)) {
-                    const nextGen = result.canonical_annotation_set_revision;
-                    const prevGen = isSafeInteger(snap.canonical_annotation_set_revision)
-                        ? snap.canonical_annotation_set_revision
-                        : null;
-                    if (prevGen === null || nextGen === prevGen) {
-                        nextSnap.canonical_annotation_set_revision = nextGen;
-                    } else if (result.changed === true && nextGen === prevGen + 1) {
-                        nextSnap.canonical_annotation_set_revision = nextGen;
-                    }
-                    // else: keep snap.canonical_annotation_set_revision unchanged
-                }
+                const setRevision = reconcileCore.annotationSetAfterAck(snap.canonical_annotation_set_revision, result);
+                const nextSnap = Object.assign({}, snap, reconcileCore.applyAnnotationAck({
+                    items: snap.items, annotations: snap.annotations, known_absent: snap.known_absent,
+                }, result), setRevision === null ? {} : { canonical_annotation_set_revision: setRevision });
                 if (!await cachePatchedEntity(kind, id, nextSnap, token, envelope)) {
                     return false;
                 }

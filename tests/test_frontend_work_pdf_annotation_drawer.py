@@ -209,16 +209,43 @@ class WorkPdfAnnotationDrawerTests(unittest.TestCase):
             r"renderAnnotationFallbackList\(effective, docId \|\| 'DB', workId, ctx\);",
         )
         decide = PDF[
-            PDF.index("let nextList = ackList.filter")
-            : PDF.index("void maybeCatchUpMaterialization();", PDF.index("let nextList = ackList.filter"))
+            PDF.index("window.prksAdoptServerPdfAnnotation(runtime, ack);")
+            : PDF.index("void maybeCatchUpMaterialization();", PDF.index("window.prksAdoptServerPdfAnnotation(runtime, ack);"))
         ]
-        self.assertNotIn("renderAnnotationFallbackList(nextList", decide)
         resolved = decide.index("await window.prksSync.resolveConflict")
         refreshed = decide.index("await window.prksRefreshPendingPdfAnnotations();")
         projected = decide.index("await restoreEffectiveViewerAnnotations()")
         self.assertLess(resolved, refreshed)
         self.assertLess(refreshed, projected)
         self.assertIn("window.prksEffectiveWorkAnnotations(ackItems, String(workId))", decide[projected:])
+
+    def test_a_bodyless_conflict_reads_the_set_again_with_input_locked(self):
+        start = PDF.index("reread = true;")
+        decide = PDF[start : PDF.index("void maybeCatchUpMaterialization();", start)]
+        resolved = decide.index("await window.prksSync.resolveConflict(op, choice);")
+        obliged = decide.index("runtime._annotationCatchUpBlocksMutation = true;", resolved)
+        reread = decide.index("await maybeCatchUpMaterialization();", obliged)
+        self.assertLess(obliged, reread)
+        catch_up = PDF[
+            PDF.index("async function maybeCatchUpMaterialization")
+            : PDF.index("function scheduleStaleSnapshotCatchUp")
+        ]
+        locked = catch_up.index("catchUpLock.setMutationEnabled(false);")
+        read = catch_up.index("await prksRequestAnnotationSnapshot(workId);")
+        adopted = catch_up.index("applyAnnotationSnapshotToRuntime(snapBody, 'DB')")
+        blocked = catch_up.index("runtime._annotationCatchUpBlocksMutation = true;", adopted)
+        shown = catch_up.index("await restoreEffectiveViewerAnnotations({ paintList: true, required: true });")
+        unblocked = catch_up.index("runtime._annotationCatchUpBlocksMutation = false;", shown)
+        self.assertLess(locked, read)
+        self.assertLess(read, adopted)
+        self.assertLess(adopted, blocked)
+        self.assertLess(blocked, shown)
+        self.assertLess(shown, unblocked)
+        self.assertNotIn("replaceAnnotationBaseFromServer", PDF)
+        # A read that fails or is refused keeps the obligation and tries again.
+        kept = catch_up.index("} else if (runtime._annotationCatchUpBlocksMutation && stillLive()) {")
+        self.assertIn("scheduleCatchUpProjectionRetry();", catch_up[kept:])
+        self.assertLess(kept, catch_up.index("// Snapshot never accepted (fetch/apply failed): restore capability."))
 
     def test_popup_session_republishes_the_drawer(self):
         sync = PDF[

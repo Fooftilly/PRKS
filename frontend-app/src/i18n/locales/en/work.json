@@ -172,7 +172,10 @@
     "conflictOne": "Annotation {{id}}… needs a decision. ",
     "conflictAny": "This annotation needs a decision. ",
     "keepServer": "Keep server",
-    "applyMine": "Apply mine"
+    "applyMine": "Apply mine",
+    "readOnlyNoStorage": "Read-only · browser storage unavailable",
+    "unreadable": "Read-only · the PDF's annotations could not be read",
+    "reloading": "Read-only · loading the saved annotations again"
   },
   "notes": {
     "drafting": "Drafting...",

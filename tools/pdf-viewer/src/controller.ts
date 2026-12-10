@@ -57,6 +57,9 @@ type SearchChrome = {
 export class ViewerController {
     readonly ready: Promise<void>;
     private resolveReady!: () => void;
+    readonly annotationsLoaded: Promise<void>;
+    private resolveAnnotationsLoaded!: () => void;
+    private rejectAnnotationsLoaded!: (err: Error) => void;
     private rejectReady!: (err: Error) => void;
     private api: ReadyApi | null = null;
     private annotationListeners = new Set<(event: PrksAnnotationEvent) => void>();
@@ -97,6 +100,20 @@ export class ViewerController {
             this.resolveReady = resolve;
             this.rejectReady = reject;
         });
+        this.annotationsLoaded = new Promise((resolve, reject) => {
+            this.resolveAnnotationsLoaded = resolve;
+            this.rejectAnnotationsLoaded = reject;
+        });
+        // Rejected on destroy even when no projection waits for it.
+        this.annotationsLoaded.catch(() => {});
+    }
+
+    markAnnotationsLoaded() {
+        this.resolveAnnotationsLoaded();
+    }
+
+    failAnnotationsLoaded() {
+        this.rejectAnnotationsLoaded(Object.assign(new Error('annotations unreadable'), { code: 'ANNOTATIONS_UNREADABLE' }));
     }
 
     setUserMutationEnabled(enabled: boolean) {
@@ -289,6 +306,7 @@ export class ViewerController {
         if (this.destroyed || this.api || this.failed) return;
         this.failed = true;
         this.rejectReady(err);
+        this.rejectAnnotationsLoaded(err);
     }
 
     emitAnnotation(event: PrksAnnotationEvent) {
@@ -307,6 +325,7 @@ export class ViewerController {
                 this.destroyed = true;
                 // A host that waits for a region must not wait for a viewer that is gone.
                 this.finishPassageRegion(null);
+                this.rejectAnnotationsLoaded(new Error('viewer destroyed'));
                 this.destroyImpl();
                 this.api = null;
                 this.annotationListeners.clear();
@@ -338,6 +357,7 @@ export class ViewerController {
             undo: () => need().undo(),
             redo: () => need().redo(),
             getAnnotations: () => (this.api ? this.api.getAnnotations() : []),
+            whenAnnotationsLoaded: () => this.annotationsLoaded,
             jumpToAnnotation: (id, pageIndex) => need().jumpToAnnotation(id, pageIndex),
             updateAnnotation: (id, patch) => need().updateAnnotation(id, patch),
             createAnnotation: (pageIndex, annotation) => need().createAnnotation(pageIndex, annotation),

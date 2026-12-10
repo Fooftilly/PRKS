@@ -101,15 +101,56 @@ async function onlineDurableWithBridge() {
     assert.equal(cap.reason, 'online_durable');
 }
 
-async function onlineLegacyWithoutDurable() {
+async function onlineWithoutDurableIsReadOnly() {
     installGlobals({ state: 'online', durable: false });
     const cap = await globalThis.prksResolvePdfAnnotationMutationCapability(
         { id: 'W1', file_path: '/api/assets/AS-a-pdf/content' },
         {}
     );
-    assert.equal(cap.mode, 'work');
+    assert.equal(cap.mode, 'preview');
     assert.equal(cap.durable, false);
-    assert.equal(cap.reason, 'online_legacy');
+    assert.equal(cap.reason, 'online_read_only');
+}
+
+async function aViewerThatCannotReadItsAnnotationsIsReadOnly() {
+    installGlobals({ state: 'online', durable: true });
+    const viewer = {};
+    const runtime = {
+        viewer,
+        unreadableAnnotationViewer: viewer,
+        annotationBaseReady: true,
+        annotationDurableBridgeReady: true,
+        annotationState: { work_id: 'W1', annotations: [], known_absent: {} },
+        annotationCache: { items: [] },
+    };
+    const work = { id: 'W1', file_path: '/api/assets/AS-a-pdf/content' };
+    let cap = await globalThis.prksResolvePdfAnnotationMutationCapability(work, runtime);
+    assert.equal(cap.mode, 'preview');
+    assert.equal(cap.durable, false);
+    assert.equal(cap.reason, 'annotations_unreadable');
+    runtime.viewer = {};
+    cap = await globalThis.prksResolvePdfAnnotationMutationCapability(work, runtime);
+    assert.equal(cap.reason, 'online_durable', 'a new viewer reads again');
+}
+
+async function aReadThatFailsDuringTheCheckMakesItReadOnly() {
+    installGlobals({ state: 'online', durable: true });
+    const viewer = {};
+    const runtime = {
+        viewer,
+        annotationBaseReady: true,
+        annotationDurableBridgeReady: true,
+        annotationState: { work_id: 'W1', annotations: [], known_absent: {} },
+        annotationCache: { items: [] },
+    };
+    globalThis.prksSync.store.isAvailable = async () => {
+        runtime.unreadableAnnotationViewer = viewer;
+        return true;
+    };
+    const cap = await globalThis.prksResolvePdfAnnotationMutationCapability(
+        { id: 'W1', file_path: '/api/assets/AS-a-pdf/content' }, runtime);
+    assert.equal(cap.mode, 'preview');
+    assert.equal(cap.reason, 'annotations_unreadable');
 }
 
 async function offlineNeedsPdfAndBase() {
@@ -233,7 +274,9 @@ async function unresolvedOpsHelper() {
     await onlineAwaitingBaseIsPreview();
     await onlineAwaitingBridgeIsPreview();
     await onlineDurableWithBridge();
-    await onlineLegacyWithoutDurable();
+    await onlineWithoutDurableIsReadOnly();
+    await aViewerThatCannotReadItsAnnotationsIsReadOnly();
+    await aReadThatFailsDuringTheCheckMakesItReadOnly();
     await offlineNeedsPdfAndBase();
     await pendingDeleteBlocks();
     await saveWakesSyncViaChanged();
