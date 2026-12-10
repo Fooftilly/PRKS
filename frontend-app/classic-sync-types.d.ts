@@ -90,8 +90,11 @@ interface PrksSyncStore {
   markDependentsFailed(opId: string): Promise<string[]>
   /** Resolves the number of operations moved to review. */
   advanceEpoch?(epoch: string): Promise<number>
-  resolveConflict?(opId: string, apply: boolean): Promise<unknown>
-  getOperation?(opId: string): Promise<PrksSyncOperation | null>
+  resolveConflict?(
+    opId: string,
+    apply: boolean,
+    beforeDiscard?: (row: PrksSyncOperation) => void,
+  ): Promise<unknown>
   onConflictsChanged?(fn: () => void): () => void
 }
 

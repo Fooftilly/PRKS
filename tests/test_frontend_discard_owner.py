@@ -81,8 +81,15 @@ class DiscardOwnerTests(unittest.TestCase):
                 continue
             with self.subTest(path=path.relative_to(ROOT).as_posix()):
                 self.assertIsNone(STORE_RESOLVE.search(code(path)))
-        self.assertRegex(code(SYNC_RUNTIME), r"row\.status !== 'conflict'\)[^;]*;\s*\}\s*deps\.discardOperation\(op\);\s*\}\s*"
-                                             r"await store\.resolveConflict\(")
+        self.assertRegex(code(SYNC_RUNTIME),
+                         r"await store\.resolveConflict\(op\.op_id, false, row => \{ discardOperation\(row\); \}\);")
+
+    def test_the_discard_runs_inside_the_transaction_that_removes_the_row(self):
+        store = code(FRONTEND_JS / "local-store.js")
+        resolve = store[store.index("function resolveConflict(opId, apply, beforeDiscard)"):]
+        resolve = resolve[: resolve.index("setResult(reapplied);")]
+        self.assertRegex(resolve, r"row\.status !== STATUS_CONFLICT\) throw [^;]*;[\s\S]*"
+                                  r"if \(beforeDiscard\) beforeDiscard\(row\);[\s\S]*s\.delete\(opId\)")
 
     def test_no_conflict_surface_names_the_discard_itself(self):
         for path in production_sources():
