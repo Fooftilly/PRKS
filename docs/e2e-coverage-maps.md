@@ -15,6 +15,7 @@ Per-family KEEP / SPLIT / MOVE decisions (rule in `tests/e2e/AGENTS.md`): which 
 | --- | --- | --- |
 | Coalescing across reload and repeated intent | `tests/browser/run_local_store_selftest.js` owns repeated intent and opposite cancel across a reopened store; `test_post_reload_opposite_edit_cancels_pending` keeps the thin remount → Manage tags boundary for both opposite UI directions (chip remove and picker re-add) | SPLIT |
 | Lost response replays once with the same operation identity | `tests/browser/run_work_tag_sync_selftest.js` proves a transport loss leaves the original envelope pending and replays the exact same `op_id`/envelope; `tests/pg/test_tags_sync.py` `ReplayTests` proves server replay of an existing `op_id` is exact/idempotent | SPLIT → fast layers |
+| `test_missing_work_is_terminal_and_stays_discoverable` (held 2.5 s to prove no retry) | `run_work_tag_sync_selftest.js` answers `ENTITY_NOT_FOUND` for the Work: one request, a second drain sends nothing, the row stays a conflict with attempt 1. `tests/pg/test_tags_sync.py` `test_the_decision_table` proves the server answer | MOVE (saves 9.3 test-seconds per run) |
 
 ## Work-Open
 
