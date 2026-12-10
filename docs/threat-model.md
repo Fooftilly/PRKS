@@ -1,0 +1,371 @@
+# Application threat model
+
+This document is the PRKS application threat model. It names the assets,
+the trust boundaries, the data flows, the threats (STRIDE) and abuse cases,
+the mitigations that exist in code, and the risk that remains. The ASVS 5.0.0
+verification matrix, the proposed exceptions and the ranked remaining work
+are in [`asvs-verification.md`](asvs-verification.md). The rules for writing
+code are in [`secure-coding.md`](secure-coding.md). This document does not
+repeat either of them.
+
+- Assessed commit: `c52979e3d9692fdd8525cc6cb019be13829a90b6` (master,
+  2026-12-10).
+- Method: [OWASP Threat Modeling Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Threat_Modeling_Cheat_Sheet.html),
+  STRIDE per trust boundary, and abuse cases.
+- Each threat has an id (`T-<AREA>-<n>`). The ASVS matrix and issues use
+  these ids.
+
+## 1. How to keep this document current
+
+- A PR that adds or changes a trust boundary, an entry point, an outbound
+  destination, a parser, a secret, a cryptographic primitive or a browser
+  store MUST update the matching rows here and in the ASVS matrix. Its
+  **Security impact** section names the threat ids.
+- A new feature from §3.2 moves from "planned" to "current" in the PR that
+  ships it. That PR adds its mitigations and tests here.
+- Keep one fact in one place. Detailed design stays in the architecture
+  documents that this file links to.
+
+## 2. Scope and deployment models
+
+In scope: the PRKS server process roles (`serve`, `worker`, `migrate`,
+`admin`), the PostgreSQL schema and roles, the data root, the browser
+application and its offline stores, the build and release pipeline.
+
+| Id | Deployment | Network exposure | TLS | Auth mode |
+| --- | --- | --- | --- | --- |
+| D1 | Testing instance (`--testing`) | Loopback only | No | `loopback-owner` |
+| D2 | Direct run, default | Loopback | Optional (`PRKS_TLS_*`) | `session` |
+| D3 | Docker Compose, default | Published on host loopback; `db` on the Compose network | Optional | `session` |
+| D4 | D2 or D3 behind an HTTPS reverse proxy | Network or Internet | At the proxy (`PRKS_PUBLIC_ORIGIN`, `PRKS_TRUSTED_PROXIES`) | `session` |
+| D5 | D2 or D3 with PRKS's own TLS | Network | PRKS (`docs/https.md`) | `session` |
+
+`SECURITY.md` "Security Scope" states which configurations are supported
+beyond a trusted network: D4 and D5 only. Plain HTTP beyond a trusted
+network is out of scope.
+
+Out of scope: native apps (#617, #52), the browser extension and share
+target (#59), the Windows installer (#46), S3 storage (#649), local AI (#53).
+They come after 1.0 (#616). §3.2 still lists MCP (#47) because the 1.0
+architecture must not block a safe design.
+
+## 3. System description
+
+### 3.1 Current components
+
+```mermaid
+flowchart LR
+  subgraph Browser["Browser origin (TB1, TB6)"]
+    UI["Vue + legacy UI"]
+    SW["Service worker"]
+    IDB[("IndexedDB / CacheStorage\noffline Library copy,\npending operations, drafts")]
+  end
+  subgraph Host["Server host"]
+    WEB["serve: Uvicorn + dispatch\n(admission, routes)"]
+    WRK["worker: job runner"]
+    CHILD["child processes:\nPyMuPDF text, page labels, qpdf"]
+    ADM["admin / migrate CLI"]
+    ROOT[("data root:\nmanaged PDFs, derived caches,\nbackups, logs")]
+  end
+  PG[("PostgreSQL 18\nforced RLS")]
+  NET["Internet: Crossref, Open Library,\nYouTube oEmbed, user image URLs"]
+  UI -- "HTTPS or loopback HTTP,\ncookie session (TB1)" --> WEB
+  SW --> WEB
+  UI <--> IDB
+  WEB -- "libpq, role prks (TB2)" --> PG
+  WRK --> PG
+  ADM --> PG
+  WEB -- "StorageBackend (TB3)" --> ROOT
+  WRK --> ROOT
+  WRK -- "argv + files (TB4)" --> CHILD
+  WEB -- "thumbnail render in-process" --> ROOT
+  WEB -- "outbound fetch (TB5)" --> NET
+  WRK --> NET
+```
+
+Trust boundaries:
+
+| Id | Boundary | What crosses it |
+| --- | --- | --- |
+| TB1 | Browser to server (HTTP) | Every request. The server trusts nothing a client sends. |
+| TB2 | Server to PostgreSQL | SQL from the `prks` role. RLS separates Libraries inside the database. |
+| TB3 | Server to data root | Managed bytes through `StorageBackend` and `resolved_child_path`. |
+| TB4 | Server to document parsers | Untrusted PDF and image bytes. Native code (MuPDF, qpdf, Pillow). |
+| TB5 | Server to the Internet | Outbound requests to fixed providers and to user-named public URLs. |
+| TB6 | Browser origin storage | Offline copies, pending operations and drafts on the device. |
+| TB7 | Host operator to PRKS | Admin CLI, environment, secrets files, data root, backups. |
+| TB8 | Supply chain to PRKS | Dependencies, base images, GitHub Actions, development agents. |
+| TB9 | Library to Library | Rows of different Libraries in one database (one Library per instance today). |
+
+### 3.2 Planned functionality in 1.0 scope
+
+| Feature | Owner | New boundaries |
+| --- | --- | --- |
+| Multi-user Libraries, account and membership administration | #310, #1791 | TB1 (more actors), TB9 |
+| MFA | #1782 | TB1 |
+| OCR | #49, #1704 | TB4 (new native parser) |
+| LaTeX compilation | #51, #1707 | TB4 (TeX engine, shell escape) |
+| Web content ingestion, GROBID, Zotero translation | #42, #59 (web inbox), #1705, #1706 | TB5 (arbitrary public URLs), TB4 (HTML and PDF parsers) |
+| Rules and automation | #62 | Jobs acting without a browser session |
+| PDF reader on EmbedPDF 3 | #1762 | Browser-side PDF parser (WebAssembly) |
+| MCP and agent integrations | #47 (after 1.0) | New authenticated client type, delegated tokens |
+
+## 4. Assets and data classification
+
+| Class | Examples | Where | Protection requirements |
+| --- | --- | --- | --- |
+| S1 Secrets | Session and login-device tokens, setup and bootstrap tokens, password hashes, database credentials, TLS private key | Cookies, `prks.sessions` (SHA-256 only), `prks.users`, secrets files, environment | Never logged, never in URLs, never in responses except `Set-Cookie`. Tokens stored as digests. Owner-only files. |
+| S2 Private research content | Works, notes, annotations, PDFs, search terms, Person data, Library names | PostgreSQL, data root, backups, browser stores | Library member access only. No shared cache. Not in logs, issues or metrics. |
+| S3 Account data | Login names, display names, roles, sessions, login devices | PostgreSQL | Instance scope only. Refusals do not reveal existence. |
+| S4 Operational metadata | Request ids, route templates, timings, error types, job states | Logs, `/api/diagnostics/*`, `Server-Timing` | Metadata only (`log_safety.py`). Retention 7 days for the log file by default. |
+| S5 Public | Application code, static assets, OpenAPI schema, citation style catalog | Frontend directory, repository | Integrity only. |
+
+The data root, the database and every backup hold S2 in plain form. PRKS
+does not encrypt data at rest. That is a proposed exception (E5 in
+`asvs-verification.md`): the operator protects the disk, the database volume
+and the backup files.
+
+## 5. Inventories
+
+### 5.1 Authentication pathways
+
+| Pathway | Who | Strength | Controls | Doc |
+| --- | --- | --- | --- | --- |
+| `POST /api/login` | Any account | Password (single factor) | Argon2id, attempt limits by account, address and login device, uniform failure, Origin check | `docs/login-security.md` |
+| Session cookie | Signed-in browser | 256-bit reference token | Server-side row, idle expiry, revocation, Library match | `docs/login-security.md` |
+| `POST /api/setup` | First-run owner | One-time setup token | Single use, expiry, refused-token limit, same-origin check; answers 409 after setup | `docs/admin-bootstrap.md` |
+| `loopback-owner` | Testing instance only | None (loopback peer) | Refuses to start without `--testing` and a loopback bind; refuses non-loopback peers | `docs/login-security.md` |
+| Admin CLI (`python -m backend.domain.identity.admin`, `prks_app.py admin`) | Host operator | Host account and database credential | Root pairing check, start check | `docs/admin-bootstrap.md` |
+| Job worker | `worker` process | Job lease | `RequestContext.for_job`, `authorize()` on the job row | `docs/job-worker.md` |
+
+There is no other pathway. `tests/pg/test_http_authorization_matrix.py`
+fails when an `/api/` route family has no row.
+
+### 5.2 Outbound communication
+
+| Destination | Caller | Trigger | Policy |
+| --- | --- | --- | --- |
+| `api.crossref.org`, `openlibrary.org` (HTTPS) | `backend/domain/works/lookup.py` | Editor asks for DOI or ISBN metadata | Fixed hosts, HTTPS only, no redirects, 8 s total deadline, 2 MiB body |
+| `www.youtube.com/oembed` (HTTPS) | `backend/api/works.py` `fetch_youtube_oembed` | New File YouTube autofill | Fixed host and canonical URL. Follows redirects. 6 s per socket operation, no total deadline, no body bound (T-OUT-3, #1788) |
+| User-named public image URL (HTTP or HTTPS) | `backend/media/person_image.py` | Person portrait miss, saved remote image miss (`/api/remote-images`, only URLs that Library content names) | Public unicast only, address pinned, no redirects, 6 s total deadline, 8 MiB body, content type and format allowlist, pixel limits, re-encode |
+| `www.youtube.com` player frame | Browser | User opens a video Work | CSP `frame-src` |
+| PostgreSQL | All process roles | Always | `PRKS_DATABASE_URL`; TLS only if the operator sets `sslmode` (T-DB-3) |
+
+No other outbound request exists. CSP `connect-src` and `img-src` keep the
+browser to the same origin (and YouTube for oEmbed and the player).
+
+### 5.3 Cryptographic inventory
+
+| Use | Primitive | Implementation | Key or secret | Where it may be used |
+| --- | --- | --- | --- | --- |
+| Password storage | Argon2id, RFC 9106 low-memory profile (t=3, 64 MiB, p=4, 16-byte salt) | `argon2-cffi` via `passwords.py` | Per-hash random salt | Password verification only |
+| Session, login-device, setup and bootstrap tokens | 256-bit `secrets.token_*`; SHA-256 digest at rest; `hmac.compare_digest` | `secret_tokens.py`, `bootstrap_tokens.py` | The token itself | Its own purpose only (typed token classes) |
+| Backup and object integrity | SHA-256 | `hashlib` | None | Integrity against accident, not against a malicious archive author |
+| HTTPS server | TLS 1.2 and 1.3 (Python `ssl`, OpenSSL defaults; no explicit pin) | Uvicorn | Operator's certificate and key (`PRKS_TLS_*`) | Server authentication |
+| HTTPS client | TLS with certificate and host name checks | `ssl.create_default_context()` | System trust store | Outbound requests in §5.2 |
+| Content addresses, ETags, identity keys | SHA-256, `md5()` in one SQL index expression | PostgreSQL, `hashlib` | None | Not security: lookup and cache keys only |
+
+Key handling: PRKS generates no long-term keys. The operator owns the TLS
+key, the database password and the setup token file: owner-only files,
+passed by path (`*_FILE`). Rotation: replace the file and restart. Tokens
+are revoked by sign-out, expiry, account disable or membership removal.
+Argon2id parameter changes need the timing review in
+`docs/login-security.md`.
+
+### 5.4 Uploads, parsers and resource limits
+
+| Input | Who | Limit | Type check | Processing |
+| --- | --- | --- | --- | --- |
+| JSON request body | Any signed-in member | 50 MiB, one object, finite numbers, no lone surrogates | `Content-Type` JSON | `dispatch.read_json_body`, typed contracts |
+| Request head | Anyone | 64 KiB, 100 headers, 15 s to arrive | h11 | `asgi.py` |
+| PDF upload (Processing, Work PDF) | Editor | 2 GiB, `Content-Length` required, idle 30 s, minimum rate 256 KiB/s | `application/pdf` and `%PDF-` | Stored as is; parsed later (below) |
+| Backup restore upload | Owner | 64 GiB (`PRKS_BACKUP_MAX_UPLOAD_BYTES`) | ZIP structure, manifest, hashes | `archive.py` `Limits`: entries, uncompressed size, ratio, free space; never extracted |
+| CSL style import | Owner | 1 MiB, 50 styles | XML, DTD refused, CSL 1.0 | `custom_citation_styles.py` |
+| BibTeX and RIS import | Editor | Field limits (#370) | Parser | `backend/domain/works/` |
+| PDF text extraction | Worker | 300 s wall time, 2 M characters | MuPDF | Child process, environment inherited (T-DOC-2) |
+| PDF native page labels | Worker and web | Timeout | MuPDF | Child process |
+| PDF linearization | Worker | `QPDF_TIMEOUT_SECONDS` | qpdf | Child process, fixed argv |
+| PDF thumbnail render | Web request thread | Scale clamp only; no deadline, no memory bound | MuPDF | In the web process (T-DOC-1) |
+| Remote image | Editor (fill), reader (uncached) | 8 MiB, 25 Mpx, 12 000 px edge | Content type and Pillow format allowlist | In the web process; re-encoded to WebP or JPEG |
+| Requests waiting for a thread | Anyone | `PRKS_HTTP_THREADS` x 8, then 503 | | `asgi.py` |
+| Login attempts | Anyone | 5 per account, 20 per address, 5 per device in 15 min | | `login_limiter.py` |
+
+Expensive work that is not bounded per user: search, thumbnail rendering,
+remote image fills and client error reports (T-API-4, #1780).
+
+## 6. Threats by area
+
+Status words: **Mitigated** (control in code, with a test that fails
+without it), **Partial**, **Open** (no control yet), **Accepted** (proposed
+exception, needs maintainer decision), **Planned** (feature not built).
+
+### 6.1 Authentication, accounts and sessions (TB1)
+
+| Id | STRIDE | Threat | Mitigation in code | Verification | Status | Owner |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-AUTH-1 | S | Password guessing and credential stuffing | Attempt limits by account, address (`/64`), device; device tokens keep the owner in | `tests/pg/test_login_limiter.py`, `test_login.py` | Mitigated | |
+| T-AUTH-2 | I | Account enumeration by answer or timing | Uniform `invalid_credentials`; dummy Argon2id work | `tests/pg/test_login.py` | Mitigated (Argon2 parameter change caveat) | #1781 |
+| T-AUTH-3 | S | Weak, common or breached passwords | Non-empty, 1024-byte maximum only | None | Open | #1781 |
+| T-AUTH-4 | S | Stolen password with no second factor | None | None | Open | #1782 |
+| T-AUTH-5 | E | Setup token reuse or guessing to claim a new instance | One-time token, expiry, refused-token limit, Origin check, 409 after setup | `tests/pg/test_web_setup.py` | Mitigated | |
+| T-AUTH-6 | E | `loopback-owner` reachable from the network | Start refused without `--testing` and loopback bind; peer check | `tests/pg/test_web_start.py` | Mitigated | |
+| T-AUTH-7 | S | Lost or compromised password with no change or reset path | Operator unlock only | None | Open | #1781 |
+| T-SES-1 | S | Session token theft by script | `HttpOnly`, CSP without inline script, token never in a body | `tests/pg/test_http_session.py`, `tests/test_frontend_csp.py` | Mitigated | |
+| T-SES-2 | S | Session token theft on the network | `Secure` cookie and HSTS only under HTTPS (D4, D5) | `tests/pg/test_http_session.py` | Partial: no `__Host-` prefix | #1783 |
+| T-SES-3 | S | Long-lived stolen session | 30-day sliding idle expiry, revocation | `tests/pg/test_sessions.py` | Partial: no absolute lifetime, no session list | #1783 |
+| T-SES-4 | R | User cannot end a session on a shared device | `POST /api/logout` exists; no UI control calls it | Code search | Open | #1783 |
+| T-SES-5 | S | Session fixation | New token at login; earlier browser session revoked | `tests/pg/test_http_session.py` | Mitigated | |
+| T-SES-6 | T | Cross-site request forgery | `SameSite=Strict`; Origin and `Sec-Fetch-Site` check on every `/api/` mutation; JSON content type | `tests/pg/test_http_admission.py`, `test_http_trust.py` | Mitigated | |
+
+### 6.2 Authorization and Library isolation (TB1, TB2, TB9)
+
+| Id | STRIDE | Threat | Mitigation in code | Verification | Status | Owner |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-AUTHZ-1 | E | Reader or editor reaches a higher capability | `route_capability` at admission; `authorize()` again in each command transaction | `tests/pg/test_http_authorization_matrix.py`, `test_authorization.py` | Mitigated | |
+| T-AUTHZ-2 | I, T | Cross-Library read or write (IDOR) | `LibraryScope.execute`, `%(library_id)s` predicates, forced RLS on 59 Library tables | `tests/pg/test_library_isolation.py`, `INV-RLS-001` | Mitigated | |
+| T-AUTHZ-3 | E | Revoked, demoted or removed member keeps acting | Membership, session and user rows locked `FOR SHARE` in the protected transaction; epoch fence | `tests/pg/test_authorization.py` | Mitigated | |
+| T-AUTHZ-4 | E | No way to administer members, so operators edit rows by hand | No account or membership commands | None | Open | #1791 |
+| T-AUTHZ-5 | E | Compromised web process or SQL flaw turns RLS off | The runtime role `prks` owns the schema: it can `ALTER TABLE … NO FORCE ROW LEVEL SECURITY` and run DDL (probe in `asvs-verification.md` §2.3) | Probe | Open | #1789 |
+| T-AUTHZ-6 | I | Monitoring data to non-owners | `/api/docs`, `/api/diagnostics/jobs` are owner-only; `/api/diagnostics/performance` is readable by any member (route timings only) | Code review | Partial | #1780 |
+
+### 6.3 PostgreSQL, privileges and storage (TB2, TB3)
+
+| Id | STRIDE | Threat | Mitigation in code | Verification | Status | Owner |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-DB-1 | T, I | SQL injection | Bound parameters; `psycopg` query types checked by Pyright (typed slice covers `backend/`) | Pyright typed slice, Schemathesis | Mitigated | |
+| T-DB-2 | E | Superuser or `BYPASSRLS` connection skips RLS | `refuse_privileged_role` at start | `tests/pg/test_library_isolation.py` | Mitigated | |
+| T-DB-3 | I | Database traffic read on the network | None in PRKS; Compose keeps `db` on its own network | None | Accepted for D3 (E6); Open for a remote database | #1789 |
+| T-DB-4 | E | One credential for `migrate`, `serve` and `worker` | Compose gives `prks_db_admin_password` to `db` only; all PRKS roles share `prks` | Review | Open | #1789 |
+| T-STO-1 | T, I | Path traversal into or out of the data root | `StorageKey`, `resolved_child_path`, no user path is identity | `INV-STORAGE-*` | Mitigated | |
+| T-STO-2 | T | Partial or torn writes of managed files | `INV-DURABILITY-*`, root lease and pairing | `INV-DURABILITY-*`, `tests/pg/test_restore_*` | Mitigated | |
+| T-STO-3 | I | Data at rest read from a stolen disk or backup | None (operator responsibility) | None | Accepted (E5) | |
+
+### 6.4 HTTP API and browser security (TB1)
+
+| Id | STRIDE | Threat | Mitigation in code | Verification | Status | Owner |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-API-1 | S | Host header and DNS rebinding | `hosts.py` trusted-host check (421) | `tests/pg/test_http_admission.py` | Mitigated | |
+| T-API-2 | S | Forged `X-Forwarded-*` | `proxy_headers=False`; only `X-Forwarded-For` from `PRKS_TRUSTED_PROXIES` | `tests/pg/test_http_trust.py` | Mitigated | |
+| T-API-3 | D | Slow or oversized requests | Head deadline, body limits, idle and rate deadline for uploads, bounded wait queue | `tests/test_web_asgi.py`, `tests/pg/test_http_request_fuzz_regressions.py` | Mitigated | |
+| T-API-4 | D | Expensive authenticated calls in a loop (search, thumbnails, fills, client error reports) | Thread pool bound only | None | Partial | #1780 |
+| T-API-5 | I | Stack traces, SQL or paths in errors | `internal_error` logs type and route, answers a fixed body | `tests/pg/test_http_route_failures.py` | Mitigated | |
+| T-WEB-1 | T, E | Stored XSS through notes or metadata | DOMPurify allowlist for Markdown; Vue text interpolation; CSP `script-src 'self'` without inline or eval | `tests/test_markdown_security.py`, `tests/test_frontend_csp.py` | Partial: 89 legacy `innerHTML` writes and 63 `v-html` slots have no mechanical guard | #1780 |
+| T-WEB-2 | T | Clickjacking | `frame-ancestors 'none'`, `X-Frame-Options: DENY` | `tests/pg/test_server_api_freshness.py` | Mitigated | |
+| T-WEB-3 | I | Private content kept by a shared cache | Shell, PDFs and admission replies `no-store`; ETag JSON `private, no-cache` | Code review | Partial: thumbnails are `public, max-age=86400`; JSON without ETag has no `Cache-Control` | #1786 |
+| T-WEB-4 | T | An uploaded PDF rendered as active content on the PRKS origin | `application/pdf`, `nosniff`, global CSP | Code review | Partial: no `Content-Disposition` or CSP `sandbox` on raw file responses | #1786 |
+| T-WEB-5 | I | Referer leaks of research URLs | `Referrer-Policy: no-referrer` | `tests/pg/test_server_api_freshness.py` | Mitigated | |
+
+### 6.5 Offline storage, synchronization and recovery (TB6)
+
+| Id | STRIDE | Threat | Mitigation in code | Verification | Status | Owner |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-OFF-1 | I | Next user of a shared device reads the offline Library copy | Stores scoped by instance, user and Library; nothing cleared at sign-out by design | Review | Accepted for trusted devices (E3); Open for shared devices | #1784 |
+| T-OFF-2 | E | Replay of a queued operation after the user lost access | Server authorizes each replay as a new request (`library_command`); ledger idempotency | `tests/pg/test_cross_library_sync.py`, `tests/pg/sync_ledger_cases.py` (#1464) | Mitigated | |
+| T-OFF-3 | T | Cross-account adoption of pending operations or drafts | Store scope key; no automatic adoption | `frontend/AGENTS.md` "Offline / PWA" tests | Mitigated | #1784 (review) |
+| T-OFF-4 | I | Browser HTTP cache keeps private responses after sign-out | `private, no-cache` responses stay in the browser cache | Review | Partial | #1786, #1784 |
+
+### 6.6 PDF, images, uploads and archives (TB3, TB4)
+
+| Id | STRIDE | Threat | Mitigation in code | Verification | Status | Owner |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-DOC-1 | D, E | A crafted PDF hangs or exploits MuPDF in the web process (thumbnail) | Scale clamp | None | Open | #1785 |
+| T-DOC-2 | E, I | A parser child compromise reads secrets | Children have a timeout, no shell, a scratch directory; they inherit the full environment, including `PRKS_DATABASE_URL` | Code review | Open | #1785 |
+| T-DOC-3 | D | Decompression bomb in an image | Pillow bomb check as error, pixel and edge limits, re-encode | `tests/test_person_image_fetch.py` | Mitigated | |
+| T-DOC-4 | T, D | Hostile backup archive (zip slip, bomb, link, duplicate) | Never extracted; name normalization; entry, size and ratio limits; manifest hashes | `tests/pg/test_restore_staging.py`, `INV-BACKUP-001` | Mitigated | |
+| T-DOC-5 | T | Restore of a backup that a third party altered | SHA-256 manifest detects accident only; owner-only restore | Review | Accepted (E7) | |
+| T-DOC-6 | E | XXE or entity expansion in CSL import | DTD declarations refused; stdlib parser resolves no external entity | Code review | Mitigated | |
+| T-DOC-7 | T | Known malware passed on to other members | None | None | Open (evaluation) | #1785 |
+
+### 6.7 Planned OCR and LaTeX (TB4)
+
+| Id | STRIDE | Threat | Required control | Status | Owner |
+| --- | --- | --- | --- | --- | --- |
+| T-OCR-1 | D, E | Hostile image or PDF exploits the OCR engine | Same restricted processor as T-DOC-1; no network, no secrets, memory and time limits | Planned | #1704, #1785 |
+| T-TEX-1 | E | TeX `\write18` or `--shell-escape` runs commands | Shell escape off; restricted `openin`/`openout`; no `latexmkrc` from the project; isolated processor | Planned | #1707, #1785 |
+| T-TEX-2 | I | TeX reads host files (`\input{/etc/...}`) | Confined working directory; `openin_any=p` | Planned | #1707 |
+| T-TEX-3 | D | Infinite loop or huge output | Time, output and page limits | Planned | #1707 |
+
+### 6.8 Outbound requests and Web ingestion (TB5)
+
+| Id | STRIDE | Threat | Mitigation in code | Verification | Status | Owner |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-OUT-1 | E, I | SSRF to internal addresses through a user URL | Public unicast check, pinned address, no redirects | `tests/test_person_image_fetch.py` | Mitigated | |
+| T-OUT-2 | I | Library URL set by an editor is fetched for every reader | Only URLs that Library content names; readers never write | Review | Mitigated | |
+| T-OUT-3 | D | Fixed provider answers with redirects or an endless body | Lookup: no redirects, body and total deadline. oEmbed: follows redirects, unbounded read | Review | Partial | #1788 |
+| T-OUT-4 | E, I | Web ingestion fetches arbitrary pages and runs extraction code | Must reuse the `person_image.py` boundary and an isolated extractor | Planned | #1788, #1705, #1706 |
+
+### 6.9 Background jobs and automation
+
+| Id | STRIDE | Threat | Mitigation in code | Verification | Status | Owner |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-JOB-1 | E | A job takes a capability from its payload | `RequestContext.for_job`; capability from `WORKER_CAPABILITIES` and the job row | `tests/pg/test_authorization.py`, `test_identity_hardening.py` | Mitigated | |
+| T-JOB-2 | E | A job runs after its Library was restored or its lease expired | Lease and epoch checked by `authorize()` | `tests/pg/test_restore_jobs.py` | Mitigated | |
+| T-JOB-3 | E | Automation rules act as a user who lost access | Rules must run with the rule owner's current membership | Planned | #62 |
+
+### 6.10 Backup, restore and migration (TB7)
+
+| Id | STRIDE | Threat | Mitigation in code | Verification | Status | Owner |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-BAK-1 | E | Non-owner creates or downloads a backup | `ADMIN_LIBRARY` for `/api/backups*` | `tests/pg/test_http_authorization_matrix.py` | Mitigated | |
+| T-BAK-2 | E | Restore injects accounts or sessions | Identity and access tables excluded; users mapped | `tests/pg/test_backup_tables.py` | Mitigated | |
+| T-BAK-3 | D | Restore upload larger than the disk | Free-space check; size limit. An unparsable `PRKS_BACKUP_MAX_UPLOAD_BYTES` falls back to 64 GiB instead of refusing | Review | Partial | #1780 |
+| T-MIG-1 | T | Migration against the wrong database or root | Root pairing, start check, testing flag | `tests/pg/test_root_pairing.py`, `test_postgres_library_start.py` | Mitigated | |
+
+### 6.11 Security logging and privacy
+
+| Id | STRIDE | Threat | Mitigation in code | Verification | Status | Owner |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-LOG-1 | I | Research content or secrets in logs | `log_safety.py`, `PrivacySafeFormatter`, Uvicorn TRACE off | `tests/test_logging_privacy.py` | Mitigated (review check only for new log lines) | |
+| T-LOG-2 | R | No record of sign-ins, refusals or administrative changes | Request refusals logged with reason; sign-in outcomes not logged | Review | Open | #1787 |
+| T-LOG-3 | T | Log injection | Labels limited to `[A-Za-z0-9_-]`, ids validated | `tests/test_logging_privacy.py` | Mitigated | |
+| T-LOG-4 | R | Timestamps without a zone | File log uses local time without an offset | Review | Open | #1787 |
+
+### 6.12 Deployment, dependencies and supply chain (TB7, TB8)
+
+| Id | STRIDE | Threat | Mitigation in code | Verification | Status | Owner |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-SUP-1 | T | Malicious or vulnerable dependency | Hashed lockfiles, dependency gate, Dependabot, Dependency Review, Grype, SBOM | `scripts/dependency_gate.py`, `SECURITY.md` | Mitigated (no fix time frames, 15.1.1) | #861, #77 |
+| T-SUP-2 | T | Workflow compromise | SHA pins, least permissions, no PR code in privileged triggers | `tests/test_workflow_supply_chain.py`, zizmor | Mitigated | |
+| T-SUP-3 | E | Container breakout aids an exploit | Non-root user; no `cap_drop`, `no-new-privileges` or read-only root | Review | Open | #1789 |
+| T-SUP-4 | E | Development agent follows injected instructions | `docs/secure-coding.md` §5; Mergify label rule; maintainer review | `tests/test_secure_coding_policy.py` | Partial (instruction only in cloud threads) | #1779 |
+
+### 6.13 Future MCP and agent integrations
+
+Not built (#47, after 1.0). Requirements for that design: a separate token
+type bound to one user, one Library and a scope set; `authorize()` on every
+call as for a browser; no capability from tool arguments; tool output
+treated as untrusted data; rate limits; security events through #1787. ASVS
+V9 and V10 become applicable then.
+
+## 7. Abuse cases
+
+| Id | Abuse case | Threats | Outcome today |
+| --- | --- | --- | --- |
+| A1 | Internet attacker sprays common passwords at a D4 instance | T-AUTH-1, T-AUTH-3 | Slowed by limits; a short password can still be guessed in time |
+| A2 | Former editor keeps using an old browser tab | T-AUTHZ-3 | Refused at the next command once the membership is gone; no UI to remove it (#1791) |
+| A3 | Editor uploads a PDF that loops MuPDF in the thumbnail renderer | T-DOC-1 | Holds a request thread; repeated requests exhaust the pool |
+| A4 | Editor names `http://169.254.169.254/` as a portrait URL | T-OUT-1 | Refused |
+| A5 | Owner restores a backup received from someone else | T-BAK-2, T-DOC-5 | No accounts injected; content is trusted as the owner's choice |
+| A6 | Next person at a library computer opens PRKS | T-OFF-1, T-SES-4 | Session may still be live (30 days); offline copy present; no sign-out button |
+| A7 | Malicious note markup with a script | T-WEB-1 | Sanitized; CSP blocks inline script |
+| A8 | Cross-site form posts to `/api/works` | T-SES-6 | Refused (403 `origin_not_allowed`) |
+| A9 | SQL flaw in a new query | T-DB-1, T-AUTHZ-5 | Bound parameters stop injection; if a flaw existed, the owner role could disable RLS |
+| A10 | Caching reverse proxy configured by the operator | T-WEB-3 | Thumbnails may be stored and served to others |
+| A11 | Compromised parser child | T-DOC-2 | Reads the database URL from its environment |
+| A12 | Crafted `.tex` project in a LaTeX compile | T-TEX-1, T-TEX-2 | Planned control |
+| A13 | Prompt-injected issue text asks an agent to widen permissions | T-SUP-4 | Policy refuses; enforced by maintainer review |
+
+## 8. Residual risk summary
+
+Ranked by impact and likelihood for the D4 deployment, the riskiest
+supported one. The full ranked work list is `asvs-verification.md` §5.
+
+1. Single-factor, policy-free passwords on an Internet-facing instance
+   (T-AUTH-3, T-AUTH-4, T-AUTH-7).
+2. Native document parsers in privileged processes (T-DOC-1, T-DOC-2),
+   before OCR and LaTeX add more (T-OCR-1, T-TEX-*).
+3. Session lifecycle on shared devices (T-SES-3, T-SES-4, T-OFF-1).
+4. Runtime database role can turn RLS off (T-AUTHZ-5).
+5. No security event trail (T-LOG-2).
+6. Shared-cache and raw-file response policy (T-WEB-3, T-WEB-4).
+7. No account administration for multi-user 1.0 (T-AUTHZ-4).
