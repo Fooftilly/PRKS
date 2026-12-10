@@ -169,7 +169,7 @@ class EngineeringInvariantTests(unittest.TestCase):
         self.assertEqual(checker.check_source(derived, "backend/domain/new_feature.py"), [])
 
     def test_research_state_and_jobs_are_written_only_by_their_owners(self):
-        """INV-OWNER-001: each Research table, the job queue and draft Tags have one writing module."""
+        """INV-OWNER-001: each Research table, the job queue and processing drafts have their writing modules."""
         cases = {
             "concept": ("UPDATE prks.concepts SET name = 'x' WHERE id = 1", "backend/domain/research/concepts.py"),
             "concept alias": ("DELETE FROM prks.concept_aliases WHERE true", "backend/domain/research/concepts.py"),
@@ -188,14 +188,24 @@ class EngineeringInvariantTests(unittest.TestCase):
                 "backend/domain/processing/items.py"),
             "draft tag delete": (
                 "DELETE FROM prks.processing_item_tags WHERE tag_id = 2", "backend/domain/processing/items.py"),
+            "draft role move": (
+                "UPDATE prks.processing_item_roles SET person_id = 'P'", "backend/domain/processing/items.py"),
+            "draft text": (
+                "UPDATE prks.processing_item_drafts SET title = 't'", "backend/domain/processing/items.py"),
+            "draft created": (
+                "INSERT INTO prks.processing_item_drafts (item_id) VALUES (1)", "backend/domain/processing/uploads.py"),
+            "item revision": (
+                "UPDATE prks.processing_items SET revision = revision + 1", "backend/domain/processing/items.py"),
+            "imported Work": (
+                "UPDATE prks.processing_items SET imported_work_id = 'W'", "backend/domain/processing/imports.py"),
             "job": ("UPDATE prks.jobs SET state = 'done'", "backend/jobs/queue.py"),
             "job prune": ("DELETE FROM prks.jobs WHERE true", "backend/jobs/prune.py"),
         }
         for label, (statement, owner) in cases.items():
             with self.subTest(case=label):
                 source = "X = %r\n" % statement
-                for elsewhere in ("backend/domain/works/merge.py", "backend/jobs/worker.py",
-                                  "backend/domain/organization/tags.py"):
+                for elsewhere in ("backend/domain/works/merge.py", "backend/domain/people/merge.py",
+                                  "backend/jobs/worker.py", "backend/domain/organization/tags.py"):
                     codes = [f.code for f in checker.check_source(source, elsewhere)]
                     self.assertEqual(codes, ["INV-OWNER-001"])
                 self.assertEqual(checker.check_source(source, owner), [])

@@ -51,6 +51,15 @@ SET status = 'imported', imported_at = now(), imported_work_id = %(work_id)s, ob
     imported_choice = %(choice)s, revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(item_id)s
 """
+_IMPORTED_FROM_SQL: LiteralString = """
+SELECT id FROM prks.processing_items
+WHERE library_id = %(library_id)s AND imported_work_id = %(work_id)s
+ORDER BY id COLLATE "C"
+"""
+_REPOINT_SQL: LiteralString = """
+UPDATE prks.processing_items SET imported_work_id = %(target)s
+WHERE library_id = %(library_id)s AND imported_work_id = %(source)s
+"""
 _DRAFT_TEXT: tuple[str, ...] = (
     "title", "abstract", "author_text", "private_notes", "year", "published_date", "edition", "publisher",
     "location", "journal", "volume", "issue", "pages", "isbn", "doi",
@@ -188,3 +197,17 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     scope.execute(items.DROP_DRAFT_SQL, {"item_id": item_id})
     scope.execute(_MARK_IMPORTED_SQL, {"item_id": item_id, "work_id": work_id, "choice": chosen.digest()})
     return Imported(item_id, work_id, True)
+
+
+def imported_from(scope: LibraryScope, work_id: str) -> tuple[str, ...]:
+    """The items imported as ``work_id``."""
+    return tuple(str(row["id"]) for row in scope.execute(_IMPORTED_FROM_SQL, {"work_id": work_id}))
+
+
+def repoint(scope: LibraryScope, source: str, target: str) -> None:
+    """The items imported as ``source`` name ``target``, which ``source`` was merged into.
+
+    No revision moves: an imported item takes no edit, and a replayed import
+    answers with the Work it names.
+    """
+    scope.execute(_REPOINT_SQL, {"source": source, "target": target})

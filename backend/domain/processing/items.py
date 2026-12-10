@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, LiteralString, Optional
@@ -177,6 +177,37 @@ RETURNING item_id
 _BUMP_ITEMS_SQL: LiteralString = """
 UPDATE prks.processing_items SET revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND id = ANY(%(ids)s::text[])
+"""
+_PERSON_DRAFTS_SQL: LiteralString = """
+SELECT DISTINCT item_id FROM prks.processing_item_roles
+WHERE library_id = %(library_id)s AND person_id = %(person_id)s
+"""
+_PERSON_ROLES_SQL: LiteralString = """
+SELECT item_id, role_type, bool_or(person_id = %(target)s) AS on_target,
+       max(credit_name) FILTER (WHERE person_id = %(source)s) AS source_credit,
+       max(credit_name) FILTER (WHERE person_id = %(target)s) AS target_credit
+FROM prks.processing_item_roles
+WHERE library_id = %(library_id)s AND person_id = ANY(ARRAY[%(source)s, %(target)s])
+GROUP BY item_id, role_type
+HAVING bool_or(person_id = %(source)s)
+ORDER BY item_id COLLATE "C", role_type COLLATE "C"
+"""
+_FILL_PERSON_CREDITS_SQL: LiteralString = """
+UPDATE prks.processing_item_roles AS r SET credit_name = k.credit_name
+FROM unnest(%(item_ids)s::text[], %(role_types)s::text[], %(credit_names)s::text[])
+     AS k(item_id, role_type, credit_name)
+WHERE r.library_id = %(library_id)s AND r.person_id = %(target)s AND r.item_id = k.item_id
+  AND r.role_type = k.role_type
+"""
+_DROP_SHARED_PERSON_ROLES_SQL: LiteralString = """
+DELETE FROM prks.processing_item_roles AS r
+USING unnest(%(item_ids)s::text[], %(role_types)s::text[]) AS k(item_id, role_type)
+WHERE r.library_id = %(library_id)s AND r.person_id = %(source)s AND r.item_id = k.item_id
+  AND r.role_type = k.role_type
+"""
+_MOVE_PERSON_ROLES_SQL: LiteralString = """
+UPDATE prks.processing_item_roles SET person_id = %(target)s
+WHERE library_id = %(library_id)s AND person_id = %(source)s
 """
 # The draft goes first: its key refuses the status change while it exists.
 # Its roles and tags cascade with it.
@@ -529,6 +560,56 @@ def retag(scope: LibraryScope, source: str, target: str) -> None:
     moved = sorted({str(row["item_id"]) for row in scope.execute(_DROP_TAG_SQL, {"tag_id": source})})
     if moved:
         scope.execute(_BUMP_ITEMS_SQL, {"ids": moved})
+
+
+@dataclass(frozen=True)
+class PersonRole:
+    """One draft role a Person merge moves: whether the target already holds
+    it, and the source's printed name when the target's role has none."""
+
+    item_id: str
+    role_type: str
+    on_target: bool
+    credit_name: Optional[str]
+
+
+def hold_person_drafts(scope: LibraryScope, person_id: str) -> None:
+    """Lock the drafts that credit ``person_id``, as an edit does, before the Persons are locked."""
+    ids = sorted(str(row["item_id"]) for row in scope.execute(_PERSON_DRAFTS_SQL, {"person_id": person_id}))
+    if ids:
+        scope.execute(_LOCK_ITEMS_SQL, {"ids": ids}).fetchall()
+
+
+def person_roles(scope: LibraryScope, source: str, target: str) -> tuple[PersonRole, ...]:
+    """The draft roles of ``source``, as merging it into ``target`` would change them."""
+    return tuple(
+        PersonRole(str(row["item_id"]), str(row["role_type"]), bool(row["on_target"]),
+                   str(row["source_credit"]) if row["on_target"] and row["source_credit"]
+                   and not row["target_credit"] else None)
+        for row in scope.execute(_PERSON_ROLES_SQL, {"source": source, "target": target}))
+
+
+def move_person(scope: LibraryScope, source: str, target: str, moved: Sequence[PersonRole]) -> None:
+    """Credit ``target`` with the draft roles of ``source`` and advance each draft.
+
+    A role both hold stays the target's and keeps the source's printed name
+    when it has none. An edit replaces the whole role list, so one made before
+    the move must see a new revision, or it would put ``source`` back.
+    """
+    if not moved:
+        return
+    pair = {"source": source, "target": target}
+    fills = [role for role in moved if role.credit_name is not None]
+    if fills:
+        scope.execute(_FILL_PERSON_CREDITS_SQL, {**pair, "item_ids": [r.item_id for r in fills],
+                                                 "role_types": [r.role_type for r in fills],
+                                                 "credit_names": [r.credit_name for r in fills]})
+    shared = [role for role in moved if role.on_target]
+    if shared:
+        scope.execute(_DROP_SHARED_PERSON_ROLES_SQL, {**pair, "item_ids": [r.item_id for r in shared],
+                                                      "role_types": [r.role_type for r in shared]})
+    scope.execute(_MOVE_PERSON_ROLES_SQL, pair)
+    scope.execute(_BUMP_ITEMS_SQL, {"ids": sorted({role.item_id for role in moved})})
 
 
 def untag(scope: LibraryScope, tag_id: str) -> None:
