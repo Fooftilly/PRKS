@@ -85,7 +85,7 @@
     // <script src> / <link href> that is not listed here).
     //
     // Deliberately excluded: the PDF-viewer-specific bundle
-    // (`/vendor/prks-pdf-viewer/*`, including pdfium.wasm) is not needed to
+    // (`/vendor/prks-pdf-viewer/*`, including the engine wasm and workers) is not needed to
     // launch the ordinary shell -- `pdf-viewer-runtime.js` only `import()`s it
     // lazily the first time a PDF viewer is actually created. It stays
     // cache-on-first-PDF-use via the static-path rule below.

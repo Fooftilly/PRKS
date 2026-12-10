@@ -1,59 +1,60 @@
-import { createPluginRegistration } from '@embedpdf/core';
-import { DocumentManagerPluginPackage } from '@embedpdf/plugin-document-manager/react';
-import { ViewportPluginPackage } from '@embedpdf/plugin-viewport/react';
-import { ScrollPluginPackage } from '@embedpdf/plugin-scroll/react';
-import { RenderPluginPackage } from '@embedpdf/plugin-render/react';
-import { ZoomMode, ZoomPluginPackage } from '@embedpdf/plugin-zoom/react';
-import { InteractionManagerPluginPackage } from '@embedpdf/plugin-interaction-manager/react';
-import { PanPluginPackage } from '@embedpdf/plugin-pan/react';
-import { SearchPluginPackage } from '@embedpdf/plugin-search/react';
-import { SelectionPluginPackage } from '@embedpdf/plugin-selection/react';
-import { HistoryPluginPackage } from '@embedpdf/plugin-history/react';
-import { AnnotationPluginPackage } from '@embedpdf/plugin-annotation/react';
-import type { InitialDocumentOptions } from '@embedpdf/plugin-document-manager';
+import { localEngine } from '@embedpdf/engine';
+import type { OpenInput } from '@embedpdf/react/runtime';
+import { stagePlugin } from '@embedpdf/react/stage';
+import { renderPlugin } from '@embedpdf/react/render';
+import { interactionPlugin } from '@embedpdf/react/interaction';
+import { selectionPlugin } from '@embedpdf/react/selection';
+import { annotationPlugin } from '@embedpdf/react/annotation';
+import { historyPlugin } from '@embedpdf/react/history';
+import { searchPlugin } from '@embedpdf/react/search';
+import { outlinePlugin } from '@embedpdf/react/outline';
+import { linkPlugin } from '@embedpdf/react/link';
 import type { ViewerSrc } from './types';
-import { PRKS_MARKUP } from './markup';
+import { PRKS_TOOL_DEFAULTS } from './markup';
+import { prksTextPlugin } from './text-plugin';
 
-export async function srcToInitialDocument(src: ViewerSrc): Promise<InitialDocumentOptions> {
-    if (typeof src === 'string') {
-        return { url: src };
-    }
-    if (src instanceof ArrayBuffer) {
-        return { buffer: src.slice(0), name: 'document.pdf' };
-    }
-    const name = src instanceof File && src.name ? src.name : 'document.pdf';
-    const buffer = await src.arrayBuffer();
-    return { buffer, name };
+/**
+ * Every engine file comes from the viewer's own asset folder. Explicit
+ * sources never fall back to a CDN, and the default fonts for Hebrew and
+ * Arabic stay out of the bundle as before.
+ */
+export function createEngine(assetBase: string) {
+    return localEngine({
+        worker: `${assetBase}embedpdf-worker.js`,
+        encoderWorker: `${assetBase}encoder-worker.js`,
+        wasmUrl: `${assetBase}embedpdf.wasm`,
+        defaultFallbackFonts: false,
+    });
 }
 
-export function buildPluginRegistrations(
-    initialDocuments: InitialDocumentOptions[],
-    annotationAuthor?: string,
-) {
+export async function srcToOpenInput(src: ViewerSrc): Promise<OpenInput> {
+    if (typeof src === 'string') {
+        const response = await fetch(src, { credentials: 'same-origin' });
+        if (!response.ok) throw new Error(`PDF request failed: ${response.status}`);
+        return { kind: 'bytes', bytes: new Uint8Array(await response.arrayBuffer()) };
+    }
+    if (src instanceof ArrayBuffer) return { kind: 'bytes', bytes: new Uint8Array(src.slice(0)) };
+    return { kind: 'bytes', bytes: new Uint8Array(await src.arrayBuffer()) };
+}
+
+export function buildPlugins(initialZoom: 'fit-width' | 'fit-page') {
     return [
-        createPluginRegistration(DocumentManagerPluginPackage, { initialDocuments }),
-        createPluginRegistration(ViewportPluginPackage),
-        createPluginRegistration(ScrollPluginPackage),
-        createPluginRegistration(RenderPluginPackage),
-        createPluginRegistration(ZoomPluginPackage, {
-            defaultZoomLevel: ZoomMode.FitWidth,
-        }),
-        createPluginRegistration(InteractionManagerPluginPackage),
-        createPluginRegistration(PanPluginPackage, { defaultMode: 'never' }),
-        createPluginRegistration(SelectionPluginPackage, {
-            marquee: { enabled: false },
-            menuHeight: 40,
-        }),
-        createPluginRegistration(SearchPluginPackage, {
-            showAllResults: true,
-        }),
-        createPluginRegistration(HistoryPluginPackage),
-        createPluginRegistration(AnnotationPluginPackage, {
-            annotationAuthor: annotationAuthor || 'PRKS',
+        stagePlugin({ zoom: { mode: initialZoom }, scrollBehavior: 'instant' }),
+        renderPlugin(),
+        interactionPlugin(),
+        selectionPlugin(),
+        annotationPlugin({
             tools: [
-                { id: 'highlight', defaults: { ...PRKS_MARKUP.highlight } },
-                { id: 'underline', defaults: { ...PRKS_MARKUP.underline } },
+                { id: 'highlight', defaults: PRKS_TOOL_DEFAULTS.highlight },
+                { id: 'underline', defaults: PRKS_TOOL_DEFAULTS.underline },
             ],
+            afterCreate: { select: false, tool: 'default', editText: false },
+            editable: false,
         }),
+        historyPlugin(),
+        searchPlugin(),
+        outlinePlugin(),
+        linkPlugin(),
+        prksTextPlugin,
     ];
 }

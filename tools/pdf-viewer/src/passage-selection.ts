@@ -28,48 +28,39 @@ export function passageSelection(formatted: readonly PageSelection[], text: unkn
     return { text: text.map((part) => (typeof part === 'string' ? part : '')), pages };
 }
 
-export interface PrksTextSlice {
-    pageIndex: number;
-    charIndex: number;
-    charCount: number;
-}
-
-type Glyph = { x: number; y: number; width: number; height: number };
-type PageGeometry = { runs: { charStart: number; glyphs: Glyph[] }[] };
+type Quad = {
+    upperLeft: { x: number; y: number };
+    upperRight: { x: number; y: number };
+    lowerLeft: { x: number; y: number };
+    lowerRight: { x: number; y: number };
+};
 
 /**
  * The characters of a page whose centre lies in one of the rectangles, as
- * slices of consecutive characters in text order. Each rectangle is two
+ * ranges of consecutive characters in text order. Each rectangle is two
  * corners in the space annotations use.
  */
-export function textSlicesUnder(
-    pageIndex: number,
-    geometry: PageGeometry | null | undefined,
+export function charRangesUnder(
+    charCount: number,
+    charQuad: (index: number) => Quad | null,
     rects: readonly unknown[],
-): PrksTextSlice[] {
+): { start: number; count: number }[] {
     const boxes = rects.filter(
         (rect): rect is number[] => Array.isArray(rect) && rect.length === 4 && rect.every(Number.isFinite),
     );
-    if (!geometry || !boxes.length) return [];
-    const under: number[] = [];
-    for (const run of geometry.runs) {
-        run.glyphs.forEach((glyph, offset) => {
-            const x = glyph.x + glyph.width / 2;
-            const y = glyph.y + glyph.height / 2;
-            if (boxes.some((box) => x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3])) {
-                under.push(run.charStart + offset);
-            }
-        });
+    const ranges: { start: number; count: number }[] = [];
+    if (!boxes.length || !(charCount > 0)) return ranges;
+    for (let index = 0; index < charCount; index += 1) {
+        const quad = charQuad(index);
+        if (!quad) continue;
+        const x = (quad.upperLeft.x + quad.upperRight.x + quad.lowerLeft.x + quad.lowerRight.x) / 4;
+        const y = (quad.upperLeft.y + quad.upperRight.y + quad.lowerLeft.y + quad.lowerRight.y) / 4;
+        if (!boxes.some((box) => x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3])) continue;
+        const last = ranges[ranges.length - 1];
+        if (last && index === last.start + last.count) last.count += 1;
+        else ranges.push({ start: index, count: 1 });
     }
-    under.sort((a, b) => a - b);
-    const slices: PrksTextSlice[] = [];
-    for (const index of under) {
-        const last = slices[slices.length - 1];
-        if (last && index < last.charIndex + last.charCount) continue;
-        if (last && index === last.charIndex + last.charCount) last.charCount += 1;
-        else slices.push({ pageIndex, charIndex: index, charCount: 1 });
-    }
-    return slices;
+    return ranges;
 }
 
 /** A Passage on one page, for the reader to mark. Each rectangle is two corners in the space annotations use. */
@@ -145,46 +136,6 @@ export function regionRect(
     const fx = size.width / shown.width;
     const fy = size.height / shown.height;
     return [x0 * fx, y0 * fy, x1 * fx, y1 * fy];
-}
-
-type Point = { x: number; y: number };
-
-/** One region drag. Only the pointer that started it, on the page where it started, moves, ends or cancels it. */
-export type RegionDrag = ReturnType<typeof regionDrag>;
-
-export function regionDrag() {
-    let drag: { id: number; page: number | undefined; from: Point } | null = null;
-    const own = (id: number, page: number | undefined) => drag !== null && drag.id === id && drag.page === page;
-    return {
-        down(id: number, at: Point, page?: number): boolean {
-            if (drag) return false;
-            drag = { id, page, from: at };
-            return true;
-        },
-        move(id: number, at: Point, page?: number): { from: Point; to: Point } | null {
-            return own(id, page) && drag ? { from: drag.from, to: at } : null;
-        },
-        up(id: number, at: Point, page?: number): { from: Point; to: Point } | null {
-            if (!own(id, page) || !drag) return null;
-            const from = drag.from;
-            drag = null;
-            return { from, to: at };
-        },
-        cancel(id: number, page?: number): boolean {
-            if (!own(id, page)) return false;
-            drag = null;
-            return true;
-        },
-        /** Ends the drag that started on `page`: that page left, so its pointer's release never comes. */
-        release(page: number): boolean {
-            if (!drag || drag.page !== page) return false;
-            drag = null;
-            return true;
-        },
-        reset() {
-            drag = null;
-        },
-    };
 }
 
 type ReadText = (done: (text: unknown) => void, failed: () => void) => void;

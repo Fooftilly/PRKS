@@ -48,17 +48,16 @@ class WorkPdfAnnotationPopupTests(unittest.TestCase):
         self.assertNotIn("pdf-annotation-editor", PDF)
         self.assertNotIn("id=\"pdf-annotation-editor\"", UI)
         self.assertIn("data-prks-role=\"pdf-annotation-anchor\"", MENU)
-        self.assertIn("deletable:", MENU)
         self.assertNotIn("Edit comment", MENU)
-        cleanup = MENU[MENU.index("return () => {"):MENU.index("}, [commentable, id, pageIndex]")]
-        self.assertLess(cleanup.index("getSelectedAnnotations"), cleanup.index("dismissRef.current"))
-        self.assertIn("if (!stillSelected)", cleanup)
-        selection = VIEWER[VIEWER.index("let lastSelected"):VIEWER.index("controller.attach")]
+        # The engine keeps the selection when a page leaves the stage, so a
+        # popup closes only on a real change of selection.
+        selection = VIEWER[VIEWER.index("annotation.onSelectionChanged(") : VIEWER.index("controller.attach")]
+        self.assertIn("deletable: !!actions.deletable", selection)
         self.assertLess(
             selection.index("onAnnotationCommentDismiss"),
-            selection.index("lastSelected = id"),
+            selection.index("onAnnotationSelect"),
         )
-        self.assertIn("const previousSelected = lastSelected", selection)
+        self.assertIn("if (id && id !== currentId)", selection)
         close_popup = RUNTIME[
             RUNTIME.index("runtime.closeAnnotationPopup") : RUNTIME.index(
                 "runtime.captureAnnotationPopupTicket"

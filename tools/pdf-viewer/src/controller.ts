@@ -63,6 +63,7 @@ export class ViewerController {
     private destroyed = false;
     private failed = false;
     private destroyImpl: () => void = () => {};
+    private errorSink: ((error: Error) => void) | undefined;
     /** Nestable depth: create/update/delete may run while user input is locked. */
     private programmaticMutationDepth = 0;
     private searchDriver: PrksPdfSearchDriver | null = null;
@@ -75,7 +76,6 @@ export class ViewerController {
         applySettlement: () => {},
     };
     private outlineChrome: { onSearchPresented: () => void } = { onSearchPresented: () => {} };
-    private cancelInitialPage: () => void = () => {};
     private drawerOpen = false;
     private drawerChrome: { setOpen: (open: boolean) => void } = { setOpen: () => {} };
     private pageLabels: unknown = null;
@@ -197,15 +197,6 @@ export class ViewerController {
         done(region);
     }
 
-    bindInitialPageRestore(cancel: () => void) {
-        this.cancelInitialPage = cancel;
-    }
-
-    /** An explicit jump wins over the last-page restore, which keeps retrying for a few seconds. */
-    cancelInitialPageRestore() {
-        this.cancelInitialPage();
-    }
-
     bindOutlineChrome(chrome: { onSearchPresented: () => void }) {
         this.outlineChrome = chrome;
     }
@@ -285,6 +276,15 @@ export class ViewerController {
         this.resolveReady();
     }
 
+    setErrorSink(sink: ((error: Error) => void) | undefined) {
+        this.errorSink = sink;
+    }
+
+    /** A user action that failed after the viewer was ready. */
+    readonly reportError = (error: unknown) => {
+        this.errorSink?.(error instanceof Error ? error : new Error(String(error)));
+    };
+
     fail(err: Error) {
         if (this.destroyed || this.api || this.failed) return;
         this.failed = true;
@@ -326,10 +326,7 @@ export class ViewerController {
             zoomOut: () => need().zoomOut(),
             fitWidth: () => need().fitWidth(),
             fitPage: () => need().fitPage(),
-            goToPage: (pageNumber) => {
-                this.cancelInitialPageRestore();
-                need().goToPage(pageNumber);
-            },
+            goToPage: (pageNumber) => need().goToPage(pageNumber),
             getCurrentPage: () => (this.api ? this.api.getCurrentPage() : 1),
             getPageCount: () => (this.api ? this.api.getPageCount() : 0),
             setInteractionMode: (mode) => need().setInteractionMode(mode),

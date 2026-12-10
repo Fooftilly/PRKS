@@ -51,18 +51,18 @@ class PdfViewerOutlineTests(unittest.TestCase):
         button = toolbar[toolbar.index("ref={outlineButtonRef}") :]
         button = button[: button.index("</button>")]
         self.assertIn('aria-label="Outline"', button)
-        # The panel mounts only for a loaded document, so the control waits for it.
-        self.assertIn("useDocumentState(documentId)?.status === 'loaded'", toolbar)
-        self.assertIn("disabled={!outlineAvailable}", button)
-        self.assertIn("aria-expanded={outlineShown}", button)
-        self.assertIn("aria-controls={outlineShown ? outlinePanelId : undefined}", button)
-        self.assertIn("const outlineShown = outlineAvailable && outlineOpen", toolbar)
+        # The toolbar mounts inside the document gate: a loaded document only.
+        self.assertIn("<DocumentGate", (SRC / "viewer.tsx").read_text(encoding="utf-8"))
+        self.assertNotIn("disabled=", button)
+        self.assertIn("aria-expanded={outlineOpen}", button)
+        self.assertIn("aria-controls={outlineOpen ? outlinePanelId : undefined}", button)
         panel = (SRC / "outline-panel.tsx").read_text(encoding="utf-8")
         self.assertIn('role="tree"', panel)
         self.assertIn('role="treeitem"', panel)
         self.assertIn('role="group"', panel)
         self.assertIn("This PDF has no outline.", panel)
-        self.assertIn("behavior: 'auto'", panel)
+        self.assertIn("stage.goToDestination(", panel)
+        self.assertIn("zoom: null", panel)
         self.assertNotIn("requestZoom", panel)
         css = (SRC / "styles.css").read_text(encoding="utf-8")
         rule = css[css.index(".prks-pdf-outline {") :]

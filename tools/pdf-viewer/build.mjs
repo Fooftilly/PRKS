@@ -1,19 +1,22 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
-import { applyEmbedpdfPatches } from './scripts/apply-embedpdf-patches.mjs';
 import { bundleReferencesCdnReact } from './scripts/cdn-react-guard.mjs';
 import { runGuards } from './scripts/guard.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..', '..');
 const outDir = join(repoRoot, 'frontend', 'vendor', 'prks-pdf-viewer');
-const wasmSrc = join(here, 'node_modules', '@embedpdf', 'pdfium', 'dist', 'pdfium.wasm');
-const localWasmUrl = '/vendor/prks-pdf-viewer/pdfium.wasm';
-const cdnWasmNeedle = 'https://cdn.jsdelivr.net/npm/@embedpdf/pdfium@2.15.1/dist/pdfium.wasm';
+const modules = join(here, 'node_modules', '@embedpdf');
+// The viewer passes these paths to localEngine(); explicit sources never fall back to a CDN.
+const engineFiles = {
+    wasm: [join(modules, 'engine-runtime-wasm32', 'lib', 'embedpdf.wasm'), 'embedpdf.wasm'],
+    worker: [join(modules, 'engine', 'workers', 'embedpdf-worker.js'), 'embedpdf-worker.js'],
+    encoderWorker: [join(modules, 'engine', 'workers', 'encoder-worker.js'), 'encoder-worker.js'],
+};
 
 function sha256(buf) {
     return createHash('sha256').update(buf).digest('hex');
@@ -21,11 +24,10 @@ function sha256(buf) {
 
 function copyLicense(pkgName, destName) {
     const dir = join(here, 'node_modules', ...pkgName.split('/'));
-    for (const name of ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'LICENSE.pdfium']) {
+    for (const name of ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'NOTICE.md']) {
         const p = join(dir, name);
         try {
             copyFileSync(p, join(outDir, 'LICENSES', destName + '-' + name));
-            return;
         } catch {
             /* next */
         }
@@ -35,21 +37,25 @@ function copyLicense(pkgName, destName) {
 const pkg = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8'));
 mkdirSync(join(outDir, 'LICENSES'), { recursive: true });
 
-const patchRecords = applyEmbedpdfPatches();
 runGuards(here);
 execFileSync(join(here, 'node_modules', 'typescript', 'bin', 'tsc'), ['--noEmit'], {
     cwd: here,
     stdio: 'inherit',
 });
 
+rmSync(join(outDir, 'chunks'), { recursive: true, force: true });
 const result = await esbuild.build({
     absWorkingDir: here,
-    entryPoints: ['src/index.ts'],
+    entryPoints: { 'prks-pdf-viewer': 'src/index.ts' },
     bundle: true,
     format: 'esm',
     platform: 'browser',
     target: ['es2022'],
-    outfile: join(outDir, 'prks-pdf-viewer.js'),
+    outdir: outDir,
+    // The engine imports the inline worker, the fallback fonts and the
+    // standard 14 fonts on demand. Split, they load only when a PDF needs them.
+    splitting: true,
+    chunkNames: 'chunks/[name]-[hash]',
     jsx: 'automatic',
     sourcemap: false,
     metafile: true,
@@ -72,30 +78,23 @@ try {
     /* optional leftover */
 }
 
-copyFileSync(wasmSrc, join(outDir, 'pdfium.wasm'));
+for (const [source, name] of Object.values(engineFiles)) copyFileSync(source, join(outDir, name));
 
-// @embedpdf/pdfium's npm LICENSE covers the JS wrapper, not the complete
-// PDFium engine contained in pdfium.wasm. Ship the engine's own upstream
-// BSD-style notice and bundled Apache-2.0 terms in every regenerated viewer.
+// The runtime package's LICENSE covers its own build, not the PDFium engine
+// compiled into embedpdf.wasm. Ship PDFium's upstream notice with every build.
 copyFileSync(
     join(here, 'licenses', 'pdfium-runtime-LICENSE'),
     join(outDir, 'LICENSES', 'pdfium-runtime-LICENSE'),
 );
 
+copyLicense('@embedpdf/react', 'embedpdf-react');
 copyLicense('@embedpdf/core', 'embedpdf-core');
-copyLicense('@embedpdf/engines', 'embedpdf-engines');
-copyLicense('@embedpdf/pdfium', 'embedpdf-pdfium');
-copyLicense('@embedpdf/pdfium', 'pdfium');
-copyLicense('@embedpdf/plugin-annotation', 'embedpdf-plugin-annotation');
-copyLicense('@embedpdf/plugin-search', 'embedpdf-plugin-search');
+copyLicense('@embedpdf/engine', 'embedpdf-engine');
+copyLicense('@embedpdf/engine-runtime-wasm32', 'embedpdf-engine-runtime-wasm32');
 copyLicense('react', 'react');
 copyLicense('react-dom', 'react-dom');
 
-let jsText = readFileSync(join(outDir, 'prks-pdf-viewer.js'), 'utf8');
-if (jsText.includes(cdnWasmNeedle)) {
-    jsText = jsText.split(cdnWasmNeedle).join(localWasmUrl);
-    writeFileSync(join(outDir, 'prks-pdf-viewer.js'), jsText);
-}
+const jsText = readFileSync(join(outDir, 'prks-pdf-viewer.js'), 'utf8');
 const jsBuf = Buffer.from(jsText);
 const cssPath = join(outDir, 'prks-pdf-viewer.css');
 let cssHash = '';
@@ -105,39 +104,36 @@ try {
     writeFileSync(cssPath, '/* bundled beside JS */\n');
 }
 
+const embedpdfVersion = pkg.dependencies['@embedpdf/react'];
 const thirdParty = [
-    '@embedpdf/core ' + pkg.dependencies['@embedpdf/core'],
-    '@embedpdf/engines ' + pkg.dependencies['@embedpdf/engines'],
-    '@embedpdf/pdfium ' + pkg.dependencies['@embedpdf/pdfium'],
+    '@embedpdf/react ' + embedpdfVersion,
+    '@embedpdf/engine ' + pkg.dependencies['@embedpdf/engine'],
     'PDFium WASM engine — see LICENSES/pdfium-runtime-LICENSE (upstream BSD-style and Apache-2.0 terms)',
     'react ' + pkg.dependencies.react,
     'react-dom ' + pkg.dependencies['react-dom'],
 ].join('\n');
 writeFileSync(join(outDir, 'THIRD_PARTY.md'), thirdParty + '\n');
 
-// embedpdf version is derived from package.json pins (compatibility contract:
-// patches under patches/* are valid only for this EmbedPDF line).
-const embedpdfVersion = pkg.dependencies['@embedpdf/core'];
 const manifest = {
     embedpdf: embedpdfVersion,
     react: pkg.dependencies.react,
     reactDom: pkg.dependencies['react-dom'],
     fontFallback: null,
-    tiling: false,
-    pdfiumWasm: 'pdfium.wasm',
+    engineFiles: Object.fromEntries(Object.entries(engineFiles).map(([key, [, name]]) => [key, name])),
     esbuild: esbuild.version,
     reactMetafileInputs: reactInputs,
+    chunks: Object.fromEntries(
+        readdirSync(join(outDir, 'chunks'))
+            .sort()
+            .map((name) => [name, sha256(readFileSync(join(outDir, 'chunks', name)))]),
+    ),
     outputSha256: {
         js: sha256(jsBuf),
         css: cssHash,
-        wasm: sha256(readFileSync(join(outDir, 'pdfium.wasm'))),
+        ...Object.fromEntries(
+            Object.entries(engineFiles).map(([key, [, name]]) => [key, sha256(readFileSync(join(outDir, name)))]),
+        ),
     },
-    embedpdfPatches: patchRecords.map((r) => ({
-        package: r.package,
-        version: r.version,
-        patch: r.patch,
-        sha256: r.sha256,
-    })),
 };
 writeFileSync(join(outDir, 'BUILD-MANIFEST.json'), JSON.stringify(manifest, null, 2) + '\n');
 writeFileSync(

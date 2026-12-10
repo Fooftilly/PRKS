@@ -141,8 +141,7 @@ class PdfViewerNavigationTests(unittest.TestCase):
                 document.activeElement.dispatchEvent(
                     new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
                 const vp = root.querySelector('.prks-pdf-viewport').getBoundingClientRect();
-                const img = root.querySelector('.prks-pdf-render-image[alt="Page 3"]');
-                const pageRect = img.closest('.prks-pdf-page').getBoundingClientRect();
+                const pageRect = root.querySelector('.prks-pdf-page[aria-label="Page 3"]').getBoundingClientRect();
                 return { offset: vp.top - pageRect.top, expected: 400 * pageRect.height / 792 };
             }"""
         )

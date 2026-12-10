@@ -302,13 +302,15 @@
       "generated_assets": [
         "frontend/vendor/prks-pdf-viewer/prks-pdf-viewer.js",
         "frontend/vendor/prks-pdf-viewer/prks-pdf-viewer.css",
-        "frontend/vendor/prks-pdf-viewer/pdfium.wasm",
+        "frontend/vendor/prks-pdf-viewer/embedpdf.wasm",
+        "frontend/vendor/prks-pdf-viewer/embedpdf-worker.js",
+        "frontend/vendor/prks-pdf-viewer/encoder-worker.js",
         "frontend/vendor/prks-pdf-viewer/BUILD-MANIFEST.json"
       ],
       "version_metadata": "frontend/vendor/prks-pdf-viewer/BUILD-MANIFEST.json -> embedpdf",
       "exact_installed_version_check": false,
       "dependabot_monitored": true,
-      "compatibility_contract": "EmbedPDF patches under tools/pdf-viewer/patches/ are valid only for the pinned 2.15.1 line; bumping EmbedPDF requires regenerating those patches."
+      "compatibility_contract": "@embedpdf/react and @embedpdf/engine move together at one exact version; the viewer applies no patches. A major EmbedPDF release changes the headless API and needs a viewer migration."
     },
     {
       "name": "cytoscape",

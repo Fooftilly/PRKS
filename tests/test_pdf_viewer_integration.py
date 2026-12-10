@@ -22,19 +22,10 @@ _POINTER = os.path.join(_PROJECT_DIR, "tests", "browser", "pointer_capture.py")
 _SERVE = os.path.join(_PROJECT_DIR, "tests", "browser", "serve.py")
 _MINIMAL_PDF = os.path.join(_PROJECT_DIR, "tests", "browser", "assets", "minimal.pdf")
 _LARGE_PDF = os.path.join(_PROJECT_DIR, "tests", "browser", "assets", "large.pdf")
-_PATCHES = os.path.join(_TOOLS, "patches")
-_APPLY = os.path.join(_TOOLS, "scripts", "apply-embedpdf-patches.mjs")
-_GESTURES = os.path.join(_TOOLS, "src", "gestures.tsx")
 _PARITY = os.path.join(_PROJECT_DIR, "tests", "PDF_VIEWER_PARITY.md")
 _MANUAL = os.path.join(_PROJECT_DIR, "tests", "PDF_VIEWER_MANUAL.md")
 _COVERAGE_TOKEN = re.compile(r"^(browser|playwright|python|manual):([a-z0-9-]+)$")
 _COVERAGE_EMPTY = frozenset({"", "—", "-", "–"})
-
-_REQUIRED_PATCH_TEMPLATES = (
-    "embedpdf-plugin-selection-{ver}.patch",
-    "embedpdf-plugin-pan-{ver}.patch",
-    "embedpdf-plugin-viewport-{ver}.patch",
-)
 
 _BANNED = ("@embedpdf/snippet", "@embedpdf/react-pdf-viewer")
 _CDN_MARKERS = (
@@ -110,67 +101,46 @@ def _iter_production_js():
 
 class PdfViewerIntegrationTests(unittest.TestCase):
     def test_vendor_bundle_and_manifest_pins(self):
-        # Compatibility contract: EmbedPDF patches under tools/pdf-viewer/patches/
-        # are valid only for the pinned EmbedPDF line in package.json.
         manifest = json.loads(_read(os.path.join(_VENDOR, "BUILD-MANIFEST.json")))
         version = _read(os.path.join(_VENDOR, "VERSION"))
         pkg = json.loads(_read(_PACKAGE))
         deps = pkg["dependencies"]
-        embed = deps["@embedpdf/core"]
-        required_patches = tuple(t.format(ver=embed) for t in _REQUIRED_PATCH_TEMPLATES)
+        embed = deps["@embedpdf/react"]
+        self.assertEqual(deps["@embedpdf/engine"], embed)
         self.assertEqual(manifest["embedpdf"], embed)
         self.assertEqual(manifest["react"], deps["react"])
         self.assertEqual(manifest["reactDom"], deps["react-dom"])
         self.assertEqual(deps["react"], deps["react-dom"])
         self.assertIsNone(manifest["fontFallback"])
-        self.assertFalse(manifest["tiling"])
         self.assertNotIn("builtAt", manifest)
+        self.assertNotIn("embedpdfPatches", manifest)
         self.assertIn(f"embedpdf {embed}", version)
         self.assertIn(f"react {deps['react']}", version)
         self.assertIn("fontFallback null", version)
-        js = os.path.join(_VENDOR, "prks-pdf-viewer.js")
-        css = os.path.join(_VENDOR, "prks-pdf-viewer.css")
-        wasm = os.path.join(_VENDOR, "pdfium.wasm")
-        self.assertTrue(os.path.isfile(js))
-        self.assertTrue(os.path.isfile(css))
-        self.assertTrue(os.path.isfile(wasm))
-        self.assertGreater(os.path.getsize(js), 100000)
-        self.assertGreater(os.path.getsize(wasm), 100000)
-        self.assertTrue(os.path.isfile(os.path.join(_VENDOR, "LICENSES", "react-LICENSE")))
-        self.assertTrue(os.path.isfile(os.path.join(_VENDOR, "THIRD_PARTY.md")))
-        for key, name in (
-            ("js", "prks-pdf-viewer.js"),
-            ("css", "prks-pdf-viewer.css"),
-            ("wasm", "pdfium.wasm"),
-        ):
-            path = os.path.join(_VENDOR, name)
-            with open(path, "rb") as fh:
-                digest = hashlib.sha256(fh.read()).hexdigest()
-            self.assertEqual(manifest["outputSha256"][key], digest, name)
-        patches = manifest.get("embedpdfPatches") or []
-        self.assertEqual(len(patches), 3, patches)
-        names = {p["package"] for p in patches}
         self.assertEqual(
-            names,
-            {
-                "@embedpdf/plugin-selection",
-                "@embedpdf/plugin-pan",
-                "@embedpdf/plugin-viewport",
-            },
+            manifest["engineFiles"],
+            {"wasm": "embedpdf.wasm", "worker": "embedpdf-worker.js", "encoderWorker": "encoder-worker.js"},
         )
-        listed = {p["patch"] for p in patches}
-        for name in required_patches:
-            path = os.path.join(_PATCHES, name)
+        outputs = {"js": "prks-pdf-viewer.js", "css": "prks-pdf-viewer.css", **manifest["engineFiles"]}
+        for key, name in outputs.items():
+            path = os.path.join(_VENDOR, name)
             self.assertTrue(os.path.isfile(path), name)
             with open(path, "rb") as fh:
                 digest = hashlib.sha256(fh.read()).hexdigest()
-            match = next(p for p in patches if p["patch"] == name)
-            self.assertEqual(match["version"], embed)
-            self.assertEqual(match["sha256"], digest)
-            self.assertEqual(len(match["sha256"]), 64)
-        self.assertEqual(listed, set(required_patches))
-        self.assertTrue(os.path.isfile(_APPLY))
-        self.assertIn("apply-embedpdf-patches.mjs", pkg.get("scripts", {}).get("postinstall", ""))
+            self.assertEqual(manifest["outputSha256"][key], digest, name)
+        self.assertGreater(os.path.getsize(os.path.join(_VENDOR, "prks-pdf-viewer.js")), 100000)
+        self.assertGreater(os.path.getsize(os.path.join(_VENDOR, "embedpdf.wasm")), 100000)
+        chunks = manifest["chunks"]
+        self.assertTrue(chunks)
+        on_disk = set(os.listdir(os.path.join(_VENDOR, "chunks")))
+        self.assertEqual(set(chunks), on_disk)
+        for name, digest in chunks.items():
+            with open(os.path.join(_VENDOR, "chunks", name), "rb") as fh:
+                self.assertEqual(hashlib.sha256(fh.read()).hexdigest(), digest, name)
+        self.assertTrue(os.path.isfile(os.path.join(_VENDOR, "LICENSES", "react-LICENSE")))
+        self.assertTrue(os.path.isfile(os.path.join(_VENDOR, "THIRD_PARTY.md")))
+        self.assertFalse(os.path.exists(os.path.join(_TOOLS, "patches")))
+        self.assertNotIn("postinstall", pkg.get("scripts", {}))
         esbuild_pin = (pkg.get("devDependencies") or {}).get("esbuild")
         self.assertEqual(manifest.get("esbuild"), esbuild_pin)
 
@@ -225,32 +195,23 @@ class PdfViewerIntegrationTests(unittest.TestCase):
         self.assertEqual(react_versions, {pkg["dependencies"]["react"]})
         self.assertEqual(react_dom_versions, {pkg["dependencies"]["react-dom"]})
 
-    def test_source_font_fallback_null_and_pan_baseline(self):
+    def test_engine_files_stay_local_and_gestures_stay_native(self):
         viewer = _read(_VIEWER_SRC)
         plugins = _read(_PLUGINS_SRC)
-        self.assertIn("fontFallback: null", viewer)
-        self.assertIn("wasmUrl", viewer)
-        self.assertIn("worker: true", viewer)
-        self.assertIn("PanPluginPackage", plugins)
-        self.assertIn("defaultZoomLevel: ZoomMode.FitWidth", plugins)
+        self.assertIn("defaultFallbackFonts: false", plugins)
+        self.assertIn("wasmUrl: `${assetBase}embedpdf.wasm`", plugins)
+        self.assertIn("worker: `${assetBase}embedpdf-worker.js`", plugins)
+        self.assertIn("encoderWorker: `${assetBase}encoder-worker.js`", plugins)
         # parity: fit-width-default
-        self.assertIn("defaultMode: 'never'", plugins)
-        self.assertNotIn("TilingPluginPackage", plugins)
-        self.assertNotIn("plugin-tiling", plugins)
-        self.assertNotIn("SelectionReleaseGuard", viewer)
-        self.assertNotIn("PanLayer", viewer)
-        self.assertIn("WheelZoom", viewer)
+        self.assertIn("buildPlugins(options.initialZoom || 'fit-width')", viewer)
+        self.assertIn("zoom: { mode: initialZoom }", plugins)
         # parity: wheel-zoom
-        self.assertIn("enableWheel={false}", viewer)
-        gestures = _read(_GESTURES)
-        self.assertIn("export function WheelZoom", gestures)
-        self.assertNotIn("SelectionReleaseGuard", gestures)
-        self.assertNotIn("PanLayer", gestures)
-        self.assertIn("PRKS owns Ctrl/Cmd+wheel", gestures)
-        page_view = _read(_PAGE_VIEW_SRC)
-        self.assertIn('draggable={false}', page_view)
-        self.assertIn("prks-pdf-render-image", page_view)
-        self.assertIn("onDragStartCapture", page_view)
+        src_dir = os.path.join(_TOOLS, "src")
+        self.assertFalse(os.path.exists(os.path.join(src_dir, "gestures.tsx")))
+        for name in os.listdir(src_dir):
+            text = _read(os.path.join(src_dir, name))
+            for patch in ("WheelZoom", "onDragStartCapture", "setInterval", "wheel"):
+                self.assertNotIn(patch, text, f"{name}: the engine owns {patch}")
 
     def test_no_cjk_font_packs_in_vendor_output(self):
         for root, dirs, files in os.walk(_VENDOR):
@@ -426,9 +387,8 @@ console.log('ok');
         self.assertIn("pointer exclusive vs highlight", html)
         self.assertIn("pointercancel", html)
         self.assertIn("does not prove", html)
-        self.assertIn("prks-pdf-render-image", html)
+        self.assertIn(".prks-pdf-page img", html)
         self.assertIn("draggable === false", html)
-        self.assertIn("dragstart", html)
         self.assertTrue(os.path.isfile(_POINTER))
         self.assertIn("Not collected by python run_tests.py", _read(_POINTER))
         self.assertIn("__prksNativeDragStarts", _read(_POINTER))
@@ -457,40 +417,31 @@ console.log('ok');
         self.assertNotIn("requestZoom", types_src)
         # parity: delete-annotation-api
         plugins = _read(_PLUGINS_SRC)
-        self.assertIn("PRKS_MARKUP", plugins)
-        self.assertIn("id: 'highlight'", plugins)
-        self.assertIn("id: 'underline'", plugins)
-        self.assertNotIn("setToolDefaults", plugins)
-        self.assertNotIn("setToolDefaults", _read(_VIEWER_SRC))
-        self.assertIn("annotation?.setActiveTool(null)", _read(_VIEWER_SRC))
         markup = _read(os.path.join(_TOOLS, "src", "markup.ts"))
         menu = _read(os.path.join(_TOOLS, "src", "selection-menu.tsx"))
+        toolbar = _read(os.path.join(_TOOLS, "src", "toolbar.tsx"))
         # parity: markup-source-parity
-        self.assertIn("{ ...PRKS_MARKUP.highlight }", plugins)
-        self.assertIn("{ ...PRKS_MARKUP.underline }", plugins)
-        self.assertIn("const markup = PRKS_MARKUP[tool]", menu)
-        self.assertIn("...markup", menu)
-        self.assertIn("'#FFCD45'", markup)
-        self.assertIn("'#2563eb'", markup)
-        self.assertIn("PdfBlendMode.Multiply", markup)
+        self.assertIn("{ id: 'highlight', defaults: PRKS_TOOL_DEFAULTS.highlight }", plugins)
+        self.assertIn("{ id: 'underline', defaults: PRKS_TOOL_DEFAULTS.underline }", plugins)
+        self.assertIn("annotation.createFromSelection(tool,", menu)
+        self.assertIn("interaction.activateTool('highlight')", toolbar)
+        self.assertIn("interaction.activateTool('underline')", toolbar)
+        self.assertIn("color: '#ffcd45'", markup)
+        self.assertIn("color: '#2563eb'", markup)
+        self.assertIn("blendMode: 'multiply'", markup)
         self.assertNotIn("#E44234", plugins)
         self.assertNotIn("#E44234", menu)
         works = _read(os.path.join(_FRONTEND, "js", "components", "works-pdf.js"))
         self.assertIn("onAnnotationCommentRequest", works)
         self.assertNotIn("onAnnotationSelect:", works)
-        # initialPage flows from lastPage.initialPage through the shared
-        # prksMountPdfViewer helper. Initial Work mount starts in 'preview';
-        # live capability then reconciles via prksPdfDesiredMode / setMutationEnabled
-        # (see test_mount_reconciles_stale_desired_mode_before_publishing).
+        # Initial Work mount starts in 'preview'; live capability then
+        # reconciles via prksPdfDesiredMode / setMutationEnabled.
         self.assertIn("lastPage.initialPage, 'preview'", works)
         self.assertIn("initialPage: initialPage,", works)
         self.assertIn("prksPdfDesiredMode(runtime)", works)
         self.assertIn("if (!alive) return", works)
         self.assertIn("document.visibilityState === 'hidden'", works)
-        self.assertIn("onLayoutReady", _read(_VIEWER_SRC))
-        self.assertIn("pendingPageRef", _read(_VIEWER_SRC))
-        self.assertIn("setInterval", _read(_VIEWER_SRC))
-        types_src = _read(os.path.join(_TOOLS, "src", "types.ts"))
+        self.assertIn("stage.goToPage(Math.floor(initialPage as number) - 1, { behavior: 'instant' })", _read(_VIEWER_SRC))
         self.assertIn("initialPage?: number", types_src)
 
         css = _read(os.path.join(_TOOLS, "src", "styles.css"))
@@ -499,16 +450,16 @@ console.log('ok');
         self.assertIn("@container (max-width: 640px)", css)
         self.assertIn("prks-pdf-toolbar__more", css)
         self.assertNotIn("overflow-x: auto", css)
-        toolbar = _read(os.path.join(_TOOLS, "src", "toolbar.tsx"))
         self.assertIn('title="Zoom level"', toolbar)
         self.assertIn("Fit width", toolbar)
         self.assertIn("Fit page", toolbar)
-        self.assertIn("annotation?.setActiveTool(null)", toolbar)
-        self.assertIn("const pointerActive = !isPanning && !toolId", toolbar)
+        self.assertIn("const pointerActive = toolId === 'pointer'", toolbar)
         self.assertIn("aria-pressed={pointerActive}", toolbar)
         menu = _read(os.path.join(_TOOLS, "src", "floating-menu.tsx"))
         self.assertIn("onClick", menu)
         self.assertIn("onActivate", menu)
+        # parity: selection-handles
+        self.assertIn("<SelectionHandles />", _read(_VIEWER_SRC))
         src_dir = os.path.join(_TOOLS, "src")
         # parity: touch-selection-api-probe
         for name in os.listdir(src_dir):
@@ -521,14 +472,15 @@ console.log('ok');
         # WCAG 1.1.1, 2.5.3 and 2.1.1 (axe image-alt, label-content-name-mismatch,
         # scrollable-region-focusable).
         page_view = _read(_PAGE_VIEW_SRC)
-        self.assertIn("alt: `Page ${layout.pageIndex + 1}`", page_view)
+        self.assertIn('role="group"', page_view)
+        self.assertIn("aria-label={`Page ${page.pageIndex + 1}`}", page_view)
         toolbar = _read(os.path.join(_TOOLS, "src", "toolbar.tsx"))
         zoom = toolbar[toolbar.find('className="prks-pdf-toolbar__zoom"') :]
         zoom = zoom[: zoom.find("</button>")]
         self.assertIn('<span className="prks-pdf-toolbar__zoom-pct">{pct}%</span>', zoom)
         self.assertRegex(zoom, r"aria-label=\{`\$\{pct\}%[^`]*`\}")
         viewer = _read(_VIEWER_SRC)
-        viewport = viewer[viewer.find("<Viewport") :]
+        viewport = viewer[viewer.find('<div className="prks-pdf-viewport"') :]
         viewport = viewport[: viewport.find(">")]
         self.assertIn('className="prks-pdf-viewport"', viewport)
         self.assertIn('role="region"', viewport)
@@ -536,7 +488,7 @@ console.log('ok');
         self.assertIn("tabIndex={0}", viewport)
         self.assertIn(".prks-pdf-viewport:focus-visible", _read(os.path.join(_TOOLS, "src", "styles.css")))
         bundle = _read(os.path.join(_VENDOR, "prks-pdf-viewer.js"))
-        for shipped in ('"PDF pages"', "% zoom`", "alt:`Page "):
+        for shipped in ('"PDF pages"', "% zoom`", "`Page ${"):
             self.assertIn(shipped, bundle, "rebuild frontend/vendor/prks-pdf-viewer")
 
     def test_annotation_action_locks(self):
@@ -548,8 +500,7 @@ console.log('ok');
             "editable: isPrksMarkup && !input.structurallyLocked && !input.contentLocked",
             src,
         )
-        self.assertIn("PdfAnnotationSubtype.HIGHLIGHT", src)
-        self.assertIn("PdfAnnotationSubtype.UNDERLINE", src)
+        self.assertIn("type === HIGHLIGHT || type === UNDERLINE", src)
         highlight, underline, link, widget, freetext = 9, 10, 2, 20, 3
 
         def actions(type_, structurally_locked, content_locked):

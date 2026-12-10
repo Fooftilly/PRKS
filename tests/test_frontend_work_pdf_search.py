@@ -44,7 +44,7 @@ class WorkPdfSearchTests(unittest.TestCase):
         self.assertIn("ownerTabId:", PDF)
         self.assertIn("ownerGeneration:", PDF)
         self.assertNotIn("createPrksPdfViewer", BAR)
-        self.assertIn("SearchPluginPackage", PLUGINS)
+        self.assertIn("searchPlugin()", PLUGINS)
         self.assertIn("SearchLayer", (ROOT / "tools" / "pdf-viewer" / "src" / "page-view.tsx").read_text(encoding="utf-8"))
         self.assertNotIn("renderTree()", VIEWER[VIEWER.index("openSearch:") : VIEWER.index("searchPrevious:")])
         self.assertIn("export function readWorkPdfSearch", ADAPTER)

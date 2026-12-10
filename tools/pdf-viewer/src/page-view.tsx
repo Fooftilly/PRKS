@@ -1,114 +1,31 @@
-import type { CSSProperties } from 'react';
-import { PagePointerProvider } from '@embedpdf/plugin-interaction-manager/react';
-import { RenderLayer } from '@embedpdf/plugin-render/react';
-import { SearchLayer } from '@embedpdf/plugin-search/react';
-import { SelectionLayer } from '@embedpdf/plugin-selection/react';
-import { AnnotationLayer } from '@embedpdf/plugin-annotation/react';
-import type { PageLayout } from '@embedpdf/plugin-scroll';
-import { useDocumentState } from '@embedpdf/core/react';
-import { markerBoxes, type CaptureStart } from './passage-selection';
+import { useDocuments, type PageContextValue } from '@embedpdf/react/runtime';
+import { RenderLayer } from '@embedpdf/react/render';
+import { SelectionLayer } from '@embedpdf/react/selection';
+import { AnnotationLayer } from '@embedpdf/react/annotation';
+import { SearchLayer } from '@embedpdf/react/search';
+import { LinkLayer } from '@embedpdf/react/link';
+import { markerBoxes } from './passage-selection';
 import { usePassageMarkers } from './passage-markers-context';
-import { PassageRegionPicker } from './passage-region';
-import { SelectionMenu } from './selection-menu';
-import { AnnotationMenu } from './annotation-menu';
+import { PassageRegionBox } from './passage-region';
+import { AnnotationAnchor } from './annotation-menu';
 
-export function PageView({
-    documentId,
-    layout,
-    workMode,
-    onCommentRequest,
-    onCommentDismiss,
-    onDeleteRequest,
-    onPassageCaptureRequest,
-    passageCaptureLabel,
-    passageCaptureBusyLabel,
-    onPassageProjectRequest,
-    passageProjectLabel,
-}: {
-    documentId: string;
-    layout: PageLayout;
-    workMode: boolean;
-    onCommentRequest?: (info: {
-        annotationId: string;
-        pageIndex: number;
-        deletable: boolean;
-    }) => void;
-    onCommentDismiss?: (info: { annotationId: string }) => void;
-    onDeleteRequest?: (info: { annotationId: string; pageIndex: number }) => void;
-    onPassageCaptureRequest?: CaptureStart;
-    passageCaptureLabel?: string;
-    passageCaptureBusyLabel?: string;
-    onPassageProjectRequest?: CaptureStart;
-    passageProjectLabel?: string;
-}) {
-    const pageSize = useDocumentState(documentId)?.document?.pages[layout.pageIndex]?.size;
-    const marks = markerBoxes(usePassageMarkers(), layout.pageIndex, pageSize);
-    const box: CSSProperties = {
-        width: layout.width,
-        height: layout.height,
-        position: 'relative',
-    };
-
+/** The layers of one page, in page space. */
+export function PageView({ page }: { page: PageContextValue }) {
+    const documents = useDocuments();
+    const size = documents.getPage(page.ref)?.size;
+    const marks = markerBoxes(usePassageMarkers(), page.pageIndex, size);
     return (
         <div
             className="prks-pdf-page"
-            style={box}
-            onDragStartCapture={(event) => {
-                event.preventDefault();
-            }}
+            data-prks-page-index={page.pageIndex}
+            role="group"
+            aria-label={`Page ${page.pageIndex + 1}`}
         >
-            <PagePointerProvider documentId={documentId} pageIndex={layout.pageIndex}>
-                <RenderLayer
-                    documentId={documentId}
-                    pageIndex={layout.pageIndex}
-                    draggable={false}
-                    className="prks-pdf-render-image"
-                    {...{ alt: `Page ${layout.pageIndex + 1}` }}
-                />
-                <AnnotationLayer
-                    documentId={documentId}
-                    pageIndex={layout.pageIndex}
-                    selectionMenu={
-                        workMode
-                            ? (props) => (
-                                  <AnnotationMenu
-                                      {...props}
-                                      documentId={documentId}
-                                      onCommentRequest={onCommentRequest}
-                                      onCommentDismiss={onCommentDismiss}
-                                      onDeleteRequest={onDeleteRequest}
-                                  />
-                              )
-                            : undefined
-                    }
-                />
-                <SelectionLayer
-                    documentId={documentId}
-                    pageIndex={layout.pageIndex}
-                    selectionMenu={
-                        workMode
-                            ? (props) => (
-                                  <SelectionMenu
-                                      {...props}
-                                      documentId={documentId}
-                                      onPassageCaptureRequest={onPassageCaptureRequest}
-                                      passageCaptureLabel={passageCaptureLabel}
-                                      passageCaptureBusyLabel={passageCaptureBusyLabel}
-                                      onPassageProjectRequest={onPassageProjectRequest}
-                                      passageProjectLabel={passageProjectLabel}
-                                  />
-                              )
-                            : undefined
-                    }
-                />
-                <SearchLayer
-                    documentId={documentId}
-                    pageIndex={layout.pageIndex}
-                    highlightColor="rgba(250, 204, 21, 0.45)"
-                    activeHighlightColor="rgba(234, 88, 12, 0.55)"
-                    style={{ pointerEvents: 'none' }}
-                />
-            </PagePointerProvider>
+            <RenderLayer />
+            <AnnotationLayer />
+            <LinkLayer />
+            <SelectionLayer />
+            <SearchLayer />
             {marks.map((mark, index) => (
                 <div
                     key={`${mark.id}:${index}`}
@@ -122,7 +39,8 @@ export function PageView({
                     }}
                 />
             ))}
-            <PassageRegionPicker pageIndex={layout.pageIndex} pageSize={pageSize} />
+            <AnnotationAnchor page={page} />
+            <PassageRegionBox page={page} />
         </div>
     );
 }

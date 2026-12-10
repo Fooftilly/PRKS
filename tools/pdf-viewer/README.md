@@ -8,24 +8,22 @@ Rebuild:
 python scripts/build_frontend.py --island pdf-viewer
 ```
 
-Pins EmbedPDF **2.15.1** and React **19.3.1** / React DOM **19.3.1**. React exists only inside the generated bundle.
+Pins EmbedPDF **3.6.0** (`@embedpdf/react` and `@embedpdf/engine`, one exact version) and React **19.3.1** / React DOM **19.3.1**. React exists only inside the generated bundle.
 
-Open documents through DocumentManager (`initialDocuments`, `openDocumentUrl`, `openDocumentBuffer`). `engine.saveAsCopy()` is for export only.
+The build copies the engine files from `node_modules` into the output folder: `embedpdf.wasm`, `embedpdf-worker.js` and `encoder-worker.js`. `src/plugins.ts` names each of them, so the engine never falls back to a CDN. `defaultFallbackFonts` is `false`: no CDN latin/CJK font packs. esbuild splits the code the engine loads on demand into `chunks/`. `BUILD-MANIFEST.json` lists every chunk with its SHA-256.
 
-`fontFallback` is `null` — no CDN latin/CJK font packs. Pan is included (`defaultMode: 'never'`). Tiling stays off until a fixture shows RenderLayer failing on a large or highly zoomed PDF.
+The viewer applies no patches to EmbedPDF and runs no install scripts. Do not add `@embedpdf/snippet`. Do not fork the EmbedPDF repository.
 
-Do not add `@embedpdf/snippet` or `@embedpdf/react-pdf-viewer`. Do not fork the EmbedPDF repository. Reviewed 2.15.1 plugin patches in `patches/` are allowed and applied by `postinstall` / `npm run build` (see `patches/README.md`). Whole-repo forks are not.
+PRKS stores annotations in its own object shape. `src/annotation-model.ts` maps that shape to and from the engine records. It holds no state. The server, the sync rules and the adoption classifier read only the PRKS shape.
 
-Viewer-shell KEEP / INTENTIONALLY_REMOVED / PRKS_REPLACEMENT lives in `tests/PDF_VIEWER_PARITY.md`. Manual UX checks live in `tests/PDF_VIEWER_MANUAL.md`. Highlight and underline colors come from `src/markup.ts` via `AnnotationPluginConfig.tools` and the selection popup. Application JS talks only through `PrksPdfViewerHandle`.
+Viewer-shell KEEP / INTENTIONALLY_REMOVED / PRKS_REPLACEMENT lives in `tests/PDF_VIEWER_PARITY.md`. Manual UX checks live in `tests/PDF_VIEWER_MANUAL.md`. Highlight and underline colors come from `src/markup.ts` through the tool defaults of the annotation plugin. The toolbar tools and the selection menu use the same tools. Application JS talks only through `PrksPdfViewerHandle`.
 
-The outline panel reads bookmarks with `engine.getBookmarks`. It needs no bookmark plugin. It ignores the destination zoom so the reader keeps theirs.
+The outline panel reads bookmarks from the outline plugin. It ignores the destination zoom so the reader keeps theirs.
 
 Page labels come from the application through `setPageLabels`. The viewer does not read `/PageLabels` from the document. `src/page-labels.ts` holds the page-box rules and has no imports, so Node can test it alone.
 
-The zoom percentage is a PRKS menu (presets plus Fit width/page). Narrow panes hide Highlight/Underline/Undo/Redo behind More tools using a container query at 640px. Word snapping and selection handles are not restored. Documented SelectionScope cannot replace the active range.
+The zoom percentage is a PRKS menu (presets plus Fit width/page). Narrow panes hide Highlight/Underline/Undo/Redo behind More tools using a container query at 640px.
 
-Zoom presets and Fit width/page live in the viewer toolbar. `PrksPdfViewerHandle` keeps `zoomIn`, `zoomOut`, `fitWidth`, and `fitPage`. It does not expose `requestZoom`.
-
-Ctrl/Cmd+wheel is a PRKS adapter (`WheelZoom` in `src/gestures.tsx`), not a zoom-plugin patch. EmbedPDF still owns `requestZoomBy` and layout; `enableWheel={false}` stays.
+The stage owns scrolling, Ctrl/Cmd+wheel zoom, pinch zoom, pan, word snapping and selection handles. The page area is a camera, not a scroll element: move it with the handle (`goToPage`) or with wheel events on `.prks-pdf-stage-view`, never with `scrollTop`.
 
 Real-mouse leave-page / leave-viewport checks live in `tests/browser/pointer_capture.py` (Playwright, not a runtime dependency, not collected by `python run_tests.py`). Synthetic events in `tests/browser/pdf_viewer.html` do not prove pointer capture.

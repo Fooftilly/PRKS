@@ -2722,9 +2722,16 @@ def _pdf_selection_geometry(page, band=None):
             const pageEl = viewer && viewer.querySelector('.prks-pdf-page');
             const vp = viewer && viewer.querySelector('.prks-pdf-viewport');
             if (!pageEl || !vp) return;
-            const host = pageEl.firstElementChild instanceof Element ? pageEl.firstElementChild : pageEl;
-            const yOnPage = host.offsetHeight * band.fy;
-            vp.scrollTop = Math.max(0, yOnPage - vp.clientHeight * 0.35);
+            const hr = pageEl.getBoundingClientRect();
+            const vr = vp.getBoundingClientRect();
+            const deltaY = hr.top + hr.height * band.fy - (vr.top + vr.height * 0.35);
+            viewer.querySelector('.prks-pdf-stage-view').dispatchEvent(new WheelEvent('wheel', {
+                deltaY,
+                bubbles: true,
+                cancelable: true,
+                clientX: vr.left + vr.width / 2,
+                clientY: vr.top + vr.height / 2,
+            }));
         }""",
         band,
     )
@@ -2734,8 +2741,7 @@ def _pdf_selection_geometry(page, band=None):
             const pageEl = viewer && viewer.querySelector('.prks-pdf-page');
             const vp = viewer && viewer.querySelector('.prks-pdf-viewport');
             if (!pageEl || !vp) return false;
-            const host = pageEl.firstElementChild instanceof Element ? pageEl.firstElementChild : pageEl;
-            const hr = host.getBoundingClientRect();
+            const hr = pageEl.getBoundingClientRect();
             const vr = vp.getBoundingClientRect();
             const y = hr.top + hr.height * band.fy;
             return y >= vr.top + 8 && y <= vr.bottom - 8;
@@ -2748,9 +2754,8 @@ def _pdf_selection_geometry(page, band=None):
             const viewer = document.querySelector('[data-prks-role="pdf-viewer"]');
             const pageEl = viewer && viewer.querySelector('.prks-pdf-page');
             if (!viewer || !pageEl) return { error: 'missing page' };
-            const host = pageEl.firstElementChild instanceof Element ? pageEl.firstElementChild : pageEl;
             const vp = viewer.querySelector('.prks-pdf-viewport') || viewer;
-            const hr = host.getBoundingClientRect();
+            const hr = pageEl.getBoundingClientRect();
             const vr = vp.getBoundingClientRect();
             const clampX = (x) => Math.min(Math.max(x, vr.left + 6), vr.right - 6);
             const clampY = (y) => Math.min(Math.max(y, vr.top + 6), vr.bottom - 6);

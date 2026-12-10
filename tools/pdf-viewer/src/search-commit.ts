@@ -76,13 +76,43 @@ function watchSearchTask(
     );
 }
 
+/** The part of the EmbedPDF search capability a commit uses. */
+export type PdfSearchSession = {
+    search: (query: { text: string }) => Promise<{ status: string; hitCount: number }>;
+    clear: () => void;
+    getHitCount: () => number;
+    getActiveHitIndex: () => number;
+    goToHit: (index: number) => unknown;
+};
+
+/** A finished search makes its first hit active, so the count reads 1 of N and Next goes to the second. */
+export function searchCommitScope(session: PdfSearchSession): PdfSearchCommitScope {
+    return {
+        searchAllPages: (query) => {
+            const text = query.trim();
+            if (!text) {
+                session.clear();
+                return null;
+            }
+            return {
+                toPromise: async () => {
+                    const result = await session.search({ text });
+                    if (result.status === 'complete' && result.hitCount > 0 && session.getActiveHitIndex() < 0) {
+                        session.goToHit(0);
+                    }
+                },
+            };
+        },
+        getState: () => ({ total: session.getHitCount(), activeResultIndex: session.getActiveHitIndex() }),
+    };
+}
+
 /**
  * Runs one in-document search commit.
  * A missing scope, a synchronous searchAllPages failure, or a synchronous
  * toPromise failure settles as no matches unless a newer sequence has started.
- * EmbedPDF 2.15.1 returns the current (possibly partial) result immediately
- * when the trimmed query is unchanged, so a second commit for that same
- * trimmed query stays on the in-flight task and settles only when it completes.
+ * A second commit for the same trimmed query stays on the in-flight task and
+ * settles only when it completes.
  */
 export function commitPdfSearch(args: {
     query: string;
