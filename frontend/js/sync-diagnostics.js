@@ -294,189 +294,6 @@
         return op.operation;
     }
 
-    /* The projection each family's intent was overlaying. Explicit per family
-     * and never an `else`: a family this list does not know invalidates the
-     * Work alone, which is always true, rather than some other family's
-     * projection, which is always wrong. */
-    const DISCARD_INVALIDATES = Object.freeze({
-        SET_WORK_METADATA_FIELD: 'work-metadata-state',
-        SET_WORK_SOURCE: 'work-source-state',
-        CREATE_FOLDER: 'folder-state',
-        SET_FOLDER_FIELD: 'folder-state',
-        DELETE_FOLDER: 'folder-state',
-        /* Reached through the Work branch, which is where a filing belongs: the
-         * folder a Work is in is a field on the WORK. */
-        SET_WORK_FOLDER: 'work-folder-state',
-        CREATE_POSITION: 'position-state',
-        SET_POSITION_FIELD: 'position-state',
-        DELETE_POSITION: 'position-state',
-        /* Keyed by the Work in the operation's local context, in `invalidate()`. */
-        CREATE_PASSAGE: 'work-passages',
-        SET_PASSAGE_FIELDS: 'work-passages',
-        DELETE_PASSAGE: 'work-passages',
-        CREATE_ARGUMENT: 'argument-state',
-        SET_ARGUMENT_FIELD: 'argument-state',
-        SET_ARGUMENT_SOURCES: 'argument-state',
-        SET_ARGUMENT_TARGETS: 'argument-state',
-        DELETE_ARGUMENT: 'argument-state',
-        CREATE_CONCEPT: 'concept-state',
-        SET_CONCEPT_FIELD: 'concept-state',
-        SET_CONCEPT_IDENTITY: 'concept-state',
-        SET_CONCEPT_PARENTS: 'concept-state',
-        DELETE_CONCEPT: 'concept-state',
-        CREATE_PLAYLIST: 'playlist-state',
-        SET_PLAYLIST_FIELD: 'playlist-state',
-        REORDER_PLAYLIST_ITEMS: 'playlist-state',
-        DELETE_PLAYLIST: 'playlist-state',
-        /* Reached through the Work branch, which is where a membership
-         * belongs: the playlist a video is in is a field on the WORK. */
-        SET_WORK_PLAYLIST: 'work-playlist-state',
-        CREATE_TAG: 'tags:index',
-        DELETE_TAG: 'tags:index',
-        MERGE_TAG: 'tags:index',
-        CREATE_WORK: 'work',
-        DELETE_WORK: 'work',
-        ADD_WORK_TAG: 'work-tag-options',
-        REMOVE_WORK_TAG: 'work-tag-options',
-        ADD_FOLDER_TAG: 'folder-tag-options',
-        REMOVE_FOLDER_TAG: 'folder-tag-options',
-        ADD_WORK_PERSON_ROLE: 'work-people-state',
-        REMOVE_WORK_PERSON_ROLE: 'work-people-state',
-        SET_WORK_PERSON_ROLE_CREDIT: 'work-people-state',
-        CREATE_PDF_ANNOTATION: 'work-annotations-snapshot',
-        SET_PDF_ANNOTATION: 'work-annotations-snapshot',
-        DELETE_PDF_ANNOTATION: 'work-annotations-snapshot',
-        CREATE_PERSON: 'person',
-        DELETE_PERSON: 'person',
-        /* Reached only through the Work branch below, which a Person-scoped
-         * operation never takes -- `invalidate()` answers `person` entities
-         * first, because the whole People read model carries every profile
-         * field. Listed anyway so the registry stays the readable answer to
-         * "what does discarding this stale?" for every durable family. */
-        SET_PERSON_METADATA_FIELD: 'person',
-        /* Reached only through the `person-group` branch of `invalidate()`,
-         * for the same reason the Person entry above is. Listed so the
-         * registry stays the readable answer to "what does discarding this
-         * stale?" for every durable family. */
-        CREATE_PERSON_GROUP: 'person-group-state',
-        SET_PERSON_GROUP_FIELD: 'person-group-state',
-        ADD_PERSON_GROUP_MEMBER: 'person-group-state',
-        REMOVE_PERSON_GROUP_MEMBER: 'person-group-state',
-        DELETE_PERSON_GROUP: 'person-group-state',
-    });
-
-    /** The cached read models a discarded operation's intent was overlaying. */
-    function invalidate(op) {
-        // A Research Project's cache holds acknowledged values only: a discarded intent leaves it current.
-        if (isProjectOperation(op)) return;
-        if (op.entity_type === 'person') {
-            if (typeof root.prksOfflineMarkPeopleChanged === 'function') {
-                root.prksOfflineMarkPeopleChanged();
-            } else {
-                root.prksOfflineMarkEntityChanged('person', op.entity_id);
-            }
-            return;
-        }
-        if (op.entity_type === 'folder') {
-            /* The whole hierarchy: a discarded creation leaves a library that
-             * was showing a folder the server never stored, and a discarded
-             * deletion one that was hiding a folder it still has. */
-            if (typeof root.prksOfflineMarkFoldersChanged === 'function') {
-                root.prksOfflineMarkFoldersChanged();
-            }
-            root.prksOfflineMarkEntityChanged('folder-state', op.entity_id);
-            return;
-        }
-        if (op.entity_type === 'position') {
-            /* The whole list: a discarded creation leaves one showing a
-             * Position the server never stored, and a discarded rename one
-             * showing a name nobody chose. */
-            if (typeof root.prksOfflineMarkPositionsChanged === 'function') {
-                root.prksOfflineMarkPositionsChanged();
-            }
-            root.prksOfflineMarkEntityChanged('position-state', op.entity_id);
-            return;
-        }
-        if (op.entity_type === 'passage') {
-            const workId = op.local_context && op.local_context.work_id;
-            if (workId) root.prksOfflineMarkEntityChanged('work-passages', workId);
-            return;
-        }
-        if (op.entity_type === 'argument') {
-            if (typeof root.prksOfflineMarkArgumentsChanged === 'function') {
-                root.prksOfflineMarkArgumentsChanged();
-            }
-            if (typeof root.prksOfflineMarkPositionsChanged === 'function') {
-                root.prksOfflineMarkPositionsChanged();
-            }
-            root.prksOfflineMarkEntityChanged('argument-state', op.entity_id);
-            if (typeof root.prksOfflineMarkResearchGraphCoreChanged === 'function') {
-                root.prksOfflineMarkResearchGraphCoreChanged();
-            }
-            if (typeof root.prksOfflineMarkResearchGraphPeopleChanged === 'function') {
-                root.prksOfflineMarkResearchGraphPeopleChanged();
-            }
-            return;
-        }
-        if (op.entity_type === 'concept') {
-            /* The whole vocabulary: a discarded creation leaves an index that
-             * was showing a Concept the server never stored, a discarded
-             * rename one showing a name nobody chose, and a discarded
-             * reparent a hierarchy that describes no edge. */
-            if (typeof root.prksOfflineMarkConceptsChanged === 'function') {
-                root.prksOfflineMarkConceptsChanged();
-            }
-            root.prksOfflineMarkEntityChanged('concept-state', op.entity_id);
-            return;
-        }
-        if (op.entity_type === 'playlist') {
-            /* The whole catalogue: a discarded creation leaves an index that
-             * was showing a playlist the server never stored, and a discarded
-             * deletion one that was hiding a playlist it still has. */
-            if (typeof root.prksOfflineMarkPlaylistsChanged === 'function') {
-                root.prksOfflineMarkPlaylistsChanged();
-            }
-            root.prksOfflineMarkEntityChanged('playlist-state', op.entity_id);
-            return;
-        }
-        if (op.entity_type === 'tag') {
-            /* The whole vocabulary, not one row: a discarded creation leaves a
-             * catalogue that was showing a Tag the server never stored, and a
-             * discarded deletion one that was hiding a Tag it still has. */
-            if (typeof root.prksOfflineMarkTagsChanged === 'function') {
-                root.prksOfflineMarkTagsChanged();
-            }
-            return;
-        }
-        if (op.entity_type === 'person-group') {
-            if (typeof root.prksOfflineMarkPersonGroupsChanged === 'function') {
-                root.prksOfflineMarkPersonGroupsChanged();
-            } else {
-                root.prksOfflineMarkEntityChanged('person-group', op.entity_id);
-            }
-            /* The revisions this edit was measured against are cached
-             * separately from the group itself, and a membership discarded
-             * here leaves the PERSON's side of the pair stale too -- the two
-             * projections describe the same scopes from opposite ends. */
-            root.prksOfflineMarkEntityChanged('person-group-state', op.entity_id);
-            const personId = op.payload && op.payload.person_id;
-            if (personId) {
-                root.prksOfflineMarkEntityChanged('person-group-memberships', personId);
-                if (typeof root.prksOfflineMarkPeopleChanged === 'function') {
-                    root.prksOfflineMarkPeopleChanged();
-                }
-            }
-            return;
-        }
-        root.prksOfflineMarkEntityChanged('work', op.entity_id);
-        const projection = DISCARD_INVALIDATES[op.operation];
-        if (projection) root.prksOfflineMarkEntityChanged(projection, op.entity_id);
-        if (root.PRKS_PDF_ANNOTATION_OPERATION_TYPES &&
-            root.PRKS_PDF_ANNOTATION_OPERATION_TYPES.indexOf(op.operation) !== -1) {
-            root.prksOfflineMarkEntityChanged('work-annotations-snapshot', op.entity_id);
-        }
-    }
-
     /* Terminal refusals a durable result can carry, in the user's words. The
      * durable row holds a CODE -- a closed vocabulary the store validates --
      * and this is the one place it becomes a sentence. */
@@ -818,15 +635,13 @@
                     }
                     discard.disabled = true;
                     try {
-                        invalidate(op);
-                        await root.prksSync.store.resolveConflict(op.op_id, false);
+                        await root.prksSync.resolveConflict(op, 'discard');
                         if (typeof root.prksResearchNotesConflictDiscarded === 'function') {
                             root.prksResearchNotesConflictDiscarded(op);
                         }
                         if (typeof root.prksWorkPrivateNoteConflictDiscarded === 'function') {
                             root.prksWorkPrivateNoteConflictDiscarded(op);
                         }
-                        root.prksSync.changed();
                         await root.prksRenderSyncDiagnostics(host);
                     } catch (_) {
                         discard.disabled = false;

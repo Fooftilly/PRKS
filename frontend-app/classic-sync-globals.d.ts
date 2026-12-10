@@ -9,6 +9,7 @@ declare const require: ((id: string) => unknown) | undefined
 /* eslint-disable no-var -- only a `declare var` global is a property of globalThis, which these scripts read through `root`. */
 /* Coherence hooks from offline-runtime.js and work-lifecycle-state.js. */
 declare var prksOfflineReconcileMergedWork: ((ids: PrksMergedIds, op?: PrksSyncOperation) => boolean | Promise<boolean>) | undefined
+declare var prksOfflineDiscardOperation: ((op: PrksSyncOperation) => void) | undefined
 declare var prksOfflineReconcileMergedPerson: ((ids: PrksMergedIds, op?: PrksSyncOperation) => boolean | Promise<boolean>) | undefined
 declare var prksArmLiveWorkLifecycleHydration: (() => void) | undefined
 
