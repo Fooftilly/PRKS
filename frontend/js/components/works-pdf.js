@@ -3018,11 +3018,15 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
      * saveCopy + final capability restore.
      */
     async function maybeCatchUpMaterialization() {
-        if (!stillLive() || !runtime.annotationMutationDurable) return;
+        if (!stillLive()) return;
         const online =
             typeof window.prksOfflineRuntimeState !== 'function' ||
             window.prksOfflineRuntimeState() === 'online';
-        if (!online) return;
+        if (!runtime.annotationMutationDurable || !online) {
+            // A blocked page needs no other event to try again.
+            scheduleCatchUpProjectionRetry();
+            return;
+        }
         // Wait out any in-flight materialization/projection gate first.
         let startedGate = false;
         noteCatchUpWaiting(1);
@@ -3127,7 +3131,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 if (handoffViewer && typeof handoffViewer.setMutationEnabled === 'function') {
                     handoffViewer.setMutationEnabled(false);
                 }
-            } else if (projectionReady && userInputLocked && stillLive()) {
+            } else if (projectionReady && userInputLocked && stillLive() &&
+                       !runtime._annotationCatchUpBlocksMutation) {
                 const catchUpViewer = liveAnnotationViewer();
                 const catchUpBound = viewerBoundToManagedPath(runtime.filePath);
                 if (catchUpViewer && typeof catchUpViewer.setMutationEnabled === 'function') {

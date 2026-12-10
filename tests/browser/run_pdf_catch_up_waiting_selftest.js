@@ -197,6 +197,39 @@ async function anOfflineCatchUpIsNeverCounted() {
     assert.deepEqual(seenAtGate, []);
 }
 
+async function aBlockedCatchUpThatCannotRunTriesAgain() {
+    const { ctx, seenAtGate, retries } = harness();
+    ctx.runtime._annotationCatchUpBlocksMutation = true;
+    ctx.window.prksOfflineRuntimeState = () => 'offline';
+    await ctx.maybeCatchUpMaterialization();
+    ctx.window.prksOfflineRuntimeState = () => 'online';
+    ctx.runtime.annotationMutationDurable = false;
+    await ctx.maybeCatchUpMaterialization();
+    assert.deepEqual(seenAtGate, [], 'neither one reads');
+    assert.deepEqual(retries, [true, true], 'each one tries again later');
+}
+
+async function aStaleBaseFoundDuringTheDirtyCheckKeepsInputLocked() {
+    const { ctx, viewer, reads, projected, retries, ok } = projectingHarness();
+    let answerDirty = null;
+    ctx.window.prksPdfAnnotationBytesBehind = () => true;
+    ctx.window.prksWorkHasUnresolvedPdfAnnotationOps = () => new Promise((resolve) => { answerDirty = resolve; });
+    const first = ctx.maybeCatchUpMaterialization();
+    await new Promise((resolve) => setImmediate(resolve));
+    reads[0](ok(1));
+    while (!answerDirty) await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(projected, [1]);
+    const runtime = ctx.runtime;
+    runtime._annotationStaleBaseSeq = (Number(runtime._annotationStaleBaseSeq) || 0) + 1;
+    runtime._annotationStaleBaseOwed = runtime._annotationStaleBaseSeq;
+    runtime._annotationCatchUpBlocksMutation = true;
+    answerDirty(true);
+    await first;
+    assert.equal(viewer.enabled.includes(true), false, 'input never unlocks');
+    assert.equal(runtime._annotationCatchUpBlocksMutation, true, 'markup stays read-only');
+    assert.deepEqual(retries, [true], 'the newer snapshot is read later');
+}
+
 (async function main() {
     await aQueuedCatchUpCountsUntilItsGate();
     await aCatchUpThatMissesTheGateTriesAgain();
@@ -204,6 +237,8 @@ async function anOfflineCatchUpIsNeverCounted() {
     await anOlderReadDoesNotLiftANewerStaleBase();
     await aFailedQueueReadDoesNotLiftTheBlock();
     await anOfflineCatchUpIsNeverCounted();
+    await aBlockedCatchUpThatCannotRunTriesAgain();
+    await aStaleBaseFoundDuringTheDirtyCheckKeepsInputLocked();
     console.log('All ' + checks + ' catch-up waiting checks passed');
 })().catch((err) => {
     console.error(err);
