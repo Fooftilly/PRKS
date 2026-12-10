@@ -28,8 +28,17 @@ either runs the route (:class:`Admitted`) or sends the :class:`Reply`.
   change won; 429 ``too_many_attempts`` with ``Retry-After`` (the user's
   ``reauth:`` limiter key, apart from sign-in attempts).
 
-In loopback-owner mode there is no login, logout or password change (404);
-every request acts as the owner.
+- ``GET /api/account/sessions``: the signed-in user's live sessions, in
+  every Library, with ``current`` on the one that asked (``no-store``).
+- ``POST /api/account/sessions/end`` ``{"current_password", "session_id"}``
+  or ``{"current_password", "others": true}``: after the current password,
+  counted as for a change, signs out that session or every other one
+  (:func:`credentials.end_own_sessions`). 404 ``session_not_found`` for an id
+  that is not a live session of the user. Ending this browser's own session
+  clears its cookie.
+
+In loopback-owner mode there is no login, logout, password change or
+session list (404); every request acts as the owner.
 
 **Every other ``/api/`` route** needs a live session for the one Library this
 process serves (401), then ``authorize()`` for the route's capability in its
@@ -76,6 +85,7 @@ body carries a token, a hash or a password.
 from __future__ import annotations
 
 import ipaddress
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timezone
@@ -85,7 +95,7 @@ from typing import Any, Optional, Union
 from backend.db.errors import DatabaseError, TransientDatabaseError
 from backend.domain.identity import credentials, sessions
 from backend.domain.identity.authorization import AccessRefused, Capability, Refusal
-from backend.domain.identity.credentials import ChangeOutcome
+from backend.domain.identity.credentials import ChangeOutcome, EndOutcome
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.login import DEVICE_TOKEN_LIFETIME, LoginOutcome, login
 from backend.domain.identity.login_limiter import ClientAddress
@@ -104,6 +114,8 @@ LOGIN_PATH = "/api/login"
 LOGOUT_PATH = "/api/logout"
 SESSION_PATH = "/api/session"
 PASSWORD_PATH = "/api/account/password"
+SESSIONS_PATH = "/api/account/sessions"
+END_SESSIONS_PATH = "/api/account/sessions/end"
 
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _READ_METHODS = frozenset({"GET", "HEAD"})
@@ -511,16 +523,9 @@ def _logout(auth: WebAuth, request: HttpRequest) -> Reply:
 
 
 def _change_password(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
-    try:
-        session = _principal(auth, request)
-        if session is None:
-            return _refused(Refusal.NOT_AUTHENTICATED)
-        # A member of the served Library, as for any other route.
-        library_query(auth.db, RequestContext.for_session(session), _current_epoch)
-    except AccessRefused as exc:
-        return _refused(exc.refusal)
-    except DatabaseError:
-        return _UNAVAILABLE
+    session = _member_session(auth, request)
+    if isinstance(session, Reply):
+        return session
     data = request.read_json()
     if isinstance(data, _Answered):
         return data
@@ -540,20 +545,90 @@ def _change_password(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answe
     return Reply(200, {"changed": True}, (session_cookie(auth.settings, request, token),))
 
 
+def _member_session(auth: WebAuth, request: HttpRequest) -> Union[Reply, ValidSession]:
+    try:
+        session = _principal(auth, request)
+        if session is None:
+            return _refused(Refusal.NOT_AUTHENTICATED)
+        # A member of the served Library, as for any other route.
+        library_query(auth.db, RequestContext.for_session(session), _current_epoch)
+    except AccessRefused as exc:
+        return _refused(exc.refusal)
+    except DatabaseError:
+        return _UNAVAILABLE
+    return session
+
+
+def _iso(moment: Any) -> str:
+    return moment.astimezone(timezone.utc).isoformat()
+
+
+def _list_sessions(auth: WebAuth, request: HttpRequest) -> Reply:
+    session = _member_session(auth, request)
+    if isinstance(session, Reply):
+        return session
+    try:
+        rows = sessions.list_user_sessions(auth.db, session.user_id, lifetime=auth.settings.lifetime)
+    except DatabaseError:
+        return _UNAVAILABLE
+    return Reply(200, {"sessions": [
+        {"id": str(row.session_id), "created_at": _iso(row.created_at), "last_used_at": _iso(row.last_used_at),
+         "expires_at": _iso(row.expires_at), "current": row.session_id == session.session_id}
+        for row in rows
+    ]})
+
+
+def _end_sessions(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
+    session = _member_session(auth, request)
+    if isinstance(session, Reply):
+        return session
+    data = request.read_json()
+    if isinstance(data, _Answered):
+        return data
+    if not isinstance(data, dict):
+        return _error(400, "invalid_request")
+    raw_id, others = data.get("session_id"), data.get("others")
+    if others is True and raw_id is None:
+        target = None
+    elif isinstance(raw_id, str) and others in (None, False):
+        try:
+            target = uuid.UUID(raw_id)
+        except ValueError:
+            return _error(404, EndOutcome.NOT_FOUND.value)
+    else:
+        return _error(400, "invalid_request")
+    result = credentials.end_own_sessions(
+        auth.db, session, data.get("current_password"), target=target,
+        limits=auth.settings.limits, lifetime=auth.settings.lifetime, hasher=auth.hasher,
+    )
+    if result.outcome is EndOutcome.THROTTLED:
+        return _error(429, result.outcome.value, (("Retry-After", str(result.retry_after_seconds or 1)),))
+    if result.outcome is not EndOutcome.ENDED:
+        return _error(result.http_status, result.outcome.value)
+    headers = (_cleared_session_cookie(auth, request),) if result.ended_current else ()
+    return Reply(200, {"ended": result.ended, "signed_out": result.ended_current}, headers)
+
+
 def _identity_route(auth: WebAuth, request: HttpRequest) -> Optional[Outcome]:
     path, method = request.path, request.method
     if path == SESSION_PATH:
         if method not in _READ_METHODS:
             return _error(405, "method_not_allowed", (("Allow", "GET, HEAD"),))
         return _get_session(auth, request)
-    if path not in (LOGIN_PATH, LOGOUT_PATH, PASSWORD_PATH):
+    if path not in (LOGIN_PATH, LOGOUT_PATH, PASSWORD_PATH, SESSIONS_PATH, END_SESSIONS_PATH):
         return None
     if auth.mode is AuthMode.LOOPBACK_OWNER:
         return _error(404, "not_found")
+    if path == SESSIONS_PATH:
+        if method != "GET":
+            return _error(405, "method_not_allowed", (("Allow", "GET"),))
+        return _list_sessions(auth, request)
     if method != "POST":
         return _error(405, "method_not_allowed", (("Allow", "POST"),))
     if path == PASSWORD_PATH:
         return _change_password(auth, request)
+    if path == END_SESSIONS_PATH:
+        return _end_sessions(auth, request)
     return _login(auth, request) if path == LOGIN_PATH else _logout(auth, request)
 
 

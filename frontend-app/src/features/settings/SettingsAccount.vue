@@ -9,6 +9,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { prksQueryKeys } from '../../query/keys'
 import { newPasswordProblem } from '../account/password-policy'
+import SettingsAccountSessions from './SettingsAccountSessions.vue'
 import { settingsActiveCategory } from './navigation'
 
 /**
@@ -154,4 +155,5 @@ async function submit(): Promise<void> {
       </div>
     </form>
   </section>
+  <SettingsAccountSessions v-if="mode.data.value === 'session'" />
 </template>

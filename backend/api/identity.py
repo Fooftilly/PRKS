@@ -10,10 +10,13 @@ served, so that the one OpenAPI document covers every ``/api/`` path.
 from __future__ import annotations
 
 from backend.api_contract.identity import (
+    AccountSessions,
+    EndSessionsRequest,
     LoginRequest,
     PasswordChanged,
     PasswordChangeRequest,
     PasswordRefusal,
+    SessionsEnded,
     SessionState,
     SetupDone,
     SetupRefusal,
@@ -105,6 +108,30 @@ IDENTITY_ROUTES = (
          429: _throttled("Too many attempts (too_many_attempts)."),
          503: _UNAVAILABLE},
         request=body(PasswordChangeRequest), session="required")),
+    route("GET", "/api/account/sessions", _answered_by_admission, contract=Operation(
+        "listAccountSessions", "List the signed-in user's live sessions", _TAG,
+        {200: ok(AccountSessions, "Every live session of the user, most recently used first; not cached."),
+         401: error("No live session (not_authenticated)."),
+         403: error("The session's user is not a member of the Library."),
+         404: error("The server acts as its owner without sign-in (loopback-owner mode)."),
+         503: _UNAVAILABLE},
+        session="required")),
+    route("POST", "/api/account/sessions/end", _answered_by_admission, outcome=Outcome.IDEMPOTENT,
+          contract=Operation(
+        "endAccountSessions", "Sign out one of the user's sessions, or every other one", _TAG,
+        {200: ok(SessionsEnded, "Ended; clears this browser's cookie when its own session was ended.",
+                 headers={"Set-Cookie": Header("Clears the session cookie, only when this browser's own "
+                                               "session was ended.")}),
+         400: error("The body is not an object, or names neither or both of session_id and others "
+                    "(invalid_request)."),
+         401: error("No live session (not_authenticated)."),
+         403: error("The current password is wrong (current_password_invalid), the session's user is not "
+                    "a member, or the Origin is not allowed (origin_not_allowed)."),
+         404: error("No live session of the user has that id (session_not_found), or the server acts as "
+                    "its owner without sign-in (loopback-owner mode)."),
+         429: _throttled("Too many attempts (too_many_attempts)."),
+         503: _UNAVAILABLE},
+        request=body(EndSessionsRequest), session="required")),
     route("GET", "/api/session", _answered_by_admission, contract=_SESSION_READ),
     route("HEAD", "/api/session", _answered_by_admission, contract=_SESSION_READ.head()),
     route("GET", "/api/setup", _answered_by_admission, contract=_SETUP_READ),

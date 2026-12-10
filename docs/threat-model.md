@@ -218,7 +218,7 @@ exception on a recorded date; none so far), **Planned** (feature not built).
 | T-SES-1 | S | Session token theft by script | `HttpOnly`, CSP without inline script, token never in a body | `tests/pg/test_http_session.py`, `tests/test_frontend_csp.py` | Mitigated | |
 | T-SES-2 | S | Session token theft on the network | Under HTTPS (D4, D5): `Secure` `__Host-` cookies, bare names ignored, HSTS | `tests/pg/test_http_session.py` | Partial (accepted exception): loopback-only plain HTTP keeps bare cookies (E1, 2026-12-10) | |
 | T-SES-3 | S | Long-lived stolen session | 7-day sliding idle expiry under a 30-day maximum from sign-in; revocation; `prks admin end-sessions` | `tests/pg/test_sessions.py`, `tests/pg/test_admin_end_sessions.py` | Partial: no session list for the user | #1783 |
-| T-SES-4 | R | User cannot end a session on a shared device | `POST /api/logout` exists; no UI control calls it | Code search | Open | #1783 |
+| T-SES-4 | R | User cannot end a session on a shared device | Sign out in the sidebar header and in Settings > Account; Settings > Account lists live sessions and signs out one or every other one after the current password | `frontend-app/src/app-shell/chrome.test.ts`, `tests/pg/test_account_sessions.py` | Mitigated | |
 | T-SES-5 | S | Session fixation | New token at login; earlier browser session revoked | `tests/pg/test_http_session.py` | Mitigated | |
 | T-SES-6 | T | Cross-site request forgery | `SameSite=Strict`; Origin and `Sec-Fetch-Site` check on every `/api/` mutation; JSON content type | `tests/pg/test_http_admission.py`, `test_http_trust.py` | Mitigated | |
 
@@ -352,7 +352,7 @@ V9 and V10 become applicable then.
 | A3 | Editor uploads a PDF that loops MuPDF in the thumbnail renderer | T-DOC-1 | Holds a request thread; repeated requests exhaust the pool |
 | A4 | Editor names `http://169.254.169.254/` as a portrait URL | T-OUT-1 | Refused |
 | A5 | Owner restores a backup received from someone else | T-BAK-2, T-DOC-5 | No accounts injected; content is trusted as the owner's choice |
-| A6 | Next person at a library computer opens PRKS | T-OFF-1, T-SES-4 | Session may still be live (up to 7 days unused, 30 days at most); offline copy present; no sign-out button |
+| A6 | Next person at a library computer opens PRKS | T-OFF-1, T-SES-4 | Session may still be live (up to 7 days unused, 30 days at most) if nobody signed out; the owner can sign it out from another browser; offline copy present |
 | A7 | Malicious note markup with a script | T-WEB-1 | Sanitized; CSP blocks inline script |
 | A8 | Cross-site form posts to `/api/works` | T-SES-6 | Refused (403 `origin_not_allowed`) |
 | A9 | SQL flaw in a new query | T-DB-1, T-AUTHZ-5 | Bound parameters stop injection; if a flaw existed, the owner role could disable RLS |

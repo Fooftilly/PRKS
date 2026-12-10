@@ -234,6 +234,43 @@ def revoke_user_sessions(tx: Transaction, user_id: str) -> int:
     return cursor.rowcount
 
 
+@dataclass(frozen=True)
+class SessionInfo:
+    """A live session as its user sees it in Settings > Account."""
+
+    session_id: uuid.UUID
+    created_at: datetime
+    last_used_at: datetime
+    expires_at: datetime
+
+
+_USER_SESSIONS_SQL = """
+SELECT id, created_at, last_used_at,
+       least(expires_at, created_at + make_interval(secs => %(maximum)s)) AS expires_at
+  FROM prks.sessions
+ WHERE user_id = %(user_id)s
+   AND revoked_at IS NULL
+   AND expires_at > clock_timestamp()
+   AND created_at + make_interval(secs => %(maximum)s) > clock_timestamp()
+ ORDER BY last_used_at DESC, id
+"""
+
+
+def list_user_sessions(
+    db: Database, user_id: str, *, lifetime: SessionLifetime = DEFAULT_LIFETIME
+) -> list[SessionInfo]:
+    """The live sessions of ``user_id``, in every Library, most recently used first."""
+
+    def run(tx: Transaction) -> list[SessionInfo]:
+        with enter_instance_scope(tx, InstanceScope.SESSION):
+            rows = tx.execute(
+                _USER_SESSIONS_SQL, {"user_id": user_id, "maximum": lifetime.maximum.total_seconds()}
+            ).fetchall()
+        return [SessionInfo(r["id"], r["created_at"], r["last_used_at"], r["expires_at"]) for r in rows]
+
+    return db.query(run)
+
+
 def end_sessions(db: Database, login_name: Optional[str]) -> Optional[int]:
     """Revoke the live sessions of one account, or of all with ``None`` (``prks admin end-sessions``).
 

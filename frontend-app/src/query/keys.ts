@@ -17,6 +17,7 @@ export const prksQueryKeys = {
   account: {
     all: () => ['account'] as const,
     authMode: () => ['account', 'auth-mode'] as const,
+    sessions: () => ['account', 'sessions'] as const,
   },
   deploymentSettings: {
     all: () => ['deployment-settings'] as const,

@@ -1,0 +1,127 @@
+import { VueQueryPlugin } from '@tanstack/vue-query'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createPrksQueryClient } from '../../query/client'
+import { activateSettingsCategory, resetSettingsNavigationForTests } from './navigation'
+import SettingsAccountSessions from './SettingsAccountSessions.vue'
+
+const CURRENT = 'the current long passphrase'
+const ROWS = [
+  { id: 'aaaa', created_at: '2026-12-01T10:00:00+00:00', last_used_at: '2026-12-10T10:00:00+00:00',
+    expires_at: '2026-12-17T10:00:00+00:00', current: true },
+  { id: 'bbbb', created_at: '2026-11-20T10:00:00+00:00', last_used_at: '2026-12-02T10:00:00+00:00',
+    expires_at: '2026-12-09T10:00:00+00:00', current: false },
+]
+
+const mounted: VueWrapper[] = []
+
+afterEach(() => {
+  for (const wrapper of mounted.splice(0)) wrapper.unmount()
+  resetSettingsNavigationForTests()
+  vi.unstubAllGlobals()
+})
+
+type Answer = { status: number; body: unknown }
+
+function answers(end: Answer, rows: unknown[] = ROWS): ReturnType<typeof vi.fn> {
+  const fetchMock = vi.fn(async (url: string) => {
+    const { status, body } = String(url).endsWith('/api/account/sessions') ? { status: 200, body: { sessions: rows } } : end
+    return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+function ends(fetchMock: ReturnType<typeof vi.fn>): unknown[] {
+  return fetchMock.mock.calls
+    .filter(([url]) => String(url).endsWith('/api/account/sessions/end'))
+    .map(([, init]) => JSON.parse(String((init as RequestInit).body)))
+}
+
+async function mountPanel(): Promise<VueWrapper> {
+  activateSettingsCategory('account')
+  const wrapper = mount(SettingsAccountSessions, {
+    global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
+  })
+  mounted.push(wrapper)
+  await flushPromises()
+  return wrapper
+}
+
+describe('SettingsAccountSessions', () => {
+  it('lists the sessions and marks this browser', async () => {
+    answers({ status: 200, body: {} })
+    const wrapper = await mountPanel()
+    const rows = wrapper.findAll('#prks-account-sessions li')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('This browser')
+    expect(rows[0].find('button').exists()).toBe(false)
+    expect(rows[1].get('button').attributes('aria-label')).toMatch(/^Sign out the session signed in /)
+    expect(wrapper.get('#prks-account-sign-out').text()).toBe('Sign out of this browser')
+  })
+
+  it('asks for the current password before ending anything', async () => {
+    const fetchMock = answers({ status: 200, body: { ended: 1, signed_out: false } })
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-account-sessions-form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('#prks-account-sessions-current-error').text()).toBe('Enter your current password.')
+    expect(ends(fetchMock)).toEqual([])
+  })
+
+  it('signs out every other session and clears the password', async () => {
+    const fetchMock = answers({ status: 200, body: { ended: 1, signed_out: false } })
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-account-sessions-current').setValue(CURRENT)
+    await wrapper.get('#prks-account-sessions-form').trigger('submit')
+    await flushPromises()
+    expect(ends(fetchMock)).toEqual([{ current_password: CURRENT, others: true }])
+    expect(wrapper.text()).toContain('1 other session was signed out.')
+    expect((wrapper.get('#prks-account-sessions-current').element as HTMLInputElement).value).toBe('')
+  })
+
+  it('signs out one session by its id', async () => {
+    const fetchMock = answers({ status: 200, body: { ended: 1, signed_out: false } })
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-account-sessions-current').setValue(CURRENT)
+    await wrapper.findAll('#prks-account-sessions li')[1].get('button').trigger('click')
+    await flushPromises()
+    expect(ends(fetchMock)).toEqual([{ current_password: CURRENT, session_id: 'bbbb' }])
+    expect(wrapper.text()).toContain('The session was signed out.')
+  })
+
+  it.each([
+    [{ status: 403, body: { error: 'current_password_invalid' } }, '#prks-account-sessions-current-error',
+      'The current password is wrong.'],
+    [{ status: 404, body: { error: 'session_not_found' } }, null, 'That session has already ended.'],
+    [{ status: 429, body: { error: 'too_many_attempts' } }, null, 'Too many attempts. Wait a few minutes, then try again.'],
+  ])('shows a refusal', async (end, field, message) => {
+    answers(end)
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-account-sessions-current').setValue(CURRENT)
+    await wrapper.get('#prks-account-sessions-form').trigger('submit')
+    await flushPromises()
+    if (field) expect(wrapper.get(field).text()).toBe(message)
+    else expect(wrapper.text()).toContain(message)
+  })
+
+  it('says when no other session is signed in', async () => {
+    answers({ status: 200, body: {} }, [ROWS[0]])
+    const wrapper = await mountPanel()
+    expect(wrapper.text()).toContain('No other session is signed in.')
+    expect(wrapper.find('#prks-account-sessions-form').exists()).toBe(false)
+  })
+
+  it('signs this browser out through the browser scope', async () => {
+    answers({ status: 200, body: {} })
+    const signOut = vi.fn(async () => undefined)
+    vi.stubGlobal('prksBrowserScope', { signOut })
+    const reload = vi.fn()
+    vi.stubGlobal('location', { ...window.location, reload })
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-account-sign-out').trigger('click')
+    await flushPromises()
+    expect(signOut).toHaveBeenCalledOnce()
+    expect(reload).toHaveBeenCalledOnce()
+  })
+})

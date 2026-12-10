@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { canSignOut, signOutThisBrowser } from '../api/account'
 import PrksIconButton from '../components/PrksIconButton.vue'
 import {
   GROUP_LINK,
@@ -86,6 +87,26 @@ function openSettings(): void {
   window.openModal?.('settings-modal')
 }
 
+// Only a password sign-in has a session to end; loopback-owner mode has none.
+const signOutShown = ref(false)
+const signingOut = ref(false)
+const signOutFailed = ref(false)
+onMounted(async () => {
+  signOutShown.value = await canSignOut()
+})
+
+async function signOut(): Promise<void> {
+  if (signingOut.value) return
+  signingOut.value = true
+  signOutFailed.value = false
+  try {
+    await signOutThisBrowser()
+  } catch {
+    signingOut.value = false
+    signOutFailed.value = true
+  }
+}
+
 function toggleSidebar(forceOpen?: boolean): void {
   window.prksToggleSidebarDrawer?.(forceOpen)
 }
@@ -130,6 +151,18 @@ function toggleSidebar(forceOpen?: boolean): void {
       >
         <ShellIcon class="ribbon-btn__icon" name="settings" size="ribbon" />
       </PrksIconButton>
+      <PrksIconButton
+        v-if="signOutShown"
+        id="prks-sign-out-btn"
+        variant="ghost"
+        :label="t('shell.signOut.label')"
+        :title="signOutFailed ? t('shell.signOut.failed') : t('shell.signOut.label')"
+        :disabled="signingOut"
+        @click="signOut"
+      >
+        <ShellIcon class="ribbon-btn__icon" name="log-out" size="ribbon" />
+      </PrksIconButton>
+      <span v-if="signOutFailed" class="prks-sr-only" role="alert">{{ t('shell.signOut.failed') }}</span>
     </div>
   </div>
 

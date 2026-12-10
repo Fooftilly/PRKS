@@ -9,6 +9,7 @@ export interface MessageParams {
   'account.password.required': never
   'account.password.tooLong': never
   'account.password.tooShort': never
+  'account.password.unchanged': never
   'aliases.add': never
   'aliases.aliases': never
   'aliases.canonical': { name: string | number }
@@ -1999,15 +2000,36 @@ export interface MessageParams {
   'settings.account.current': never
   'settings.account.currentWrong': never
   'settings.account.differ': never
+  'settings.account.endFailed': never
+  'settings.account.endOne': never
+  'settings.account.endOneLabel': { time: string | number }
+  'settings.account.endOthers': never
+  'settings.account.endedOne': never
+  'settings.account.endedOthers': { count: number }
+  'settings.account.ending': never
+  'settings.account.endsAt': { time: string | number }
   'settings.account.enterCurrent': never
   'settings.account.failed': never
+  'settings.account.lastUsedAt': { time: string | number }
   'settings.account.loadFailed': never
   'settings.account.loading': never
   'settings.account.loopback': never
   'settings.account.new': never
+  'settings.account.noOthers': never
   'settings.account.passwordHeading': never
   'settings.account.passwordHint': never
+  'settings.account.retry': never
+  'settings.account.sessionGone': never
+  'settings.account.sessionsFailed': never
+  'settings.account.sessionsHeading': never
+  'settings.account.sessionsHint': never
+  'settings.account.sessionsLoading': never
+  'settings.account.sessionsPassword': never
+  'settings.account.sessionsSignedOut': never
+  'settings.account.signOutHere': never
+  'settings.account.signedInAt': { time: string | number }
   'settings.account.signedOut': never
+  'settings.account.thisBrowser': never
   'settings.account.title': never
   'settings.account.tooMany': never
   'settings.backup.choose': never
@@ -2382,6 +2404,8 @@ export interface MessageParams {
   'shell.ribbon.searchOrJumpTitle': never
   'shell.settingsTitle': never
   'shell.setupTitle': never
+  'shell.signOut.failed': never
+  'shell.signOut.label': never
   'shell.split.cannotSplit': never
   'shell.split.openInSplit': never
   'shell.split.paneLimit': never

@@ -1,4 +1,4 @@
-"""Password change and reset (#1781; ``docs/login-security.md`` "Changing and resetting a password").
+"""Password change and reset, and ending one's own sessions (#1781, #1783; ``docs/login-security.md``).
 
 Both set a new password through :func:`password_policy.check_new_password`
 and :func:`_replace`, which in one transaction writes the hash and ends
@@ -15,6 +15,9 @@ are deleted. Both refuse the password the account already has
   live. On success the caller gets a new session for the same Library, so
   the browser that changed the password stays signed in on a fresh token
   and every other session ends.
+- :func:`end_own_sessions` is ``POST /api/account/sessions/end``: the
+  signed-in user proves the current password the same way, then signs out
+  one of their sessions or every other one.
 - :func:`reset_password` is ``prks admin reset-password``: the host
   operator's recovery for a forgotten password. It needs no old password.
   It still works when the stored hash is not usable.
@@ -25,6 +28,7 @@ hash or token.
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Optional
@@ -136,6 +140,56 @@ class ChangeResult:
         return _STATUS[self.outcome]
 
 
+class _ReauthRefused(Exception):
+    def __init__(self, outcome: str, retry_after_seconds: Optional[int] = None) -> None:
+        super().__init__(outcome)
+        self.outcome = outcome
+        self.retry_after_seconds = retry_after_seconds
+
+
+def _reauthenticate(
+    db: Database,
+    session: ValidSession,
+    current_password: object,
+    *,
+    limits: Optional[LoginLimits],
+    hasher: PasswordHasher,
+) -> _Account:
+    """The account of ``session`` once its user proved the current password; raises :class:`_ReauthRefused`.
+
+    The attempt is counted under the user's ``reauth:`` key before the Argon2
+    check; a correct password clears that count.
+    """
+
+    def read(tx: Transaction) -> Optional[_Account]:
+        with enter_instance_scope(tx, InstanceScope.SESSION):
+            return _account(tx, user_id=session.user_id)
+
+    try:
+        account = db.query(read)
+        if account is None or account.password_hash is None:
+            raise _ReauthRefused("not_authenticated")
+        key = login_limiter.reauth_key(account.user_id)
+        throttled = login_limiter.count_attempt(db, [key], limits or LoginLimits())
+    except DatabaseError:
+        raise _ReauthRefused("unavailable") from None
+    if throttled is not None:
+        raise _ReauthRefused("too_many_attempts", throttled.retry_after_seconds)
+    try:
+        matches = passwords.usable_password(current_password) and passwords.verify_password(
+            account.password_hash, current_password, hasher=hasher
+        )
+    except passwords.PasswordHashInvalid:
+        matches = False
+    if not matches:
+        raise _ReauthRefused("current_password_invalid")
+    try:
+        db.command(lambda tx: login_limiter.reset(tx, key))
+    except DatabaseError:
+        raise _ReauthRefused("unavailable") from None
+    return account
+
+
 def change_password(
     db: Database,
     session: ValidSession,
@@ -148,34 +202,11 @@ def change_password(
 ) -> ChangeResult:
     """Change the password of ``session``'s user, who proves the current one."""
     hasher = hasher or passwords.default_hasher()
-
-    def read(tx: Transaction) -> Optional[_Account]:
-        with enter_instance_scope(tx, InstanceScope.SESSION):
-            return _account(tx, user_id=session.user_id)
-
     try:
-        account = db.query(read)
-        if account is None or account.password_hash is None:
-            return ChangeResult(ChangeOutcome.NOT_AUTHENTICATED)
-        key = login_limiter.reauth_key(account.user_id)
-        throttled = login_limiter.count_attempt(db, [key], limits or LoginLimits())
-    except DatabaseError:
-        return ChangeResult(ChangeOutcome.UNAVAILABLE)
-    if throttled is not None:
-        return ChangeResult(ChangeOutcome.THROTTLED, retry_after_seconds=throttled.retry_after_seconds)
+        account = _reauthenticate(db, session, current_password, limits=limits, hasher=hasher)
+    except _ReauthRefused as exc:
+        return ChangeResult(ChangeOutcome(exc.outcome), retry_after_seconds=exc.retry_after_seconds)
     stored = account.password_hash
-    try:
-        matches = passwords.usable_password(current_password) and passwords.verify_password(
-            stored, current_password, hasher=hasher
-        )
-    except passwords.PasswordHashInvalid:
-        matches = False
-    if not matches:
-        return ChangeResult(ChangeOutcome.CURRENT_PASSWORD_INVALID)
-    try:
-        db.command(lambda tx: login_limiter.reset(tx, key))
-    except DatabaseError:
-        return ChangeResult(ChangeOutcome.UNAVAILABLE)
     try:
         accepted = password_policy.check_new_password(new_password, context=account.context)
     except PasswordRefused as exc:
@@ -255,3 +286,85 @@ def reset_password(
             return int(ended["n"]) if ended else 0
 
     return db.command(write)
+
+
+class EndOutcome(Enum):
+    ENDED = "ended"
+    NOT_AUTHENTICATED = "not_authenticated"
+    CURRENT_PASSWORD_INVALID = "current_password_invalid"
+    NOT_FOUND = "session_not_found"  # no live session of the user has that id
+    THROTTLED = "too_many_attempts"
+    UNAVAILABLE = "unavailable"
+
+
+_END_STATUS = {
+    EndOutcome.ENDED: 200,
+    EndOutcome.NOT_AUTHENTICATED: 401,
+    EndOutcome.CURRENT_PASSWORD_INVALID: 403,
+    EndOutcome.NOT_FOUND: 404,
+    EndOutcome.THROTTLED: 429,
+    EndOutcome.UNAVAILABLE: 503,
+}
+
+
+@dataclass(frozen=True)
+class EndResult:
+    outcome: EndOutcome
+    ended: int = 0
+    ended_current: bool = False  # the session that asked is among those ended
+    retry_after_seconds: Optional[int] = None
+
+    @property
+    def http_status(self) -> int:
+        return _END_STATUS[self.outcome]
+
+
+def end_own_sessions(
+    db: Database,
+    session: ValidSession,
+    current_password: object,
+    *,
+    target: Optional[uuid.UUID],
+    limits: Optional[LoginLimits] = None,
+    lifetime: SessionLifetime = DEFAULT_LIFETIME,
+    hasher: Optional[PasswordHasher] = None,
+) -> EndResult:
+    """Sign out one session of ``session``'s user (``target``), or every other one (``None``).
+
+    The user proves the current password first, as for a password change. The
+    write rechecks that ``session`` is live; it never touches another user's
+    sessions.
+    """
+    hasher = hasher or passwords.default_hasher()
+    try:
+        account = _reauthenticate(db, session, current_password, limits=limits, hasher=hasher)
+    except _ReauthRefused as exc:
+        return EndResult(EndOutcome(exc.outcome), retry_after_seconds=exc.retry_after_seconds)
+
+    def write(tx: Transaction) -> EndResult:
+        with enter_instance_scope(tx, InstanceScope.SESSION):
+            live = {"id": session.session_id, "user_id": account.user_id,
+                    "maximum": lifetime.maximum.total_seconds()}
+            if tx.execute(_LIVE_SESSION_SQL, live).fetchone() is None:
+                return EndResult(EndOutcome.NOT_AUTHENTICATED)
+            if target is None:
+                rows = tx.execute(
+                    "UPDATE prks.sessions SET revoked_at = now() "
+                    "WHERE user_id = %s AND id <> %s AND revoked_at IS NULL RETURNING id",
+                    (account.user_id, session.session_id),
+                ).fetchall()
+                return EndResult(EndOutcome.ENDED, ended=len(rows))
+            row = tx.execute(
+                "UPDATE prks.sessions SET revoked_at = now() WHERE id = %(target)s AND user_id = %(user_id)s "
+                "AND revoked_at IS NULL AND expires_at > clock_timestamp() "
+                "AND created_at + make_interval(secs => %(maximum)s) > clock_timestamp() RETURNING id",
+                {"target": target, "user_id": account.user_id, "maximum": lifetime.maximum.total_seconds()},
+            ).fetchone()
+            if row is None:
+                return EndResult(EndOutcome.NOT_FOUND)
+            return EndResult(EndOutcome.ENDED, ended=1, ended_current=target == session.session_id)
+
+    try:
+        return db.command(write)
+    except DatabaseError:
+        return EndResult(EndOutcome.UNAVAILABLE)

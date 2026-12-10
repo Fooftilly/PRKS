@@ -78,6 +78,37 @@ class PasswordChanged(BaseModel):
     changed: Literal[True]
 
 
+class AccountSession(BaseModel):
+    """One live session of the signed-in user."""
+
+    model_config = _FORBID
+    id: str
+    created_at: str
+    last_used_at: str
+    expires_at: str
+    current: bool = Field(description="True for the session that made this request.")
+
+
+class AccountSessions(BaseModel):
+    """``GET /api/account/sessions``: the signed-in user's live sessions, most recently used first."""
+
+    model_config = _FORBID
+    sessions: list[AccountSession]
+
+
+class EndSessionsRequest(BaseModel):
+    model_config = _IGNORE
+    current_password: str
+    session_id: Optional[str] = Field(default=None, description="The session to end. Omit with others=true.")
+    others: Optional[bool] = Field(default=None, description="True ends every session except this one.")
+
+
+class SessionsEnded(BaseModel):
+    model_config = _FORBID
+    ended: int
+    signed_out: bool = Field(description="True when this browser's own session was ended.")
+
+
 class PasswordRefusal(BaseModel):
     """A new password the policy refused, or the current password given as the new one."""
 
