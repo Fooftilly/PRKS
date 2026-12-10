@@ -3316,10 +3316,20 @@ def _server_annotation(page, work_id, ann_id):
     return page.evaluate(_SERVER_ANNOTATION_JS, [work_id, ann_id])
 
 
+# True only for a snapshot the server answered that lists no such annotation.
+_SERVER_ANNOTATION_ABSENT_JS = """async ([workId, annId]) => {
+    const res = await fetch('/api/works/' + workId + '/annotations-snapshot', { cache: 'no-store' });
+    if (!res.ok) return false;
+    const body = await res.json();
+    if (!body || !Array.isArray(body.items)) return false;
+    return !body.items.some(it => it && String(it.id) === annId);
+}"""
+
+
 def _wait_server_annotation_gone(page, work_id, ann_id):
     wait_for_async(
         page,
-        "([workId, annId]) => (%s)([workId, annId]).then(row => !row)" % _SERVER_ANNOTATION_JS,
+        "([workId, annId]) => (%s)([workId, annId])" % _SERVER_ANNOTATION_ABSENT_JS,
         arg=[work_id, ann_id],
         timeout=30000,
         message="server kept annotation %s" % ann_id,
@@ -3694,6 +3704,13 @@ class PdfAnnotationUndoTests(_BrowserE2E):
         _open_work_from_home(page, WORK_A_TITLE)
         _wait_pdf_viewer(page)
         _wait_pdf_annotation_durable(page)
+        # The step undo takes back, so an undo that ran is observable.
+        before = set(_viewer_annotation_ids(page))
+        _commit_pdf_highlight(page)
+        (own_id,) = sorted(set(_viewer_annotation_ids(page)) - before)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
         ann_id = page.evaluate(
             """async (workId) => {
                 const id = crypto.randomUUID();
@@ -3726,17 +3743,18 @@ class PdfAnnotationUndoTests(_BrowserE2E):
         _wait_pdf_materialized(page, work_id)
         _wait_pdf_annotation_durable(page)
 
-        page.evaluate(
-            """() => new Promise(resolve => {
-                %s.undo();
-                requestAnimationFrame(() => requestAnimationFrame(resolve));
-            })"""
-            % _FOCUSED_VIEWER
+        page.evaluate("() => { %s.undo(); }" % _FOCUSED_VIEWER)
+        page.wait_for_function(
+            """(id) => !(%s.getAnnotations() || []).some(a => String(a.id) === id)"""
+            % _FOCUSED_VIEWER,
+            arg=own_id,
+            timeout=10000,
         )
 
         self.assertIn(ann_id, _viewer_annotation_ids(page))
         _wait_pdf_annotation_ops_drained(page, work_id)
         self.assertIsNotNone(_server_annotation(page, work_id, ann_id))
+        _wait_server_annotation_gone(page, work_id, own_id)
 
     def test_one_undo_takes_back_a_saved_highlight(self):
         server, page, collector = self._start_app()

@@ -289,6 +289,18 @@ async function aUserEditDuringTheReconcileIsNotUndone() {
     assert.equal(held.contents, 'Mine');
 }
 
+/** Waits until `ready()`; fails when `pending` (a projection) ends first or the wait runs long. */
+async function startedBefore(ready, pending, what) {
+    let ended = false;
+    Promise.resolve(pending).then(() => { ended = true; }, () => { ended = true; });
+    const deadline = Date.now() + 5000;
+    while (!ready()) {
+        if (ended) throw new Error(what + ' never started: the projection ended first');
+        if (Date.now() > deadline) throw new Error(what + ' never started');
+        await new Promise((done) => setImmediate(done));
+    }
+}
+
 /** A viewer whose writes to `held` wait until the test releases them, oldest first. */
 function gatedViewer(initial, held) {
     const viewer = fakeViewer(initial);
@@ -300,8 +312,8 @@ function gatedViewer(initial, held) {
         if (String(id) !== held) return update(id, patch);
         return new Promise((done) => gates.push(done)).then(() => update(id, patch));
     };
-    viewer.release = async () => {
-        while (!gates.length) await new Promise((done) => setImmediate(done));
+    viewer.release = async (pending) => {
+        await startedBefore(() => gates.length > 0, pending, 'the update of ' + held);
         gates.shift()();
     };
     viewer.written = written;
@@ -317,9 +329,9 @@ async function anOverlappingProjectionEndsOnTheNewerState() {
     const viewer = gatedViewer([highlight('a', 'A0', 600), highlight('b', 'B0', 650)], 'a');
     const older = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600), highlight('b', 'B1', 650)]);
     const newer = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A2', 600), highlight('b', 'B2', 650)]);
-    await viewer.release();
+    await viewer.release(older);
     await older;
-    await viewer.release();
+    await viewer.release(newer);
     const stats = await newer;
     assert.deepEqual(contentsOf(viewer), { a: 'A2', b: 'B2' });
     assert.equal(stats.held, 0);
@@ -333,7 +345,7 @@ async function aUserEditMadeWhileAProjectionWaitsIsKept() {
     const first = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600), highlight('b', 'B0', 650)]);
     const queued = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600), highlight('b', 'B0', 650)]);
     viewer.userUpdate('b', { contents: 'Mine', custom: { prksComment: 'Mine' } });
-    await viewer.release();
+    await viewer.release(first);
     await first;
     const stats = await queued;
     assert.deepEqual(contentsOf(viewer), { a: 'A1', b: 'Mine' });
@@ -346,7 +358,7 @@ async function aUserEditMadeWhileAProjectionWaitsIsNotDeleted() {
     const first = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600), highlight('b', 'B0', 650)]);
     const queued = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600)]);
     viewer.userUpdate('b', { contents: 'Mine', custom: { prksComment: 'Mine' } });
-    await viewer.release();
+    await viewer.release(first);
     await first;
     const stats = await queued;
     assert.deepEqual(contentsOf(viewer), { a: 'A1', b: 'Mine' });
@@ -363,7 +375,7 @@ async function aUserEditMadeWhileAnEarlierDeleteWaitsIsNotDeleted() {
         : remove(id));
     await globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A0', 600), highlight('b', 'B0', 650)]);
     const running = globalThis.prksReconcileViewerAnnotations(viewer, []);
-    while (!release) await new Promise((done) => setImmediate(done));
+    await startedBefore(() => !!release, running, 'the delete of a');
     update('b', { contents: 'Mine', custom: { prksComment: 'Mine' } });
     release();
     const stats = await running;
@@ -378,7 +390,7 @@ async function aReplacedProjectionKeepsItsDeletionSeeds() {
     const first = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600)]);
     const required = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600)], { knownAbsent: { g: 3 } });
     const ack = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600)]);
-    await viewer.release();
+    await viewer.release(first);
     await first;
     const [requiredStats, ackStats] = await Promise.all([required, ack]);
     assert.deepEqual(contentsOf(viewer), { a: 'A1' });
@@ -395,7 +407,7 @@ async function anAckReplacingAHoldingRestoreKeepsTheHold() {
     const restore = globalThis.prksReconcileViewerAnnotations(
         viewer, [highlight('a', 'A1', 600), highlight('b', 'B0', 650)], { holdIds: new Set(['b']) });
     const ack = globalThis.prksReconcileViewerAnnotations(viewer, () => [highlight('a', 'A1', 600), highlight('b', 'B0', 650)]);
-    await viewer.release();
+    await viewer.release(first);
     await first;
     const [restoreStats, ackStats] = await Promise.all([restore, ack]);
     assert.deepEqual(contentsOf(viewer), { a: 'A1', b: 'Mine' });
@@ -443,9 +455,9 @@ async function aWaitingProjectionGivesWayToANewerOne() {
     const first = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1')]);
     const stale = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'Stale')]);
     const latest = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'Latest')]);
-    await viewer.release();
+    await viewer.release(first);
     await first;
-    await viewer.release();
+    await viewer.release(latest);
     const [staleStats, latestStats] = await Promise.all([stale, latest]);
     assert.deepEqual(viewer.written.map(([, contents]) => contents), ['A1', 'Latest']);
     assert.deepEqual(staleStats, latestStats);

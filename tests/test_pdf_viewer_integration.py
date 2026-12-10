@@ -106,6 +106,15 @@ def _iter_production_js():
                 yield os.path.join(root, name)
 
 
+
+def _assert_node_checks_ran(test, stdout):
+    """A Node runner that exits 0 must also have run checks, and failed none."""
+    summary = re.search(r"(\d+) passed, (\d+) failed", stdout)
+    test.assertIsNotNone(summary, stdout)
+    assert summary is not None
+    test.assertGreater(int(summary.group(1)), 0, stdout)
+    test.assertEqual(int(summary.group(2)), 0, stdout)
+
 class PdfViewerIntegrationTests(unittest.TestCase):
     def test_vendor_bundle_and_manifest_pins(self):
         manifest = json.loads(_read(os.path.join(_VENDOR, "BUILD-MANIFEST.json")))
@@ -161,7 +170,7 @@ class PdfViewerIntegrationTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stdout + "\n" + result.stderr)
-        self.assertIn(" passed, 0 failed", result.stdout)
+        _assert_node_checks_ran(self, result.stdout)
 
     def test_annotation_load_states_in_node(self):
         result = subprocess.run(
@@ -173,7 +182,7 @@ class PdfViewerIntegrationTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stdout + "\n" + result.stderr)
-        self.assertIn(" passed, 0 failed", result.stdout)
+        _assert_node_checks_ran(self, result.stdout)
 
     def test_search_reveal_in_node(self):
         result = subprocess.run(
@@ -185,7 +194,7 @@ class PdfViewerIntegrationTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stdout + "\n" + result.stderr)
-        self.assertIn(" passed, 0 failed", result.stdout)
+        _assert_node_checks_ran(self, result.stdout)
 
     def test_failed_open_destroys_the_partial_viewer(self):
         """A rejected `ready` destroys the React root and host before the
