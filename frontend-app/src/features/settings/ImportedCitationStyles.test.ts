@@ -218,6 +218,8 @@ describe('ImportedCitationStyles', () => {
     expect(imports().map((call) => call.body)).toEqual([{ csl: '<style/>' }, { csl: '<other/>' }])
     expect(imports()[1].key).not.toBe(key)
     expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(false)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
   })
 
   it('closes a held import when Settings unmounts', async () => {

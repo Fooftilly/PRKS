@@ -145,7 +145,10 @@ async function onFile(event: Event): Promise<void> {
     }
     // The same file again is the held import: its key keeps PRKS from storing it twice.
     if (held.value?.attempt.input === text) await send(text, file.name)
-    else if (await closeHeld()) await send(text, file.name)
+    else if (await closeHeld()) {
+      error.value = NO_TEXT
+      await send(text, file.name)
+    }
   } catch (caught) {
     error.value = messageOf(caught)
   } finally {
