@@ -52,7 +52,7 @@ class WorkPdfAnnotationPopupTests(unittest.TestCase):
         # The engine keeps the selection when a page leaves the stage, so a
         # popup closes only on a real change of selection.
         settle_at = VIEWER.index("const settleSelection = ")
-        settle = VIEWER[settle_at : VIEWER.index("const pinNames = ", settle_at)]
+        settle = VIEWER[settle_at : VIEWER.index("const savedBytes = ", settle_at)]
         self.assertIn("deletable: !!actions.deletable", settle)
         self.assertLess(settle.index("onAnnotationCommentDismiss"), settle.index("onAnnotationSelect"))
         self.assertIn("if (previous && previous !== currentId)", settle)
