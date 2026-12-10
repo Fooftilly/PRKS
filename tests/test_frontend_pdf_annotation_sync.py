@@ -214,6 +214,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
     def test_works_pdf_holds_review_invariants(self):
         """Static contracts for local-first PDF annotation review blockers."""
         works_pdf = (FRONTEND / "components" / "works-pdf.js").read_text(encoding="utf-8")
+        edits = (FRONTEND / "pdf-annotation-edits.js").read_text(encoding="utf-8")
         state = (FRONTEND / "pdf-annotation-state.js").read_text(encoding="utf-8")
         store = (FRONTEND / "local-store.js").read_text(encoding="utf-8")
         runtime = (FRONTEND / "sync-runtime.js").read_text(encoding="utf-8")
@@ -236,12 +237,12 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         managed = (FRONTEND / "pdf-managed-write.js").read_text(encoding="utf-8")
         self.assertIn("materialized_annotation_set_revision", managed)
         self.assertIn("prksWorkHasUnresolvedPdfAnnotationOps", works_pdf)
-        self.assertIn("Do NOT materialize PDF bytes here", works_pdf)
+        self.assertIn("Do NOT materialize PDF bytes here", edits)
         self.assertIn("maybeCatchUpMaterialization", works_pdf)
         # Catch-up always fetches/applies coherent /annotations-snapshot
         # (bodies + gens together; never gens-only /pdf-materialization).
         catch_up_at = works_pdf.index("async function maybeCatchUpMaterialization")
-        catch_up_end = works_pdf.index("function enqueueDurableAnnotationWrite", catch_up_at)
+        catch_up_end = works_pdf.index("function scheduleStaleSnapshotCatchUp", catch_up_at)
         catch_up_body = works_pdf[catch_up_at:catch_up_end]
         snapshot_at = works_pdf.index("async function prksRequestAnnotationSnapshot")
         snapshot_end = works_pdf.index("\n}\n", snapshot_at)
@@ -411,8 +412,8 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertIn("prksBeginMaterializationHandoff", works_pdf)
         self.assertIn("prksClearMaterializationHandoff", managed)
         # Real write-chain serializer: enqueue write fn, do not start early.
-        self.assertIn("function enqueueDurableAnnotationWrite", works_pdf)
-        self.assertIn("enqueueDurableAnnotationWrite(async function", works_pdf)
+        self.assertIn("function enqueueDurableAnnotationWrite", edits)
+        self.assertIn("enqueueDurableAnnotationWrite(async function", edits)
         # STALE recovery: clear obsolete claim, coherent catch-up, no identical retry.
         self.assertIn("ANNOTATION_MATERIALIZATION_STALE", managed)
         stale_at = managed.index("msg === 'ANNOTATION_MATERIALIZATION_STALE'")
@@ -430,8 +431,8 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertIn("known-stale PDF bytes", adopt_py)
         self.assertIn("STALE_CODE", adopt_py)
         # Local durable save path must not immediately flush PDF bytes.
-        save_idx = works_pdf.index("await window.prksSavePdfAnnotationDurably")
-        save_tail = works_pdf[save_idx:save_idx + 1600]
+        save_idx = edits.index("await window.prksSavePdfAnnotationDurably")
+        save_tail = edits[save_idx:save_idx + 1600]
         self.assertIn("Do NOT materialize PDF bytes here", save_tail)
         self.assertNotIn("requestFlush('materialize')", save_tail)
         self.assertNotIn("prksClaimPdfAnnotationExport", save_tail)

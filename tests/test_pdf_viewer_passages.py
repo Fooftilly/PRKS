@@ -10,6 +10,7 @@ BUNDLE = ROOT / "frontend" / "vendor" / "prks-pdf-viewer" / "prks-pdf-viewer.js"
 SELFTEST = ROOT / "tests" / "browser" / "run_pdf_passage_selection_selftest.js"
 WORKS_PDF = ROOT / "frontend" / "js" / "components" / "works-pdf.js"
 MANAGED_WRITE = ROOT / "frontend" / "js" / "pdf-managed-write.js"
+EDITS = ROOT / "frontend" / "js" / "pdf-annotation-edits.js"
 
 
 def _annotation_quote(source):
@@ -155,9 +156,10 @@ class PdfViewerPassageTests(unittest.TestCase):
         self.assertNotIn("regionDrag", (SRC / "passage-selection.ts").read_text(encoding="utf-8"))
 
     def test_the_runtime_names_a_highlight_whose_create_failed(self):
-        source = WORKS_PDF.read_text(encoding="utf-8")
-        hook = source[source.index("runtime.annotationUnsaved = function (annId) {"):]
-        hook = hook[: hook.index("};")]
+        self.assertIn("runtime.annotationUnsaved = edits.annotationUnsaved;", WORKS_PDF.read_text(encoding="utf-8"))
+        source = EDITS.read_text(encoding="utf-8")
+        hook = source[source.index("annotationUnsaved(annId) {"):]
+        hook = hook[: hook.index("\n        },")]
         self.assertIn("localSaveFailures.get(", hook)
         self.assertIn("failure.created", hook)
 

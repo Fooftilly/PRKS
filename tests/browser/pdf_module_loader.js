@@ -12,30 +12,52 @@ const { pathToFileURL } = require('url');
 
 const rootDir = path.resolve(__dirname, '../..');
 const jsDir = path.join(rootDir, 'frontend', 'js');
-const MANAGED_WRITE_IMPORT = /import \{[^}]*\} from '\/js\/pdf-managed-write\.js';\n/;
+const MODULE_GLOBALS = {
+    'pdf-managed-write.js': '__prksManagedWrite',
+    'pdf-annotation-edits.js': '__prksAnnotationEdits',
+};
+
+const moduleDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prks-pdf-module-'));
+
+/** A copy of a frontend/js module, and of each module it imports, whose site paths name the copies. */
+function copyModule(rel) {
+    const file = path.join(moduleDir, rel.replace(/\.js$/, '.mjs'));
+    if (!fs.existsSync(file)) {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, withSitePathsOnDisk(fs.readFileSync(path.join(jsDir, rel), 'utf8')));
+    }
+    return file;
+}
 
 function withSitePathsOnDisk(source) {
-    return source.replace(/from '\/js\/([\w./-]+)'/g, (_m, rel) => `from '${pathToFileURL(path.join(jsDir, rel)).href}'`);
+    return source.replace(/from '\/js\/([\w./-]+)'/g, (_m, rel) => `from '${pathToFileURL(copyModule(rel)).href}'`);
+}
+
+/** The exports of one module in frontend/js. */
+function loadModule(name) {
+    return require(copyModule(name));
 }
 
 /** The exports of frontend/js/pdf-managed-write.js. */
 function loadManagedWrite() {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prks-managed-write-'));
-    const file = path.join(dir, 'pdf-managed-write.mjs');
-    fs.writeFileSync(file, withSitePathsOnDisk(fs.readFileSync(path.join(jsDir, 'pdf-managed-write.js'), 'utf8')));
-    return require(file);
+    return loadModule('pdf-managed-write.js');
 }
 
 /**
- * works-pdf.js as a classic script: its import of pdf-managed-write.js reads
- * the names from `globalThis.__prksManagedWrite`, which the caller sets.
+ * works-pdf.js as a classic script: each PDF module it imports reads its
+ * names from a global (`globalThis.__prksManagedWrite`, which the caller
+ * sets, and `globalThis.__prksAnnotationEdits`, set here when absent).
  */
 function worksPdfScriptSource() {
     let source = fs.readFileSync(path.join(jsDir, 'components', 'works-pdf.js'), 'utf8');
-    const block = source.match(MANAGED_WRITE_IMPORT);
-    if (!block) throw new Error('works-pdf.js no longer imports pdf-managed-write.js');
-    const names = block[0].slice(block[0].indexOf('{') + 1, block[0].indexOf('}')).split(',').map((n) => n.trim()).filter(Boolean);
-    source = source.replace(block[0], `const { ${names.join(', ')} } = globalThis.__prksManagedWrite;\n`);
+    if (!globalThis.__prksAnnotationEdits) globalThis.__prksAnnotationEdits = loadModule('pdf-annotation-edits.js');
+    for (const [name, global] of Object.entries(MODULE_GLOBALS)) {
+        const pattern = new RegExp(`import \\{[^}]*\\} from '/js/${name.replace(/\./g, '\\.')}';\\n`);
+        const block = source.match(pattern);
+        if (!block) throw new Error(`works-pdf.js no longer imports ${name}`);
+        const names = block[0].slice(block[0].indexOf('{') + 1, block[0].indexOf('}')).split(',').map((n) => n.trim()).filter(Boolean);
+        source = source.replace(block[0], `const { ${names.join(', ')} } = globalThis.${global};\n`);
+    }
     return source;
 }
 
