@@ -209,10 +209,9 @@ class WorkPdfAnnotationDrawerTests(unittest.TestCase):
             r"renderAnnotationFallbackList\(effective, docId \|\| 'DB', workId, ctx\);",
         )
         decide = PDF[
-            PDF.index("let nextList = ackList.filter")
-            : PDF.index("void maybeCatchUpMaterialization();", PDF.index("let nextList = ackList.filter"))
+            PDF.index("window.prksAdoptServerPdfAnnotation(runtime, ack);")
+            : PDF.index("void maybeCatchUpMaterialization();", PDF.index("window.prksAdoptServerPdfAnnotation(runtime, ack);"))
         ]
-        self.assertNotIn("renderAnnotationFallbackList(nextList", decide)
         resolved = decide.index("await window.prksSync.store.resolveConflict")
         refreshed = decide.index("await window.prksRefreshPendingPdfAnnotations();")
         projected = decide.index("await restoreEffectiveViewerAnnotations()")

@@ -180,6 +180,37 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertEqual(writers, [])
         self.assertTrue(write.search(owner.read_text(encoding="utf-8")))
 
+    def test_only_the_state_module_writes_the_confirmed_annotation_set(self):
+        """`annotationCache` (confirmed bodies) and `annotationState` (their
+        revisions and tombstones) change only through the commands of
+        pdf-annotation-state.js: an ACK, a snapshot, a "use server" choice
+        or a document bind."""
+        owner = ROOT / "frontend" / "js" / "pdf-annotation-state.js"
+        write = re.compile(r"\bannotation(?:Cache|State)(?:\.\w+|\[[^\]]+\])?\s*(?:=(?!=)|\+\+|--|[-+*/]=)")
+        sources = [ROOT / "frontend" / "js" / "pdf-work-runtime.js", *(ROOT / "frontend" / "js").rglob("*.js")]
+        writers = sorted({
+            str(path.relative_to(ROOT)) for path in sources
+            if path != owner and write.search(path.read_text(encoding="utf-8"))
+        })
+        self.assertEqual(writers, [])
+        self.assertTrue(write.search(owner.read_text(encoding="utf-8")))
+        for refused in ("runtime.annotationCache = { items: [] };", "runtime.annotationState.known_absent = {};",
+                        "rt.annotationCache[k] = v;"):
+            self.assertTrue(write.search(refused), refused)
+        self.assertIsNone(write.search("if (runtime.annotationCache === null) return;"))
+
+    def test_the_ack_rules_have_one_source(self):
+        """The cached snapshot and a mounted runtime order annotation ACKs and
+        advance the set revision with the shared reconcile core."""
+        runtime = (FRONTEND / "offline-runtime.js").read_text(encoding="utf-8")
+        state = (FRONTEND / "pdf-annotation-state.js").read_text(encoding="utf-8")
+        for source in (runtime, state):
+            self.assertIn("reconcileCore.annotationAckSuperseded(", source)
+            self.assertIn("reconcileCore.applyAnnotationAck(", source)
+            self.assertIn("reconcileCore.annotationSetAfterAck(", source)
+            self.assertNotIn("nextGen === prevGen + 1", source)
+            self.assertNotIn("next === prev + 1", source)
+
     def test_works_pdf_holds_review_invariants(self):
         """Static contracts for local-first PDF annotation review blockers."""
         works_pdf = (FRONTEND / "components" / "works-pdf.js").read_text(encoding="utf-8")
@@ -295,13 +326,14 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertEqual(ack_sub.count("maybeCatchUpMaterialization"), 2)
         self.assertNotIn("prksClaimPdfAnnotationExport", ack_sub)
         self.assertNotIn("requestFlush('materialize')", ack_sub)
-        # Incremental ACK must not relabel snapshot gen without continuity + changed.
+        # Incremental ACK must not relabel snapshot gen without continuity + changed
+        # (reconcile.annotations.test.ts holds the rule; both holders call it).
         offline = (ROOT / "frontend" / "js" / "offline-runtime.js").read_text(encoding="utf-8")
         rec_at = offline.index("async function reconcilePdfAnnotation")
         rec_body = offline[rec_at:offline.index("\n        }\n", rec_at)]
-        self.assertIn("result.changed === true && nextGen === prevGen + 1", rec_body)
+        self.assertIn("reconcileCore.annotationSetAfterAck(snap.canonical_annotation_set_revision, result)", rec_body)
         state_js = (ROOT / "frontend" / "js" / "pdf-annotation-state.js").read_text(encoding="utf-8")
-        self.assertIn("data.changed === true && next === prev + 1", state_js)
+        self.assertIn("held.coherent = reconcileCore.annotationSetAfterAck(held.coherent, data);", state_js)
         # User sidebar/editor waits out materialization; programmatic = reconcile only.
         self.assertIn("prksWaitOutAnnotationMaterialization", works_pdf)
         self.assertIn("prksBeginAnnotationMaterializationGate", works_pdf)
