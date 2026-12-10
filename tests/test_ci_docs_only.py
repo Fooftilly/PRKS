@@ -164,11 +164,12 @@ class DocsOnlyCIClassifierTests(unittest.TestCase):
             "docs/wiki/Architecture.md", "docs/e2e-performance.md",
             "docs/agent-workflows/agent-queue.md", "SECURITY.md", "docs/wiki/Testing.md",
             "docs/guide.md", "docs/wiki/Home.md", "backend/notes.md", "ACCESSIBILITY.md",
-            ".github/pull_request_template.md",
+            ".github/ISSUE_TEMPLATE/bug-report.md",
         )
         rejected = (
             "AGENTS.md", "docs/AGENTS.md", "DESIGN.md", "README.md", "docs/wiki/README.md",
             "CONTRIBUTING.md", "docs/agent-rules/offline-pwa.md",
+            ".github/pull_request_template.md", "docs/secure-coding.md",
             "docs/local-first-rollout-status.md", "docs/wiki/User-Guide.md",
             "frontend-app/src/notes.md", "frontend/vendor/x/NOTES.md",
             ".github/workflows/test-gate.yml", "requirements.txt", "README.MD", "docs/a.markdown",

@@ -9,6 +9,10 @@
       "description": "PRKS security boundaries, deployment assumptions, sensitive-data constraints, and vulnerability scope."
     },
     {
+      "path": "docs/secure-coding.md",
+      "description": "The one PRKS secure coding policy: canonical security controls, rules by boundary, untrusted content for agents, negative tests, Security impact evidence, reviewer duties."
+    },
+    {
       "path": "backend/AGENTS.md",
       "description": "Backend persistence, privacy-safe logging, filesystem, backup/restore, database, indexing, durability, and cross-domain invariants.",
       "scope": [

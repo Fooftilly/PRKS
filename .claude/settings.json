@@ -1,4 +1,12 @@
 {
+  "permissions": {
+    "deny": [
+      "Read(/data/**)",
+      "Edit(/data/**)",
+      "Read(/.env)",
+      "Edit(/.env)"
+    ]
+  },
   "hooks": {
     "PreToolUse": [
       {

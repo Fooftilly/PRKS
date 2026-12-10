@@ -10,6 +10,7 @@ PRKS has repository-level guidance for both human and agent contributors. Read i
 - `docs/wiki/` — detailed current feature/user behavior and stable cross-cutting orientation.
 - `docs/local-first-*.md` — local-first design/current rollout.
 - `SECURITY.md` — security reporting and security-specific rules.
+- `docs/secure-coding.md` — secure coding rules, the Security impact section of each pull request, and reviewer duties.
 
 The wiki should not silently replace any of those authorities.
 
