@@ -9,6 +9,7 @@ export interface MessageParams {
   'account.password.required': never
   'account.password.tooLong': never
   'account.password.tooShort': never
+  'account.password.unchanged': never
   'aliases.add': never
   'aliases.aliases': never
   'aliases.canonical': { name: string | number }

@@ -77,10 +77,20 @@ def _account(tx: Transaction, *, user_id: Optional[str] = None, login_name: Opti
     return _Account(row["id"], row["login_key"], row["password_hash"], context)
 
 
-_LIVE_SESSION_SQL = (
-    "SELECT 1 FROM prks.sessions WHERE id = %s AND user_id = %s "
-    "AND revoked_at IS NULL AND expires_at > clock_timestamp() FOR NO KEY UPDATE"
+_LOCK_SESSION_SQL = (
+    "SELECT expires_at FROM prks.sessions WHERE id = %s AND user_id = %s "
+    "AND revoked_at IS NULL FOR NO KEY UPDATE"
 )
+
+
+def _session_still_live(tx: Transaction, session: ValidSession) -> bool:
+    """Lock the session row, then compare its deadline with the clock read after the lock wait."""
+    locked = tx.execute(_LOCK_SESSION_SQL, (session.session_id, session.user_id)).fetchone()
+    if locked is None:
+        return False
+    # A blocker that only locked the row leaves the predicate unchecked after the wait.
+    live = tx.execute("SELECT %s > clock_timestamp() AS live", (locked["expires_at"],)).fetchone()
+    return live is not None and bool(live["live"])
 
 
 def _lock_account(tx: Transaction, account: _Account, *, expected_hash: Optional[str]) -> bool:
@@ -187,7 +197,7 @@ def change_password(
         with enter_instance_scope(tx, InstanceScope.SESSION):
             if not _lock_account(tx, account, expected_hash=stored):
                 return ChangeResult(ChangeOutcome.CONFLICT)
-            if tx.execute(_LIVE_SESSION_SQL, (session.session_id, account.user_id)).fetchone() is None:
+            if not _session_still_live(tx, session):
                 return ChangeResult(ChangeOutcome.NOT_AUTHENTICATED)
             _replace(tx, account, new_hash)
             created = create_session(tx, user_id=account.user_id, library_id=session.library_id, idle=idle)

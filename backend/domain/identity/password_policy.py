@@ -105,14 +105,18 @@ def _reduced(folded: str) -> str:
 
 
 def _is_context_derivative(folded: str, words: Iterable[str]) -> bool:
-    """True when ``folded``, without separators and end digits, is only context words in a row.
+    """True when ``folded`` is a context word, or without separators and end digits is only context words in a row.
 
     This takes in the whole password: "alice", "Alice Example 2026" and
     "prks-prks-prks!" match; a password that only contains a context word
     somewhere does not.
     """
-    core = _reduced(folded).strip("0123456789")
+    reduced = _reduced(folded)
     pieces = {piece for piece in (_reduced(word) for word in words) if piece}
+    if reduced in pieces:
+        # End digits can be the whole name, as in a numeric login.
+        return True
+    core = reduced.strip("0123456789")
     if not core or not pieces:
         return False
     ends = [False] * (len(core) + 1)

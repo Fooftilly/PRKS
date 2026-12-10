@@ -227,7 +227,7 @@ work, owner issue. "TM" points to `threat-model.md`.
 | 6.2.8 | 1 | Verified | Bytes hashed as received; longer than 1024 bytes refused, not truncated. `tests/pg/test_identity_passwords.py` | | |
 | 6.2.9 | 2 | Verified | Up to 1024 UTF-8 bytes. `tests/test_password_policy.py` | | |
 | 6.2.10 | 2 | Verified | No expiry or forced rotation | | |
-| 6.2.11 | 2 | Verified | A whole password made only of context words is refused, after separators and end digits are removed; a context word inside a longer password is not (NIST SP 800-63B-4 whole-password comparison). `tests/test_password_policy.py`, `tests/pg/test_web_setup.py`, `tests/pg/test_password_change.py` | | |
+| 6.2.11 | 2 | Verified | A whole password that is a context word after separators are removed, or only context words after separators and end digits are removed, is refused; a context word inside a longer password is not (NIST SP 800-63B-4 whole-password comparison). `tests/test_password_policy.py`, `tests/pg/test_web_setup.py`, `tests/pg/test_password_change.py` | | |
 | 6.2.12 | 2 | Verified | Same bundled breached list (xato.net 10 million, SecLists, pinned commit and SHA-256); no outside service. `tests/test_password_policy.py` | List is a snapshot; refresh by updating the pin in `scripts/build_common_passwords.py` | |
 | 6.3.1 | 1 | Verified | `login_limiter.py`. `tests/pg/test_login_limiter.py` | | |
 | 6.3.2 | 1 | Verified | No default account: the owner is created with a one-time setup token; `loopback-owner` is testing only with a random unused password (`web_start.py`). `tests/pg/test_web_setup.py`, `test_web_start.py` | | |
