@@ -313,3 +313,41 @@ describe('prksCoordinatedMutation', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })
+
+describe('queue-owned routes', () => {
+  const projectPath = (projectId: string, rest = '') => `/api/projects/${encodeURIComponent(projectId)}${rest}`
+
+  afterEach(() => {
+    removeCoordinator()
+  })
+
+  it('refuses a direct Project or Passage write through either transport', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const send = vi.fn(async () => new Response('{}', { status: 200 }))
+    installCoordinator(send)
+    const refused = { code: 'queue_owned_route' }
+    await expect(prksApiRequest(projectPath('P-1'), { method: 'PATCH', body: '{}' })).rejects.toMatchObject(refused)
+    await expect(prksApiRequest(projectPath('P-1', '/links/L-1'), { method: 'delete' })).rejects.toMatchObject(refused)
+    await expect(prksApiRequest('/api/works/W-1/passages', { method: 'POST', body: '{}' })).rejects.toMatchObject(refused)
+    await expect(prksCoordinatedMutation('/api/projects', { body: '{}', requestKey: 'k' })).rejects.toMatchObject(refused)
+    await expect(prksCoordinatedMutation('/api/passages/S-1', { method: 'PATCH', body: '{}' }))
+      .rejects.toMatchObject(refused)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('sends reads of those routes and writes of other routes', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const send = vi.fn(async () => new Response('{}', { status: 200 }))
+    installCoordinator(send)
+    await prksApiRequest(projectPath('P-1'))
+    await prksApiRequest('/api/works/W-1/passage-ids')
+    await prksApiRequest('/api/works/W-1', { method: 'PATCH', body: '{}' })
+    await prksCoordinatedMutation('/api/projectsearch', { body: '{}' })
+    await prksCoordinatedMutation('/api/sync/operations', { body: '{}' })
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+})

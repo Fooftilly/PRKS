@@ -6,6 +6,7 @@
  */
 
 import { PRKS_REQUEST_KEY_HEADER } from './request-id'
+import { QUEUE_OWNED_WRITE_CODE, queueOwnedWrite } from '../sync/queue-owned-writes'
 
 export class PrksApiError extends Error {
   readonly status: number
@@ -208,6 +209,9 @@ export async function prksApiRequest(
   const apiPath = resolvePrksApiPath(path)
   const search = init.query ? new URLSearchParams(init.query).toString() : ''
   const method = (init.method ?? 'GET').toUpperCase()
+  if (queueOwnedWrite(method, apiPath)) {
+    throw new PrksApiError(PRKS_API_FALLBACK_ERROR, 0, QUEUE_OWNED_WRITE_CODE, null, true)
+  }
   let response: Response
   let issuedAtGeneration: number | undefined
   try {

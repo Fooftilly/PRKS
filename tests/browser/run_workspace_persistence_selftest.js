@@ -69,6 +69,14 @@ function assert(name, ok, detail) {
     record(name, !!ok, ok ? '' : detail || '');
 }
 
+const STORAGE_NAMES = ['PRKS_WORKSPACE_PERSISTENCE_KEY', 'PRKS_ACTIVE_WORKSPACE_KEY',
+    'PRKS_UNSAVED_WORKSPACE_KEY_PREFIX', 'PRKS_LEGACY_NAMED_WORKSPACE_KEY_PREFIX',
+    'PRKS_LEGACY_PENDING_WORKSPACE_KEY_PREFIX', 'PRKS_WORKSPACE_DATABASE_NAME'];
+assert('page code does not get the workspace storage names',
+    STORAGE_NAMES.every(function (name) { return typeof persist[name] === 'string' && !(name in global); }),
+    STORAGE_NAMES.filter(function (name) { return name in global; }).join(','));
+assert('page code still gets the persistence commands', typeof global.prksSaveNamedWorkspace === 'function');
+
 function withFakeTimers(fn) {
     const realSet = global.setTimeout;
     const realClear = global.clearTimeout;

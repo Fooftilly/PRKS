@@ -317,6 +317,31 @@ async function interruptedWrites() {
         assertEq('the reload links the workspace it restored', C.prksActiveNamedWorkspaceId(), id);
     }
     {
+        /* A left change belongs to its own workspace, also when its replay fails and the next page opens another one. */
+        const { w, A, B, id } = await linkedPair();
+        const other = await saved(B, 'Other', 'o0');
+        w.db.auto = false;
+        A.live = layout('a2');
+        A.prksScheduleWorkspacePersistence(A.live);
+        A.listeners.pagehide();
+        A.closePage();
+        w.db.auto = true;
+        let aborts = 1;
+        w.db.abort = (job) => job.mode === 'readwrite' && aborts-- > 0;
+        const C = await w.open();
+        w.db.abort = null;
+        assertEq('a replay whose transaction failed keeps its entry', w.entries().length, 1);
+        assertEq('the failed replay wrote nothing', w.title(id), 'a1');
+        C.live = layout('o0');
+        assert('the next page opens another workspace', await C.prksSetActiveNamedWorkspace(other));
+        assertEq('the other workspace never takes the left change', w.title(other), 'o0');
+        const D = await w.open();
+        assertEq('a later replay reaches its own workspace', w.title(id), 'a2');
+        assertEq('the replayed entry is removed', w.entries().length, 0);
+        assertEq('the other workspace still holds its own layout', w.title(other), 'o0');
+        assert('fixture: D is ready', !!D);
+    }
+    {
         /* The page closes while its transaction runs: the change commits, and the entry it left is already decided. */
         const { w, A, id } = await linkedPair();
         w.db.auto = false;

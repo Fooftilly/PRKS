@@ -29,6 +29,7 @@
     "../frontend/js/local-store.js",
     "../frontend/js/sync-runtime.js",
     "../frontend/js/offline-runtime.js",
+    "src/sync/queue-owned-writes.ts",
     "src/sync/reconcile.ts",
     "src/sync/reconcile-entry.ts"
   ]

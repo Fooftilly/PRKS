@@ -169,7 +169,7 @@ class EngineeringInvariantTests(unittest.TestCase):
         self.assertEqual(checker.check_source(derived, "backend/domain/new_feature.py"), [])
 
     def test_research_state_and_jobs_are_written_only_by_their_owners(self):
-        """INV-OWNER-001: each Research table, the job queue and processing drafts have their writing modules."""
+        """INV-OWNER-001: Research tables, Projects, Passages, the job queue and processing drafts have their writing modules."""
         cases = {
             "concept": ("UPDATE prks.concepts SET name = 'x' WHERE id = 1", "backend/domain/research/concepts.py"),
             "concept alias": ("DELETE FROM prks.concept_aliases WHERE true", "backend/domain/research/concepts.py"),
@@ -188,6 +188,11 @@ class EngineeringInvariantTests(unittest.TestCase):
                 "backend/domain/processing/items.py"),
             "draft tag delete": (
                 "DELETE FROM prks.processing_item_tags WHERE tag_id = 2", "backend/domain/processing/items.py"),
+            "project": ("UPDATE prks.research_projects SET title = 't'", "backend/domain/projects/projects.py"),
+            "question": ("DELETE FROM prks.research_questions WHERE true", "backend/domain/projects/questions.py"),
+            "project link": (
+                "UPDATE prks.research_project_links SET work_id = 'W'", "backend/domain/projects/links.py"),
+            "passage": ("UPDATE prks.passages SET work_id = 'W'", "backend/domain/passages/passages.py"),
             "draft role move": (
                 "UPDATE prks.processing_item_roles SET person_id = 'P'", "backend/domain/processing/items.py"),
             "draft text": (
