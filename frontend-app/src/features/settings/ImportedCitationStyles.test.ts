@@ -451,4 +451,76 @@ describe('ImportedCitationStyles', () => {
     expect(imports()).toHaveLength(1)
     expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
   })
+
+  it('does not resend an import a close is settling', async () => {
+    const wrapper = mount(ImportedCitationStyles)
+    await flushPromises()
+    openSettingsToLastCategory()
+    importAnswer = LOST
+    await pick(wrapper, new File(['<style/>'], 'house.csl'))
+    const key = imports()[0].key
+    let answerClose = (): void => undefined
+    closeGates = [new Promise((resolve) => { answerClose = resolve })]
+    closeAnswer = { status: 200, body: { request_key: key, outcome: 'committed', route: 'POST /api/citation-styles', response: NEW_STYLE } }
+    dialogsClosed()
+    await flushPromises()
+    openSettingsToLastCategory()
+    await wrapper.get('[data-prks-role="retry-citation-style-import"]').trigger('click')
+    answerClose()
+    await flushPromises()
+    expect(imports()).toHaveLength(1)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
+    expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(false)
+  })
+
+  it('keeps the outcome a close settles while a resend is unanswered', async () => {
+    for (const outcome of ['committed', 'closed'] as const) {
+      calls = []
+      const wrapper = mount(ImportedCitationStyles)
+      await flushPromises()
+      openSettingsToLastCategory()
+      importAnswer = LOST
+      await pick(wrapper, new File(['<style/>'], 'house.csl'))
+      const key = imports()[0].key
+      let answerImport = (): void => undefined
+      importGate = new Promise((resolve) => { answerImport = resolve })
+      await wrapper.get('[data-prks-role="retry-citation-style-import"]').trigger('click')
+      closeAnswer = outcome === 'committed'
+        ? { status: 200, body: { request_key: key, outcome, route: 'POST /api/citation-styles', response: NEW_STYLE } }
+        : null
+      dialogsClosed()
+      await flushPromises()
+      answerImport()
+      await flushPromises()
+      expect([imports().length, closes()]).toEqual([2, [key]])
+      expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(false)
+      if (outcome === 'committed') {
+        expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+        expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
+      } else {
+        expect(wrapper.get('[role="alert"]').text()).toBe('PRKS did not store house.csl. Import it again to add it.')
+      }
+      importGate = null
+      wrapper.unmount()
+    }
+  })
+
+  it('resends a held import after its close fails', async () => {
+    const wrapper = mount(ImportedCitationStyles)
+    await flushPromises()
+    openSettingsToLastCategory()
+    importAnswer = LOST
+    await pick(wrapper, new File(['<style/>'], 'house.csl'))
+    const key = imports()[0].key
+    closeAnswer = LOST
+    dialogsClosed()
+    await flushPromises()
+    openSettingsToLastCategory()
+    importAnswer = { status: 200, body: NEW_STYLE }
+    await wrapper.get('[data-prks-role="retry-citation-style-import"]').trigger('click')
+    await flushPromises()
+    expect(imports().map((call) => call.key)).toEqual([key, key])
+    expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
+  })
 })

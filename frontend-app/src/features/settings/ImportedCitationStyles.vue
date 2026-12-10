@@ -118,12 +118,22 @@ async function closeHeld(): Promise<boolean> {
 /** The Settings opening that was closed last. Openings count up: every earlier one is closed too. */
 let closedOpening = -1
 
+/** The answer of the attempt's close once it settles: undefined when none ran or it failed. */
+async function closeAnswer(attempt: KeyedAttempt<string>): Promise<ImportedStyleSummary | null | undefined> {
+  const closing = closings.get(attempt)
+  return closing ? closing.catch(() => undefined) : undefined
+}
+
 async function send(csl: string, file: string): Promise<void> {
+  const prior = held.value?.attempt ?? null
+  // Once a close answers for the held import, closeHeld reports it and no resend may reopen it.
+  if (prior && await closeAnswer(prior) !== undefined) return
   const opening = settingsOpenCount.value
-  const sent = await sendKeyedOnce(held.value?.attempt ?? null, csl, {
-    send: importStyle, close: closeStyleImport, newKey: newRequestId,
+  const sent = await sendKeyedOnce(prior, csl, {
+    send: importStyle, close: (key) => (prior ? closeOnce(prior) : closeStyleImport(key)), newKey: newRequestId,
   })
   if (sent.status === 'unconfirmed') {
+    if (prior && await closeAnswer(prior) !== undefined) return
     held.value = { attempt: sent.attempt, file }
     if (closedOpening >= opening) {
       void closeHeld()
@@ -142,7 +152,7 @@ async function send(csl: string, file: string): Promise<void> {
 /** True when a close stored the import that was held as the file was picked, and the file is its text. */
 async function storedByClose(before: typeof held.value, text: string): Promise<boolean> {
   if (before?.attempt.input !== text) return false
-  return (await closings.get(before.attempt)?.catch(() => null)) != null
+  return (await closeAnswer(before.attempt)) != null
 }
 
 async function onFile(event: Event): Promise<void> {
