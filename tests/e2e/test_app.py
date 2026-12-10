@@ -3756,6 +3756,117 @@ class PdfAnnotationUndoTests(_BrowserE2E):
         self.assertIsNotNone(_server_annotation(page, work_id, ann_id))
         _wait_server_annotation_gone(page, work_id, own_id)
 
+    def _settle(self, page, work_id):
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        # Undo answers only once the reader is back in work mode after the materialization.
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+
+    def _save_from_another_tab(self, page, work_id, ann_id, annotation):
+        """Records a change through the durable queue, as another tab would; PRKS projects its ACK."""
+        page.evaluate(
+            """async ([workId, id, annotation]) => {
+                const pdf = %s;
+                const base = window.prksAcknowledgedPdfAnnotationBase(
+                    (pdf.annotationCache && pdf.annotationCache.items) || [], pdf.annotationState || null, id);
+                await window.prksSavePdfAnnotationDurably(
+                    workId, annotation ? { annotation_id: id, annotation } : null, base);
+            }"""
+            % _FOCUSED_PDF,
+            [work_id, ann_id, annotation],
+        )
+
+    def _project_another_tabs_highlight(self, page, work_id):
+        ann_id = page.evaluate("() => crypto.randomUUID()")
+        rect = {"origin": {"x": 72, "y": 600}, "size": {"width": 160, "height": 14}}
+        annotation = {
+            "id": ann_id, "type": 9, "pageIndex": 0, "rect": rect, "segmentRects": [rect],
+            "color": "#ffcd45", "strokeColor": "#ffcd45", "opacity": 1, "blendMode": 1,
+            "contents": "", "author": "Another tab", "created": "2020-01-02T03:04:05.000Z",
+        }
+        self._save_from_another_tab(page, work_id, ann_id, annotation)
+        page.wait_for_function(
+            "(id) => (%s.getAnnotations() || []).some(a => String(a.id) === id)" % _FOCUSED_VIEWER,
+            arg=ann_id,
+            timeout=30000,
+        )
+        self._settle(page, work_id)
+        return ann_id, annotation
+
+    def _undo_own_highlight(self, page, own_id):
+        page.evaluate("() => { %s.undo(); }" % _FOCUSED_VIEWER)
+        page.wait_for_function(
+            "(id) => !(%s.getAnnotations() || []).some(a => String(a.id) === id)" % _FOCUSED_VIEWER,
+            arg=own_id,
+            timeout=10000,
+        )
+
+    def test_undo_skips_an_update_prks_projected(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        other_id, other = self._project_another_tabs_highlight(page, work_id)
+        before = set(_viewer_annotation_ids(page))
+        _commit_pdf_highlight(page)
+        (own_id,) = sorted(set(_viewer_annotation_ids(page)) - before)
+        self._settle(page, work_id)
+        self._save_from_another_tab(page, work_id, other_id, {**other, "color": "#4aa3ff", "strokeColor": "#4aa3ff"})
+        page.wait_for_function(
+            "(id) => { const a = %s.getAnnotation(id); return !!a && a.raw.color === '#4aa3ff'; }" % _FOCUSED_VIEWER,
+            arg=other_id,
+            timeout=30000,
+        )
+        self._settle(page, work_id)
+
+        # The last step is the user's highlight, not PRKS's projection of the other tab's color.
+        self._undo_own_highlight(page, own_id)
+
+        _wait_server_annotation_gone(page, work_id, own_id)
+        self._settle(page, work_id)
+        self.assertEqual(
+            page.evaluate("(id) => %s.getAnnotation(id).raw.color" % _FOCUSED_VIEWER, other_id), "#4aa3ff"
+        )
+        self.assertEqual(
+            page.evaluate(
+                """async ([workId, annId]) => {
+                    const res = await fetch('/api/works/' + workId + '/annotations-snapshot', { cache: 'no-store' });
+                    return ((await res.json()).items || []).find((it) => String(it.id) === annId).color;
+                }""",
+                [work_id, other_id],
+            ),
+            "#4aa3ff",
+        )
+
+    def test_undo_never_brings_back_an_annotation_prks_deleted(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        other_id, _other = self._project_another_tabs_highlight(page, work_id)
+        before = set(_viewer_annotation_ids(page))
+        _commit_pdf_highlight(page)
+        (own_id,) = sorted(set(_viewer_annotation_ids(page)) - before)
+        self._settle(page, work_id)
+        self._save_from_another_tab(page, work_id, other_id, None)
+        page.wait_for_function(
+            "(id) => !(%s.getAnnotations() || []).some(a => String(a.id) === id)" % _FOCUSED_VIEWER,
+            arg=other_id,
+            timeout=30000,
+        )
+        self._settle(page, work_id)
+
+        self._undo_own_highlight(page, own_id)
+
+        _wait_server_annotation_gone(page, work_id, own_id)
+        self._settle(page, work_id)
+        self.assertNotIn(other_id, _viewer_annotation_ids(page))
+        self.assertIsNone(_server_annotation(page, work_id, other_id))
+
     def test_one_undo_takes_back_a_saved_highlight(self):
         server, page, collector = self._start_app()
         self.collector = collector
