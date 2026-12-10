@@ -494,6 +494,7 @@ function stubScope(key) {
         async verify() { return this.verifyAnswers.length ? this.verifyAnswers.shift() : 'same'; },
         retiredReason: () => (retired ? reason : null),
         retire(why) { retired = true; reason = why || 'changed'; listeners.forEach((fn) => fn({ type: 'retired', reason })); },
+        announce(event) { listeners.forEach((fn) => fn(event)); },
     };
 }
 
@@ -650,6 +651,21 @@ async function testHold() {
     await runtime2.wake();
     runtime2.stop();
     record('a retired scope holds for good and sends nothing', runtime2.held() === 'changed' && sent2.length === 0);
+
+    // Learning the sign-in mode is not a scope change.
+    const learning = stubScope('A');
+    const store4 = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
+    await fakeOp(store4);
+    const sent4 = [];
+    const runtime4 = createPrksSyncRuntime({
+        store: store4, handlers, online: () => true, session: learning,
+        request: async (url, init) => { sent4.push(init.body); return json({ code: 'ACKNOWLEDGED', server_revision: 1 }); },
+    });
+    learning.announce({ type: 'auth-mode', authMode: 'session' });
+    await runtime4.wake();
+    runtime4.stop();
+    record('learning the sign-in mode does not hold the queue', runtime4.held() === null && sent4.length === 1,
+        String(runtime4.held()));
 
     const unbound = createPrksSyncRuntime({
         store: { listOperations: async () => { throw new Error('must not open'); } },
