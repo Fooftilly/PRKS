@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 import unittest
 
-from tests.e2e.fixtures import WORK_A_TITLE, WORK_B_TITLE, seed_outline_library
+from tests.e2e.fixtures import WORK_A_TITLE, WORK_B_TITLE, seed_long_search_library, seed_outline_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium
 from tests.e2e.pdf_readiness import _wait_pdf_tab, _wait_pdf_viewer
 
@@ -74,8 +74,8 @@ _FULL_OUTLINE = [
 
 
 class PdfViewerNavigationTests(unittest.TestCase):
-    def _start(self, width=1400):
-        server = AppServer(seed_fn=seed_outline_library)
+    def _start(self, width=1400, seed_fn=seed_outline_library):
+        server = AppServer(seed_fn=seed_fn)
         self.addCleanup(server.stop_later)
         server.start()
         page, context, collector = open_app_page(_BROWSER, server.origin)
@@ -442,6 +442,26 @@ class PdfViewerNavigationTests(unittest.TestCase):
         self._wait_page(viewer, 5)
         viewer.evaluate(_pdf_js("(pdf.viewer.setMutationEnabled(false), pdf.viewer.setMutationEnabled(true), true)"))
         # prks-allow-wait-for-timeout: absence window for a jump back to the active match
+        page.wait_for_timeout(1000)
+        self.assertEqual(self._current_page(viewer), 5)
+
+    def test_the_end_of_a_long_scan_does_not_move_the_reader_back_to_the_first_match(self):
+        server, page = self._start(seed_fn=seed_long_search_library)
+        self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+        viewer = page.locator(_VIEWER)
+        viewer.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("Control+f")
+        query = viewer.locator('[data-prks-role="pdf-search-query"]')
+        query.wait_for(state="visible")
+        count = viewer.locator(".prks-pdf-search__count")
+
+        query.fill("wombat lantern")
+        self._wait_page(viewer, 2)
+        self.assertNotEqual(count.inner_text().strip(), "1 of 1", "the scan ended before the reader moved")
+        viewer.evaluate(_pdf_js("pdf.viewer.goToPage(5)"))
+        self._wait_page(viewer, 5)
+        count.filter(has_text="1 of 1").wait_for(timeout=60000)
+        # prks-allow-wait-for-timeout: absence window for a jump back to the first match
         page.wait_for_timeout(1000)
         self.assertEqual(self._current_page(viewer), 5)
 

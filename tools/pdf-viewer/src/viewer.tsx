@@ -342,10 +342,10 @@ function ApiBinder({
             done.then(settle, settle);
             return done;
         };
-        /** Runs `run` once a load of `id` settled; a load that failed leaves nothing for it to change. */
+        /** Runs `run` once a load of `id` succeeded. A failed load fails the write too. */
         const afterLoad = <T,>(id: string, run: () => Promise<T>) => {
             const pending = loading.get(id);
-            return pending ? pending.then(run, run) : run();
+            return pending ? pending.then(run) : run();
         };
         controller.attach(
             {
@@ -372,18 +372,11 @@ function ApiBinder({
                 redo: () => {
                     if (controller.allowsUserAnnotationMutation()) void history.redo();
                 },
-                getAnnotations: () => {
-                    const held = records().map((record) => {
+                getAnnotations: () =>
+                    records().map((record) => {
                         const id = remember(record);
                         return normalizeAnnotation(toPrks(record, pageIndexOf(record), written.get(id), idOf));
-                    });
-                    const shown = new Set(held.map((item) => item.id));
-                    for (const id of loading.keys()) {
-                        const stored = written.get(id)?.stored;
-                        if (stored && !shown.has(id)) held.push(normalizeAnnotation(stored));
-                    }
-                    return held;
-                },
+                    }),
                 jumpToAnnotation: (id, pageIndex) => {
                     const record = find(id);
                     if (!record) {
@@ -413,7 +406,10 @@ function ApiBinder({
                 },
                 deleteAnnotation: (id) => {
                     const caller = callerOf();
-                    return afterLoad(id, () => remove(id, caller));
+                    // A failed load left nothing to delete.
+                    const pending = loading.get(id);
+                    const run = () => remove(id, caller);
+                    return pending ? pending.then(run, run) : run();
                 },
                 selectAnnotation: (id) => {
                     const record = find(id);
@@ -455,10 +451,8 @@ function ApiBinder({
                         scope: searchCommitScope(search),
                         beginSeq: () => controller.nextSearchSeq(),
                         currentSeq: () => controller.searchSeqCurrent(),
-                        settle: (result) => {
-                            controller.emitSearchSettled(result);
-                            if (result.total > 0) revealSearchResult(result.activeIndex);
-                        },
+                        // The scope reveals the first hit; the count settling MUST NOT move the reader.
+                        settle: (result) => controller.emitSearchSettled(result),
                         flight: searchFlight.current,
                     });
                 },

@@ -242,6 +242,33 @@ def seed_outline_library(storage_root: str) -> dict:
     )
 
 
+LONG_SEARCH_PAGES = 1200
+
+
+def _long_search_pdf(pdf_path: str) -> None:
+    """Many pages of text with one match on page 2, so a search shows its first hit long before the scan ends."""
+    import pymupdf
+
+    doc = pymupdf.open()
+    filler = "A plain line of reading text that matches nothing. " * 6
+    try:
+        for number in range(1, LONG_SEARCH_PAGES + 1):
+            page = doc.new_page()
+            page.insert_text((72, 72), "Page %d" % number, fontsize=14)
+            for line in range(20):
+                page.insert_text((72, 110 + line * 18), filler[:90], fontsize=10)
+            if number == 2:
+                page.insert_text((72, 520), "wombat lantern", fontsize=12)
+        doc.save(pdf_path)
+    finally:
+        doc.close()
+
+
+def seed_long_search_library(storage_root: str) -> dict:
+    """The default library, but Work B's PDF is long and holds one search match on page 2."""
+    return seed_library(storage_root, prepare_related_pdf=_long_search_pdf)
+
+
 PAGE_LABELS = ["i", "ii", "1", "2", "1"]
 
 
