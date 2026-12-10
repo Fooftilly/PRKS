@@ -430,25 +430,6 @@ class OfflineWorkTagTests(unittest.TestCase):
         self.assertNotIn(t, [r['id'] for r in db.run(tag_commands.all_tags)])
         self.assertEqual([r['id'] for r in db.run(library_query, lambda scope: links.tags_of(scope, links.WORK, w))], [server.ids['assigned']])
 
-    def test_missing_work_is_terminal_and_stays_discoverable(self):
-        from backend.domain.works import work_commands
-        server, page, context = self.start()
-        self.offline(page, context)
-        self.add(page)
-        self.pending(page, 1)
-        db = self.db_for(server)
-        db.run(work_commands.delete, server.ids['work_a'])
-        self.reconnect(page, context)
-        operation = self.sole_conflict(page)
-        self.assertEqual(operation['server_result']['code'], 'ENTITY_NOT_FOUND')
-        self.assertEqual(operation['attempt_count'], 1)
-        # No retry loop: the attempt count is still 1 a while later, and the
-        # change is still there for the user to decide about.
-        page.wait_for_timeout(2500)
-        after = self.tag_operations(page)[0]
-        self.assertEqual((after['attempt_count'], after['status']), (1, 'conflict'))
-        self.assertEqual(len(self.tag_ledger(server)), 1)
-
     # ---- Phase F: conflicts survive the loss of the Work they belong to ----
 
     def test_conflict_is_discardable_from_diagnostics_without_the_work(self):

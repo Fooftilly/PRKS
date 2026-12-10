@@ -21,6 +21,20 @@ Optional. State meaningful boundaries when useful, e.g. which roadmap phase/slic
 this implements and what is deliberately left for later. Delete if not needed.
 -->
 
+## Security impact
+
+<!--
+Required: Mergify blocks the merge while this section is empty. Follow
+docs/secure-coding.md §7. Write either:
+  No material impact: <one sentence with the reason>
+or:
+  Boundaries: <touched boundaries and entry points>
+  Controls: <canonical controls reused or changed; any weakened control>
+  Negative tests: <tests and their actual results>
+  Remaining risk: <what is not covered>
+Never describe a suspected vulnerability here: follow SECURITY.md.
+-->
+
 ## Validation
 
 <!--
@@ -55,6 +69,7 @@ Known risks, deferred work, and follow-up issue/phase references. Delete if none
 
 ## Checklist
 
+- [ ] Security impact is filled in, with negative tests for each touched boundary.
 - [ ] Relevant tests/checks were run and are listed above.
 - [ ] Documentation/generated files were updated when required.
 - [ ] UI evidence is included when applicable.

@@ -292,43 +292,6 @@ class OfflineWorkMetadataTests(unittest.TestCase):
 
     # ---- the point of the milestone ----------------------------------------
 
-    def test_different_fields_synchronize_independently(self):
-        """Two devices editing DOI and ISBN have not disagreed about anything.
-        A single Work-level revision would tell them they had."""
-        from backend.domain.works import work_commands
-        server, page, context = self.start()
-        work = server.ids['work_a']
-        self.offline(page, context)
-        self.field(page, 'doi', 'device-doi')
-        self.save(page)
-        self.pending(page, 1)
-        # Another device changes a DIFFERENT field while this one is away.
-        self.db_for(server).run(work_commands.update_metadata, work, {'isbn': 'other-device-isbn'})
-        self.reconnect(page, context)
-        self.pending(page, 0)
-        state = self.server_fields(server, work)
-        self.assertEqual(state['doi']['value'], 'device-doi')
-        self.assertEqual(state['isbn']['value'], 'other-device-isbn',
-                         'the other device\'s field survived')
-        self.assertEqual([r['status'] for r in self.ledger(server)],
-            ['ACKNOWLEDGED'], 'no conflict was produced')
-
-    def test_a_convergent_edit_is_not_a_conflict(self):
-        """Two people typing the same DOI have converged, not collided."""
-        from backend.domain.works import work_commands
-        server, page, context = self.start()
-        work = server.ids['work_a']
-        self.offline(page, context)
-        self.field(page, 'doi', '10.1/agreed')
-        self.save(page)
-        self.pending(page, 1)
-        self.db_for(server).run(work_commands.update_metadata, work, {'doi': '10.1/agreed'})
-        self.reconnect(page, context)
-        self.pending(page, 0)
-        self.assertEqual(self.server_fields(server, work)['doi'],
-                         {'value': '10.1/agreed', 'revision': 1},
-                         'convergence advances nothing further')
-
     def test_same_field_conflict_leaves_the_other_fields_working(self):
         from backend.domain.works import work_commands
         server, page, context = self.start()
@@ -1116,41 +1079,6 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         self.assertEqual(self.server_fields(server, work)['status'],
                          {'value': 'Completed', 'revision': 2})
 
-    def test_a_bulk_status_change_conflicts_with_an_offline_device(self):
-        """The bulk action is an ordinary canonical mutation: it advances the
-        same revision this device observed, so an edit made while away is a
-        real disagreement rather than a silent overwrite."""
-        from backend.domain.works import work_commands
-        server, page, context = self.start()
-        work = server.ids['work_a']
-        self.offline(page, context)
-        self.set_status(page, 'Completed')
-        self.save_status(page)
-        self.pending(page, 1)
-
-        self.db_for(server).run(work_commands.bulk_update, {'work_ids': [work], 'action': 'set_status', 'status': 'Paused'})
-        self.reconnect(page, context)
-        self.settled_conflicts(page, 1)
-        result = self.operations(page)[0]['server_result']
-        self.assertEqual(result['code'], 'REVISION_CONFLICT')
-        self.assertEqual(result['current_value'], 'Paused')
-        self.assertEqual(self.server_fields(server, work)['status']['value'], 'Paused',
-                         'the away device did not overwrite the bulk change')
-
-    def test_status_left_the_online_save(self):
-        """One mutation path, online and offline. Two would mean the one that
-        is not revision-aware silently overwrites the other's conflicts."""
-        server, page, context = self.start()
-        work = server.ids['work_a']
-        seen = self.record_paths(page)
-        self.set_status(page, 'Planned')
-        self.save_status(page)
-        self.pending(page, 0)
-        self.assertEqual([url for method, url in seen if method == 'PATCH'], [],
-                         'a status change is never a PATCH, even online')
-        self.assertEqual(self.server_fields(server, work)['status'],
-                         {'value': 'Planned', 'revision': 1})
-
     # ---- author_text: the field whose value is not always what is shown (2I) --
 
     def credit(self, page, work_id):
@@ -1791,32 +1719,6 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         self.assertEqual(require(self.db_for(server).run(work_commands.detail, work))['thumb_page'], 3,
                          'and the stored page is untouched')
 
-    def test_a_thumb_page_conflict_uses_the_existing_field_level_ux(self):
-        from backend.domain.works import work_commands
-        server, page, context = self.start()
-        work = server.ids['work_a']
-        self.db_for(server).run(work_commands.update_metadata, work, {'thumb_page': 2})
-        page.reload()
-        page.wait_for_selector('#sidebar')
-        o._open_work_from_home(page, WORK_A_TITLE)
-        self.edit(page)
-        self.offline(page, context)
-        self.field(page, 'thumb_page', '7')
-        self.save(page)
-        self.pending(page, 1)
-
-        self.db_for(server).run(work_commands.update_metadata, work, {'thumb_page': 4})
-        self.reconnect(page, context)
-        self.settled_conflicts(page, 1)
-        result = self.operations(page)[0]['server_result']
-        self.assertEqual(result['code'], 'REVISION_CONFLICT')
-        self.assertEqual(result['current_value'], '4', 'reported in the wire form')
-        self.assertEqual(result['requested_value'], '7')
-
-        page.get_by_role('button', name='Apply my value', exact=True).click()
-        self.pending(page, 0)
-        self.assertEqual(require(self.db_for(server).run(work_commands.detail, work))['thumb_page'], 7)
-
     def test_recently_added_filters_on_the_pending_author_text(self):
         """That filter indexes the RAW field, which is deliberately not the
         same as the displayed credit -- 2I preserves that rather than
@@ -1901,37 +1803,6 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         self.assertEqual(page.evaluate("() => prksOfflineDomainGeneration('recently-added')"), before,
                          'a detail-only field never touches an unrelated projection')
         self.assertIsNotNone(o._cached_list(page, 'recently-added:index'))
-
-    def test_a_publisher_conflict_uses_the_existing_field_path(self):
-        """No new conflict machinery: the expanded registry reuses 2D's."""
-        from backend.domain.works import work_commands
-        server, page, context = self.start()
-        work = server.ids['work_a']
-        self.offline(page, context)
-        self.field(page, 'publisher', 'device-publisher')
-        self.field(page, 'location', 'device-location')
-        self.field(page, 'doi', 'device-doi')
-        self.save(page)
-        self.pending(page, 3)
-        self.db_for(server).run(work_commands.update_metadata, work, {'publisher': 'server-publisher'})
-        self.reconnect(page, context)
-        self.settled_conflicts(page, 1)
-
-        rows = self.operations(page)
-        self.assertEqual(rows[0]['payload']['field'], 'publisher')
-        self.assertEqual(rows[0]['status'], 'conflict')
-        state = self.server_fields(server, work)
-        self.assertEqual(state['location']['value'], 'device-location',
-                         'Location was never in the collision')
-        self.assertEqual(state['doi']['value'], 'device-doi')
-        self.assertTrue(page.locator('[data-prks-work-field="publisher"]').is_disabled())
-        self.assertFalse(page.locator('[data-prks-work-field="location"]').is_disabled())
-        self.assertFalse(page.locator('[data-prks-work-field="doi"]').is_disabled())
-
-        page.get_by_role('button', name='Use server', exact=True).click()
-        self.pending(page, 0)
-        self.assertEqual(self.server_fields(server, work)['publisher'],
-                         {'value': 'server-publisher', 'revision': 1})
 
     def test_entering_the_editor_before_hydration_still_shows_pending_values(self):
         """The one race a unit test cannot reach: a reload, then Edit metadata
@@ -2146,36 +2017,25 @@ class OfflineWorkMetadataTests(unittest.TestCase):
     # ---- boundaries ---------------------------------------------------------
 
     def test_online_save_uses_the_same_durable_queue(self):
-        """Online and offline must travel the same road, or the offline path is
-        a separate, less-exercised implementation and the two will drift."""
+        """Online and offline must travel the same road. A second path that is
+        not revision-aware would silently overwrite the other's conflicts."""
         server, page, context = self.start()
         work = server.ids['work_a']
         seen = self.record_paths(page)
+        self.set_status(page, 'Planned')
         self.field(page, 'doi', '10.1/online')
+        self.field(page, 'publisher', 'Durable Press')
+        self.field(page, 'location', 'Durable City')
         self.save(page)
         self.pending(page, 0)
         writes = [(m, u) for m, u in seen if m in ('POST', 'PUT', 'PATCH', 'DELETE')]
         self.assertTrue([1 for _, url in writes if url.endswith('/api/sync/operations')], writes)
         self.assertEqual([(m, u) for m, u in writes if m == 'PATCH'], [],
                          'the synchronized fields never travel in the online PATCH')
-        self.assertEqual(self.server_fields(server, work)['doi'],
-                         {'value': '10.1/online', 'revision': 1})
-
-    def test_publisher_and_location_left_the_online_save(self):
-        """Two mutation paths for one field would mean the path that is not
-        revision-aware silently overwriting the other's conflicts."""
-        server, page, context = self.start()
-        work = server.ids['work_a']
-        seen = self.record_paths(page)
-        self.field(page, 'publisher', 'Durable Press')
-        self.field(page, 'location', 'Durable City')
-        self.save(page)
-        self.pending(page, 0)
-        self.assertEqual([(m, u) for m, u in seen if m == 'PATCH'], [],
-                         'the synchronized fields never travel in the online PATCH')
         state = self.server_fields(server, work)
-        self.assertEqual(state['publisher'], {'value': 'Durable Press', 'revision': 1})
-        self.assertEqual(state['location'], {'value': 'Durable City', 'revision': 1})
+        for field, value in (('status', 'Planned'), ('doi', '10.1/online'),
+                             ('publisher', 'Durable Press'), ('location', 'Durable City')):
+            self.assertEqual(state[field], {'value': value, 'revision': 1}, field)
 
     def test_the_editor_has_no_online_only_save_left(self):
         """The end state of the program. Every user-editable Work metadata

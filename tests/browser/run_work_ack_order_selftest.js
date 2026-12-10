@@ -832,10 +832,8 @@ async function mountedSourceCorrectiveRead() {
         globalThis.prksRightPanelOwnedBy = () => true;
         globalThis.prksOwnerTabIsFocused = () => true;
         globalThis.prksGetFocusedTabContext = () => ctx;
-        globalThis.prksOfflineMarkEntityChanged = () => {};
         const resolved = [];
-        globalThis.prksSync.store = { resolveConflict: async (opId, apply) => { resolved.push([opId, apply]); } };
-        globalThis.prksSync.changed = () => {};
+        globalThis.prksSync.resolveConflict = async (op, choice) => { resolved.push([op.op_id, op.operation, choice]); };
         const accepted = [];
         globalThis.prksVueWorkMetadataEditorOwns = () => true;
         globalThis.prksVueAcceptWorkMetadataField = (_ctx, field, value, replace) =>
@@ -843,7 +841,7 @@ async function mountedSourceCorrectiveRead() {
         globalThis.document = { activeElement: null, getElementById: () => null };
         ctx.ui = { workMetaDraftWorkId: 'W', workMetaDraft: { source_url: WATCH('CCC') },
             workMetaBaseline: { source_url: WATCH('ZZZ') } };
-        const conflict = { op_id: 'op-1', status: 'conflict', entity_id: 'W' };
+        const conflict = { op_id: 'op-1', operation: 'SET_WORK_SOURCE', status: 'conflict', entity_id: 'W' };
         state.operations = [conflict];
         await globalThis.prksResolveWorkSourceConflict('op-1', false);
         delete globalThis.document;
@@ -852,7 +850,8 @@ async function mountedSourceCorrectiveRead() {
         delete globalThis.prksGetFocusedTabContext;
         globalThis.prksRightPanelOwnedBy = () => false;
         globalThis.prksOwnerTabIsFocused = () => false;
-        assert.deepEqual(resolved, [['op-1', false]]);
+        delete globalThis.prksSync.resolveConflict;
+        assert.deepEqual(resolved, [['op-1', 'SET_WORK_SOURCE', 'discard']]);
         assert.deepEqual(accepted, [['source_url', WATCH('DDD'), true]], 'the server source replaces the draft');
         assert.deepEqual(state.observed, { revision: 2, identity: identity('DDD') }, 'editing resumes');
         listeners.length = 0;

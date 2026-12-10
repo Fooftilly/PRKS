@@ -20,6 +20,7 @@ import { useSearchCapability } from '@embedpdf/plugin-search/react';
 import { useSelectionCapability } from '@embedpdf/plugin-selection/react';
 import type { PdfAnnotationObject } from '@embedpdf/models';
 import { ViewerController } from './controller';
+import { applyAnnotationLoadEvent, forwardAnnotationMutation } from './annotation-events';
 import { buildPluginRegistrations, srcToInitialDocument } from './plugins';
 import { PageView } from './page-view';
 import { clearPdfSearchFlight, commitPdfSearch, type PdfSearchFlightSlot } from './search-commit';
@@ -117,6 +118,22 @@ function ApiBinder({
     const restoreDeadlineRef = useRef(0);
 
     useEffect(() => {
+        if (!annotationCap) return;
+        const stop = annotationCap.onAnnotationEvent((evt) => applyAnnotationLoadEvent(controller, evt));
+        // The plugin does not replay its events, and its read can finish before this effect runs.
+        const plugin = registry?.getPlugin('annotation') as {
+            isInitialLoadComplete?: Map<string, boolean>;
+            initialLoadFailed?: Map<string, unknown>;
+        } | null;
+        if (activeDocumentId && plugin?.isInitialLoadComplete?.get(activeDocumentId)) {
+            controller.markAnnotationsLoaded();
+        } else if (activeDocumentId && plugin?.initialLoadFailed?.has(activeDocumentId)) {
+            controller.failAnnotationsLoaded();
+        }
+        return stop;
+    }, [annotationCap, controller, registry, activeDocumentId]);
+
+    useEffect(() => {
         if (!registry || !docs || !activeDocumentId) return;
         const engine = registry.getEngine();
         const scrollForDoc = () => scroll || scrollCap?.forDocument(activeDocumentId);
@@ -186,14 +203,8 @@ function ApiBinder({
             });
         };
         const unsubAnn = annotationCap?.onAnnotationEvent((evt) => {
-            if (evt.type === 'loaded') return;
-            controller.emitAnnotation({
-                kind: evt.type,
-                annotationId: evt.annotation.id,
-                documentId: evt.documentId,
-                committed: evt.committed === true,
-            });
-            if (evt.type === 'create' && evt.committed) {
+            const mutation = forwardAnnotationMutation(controller, evt);
+            if (mutation?.kind === 'create' && mutation.committed) {
                 annotation?.setActiveTool(null);
                 interaction?.activate('pointerMode');
             }

@@ -612,6 +612,39 @@ def active_styles(text: str) -> list[str]:
     return [m.group(1) for m in _SFC_BLOCK.finditer(text) if m.group(1)]
 
 
+def adds_messages_only(rel: str, old: str, new: str) -> bool:
+    """Whether an English message catalogue only gains keys.
+
+    A new key reaches a page only through code that names it, and that code is
+    a changed line of its own.
+    """
+    if not (rel.startswith(_VUE_ROOT + "i18n/locales/") and rel.endswith(".json")):
+        return False
+    try:
+        before, after = json.loads(old), json.loads(new)
+    except ValueError:
+        return False
+
+    def flat(value: Any, prefix: str = "") -> dict[str, Any] | None:
+        if not isinstance(value, dict):
+            return None
+        out: dict[str, Any] = {}
+        for key, item in value.items():
+            if isinstance(item, dict):
+                inner = flat(item, prefix + key + ".")
+                if inner is None:
+                    return None
+                out.update(inner)
+            else:
+                out[prefix + key] = item
+        return out
+
+    before_keys, after_keys = flat(before), flat(after)
+    if before_keys is None or after_keys is None:
+        return False
+    return all(key in after_keys and after_keys[key] == value for key, value in before_keys.items())
+
+
 def parse_hunks(diff_text: str) -> list[tuple[int, int, int, int]]:
     """``(old_start, old_count, new_start, new_count)`` per ``-U0`` hunk."""
     hunks = []
@@ -691,6 +724,9 @@ def _touches_style(repo: Path, rel: str, old_rev: str, new_rev: str) -> bool:
     return active_styles(_show(repo, old_rev, rel)) != active_styles(_show(repo, new_rev, rel))
 
 
+_SELECTS_NOTHING = ("skip", "no-runtime", "added-messages")
+
+
 def select_for_diff(
     maps: Sequence[Mapping[str, Any]], *, repo: Path, base: str, head: str, all_ids: Iterable[str]
 ) -> dict[str, Any]:
@@ -700,6 +736,8 @@ def select_for_diff(
     other file keeps the planner's rule; one that would run the full suite
     makes the whole selection full. A mapped file the map has never seen
     (new, or never executed by any test) falls back to the planner too.
+    A frontend TypeScript file that emits no JavaScript, and an English
+    message catalogue that only gains keys, select nothing.
     ``maps`` are the shard maps of one recording run (disjoint tests).
     """
     from tests.e2e import policy
@@ -745,6 +783,14 @@ def select_for_diff(
             tests |= picked
             files[rel] = {"rule": "coverage-map", "tests": len(picked)}
             continue
+        if rel.startswith("frontend-app/"):
+            if rel.endswith(".d.ts"):
+                files[rel] = {"rule": "no-runtime"}
+                continue
+            before, after = _show(repo, merge_base, rel), _show(repo, head, rel)
+            if adds_messages_only(rel, before, after):
+                files[rel] = {"rule": "added-messages"}
+                continue
         if policy.frontend_browser_change_requires_full_ci([rel]):
             # Shipped browser code the map does not measure (CSS, Vue, HTML):
             # the CI planner runs the full suite for it, so this does too.
@@ -764,7 +810,7 @@ def select_for_diff(
         files[rel] = {"rule": "features", "features": list(classified["features"]), "tests": len(feature_ids)}
     if fallback:
         return {"mode": "full", "tests": len(all_ids), "total": len(all_ids), "full_because": fallback, "files": files}
-    if not tests and all(f["rule"] == "skip" for f in files.values()):
+    if not tests and all(f["rule"] in _SELECTS_NOTHING for f in files.values()):
         return {"mode": "skip", "tests": 0, "total": len(all_ids), "files": files}
     tests |= set(policy.select_smoke(all_ids))
     return {"mode": "subset", "tests": len(tests), "total": len(all_ids), "selected": sorted(tests), "files": files}

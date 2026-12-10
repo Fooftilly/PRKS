@@ -498,12 +498,10 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         pdf_end = pdf.index("\n    async function restoreEffectiveViewerAnnotations(", pdf_at)
         pdf_export = pdf[pdf_at:pdf_end]
         self.assertIn("prksOfflineMarkPeopleChanged()", pdf_export)
-        # ... but the separate annotations JSON save does not.
+        # ... but the materialization pass around it does not.
         ann_at = pdf.index("async function runWorkAnnotationAndPdfPersistencePass(")
         ann_end = pdf.index("\n    let queueRequested = false;", ann_at)
-        ann_body = pdf[ann_at:ann_end]
-        self.assertIn("/annotations", ann_body)
-        self.assertNotIn("prksOfflineMarkPeopleChanged", ann_body.split("/annotations")[1])
+        self.assertNotIn("prksOfflineMarkPeopleChanged", pdf[ann_at:ann_end])
         # Work creation can create role links in the same canonical request.
         save = _read(_NEW_FILE_SAVE)
         self.assertIn("deps.markCreated({ people: roles.length > 0 })", save)
@@ -542,8 +540,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         self.assertLess(pdf_body.index("if (!pdfRes.ok)"), pdf_body.index("PersonGroups"))
         ann_at = pdf.index("async function runWorkAnnotationAndPdfPersistencePass(")
         ann_end = pdf.index("\n    let queueRequested = false;", ann_at)
-        ann_body = pdf[ann_at:ann_end]
-        self.assertNotIn("PersonGroups", ann_body.split("/annotations")[1])
+        self.assertNotIn("PersonGroups", pdf[ann_at:ann_end])
         # Work creation can link roles without ever calling POST /api/roles.
         form = _read(_NEW_FILE_FORM)
         create_at = form.index("if (changes.people) {")
@@ -1134,6 +1131,16 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
         self.assertIn("cache acceptance checks passed", proc.stdout)
+
+    def test_the_runtime_decides_what_a_discard_stales(self):
+        node = shutil.which("node")
+        assert node is not None, "node is required for offline runtime tests"
+        proc = subprocess.run(
+            [node, os.path.join(_PROJECT_DIR, "tests", "browser", "run_discard_consequences_selftest.js")],
+            cwd=_PROJECT_DIR, capture_output=True, text=True, check=False, timeout=60,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
+        self.assertIn("discard consequence checks passed", proc.stdout)
 
     def test_a_workspace_record_404_drops_the_cached_record(self):
         node = shutil.which("node")

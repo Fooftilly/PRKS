@@ -5,7 +5,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
 import { t } from '../../i18n'
 import type { ProjectIntents } from './intents'
-import { projectActionMessage, projectOperations, projectWrite, type ProjectOperation } from './records'
+import { projectActionMessage, projectOperations, resolveProjectConflict, type ProjectOperation } from './records'
 import { refusedChange, refusedProjectChanges, type RefusedProjectChange } from './refused'
 
 /**
@@ -30,7 +30,7 @@ async function resolve(op: ProjectOperation, apply: boolean): Promise<void> {
   busy.value = op.op_id
   failed.value = null
   try {
-    await projectWrite((store) => store.resolveConflict(op.op_id, apply))
+    await resolveProjectConflict(op, apply)
   } catch (err) {
     failed.value = { id: op.op_id, message: projectActionMessage(err, t('projects.error.save')) }
   } finally {

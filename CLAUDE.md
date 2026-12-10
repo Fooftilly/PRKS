@@ -4,6 +4,8 @@ Follow the repository-root `AGENTS.md` and any nested `AGENTS.md` that applies t
 
 For UI or interaction work, `DESIGN.md` is authoritative. Read the relevant sections for the affected component rather than loading the full document by default.
 
+Before design or implementation, apply `docs/secure-coding.md` as root `AGENTS.md` "Secure development" requires.
+
 Important PRKS rules:
 
 - Never use production `data/` or a live `PRKS_STORAGE`.

@@ -28,6 +28,11 @@ MODULES = {
             def test_storage_is_the_workers_own(self):
                 self.assertIn("prks-unit-workers-", os.environ["PRKS_STORAGE"])
 
+            def test_writes_no_timing_record(self):
+                from scripts.ci import timing_record
+
+                self.assertFalse(timing_record.enabled())
+
             def test_reads_markdown(self):
                 with open(os.path.join(os.path.dirname(__file__), "..", "README.md"), encoding="utf-8"):
                     pass
@@ -86,15 +91,19 @@ class UnitWorkersTests(unittest.TestCase):
         # test_zz_sets_the_gate changes the environment when discovery imports it:
         # workers discover in the environment the runner discovered in.
         out = io.StringIO()
-        with contextlib.redirect_stdout(out), mock.patch.dict(os.environ):
+        master = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/master",
+                  "PRKS_TIMING_RECORDS": ""}
+        with contextlib.redirect_stdout(out), mock.patch.dict(os.environ, master):
             outcome = unit_workers.run(str(self.root), 2)
         text = out.getvalue()
         self.assertFalse(outcome.successful)
-        self.assertEqual(outcome.counts["run"], 6)
+        self.assertEqual(outcome.counts["run"], 7)
+        self.assertEqual(text.count("::notice title=PRKS timing record::"), 1)
+        self.assertIn('"suite":"unit"', text)
         self.assertEqual((outcome.counts["failures"], outcome.counts["errors"], outcome.counts["skipped"]), (1, 1, 1))
         self.assertIn("planted failure", text)
         self.assertIn("planted import failure", text)
-        self.assertIn("Ran 6 tests in ", text)
+        self.assertIn("Ran 7 tests in ", text)
         self.assertIn("FAILED (failures=1, errors=1, skipped=1)", text)
         self.assertIn("Unit module test_slow took ", text)
         self.assertIn("Unit module test_breaks_on_import took ", text)

@@ -171,13 +171,15 @@
         return pendingGeneration;
     }
 
+    /* Resolves null when the queue could not be read: the overlay then keeps
+     * its last rows, which may hold an operation that is gone. */
     async function refreshPending() {
         if (!root.prksSync) return [];
         let rows;
         try {
             rows = await root.prksSync.store.listOperations();
         } catch (_e) {
-            return [];
+            return null;
         }
         setPending(rows);
         return rows;
@@ -334,6 +336,16 @@
      * first, install the durable bridge, then enable mutations.
      */
     async function resolvePdfAnnotationMutationCapability(work, runtime) {
+        const capability = await resolveReadableCapability(work, runtime);
+        // Checked after every await: the viewer can report its failed read meanwhile.
+        if (capability.reason !== 'work_pending_delete' && runtime && runtime.viewer &&
+            runtime.unreadableAnnotationViewer === runtime.viewer) {
+            return { mode: 'preview', durable: false, reason: 'annotations_unreadable' };
+        }
+        return capability;
+    }
+
+    async function resolveReadableCapability(work, runtime) {
         const workId = work && work.id ? String(work.id) : (runtime && runtime.workId) || '';
         const filePath = (work && work.file_path) || (runtime && runtime.filePath) || '';
         const online = typeof root.prksOfflineRuntimeState === 'function'
@@ -353,11 +365,12 @@
             } catch (_e) { /* best-effort */ }
         }
 
-        const durableOk = await durableStoreWritable();
+        // Every annotation save goes through the durable queue: without it
+        // markup is read-only. Online, the saved annotations still load.
+        if (!(await durableStoreWritable())) {
+            return { mode: 'preview', durable: false, reason: online ? 'online_read_only' : 'durable_unavailable' };
+        }
         if (online) {
-            if (!durableOk) {
-                return { mode: 'work', durable: false, reason: 'online_legacy' };
-            }
             if (!(await hasAcknowledgedAnnotationBase(workId, runtime))) {
                 // Durable store is up, but coherent snapshot is missing — never
                 // invent base_revision 0, and never enable mutation yet.
@@ -367,9 +380,6 @@
                 return { mode: 'preview', durable: true, reason: 'online_awaiting_bridge' };
             }
             return { mode: 'work', durable: true, reason: 'online_durable' };
-        }
-        if (!durableOk) {
-            return { mode: 'preview', durable: false, reason: 'durable_unavailable' };
         }
         if (!(await hasCachedManagedPdf(filePath))) {
             return { mode: 'preview', durable: false, reason: 'pdf_bytes_unavailable' };
@@ -557,10 +567,7 @@
         if (!isSetRevision(next)) return;
         const held = revisionsOf(runtime);
         if (!above(held.ack, next)) held.ack = next;
-        const prev = held.coherent;
-        if (!isSetRevision(prev) || next === prev || (data.changed === true && next === prev + 1)) {
-            held.coherent = next;
-        }
+        held.coherent = reconcileCore.annotationSetAfterAck(held.coherent, data);
     }
 
     function noteSetReplaced(runtime, setRevision) {
@@ -604,43 +611,12 @@
         if (held.claim === claimed) held.claim = null;
     }
 
-    /**
-     * The per-annotation revision the runtime already holds for an id: its
-     * acknowledged row's revision, or its deletion tombstone's. The server
-     * bumps an annotation's revision on every change, delete included, and
-     * never reuses an id, so it orders ACKs for that one annotation.
-     */
-    function runtimeAnnotationRevision(runtime, annotationId) {
-        const state = runtime && runtime.annotationState;
-        if (!state || typeof state !== 'object') return null;
-        const rows = Array.isArray(state.annotations) ? state.annotations : [];
-        for (let i = 0; i < rows.length; i += 1) {
-            const row = rows[i];
-            if (row && String(row.annotation_id) === annotationId &&
-                Number.isSafeInteger(row.revision)) {
-                return { revision: row.revision, present: true };
-            }
-        }
-        const absent = state.known_absent && state.known_absent[annotationId];
-        return Number.isSafeInteger(absent) ? { revision: absent, present: false } : null;
-    }
-
-    /**
-     * Whether an ACK is older than what the runtime holds for its annotation.
-     * A lower revision is older. At the same revision an absent ACK is older
-     * than a present row: a delete always bumps the revision, so the only
-     * absent-then-present pair at one revision is a convergent delete of a
-     * never-created id (revision 0) followed by its CREATE (also 0).
-     */
+    /** Whether an ACK is older than what the runtime holds for its annotation. */
     function ackPredatesRuntimeAnnotation(runtime, data) {
-        if (!reconcileCore.isRevision(data.server_revision)) return false;
-        const held = runtimeAnnotationRevision(runtime, String(data.annotation_id));
-        if (!held) return false;
-        if (reconcileCore.decideAck({ ackRevision: data.server_revision, heldRevision: held.revision }) ===
-            'superseded') return true;
-        if (data.server_revision !== held.revision) return false;
-        const present = data.present !== false && !!data.annotation;
-        return held.present && !present;
+        const state = runtime && runtime.annotationState;
+        const held = state && typeof state === 'object'
+            ? reconcileCore.heldAnnotation(state, String(data.annotation_id)) : null;
+        return reconcileCore.annotationAckSuperseded(held, data);
     }
 
     function baseKey(base) {
@@ -748,53 +724,68 @@
         // body (or presence) back. ACKs for other annotations are independent.
         if (ackPredatesRuntimeAnnotation(runtime, data)) return false;
         const annotationId = String(data.annotation_id);
-        const present = data.present !== false && !!data.annotation;
-        const ackList =
-            (runtime.annotationCache && Array.isArray(runtime.annotationCache.items))
-                ? runtime.annotationCache.items
-                : [];
-        let nextList = ackList.filter(function (item) {
-            if (!item || typeof item !== 'object') return true;
-            return canonicalId(item) !== annotationId;
-        });
-        if (present) nextList = nextList.concat([data.annotation]);
-        runtime.annotationCache = {
-            items: nextList,
-            docId: runtime.annotationCache && runtime.annotationCache.docId,
-            workId: String(runtime.workId || data.work_id || ''),
-        };
-
+        const cache = runtime.annotationCache;
         const prevState = runtime.annotationState && typeof runtime.annotationState === 'object'
             ? runtime.annotationState
             : { work_id: data.work_id, annotations: [], known_absent: {} };
-        const annotations = Array.isArray(prevState.annotations)
-            ? prevState.annotations.filter(function (row) {
-                return !(row && String(row.annotation_id) === annotationId);
-            })
-            : [];
-        const knownAbsent = Object.assign({}, prevState.known_absent || {});
-        if (present) {
-            annotations.push({
-                annotation_id: annotationId,
-                revision: data.server_revision,
-            });
-            delete knownAbsent[annotationId];
-        } else if (Number.isSafeInteger(data.server_revision)) {
-            knownAbsent[annotationId] = data.server_revision;
-        }
+        const next = reconcileCore.applyAnnotationAck({
+            items: cache && Array.isArray(cache.items) ? cache.items : [],
+            annotations: Array.isArray(prevState.annotations) ? prevState.annotations : [],
+            known_absent: prevState.known_absent || {},
+        }, data);
+        runtime.annotationCache = {
+            items: next.items,
+            docId: cache && cache.docId,
+            workId: String(runtime.workId || data.work_id || ''),
+        };
         runtime.annotationState = Object.assign({}, prevState, {
-            annotations: annotations,
-            known_absent: knownAbsent,
+            annotations: next.annotations,
+            known_absent: next.known_absent,
         });
         noteAckSetRevision(runtime, data);
         noteOwnAckStep(runtime, annotationId, data, op);
         return true;
     }
 
+    /** The confirmed set of a runtime becomes `snap`, unless the runtime
+     * already holds a later set change than the snapshot was read at. */
+    function adoptSnapshot(runtime, snap, docId, workId) {
+        if (!isAnnotationsSnapshotShape(snap)) return false;
+        if (snapshotPredatesRuntime(runtime, snap.canonical_annotation_set_revision)) return false;
+        runtime.annotationCache = { items: snap.items, docId: docId, workId: String(workId) };
+        runtime.annotationState = snapshotToState(snap);
+        noteSnapshot(runtime, snap);
+        return true;
+    }
+
+    /** The server's current copy of one annotation, from a refusal the user
+     * resolved with "use server". It carries no set revision, so the
+     * annotation set's coherence does not move. */
+    function adoptServerAnnotation(runtime, data) {
+        return patchRuntimeAcknowledged(runtime, data, null);
+    }
+
+    /** The confirmed list now belongs to the document `docId` shows. */
+    function bindAnnotationDocument(runtime, docId, workId) {
+        const cache = runtime.annotationCache;
+        runtime.annotationCache = {
+            items: cache && Array.isArray(cache.items) ? cache.items : [],
+            docId: docId,
+            workId: String(workId),
+        };
+    }
+
     /**
      * After ACK: update every mounted Work PDF runtime for this Work so the
      * next mutation uses the new base_revision without reopening the PDF.
      */
+    function knownAbsentAnnotations(runtime) {
+        const state = runtime && runtime.annotationState;
+        const known = state && state.known_absent;
+        if (!known || typeof known !== 'object' || Array.isArray(known)) return null;
+        return known;
+    }
+
     function applyAckToLiveRuntimes(data, op) {
         if (!data || !data.work_id || !Number.isSafeInteger(data.server_revision)) {
             return [];
@@ -809,15 +800,19 @@
             if (!patchRuntimeAcknowledged(runtime, data, op)) return;
             touched.push(runtime);
             if (typeof root.prksReconcileViewerAnnotations === 'function' && runtime.viewer) {
-                const effective = effectiveWorkAnnotations(
-                    (runtime.annotationCache && runtime.annotationCache.items) || [],
-                    String(data.work_id)
-                );
-                void root.prksReconcileViewerAnnotations(runtime.viewer, effective, {
+                const effective = function () {
+                    return effectiveWorkAnnotations(
+                        (runtime.annotationCache && runtime.annotationCache.items) || [],
+                        String(data.work_id)
+                    );
+                };
+                // A viewer that is gone or cannot read its annotations shows nothing.
+                root.prksReconcileViewerAnnotations(runtime.viewer, effective, {
                     isManaged: typeof root.prksIsUserMarkupAnnotation === 'function'
                         ? root.prksIsUserMarkupAnnotation
                         : undefined,
-                });
+                    knownAbsent: function () { return knownAbsentAnnotations(runtime); },
+                }).catch(function () {});
             }
         }
         if (typeof root.prksForEachLiveTabContext === 'function') {
@@ -935,6 +930,7 @@
         prksPdfAnnotationOperations: pdfAnnotationOperations,
         prksSetPendingPdfAnnotations: setPending,
         prksRefreshPendingPdfAnnotations: refreshPending,
+        prksKnownAbsentPdfAnnotations: knownAbsentAnnotations,
         prksPendingPdfAnnotationGeneration: function () { return pendingGeneration; },
         prksNormalizePdfAnnotation: normalizePdfAnnotation,
         prksPdfAnnotationCanonicalId: canonicalId,
@@ -953,6 +949,9 @@
         prksLoadAcknowledgedPdfAnnotationState: loadAcknowledgedAnnotationState,
         prksLoadAcknowledgedPdfAnnotationSnapshot: loadAcknowledgedAnnotationSnapshot,
         prksApplyPdfAnnotationAckToLiveRuntimes: applyAckToLiveRuntimes,
+        prksAdoptPdfAnnotationSnapshot: adoptSnapshot,
+        prksAdoptServerPdfAnnotation: adoptServerAnnotation,
+        prksBindPdfAnnotationDocument: bindAnnotationDocument,
         prksPdfAnnotationSnapshotPredatesRuntime: snapshotPredatesRuntime,
         prksNotePdfAnnotationSnapshot: noteSnapshot,
         prksNotePdfAnnotationSetReplaced: noteSetReplaced,

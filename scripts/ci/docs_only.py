@@ -39,6 +39,7 @@ from pathlib import Path
 # when the unit suite opens one. Every other A/M Markdown file is docs-only;
 # the docs validator checks its links, anchors and fences instead.
 READ_MARKDOWN_FILES = frozenset({
+    ".github/pull_request_template.md",
     "CHANGELOG.md",
     "CLAUDE.md",
     "CONTRIBUTING.md",
@@ -60,6 +61,7 @@ READ_MARKDOWN_FILES = frozenset({
     "docs/local-first-sync.md",
     "docs/postgresql-architecture.md",
     "docs/releases.md",
+    "docs/secure-coding.md",
     "docs/wiki/Research-Network.md",
     "docs/wiki/User-Guide.md",
     "docs/wiki/Workspace-Tabs-and-Split-View.md",
