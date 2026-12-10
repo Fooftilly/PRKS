@@ -115,7 +115,10 @@ class SecureCodingPolicyTests(unittest.TestCase):
             ".importlinter", "ruff.toml", "pyrightconfig.typed-slice.json", "eslint.config.mjs",
             "frontend-app/eslint.config.js", "sonar-project.properties",
             "scripts/check_invariants.py", "scripts/invariants/boundaries.py", "scripts/ci/docs_only.py",
-            "scripts/dependency_gate.py", "backend/domain/identity/sessions.py",
+            "scripts/dependency_gate.py", "run_tests.py", "scripts/test-postgres",
+            "tests/e2e/run.py", "tests/e2e/policy.py", "tests/e2e/sharding.py",
+            "tests/e2e/ci_gate_summary.py", "tests/e2e/coverage_map.py",
+            "backend/domain/identity/sessions.py",
             "backend/db/library_isolation.py", "backend/web/dispatch.py", "frontend/js/markdown-sanitize.js",
             "tests/test_workflow_supply_chain.py", "tests/pg/test_library_isolation.py",
             POLICY,
@@ -125,6 +128,7 @@ class SecureCodingPolicyTests(unittest.TestCase):
         for path in (
             ".github/pull_request_template.md", ".github/ISSUE_TEMPLATE/config.yml",
             "docs/secure-coding.md.bak", "backend/web/dispatch_helpers.py", "tests/pg/test_authorization_extra.py",
+            "tests/e2e/test_app.py", "scripts/test-postgres-extra",
         ):
             with self.subTest(path=path):
                 self.assertFalse(self.needs_label([path]))

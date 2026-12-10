@@ -281,8 +281,8 @@ negative test, widening an allowlist or `INSTANCE_SCOPE_CALLERS`, adding a
 scanner ignore rule, adding a workflow write permission, removing a required
 check, and raising a resource limit.
 
-`.mergify.yml` lists the paths that define controls, including every guard
-test in section 3. A PR that changes one of them needs the `security-reviewed` label, which only the maintainer adds,
+`.mergify.yml` lists the paths that define controls, including the CI gate
+runners and every guard test in section 3. A PR that changes one of them needs the `security-reviewed` label, which only the maintainer adds,
 after reviewing the change. The label stays after a new push. The maintainer
 SHOULD remove it when a later push changes one of those paths again.
 
