@@ -10160,7 +10160,7 @@
         "description": "In loopback-owner mode every request acts as the owner and needs no cookie.",
         "responses": {
           "200": {
-            "description": "The session; a session cookie is sent again with the renewed expiry.",
+            "description": "The session, renewed on the server; the cookie is not set again.",
             "headers": {
               "PRKS-Library-Epoch": {
                 "description": "The Library's current epoch.",
@@ -10168,12 +10168,6 @@
                   "type": "string"
                 },
                 "required": true
-              },
-              "Set-Cookie": {
-                "description": "The session cookie with its renewed lifetime (session mode).",
-                "schema": {
-                  "type": "string"
-                }
               }
             },
             "content": {
@@ -10231,7 +10225,7 @@
         "description": "In loopback-owner mode every request acts as the owner and needs no cookie.",
         "responses": {
           "200": {
-            "description": "The session; a session cookie is sent again with the renewed expiry.",
+            "description": "The session, renewed on the server; the cookie is not set again.",
             "headers": {
               "PRKS-Library-Epoch": {
                 "description": "The Library's current epoch.",
@@ -10239,12 +10233,6 @@
                   "type": "string"
                 },
                 "required": true
-              },
-              "Set-Cookie": {
-                "description": "The session cookie with its renewed lifetime (session mode).",
-                "schema": {
-                  "type": "string"
-                }
               }
             }
           },
@@ -20367,7 +20355,7 @@
       },
       "PasswordRefusal": {
         "additionalProperties": false,
-        "description": "A new password the policy refused.",
+        "description": "A new password the policy refused, or the current password given as the new one.",
         "properties": {
           "error": {
             "const": "password_refused",
@@ -20381,7 +20369,8 @@
               "password_too_short",
               "password_too_long",
               "password_common",
-              "password_context"
+              "password_context",
+              "password_unchanged"
             ],
             "title": "Reason",
             "type": "string"

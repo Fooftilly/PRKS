@@ -1394,7 +1394,8 @@ authenticated owner of a `ready` instance (§11.4).
   `Path=/` cookie; `__Host-` prefix and `Secure` whenever the request is
   HTTPS. The database stores only the SHA-256 of the token. Sliding idle
   expiry (default 7 days) under a maximum lifetime from sign-in (default 30
-  days); both configurable up to 30 days. Explicit sign-out and
+  days); both configurable up to 30 days. The cookie is set once, at
+  sign-in, to the maximum lifetime; renewal never sets it. Explicit sign-out and
   `prks admin end-sessions` revoke rows.
 - **CSRF**: `SameSite=Strict` plus the existing Origin check, hardened: on
   every `/api/` mutation, require a matching `Origin` or `Sec-Fetch-Site:

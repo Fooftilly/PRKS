@@ -3,17 +3,21 @@
 Both set a new password through :func:`password_policy.check_new_password`
 and :func:`_replace`, which in one transaction writes the hash and ends
 every way back in with the old password: every session of the user is
-revoked, every login device is forgotten and the account-wide limiter row
-is deleted.
+revoked, every login device is forgotten and the account's limiter rows
+are deleted. Both refuse the password the account already has
+(``password_unchanged``), so a success always ends the old credential.
 
 - :func:`change_password` is ``POST /api/account/password``. The signed-in
   user gives the current password; the attempt is counted under the
-  account and address keys of the login limiter before the Argon2 check,
-  as a login is; a correct one clears the account count. On success the caller gets a new session for the same
-  Library, so the browser that changed the password stays signed in on a
-  fresh token and every other session ends.
+  ``reauth:`` limiter key of the user before the Argon2 check, apart from
+  sign-in attempts, so a sign-in lockout does not block it; a correct one
+  clears that count. The write transaction checks again that the session is
+  live. On success the caller gets a new session for the same Library, so
+  the browser that changed the password stays signed in on a fresh token
+  and every other session ends.
 - :func:`reset_password` is ``prks admin reset-password``: the host
   operator's recovery for a forgotten password. It needs no old password.
+  It still works when the stored hash is not usable.
 
 Nothing here logs; no result, exception or ``repr`` carries a password,
 hash or token.
@@ -32,7 +36,7 @@ from backend.db.errors import DatabaseError
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity import login_limiter, password_policy, passwords
 from backend.domain.identity.login import revoke_device_tokens
-from backend.domain.identity.login_limiter import ClientAddress, LoginLimits
+from backend.domain.identity.login_limiter import LoginLimits
 from backend.domain.identity.password_policy import PasswordRefused
 from backend.domain.identity.sessions import (
     DEFAULT_LIFETIME,
@@ -73,26 +77,36 @@ def _account(tx: Transaction, *, user_id: Optional[str] = None, login_name: Opti
     return _Account(row["id"], row["login_key"], row["password_hash"], context)
 
 
-def _replace(tx: Transaction, account: _Account, *, expected_hash: Optional[str], new_hash: str) -> bool:
-    """Write ``new_hash`` and end every session, login device and account limit; False if the hash moved."""
+_LIVE_SESSION_SQL = (
+    "SELECT 1 FROM prks.sessions WHERE id = %(id)s AND user_id = %(user_id)s "
+    "AND revoked_at IS NULL AND expires_at > clock_timestamp() "
+    "AND created_at + make_interval(secs => %(maximum)s) > clock_timestamp() FOR NO KEY UPDATE"
+)
+
+
+def _lock_account(tx: Transaction, account: _Account, *, expected_hash: Optional[str]) -> bool:
+    """Lock the user row; False when the account is disabled or its hash moved since it was read."""
     current = tx.execute(
         "SELECT password_hash FROM prks.users WHERE id = %s AND disabled_at IS NULL FOR UPDATE",
         (account.user_id,),
     ).fetchone()
-    if current is None or current["password_hash"] != expected_hash:
-        return False
+    return current is not None and current["password_hash"] == expected_hash
+
+
+def _replace(tx: Transaction, account: _Account, new_hash: str) -> None:
+    """Write ``new_hash`` and end every session, login device and limiter row of the account."""
     tx.execute("UPDATE prks.users SET password_hash = %s WHERE id = %s", (new_hash, account.user_id))
     revoke_user_sessions(tx, account.user_id)
     revoke_device_tokens(tx, account.user_id)
     login_limiter.reset(tx, login_limiter.account_key(account.login_key))
-    return True
+    login_limiter.reset(tx, login_limiter.reauth_key(account.user_id))
 
 
 class ChangeOutcome(Enum):
     CHANGED = "changed"
-    NOT_AUTHENTICATED = "not_authenticated"  # the session's user is gone or disabled
+    NOT_AUTHENTICATED = "not_authenticated"  # the session ended, or its user is gone or disabled
     CURRENT_PASSWORD_INVALID = "current_password_invalid"
-    PASSWORD_REFUSED = "password_refused"  # the policy refused the new password
+    PASSWORD_REFUSED = "password_refused"  # the policy refused the new password, or it is the current one
     THROTTLED = "too_many_attempts"
     # Another change committed between the check and the write; nothing was written.
     CONFLICT = "password_changed"
@@ -128,7 +142,6 @@ def change_password(
     current_password: object,
     new_password: object,
     *,
-    client: ClientAddress,
     limits: Optional[LoginLimits] = None,
     lifetime: SessionLifetime = DEFAULT_LIFETIME,
     hasher: Optional[PasswordHasher] = None,
@@ -144,9 +157,8 @@ def change_password(
         account = db.query(read)
         if account is None or account.password_hash is None:
             return ChangeResult(ChangeOutcome.NOT_AUTHENTICATED)
-        throttled = login_limiter.count_attempt(
-            db, [login_limiter.account_key(account.login_key), client.key], limits or LoginLimits()
-        )
+        key = login_limiter.reauth_key(account.user_id)
+        throttled = login_limiter.count_attempt(db, [key], limits or LoginLimits())
     except DatabaseError:
         return ChangeResult(ChangeOutcome.UNAVAILABLE)
     if throttled is not None:
@@ -161,30 +173,42 @@ def change_password(
     if not matches:
         return ChangeResult(ChangeOutcome.CURRENT_PASSWORD_INVALID)
     try:
-        # A correct current password clears the account count, as a login does.
-        db.command(lambda tx: login_limiter.reset(tx, login_limiter.account_key(account.login_key)))
+        db.command(lambda tx: login_limiter.reset(tx, key))
     except DatabaseError:
         return ChangeResult(ChangeOutcome.UNAVAILABLE)
     try:
-        password_policy.check_new_password(new_password, context=account.context)
+        accepted = password_policy.check_new_password(new_password, context=account.context)
     except PasswordRefused as exc:
         return ChangeResult(ChangeOutcome.PASSWORD_REFUSED, refusal=exc.reason)
-    assert isinstance(new_password, str)
-    new_hash = passwords.hash_password(new_password, hasher=hasher)
+    if accepted.text == current_password:
+        return ChangeResult(ChangeOutcome.PASSWORD_REFUSED, refusal=password_policy.UNCHANGED)
+    new_hash = password_policy.hash_new_password(accepted, hasher=hasher)
 
-    def write(tx: Transaction) -> Any:
+    def write(tx: Transaction) -> ChangeResult:
         with enter_instance_scope(tx, InstanceScope.SESSION):
-            if not _replace(tx, account, expected_hash=stored, new_hash=new_hash):
-                return None
-            return create_session(tx, user_id=account.user_id, library_id=session.library_id, lifetime=lifetime)
+            if not _lock_account(tx, account, expected_hash=stored):
+                return ChangeResult(ChangeOutcome.CONFLICT)
+            live = {"id": session.session_id, "user_id": account.user_id,
+                    "maximum": lifetime.maximum.total_seconds()}
+            if tx.execute(_LIVE_SESSION_SQL, live).fetchone() is None:
+                return ChangeResult(ChangeOutcome.NOT_AUTHENTICATED)
+            _replace(tx, account, new_hash)
+            created = create_session(tx, user_id=account.user_id, library_id=session.library_id, lifetime=lifetime)
+            return ChangeResult(ChangeOutcome.CHANGED, session=created)
 
     try:
-        created = db.command(write)
+        return db.command(write)
     except DatabaseError:
         return ChangeResult(ChangeOutcome.UNAVAILABLE)
-    if created is None:
-        return ChangeResult(ChangeOutcome.CONFLICT)
-    return ChangeResult(ChangeOutcome.CHANGED, session=created)
+
+
+def _is_current(stored: Optional[str], password: password_policy.NewPassword, hasher: PasswordHasher) -> bool:
+    if stored is None:
+        return False
+    try:
+        return passwords.verify_password(stored, password.text, hasher=hasher)
+    except passwords.PasswordHashInvalid:
+        return False
 
 
 def reset_context(db: Database, login_name: str) -> Optional[tuple[str, ...]]:
@@ -210,21 +234,24 @@ def reset_password(
     context = reset_context(db, login_name)
     if context is None:
         return None
-    password_policy.check_new_password(new_password, context=context)
-    new_hash = passwords.hash_password(new_password, hasher=hasher)
+    accepted = password_policy.check_new_password(new_password, context=context)
+    new_hash = password_policy.hash_new_password(accepted, hasher=hasher)
 
     def write(tx: Transaction) -> Optional[int]:
         with enter_instance_scope(tx, InstanceScope.IDENTITY_ADMIN):
             account = _account(tx, login_name=login_name)
             if account is None:
                 return None
+            if _is_current(account.password_hash, accepted, hasher):
+                raise PasswordRefused(password_policy.UNCHANGED)
             ended = tx.execute(
                 "SELECT count(*) AS n FROM prks.sessions "
                 "WHERE user_id = %s AND revoked_at IS NULL AND expires_at > now()",
                 (account.user_id,),
             ).fetchone()
-            if not _replace(tx, account, expected_hash=account.password_hash, new_hash=new_hash):
+            if not _lock_account(tx, account, expected_hash=account.password_hash):
                 return None
+            _replace(tx, account, new_hash)
             return int(ended["n"]) if ended else 0
 
     return db.command(write)

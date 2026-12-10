@@ -461,14 +461,14 @@ def _complete(args: argparse.Namespace, environ: Mapping[str, str], db: Database
     token = _complete_token(environ, io)
     password = _complete_password(args, io)
     display_name = args.display_name or args.login
-    password_policy.check_new_password(
+    new_password = password_policy.check_new_password(
         password, context=password_policy.context_words(args.login, display_name, args.library_name)
     )
     owner = root_pairing.OwnerSpec(
         login_name=args.login,
         display_name=display_name,
         library_name=args.library_name,
-        password_hash=passwords.hash_password(password),
+        password_hash=password_policy.hash_new_password(new_password),
     )
     try:
         lease = acquire_shared_root_lease(root)

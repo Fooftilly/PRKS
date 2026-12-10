@@ -56,9 +56,8 @@ _SETUP_429 = _throttled("Too many refused tokens (too_many_attempts).", SetupRef
 
 _SESSION_READ = Operation(
     "getSession", "The signed-in session: user, Library, epoch and expiry", _TAG,
-    {200: ok(SessionState, "The session; a session cookie is sent again with the renewed expiry.",
-             headers={"PRKS-Library-Epoch": _EPOCH,
-                      "Set-Cookie": Header("The session cookie with its renewed lifetime (session mode).")}),
+    {200: ok(SessionState, "The session, renewed on the server; the cookie is not set again.",
+             headers={"PRKS-Library-Epoch": _EPOCH}),
      401: error("No live session (not_authenticated)."),
      403: error("The session's user is no longer a member of the Library."),
      503: _SIGN_IN_UNAVAILABLE},

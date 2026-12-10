@@ -2307,7 +2307,7 @@
       "constraints": {
         "login_attempts_attempts_check": "CHECK (attempts >= 1)",
         "login_attempts_attempts_not_null": "NOT NULL attempts",
-        "login_attempts_key_check": "CHECK (key ~ '^(acct|ip|dev):.+$'::text)",
+        "login_attempts_key_check": "CHECK (key ~ '^(acct|ip|dev|reauth):.+$'::text)",
         "login_attempts_key_not_null": "NOT NULL key",
         "login_attempts_pkey": "PRIMARY KEY (key)",
         "login_attempts_window_start_not_null": "NOT NULL window_start"
