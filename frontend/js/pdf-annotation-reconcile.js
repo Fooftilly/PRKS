@@ -170,7 +170,14 @@
         // user edits and keep them. A waiting pass gives way to a later call, whose state is newer,
         // and settles with that call's result.
         const owner = viewer[PROJECTION] || (viewer[PROJECTION] = { running: false, next: null });
-        if (!owner.running) return startProjection(viewer, owner, effectiveAnnotations, options);
+        // What the viewer showed when this state was submitted. A change after that is a user edit
+        // the state cannot hold yet, however long the pass waits to start.
+        const baseline = new Map();
+        for (const item of viewerRawObjects(viewer)) {
+            const id = annotationId(item);
+            if (id) baseline.set(id, item);
+        }
+        if (!owner.running) return startProjection(viewer, owner, effectiveAnnotations, options, baseline);
         if (!owner.next) {
             const next = { effective: null, options: null };
             next.result = new Promise(function (resolve, reject) {
@@ -181,23 +188,27 @@
         }
         owner.next.effective = effectiveAnnotations;
         owner.next.options = options;
+        owner.next.baseline = baseline;
         return owner.next.result;
     }
 
-    function startProjection(viewer, owner, effectiveAnnotations, options) {
+    function startProjection(viewer, owner, effectiveAnnotations, options, baseline) {
         owner.running = true;
-        const pass = projectAnnotations(viewer, effectiveAnnotations, options);
+        const pass = projectAnnotations(viewer, owner, effectiveAnnotations, options, baseline);
         const after = function () {
             owner.running = false;
             const next = owner.next;
             owner.next = null;
-            if (next) startProjection(viewer, owner, next.effective, next.options).then(next.resolve, next.reject);
+            if (next) {
+                startProjection(viewer, owner, next.effective, next.options, next.baseline)
+                    .then(next.resolve, next.reject);
+            }
         };
         pass.then(after, after);
         return pass;
     }
 
-    async function projectAnnotations(viewer, effectiveAnnotations, options) {
+    async function projectAnnotations(viewer, owner, effectiveAnnotations, options, baseline) {
         const opts = options || {};
         const stats = { created: 0, updated: 0, deleted: 0, skipped: 0, held: 0 };
         // Until the viewer lists the PDF's own annotations, a known-absent one looks deleted already.
@@ -235,6 +246,13 @@
         const write = async function (id, run) {
             try {
                 await Promise.resolve(run());
+                // This pass's own write is no user edit to the waiting pass.
+                const next = owner.next;
+                if (next) {
+                    const now = viewerRawObject(viewer, id);
+                    if (now) next.baseline.set(id, now);
+                    else next.baseline.delete(id);
+                }
                 return true;
             } catch (error) {
                 refused.push({ id: id, error: error });
@@ -253,6 +271,11 @@
             } finally {
                 if (bracket) viewer.endProgrammaticAnnotationMutation();
             }
+        };
+
+        const editedSinceSubmitted = (id, live) => {
+            const seen = baseline.get(id);
+            return !!seen && !semanticallyEqual(seen, live);
         };
 
         {
@@ -280,6 +303,10 @@
                 const live = currentById.get(id);
                 if (isLinkLike(live)) continue;
                 if (!isManaged(live) && !previously.has(id)) continue;
+                if (editedSinceSubmitted(id, live)) {
+                    stats.held += 1;
+                    continue;
+                }
                 if (typeof viewer.deleteAnnotation === 'function') {
                     if (!(await write(id, () => programmatic(() => viewer.deleteAnnotation(id))))) continue;
                     stats.deleted += 1;
@@ -307,7 +334,7 @@
                 // A user edit made while earlier writes waited is not in `desired` yet: writing would
                 // undo it before its own event records it.
                 const now = viewerRawObject(viewer, id);
-                if (!now || !semanticallyEqual(now, live)) {
+                if (!now || !semanticallyEqual(now, live) || editedSinceSubmitted(id, live)) {
                     stats.held += 1;
                     continue;
                 }

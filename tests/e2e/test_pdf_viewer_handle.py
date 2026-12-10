@@ -211,6 +211,77 @@ class PdfAnnotationEventOwnerTests(_HandleE2E):
             )
         _wait_pdf_annotation_ops_drained(page, work_id)
 
+    def test_a_user_edit_made_while_a_projection_waits_its_turn_is_kept(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        before = set(_viewer_annotation_ids(page))
+        _commit_pdf_highlight(page)
+        (ann_id,) = sorted(set(_viewer_annotation_ids(page)) - before)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        page.evaluate(
+            """() => {
+                const v = %s;
+                const create = v.createAnnotation;
+                window.__heldReconcile = new Promise((release) => { window.__releaseReconcile = release; });
+                v.createAnnotation = (pageIndex, object) => window.__heldReconcile.then(() => create.call(v, pageIndex, object));
+                window.__restoreCreate = () => { v.createAnnotation = create; };
+                const rect = { origin: { x: 72, y: 640 }, size: { width: 120, height: 14 } };
+                const stored = {
+                    id: crypto.randomUUID(), type: 9, pageIndex: 0, rect, segmentRects: [rect],
+                    color: '#ffcd45', strokeColor: '#ffcd45', opacity: 1, blendMode: 1, contents: '',
+                    author: 'Reader', created: '2020-01-02T03:04:05.000Z',
+                };
+                const desired = v.getAnnotations().map((a) => a.raw).concat([stored]);
+                window.__firstDone = window.prksReconcileViewerAnnotations(v, desired);
+                // Submitted while the first pass runs: it starts only after the user's edit below.
+                window.__queuedDone = window.prksReconcileViewerAnnotations(v, desired);
+                // As behind an earlier durable write: the edit's intent is read once both passes end.
+                const pdf = window.prksGetFocusedTabContext().getResource('pdf');
+                const earlier = new Promise((release) => { window.__releaseWrites = release; });
+                pdf._annotationDurableWriteChain = earlier;
+            }"""
+            % _FOCUSED_VIEWER
+        )
+        try:
+            page.evaluate(
+                "(id) => (%s).updateAnnotation(id, { color: '#4aa3ff', strokeColor: '#4aa3ff' })"
+                % _FOCUSED_VIEWER,
+                ann_id,
+            )
+        finally:
+            page.evaluate(
+                """async () => {
+                    window.__restoreCreate();
+                    window.__releaseReconcile();
+                    await window.__firstDone;
+                    await window.__queuedDone;
+                    window.__releaseWrites();
+                }"""
+            )
+        self.assertEqual(
+            page.evaluate("(id) => (%s).getAnnotation(id).raw.color" % _FOCUSED_VIEWER, ann_id),
+            "#4aa3ff",
+        )
+        wait_for_async(
+            page,
+            "([workId, annId]) => " + _SERVER_COLOR_JS + ".then(color => color === '#4aa3ff')",
+            arg=[work_id, ann_id],
+            timeout=30000,
+            message="the edit made while a projection waited never reached the server",
+        )
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        self.assertEqual(
+            page.evaluate("(id) => (%s).getAnnotation(id).raw.color" % _FOCUSED_VIEWER, ann_id),
+            "#4aa3ff",
+        )
+
 
 class PdfAnnotationLoadOrderTests(_HandleE2E):
     """A stored annotation counts as shown only once the reader holds it."""

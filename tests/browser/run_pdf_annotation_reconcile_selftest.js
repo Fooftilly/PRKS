@@ -304,6 +304,7 @@ function gatedViewer(initial, held) {
         gates.shift()();
     };
     viewer.written = written;
+    viewer.userUpdate = update;
     return viewer;
 }
 
@@ -322,6 +323,33 @@ async function anOverlappingProjectionEndsOnTheNewerState() {
     assert.deepEqual(contentsOf(viewer), { a: 'A2', b: 'B2' });
     assert.equal(stats.held, 0);
     assert.equal(stats.updated, 2);
+}
+
+async function aUserEditMadeWhileAProjectionWaitsIsKept() {
+    // The second projection is submitted with B0. The user changes `b` before that pass starts:
+    // the pass reads the change as its starting point, but the state it holds is older.
+    const viewer = gatedViewer([highlight('a', 'A0', 600), highlight('b', 'B0', 650)], 'a');
+    const first = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600), highlight('b', 'B0', 650)]);
+    const queued = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600), highlight('b', 'B0', 650)]);
+    viewer.userUpdate('b', { contents: 'Mine', custom: { prksComment: 'Mine' } });
+    await viewer.release();
+    await first;
+    const stats = await queued;
+    assert.deepEqual(contentsOf(viewer), { a: 'A1', b: 'Mine' });
+    assert.equal(stats.held, 1);
+    assert.deepEqual(viewer.written.filter(([id]) => id === 'b'), []);
+}
+
+async function aUserEditMadeWhileAProjectionWaitsIsNotDeleted() {
+    const viewer = gatedViewer([highlight('a', 'A0', 600), highlight('b', 'B0', 650)], 'a');
+    const first = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600), highlight('b', 'B0', 650)]);
+    const queued = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600)]);
+    viewer.userUpdate('b', { contents: 'Mine', custom: { prksComment: 'Mine' } });
+    await viewer.release();
+    await first;
+    const stats = await queued;
+    assert.deepEqual(contentsOf(viewer), { a: 'A1', b: 'Mine' });
+    assert.equal(stats.held, 1);
 }
 
 async function aWaitingProjectionGivesWayToANewerOne() {
@@ -394,6 +422,8 @@ async function aViewerDestroyedBeforeItsLoadIsNotProjected() {
     await aProjectionFailsWhileTheViewerCannotListItsAnnotations();
     await aNewerProjectionRestoresWhatAnOlderOneDeleted();
     await anOverlappingProjectionEndsOnTheNewerState();
+    await aUserEditMadeWhileAProjectionWaitsIsKept();
+    await aUserEditMadeWhileAProjectionWaitsIsNotDeleted();
     await aWaitingProjectionGivesWayToANewerOne();
     await aRefusedProjectionDoesNotStopTheNextOne();
     await aUserEditDuringTheReconcileIsNotUndone();
