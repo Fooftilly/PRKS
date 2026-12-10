@@ -421,7 +421,7 @@ class ProxyTests(AdmissionTestCase):
         ("Forwarded", "for=203.0.113.9;host=evil.example;proto=https"),
         ("X-Real-IP", "203.0.113.9"),
     ]
-    HTTPS = {"host": "prks.example", "origin": "https://prks.example"}
+    HTTPS: dict[str, Any] = {"host": "prks.example", "origin": "https://prks.example"}
 
     def behind_proxy(self, trusted: str) -> None:
         self.serve(self.settings(
