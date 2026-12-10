@@ -119,13 +119,9 @@ export function refusedOf(waiting: readonly unknown[], workId: string): RefusedC
 }
 
 export async function discardRefused(capture: RefusedCapture): Promise<void> {
-  const resolve = window.prksSync?.store?.resolveConflict
-  const discard = window.prksOfflineDiscardOperation
-  if (typeof resolve !== 'function' || typeof discard !== 'function') throw new Error('The durable queue is not available.')
-  discard(capture.op)
-  await resolve(capture.opId, false)
-  // The store tells only other tabs about a resolved conflict.
-  window.prksSync?.changed?.()
+  const sync = window.prksSync
+  if (typeof sync?.resolveConflict !== 'function') throw new Error('The durable queue is not available.')
+  await sync.resolveConflict(capture.op, 'discard')
 }
 
 /**

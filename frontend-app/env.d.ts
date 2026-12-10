@@ -405,8 +405,9 @@ interface PrksClassicGlobals {
     subscribe?: (listener: (event?: unknown) => void) => () => void
     store?: {
       listOperations?: () => Promise<unknown>
-      resolveConflict?: (opId: string, apply: boolean) => Promise<unknown>
     }
+    /** Replaces or removes a refused operation; a discard stales its cache first. */
+    resolveConflict?: (op: unknown, choice: 'apply' | 'discard' | 'adopted') => Promise<void>
     /** Tells sync the queue changed. */
     changed?: () => void
   }

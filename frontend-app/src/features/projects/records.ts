@@ -187,11 +187,13 @@ export async function refreshProjectOperations(): Promise<boolean> {
   return true
 }
 
-/** The cache consequences of discarding `op`, decided by the offline runtime. */
-export function discardOperation(op: ProjectOperation): void {
-  const discard = window.prksOfflineDiscardOperation
-  if (typeof discard !== 'function') throw new Error(t('projects.error.save'))
-  discard(op)
+/** Queue a refused change again on the server's revision, or discard it and what it staled. */
+export function resolveProjectConflict(op: ProjectOperation, apply: boolean): Promise<void> {
+  return projectWrite(async () => {
+    const sync = window.prksSync
+    if (typeof sync?.resolveConflict !== 'function') throw new Error(t('projects.error.save'))
+    await sync.resolveConflict(op, apply ? 'apply' : 'discard')
+  })
 }
 
 /**

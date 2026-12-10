@@ -46,7 +46,6 @@ function world(server: PassageRow[] | null, operations: unknown[] = []): World {
       return () => undefined
     },
   }
-  window.prksOfflineDiscardOperation = vi.fn()
   window.prksWatchPassageSources = (listener) => {
     state.sourceChanged = listener
     return () => undefined
@@ -92,7 +91,6 @@ afterEach(() => {
   delete window.prksConfirmDestructive
   delete window.prksCapturedWorkPanelStill
   delete window.prksWatchPassageSources
-  delete window.prksOfflineDiscardOperation
   delete window.prksOfflineRuntimeState
   delete window.prksOfflineRuntimeSubscribe
   delete window.prksGetTabContext
@@ -365,11 +363,10 @@ describe('Passages in the Work panel', () => {
       server_result: { code: 'SOURCE_CHANGED' }, local_context: { work_id: WORK },
     }
     const state = world([], [refused])
-    const resolveConflict = vi.fn(async () => {
+    const resolveConflict = vi.fn(async (_op: unknown, _choice: string) => {
       state.operations = []
-      return null
     })
-    window.prksSync!.store!.resolveConflict = resolveConflict
+    window.prksSync!.resolveConflict = resolveConflict
     window.prksConfirmDestructive = vi.fn(async () => true)
     const view = open('')
     await flushPromises()
@@ -379,8 +376,7 @@ describe('Passages in the Work panel', () => {
     expect(view.findAll('[data-prks-role="work-passage"]')).toHaveLength(0)
     await item.get('[data-prks-role="work-passage-refused-discard"]').trigger('click')
     await flushPromises()
-    expect(window.prksOfflineDiscardOperation).toHaveBeenCalledWith(refused)
-    expect(resolveConflict).toHaveBeenCalledWith('op-PS-9', false)
+    expect(resolveConflict).toHaveBeenCalledWith(refused, 'discard')
     expect(view.find('[data-prks-role="work-passage-refused"]').exists()).toBe(false)
   })
 
@@ -391,7 +387,7 @@ describe('Passages in the Work panel', () => {
       server_result: { code: 'SOURCE_CHANGED' }, local_context: { work_id: WORK },
     }
     const state = world([], [refused])
-    window.prksSync!.store!.resolveConflict = vi.fn(async () => {
+    window.prksSync!.resolveConflict = vi.fn(async () => {
       throw Object.assign(new Error('no transaction'), { prksLocalStoreCode: 'transaction_failed' })
     })
     window.prksConfirmDestructive = vi.fn(async () => true)
@@ -402,7 +398,7 @@ describe('Passages in the Work panel', () => {
     const item = view.get('[data-prks-role="work-passage-refused"]')
     expect(item.text()).toContain('PRKS could not discard this capture. Try again.')
 
-    window.prksSync!.store!.resolveConflict = vi.fn(async () => {
+    window.prksSync!.resolveConflict = vi.fn(async () => {
       state.operations = []
       throw Object.assign(new Error('gone'), { prksLocalStoreCode: 'not_conflict' })
     })
