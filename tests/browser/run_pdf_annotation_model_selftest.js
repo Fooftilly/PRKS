@@ -91,8 +91,8 @@ check('an import record keeps the stored author and dates',
     [loaded.author, loaded.createdAt, loaded.modifiedAt], ['Ana', '2020-01-02T03:04:05.000Z', '2021-05-06T07:08:09.000Z']);
 check('an import record keeps the PRKS name', loaded.nm, 'a');
 const bare = importRecord(mark(1), toDraft(mark(1)), pageRef);
-check('an import record without stored attribution leaves it to the engine',
-    ['author' in bare, 'createdAt' in bare, 'modifiedAt' in bare], [false, false, false]);
+check('an import record without stored attribution names none',
+    [bare.author, bare.createdAt, bare.modifiedAt], [null, null, null]);
 const boxed = { id: 's', type: 5, rect: box(72, 400, 80, 40), strokeWidth: 1 };
 check('an import record of a box keeps its rect', importRecord(boxed, toDraft(boxed), pageRef).rect, { x: 72, y: 400, width: 80, height: 40 });
 

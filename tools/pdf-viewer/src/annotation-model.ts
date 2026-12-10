@@ -373,11 +373,10 @@ export function importRecord(object: Record<string, unknown>, draft: Record<stri
         page,
     };
     if (!record.rect && quads && quads.length) record.rect = bounds(quads);
-    if (typeof object.author === 'string' && object.author) record.author = object.author;
-    const created = isoDate(object.created);
-    if (created) record.createdAt = created;
-    const modified = isoDate(object.modified);
-    if (modified) record.modifiedAt = modified;
+    // A restoring import reads each field; null, not a missing key, says the annotation has none.
+    record.author = typeof object.author === 'string' && object.author ? object.author : null;
+    record.createdAt = isoDate(object.created) ?? null;
+    record.modifiedAt = isoDate(object.modified) ?? null;
     return record;
 }
 

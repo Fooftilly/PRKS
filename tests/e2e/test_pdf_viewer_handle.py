@@ -299,3 +299,50 @@ class PdfAnnotationLoadOrderTests(_HandleE2E):
         )
         self.assertEqual(result, {"pendingWhenReconciled": True, "held": False})
         _wait_pdf_annotation_ops_drained(page, work_id)
+
+
+class PdfAnnotationLoadShapeTests(_HandleE2E):
+    """The reader loads every kind PRKS writes, as stored, also without an author or bounds."""
+
+    def test_annotations_without_an_author_or_a_rect_load(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        result = page.evaluate(
+            """async () => {
+                const v = %s;
+                await v.whenAnnotationsLoaded();
+                const rect = { origin: { x: 72, y: 600 }, size: { width: 160, height: 14 } };
+                const shapes = {
+                    highlight: { type: 9, rect, segmentRects: [rect], color: '#ffcd45' },
+                    ink: { type: 15, inkList: [[{ x: 100, y: 100 }, { x: 150, y: 120 }]], strokeWidth: 2, color: '#2563eb' },
+                    polygon: { type: 7, vertices: [{ x: 200, y: 200 }, { x: 240, y: 200 }, { x: 240, y: 250 }], strokeWidth: 1, color: '#2563eb' },
+                };
+                const ids = {};
+                v.beginProgrammaticAnnotationMutation();
+                const loads = Object.entries(shapes).map(([kind, shape]) => {
+                    ids[kind] = crypto.randomUUID();
+                    return v.createAnnotation(0, { id: ids[kind], pageIndex: 0, contents: '', ...shape });
+                });
+                v.endProgrammaticAnnotationMutation();
+                const settled = await Promise.allSettled(loads);
+                const out = {};
+                Object.keys(shapes).forEach((kind, i) => {
+                    const held = v.getAnnotation(ids[kind]);
+                    const r = held && held.raw.rect;
+                    out[kind] = [settled[i].status, !!r && r.size.width > 0 && r.size.height > 0];
+                });
+                return out;
+            }"""
+            % _FOCUSED_VIEWER
+        )
+        self.assertEqual(
+            result,
+            {
+                "highlight": ["fulfilled", True],
+                "ink": ["fulfilled", True],
+                "polygon": ["fulfilled", True],
+            },
+        )
