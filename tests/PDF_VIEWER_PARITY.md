@@ -53,7 +53,7 @@ Comma-separated tokens are allowed. Future viewer changes that keep, drop, or re
 | Save confirmation | KEEP | manual:save-confirm |
 | Coarse-pointer selection lifecycle | KEEP | playwright:selection-outside-release, playwright:pan-outside-release, playwright:no-native-drag, manual:touch-selection |
 | Word snapping on coarse pointer | PRKS_REPLACEMENT | python:touch-selection-api-probe |
-| Selection adjustment handles | KEEP | python:selection-handles, manual:touch-selection |
+| Selection adjustment handles | KEEP | python:selection-handles, manual:selection-handles, manual:touch-selection |
 | Zoom percentage control | KEEP | browser:zoom-menu, manual:zoom-menu |
 | Fit width and fit page | KEEP | browser:zoom-menu, manual:fit-commands |
 | Responsive toolbar | KEEP | python:responsive-toolbar, browser:responsive-toolbar, manual:responsive-toolbar |

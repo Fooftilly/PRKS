@@ -340,8 +340,9 @@ function ApiBinder({
                     if (!controller.allowsAnnotationMutation()) return;
                     const record = find(id);
                     if (!record) return;
-                    if (controller.allowsProgrammaticAnnotationMutation()) expectEcho(id);
-                    await annotation.delete(record.ref as never);
+                    const echo = controller.allowsProgrammaticAnnotationMutation();
+                    if (echo) expectEcho(id);
+                    await engineWrite(annotation.delete(record.ref as never), id, written.get(id), echo);
                 },
                 selectAnnotation: (id) => {
                     const record = find(id);
@@ -537,10 +538,12 @@ function Reader({
     );
 }
 
-function Failed({ controller, error }: { controller: ViewerController; error: unknown }) {
+function Failed({ controller, error, engine = false }: { controller: ViewerController; error: unknown; engine?: boolean }) {
     useEffect(() => {
-        controller.fail(error instanceof Error ? error : new Error(String(error)));
-    }, [controller, error]);
+        const failure = error instanceof Error ? error : new Error(String(error));
+        controller.fail(failure);
+        if (engine) controller.reportError(failure);
+    }, [controller, error, engine]);
     return <div className="prks-pdf-status prks-pdf-status--error">Could not open PDF.</div>;
 }
 
@@ -573,7 +576,7 @@ function ViewerTree({
                     initialDocuments={initialDocuments}
                     identity={identity}
                     fallback={<div className="prks-pdf-status">Loading PDF engine…</div>}
-                    renderError={(error) => <Failed controller={controller} error={error} />}
+                    renderError={(error) => <Failed controller={controller} error={error} engine />}
                 >
                     <DocumentGate
                         fallback={<div className="prks-pdf-status">Loading document…</div>}

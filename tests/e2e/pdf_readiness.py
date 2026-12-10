@@ -7,7 +7,13 @@ Both browser suites use the exact same observable readiness contract.
 
 def _wait_pdf_viewer(page):
     page.wait_for_selector('[data-prks-role="pdf-viewer"] .prks-pdf-page', timeout=30000)
-    page.wait_for_selector('[data-prks-role="pdf-viewer"] .prks-pdf-page > img', timeout=30000)
+    page.wait_for_function(
+        """() => {
+            const img = document.querySelector('[data-prks-role="pdf-viewer"] .prks-pdf-page > img');
+            return !!(img && img.complete && img.naturalWidth > 0);
+        }""",
+        timeout=30000,
+    )
     page.wait_for_function(
         """() => {
             const ctx = window.prksGetFocusedTabContext && window.prksGetFocusedTabContext();

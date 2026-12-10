@@ -250,6 +250,8 @@ class FrontendOfflinePdfViewerTests(unittest.TestCase):
             body.index("pdf.noteAnnotationEditAttempt(ticket.annId, val)"),
             body.index("viewer.updateAnnotation(ticket.annId, patch)"),
         )
+        # A refused engine write reaches the not-saved path, not the console.
+        self.assertIn("await viewer.updateAnnotation(ticket.annId, patch);", body)
         # Every failure is tracked by its own id with the comment it has to
         # save; one whose annotation is gone from the viewer is dropped.
         self.assertIn("await rollbackFailedDurableAnnotation(\n                        intent.id,", src)

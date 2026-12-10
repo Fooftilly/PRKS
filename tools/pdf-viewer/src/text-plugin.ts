@@ -26,9 +26,7 @@ export const prksTextPlugin = definePlugin({
                 const page = ctx.doc.page(info.ref);
                 const layout = await page.text.layout();
                 const ranges = charRangesUnder(layout.charCount, (index) => layout.charQuad(index), rects);
-                const parts: string[] = [];
-                for (const range of ranges) parts.push(await page.text.slice(range));
-                return parts;
+                return Promise.all(ranges.map((range) => page.text.slice(range)));
             },
         },
     }),

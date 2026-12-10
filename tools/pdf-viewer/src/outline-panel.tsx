@@ -182,7 +182,7 @@ export function OutlinePanel({
         if (node.page == null) return;
         const page = node.page as PageRef;
         // The reader keeps their zoom and the view does not move sideways.
-        if (node.top == null) stage.goToPage(page, { behavior: 'instant' });
+        if (node.top == null) stage.goToPage(page, { behavior: 'instant', arrivalAlign: { x: 'keep' } });
         else stage.goToDestination({ kind: 'xyz', page, x: null, y: node.top, zoom: null }, { behavior: 'instant' });
         const viewer = panelRef.current?.closest<HTMLElement>('.prks-pdf-viewer');
         if (viewer && viewer.clientWidth < NARROW_VIEWER_PX) {

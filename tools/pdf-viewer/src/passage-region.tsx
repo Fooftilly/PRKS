@@ -44,7 +44,20 @@ export function usePassageRegionTool(controller: ViewerController): RegionPick {
             const rect = regionRect(scale(ended.from), scale(to), shown, info.size);
             if (rect) controller.finishPassageRegion({ pageIndex: documents.getPageIndex(ended.page), rect });
         };
-        return interaction.registerTool({
+        // A cancelled gesture reaches onPointerUp too; only the release event tells it from a real release.
+        let released: Point | null = null;
+        const offEnded = interaction.onGestureEnded(({ toolId }) => {
+            const point = released;
+            released = null;
+            if (toolId === TOOL && point) finish(point);
+        });
+        const offCancelled = interaction.onGestureCancelled(({ toolId }) => {
+            released = null;
+            if (toolId !== TOOL) return;
+            drag.current = null;
+            setDrawn(null);
+        });
+        const offTool = interaction.registerTool({
             id: TOOL,
             cursor: 'crosshair',
             touch: 'draw',
@@ -58,8 +71,15 @@ export function usePassageRegionTool(controller: ViewerController): RegionPick {
                 drag.current = { ...drag.current, to: point };
                 setDrawn(drag.current);
             },
-            onPointerUp: ({ point }) => finish(point),
+            onPointerUp: ({ point }) => {
+                released = point;
+            },
         });
+        return () => {
+            offTool();
+            offEnded();
+            offCancelled();
+        };
     }, [controller, documents, interaction, stage]);
 
     useEffect(() => {

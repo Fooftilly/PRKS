@@ -202,6 +202,19 @@
             });
         }
         const nextManaged = new Set(previously);
+        // One refused write must not keep the reader from the others. The
+        // reconcile still fails at the end, so materialization never exports
+        // a projection with an annotation missing.
+        const refused = [];
+        const write = async function (id, run) {
+            try {
+                await Promise.resolve(run());
+                return true;
+            } catch (error) {
+                refused.push({ id: id, error: error });
+                return false;
+            }
+        };
 
         beginViewerAnnotationReconcile(viewer);
         if (typeof viewer.beginProgrammaticAnnotationMutation === 'function') {
@@ -230,7 +243,7 @@
                 if (isLinkLike(live)) continue;
                 if (!isManaged(live) && !previously.has(id)) continue;
                 if (typeof viewer.deleteAnnotation === 'function') {
-                    await Promise.resolve(viewer.deleteAnnotation(id));
+                    if (!(await write(id, () => viewer.deleteAnnotation(id)))) continue;
                     stats.deleted += 1;
                 }
                 nextManaged.delete(id);
@@ -243,8 +256,9 @@
                 if (!live) {
                     if (typeof viewer.createAnnotation === 'function') {
                         const page = pageIndexOf(desired);
-                        await Promise.resolve(viewer.createAnnotation(page, viewerAnnotationObject(desired)));
-                        stats.created += 1;
+                        if (await write(id, () => viewer.createAnnotation(page, viewerAnnotationObject(desired)))) {
+                            stats.created += 1;
+                        }
                     }
                     continue;
                 }
@@ -255,13 +269,14 @@
                 // Prefer update; fall back to delete+create when update is absent.
                 if (typeof viewer.updateAnnotation === 'function') {
                     const patch = viewerUpdatePatch(live, desired);
-                    await Promise.resolve(viewer.updateAnnotation(id, patch));
-                    stats.updated += 1;
+                    if (await write(id, () => viewer.updateAnnotation(id, patch))) stats.updated += 1;
                 } else if (typeof viewer.deleteAnnotation === 'function' &&
                            typeof viewer.createAnnotation === 'function') {
-                    await Promise.resolve(viewer.deleteAnnotation(id));
-                    await Promise.resolve(viewer.createAnnotation(pageIndexOf(desired), viewerAnnotationObject(desired)));
-                    stats.updated += 1;
+                    const replaced = await write(id, async () => {
+                        await viewer.deleteAnnotation(id);
+                        await viewer.createAnnotation(pageIndexOf(desired), viewerAnnotationObject(desired));
+                    });
+                    if (replaced) stats.updated += 1;
                 }
             }
 
@@ -271,6 +286,13 @@
                 viewer.endProgrammaticAnnotationMutation();
             }
             endViewerAnnotationReconcile(viewer);
+        }
+        if (refused.length) {
+            const failure = new Error('PDF reader refused annotations ' +
+                refused.map((item) => item.id).join(', ') + ': ' + String(refused[0].error && refused[0].error.message));
+            failure.refusedIds = refused.map((item) => item.id);
+            failure.stats = stats;
+            throw failure;
         }
         return stats;
     }

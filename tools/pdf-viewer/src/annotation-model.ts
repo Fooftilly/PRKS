@@ -294,6 +294,13 @@ function geometry(subtype: string, object: Record<string, unknown>): Record<stri
     return out;
 }
 
+/** The comment the reader shows, so an exported copy carries it in /Contents. */
+function commentOf(object: Record<string, unknown>): string | null {
+    const custom = object.custom as { prksComment?: unknown } | null | undefined;
+    if (custom && typeof custom === 'object' && typeof custom.prksComment === 'string') return custom.prksComment;
+    return typeof object.contents === 'string' ? object.contents : null;
+}
+
 /** The engine fields for a PRKS object; null for a kind PRKS cannot write. */
 export function toDraft(object: Record<string, unknown>): Record<string, unknown> | null {
     const subtype = subtypeName(object.type);
@@ -303,7 +310,7 @@ export function toDraft(object: Record<string, unknown>): Record<string, unknown
     const draft: Record<string, unknown> = {
         subtype,
         nm: String(object.id),
-        contents: typeof object.contents === 'string' ? object.contents : '',
+        contents: commentOf(object) ?? '',
     };
     if (MARKUP.has(subtype)) {
         if (!rect) return null;
@@ -327,7 +334,10 @@ export function toDraft(object: Record<string, unknown>): Record<string, unknown
 /** The engine patch for a PRKS update, without the fields the record already holds. */
 export function toPatch(patch: Record<string, unknown>, record?: EngineRecord | null): Record<string, unknown> {
     const out: Record<string, unknown> = {};
-    if ('contents' in patch) out.contents = typeof patch.contents === 'string' ? patch.contents : '';
+    if ('contents' in patch || 'custom' in patch) {
+        const comment = commentOf(patch);
+        if (comment != null || 'contents' in patch) out.contents = comment ?? '';
+    }
     const color = hex(patch.color) || hex(patch.strokeColor);
     if (color) out.color = color;
     if (typeof patch.opacity === 'number') out.opacity = patch.opacity;
@@ -337,6 +347,7 @@ export function toPatch(patch: Record<string, unknown>, record?: EngineRecord | 
     if (segments.length) out.quadPoints = segments.map(boxQuad);
     Object.assign(out, flagFields(patch));
     if (!record) return out;
+    if (!segments.length && MARKUP.has(record.subtype) && isBox(patch.rect)) out.quadPoints = [boxQuad(patch.rect)];
     Object.assign(out, geometry(record.subtype, patch));
     const held = heldFields(record);
     for (const key of Object.keys(out)) if (same(key, out[key], held[key])) delete out[key];

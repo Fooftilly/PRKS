@@ -1310,7 +1310,12 @@ window.savePdfAnnotationComment = async function (ctx, text, captured) {
         if (typeof pdf.noteAnnotationEditAttempt === 'function') {
             pdf.noteAnnotationEditAttempt(ticket.annId, val);
         }
-        viewer.updateAnnotation(ticket.annId, patch);
+        await viewer.updateAnnotation(ticket.annId, patch);
+        if (owner && owner.destroyed) return;
+        if (pdf.viewer !== viewer) {
+            prksReportPdfAnnotationEditNotSaved(pdf, ticket.annId, val);
+            return;
+        }
         // The viewer gate can refuse the update without throwing. Keep the
         // popup draft and say so rather than showing the text as saved.
         const applied = prksFindViewerAnnotation(viewer, ticket.annId);

@@ -3,12 +3,13 @@
 
 const { spawnSync } = require('child_process');
 const path = require('path');
+const { pathToFileURL } = require('url');
 
 const rootDir = path.resolve(__dirname, '../..');
 const modelPath = path.join(rootDir, 'tools/pdf-viewer/src/annotation-model.ts');
 
 const runner = `
-import { annotationId, holdsWritten, toDraft, toPatch, toPrks } from ${JSON.stringify(modelPath)};
+import { annotationId, holdsWritten, toDraft, toPatch, toPrks } from ${JSON.stringify(pathToFileURL(modelPath).href)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
 const box = (x, y, width, height) => ({ origin: { x, y }, size: { width, height } });
@@ -50,6 +51,13 @@ check('changed ink strokes patch the strokes', toPatch({ inkList: [{ points: [{ 
 check('a record that kept an older rect does not hold the written one',
     holdsWritten(square, { rect: { x: 10, y: 20, width: 80, height: 40 } }), false);
 check('a link is not written', toDraft({ id: 'l', type: 2, rect: box(1, 1, 1, 1) }), null);
+const highlight = { ref: { kind: 'objectNumber', objectNumber: 12 }, nm: 'h', subtype: 'highlight', rect: { x: 1, y: 2, width: 3, height: 4 },
+    quadPoints: [{ upperLeft: { x: 1, y: 6 }, upperRight: { x: 4, y: 6 }, lowerLeft: { x: 1, y: 2 }, lowerRight: { x: 4, y: 2 } }] };
+check('a moved highlight without segments patches its quad from the rect',
+    toPatch({ rect: box(10, 20, 3, 4) }, highlight).quadPoints.map((q) => q.upperLeft), [{ x: 10, y: 20 }]);
+check('a comment patch leaves the highlight where it is', 'quadPoints' in toPatch({ contents: 'x' }, highlight), false);
+check('a comment held only in custom reaches the engine', toDraft({ ...mark(1), custom: { prksComment: 'Note' } }).contents, 'Note');
+check('a patch of the custom comment writes the engine comment', toPatch({ custom: { prksComment: 'Later' } }, highlight).contents, 'Later');
 
 const ref = { kind: 'objectNumber', objectNumber: 7, page: { objectNumber: 3 } };
 check('a record without a name takes its object number', annotationId({ ref, nm: null }), 'pdf-object-3-7');

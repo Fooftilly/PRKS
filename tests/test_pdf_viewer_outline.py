@@ -52,7 +52,11 @@ class PdfViewerOutlineTests(unittest.TestCase):
         button = button[: button.index("</button>")]
         self.assertIn('aria-label="Outline"', button)
         # The toolbar mounts inside the document gate: a loaded document only.
-        self.assertIn("<DocumentGate", (SRC / "viewer.tsx").read_text(encoding="utf-8"))
+        viewer = (SRC / "viewer.tsx").read_text(encoding="utf-8")
+        gate = viewer[viewer.index("<DocumentGate") :]
+        gate = gate[: gate.index("</DocumentGate>")]
+        self.assertIn("<Reader ", gate)
+        self.assertEqual(viewer.count("<Reader "), 1)
         self.assertNotIn("disabled=", button)
         self.assertIn("aria-expanded={outlineOpen}", button)
         self.assertIn("aria-controls={outlineOpen ? outlinePanelId : undefined}", button)

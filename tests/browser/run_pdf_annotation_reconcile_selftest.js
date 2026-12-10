@@ -229,6 +229,16 @@ async function aRefusedEngineWriteFailsTheReconcile() {
         globalThis.prksReconcileViewerAnnotations(refused, [highlight('a', 'New')]),
         /engine refused update/,
     );
+    // A note PRKS cannot write does not keep a later highlight out of the reader.
+    const partial = fakeViewer([]);
+    const create = partial.createAnnotation.bind(partial);
+    partial.createAnnotation = (page, ann) => (ann.id === 'note'
+        ? Promise.reject(new Error('PRKS cannot write annotation note'))
+        : create(page, ann));
+    const failure = await globalThis.prksReconcileViewerAnnotations(
+        partial, [{ ...highlight('note', 'N'), type: 1 }, highlight('later', 'L')]).catch((error) => error);
+    assert.deepEqual(failure.refusedIds, ['note']);
+    assert.deepEqual(partial.getAnnotations().map((a) => a.raw.id), ['later']);
     const slow = fakeViewer([]);
     const order = [];
     slow.createAnnotation = (_page, ann) => new Promise((done) => setTimeout(() => {

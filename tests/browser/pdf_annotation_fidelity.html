@@ -58,7 +58,8 @@ function waitFor(pred, timeoutMs, label) {
 }
 
 function painted(root) {
-    return !!(root && root.querySelector('.prks-pdf-page img'));
+    const img = root && root.querySelector('.prks-pdf-page > img');
+    return !!(img && img.complete && img.naturalWidth > 0);
 }
 
 function jsonSafe(value) {

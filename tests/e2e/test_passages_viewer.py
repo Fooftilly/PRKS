@@ -262,6 +262,38 @@ class PassageViewerTests(unittest.TestCase):
         rect = stored[0]["geometry"][0]["rects"][0]
         self.assertGreater(rect[1], 40, "the region starts where the second drag began, not at the cancelled one")
 
+    def test_a_cancelled_region_drag_gives_no_region(self):
+        _server, page, _context = self.start()
+        page.locator('[data-prks-role="work-passage-region"]').click()
+        cover = page.locator('[data-prks-role="pdf-passage-region"]').first
+        cover.wait_for()
+        geo = _pdf_selection_geometry(page)
+        page.mouse.move(geo["sx"], geo["sy"] - 12)
+        page.mouse.down()
+        page.mouse.move(geo["ex"], geo["ey"] + 12, steps=6)
+        box = page.locator(".prks-pdf-passage-region__box")
+        box.wait_for()
+        # A touch screen cancels a drag when a second finger lands or the browser takes the gesture.
+        picking = page.evaluate(
+            """async ([x, y]) => {
+                window.dispatchEvent(new PointerEvent('pointercancel',
+                    { pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: x, clientY: y, bubbles: true }));
+                for (let i = 0; i < 2; i += 1) await new Promise(requestAnimationFrame);
+                return !!document.querySelector('[data-prks-role="pdf-passage-region"]');
+            }""",
+            [geo["ex"], geo["ey"] + 12],
+        )
+        self.assertTrue(picking, "the pick waits for a drag that ends with a release")
+        box.wait_for(state="detached")
+        page.mouse.up()
+        self.assertEqual(page.locator("textarea.prks-modal-prompt__input").count(), 0)
+
+        page.mouse.move(geo["sx"], geo["sy"] - 12)
+        page.mouse.down()
+        page.mouse.move(geo["ex"], geo["ey"] + 12, steps=6)
+        page.mouse.up()
+        page.locator("textarea.prks-modal-prompt__input").wait_for()
+
     def test_a_region_drag_starts_over_the_selection_menu(self):
         _server, page, _context = self.start()
         page.locator('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar [aria-label="Pointer"]').click()
