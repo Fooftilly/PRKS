@@ -3814,6 +3814,60 @@ class PdfAnnotationUndoTests(_BrowserE2E):
         restored = _wait_new_viewer_annotation(page, ann_id)
         _wait_server_annotation_stored(page, work_id, restored)
 
+    def test_undo_of_a_delete_keeps_the_stored_custom_fields(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        ann_id = page.evaluate(
+            """async (workId) => {
+                const id = crypto.randomUUID();
+                const rect = { origin: { x: 72, y: 600 }, size: { width: 160, height: 14 } };
+                const annotation = {
+                    id, type: 9, pageIndex: 0, rect, segmentRects: [rect],
+                    color: '#ffcd45', strokeColor: '#ffcd45', opacity: 1, blendMode: 1,
+                    contents: 'Note', custom: { prksComment: 'Note', tags: ['kept'] },
+                };
+                await window.prksSavePdfAnnotationDurably(
+                    workId,
+                    { annotation_id: id, annotation },
+                    { annotation_id: id, present: false, revision: 0, annotation: null },
+                );
+                return id;
+            }""",
+            work_id,
+        )
+        page.wait_for_function(
+            "(id) => (%s.getAnnotations() || []).some(a => String(a.id) === id)" % _FOCUSED_VIEWER,
+            arg=ann_id,
+            timeout=10000,
+        )
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+        popup = _open_annotation_popup(page, ann_id)
+        popup.get_by_role("button", name="Delete annotation").click()
+        page.locator("#prks-modal-confirm-ok").click()
+        _wait_server_annotation_gone(page, work_id, ann_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+
+        page.evaluate("() => %s.undo()" % _FOCUSED_VIEWER)
+
+        restored = _wait_new_viewer_annotation(page, ann_id)
+        _wait_server_annotation_stored(page, work_id, restored)
+        custom = page.evaluate(
+            """async ([workId, annId]) => {
+                const res = await fetch('/api/works/' + workId + '/annotations-snapshot', { cache: 'no-store' });
+                const row = ((await res.json()).items || []).find((it) => String(it.id) === annId);
+                return row.custom;
+            }""",
+            [work_id, restored],
+        )
+        self.assertEqual(custom, {"prksComment": "Note", "tags": ["kept"]})
+
 class PdfAnnotationLoadFidelityTests(_BrowserE2E):
     """The managed PDF holds a loaded annotation as PRKS stored it, not as this reader would make it."""
 

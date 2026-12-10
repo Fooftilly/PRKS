@@ -121,6 +121,8 @@ function ApiBinder({
     const selectingRef = useRef(selecting);
     selectingRef.current = selecting;
     const written = useRef(new Map<string, Written>()).current;
+    // What PRKS wrote for a deleted annotation, by its old id: the engine record has no place for `custom`.
+    const writtenGone = useRef(new Map<string, Written>()).current;
     const echoes = useRef(new Map<string, number>()).current;
     const loading = useRef(new Map<string, Promise<void>>()).current;
     const searchFlight = useRef<PdfSearchFlightSlot>({ current: null });
@@ -274,6 +276,8 @@ function ApiBinder({
                 if (!id) continue;
                 const told = !takeEcho(id);
                 ids.forget(ref, told);
+                const before = written.get(id);
+                if (before) writtenGone.set(id, before);
                 written.delete(id);
                 if (told) tell('delete', id);
             }
@@ -287,6 +291,11 @@ function ApiBinder({
                 if (!read.has(record.page.objectNumber) || ids.shown(record.ref)) continue;
                 const gone = ids.goneAs(record.ref);
                 const id = ids.show(record);
+                const before = gone && writtenGone.get(gone.id);
+                if (before) {
+                    writtenGone.delete(gone.id);
+                    written.set(id, before);
+                }
                 if (gone?.told) tell('create', id);
                 else if (gone && id !== gone.id) {
                     // PRKS already shows another annotation under its id (a kind or page change recreated it).
