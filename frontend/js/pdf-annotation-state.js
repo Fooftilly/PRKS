@@ -779,6 +779,13 @@
      * After ACK: update every mounted Work PDF runtime for this Work so the
      * next mutation uses the new base_revision without reopening the PDF.
      */
+    function knownAbsentAnnotations(runtime) {
+        const state = runtime && runtime.annotationState;
+        const known = state && state.known_absent;
+        if (!known || typeof known !== 'object' || Array.isArray(known)) return null;
+        return known;
+    }
+
     function applyAckToLiveRuntimes(data, op) {
         if (!data || !data.work_id || !Number.isSafeInteger(data.server_revision)) {
             return [];
@@ -804,6 +811,7 @@
                     isManaged: typeof root.prksIsUserMarkupAnnotation === 'function'
                         ? root.prksIsUserMarkupAnnotation
                         : undefined,
+                    knownAbsent: function () { return knownAbsentAnnotations(runtime); },
                 }).catch(function () {});
             }
         }
@@ -922,6 +930,7 @@
         prksPdfAnnotationOperations: pdfAnnotationOperations,
         prksSetPendingPdfAnnotations: setPending,
         prksRefreshPendingPdfAnnotations: refreshPending,
+        prksKnownAbsentPdfAnnotations: knownAbsentAnnotations,
         prksPendingPdfAnnotationGeneration: function () { return pendingGeneration; },
         prksNormalizePdfAnnotation: normalizePdfAnnotation,
         prksPdfAnnotationCanonicalId: canonicalId,

@@ -40,11 +40,13 @@ class PdfAnnotationReconcileContractTests(unittest.TestCase):
         self.assertIn("prksViewerIsReconcilingAnnotations", src)
         self.assertIn("prksReconcileViewerAnnotations", src)
         self.assertIn("prksEffectiveWorkAnnotations", src)
-        self.assertIn("prksKnownAbsentAnnotationSeed", src)
-        self.assertIn("knownAbsent: prksKnownAbsentAnnotationSeed(runtime)", src)
+        # Tombstones are read with the bodies, after the viewer's load wait.
+        seed = "knownAbsent: () => window.prksKnownAbsentPdfAnnotations(runtime),"
         calls = src.count("await window.prksReconcileViewerAnnotations(")
         self.assertGreater(calls, 0)
-        self.assertEqual(src.count("knownAbsent: prksKnownAbsentAnnotationSeed(runtime)"), calls)
+        self.assertEqual(src.count(seed), calls)
+        state = (ROOT / "frontend" / "js" / "pdf-annotation-state.js").read_text(encoding="utf-8")
+        self.assertIn("knownAbsent: function () { return knownAbsentAnnotations(runtime); },", state)
 
     def test_reconcile_accepts_known_absent_seed(self) -> None:
         src = (ROOT / "frontend" / "js" / "pdf-annotation-reconcile.js").read_text(

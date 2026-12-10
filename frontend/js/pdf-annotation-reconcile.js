@@ -170,8 +170,9 @@
      * @param {Iterable<string>} [options.seedManagedIds] ids known managed before this pass
      *   (include known-absent tombstone ids so stale deleted markup is removed
      *   when the viewer opens a lagging PDF with an empty managed-ID set)
-     * @param {object} [options.knownAbsent] map of tombstone annotation id → revision;
-     *   keys are merged into the managed seed (same role as seedManagedIds)
+     * @param {object|function(): object} [options.knownAbsent] map of tombstone annotation id →
+     *   revision; keys are merged into the managed seed (same role as seedManagedIds). A
+     *   function is read together with a reader of effectiveAnnotations
      * @returns {Promise<{created:number,updated:number,deleted:number,skipped:number}>}
      */
     async function reconcileViewerAnnotations(viewer, effectiveAnnotations, options) {
@@ -181,9 +182,11 @@
         await viewer.whenAnnotationsLoaded();
 
         const isManaged = typeof opts.isManaged === 'function' ? opts.isManaged : defaultIsManaged;
+        // Bodies and tombstones are read in one turn, after the wait: one state.
         const effectiveRead = typeof effectiveAnnotations === 'function'
             ? effectiveAnnotations()
             : effectiveAnnotations;
+        const knownAbsent = typeof opts.knownAbsent === 'function' ? opts.knownAbsent() : opts.knownAbsent;
         const effectiveList = Array.isArray(effectiveRead) ? effectiveRead : [];
         const effectiveById = new Map();
         for (let i = 0; i < effectiveList.length; i++) {
@@ -201,7 +204,6 @@
                 if (id) previously.add(String(id));
             }
         }
-        const knownAbsent = opts.knownAbsent;
         if (knownAbsent && typeof knownAbsent === 'object' && !Array.isArray(knownAbsent)) {
             Object.keys(knownAbsent).forEach(function (id) {
                 if (id) previously.add(String(id));

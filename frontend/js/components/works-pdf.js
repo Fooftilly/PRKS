@@ -1100,13 +1100,6 @@ function prksClearMaterializationHandoff(runtime) {
 }
 
 /** Tombstone ids from acknowledged state — seed reconciler managed set. */
-function prksKnownAbsentAnnotationSeed(runtime) {
-    const state = runtime && runtime.annotationState;
-    const known = state && state.known_absent;
-    if (!known || typeof known !== 'object' || Array.isArray(known)) return null;
-    return known;
-}
-
 /**
  * User-originated sidebar/editor mutations must not use the programmatic
  * escape hatch (that is reconcile-only). Wait out the materialization gate
@@ -2110,7 +2103,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         try {
             await window.prksReconcileViewerAnnotations(viewer, effective, {
                 isManaged: prksIsUserMarkupAnnotation,
-                knownAbsent: prksKnownAbsentAnnotationSeed(runtime),
+                knownAbsent: () => window.prksKnownAbsentPdfAnnotations(runtime),
             });
         } catch (_e) {
             // Projection failure must not block viewing; mutations stay on
@@ -2685,7 +2678,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         if (typeof window.prksReconcileViewerAnnotations === 'function') {
             await window.prksReconcileViewerAnnotations(activeViewer, projected, {
                 isManaged: prksIsUserMarkupAnnotation,
-                knownAbsent: prksKnownAbsentAnnotationSeed(runtime),
+                knownAbsent: () => window.prksKnownAbsentPdfAnnotations(runtime),
             });
         } else if (required) {
             throw new Error('ANNOTATION_PROJECTION_UNAVAILABLE');
@@ -2812,7 +2805,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 if (typeof window.prksReconcileViewerAnnotations === 'function' && matLive) {
                     await window.prksReconcileViewerAnnotations(matLive, ackOnly, {
                         isManaged: prksIsUserMarkupAnnotation,
-                        knownAbsent: prksKnownAbsentAnnotationSeed(runtime),
+                        knownAbsent: () => window.prksKnownAbsentPdfAnnotations(runtime),
                     });
                 }
                 if (!stillLive()) return;
