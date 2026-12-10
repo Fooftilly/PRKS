@@ -11,7 +11,6 @@
     'use strict';
 
     const ID_KEYS = ['id', 'uuid', 'annotationId', '_id', 'annotation_id', 'ID'];
-    const RECONCILE_DEPTH = '__prksAnnotationReconcileDepth';
     const MANAGED_IDS = '__prksManagedAnnotationIds';
 
     function annotationId(item) {
@@ -77,22 +76,6 @@
         const blob = [item.type, item.annotationType, item.subtype, item.subType]
             .filter(Boolean).map(String).join(' ').toLowerCase();
         return blob.includes('link') || blob.includes('uri') || blob.includes('goto');
-    }
-
-    function beginViewerAnnotationReconcile(viewer) {
-        if (!viewer || typeof viewer !== 'object') return;
-        const depth = Number(viewer[RECONCILE_DEPTH]) || 0;
-        viewer[RECONCILE_DEPTH] = depth + 1;
-    }
-
-    function endViewerAnnotationReconcile(viewer) {
-        if (!viewer || typeof viewer !== 'object') return;
-        const depth = Number(viewer[RECONCILE_DEPTH]) || 0;
-        viewer[RECONCILE_DEPTH] = Math.max(0, depth - 1);
-    }
-
-    function viewerIsReconcilingAnnotations(viewer) {
-        return !!(viewer && (Number(viewer[RECONCILE_DEPTH]) || 0) > 0);
     }
 
     function managedIdSet(viewer) {
@@ -216,7 +199,7 @@
             }
         };
 
-        beginViewerAnnotationReconcile(viewer);
+        // The viewer drops the events of writes made inside this bracket; every other change reaches the host.
         if (typeof viewer.beginProgrammaticAnnotationMutation === 'function') {
             viewer.beginProgrammaticAnnotationMutation();
         }
@@ -285,7 +268,6 @@
             if (typeof viewer.endProgrammaticAnnotationMutation === 'function') {
                 viewer.endProgrammaticAnnotationMutation();
             }
-            endViewerAnnotationReconcile(viewer);
         }
         if (refused.length) {
             const failure = new Error('PDF reader refused annotations ' +
@@ -297,9 +279,6 @@
         return stats;
     }
 
-    root.prksBeginViewerAnnotationReconcile = beginViewerAnnotationReconcile;
-    root.prksEndViewerAnnotationReconcile = endViewerAnnotationReconcile;
-    root.prksViewerIsReconcilingAnnotations = viewerIsReconcilingAnnotations;
     root.prksReconcileViewerAnnotations = reconcileViewerAnnotations;
     root.prksDefaultIsManagedPdfAnnotation = defaultIsManaged;
     root.prksViewerAnnotationObject = viewerAnnotationObject;

@@ -3593,12 +3593,6 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         if (evt && evt.committed === true && evt.annotationId != null) {
             forgetUncommittedEdit(String(evt.annotationId));
         }
-        const eventViewer = liveAnnotationViewer();
-        // Reconcile create/update/delete must not look like user mutations.
-        if (typeof window.prksViewerIsReconcilingAnnotations === 'function' &&
-            window.prksViewerIsReconcilingAnnotations(eventViewer)) {
-            return;
-        }
         if (!evt || evt.committed !== true) return;
         if (evt.kind !== 'create' && evt.kind !== 'update' && evt.kind !== 'delete') return;
 

@@ -24,18 +24,19 @@ class PdfAnnotationReconcileContractTests(unittest.TestCase):
         )
         for needle in (
             "prksReconcileViewerAnnotations",
-            "prksViewerIsReconcilingAnnotations",
-            "prksBeginViewerAnnotationReconcile",
+            "beginProgrammaticAnnotationMutation",
+            "endProgrammaticAnnotationMutation",
             "__prksManagedAnnotationIds",
             "Never touch",
         ):
             self.assertIn(needle, src)
 
-    def test_works_pdf_suppresses_reconcile_events(self) -> None:
+    def test_works_pdf_hears_every_viewer_event(self) -> None:
+        """The viewer drops the echoes of reconcile writes; the host drops no event itself."""
         src = (ROOT / "frontend" / "js" / "components" / "works-pdf.js").read_text(
             encoding="utf-8"
         )
-        self.assertIn("prksViewerIsReconcilingAnnotations", src)
+        self.assertNotIn("ReconcilingAnnotations", src)
         self.assertIn("prksReconcileViewerAnnotations", src)
         self.assertIn("prksEffectiveWorkAnnotations", src)
         self.assertIn("prksKnownAbsentAnnotationSeed", src)

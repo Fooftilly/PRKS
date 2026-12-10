@@ -103,27 +103,20 @@ async function updateAndManagedDelete() {
     assert.deepEqual(ids, ['a', 'legacy']);
 }
 
-async function suppressDepth() {
+async function writesAreProgrammatic() {
     const viewer = fakeViewer([]);
-    assert.equal(globalThis.prksViewerIsReconcilingAnnotations(viewer), false);
-    globalThis.prksBeginViewerAnnotationReconcile(viewer);
-    assert.equal(globalThis.prksViewerIsReconcilingAnnotations(viewer), true);
-    globalThis.prksBeginViewerAnnotationReconcile(viewer);
-    globalThis.prksEndViewerAnnotationReconcile(viewer);
-    assert.equal(globalThis.prksViewerIsReconcilingAnnotations(viewer), true);
-    globalThis.prksEndViewerAnnotationReconcile(viewer);
-    assert.equal(globalThis.prksViewerIsReconcilingAnnotations(viewer), false);
-
-    // reconcile itself wraps suppress
+    let depth = 0;
+    viewer.beginProgrammaticAnnotationMutation = () => { depth += 1; };
+    viewer.endProgrammaticAnnotationMutation = () => { depth -= 1; };
     let sawInside = false;
     const origCreate = viewer.createAnnotation.bind(viewer);
     viewer.createAnnotation = function (page, ann) {
-        sawInside = globalThis.prksViewerIsReconcilingAnnotations(viewer);
+        sawInside = depth === 1;
         return origCreate(page, ann);
     };
     await globalThis.prksReconcileViewerAnnotations(viewer, [highlight('z', 'Z')]);
     assert.equal(sawInside, true);
-    assert.equal(globalThis.prksViewerIsReconcilingAnnotations(viewer), false);
+    assert.equal(depth, 0);
 }
 
 async function neverTouchLink() {
@@ -254,7 +247,7 @@ async function aRefusedEngineWriteFailsTheReconcile() {
     await aRefusedEngineWriteFailsTheReconcile();
     await createUpdateIdempotent();
     await updateAndManagedDelete();
-    await suppressDepth();
+    await writesAreProgrammatic();
     await neverTouchLink();
     await knownAbsentRemovesStaleDeletedMarkup();
     await acknowledgedDatesReachTheViewerAsDates();
