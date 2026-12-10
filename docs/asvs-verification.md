@@ -15,7 +15,7 @@ The threats, trust boundaries and inventories are in
 | Item | Value |
 | --- | --- |
 | Standard | OWASP ASVS 5.0.0 (`OWASP_Application_Security_Verification_Standard_5.0.0_en.json`, release `v5.0.0_release`). Cite a row as `v5.0.0-<id>`, for example `v5.0.0-6.2.1`. |
-| Target | Level 2, proposed in #1778. The maintainer decides the target and the exceptions in §4. |
+| Target | Level 2, the maintainer's decision of 2026-12-10 for PRKS 1.0. The exceptions in §4 are proposals. |
 | Supporting guidance | OWASP Cheat Sheet Series; NIST SP 800-218 (SSDF 1.1); NIST SP 800-63B-4 (identity and sessions); IBM Security and Privacy by Design (lifecycle) |
 | Assessed commit | `c52979e3d9692fdd8525cc6cb019be13829a90b6` (master, 2026-12-10, after #1790) |
 | Deployments | D1 to D5 in `threat-model.md` §2. The rows below assume D4 (behind an HTTPS reverse proxy) unless a row says otherwise. |
@@ -414,8 +414,11 @@ no WebRTC, TURN or media server.
 
 ## 4. Proposed exceptions
 
-Each needs the maintainer's decision. Until then, the row stays Partial or
-Missing.
+Each exception is evaluated in the implementation task that owns its rows.
+An exception MUST have documented justification, compensating controls, a
+residual risk assessment and the maintainer's explicit acceptance. Until
+then, the row stays Partial or Missing. An accepted exception is recorded as
+"Partial (accepted exception)". It MUST NOT count as Verified.
 
 | Id | Requirement | Proposal | Compensating controls |
 | --- | --- | --- | --- |
@@ -444,11 +447,11 @@ implementation work.
 | 1 | Password policy: 15-character minimum, local common and breached list, context words; change with current password; reset | 6.1.2, 6.2.1 to 6.2.4, 6.2.11, 6.2.12, 6.4.3, 7.4.3 | T-AUTH-3, T-AUTH-7 | #1781 | P1 |
 | 2 | Session lifecycle: absolute lifetime, visible sign-out, session list and revocation, owner revocation, `__Host-` prefix, concurrency policy | 3.3.1, 3.3.3, 7.1.1, 7.1.2, 7.3.1, 7.3.2, 7.4.4, 7.4.5, 7.5.2 | T-SES-2 to T-SES-4 | #1783 | P1 |
 | 3 | Restricted processor for MuPDF, qpdf and image decoding: thumbnail render out of the web process, no secrets in child environments, memory and time limits; then OCR and LaTeX on it | 1.4.1, 5.2.1, 13.3.1, 13.3.2, 15.2.2, 5.4.3 (evaluation) | T-DOC-1, T-DOC-2, T-OCR-1, T-TEX-* | #1785 | P1 |
-| 4 | Account and membership administration with session revocation | 7.4.2, 7.4.5 | T-AUTHZ-4 | #1791 | P1 |
-| 5 | MFA (WebAuthn first) | 6.3.3, 6.4.4, 6.5.1 to 6.5.3, 7.5.1 | T-AUTH-4 | #1782 | P1 |
-| 6 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS proxy guidance, non-loopback plain-HTTP start warning | 3.2.1, 3.4.1, 4.1.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
-| 7 | Security events: taxonomy, sign-in and refusal events, UTC, inventory, forwarding | 16.1.1 to 16.4.3 | T-LOG-2, T-LOG-4 | #1787 | P2 |
-| 8 | Database role separation (migration owner vs runtime), explicit TLS pins, Compose hardening, credential scope | 8.4.1, 12.1.1, 12.1.2, 13.2.1, 13.2.2, 13.3.2, 11.1.1 | T-AUTHZ-5, T-DB-4, T-SUP-3 | #1789 | P2 |
+| 4 | Database role separation (migration owner vs runtime), explicit TLS pins, Compose hardening, credential scope | 8.4.1, 12.1.1, 12.1.2, 13.2.1, 13.2.2, 13.3.2, 11.1.1 | T-AUTHZ-5, T-DB-4, T-SUP-3 | #1789 | P1 |
+| 5 | Account and membership administration with session revocation | 7.4.2, 7.4.5 | T-AUTHZ-4 | #1791 | P1 |
+| 6 | MFA (WebAuthn first) | 6.3.3, 6.4.4, 6.5.1 to 6.5.3, 7.5.1 | T-AUTH-4 | #1782 | P1 |
+| 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS proxy guidance, non-loopback plain-HTTP start warning | 3.2.1, 3.4.1, 4.1.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
+| 8 | Security events: taxonomy, sign-in and refusal events, UTC, inventory, forwarding | 16.1.1 to 16.4.3 | T-LOG-2, T-LOG-4 | #1787 | P2 |
 | 9 | Offline data protection: trusted and restricted device modes | 14.3.1, 14.3.3, 14.1.2 | T-OFF-1, T-OFF-4 | #1784 | P2 |
 | 10 | oEmbed on the shared outbound client; boundary for Web ingestion | 1.3.6, 15.3.2, 13.2.4 | T-OUT-3, T-OUT-4 | #1788 | P2 |
 | 11 | Remediation time frames for vulnerable components | 15.1.1, 15.2.1 | T-SUP-1 | #861 | P3 |
@@ -476,13 +479,18 @@ parallel; none of them waits for this whole list.
 3. **#1785 restricted processor**, first slice: thumbnails out of the web
    process and a minimal child environment. OCR (#1704) and LaTeX (#1707)
    MUST land on this boundary, so it goes before them.
-4. **#1791 account administration**, after #1781 (password rules). It
-   emits events through #1787 once that exists; it does not wait for it.
-5. **#1782 MFA**, after #1781 and #1783 (it needs re-authentication and
+4. **#1789 database role separation**, before #1791. The runtime role owns
+   the schema and can disable forced RLS (§2.3). RLS is the last control
+   when a query misses a Library predicate, so the runtime role MUST NOT be
+   able to change it before many users share one instance.
+5. **#1791 account administration**, after #1781 (password rules) and
+   #1789. It emits events through #1787 once that exists; it does not wait
+   for it.
+6. **#1782 MFA**, after #1781 and #1783 (it needs re-authentication and
    session revocation).
-6. **#1787 security events** can start at any time; early events (sign-in,
-   refusals) help steps 4 and 5.
-7. **#1786, #1789, #1784, #1788, #1780** in any order. #1788 goes before
+7. **#1787 security events** can start at any time; early events (sign-in,
+   refusals) help steps 5 and 6.
+8. **#1786, #1784, #1788, #1780** in any order. #1788 goes before
    Web ingestion (#1705, #1706).
 
 **Next task:** #1781 (password policy). It closes the most L1 rows (6.2.1 to

@@ -327,7 +327,7 @@ exception, needs maintainer decision), **Planned** (feature not built).
 | T-SUP-1 | T | Malicious or vulnerable dependency | Hashed lockfiles, dependency gate, Dependabot, Dependency Review, Grype, SBOM | `scripts/dependency_gate.py`, `SECURITY.md` | Mitigated (no fix time frames, 15.1.1) | #861, #77 |
 | T-SUP-2 | T | Workflow compromise | SHA pins, least permissions, no PR code in privileged triggers | `tests/test_workflow_supply_chain.py`, zizmor | Mitigated | |
 | T-SUP-3 | E | Container breakout aids an exploit | Non-root user; no `cap_drop`, `no-new-privileges` or read-only root | Review | Open | #1789 |
-| T-SUP-4 | E | Development agent follows injected instructions | `docs/secure-coding.md` §5; Mergify label rule; maintainer review | `tests/test_secure_coding_policy.py` | Partial (instruction only in cloud threads) | #1779 |
+| T-SUP-4 | E | Development agent follows injected instructions | `docs/secure-coding.md` §5; mandatory Security impact section; independent review; maintainer merge approval | `tests/test_secure_coding_policy.py` | Partial (instruction only in cloud threads) | #1779 |
 
 ### 6.13 Future MCP and agent integrations
 
