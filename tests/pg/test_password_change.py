@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import threading
+import time
 from typing import Any
 from unittest import mock
+
+import psycopg
 
 from backend.domain.identity import credentials, passwords
 from backend.domain.identity.login_limiter import LoginLimits
@@ -158,6 +161,13 @@ class PasswordChangeDomainTests(IdentityTestCase):
     def stored_hash(self) -> str:
         return self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (self.owner,))[0]["password_hash"]
 
+    def wait_until(self, what: str, condition: Any) -> None:
+        deadline = time.monotonic() + 30
+        while not condition():
+            if time.monotonic() > deadline:
+                self.fail(f"timed out waiting for {what}")
+            time.sleep(0.01)
+
     def test_a_session_ended_before_the_write_changes_nothing(self) -> None:
         session = self.session()
         real = passwords.hash_password
@@ -175,6 +185,39 @@ class PasswordChangeDomainTests(IdentityTestCase):
         self.assertEqual(
             self.run_sql("SELECT count(*) AS n FROM prks.sessions WHERE revoked_at IS NULL")[0]["n"], 0)
         self.assertNotEqual(self.everything_stored(), before)  # only the sign-out and the reauth count
+
+    def change_through_expiry(self, ends_soon: str) -> None:
+        session = self.session()
+        self.run_sql(ends_soon, (session.session_id,))
+        before = self.stored_hash()
+        results: list[credentials.ChangeResult] = []
+        with psycopg.connect(self.harness.fixture_conninfo(self.name), autocommit=True) as blocker:
+            blocker.execute("BEGIN")
+            blocker.execute("SELECT 1 FROM prks.sessions WHERE id = %s FOR UPDATE", (session.session_id,))
+            thread = threading.Thread(target=lambda: results.append(self.change(session)))
+            thread.start()
+            self.wait_until("the change to wait on the session row", lambda: bool(self.run_sql(
+                "SELECT 1 FROM pg_locks WHERE NOT granted"
+                " AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())")))
+            self.wait_until("the session to end", lambda: bool(self.run_sql(
+                "SELECT 1 FROM prks.sessions WHERE id = %s AND least(expires_at, created_at + interval '30 days')"
+                " < clock_timestamp()", (session.session_id,))))
+            blocker.execute("ROLLBACK")  # released without changing the row
+            thread.join(30)
+        self.assertEqual([r.outcome for r in results], [credentials.ChangeOutcome.NOT_AUTHENTICATED])
+        self.assertEqual(self.stored_hash(), before)
+        self.assertEqual(self.run_sql(
+            "SELECT count(*) AS n FROM prks.sessions WHERE revoked_at IS NULL"
+            " AND least(expires_at, created_at + interval '30 days') > clock_timestamp()")[0]["n"], 0)
+
+    def test_a_session_that_goes_idle_during_the_lock_wait_changes_nothing(self) -> None:
+        self.change_through_expiry(
+            "UPDATE prks.sessions SET expires_at = clock_timestamp() + interval '1 second' WHERE id = %s")
+
+    def test_a_session_that_reaches_its_maximum_during_the_lock_wait_changes_nothing(self) -> None:
+        self.change_through_expiry(
+            "UPDATE prks.sessions SET created_at = clock_timestamp() - interval '30 days' + interval '1 second'"
+            " WHERE id = %s")
 
     def test_a_concurrent_change_wins_and_the_other_writes_nothing(self) -> None:
         first, second = self.session(), self.session()

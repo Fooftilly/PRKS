@@ -56,6 +56,16 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(password=password):
                 self.assertEqual(refusal(password), policy.CONTEXT)
 
+    def test_a_context_name_with_digits_is_refused_as_it_is(self) -> None:
+        numeric = policy.context_words("583921740615839", "Reader", "Library")
+        self.assertEqual(refusal("583921740615839", numeric), policy.CONTEXT)
+        self.assertEqual(refusal("5839-2174-0615-839", numeric), policy.CONTEXT)
+        self.assertIsNone(refusal("583921740615839 is not my password", numeric))
+        mixed = policy.context_words("8426175930owner2026", "Reader", "Library")
+        self.assertEqual(refusal("8426175930owner2026", mixed), policy.CONTEXT)
+        self.assertEqual(refusal("8426175930-Owner-2026", mixed), policy.CONTEXT)
+        self.assertIsNone(refusal("8426175930owner2026 keeps notes", mixed))
+
     def test_a_context_word_inside_a_longer_password_is_allowed(self) -> None:
         for password in ("alice keeps a long private passphrase", "PRKS password 1!", "alice2026example2026",
                          "my lab library notes"):

@@ -77,11 +77,21 @@ def _account(tx: Transaction, *, user_id: Optional[str] = None, login_name: Opti
     return _Account(row["id"], row["login_key"], row["password_hash"], context)
 
 
-_LIVE_SESSION_SQL = (
-    "SELECT 1 FROM prks.sessions WHERE id = %(id)s AND user_id = %(user_id)s "
-    "AND revoked_at IS NULL AND expires_at > clock_timestamp() "
-    "AND created_at + make_interval(secs => %(maximum)s) > clock_timestamp() FOR NO KEY UPDATE"
+_LOCK_SESSION_SQL = (
+    "SELECT least(expires_at, created_at + make_interval(secs => %(maximum)s)) AS deadline "
+    "FROM prks.sessions WHERE id = %(id)s AND user_id = %(user_id)s AND revoked_at IS NULL FOR NO KEY UPDATE"
 )
+
+
+def _session_still_live(tx: Transaction, session: ValidSession, *, lifetime: SessionLifetime) -> bool:
+    """Lock the session row, then compare its idle and maximum deadline with the clock read after the lock wait."""
+    params = {"id": session.session_id, "user_id": session.user_id, "maximum": lifetime.maximum.total_seconds()}
+    locked = tx.execute(_LOCK_SESSION_SQL, params).fetchone()
+    if locked is None:
+        return False
+    # A blocker that only locked the row leaves the predicate unchecked after the wait.
+    live = tx.execute("SELECT %s > clock_timestamp() AS live", (locked["deadline"],)).fetchone()
+    return live is not None and bool(live["live"])
 
 
 def _lock_account(tx: Transaction, account: _Account, *, expected_hash: Optional[str]) -> bool:
@@ -188,9 +198,7 @@ def change_password(
         with enter_instance_scope(tx, InstanceScope.SESSION):
             if not _lock_account(tx, account, expected_hash=stored):
                 return ChangeResult(ChangeOutcome.CONFLICT)
-            live = {"id": session.session_id, "user_id": account.user_id,
-                    "maximum": lifetime.maximum.total_seconds()}
-            if tx.execute(_LIVE_SESSION_SQL, live).fetchone() is None:
+            if not _session_still_live(tx, session, lifetime=lifetime):
                 return ChangeResult(ChangeOutcome.NOT_AUTHENTICATED)
             _replace(tx, account, new_hash)
             created = create_session(tx, user_id=account.user_id, library_id=session.library_id, lifetime=lifetime)
