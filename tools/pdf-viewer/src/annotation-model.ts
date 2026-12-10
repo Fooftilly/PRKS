@@ -227,7 +227,8 @@ export function holdsWritten(record: EngineRecord, fields: Record<string, unknow
  * The PRKS object for an engine record. Where PRKS wrote the annotation and
  * the engine holds what it wrote, the object is what PRKS wrote, so a value
  * the engine rounds or spells otherwise never shows as a change. `custom`
- * has no place in the engine record and comes from what PRKS wrote only.
+ * has no place in the engine record and comes from what PRKS wrote only; when
+ * the engine moved on (an undo), its comment follows the engine contents.
  */
 export function toPrks(
     record: EngineRecord,
@@ -262,6 +263,10 @@ export function toPrks(
     out.blendMode = BLEND_CODE[record.blendMode || 'normal'] ?? 0;
     out.inReplyToId = record.reply && record.reply.type === 'reply' ? idOf(record.reply.to) : null;
     if (record.target) out.target = record.target;
+    const custom = written && written.stored.custom;
+    if (custom && typeof custom === 'object' && !Array.isArray(custom)) {
+        out.custom = 'prksComment' in custom ? { ...custom, prksComment: out.contents } : { ...custom };
+    }
     if (written && holdsWritten(record, written.fields)) {
         return { ...out, ...written.stored, id, pageIndex };
     }

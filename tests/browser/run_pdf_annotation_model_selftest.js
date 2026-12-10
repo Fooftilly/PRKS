@@ -71,6 +71,11 @@ check('a date with a zone keeps it', prks.modified.toISOString(), '2026-12-10T06
 check('a reply names its parent', prks.inReplyToId, 'parent');
 check('the engine blend mode is the stored number', prks.blendMode, 1);
 
+const undone = { ...record, contents: 'Before' };
+const savedEdit = { stored: { id: 'PRKS-1', contents: 'After', custom: { prksComment: 'After', tags: ['kept'] } },
+    fields: { contents: 'After' } };
+check('an undone comment keeps the other custom fields', toPrks(undone, 2, savedEdit).custom,
+    { prksComment: 'Before', tags: ['kept'] });
 const printOnly = { ...mark(1), flags: ['print', 'noView'] };
 check('a print-only mark stays hidden on screen when drawn again',
     [toDraft(printOnly).print, toDraft(printOnly).noView, toDraft(printOnly).invisible, toDraft(printOnly).toggleNoView],
