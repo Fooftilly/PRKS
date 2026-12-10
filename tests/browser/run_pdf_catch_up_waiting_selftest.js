@@ -100,6 +100,71 @@ async function aProjectionIntoADestroyedViewerKeepsTheBlockAndEndsTheGate() {
     assert.deepEqual(retries, [true], 'a later catch-up projects again');
 }
 
+function projectingHarness() {
+    const h = harness();
+    const viewer = { enabled: [], setMutationEnabled(on) { this.enabled.push(on); } };
+    const reads = [];
+    const projected = [];
+    Object.assign(h.ctx, {
+        workId: 'W-1',
+        prksWaitOutAnnotationMaterialization: async () => {},
+        prksBeginAnnotationMaterializationGate: () => true,
+        prksEndAnnotationMaterializationGate: () => {},
+        liveAnnotationViewer: () => viewer,
+        viewerBoundToManagedPath: () => true,
+        prksApplyPdfAnnotationCapability: async () => {},
+        prksRequestAnnotationSnapshot: () => new Promise((resolve) => {
+            reads.push((answer) => resolve({ response: answer, mark: null }));
+        }),
+        applyAnnotationSnapshotToRuntime: (body) => { h.ctx.runtime.held = body.revision; return true; },
+        restoreEffectiveViewerAnnotations: async () => { projected.push(h.ctx.runtime.held); },
+        scheduleStaleSnapshotCatchUp: () => {},
+    });
+    h.ctx.runtime.mode = 'work';
+    h.ctx.window.prksRefreshPendingPdfAnnotations = async () => {};
+    h.ctx.window.prksPdfAnnotationBytesBehind = () => false;
+    const ok = (revision) => ({ ok: true, json: async () => ({ revision }) });
+    const failed = { ok: false };
+    // As "Keep server" on a refusal without a body.
+    const staleBaseFound = () => {
+        const runtime = h.ctx.runtime;
+        runtime._annotationStaleBaseSeq = (Number(runtime._annotationStaleBaseSeq) || 0) + 1;
+        runtime._annotationStaleBaseOwed = runtime._annotationStaleBaseSeq;
+        runtime._annotationCatchUpBlocksMutation = true;
+    };
+    return { ...h, viewer, reads, projected, ok, failed, staleBaseFound };
+}
+
+async function anOlderReadDoesNotLiftANewerStaleBase() {
+    const { ctx, viewer, reads, projected, retries, ok, failed, staleBaseFound } = projectingHarness();
+    const older = ctx.maybeCatchUpMaterialization();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(reads.length, 1, 'the older read is on its way');
+    staleBaseFound();
+    reads[0](ok(1));
+    await older;
+    assert.deepEqual(projected, [1], 'the older answer is only shown');
+    assert.equal(ctx.runtime._annotationCatchUpBlocksMutation, true, 'markup stays read-only');
+    assert.equal(viewer.enabled.includes(true), false, 'input never unlocks');
+    assert.deepEqual(retries, [true], 'a newer read is owed');
+
+    const failing = ctx.maybeCatchUpMaterialization();
+    await new Promise((resolve) => setImmediate(resolve));
+    reads[1](failed);
+    await failing;
+    assert.equal(ctx.runtime._annotationCatchUpBlocksMutation, true, 'a failed newer read keeps it');
+    assert.deepEqual(retries, [true, true]);
+
+    const fresh = ctx.maybeCatchUpMaterialization();
+    await new Promise((resolve) => setImmediate(resolve));
+    reads[2](ok(2));
+    await fresh;
+    assert.deepEqual(projected, [1, 2]);
+    assert.equal(ctx.runtime._annotationCatchUpBlocksMutation, false, 'a read after the discard lifts it');
+    assert.equal(ctx.runtime._annotationStaleBaseOwed, 0);
+    assert.equal(viewer.enabled[viewer.enabled.length - 1], true, 'input unlocks');
+}
+
 async function anOfflineCatchUpIsNeverCounted() {
     const { ctx, seenAtGate } = harness();
     ctx.window.prksOfflineRuntimeState = () => 'offline';
@@ -112,6 +177,7 @@ async function anOfflineCatchUpIsNeverCounted() {
     await aQueuedCatchUpCountsUntilItsGate();
     await aCatchUpThatMissesTheGateTriesAgain();
     await aProjectionIntoADestroyedViewerKeepsTheBlockAndEndsTheGate();
+    await anOlderReadDoesNotLiftANewerStaleBase();
     await anOfflineCatchUpIsNeverCounted();
     console.log('All ' + checks + ' catch-up waiting checks passed');
 })().catch((err) => {

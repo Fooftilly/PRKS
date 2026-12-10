@@ -1749,6 +1749,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                         // The held base is stale: markup stays read-only until a
                         // catch-up shows a fresh snapshot, through failed reads,
                         // offline time and failed projections.
+                        runtime._annotationStaleBaseSeq = (Number(runtime._annotationStaleBaseSeq) || 0) + 1;
+                        runtime._annotationStaleBaseOwed = runtime._annotationStaleBaseSeq;
                         runtime._annotationCatchUpBlocksMutation = true;
                         runtime.annotationMutationAllowed = false;
                         const staleViewer = liveAnnotationViewer();
@@ -3016,6 +3018,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             }
             let snapBody = null;
             let snapMark = null;
+            // A read that started before a stale base was found cannot replace it.
+            const readAfterStaleBase = Number(runtime._annotationStaleBaseSeq) || 0;
             try {
                 const snapshot = await prksRequestAnnotationSnapshot(workId);
                 const snapRes = snapshot.response;
@@ -3056,6 +3060,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             // unlocking user mutation (even when no PDF export is needed).
             await restoreEffectiveViewerAnnotations({ paintList: true, required: true });
             if (!stillLive()) return;
+            if ((Number(runtime._annotationStaleBaseOwed) || 0) > readAfterStaleBase) return;
+            runtime._annotationStaleBaseOwed = 0;
             runtime._annotationCatchUpBlocksMutation = false;
             projectionReady = true;
             runtime._annotationCatchUpRetryAttempt = 0;
