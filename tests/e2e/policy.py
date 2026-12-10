@@ -611,6 +611,7 @@ AFFECTED_RULES = (
             "frontend/js/components/works-pdf.js",
             "frontend/js/pdf-annotation-state.js",
             "frontend/js/pdf-annotation-reconcile.js",
+            "frontend/js/pdf-managed-write.js",
             "frontend/js/pdf-work-runtime.js",
             "backend/pdf/pdf_annotations.py",
             "backend/domain/annotations/rules.py",

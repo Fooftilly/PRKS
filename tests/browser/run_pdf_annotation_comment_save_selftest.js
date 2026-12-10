@@ -25,15 +25,16 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
 
 const rootDir = path.resolve(__dirname, '../..');
 global.window = global;
+const { loadManagedWrite, worksPdfScriptSource } = require('./pdf_module_loader.js');
 
 const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 const { createPrksLocalStore } = require(path.join(rootDir, 'frontend/js/local-store.js'));
 require(path.join(rootDir, 'frontend/js/pdf-annotation-state.js'));
 
-let pdfSource = fs.readFileSync(path.join(rootDir, 'frontend/js/components/works-pdf.js'), 'utf8');
-pdfSource = pdfSource.replace(
-    "import { prksPdfCacheInstallOutcome, prksPostPdfCacheInstall } from '/js/pdf-cache-install.js';\nimport { createPrksPdfViewer } from '/js/pdf-viewer-runtime.js';\n",
-    'const prksPdfCacheInstallOutcome = null;\nconst prksPostPdfCacheInstall = null;\nconst createPrksPdfViewer = null;\n'
+global.__prksManagedWrite = loadManagedWrite();
+let pdfSource = worksPdfScriptSource().replace(
+    "import { createPrksPdfViewer } from '/js/pdf-viewer-runtime.js';\n",
+    'const createPrksPdfViewer = null;\n'
 );
 pdfSource = pdfSource.replace('export function initPdfViewerForWork', 'function initPdfViewerForWork');
 // Same CommonJS loading as run_work_pdf_lifecycle_selftest.js (no dynamic eval).

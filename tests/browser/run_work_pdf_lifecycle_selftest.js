@@ -51,6 +51,7 @@ let viewerSeq = 0;
 let viewerFactory = null;
 
 global.window = global;
+const { loadManagedWrite, worksPdfScriptSource } = require('./pdf_module_loader.js');
 global.localStorage = {
     getItem: function () { return null; },
     setItem: function () {},
@@ -155,12 +156,10 @@ function openTab(tabId) {
     return { ctx: ctx, node: node };
 }
 
-let pdfSource = fs.readFileSync(path.join(rootDir, 'frontend/js/components/works-pdf.js'), 'utf8');
-pdfSource = pdfSource.replace(
-    "import { prksPdfCacheInstallOutcome, prksPostPdfCacheInstall } from '/js/pdf-cache-install.js';\nimport { createPrksPdfViewer } from '/js/pdf-viewer-runtime.js';\n",
-    'const prksPdfCacheInstallOutcome = globalThis.__prksPdfCacheInstallOutcome;\n' +
-        'const prksPostPdfCacheInstall = globalThis.__prksPostPdfCacheInstall;\n' +
-        'const createPrksPdfViewer = globalThis.__createPrksPdfViewer;\n'
+global.__prksManagedWrite = loadManagedWrite();
+let pdfSource = worksPdfScriptSource().replace(
+    "import { createPrksPdfViewer } from '/js/pdf-viewer-runtime.js';\n",
+    'const createPrksPdfViewer = globalThis.__createPrksPdfViewer;\n'
 );
 pdfSource = pdfSource.replace('export function initPdfViewerForWork', 'function initPdfViewerForWork');
 

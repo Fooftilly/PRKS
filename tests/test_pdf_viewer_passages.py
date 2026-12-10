@@ -9,6 +9,7 @@ SRC = ROOT / "tools" / "pdf-viewer" / "src"
 BUNDLE = ROOT / "frontend" / "vendor" / "prks-pdf-viewer" / "prks-pdf-viewer.js"
 SELFTEST = ROOT / "tests" / "browser" / "run_pdf_passage_selection_selftest.js"
 WORKS_PDF = ROOT / "frontend" / "js" / "components" / "works-pdf.js"
+MANAGED_WRITE = ROOT / "frontend" / "js" / "pdf-managed-write.js"
 
 
 def _annotation_quote(source):
@@ -163,12 +164,14 @@ class PdfViewerPassageTests(unittest.TestCase):
     def test_a_saved_export_reads_the_document_again(self):
         # The export changes the bytes and can move them to a new key: the held
         # and cached document must follow, or a capture names the old one.
-        source = WORKS_PDF.read_text(encoding="utf-8")
+        source = MANAGED_WRITE.read_text(encoding="utf-8")
         export = source[source.index("async function exportAndPersistPdfCopy("):]
-        export = export[: export.index("async function restoreEffectiveViewerAnnotations(")]
+        export = export[: export.index("// A durable pass that kept its claim")]
         done = export[export.index("if (cowRemountFailed) {"):]
-        self.assertIn("prksReadPdfPassageSource(runtime.filePath, runtime, true);", done)
-        self.assertEqual(export.count("prksReadPdfPassageSource("), 1, "one read decides after the export")
+        self.assertIn("readPassageSource();", done)
+        self.assertEqual(export.count("readPassageSource("), 1, "one read decides after the export")
+        works = WORKS_PDF.read_text(encoding="utf-8")
+        self.assertIn("readPassageSource: () => prksReadPdfPassageSource(runtime.filePath, runtime, true),", works)
 
 
 if __name__ == "__main__":

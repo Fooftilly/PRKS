@@ -33,8 +33,8 @@ def _range_headers(count: int) -> list[str]:
 # <script src>/<link href>/<img src> in index.html:
 #   - '/' and '/index.html' are the navigation documents themselves.
 #   - the Inter variable-font file is only reachable via a CSS url().
-#   - pdf-viewer-runtime.js and pdf-cache-install.js are statically import()ed
-#     by works-pdf.js (a type="module" script), so the browser's module graph
+#   - pdf-viewer-runtime.js, pdf-managed-write.js and pdf-cache-install.js are
+#     statically import()ed by works-pdf.js and pdf-managed-write.js (a type="module" script), so the browser's module graph
 #     fetches them eagerly even though no <script> tag names them directly.
 #   - icon-512.png is only referenced from manifest.webmanifest (a separate
 #     JSON file, not index.html markup), for PWA install/splash icons.
@@ -46,6 +46,7 @@ _SHELL_EXTRAS_NOT_IN_HTML = {
     "/vendor/inter/InterVariable.woff2",
     "/js/pdf-viewer-runtime.js",
     "/js/pdf-cache-install.js",
+    "/js/pdf-managed-write.js",
     "/icons/icon-512.png",
     "/logo.svg",
 }

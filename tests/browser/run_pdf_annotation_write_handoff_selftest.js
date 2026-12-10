@@ -15,12 +15,9 @@
  * it again before the edit resumes. That edit must wait again, not be
  * refused as though annotation editing were unavailable.
  *
- * Drives the real wait helpers from works-pdf.js.
+ * Drives the real wait helpers from pdf-managed-write.js.
  */
 
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
 const strict = require('assert/strict');
 
 let checks = 0;
@@ -28,25 +25,14 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
     get: (_t, k) => (...args) => { checks += 1; return strict[k](...args); },
 });
 
-const rootDir = path.resolve(__dirname, '../..');
 global.window = global;
-
-let pdfSource = fs.readFileSync(path.join(rootDir, 'frontend/js/components/works-pdf.js'), 'utf8');
-pdfSource = pdfSource.replace(
-    "import { prksPdfCacheInstallOutcome, prksPostPdfCacheInstall } from '/js/pdf-cache-install.js';\nimport { createPrksPdfViewer } from '/js/pdf-viewer-runtime.js';\n",
-    'const prksPdfCacheInstallOutcome = null;\nconst prksPostPdfCacheInstall = null;\nconst createPrksPdfViewer = null;\n'
-);
-pdfSource = pdfSource.replace('export function initPdfViewerForWork', 'function initPdfViewerForWork');
-const scriptDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prks-pdf-write-handoff-'));
-const scriptFile = path.join(scriptDir, 'works-pdf.cjs');
-fs.writeFileSync(scriptFile, pdfSource + '\nmodule.exports = { prksWaitOutAnnotationMaterialization, prksBeginAnnotationMaterializationGate, prksEndAnnotationMaterializationGate, prksAnnotationMaterializationReclaimed, prksAnnotationMutationWaitDeadline };\n');
 const {
     prksWaitOutAnnotationMaterialization: waitOut,
     prksBeginAnnotationMaterializationGate: beginGate,
     prksEndAnnotationMaterializationGate: endGate,
     prksAnnotationMaterializationReclaimed: reclaimed,
     prksAnnotationMutationWaitDeadline: waitDeadline,
-} = require(scriptFile);
+} = require('./pdf_module_loader.js').loadManagedWrite();
 
 // The user-edit wait in works-pdf.js (comment save, deletes). `between`
 // stands for another task that runs after a wait returns and before the

@@ -493,9 +493,9 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         reconcile_del = _work_gone_sweep(runtime)
         self.assertIn("[DOMAIN_PEOPLE, ['person'], [PEOPLE_LIST_KEY]]", reconcile_del)
         # Managed PDF save changes file_size_bytes and can add Mentioned roles.
-        pdf = _read(os.path.join(_FRONTEND, "js", "components", "works-pdf.js"))
+        pdf = _read(os.path.join(_FRONTEND, "js", "pdf-managed-write.js"))
         pdf_at = pdf.index("async function exportAndPersistPdfCopy(")
-        pdf_end = pdf.index("\n    async function restoreEffectiveViewerAnnotations(", pdf_at)
+        pdf_end = pdf.index("\n    // A durable pass that kept its claim", pdf_at)
         pdf_export = pdf[pdf_at:pdf_end]
         self.assertIn("prksOfflineMarkPeopleChanged()", pdf_export)
         # ... but the materialization pass around it does not.
@@ -531,9 +531,9 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         reconcile_del = _work_gone_sweep(runtime)
         self.assertIn("[DOMAIN_PERSON_GROUPS, ['person-group'], [PERSON_GROUPS_LIST_KEY]]", reconcile_del)
         # The managed PDF save owns it; the separate annotations JSON save does not.
-        pdf = _read(os.path.join(_FRONTEND, "js", "components", "works-pdf.js"))
+        pdf = _read(os.path.join(_FRONTEND, "js", "pdf-managed-write.js"))
         pdf_at = pdf.index("async function exportAndPersistPdfCopy(")
-        pdf_end = pdf.index("\n    async function restoreEffectiveViewerAnnotations(", pdf_at)
+        pdf_end = pdf.index("\n    // A durable pass that kept its claim", pdf_at)
         pdf_body = pdf[pdf_at:pdf_end]
         self.assertIn("prksOfflineMarkPersonGroupsChanged()", pdf_body)
         # ... and only after the canonical response was acknowledged.

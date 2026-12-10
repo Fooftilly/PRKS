@@ -13,11 +13,12 @@ const strict = require('assert/strict');
 
 const rootDir = path.resolve(__dirname, '../..');
 global.window = global;
+const { loadManagedWrite, worksPdfScriptSource } = require('./pdf_module_loader.js');
 
-let pdfSource = fs.readFileSync(path.join(rootDir, 'frontend/js/components/works-pdf.js'), 'utf8');
-pdfSource = pdfSource.replace(
-    "import { prksPdfCacheInstallOutcome, prksPostPdfCacheInstall } from '/js/pdf-cache-install.js';\nimport { createPrksPdfViewer } from '/js/pdf-viewer-runtime.js';\n",
-    'const prksPdfCacheInstallOutcome = null;\nconst prksPostPdfCacheInstall = null;\nconst createPrksPdfViewer = null;\n'
+global.__prksManagedWrite = loadManagedWrite();
+let pdfSource = worksPdfScriptSource().replace(
+    "import { createPrksPdfViewer } from '/js/pdf-viewer-runtime.js';\n",
+    'const createPrksPdfViewer = null;\n'
 );
 pdfSource = pdfSource.replace('export function initPdfViewerForWork', 'function initPdfViewerForWork');
 const scriptDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prks-pdf-classifier-'));
