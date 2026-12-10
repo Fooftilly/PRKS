@@ -297,7 +297,12 @@ function ApiBinder({
                 createAnnotation: (pageIndex, object) => {
                     if (!controller.allowsAnnotationMutation()) return Promise.resolve();
                     const draft = toDraft(object);
-                    if (!draft) return Promise.resolve();
+                    if (!draft) {
+                        // A canonical annotation the engine cannot hold must fail the projection, not vanish.
+                        const error = new Error(`PRKS cannot write annotation ${String(object.id)} of type ${String(object.type)}`);
+                        controller.reportError(error);
+                        return Promise.reject(error);
+                    }
                     const id = String(object.id);
                     const before = written.get(id);
                     const { subtype: _subtype, nm: _nm, ...fields } = draft;

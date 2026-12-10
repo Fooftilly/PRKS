@@ -172,17 +172,37 @@ export function heldFields(record: EngineRecord): Record<string, unknown> {
         color: (record.color || '').toLowerCase(),
         opacity: record.opacity ?? 1,
         blendMode: record.blendMode || 'normal',
+        rect: record.rect,
+        inkList: record.inkList || null,
+        vertices: record.vertices || null,
+        strokeWidth: record.strokeWidth ?? null,
     };
 }
 
-/** Whether the record still holds what PRKS wrote. `rect` is not compared: the engine derives it. */
+const GEOMETRY = new Set(['rect', 'inkList', 'vertices', 'strokeWidth']);
+
+function near(a: unknown, b: unknown): boolean {
+    if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) <= NEAR;
+    if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((item, i) => near(item, b[i]));
+    if (a && b && typeof a === 'object' && typeof b === 'object') {
+        const keys = Object.keys(a as object);
+        return (
+            keys.length === Object.keys(b as object).length &&
+            keys.every((key) => near((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]))
+        );
+    }
+    return a === b;
+}
+
+function same(key: string, a: unknown, b: unknown): boolean {
+    if (key === 'quadPoints') return nearQuads(a, b);
+    return GEOMETRY.has(key) ? near(a, b) : a === b;
+}
+
+/** Whether the record still holds what PRKS wrote. Markup never writes `rect`: the engine derives it from the quads. */
 export function holdsWritten(record: EngineRecord, fields: Record<string, unknown>): boolean {
     const held = heldFields(record);
-    return Object.keys(fields).every((key) => {
-        if (!(key in held)) return true;
-        if (key === 'quadPoints') return nearQuads(held.quadPoints, fields.quadPoints);
-        return held[key] === fields[key];
-    });
+    return Object.keys(fields).every((key) => !(key in held) || same(key, held[key], fields[key]));
 }
 
 /**
@@ -243,13 +263,35 @@ function hex(value: unknown): string | undefined {
 
 const MARKUP = new Set(['highlight', 'underline', 'strikeout', 'squiggly']);
 const BOXED = new Set(['square', 'circle', 'text', 'free-text']);
+const VERTEX = new Set(['polygon', 'polyline']);
 
 function points(value: unknown): Point[] {
     if (!Array.isArray(value)) return [];
     return value.filter((p): p is Point => !!p && Number.isFinite(p.x) && Number.isFinite(p.y)).map((p) => ({ x: p.x, y: p.y }));
 }
 
-/** The engine fields for a PRKS object; null for a kind PRKS does not write. */
+/** Ink strokes as PRKS stores them: `{ points }` objects or bare point arrays. */
+function strokes(value: unknown): Point[][] {
+    if (!Array.isArray(value)) return [];
+    return value
+        .map((stroke) => points(Array.isArray(stroke) ? stroke : stroke && (stroke as { points?: unknown }).points))
+        .filter((stroke) => stroke.length);
+}
+
+/** The engine geometry fields for a kind, from a PRKS object or patch; absent fields stay absent. */
+function geometry(subtype: string, object: Record<string, unknown>): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    if (BOXED.has(subtype) && isBox(object.rect)) {
+        const r = object.rect;
+        out.rect = { x: r.origin.x, y: r.origin.y, width: r.size.width, height: r.size.height };
+    }
+    if (subtype === 'ink' && 'inkList' in object) out.inkList = strokes(object.inkList);
+    if (VERTEX.has(subtype) && 'vertices' in object) out.vertices = points(object.vertices);
+    if (!MARKUP.has(subtype) && typeof object.strokeWidth === 'number') out.strokeWidth = object.strokeWidth;
+    return out;
+}
+
+/** The engine fields for a PRKS object; null for a kind PRKS cannot write. */
 export function toDraft(object: Record<string, unknown>): Record<string, unknown> | null {
     const subtype = subtypeName(object.type);
     if (!subtype) return null;
@@ -264,22 +306,17 @@ export function toDraft(object: Record<string, unknown>): Record<string, unknown
         if (!rect) return null;
         draft.quadPoints = (segments.length ? segments : [rect]).map(boxQuad);
         draft.blendMode = blendOf(object.blendMode) ?? 'normal';
-    } else if (BOXED.has(subtype)) {
-        if (!rect) return null;
-        draft.rect = { x: rect.origin.x, y: rect.origin.y, width: rect.size.width, height: rect.size.height };
-    } else if (subtype === 'ink') {
-        const strokes = Array.isArray(object.inkList)
-            ? object.inkList.map((stroke: { points?: unknown }) => points(stroke && stroke.points)).filter((s) => s.length)
-            : [];
-        if (!strokes.length) return null;
-        draft.inkList = strokes;
+    } else if (BOXED.has(subtype) || subtype === 'ink' || VERTEX.has(subtype)) {
+        Object.assign(draft, geometry(subtype, object));
+        if (BOXED.has(subtype) && !draft.rect) return null;
+        if (subtype === 'ink' && !(draft.inkList as Point[][] | undefined)?.length) return null;
+        if (VERTEX.has(subtype) && ((draft.vertices as Point[] | undefined)?.length ?? 0) < 2) return null;
     } else {
         return null;
     }
     const color = hex(object.color) || hex(object.strokeColor);
     if (color) draft.color = color;
     if (typeof object.opacity === 'number') draft.opacity = object.opacity;
-    if (!MARKUP.has(subtype) && typeof object.strokeWidth === 'number') draft.strokeWidth = object.strokeWidth;
     return draft;
 }
 
@@ -295,11 +332,9 @@ export function toPatch(patch: Record<string, unknown>, record?: EngineRecord | 
     const segments = Array.isArray(patch.segmentRects) ? patch.segmentRects.filter(isBox) : [];
     if (segments.length) out.quadPoints = segments.map(boxQuad);
     if (!record) return out;
+    Object.assign(out, geometry(record.subtype, patch));
     const held = heldFields(record);
-    for (const key of Object.keys(out)) {
-        const same = key === 'quadPoints' ? nearQuads(out[key], held[key]) : out[key] === held[key];
-        if (same) delete out[key];
-    }
+    for (const key of Object.keys(out)) if (same(key, out[key], held[key])) delete out[key];
     return out;
 }
 

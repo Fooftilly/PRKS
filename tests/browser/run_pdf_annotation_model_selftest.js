@@ -8,7 +8,7 @@ const rootDir = path.resolve(__dirname, '../..');
 const modelPath = path.join(rootDir, 'tools/pdf-viewer/src/annotation-model.ts');
 
 const runner = `
-import { annotationId, toDraft, toPatch, toPrks } from ${JSON.stringify(modelPath)};
+import { annotationId, holdsWritten, toDraft, toPatch, toPrks } from ${JSON.stringify(modelPath)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
 const box = (x, y, width, height) => ({ origin: { x, y }, size: { width, height } });
@@ -27,6 +27,19 @@ check('free text uses the engine subtype name', toDraft({ id: 'f', type: 3, rect
 check('ink takes its strokes', toDraft({ id: 'i', type: 15, inkList: [{ points: [{ x: 1, y: 2 }, { x: 3, y: 4 }] }, { points: [] }] }).inkList,
     [[{ x: 1, y: 2 }, { x: 3, y: 4 }]]);
 check('ink without strokes is not written', toDraft({ id: 'i', type: 15, inkList: [] }), null);
+check('ink takes bare point arrays too', toDraft({ id: 'i', type: 15, inkList: [[{ x: 5, y: 6 }]] }).inkList, [[{ x: 5, y: 6 }]]);
+check('a polygon takes its vertices', toDraft({ id: 'p', type: 7, vertices: [{ x: 1, y: 1 }, { x: 4, y: 1 }, { x: 4, y: 5 }] }).vertices,
+    [{ x: 1, y: 1 }, { x: 4, y: 1 }, { x: 4, y: 5 }]);
+check('a stamp is not written', toDraft({ id: 't', type: 13, rect: box(1, 1, 1, 1) }), null);
+const square = { ref: { kind: 'objectNumber', objectNumber: 9 }, nm: 's', subtype: 'square',
+    rect: { x: 72, y: 400, width: 80, height: 40 }, strokeWidth: 1 };
+check('a moved square patches its rect', toPatch({ rect: box(10, 20, 80, 40) }, square).rect, { x: 10, y: 20, width: 80, height: 40 });
+check('an unmoved square patches nothing', toPatch({ rect: box(72, 400, 80, 40), strokeWidth: 1 }, square), {});
+const ink = { ref: { kind: 'objectNumber', objectNumber: 10 }, nm: 'i', subtype: 'ink', rect: { x: 0, y: 0, width: 1, height: 1 },
+    inkList: [[{ x: 1, y: 2 }]] };
+check('changed ink strokes patch the strokes', toPatch({ inkList: [{ points: [{ x: 3, y: 4 }] }] }, ink).inkList, [[{ x: 3, y: 4 }]]);
+check('a record that kept an older rect does not hold the written one',
+    holdsWritten(square, { rect: { x: 10, y: 20, width: 80, height: 40 } }), false);
 check('a link is not written', toDraft({ id: 'l', type: 2, rect: box(1, 1, 1, 1) }), null);
 
 const ref = { kind: 'objectNumber', objectNumber: 7, page: { objectNumber: 3 } };
