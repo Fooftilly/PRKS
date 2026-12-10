@@ -84,11 +84,13 @@ export type PdfSearchSession = {
     getActiveHitIndex: () => number;
     goToHit: (index: number) => unknown;
     revealActiveHit: () => void;
+    onActiveHitChanged: (listener: (event: { index: number; hit: unknown }) => void) => () => void;
 };
 
 /**
- * A finished search shows its active hit. EmbedPDF makes the first hit active
- * but leaves the camera alone, so the count reads 1 of N and Next goes to the second.
+ * A search shows its first hit as soon as it arrives; the count settles when
+ * the scan ends. EmbedPDF makes the first hit active but leaves the camera
+ * alone, so the count reads 1 of N and Next goes to the second.
  */
 export function searchCommitScope(session: PdfSearchSession): PdfSearchCommitScope {
     return {
@@ -100,10 +102,20 @@ export function searchCommitScope(session: PdfSearchSession): PdfSearchCommitSco
             }
             return {
                 toPromise: async () => {
-                    const result = await session.search({ text });
-                    if (result.status !== 'complete' || result.hitCount <= 0) return;
-                    if (session.getActiveHitIndex() < 0) session.goToHit(0);
-                    else session.revealActiveHit();
+                    let shown = false;
+                    const stop = session.onActiveHitChanged(({ hit }) => {
+                        if (shown || !hit) return;
+                        shown = true;
+                        session.revealActiveHit();
+                    });
+                    try {
+                        const result = await session.search({ text });
+                        if (result.status !== 'complete' || result.hitCount <= 0) return;
+                        if (session.getActiveHitIndex() < 0) session.goToHit(0);
+                        else if (!shown) session.revealActiveHit();
+                    } finally {
+                        stop();
+                    }
                 },
             };
         },
