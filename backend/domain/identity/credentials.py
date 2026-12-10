@@ -101,8 +101,8 @@ def _session_still_live(tx: Transaction, session: ValidSession, *, lifetime: Ses
 def _lock_sessions(tx: Transaction, user_id: str) -> None:
     """Lock every unrevoked session of the user, in id order, before the user row.
 
-    Authorization locks a session before its user; taking the same order here
-    keeps a password write from deadlocking with a concurrent request.
+    Authorization locks a session before its user, and two browsers can end
+    each other's sessions; one order keeps these writes from deadlocking.
     """
     tx.execute(
         "SELECT 1 FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE",
@@ -365,6 +365,7 @@ def end_own_sessions(
 
     def write(tx: Transaction) -> EndResult:
         with enter_instance_scope(tx, InstanceScope.SESSION):
+            _lock_sessions(tx, account.user_id)
             if not _session_still_live(tx, session, lifetime=lifetime):
                 return EndResult(EndOutcome.NOT_AUTHENTICATED)
             if target is None:

@@ -252,6 +252,33 @@ class PasswordChangeDomainTests(IdentityTestCase):
             thread.join(30)
         self.assertEqual([r.outcome for r in results], [credentials.ChangeOutcome.CHANGED])
 
+    def test_two_browsers_ending_each_others_session_do_not_deadlock(self) -> None:
+        first, second = self.session(), self.session()
+        real = credentials._session_still_live
+        arrived: list[object] = []
+
+        def both_or_one_waiting(*args: Any, **kwargs: Any) -> bool:
+            live = real(*args, **kwargs)
+            arrived.append(args[1])
+            # Hold this session's lock until the other request holds its own or waits on a lock.
+            self.wait_until("the other request", lambda: len(arrived) == 2 or bool(self.run_sql(
+                "SELECT 1 FROM pg_locks WHERE NOT granted"
+                " AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())")))
+            return live
+
+        def end(mine: Any, theirs: Any) -> credentials.EndResult:
+            return credentials.end_own_sessions(self.db, mine, PASSWORD, target=theirs.session_id, hasher=self.hasher)
+
+        results: list[credentials.EndResult] = []
+        with mock.patch.object(credentials, "_session_still_live", side_effect=both_or_one_waiting):
+            threads = [threading.Thread(target=lambda: results.append(end(first, second))),
+                       threading.Thread(target=lambda: results.append(end(second, first)))]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(30)
+        self.assertEqual(sorted(r.outcome.value for r in results), ["ended", "not_authenticated"])
+
     def test_a_concurrent_change_wins_and_the_other_writes_nothing(self) -> None:
         first, second = self.session(), self.session()
         barrier = threading.Barrier(2, timeout=30)
