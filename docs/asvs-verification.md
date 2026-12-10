@@ -90,15 +90,15 @@ first needs SQL execution as `prks`. Owner: #1789 (T-AUTHZ-5).
 
 | Status | L1 | L2 | Total |
 | --- | --- | --- | --- |
-| Verified | 36 | 56 | 92 |
-| Partial | 14 | 38 | 52 |
+| Verified | 35 | 54 | 89 |
+| Partial | 15 | 40 | 55 |
 | Missing | 5 | 19 | 24 |
 | N/A | 13 | 63 | 76 |
 | Not verified | 2 | 1 | 3 |
 | Planned | 0 | 6 | 6 |
 | **Total** | **70** | **183** | **253** |
 
-Of the 177 applicable rows, 92 are verified (52%). No suspected
+Of the 177 applicable rows, 89 are verified (50%). No suspected
 vulnerability was found that needs a private advisory. The gaps are missing
 hardening and missing features, all in public issues.
 
@@ -168,9 +168,9 @@ work, owner issue. "TM" points to `threat-model.md`.
 | 3.4.1 | 1 | Partial | `max-age=31536000` on every response over PRKS's own TLS (`dispatch.HSTS_VALUE`). Behind a proxy (D4) the proxy sends it | No `includeSubDomains` (exception E2); document the proxy HSTS setting in `docs/https.md` | #1786 |
 | 3.4.2 | 1 | Verified (review) | No `Access-Control-Allow-*` header anywhere; cross-origin calls are refused by Origin checks | | |
 | 3.4.3 | 2 | Verified | Global CSP: `object-src 'none'`, `base-uri 'none'`, allowlist (`dispatch.CONTENT_SECURITY_POLICY`). `tests/test_frontend_csp.py` | | |
-| 3.4.4 | 2 | Verified | `nosniff` on every response `finalize` writes and on the 503 busy answer. `tests/pg/test_server_api_freshness.py` | Uvicorn's own 400 for an unparsable head has no PRKS headers (no body content) | |
+| 3.4.4 | 2 | Partial | `nosniff` on every response `finalize` writes and on the 503 busy answer. `tests/pg/test_server_api_freshness.py` | The row covers every response. Uvicorn's own 400 for an unparsable head (before dispatch, `docs/https.md`) and responses the D4 proxy writes are not covered. Check them on a disposable D4 deployment, or propose an exception for non-renderable error responses | #1786 |
 | 3.4.5 | 2 | Verified | `Referrer-Policy: no-referrer`. `tests/pg/test_server_api_freshness.py` | | |
-| 3.4.6 | 2 | Verified | `frame-ancestors 'none'` on every response | | |
+| 3.4.6 | 2 | Partial | `frame-ancestors 'none'` on every response `finalize` writes and on the 503 busy answer | Same scope gap as 3.4.4: the pre-dispatch Uvicorn 400 and D4 proxy responses | #1786 |
 | 3.5.1 | 1 | Verified | Origin and `Sec-Fetch-Site` check on every `/api/` mutation, sign-in included (`session.origin_allowed`). `tests/pg/test_http_admission.py`, `test_http_trust.py` | | |
 | 3.5.2 | 1 | N/A | PRKS does not rely on CORS preflight; 3.5.1 applies | | |
 | 3.5.3 | 1 | Partial | Mutations use POST, PUT, PATCH, DELETE. Two GET routes fill a derived cache and fetch a URL (`/api/remote-images`, Person `profile-image`); `SameSite=Strict` keeps cross-site loads unauthenticated | Exception E4 (idempotent cache fill on GET) or require `Sec-Fetch-Site: same-origin` on those two routes | #1786 |
@@ -330,7 +330,7 @@ identity provider is added: 10.1.1, 10.1.2, 10.2.1, 10.2.2, 10.3.1 to
 | 12.1.2 | 2 | Partial | AEAD suites only (§2.2) | Same: pin explicitly | #1789 |
 | 12.1.3 | 2 | N/A | No mTLS | | |
 | 12.2.1 | 1 | Partial | HTTPS through D4 or D5; beyond a trusted network only HTTPS is supported (`SECURITY.md`) | Not enforced: a non-loopback bind without TLS or a public origin starts. Exception E1 covers loopback | #1786 |
-| 12.2.2 | 1 | Not verified | Operator supplies the certificate (`docs/https.md`) | | |
+| 12.2.2 | 1 | Not verified | Operator supplies the certificate (`docs/https.md`): the D4 Caddy example obtains a public certificate; D5 takes any PEM | Applies to an Internet-facing instance; an instance reached only on a private network or VPN may use an internal CA. State this in `docs/https.md` and verify the public trust chain of the documented D4 configuration on a disposable deployment | #1789 |
 | 12.3.1 | 2 | Partial | Outbound HTTPS for lookups and oEmbed | Three plain connections: the database (E6; `sslmode` guidance for a remote database, #1789), the D4 proxy-to-PRKS hop (E11, #1789) and user image URLs with `http` (E12, #1788) | #1789, #1788 |
 | 12.3.2 | 2 | Partial | HTTP clients: `ssl.create_default_context()` and urllib defaults verify certificates and host names. `tests/test_person_image_fetch.py` | Database client: `backend/db/config.py` passes the operator's URL to libpq, which does not verify the server certificate unless `sslmode=verify-full`. Document a verifying remote-database configuration (`sslmode=verify-full`, `sslrootcert`) and test it on a disposable TLS PostgreSQL | #1789 |
 | 12.3.3 | 2 | N/A | No internal HTTP services (GROBID #1705 would add one) | | |
@@ -348,7 +348,7 @@ identity provider is added: 10.1.1, 10.1.2, 10.2.1, 10.2.2, 10.3.1 to
 | 13.2.5 | 2 | Partial | Same | Same | #1788 |
 | 13.3.1 | 2 | Partial | Secrets by `*_FILE` and Compose secrets; secret scanning on the repository | Parser children inherit the environment (T-DOC-2) | #1785, #1789 |
 | 13.3.2 | 2 | Partial | Compose gives the admin password only to `db` | `serve`, `worker`, `migrate` and parser children share one credential | #1789, #1785 |
-| 13.4.1 | 1 | Verified | `.dockerignore` excludes `.git`; static root is `frontend/` | | |
+| 13.4.1 | 1 | Partial | Image: `.dockerignore` excludes `.git`. Release archive: built by `git archive` (`.github/workflows/release.yml`), so no `.git`. HTTP: static root is `frontend/` | A run from a Git checkout (`README.md`) keeps `.git` readable by the application process. Require the image or the release archive for a deployed instance, or propose an exception for checkout runs | #1789 |
 | 13.4.2 | 2 | Verified | No debug mode; testing paths need `--testing` and a testing database (`web_start.py`, `testing_guard.py`) | | |
 | 13.4.3 | 2 | Verified (review) | `static.serve_frontend` serves a file or the shell, never a listing | | |
 | 13.4.4 | 2 | Verified | `TRACE` is not in `dispatch.METHODS`: 501 | | |
@@ -449,10 +449,10 @@ implementation work.
 | 1 | Password policy: 15-character minimum, local common and breached list, context words; change with current password; reset | 6.1.2, 6.2.1 to 6.2.4, 6.2.11, 6.2.12, 6.4.3, 7.4.3 | T-AUTH-3, T-AUTH-7 | #1781 | P1 |
 | 2 | Session lifecycle: absolute lifetime, visible sign-out, session list and revocation, owner revocation, `__Host-` prefix, concurrency policy | 3.3.1, 3.3.3, 7.1.1, 7.1.2, 7.3.1, 7.3.2, 7.4.4, 7.4.5, 7.5.2 | T-SES-2 to T-SES-4 | #1783 | P1 |
 | 3 | Restricted processor for MuPDF, qpdf and image decoding: thumbnail render out of the web process, no secrets in child environments, memory and time limits; then OCR and LaTeX on it | 1.4.1, 5.2.1, 13.3.1, 13.3.2, 15.2.2, 5.4.3 (evaluation) | T-DOC-1, T-DOC-2, T-OCR-1, T-TEX-* | #1785 | P1 |
-| 4 | Database role separation (migration owner vs runtime), explicit TLS pins, certificate key strength, verifying database TLS, Compose hardening, credential scope | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.2 | T-AUTHZ-5, T-DB-3, T-DB-4, T-SUP-3 | #1789 | P1 |
+| 4 | Database role separation (migration owner vs runtime), explicit TLS pins, certificate key strength, verifying database TLS, Compose hardening, credential scope | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.2, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-SUP-3 | #1789 | P1 |
 | 5 | Account and membership administration with session revocation | 7.4.2, 7.4.5 | T-AUTHZ-4 | #1791 | P1 |
 | 6 | MFA (WebAuthn first) | 6.3.3, 6.4.4, 6.5.1 to 6.5.3, 7.5.1 | T-AUTH-4 | #1782 | P1 |
-| 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check, non-loopback plain-HTTP start warning | 3.2.1, 3.4.1, 3.5.4, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
+| 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check, non-loopback plain-HTTP start warning | 3.2.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
 | 8 | Security events: taxonomy, sign-in and refusal events, UTC, inventory, forwarding | 16.1.1 to 16.4.3 | T-LOG-2, T-LOG-4 | #1787 | P2 |
 | 9 | Offline data protection: trusted and restricted device modes | 14.3.1, 14.3.3, 14.1.2 | T-OFF-1, T-OFF-4 | #1784 | P2 |
 | 10 | oEmbed on the shared outbound client; boundary for Web ingestion | 1.3.6, 12.3.1 (E12), 13.2.4, 15.3.2 | T-OUT-3, T-OUT-4 | #1788 | P2 |
@@ -503,7 +503,8 @@ parallel; none of them waits for this whole list.
 - No browser was driven. Rows on the UI (6.2.6, 6.2.7, 7.4.4, 3.2.2) come
   from code review.
 - The reverse proxy chain (D4) and the operator's certificate were not
-  tested (3.5.4, 4.1.2, 4.2.1, 11.2.3, 12.2.2). These rows stay Partial until a disposable
+  tested (3.4.4, 3.4.6, 3.5.4, 4.1.2, 4.2.1, 11.2.3, 12.2.2). 12.2.2 stays
+  Not verified; the others stay Partial. These rows stay Partial until a disposable
   D4 deployment is checked end to end.
 - TLS results (§2.2) are from the build container's OpenSSL, not the
   release image.
