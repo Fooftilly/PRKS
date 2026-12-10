@@ -153,11 +153,12 @@
      *   when the viewer opens a lagging PDF with an empty managed-ID set)
      * @param {object} [options.knownAbsent] map of tombstone annotation id → revision;
      *   keys are merged into the managed seed (same role as seedManagedIds)
-     * @returns {Promise<{created:number,updated:number,deleted:number,skipped:number}>}
+     * @returns {Promise<{created:number,updated:number,deleted:number,skipped:number,held:number}>}
+     *   `held`: annotations the user changed while this pass waited; their own events record them.
      */
     async function reconcileViewerAnnotations(viewer, effectiveAnnotations, options) {
         const opts = options || {};
-        const stats = { created: 0, updated: 0, deleted: 0, skipped: 0 };
+        const stats = { created: 0, updated: 0, deleted: 0, skipped: 0, held: 0 };
         if (!viewer || typeof viewer.getAnnotations !== 'function') return stats;
         // Until the viewer lists the PDF's own annotations, a known-absent one looks deleted already.
         if (typeof viewer.whenAnnotationsLoaded === 'function') await viewer.whenAnnotationsLoaded();
@@ -261,6 +262,13 @@
                 }
                 if (semanticallyEqual(live, desired)) {
                     stats.skipped += 1;
+                    continue;
+                }
+                // A user edit made while earlier writes waited is not in `desired` yet: writing would
+                // undo it before its own event records it.
+                const now = viewerRawObjects(viewer).find((item) => annotationId(item) === id);
+                if (!now || !semanticallyEqual(now, live)) {
+                    stats.held += 1;
                     continue;
                 }
                 // Prefer update; fall back to delete+create when update is absent.

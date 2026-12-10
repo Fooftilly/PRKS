@@ -42,7 +42,7 @@ function fakeViewer(initial) {
     return {
         events,
         getAnnotations() {
-            return Array.from(store.values()).map((raw) => ({ raw }));
+            return Array.from(store.values()).map((raw) => ({ raw: JSON.parse(JSON.stringify(raw)) }));
         },
         createAnnotation(_page, ann) {
             const copy = JSON.parse(JSON.stringify(ann));
@@ -263,7 +263,29 @@ async function aRefusedEngineWriteFailsTheReconcile() {
     assert.deepEqual(order, ['engine c', 'reconciled']);
 }
 
+async function aUserEditDuringTheReconcileIsNotUndone() {
+    // The first write waits on the engine; the user edits `b` meanwhile. The
+    // projection still holds the old `b`, so writing it would undo the edit.
+    const viewer = fakeViewer([highlight('b', 'Old')]);
+    let release = () => {};
+    const create = viewer.createAnnotation.bind(viewer);
+    viewer.createAnnotation = (page, ann) => new Promise((done) => { release = done; }).then(() => create(page, ann));
+    const updates = [];
+    const update = viewer.updateAnnotation.bind(viewer);
+    viewer.updateAnnotation = (id, patch) => { updates.push(id); return update(id, patch); };
+    const running = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A'), highlight('b', 'Server')]);
+    await new Promise((done) => setImmediate(done));
+    update('b', { contents: 'Mine', custom: { prksComment: 'Mine' } });
+    release();
+    const stats = await running;
+    assert.deepEqual(updates, []);
+    assert.equal(stats.held, 1);
+    const held = viewer.getAnnotations().find((a) => a.raw.id === 'b').raw;
+    assert.equal(held.contents, 'Mine');
+}
+
 (async () => {
+    await aUserEditDuringTheReconcileIsNotUndone();
     await aRefusedEngineWriteFailsTheReconcile();
     await createUpdateIdempotent();
     await updateAndManagedDelete();

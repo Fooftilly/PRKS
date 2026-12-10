@@ -457,8 +457,14 @@ class PdfViewerNavigationTests(unittest.TestCase):
 
         query.fill("wombat lantern")
         self._wait_page(viewer, 2)
-        self.assertNotEqual(count.inner_text().strip(), "1 of 1", "the scan ended before the reader moved")
-        viewer.evaluate(_pdf_js("pdf.viewer.goToPage(5)"))
+        # One task: the scan cannot end between the check and the move.
+        scanning = viewer.evaluate(
+            _pdf_js(
+                "(root.querySelector('.prks-pdf-search__count').textContent.trim() !== '1 of 1')"
+                " && (pdf.viewer.goToPage(5), true)"
+            )
+        )
+        self.assertTrue(scanning, "the scan ended before the reader moved")
         self._wait_page(viewer, 5)
         count.filter(has_text="1 of 1").wait_for(timeout=60000)
         # prks-allow-wait-for-timeout: absence window for a jump back to the first match
