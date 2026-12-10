@@ -159,6 +159,8 @@
         const opts = options || {};
         const stats = { created: 0, updated: 0, deleted: 0, skipped: 0 };
         if (!viewer || typeof viewer.getAnnotations !== 'function') return stats;
+        // Until the viewer lists the PDF's own annotations, a known-absent one looks deleted already.
+        if (typeof viewer.whenAnnotationsLoaded === 'function') await viewer.whenAnnotationsLoaded();
 
         const isManaged = typeof opts.isManaged === 'function' ? opts.isManaged : defaultIsManaged;
         const effectiveList = Array.isArray(effectiveAnnotations) ? effectiveAnnotations : [];

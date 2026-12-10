@@ -104,7 +104,7 @@ export interface PrksPdfViewerHandle {
     undo(): void;
     redo(): void;
     getAnnotations(): PrksAnnotation[];
-    /** Resolves once the viewer lists the PDF's own annotations. Before that, getAnnotations() misses them. */
+    /** Resolves once the viewer lists the PDF's own annotations, or is destroyed. Before that, getAnnotations() misses them. */
     whenAnnotationsLoaded(): Promise<void>;
     jumpToAnnotation(annotationId: string, pageIndex?: number): void;
     /** Settles once the engine holds the change; rejects when the engine refuses it. */

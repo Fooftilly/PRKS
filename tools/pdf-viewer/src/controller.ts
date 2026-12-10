@@ -314,8 +314,9 @@ export class ViewerController {
             destroy: () => {
                 if (this.destroyed) return;
                 this.destroyed = true;
-                // A host that waits for a region must not wait for a viewer that is gone.
+                // A host that waits for a region or for the annotations must not wait for a viewer that is gone.
                 this.finishPassageRegion(null);
+                this.resolveAnnotationsLoaded();
                 this.destroyImpl();
                 this.api = null;
                 this.annotationListeners.clear();

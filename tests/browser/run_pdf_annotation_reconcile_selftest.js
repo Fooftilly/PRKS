@@ -154,6 +154,26 @@ async function knownAbsentRemovesStaleDeletedMarkup() {
     assert.deepEqual(ids, ['legacy-byte', 'link-1']);
 }
 
+async function aReconcileWaitsForThePdfsOwnAnnotations() {
+    // The viewer lists the PDF's annotations only once they are loaded.
+    const viewer = fakeViewer([highlight('deleted-ann', 'Gone', 700)]);
+    const listed = viewer.getAnnotations;
+    let loaded = false;
+    viewer.getAnnotations = () => (loaded ? listed.call(viewer) : []);
+    let release = () => {};
+    viewer.whenAnnotationsLoaded = () => new Promise((resolve) => { release = resolve; });
+    const done = globalThis.prksReconcileViewerAnnotations(viewer, [], {
+        knownAbsent: { 'deleted-ann': 3 },
+        isManaged: globalThis.prksDefaultIsManagedPdfAnnotation,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    loaded = true;
+    release();
+    const stats = await done;
+    assert.equal(stats.deleted, 1);
+    assert.deepEqual(viewer.getAnnotations().map((x) => x.raw.id), []);
+}
+
 async function acknowledgedDatesReachTheViewerAsDates() {
     // #401: acknowledged rows come through JSON, so EmbedPDF's `created` /
     // `modified` are ISO strings. A string makes the viewer's engine write
@@ -250,6 +270,7 @@ async function aRefusedEngineWriteFailsTheReconcile() {
     await writesAreProgrammatic();
     await neverTouchLink();
     await knownAbsentRemovesStaleDeletedMarkup();
+    await aReconcileWaitsForThePdfsOwnAnnotations();
     await acknowledgedDatesReachTheViewerAsDates();
     await rollbackClearsACommentTheStoredRowNeverHad();
     console.log(checks + ' checks passed');
