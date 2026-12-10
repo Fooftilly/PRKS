@@ -98,4 +98,45 @@ describe('annotation comment leave guard', () => {
     dismissWorkPdfAnnotationPopup(ctx)
     expect(pageLeaveGuard().held()).toEqual([])
   })
+
+  it('a comment whose save is still running is not discarded by a leave', async () => {
+    const ctx = owner('')
+    let finish: () => void = () => {}
+    let succeed = true
+    ;(window as { savePdfAnnotationComment?: unknown }).savePdfAnnotationComment = () =>
+      new Promise<void>((done) => {
+        finish = () => {
+          if (succeed) ctx.popup.comment = 'Long note'
+          syncWorkPdfAnnotationPopup(ctx)
+          done()
+        }
+      })
+    ;(ctx as { getResource: (name: string) => unknown }).getResource = (name: string) => name === 'pdf'
+      ? {
+          readAnnotationPopup: () => ({ ...ctx.popup, annId: 'A', epoch: 1, meta: 'Page 1', pageIndex: 0 }),
+          captureAnnotationPopupTicket: () => ({ annId: 'A', generation: 1, epoch: 1, pageIndex: 0 }),
+          annotationPopupStill: () => true,
+        }
+      : null
+    syncWorkPdfAnnotationPopup(ctx)
+    await nextTick()
+    const confirm = vi.fn(async () => false)
+    ;(window as { prksConfirmUnsavedRouteLeave?: unknown }).prksConfirmUnsavedRouteLeave = confirm
+    await type('Long note')
+    const save = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes('Save comment'))
+    save!.click()
+    await nextTick()
+    expect(await assessAnnotationCommentLeave(ctx)).toBeNull()
+    expect(confirm).not.toHaveBeenCalled()
+    expect(pageLeaveGuard().held()).toEqual([])
+
+    succeed = false
+    finish()
+    await new Promise((done) => setTimeout(done, 0))
+    expect(await assessAnnotationCommentLeave(ctx)).toEqual({
+      status: 'rejected-unsaved-edit',
+      feature: 'pdf-annotation-comment',
+    })
+    delete (window as { savePdfAnnotationComment?: unknown }).savePdfAnnotationComment
+  })
 })

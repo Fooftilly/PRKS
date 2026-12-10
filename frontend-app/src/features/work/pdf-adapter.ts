@@ -360,7 +360,7 @@ type AnnotationPopupWindow = PdfWindow & {
     ctx: WorkPdfOwner,
     text: string,
     captured: WorkPdfAnnotationPopupCapture,
-  ) => void
+  ) => Promise<void> | void
   closePdfAnnotationEditor?: (
     ctx: WorkPdfOwner,
     options: { annId: string; generation: number; reason: string },
@@ -373,11 +373,14 @@ export function intentSaveWorkPdfAnnotationComment(
   ctx: WorkPdfOwner | null | undefined,
   text: string,
   captured: WorkPdfAnnotationPopupCapture | null | undefined,
+  settled?: () => void,
 ): boolean {
   if (!ctx || !popupRuntime(ctx, captured) || !captured) return false
   const save = (globalThis as AnnotationPopupWindow).savePdfAnnotationComment
   if (typeof save !== 'function') return false
-  void save(ctx, text == null ? '' : String(text), captured)
+  void Promise.resolve(save(ctx, text == null ? '' : String(text), captured))
+    .catch(() => undefined)
+    .finally(() => settled?.())
   return true
 }
 

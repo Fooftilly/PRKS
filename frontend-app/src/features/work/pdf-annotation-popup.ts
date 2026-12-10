@@ -36,6 +36,8 @@ interface PopupSession {
   host: HTMLElement
   state: AnnotationPopupView
   draft: string
+  /** The text of a save still running: leaving then discards nothing. */
+  saving: string | null
 }
 
 const sessions = new Map<string, PopupSession>()
@@ -105,7 +107,8 @@ function commentDirty(tabId: string): boolean {
   const owner = owners.get(tabId)
   if (!session || !owner || owner.destroyed || !session.state.open) return false
   // Save trims the comment, so whitespace alone is not a change.
-  return session.draft.trim() !== session.state.comment.trim()
+  const draft = session.draft.trim()
+  return draft !== session.state.comment.trim() && draft !== session.saving
 }
 
 function syncLeaveGuard(tabId: string): void {
@@ -158,7 +161,7 @@ export function syncWorkPdfAnnotationPopup(ctx: AnnotationPopupOwner | null | un
   if (!session || session.host !== host) {
     unmount(session)
     const state = reactive(emptyView())
-    const created: PopupSession = { host, state, draft: '' }
+    const created: PopupSession = { host, state, draft: '', saving: null }
     session = created
     sessions.set(tabId, session)
     render(
@@ -179,7 +182,15 @@ export function syncWorkPdfAnnotationPopup(ctx: AnnotationPopupOwner | null | un
         },
         onSave: (text: string, ticket: WorkPdfAnnotationPopupCapture) => {
           const owner = owners.get(tabId)
-          if (owner) intentSaveWorkPdfAnnotationComment(owner, text, ticket)
+          if (!owner) return
+          const saving = text.trim()
+          const settled = () => {
+            if (created.saving === saving) created.saving = null
+            if (sessions.get(tabId) === created) syncLeaveGuard(tabId)
+          }
+          if (!intentSaveWorkPdfAnnotationComment(owner, text, ticket, settled)) return
+          created.saving = saving
+          syncLeaveGuard(tabId)
         },
         onClose: (ticket: WorkPdfAnnotationPopupCapture) => {
           const owner = owners.get(tabId)
