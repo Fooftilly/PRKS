@@ -339,3 +339,11 @@ class SessionTests(IdentityTestCase):
         self.assertEqual(sessions.end_sessions(self.db, "owner"), 0)
         self.assertEqual(sessions.end_sessions(self.db, None), 1)
         self.assertIsNone(sessions.resolve_session(self.db, theirs.token.reveal()))
+
+    def test_end_sessions_counts_only_live_sessions(self) -> None:
+        expired, live = self.new(), self.new()
+        self.run_sql("UPDATE prks.sessions SET expires_at = now() - interval '1 day' WHERE id = %s",
+                     (expired.session_id,))
+        self.assertEqual(sessions.end_sessions(self.db, "owner"), 1)
+        self.assertIsNone(sessions.resolve_session(self.db, live.token.reveal()))
+        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.sessions WHERE revoked_at IS NULL"), [{"n": 0}])

@@ -291,19 +291,25 @@ def end_sessions(db: Database, login_name: Optional[str]) -> Optional[int]:
     """
 
     def run(tx: Transaction) -> Optional[int]:
-        if login_name is None:
-            lock_unrevoked_sessions(tx, None)
-            with enter_instance_scope(tx, InstanceScope.SESSION):
-                return tx.execute(
-                    "UPDATE prks.sessions SET revoked_at = now() WHERE revoked_at IS NULL"
-                ).rowcount
-        user = tx.execute(
-            "SELECT id FROM prks.users WHERE login_key = prks.identity_key(%s)", (login_name,)
-        ).fetchone()
-        if user is None:
-            return None
-        lock_unrevoked_sessions(tx, user["id"])
-        return revoke_user_sessions(tx, user["id"])
+        user_id = None
+        if login_name is not None:
+            user = tx.execute(
+                "SELECT id FROM prks.users WHERE login_key = prks.identity_key(%s)", (login_name,)
+            ).fetchone()
+            if user is None:
+                return None
+            user_id = user["id"]
+        lock_unrevoked_sessions(tx, user_id)
+        with enter_instance_scope(tx, InstanceScope.SESSION):
+            # Expired rows are revoked too, but only live sessions are counted.
+            row = tx.execute(
+                "WITH ended AS (UPDATE prks.sessions SET revoked_at = now()"
+                " WHERE revoked_at IS NULL AND (%(user)s::text IS NULL OR user_id = %(user)s)"
+                " RETURNING expires_at)"
+                " SELECT count(*) FILTER (WHERE expires_at > clock_timestamp()) AS n FROM ended",
+                {"user": user_id},
+            ).fetchone()
+        return int(row["n"]) if row else 0
 
     return db.command(run)
 

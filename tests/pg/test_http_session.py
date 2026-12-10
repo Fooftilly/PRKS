@@ -129,7 +129,7 @@ class SessionFlowTests(HttpAuthTestCase):
         self.serve(self.settings(public_origin=("https", "prks.example", None)))
         https = {"host": "prks.example", "origin": "https://prks.example"}
         device = self.sign_in(**https).cookies["__Host-prks_login_device"]["value"]
-        self.sign_in(**https, cookies={"prks_login_device": device})
+        self.assertEqual(self.sign_in(**https, cookies={"prks_login_device": device}).status, 200)
         stored = [bytes(r["token_sha256"]) for r in self.run_sql("SELECT token_sha256 FROM prks.login_device_tokens")]
         self.assertIn(LoginDeviceToken(device).digest, stored)  # not presented, so not rotated
 

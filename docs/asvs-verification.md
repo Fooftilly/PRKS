@@ -255,7 +255,7 @@ work, owner issue. "TM" points to `threat-model.md`.
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
 | 7.1.1 | 2 | Verified | Idle (7 days) and maximum (30 days) lifetimes and their NIST SP 800-63B-4 AAL1 justification documented (`docs/login-security.md` "Session lifetime"); settings capped at 30 days. `tests/pg/test_sessions.py` | AAL2 limits MUST be reviewed with MFA (#1782) | |
-| 7.1.2 | 2 | Verified | Concurrency policy documented: any number of sessions, one for each browser; each listed and revocable on its own (`docs/login-security.md` "Concurrent sessions") | | |
+| 7.1.2 | 2 | Verified | Concurrency policy documented: any number of sessions, one for each browser (`docs/login-security.md` "Concurrent sessions"). Listing and ending one session is 7.5.2 (#1798) | | |
 | 7.1.3 | 2 | N/A | No federation | | |
 | 7.2.1 | 1 | Verified | `sessions.resolve_session` in PostgreSQL. `tests/pg/test_sessions.py` | | |
 | 7.2.2 | 1 | Verified | Dynamic reference tokens | | |
