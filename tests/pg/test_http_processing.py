@@ -468,6 +468,10 @@ class ImportAndDeleteTests(ProcessingHttpTestCase):
         ])
         self.assertEqual(results[1]["item"]["status"], "deleted")
         self.assertEqual(results[0]["work_id"], results[4]["work_id"])
+        # A batch sent again answers the Works it made and makes no more.
+        again = self.ok(self.send("POST", "/api/processing-items/import", {"item_ids": ids}))["results"]
+        self.assertEqual([(one["ok"], one["created"], one["work_id"], one["code"]) for one in again],
+                         [(one["ok"], False, one["work_id"], one["code"]) for one in results])
         for body in ({}, {"item_ids": []}, {"item_ids": [1]}, {"item_ids": ["x"] * 501}):
             with self.subTest(body=str(body)[:40]):
                 self.refused(self.send("POST", "/api/processing-items/import", body), 400, "VALIDATION_ERROR")
