@@ -191,3 +191,13 @@ Saving: the two Research Graph tests took 20.4 test-seconds per Full E2E run (CI
 | `test_status_left_the_online_save`, `test_publisher_and_location_left_the_online_save` | Merged into `test_online_save_uses_the_same_durable_queue`: one online Save of status, DOI, publisher and location, no PATCH, every field at revision 1 | SPLIT (one browser boundary) |
 
 Saving: the seven removed tests took 49.4 test-seconds per Full E2E run (CI medians). The merged test takes about 1.3 s longer locally.
+
+## Audited browser families kept in Chromium
+
+| Family | Why Chromium |
+| --- | --- |
+| `PdfAnnotationCommentEditTests` | PDF.js editor commits, the comment popup, reload and the materialized PDF |
+| Research Notes recovery and tab close, Folder reminders recovery | Reload, tab close, Web Locks, cross-tab notice and the real clipboard |
+| Work Tag conflicts (`REVISION_CONFLICT`, `TAG_MERGED`, `TAG_DELETED`, diagnostics discard) | Each outcome renders its own wording and actions in the Work editor or Settings |
+| Person Group refusals | A refusal reaches other open pages, chips and the person editor leave guard |
+| Work metadata status conflict and doi conflict, Use server, Apply my value | The field-level conflict UI and the disabled input; PG and Node own the permutations above |
