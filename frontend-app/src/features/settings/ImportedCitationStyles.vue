@@ -24,7 +24,8 @@ import { requestFailureText } from '../../api/failure-text'
 import { newRequestId } from '../../api/request-id'
 import { sendKeyedOnce, type KeyedAttempt } from '../../api/request-outcomes'
 import { importedStyles, loadImportedStyles } from '../citations/styles'
-import { settingsActiveCategory } from './navigation'
+import { settingsActiveCategory, settingsOpenCount } from './navigation'
+import { clearDialogLifecycle, setDialogLifecycle, type DialogLifecycle } from '../../modal/dialogs'
 import { NO_TEXT, t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 
@@ -90,12 +91,20 @@ async function closeHeld(): Promise<boolean> {
   return true
 }
 
+/** The Settings opening that was closed last. */
+let closedOpening = -1
+
 async function send(csl: string, file: string): Promise<void> {
+  const opening = settingsOpenCount.value
   const sent = await sendKeyedOnce(held.value?.attempt ?? null, csl, {
     send: importStyle, close: closeStyleImport, newKey: newRequestId,
   })
   if (sent.status === 'unconfirmed') {
     held.value = { attempt: sent.attempt, file }
+    if (closedOpening === opening) {
+      void closeHeld()
+      return
+    }
     error.value = sent.refusal == null
       ? () => t('settings.export.imported.unconfirmed', { file })
       : messageOf(sent.refusal)
@@ -177,7 +186,17 @@ async function remove(id: string, title: string): Promise<void> {
   emit('changed', id)
 }
 
+// The Settings shell hides instead of unmounting, and every closeModals hides it.
+const settingsClosed: DialogLifecycle = {
+  closed: () => {
+    closedOpening = settingsOpenCount.value
+    void closeHeld()
+  },
+}
+setDialogLifecycle('settings-modal', settingsClosed)
+
 onBeforeUnmount(() => {
+  clearDialogLifecycle('settings-modal', settingsClosed)
   const current = held.value
   if (current) void closeStyleImport(current.attempt.key).catch(() => undefined)
 })

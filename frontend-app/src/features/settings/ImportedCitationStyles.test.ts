@@ -1,7 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetImportedStylesForTests } from '../citations/styles'
-import { settingsActiveCategory } from './navigation'
+import { dialogsClosed, resetDialogsForTest } from '../../modal/dialogs'
+import { openSettingsToLastCategory, settingsActiveCategory } from './navigation'
 import ImportedCitationStyles from './ImportedCitationStyles.vue'
 
 const HOUSE = `custom-${'e'.repeat(32)}`
@@ -12,6 +13,7 @@ let calls: Call[]
 let styles: Array<{ id: string; title: string; created_at: string }>
 let importAnswer: { status: number; body: unknown }
 let closeAnswer: { status: number; body: unknown } | null
+let importGate: Promise<void> | null
 
 beforeEach(() => {
   resetImportedStylesForTests()
@@ -20,6 +22,7 @@ beforeEach(() => {
   styles = [{ id: HOUSE, title: 'House Style', created_at: 'x' }]
   importAnswer = { status: 201, body: { id: `custom-${'f'.repeat(32)}`, title: 'New Style', created_at: 'x' } }
   closeAnswer = null
+  importGate = null
   vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     const key = new Headers(init?.headers).get('PRKS-Request-Key')
@@ -29,6 +32,7 @@ beforeEach(() => {
       return new Response(JSON.stringify(answer.body), { status: answer.status })
     }
     if (method === 'POST') {
+      if (importGate) await importGate
       if (importAnswer.status === 201) styles = [...styles, importAnswer.body as (typeof styles)[number]]
       return new Response(JSON.stringify(importAnswer.body), { status: importAnswer.status })
     }
@@ -42,6 +46,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  resetDialogsForTest()
   settingsActiveCategory.value = 'general'
   vi.unstubAllGlobals()
   delete win.prksConfirmDestructive
@@ -219,5 +224,40 @@ describe('ImportedCitationStyles', () => {
     wrapper.unmount()
     await flushPromises()
     expect(closes()).toEqual([imports()[0].key])
+  })
+  it('closes a held import when Settings closes, and keeps it when the close fails', async () => {
+    const wrapper = mount(ImportedCitationStyles)
+    await flushPromises()
+    openSettingsToLastCategory()
+    importAnswer = LOST
+    await pick(wrapper, new File(['<style/>'], 'house.csl'))
+    const key = imports()[0].key
+    closeAnswer = LOST
+    dialogsClosed()
+    await flushPromises()
+    expect(closes()).toEqual([key])
+    expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(true)
+    closeAnswer = null
+    dialogsClosed()
+    await flushPromises()
+    expect(closes()).toEqual([key, key])
+    expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(false)
+  })
+
+  it('closes an import that is answered without confirmation after Settings closed', async () => {
+    const wrapper = mount(ImportedCitationStyles)
+    await flushPromises()
+    openSettingsToLastCategory()
+    importAnswer = LOST
+    let answer = (): void => undefined
+    importGate = new Promise((resolve) => { answer = resolve })
+    await pick(wrapper, new File(['<style/>'], 'house.csl'))
+    dialogsClosed()
+    await flushPromises()
+    expect(closes()).toEqual([])
+    answer()
+    await flushPromises()
+    expect(closes()).toEqual([imports()[0].key])
+    expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(false)
   })
 })
