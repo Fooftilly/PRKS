@@ -140,6 +140,8 @@ CREATE TABLE prks.assets (
     CHECK (canonical_annotation_set_revision >= 0),
   materialized_pdf_annotation_revision bigint NOT NULL DEFAULT 0
     CHECK (materialized_pdf_annotation_revision >= 0),
+  -- annotations of the materialized set that the stored bytes lack
+  pdf_missing_annotation_ids text[] NOT NULL DEFAULT '{}',
   captured_at      timestamptz,
   created_at       timestamptz NOT NULL DEFAULT now(),
   updated_at       timestamptz NOT NULL DEFAULT now(),

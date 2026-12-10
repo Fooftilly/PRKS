@@ -56,6 +56,8 @@ class AnnotationsSnapshot(AnnotationsState):
     items: list[PdfAnnotation]
     canonical_annotation_set_revision: int
     materialized_pdf_annotation_revision: int
+    pdf_missing_annotation_ids: list[str] = Field(
+        description="Annotations of the materialized set that the PDF bytes lack: the viewer could not draw them.")
 
 
 class Materialization(BaseModel):
@@ -67,6 +69,8 @@ class Materialization(BaseModel):
     canonical_annotation_set_revision: int
     materialized_pdf_annotation_revision: int
     stale: bool
+    pdf_missing_annotation_ids: list[str] = Field(
+        description="Annotations of the materialized set that the PDF bytes lack: the viewer could not draw them.")
     code: Optional[Literal["ANNOTATION_MATERIALIZATION_STALE"]] = Field(description="Set when stale.")
 
 
@@ -124,6 +128,8 @@ class _PdfWritten(BaseModel):
     canonical_annotation_set_revision: int
     materialized_pdf_annotation_revision: int
     stale: bool
+    pdf_missing_annotation_ids: list[str] = Field(
+        description="Annotations of the materialized set that the PDF bytes lack: the viewer could not draw them.")
 
 
 class PdfReplaced(_PdfWritten):

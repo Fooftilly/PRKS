@@ -721,9 +721,11 @@ class AnswerTests(AnnotationTestCase, WorksAnswerTestCase):
         self.answer(self.reads(), (
             {"annotations": listing, "known_absent": {"ann-hi-1": 2}, "work_id": "<W pdf>"},
             {"annotations": listing, "canonical_annotation_set_revision": 6, "items": [_NOTE_STORED, ink],
-             "known_absent": {"ann-hi-1": 2}, "materialized_pdf_annotation_revision": 0, "work_id": "<W pdf>"},
+             "known_absent": {"ann-hi-1": 2}, "materialized_pdf_annotation_revision": 0,
+             "pdf_missing_annotation_ids": [], "work_id": "<W pdf>"},
             {"canonical_annotation_set_revision": 6, "code": "ANNOTATION_MATERIALIZATION_STALE",
-             "materialized_pdf_annotation_revision": 0, "stale": True, "work_id": "<W pdf>"}))
+             "materialized_pdf_annotation_revision": 0, "pdf_missing_annotation_ids": [], "stale": True,
+             "work_id": "<W pdf>"}))
         self.answer(self.labels.show(self.listed(self.work)), [_NOTE_STORED, ink])
         work = require(work_commands.detail(self.db, self.ctx, self.work))
         self.answer(self.labels.show(json.loads(work["annotations"])), [_NOTE_STORED, ink])
@@ -755,9 +757,9 @@ class AnswerTests(AnnotationTestCase, WorksAnswerTestCase):
         self.assertEqual(self.reads(), (
             {"annotations": [], "known_absent": {}, "work_id": "<W pdf>"},
             {"annotations": [], "canonical_annotation_set_revision": 0, "items": [], "known_absent": {},
-             "materialized_pdf_annotation_revision": 0, "work_id": "<W pdf>"},
+             "materialized_pdf_annotation_revision": 0, "pdf_missing_annotation_ids": [], "work_id": "<W pdf>"},
             {"canonical_annotation_set_revision": 0, "code": None, "materialized_pdf_annotation_revision": 0,
-             "stale": False, "work_id": "<W pdf>"}))
+             "pdf_missing_annotation_ids": [], "stale": False, "work_id": "<W pdf>"}))
         self.assertIsNone(annotation_commands.snapshot(self.db, self.ctx, _MISSING_WORK))
         self.assertIsNone(annotation_commands.materialization(self.db, self.ctx, _MISSING_WORK))
         self.assertEqual(annotation_commands.annotations_json(self.db, self.ctx, _MISSING_WORK), "[]")

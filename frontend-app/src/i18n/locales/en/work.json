@@ -175,7 +175,9 @@
     "applyMine": "Apply mine",
     "readOnlyNoStorage": "Read-only · browser storage unavailable",
     "unreadable": "Read-only · the PDF's annotations could not be read",
-    "reloading": "Read-only · loading the saved annotations again"
+    "reloading": "Read-only · loading the saved annotations again",
+    "pdfIncomplete_one": "Saved · the PDF file lacks {{count}} annotation the viewer cannot draw",
+    "pdfIncomplete_other": "Saved · the PDF file lacks {{count}} annotations the viewer cannot draw"
   },
   "notes": {
     "drafting": "Drafting...",

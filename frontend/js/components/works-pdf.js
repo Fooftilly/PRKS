@@ -1708,6 +1708,11 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             } else if (runtime.annotationMutationReason === 'online_read_only') {
                 tone = 'offline';
                 label = prksI18n.t('work.annotations.readOnlyNoStorage');
+            } else if (durable && window.prksPdfAnnotationsMissingFromPdf(runtime).length) {
+                tone = 'error';
+                label = prksI18n.t('work.annotations.pdfIncomplete', {
+                    count: window.prksPdfAnnotationsMissingFromPdf(runtime).length,
+                });
             } else if (durable) {
                 tone = 'saved';
                 const t = prksFormatSyncClock(syncState.lastSuccessAt);
@@ -2526,7 +2531,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         return Object.assign(new Error('ANNOTATION_MATERIALIZATION_STALE'), { claimed: claimed });
     }
 
-    async function exportAndPersistPdfCopy(materializeRevision) {
+    /** `missing`: annotations of the claimed set the viewer could not draw, so the copy lacks them. */
+    async function exportAndPersistPdfCopy(materializeRevision, missing) {
         if (!stillLive()) return;
         const activeViewer = liveAnnotationViewer();
         if (!activeViewer || typeof activeViewer.saveCopy !== 'function') return;
@@ -2541,6 +2547,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 throw staleClaim(materializeRevision);
             }
             url += `?materialized_annotation_set_revision=${materializeRevision}`;
+            for (const id of missing || []) url += `&missing_annotation_id=${encodeURIComponent(id)}`;
         }
         const pdfRes = await prksRequest(url, {
             method: 'POST',
@@ -2803,11 +2810,13 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                         : [];
                 };
                 const matLive = liveAnnotationViewer();
+                let missing = [];
                 if (typeof window.prksReconcileViewerAnnotations === 'function' && matLive) {
-                    await window.prksReconcileViewerAnnotations(matLive, ackOnly, {
+                    const projected = await window.prksReconcileViewerAnnotations(matLive, ackOnly, {
                         isManaged: prksIsUserMarkupAnnotation,
                         knownAbsent: () => window.prksKnownAbsentPdfAnnotations(runtime),
                     });
+                    missing = (projected && projected.unshowable) || [];
                 }
                 if (!stillLive()) return;
                 if (typeof window.prksWorkHasUnresolvedPdfAnnotationOps === 'function') {
@@ -2819,7 +2828,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                         return;
                     }
                 }
-                const persisted = await exportAndPersistPdfCopy(claimed);
+                const persisted = await exportAndPersistPdfCopy(claimed, missing);
                 if (!stillLive()) return;
                 if (persisted !== true) {
                     // No bytes were written (viewer detached / empty copy):
@@ -2832,7 +2841,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                     }
                     return PDF_PASS_NOT_WRITTEN;
                 }
-                window.prksSettlePdfAnnotationExport(runtime, claimed);
+                window.prksSettlePdfAnnotationExport(runtime, claimed, missing);
                 // Do not paint ACK-only items into the sidebar here — finally
                 // restores effective ack+pending (and skips identical DOM).
                 return true;

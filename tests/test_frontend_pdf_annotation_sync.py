@@ -607,7 +607,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertLess(rethrow, export_fn.index("prksOfflineMarkEntityChanged"))
         # Cache failure must escape export so the durable success path never
         # clears the pending revision. Only STALE does that, and it does not retry.
-        pass_at = works_pdf.index("await exportAndPersistPdfCopy(claimed)")
+        pass_at = works_pdf.index("await exportAndPersistPdfCopy(claimed, missing)")
         clear_at = works_pdf.index("window.prksDropPdfAnnotationExportClaim(runtime", pass_at)
         self.assertLess(pass_at, clear_at)
         install_src = (ROOT / "frontend" / "js" / "pdf-cache-install.js").read_text(

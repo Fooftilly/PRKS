@@ -103,8 +103,10 @@ def save(db: Database, ctx: RequestContext, work_id: str, raw_json: Any, *,
 
 
 def materialize_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str,
-                    write: Writer, claimed_revision: Any) -> dict[str, Any]:
+                    write: Writer, claimed_revision: Any, missing: tuple[str, ...] = ()) -> dict[str, Any]:
     """Store the viewer's rendered PDF and make it the Work's bytes at ``claimed_revision``.
+
+    ``missing`` names the annotations of that set the viewer could not draw.
 
     One command rechecks the claim under the Work and Asset locks and adopts
     the bytes (:func:`backend.domain.annotations.materialize.commit`).
@@ -115,7 +117,8 @@ def materialize_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, 
         _raise_refused(checked)
     written = ingest.store_pdf(storage, "annotated.pdf", write, context="work-pdf-materialize")
     labels = _labels(storage, written)
-    done = _command(db, ctx, lambda scope: materialize.commit(scope, storage, work_id, written, claimed_revision))
+    done = _command(db, ctx, lambda scope: materialize.commit(scope, storage, work_id, written, claimed_revision,
+                                                                       missing))
     if isinstance(done, str):
         _raise_refused(done)
     _mention(db, ctx, work_id, labels)
@@ -126,7 +129,8 @@ def materialize_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, 
             "content_sha256": done.sha256, "byte_size": done.size,
             "export_sha256": written.source.sha256, "export_byte_size": written.source.size,
             "materialized_pdf_annotation_revision": done.revision,
-            "canonical_annotation_set_revision": done.revision, "stale": False}
+            "canonical_annotation_set_revision": done.revision, "stale": False,
+            "pdf_missing_annotation_ids": list(done.missing)}
 
 
 def replace_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str,

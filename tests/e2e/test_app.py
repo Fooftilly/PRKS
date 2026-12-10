@@ -4168,7 +4168,115 @@ class PdfUnshowableAnnotationTests(_BrowserE2E):
 
         names = [a["name"] for a in _managed_pdf_annotations(page, work_id)]
         self.assertIn(own_id, names)
+        self.assertNotIn(stamp_id, names)
         self.assertIsNotNone(_server_annotation(page, work_id, stamp_id))
+        # The bytes are current but say what they lack, and the export is not retried.
+        self.assertEqual(self._missing(page, work_id), [stamp_id])
+        self._wait_export_settled(page)
+        self._wait_status(page, "lacks 1 annotation")
+
+        self._save(page, work_id, stamp_id, None)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        self._wait_missing(page, work_id, [])
+        self._wait_export_settled(page)
+        self.assertNotIn("lacks", _sync_status_label(page))
+
+    def test_an_annotation_turned_into_a_kind_the_reader_cannot_draw_leaves_the_pdf(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        before = set(_viewer_annotation_ids(page))
+        _commit_pdf_highlight(page)
+        (own_id,) = sorted(set(_viewer_annotation_ids(page)) - before)
+        _wait_server_annotation(page, work_id, own_id)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        self.assertIn(own_id, [a["name"] for a in _managed_pdf_annotations(page, work_id)])
+
+        stamp = page.evaluate(
+            """async ([workId, id]) => {
+                const snap = await fetch('/api/works/' + workId + '/annotations-snapshot', { cache: 'no-store' })
+                    .then((r) => r.json());
+                const stored = snap.items.find((a) => a.id === id);
+                return { id, type: 13, pageIndex: stored.pageIndex, rect: stored.rect, contents: 'Now a stamp' };
+            }""",
+            [work_id, own_id],
+        )
+        self._save(page, work_id, own_id, stamp)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        self._wait_missing(page, work_id, [own_id])
+        _wait_pdf_materialized(page, work_id)
+        self._wait_export_settled(page)
+        self.assertNotIn(own_id, [a["name"] for a in _managed_pdf_annotations(page, work_id)])
+        self.assertNotIn(own_id, _viewer_annotation_ids(page))
+        self.assertEqual(_server_annotation(page, work_id, own_id)["contents"], "Now a stamp")
+        self._wait_status(page, "lacks 1 annotation")
+
+    @staticmethod
+    def _missing(page, work_id):
+        return page.evaluate(
+            """(workId) => fetch('/api/works/' + workId + '/pdf-materialization', { cache: 'no-store' })
+                .then((r) => r.json()).then((m) => m.pdf_missing_annotation_ids)""",
+            work_id,
+        )
+
+    @staticmethod
+    def _wait_missing(page, work_id, expected):
+        wait_for_async(
+            page,
+            """([workId, expected]) => fetch('/api/works/' + workId + '/pdf-materialization', { cache: 'no-store' })
+                .then((r) => r.json())
+                .then((m) => !m.stale && JSON.stringify(m.pdf_missing_annotation_ids) === JSON.stringify(expected))""",
+            arg=[work_id, expected],
+            timeout=30000,
+            message="the PDF never named the annotations it lacks",
+        )
+
+    @staticmethod
+    def _wait_export_settled(page):
+        page.wait_for_function(
+            """() => {
+                const pdf = window.prksGetFocusedTabContext().getResource('pdf');
+                const st = pdf && pdf.syncState;
+                return !!st && !st.inFlight && !st.pendingChanges
+                    && window.prksPdfAnnotationExportClaim(pdf) === null;
+            }""",
+            timeout=30000,
+        )
+
+    @staticmethod
+    def _wait_status(page, text):
+        page.wait_for_function(
+            """(text) => {
+                const ctx = window.prksGetFocusedTabContext && window.prksGetFocusedTabContext();
+                const el = ctx && ctx.root && ctx.root.querySelector('.work-annotation-sync-status__label');
+                return !!el && el.textContent.includes(text);
+            }""",
+            arg=text,
+            timeout=15000,
+        )
+
+    @staticmethod
+    def _save(page, work_id, annotation_id, annotation):
+        """A durable save of ``annotation`` (None deletes) at the revision the server holds."""
+        page.evaluate(
+            """async ([workId, id, annotation]) => {
+                const snap = await fetch('/api/works/' + workId + '/annotations-snapshot', { cache: 'no-store' })
+                    .then((r) => r.json());
+                const held = snap.annotations.find((a) => a.annotation_id === id);
+                const stored = snap.items.find((a) => a.id === id);
+                await window.prksSavePdfAnnotationDurably(
+                    workId,
+                    annotation ? { annotation_id: id, annotation } : null,
+                    { annotation_id: id, present: true, revision: held.revision, annotation: stored },
+                );
+            }""",
+            [work_id, annotation_id, annotation],
+        )
 
 
 class PdfExternalMarkupTests(_BrowserE2E):

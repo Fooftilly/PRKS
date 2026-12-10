@@ -166,12 +166,13 @@
      *   function is read together with a reader of effectiveAnnotations
      * @param {Iterable<string>|function(): Iterable<string>} [options.holdIds] ids with a user
      *   edit the host has not recorded yet; the pass writes none of them
-     * @returns {Promise<{created:number,updated:number,deleted:number,skipped:number,held:number}>}
+     * @returns {Promise<{created:number,updated:number,deleted:number,skipped:number,held:number,unshowable:string[]}>}
      *   `held`: annotations the user changed while this pass waited; their own events record them.
+     *   `unshowable`: annotations this viewer cannot draw; they stay out of the PDF.
      */
     function reconcileViewerAnnotations(viewer, effectiveAnnotations, options) {
         if (!viewer || typeof viewer.getAnnotations !== 'function') {
-            return Promise.resolve({ created: 0, updated: 0, deleted: 0, skipped: 0, held: 0 });
+            return Promise.resolve({ created: 0, updated: 0, deleted: 0, skipped: 0, held: 0, unshowable: [] });
         }
         // One pass at a time per viewer: an overlapping pass would read the other pass's writes as
         // user edits and keep them. A waiting pass gives way to a later call, whose state is newer,
@@ -394,7 +395,18 @@
                 }
                 if (cannotLoad(viewer, live, desired)) {
                     // Stays stored and listed: no write of this reader can draw it, so it neither fails the
-                    // projection nor keeps the other annotations out of the PDF.
+                    // projection nor keeps the other annotations out of the PDF. The PDF lacks it, so a
+                    // copy of another kind or page under its id goes too.
+                    if (live) {
+                        const now = viewerRawObject(viewer, id);
+                        if (now && (!semanticallyEqual(now, live) || editedSinceSubmitted(id, live))) {
+                            stats.held += 1;
+                            continue;
+                        }
+                        if (now && typeof viewer.deleteAnnotation === 'function' &&
+                            !(await write(id, () => programmatic(() => viewer.deleteAnnotation(id))))) continue;
+                        currentById.delete(id);
+                    }
                     stats.unshowable.push(id);
                     continue;
                 }

@@ -519,7 +519,7 @@
     function revisionsOf(runtime) {
         if (!runtime.annotationRevisions) {
             runtime.annotationRevisions = {
-                snapshot: null, ack: null, coherent: null, materialized: null, claim: null,
+                snapshot: null, ack: null, coherent: null, materialized: null, claim: null, missing: [],
             };
         }
         return runtime.annotationRevisions;
@@ -549,7 +549,21 @@
         }
         // The claim stays: this page's export can be committed on the server
         // and still owe the local cache and path install.
-        if (isSetRevision(materialized)) held.materialized = materialized;
+        if (isSetRevision(materialized)) {
+            held.materialized = materialized;
+            held.missing = missingIds(snap.pdf_missing_annotation_ids);
+        }
+    }
+
+    function missingIds(value) {
+        return Array.isArray(value) ? value.filter(function (id) { return typeof id === 'string' && id; }) : [];
+    }
+
+    /** The annotations the stored PDF lacks, when it holds the runtime's whole acknowledged set. */
+    function missingFromPdf(runtime) {
+        const held = revisionsOf(runtime);
+        if (!isSetRevision(held.materialized) || above(held.coherent, held.materialized)) return [];
+        return held.missing.slice();
     }
 
     function ackPredatesRuntimeSnapshot(runtime, setRevision) {
@@ -599,10 +613,14 @@
     }
 
     /** The PDF now holds ``claimed``. A newer claim stays. */
-    function settleExport(runtime, claimed) {
+    /** The server stored the export of ``claimed``, less the annotations ``missing`` names. */
+    function settleExport(runtime, claimed, missing) {
         const held = revisionsOf(runtime);
         if (held.claim === claimed) held.claim = null;
-        if (!above(held.materialized, claimed)) held.materialized = claimed;
+        if (!above(held.materialized, claimed)) {
+            held.materialized = claimed;
+            held.missing = missingIds(missing);
+        }
     }
 
     /** Forget ``claimed`` (the server refused it as stale). A newer claim stays. */
@@ -965,6 +983,7 @@
         prksPdfAnnotationExportClaim: exportClaim,
         prksPdfAnnotationClaimSuperseded: claimSuperseded,
         prksSettlePdfAnnotationExport: settleExport,
+        prksPdfAnnotationsMissingFromPdf: missingFromPdf,
         prksDropPdfAnnotationExportClaim: dropExportClaim,
         prksIsPdfAnnotationsStateShape: isAnnotationsStateShape,
         prksIsPdfAnnotationsSnapshotShape: isAnnotationsSnapshotShape,

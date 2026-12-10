@@ -13732,6 +13732,18 @@
             "description": "The set revision the bytes render: they are the viewer's annotated PDF. Left out: the bytes replace the Work's PDF."
           },
           {
+            "name": "missing_annotation_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "With a set revision, repeated: an annotation of that set the bytes lack because the viewer could not draw it."
+          },
+          {
             "name": "keep_page_labels",
             "in": "query",
             "required": false,
@@ -13792,7 +13804,7 @@
             }
           },
           "400": {
-            "description": "An invalid materialization revision, a keep_page_labels that is not true or false, a bad Content-Length (invalid_request), a body shorter than Content-Length (PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "An invalid materialization revision, a keep_page_labels that is not true or false, a missing annotation id that is malformed, sent without a revision or names no annotation of the PDF (PDF_MISSING_ANNOTATION_UNKNOWN), a bad Content-Length (invalid_request), a body shorter than Content-Length (PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -14854,6 +14866,14 @@
           "materialized_pdf_annotation_revision": {
             "title": "Materialized Pdf Annotation Revision",
             "type": "integer"
+          },
+          "pdf_missing_annotation_ids": {
+            "description": "Annotations of the materialized set that the PDF bytes lack: the viewer could not draw them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Pdf Missing Annotation Ids",
+            "type": "array"
           }
         },
         "required": [
@@ -14862,7 +14882,8 @@
           "known_absent",
           "items",
           "canonical_annotation_set_revision",
-          "materialized_pdf_annotation_revision"
+          "materialized_pdf_annotation_revision",
+          "pdf_missing_annotation_ids"
         ],
         "type": "object"
       },
@@ -18907,6 +18928,14 @@
             "title": "Stale",
             "type": "boolean"
           },
+          "pdf_missing_annotation_ids": {
+            "description": "Annotations of the materialized set that the PDF bytes lack: the viewer could not draw them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Pdf Missing Annotation Ids",
+            "type": "array"
+          },
           "code": {
             "anyOf": [
               {
@@ -18926,6 +18955,7 @@
           "canonical_annotation_set_revision",
           "materialized_pdf_annotation_revision",
           "stale",
+          "pdf_missing_annotation_ids",
           "code"
         ],
         "type": "object"
@@ -20314,6 +20344,14 @@
             "title": "Stale",
             "type": "boolean"
           },
+          "pdf_missing_annotation_ids": {
+            "description": "Annotations of the materialized set that the PDF bytes lack: the viewer could not draw them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Pdf Missing Annotation Ids",
+            "type": "array"
+          },
           "export_sha256": {
             "description": "The bytes as uploaded.",
             "title": "Export Sha256",
@@ -20333,6 +20371,7 @@
           "canonical_annotation_set_revision",
           "materialized_pdf_annotation_revision",
           "stale",
+          "pdf_missing_annotation_ids",
           "export_sha256",
           "export_byte_size"
         ],
@@ -20377,6 +20416,14 @@
             "title": "Stale",
             "type": "boolean"
           },
+          "pdf_missing_annotation_ids": {
+            "description": "Annotations of the materialized set that the PDF bytes lack: the viewer could not draw them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Pdf Missing Annotation Ids",
+            "type": "array"
+          },
           "ingest_sha256": {
             "description": "The bytes as uploaded.",
             "title": "Ingest Sha256",
@@ -20392,6 +20439,7 @@
           "canonical_annotation_set_revision",
           "materialized_pdf_annotation_revision",
           "stale",
+          "pdf_missing_annotation_ids",
           "ingest_sha256"
         ],
         "type": "object"

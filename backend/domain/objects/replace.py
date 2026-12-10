@@ -33,7 +33,8 @@ materialization or a save-confirm, is stale from then on) and
 ``materialized_pdf_annotation_revision`` says what the new bytes hold: the
 new canonical revision when the Asset has no annotations (the empty set is
 trivially embedded), else 0, so the viewer sees the bytes as stale and
-materializes the set into the new document.
+materializes the set into the new document. No annotation is missing from
+the new bytes until that materialization says so.
 
 **Page labels.** The user's page-label mapping numbered the old document's
 pages. It is dropped, so the new document shows its own labels, unless the
@@ -86,7 +87,8 @@ _SWITCH: LiteralString = """
 UPDATE prks.assets
 SET storage_locator = %(storage_locator)s, source_locator = %(source_locator)s,
     content_sha256 = %(sha256)s, ingest_sha256 = %(ingest_sha256)s, byte_size = %(size)s,
-    materialized_pdf_annotation_revision = %(materialized)s, updated_at = now()
+    materialized_pdf_annotation_revision = %(materialized)s, pdf_missing_annotation_ids = '{}',
+    updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(asset_id)s
 """
 # SQLite's lookup: full name or last name, the first match. SQLite's first is
@@ -208,4 +210,5 @@ def result(replaced: Replaced) -> dict[str, Any]:
     return {"status": "success", "work_id": replaced.work_id, "file_path": asset_content_url(replaced.asset_id, replaced.sha256),
             "content_sha256": replaced.sha256, "ingest_sha256": replaced.ingest_sha256,
             "byte_size": replaced.size, "canonical_annotation_set_revision": replaced.canonical,
-            "materialized_pdf_annotation_revision": replaced.materialized, "stale": stale}
+            "materialized_pdf_annotation_revision": replaced.materialized, "stale": stale,
+            "pdf_missing_annotation_ids": []}

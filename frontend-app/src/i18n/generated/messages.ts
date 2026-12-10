@@ -2769,6 +2769,7 @@ export interface MessageParams {
   'work.annotations.empty': never
   'work.annotations.heading': never
   'work.annotations.keepServer': never
+  'work.annotations.pdfIncomplete': { count: number }
   'work.annotations.pin': never
   'work.annotations.pinNarrow': never
   'work.annotations.pinTitle': never

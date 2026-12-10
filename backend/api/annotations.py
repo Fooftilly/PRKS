@@ -128,15 +128,27 @@ def _claimed_revision(query: dict[str, list[str]]) -> tuple[Optional[int], bool]
     return int(raw[0]), True
 
 
+def _missing_ids(query: dict[str, list[str]]) -> Optional[tuple[str, ...]]:
+    """The ``missing_annotation_id`` query values, or None when one is malformed."""
+    from backend.domain.annotations.materialize import MAX_MISSING
+
+    raw = query.get("missing_annotation_id", [])
+    if len(raw) > MAX_MISSING or any(not 1 <= len(value) <= 200 for value in raw):
+        return None
+    return tuple(dict.fromkeys(raw))
+
+
 def post_pdf(req: Request) -> Response:
     """``POST /api/works/{id}/pdf``: replace the PDF, or store the viewer's rendered annotations.
 
     The body is the PDF, streamed to storage. With the
     ``materialized_annotation_set_revision`` query parameter the bytes are
-    the viewer's rendered annotations and mark the Work materialized;
-    without it they replace the Work's PDF.
+    the viewer's rendered annotations and mark the Work materialized, less
+    the annotations each ``missing_annotation_id`` names; without it they
+    replace the Work's PDF.
     """
     from backend.domain.annotations import annotation_commands
+    from backend.domain.annotations.materialize import MISSING_UNKNOWN
     from backend.domain.objects.ingest import PdfBodyRefused, pdf_body_writer
     from backend.domain.page_labels.rules import PageLabelsRefused
     from backend.pdf.pdf_materialization import STALE_CODE
@@ -145,6 +157,9 @@ def post_pdf(req: Request) -> Response:
     claimed_set_rev, well_formed = _claimed_revision(query)
     if not well_formed:
         return json_response(req, 400, {"error": "Invalid materialization revision"})
+    missing = _missing_ids(query)
+    if missing is None or (missing and claimed_set_rev is None):
+        return json_response(req, 400, {"error": "Invalid missing annotation ids", "code": MISSING_UNKNOWN})
     keep = query.get("keep_page_labels", ["false"])
     if keep not in (["true"], ["false"]):
         return json_response(req, 400, {"error": "keep_page_labels is true or false"})
@@ -163,7 +178,7 @@ def post_pdf(req: Request) -> Response:
                                                      keep_page_labels=keep == ["true"])
         else:
             result = annotation_commands.materialize_pdf(database, ctx, objects(req), work_id, write,
-                                                         claimed_set_rev)
+                                                         claimed_set_rev, missing)
     except UploadTimedOut:
         return json_response(req, 408, {"error": "The PDF upload stalled or was too slow; send it again.",
                                         "code": "PDF_UPLOAD_TIMEOUT"})
@@ -182,6 +197,9 @@ def post_pdf(req: Request) -> Response:
         if str(e) == STALE_CODE:
             return json_response(req, 409, stale_materialization_body(
                 annotation_commands.materialization(database, ctx, work_id)))
+        if str(e) == MISSING_UNKNOWN:
+            return json_response(req, 400, {"error": "A missing annotation id names no annotation of this PDF",
+                                            "code": MISSING_UNKNOWN})
         return json_response(req, 400, {"error": "Invalid materialization revision"})
     finally:
         req.body.settimeout(previous_timeout)
@@ -259,9 +277,10 @@ ROUTES = (
     route("POST", _WORK + "/pdf", post_pdf, Body.STREAM, outcome=Outcome.UNPROTECTED, contract=Operation(
         "writeWorkPdf", "Replace a Work's PDF, or store its annotated rendering", _TAG,
         {200: ok(PdfWritten, "Stored; what the Asset now holds."),
-         400: error("An invalid materialization revision, a keep_page_labels that is not true or false, a bad "
-                    "Content-Length (invalid_request), a body shorter than Content-Length "
-                    "(PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF "
+         400: error("An invalid materialization revision, a keep_page_labels that is not true or false, a "
+                    "missing annotation id that is malformed, sent without a revision or names no annotation "
+                    "of the PDF (PDF_MISSING_ANNOTATION_UNKNOWN), a bad Content-Length (invalid_request), a "
+                    "body shorter than Content-Length (PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF "
                     "(PAGE_LABELS_UNREADABLE)."),
          404: error("No such Work, or it has no managed PDF."),
          408: error("The body stalled for 30 seconds, or did not arrive within 60 seconds plus its length at "
@@ -275,6 +294,9 @@ ROUTES = (
         params=(Param("materialized_annotation_set_revision", schema={"type": "integer", "minimum": 0},
                       description="The set revision the bytes render: they are the viewer's annotated PDF. "
                                   "Left out: the bytes replace the Work's PDF."),
+                Param("missing_annotation_id", schema={"type": "array", "items": {"type": "string"}},
+                      description="With a set revision, repeated: an annotation of that set the bytes lack "
+                                  "because the viewer could not draw it."),
                 Param("keep_page_labels", schema={"type": "boolean", "default": False},
                       description="On a replacement: keep the user's page-label mapping for the new document, "
                                   "without the ranges it has no page for. Left out or false: the mapping is "

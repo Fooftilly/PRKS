@@ -282,6 +282,23 @@ async function anAnnotationTheReaderCannotDrawIsKeptOutWithoutFailing() {
     assert.deepEqual(kind.unshowable, ['a2']);
 }
 
+async function aCopyOfAnotherKindGoesWhenTheReaderCannotDrawTheStoredOne() {
+    const viewer = fakeViewer([highlight('a', 'A'), highlight('b', 'B')]);
+    viewer.canLoadAnnotation = (ann) => ann.type !== 13;
+    const stats = await globalThis.prksReconcileViewerAnnotations(viewer,
+        [highlight('a', 'A'), { ...highlight('b', 'B'), type: 13 }]);
+    assert.deepEqual(stats.unshowable, ['b']);
+    assert.deepEqual(viewer.getAnnotations().map((x) => x.raw.id), ['a']);
+    const again = await globalThis.prksReconcileViewerAnnotations(viewer,
+        [highlight('a', 'A'), { ...highlight('b', 'B'), type: 13 }]);
+    assert.deepEqual([again.unshowable, again.deleted, again.created], [['b'], 0, 0]);
+}
+
+async function aViewerWithoutAnnotationsReportsNothingUnshowable() {
+    const stats = await globalThis.prksReconcileViewerAnnotations(null, [highlight('a', 'A')]);
+    assert.deepEqual(stats.unshowable, []);
+}
+
 async function aUserEditDuringTheReconcileIsNotUndone() {
     // The first write waits on the engine; the user edits `b` meanwhile. The
     // projection still holds the old `b`, so writing it would undo the edit.
@@ -601,6 +618,8 @@ async function aViewerDestroyedBeforeItsLoadIsNotProjected() {
     await aUserEditDuringTheReconcileIsNotUndone();
     await aRefusedEngineWriteFailsTheReconcile();
     await anAnnotationTheReaderCannotDrawIsKeptOutWithoutFailing();
+    await aCopyOfAnotherKindGoesWhenTheReaderCannotDrawTheStoredOne();
+    await aViewerWithoutAnnotationsReportsNothingUnshowable();
     await createUpdateIdempotent();
     await projectionWaitsForTheViewersOwnLoad();
     await aWaitingPassProjectsTheStateAfterTheLoad();

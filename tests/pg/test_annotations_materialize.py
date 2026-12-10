@@ -97,8 +97,10 @@ class MaterializeTestCase(AnnotationTestCase):
 
     # -- writes -----------------------------------------------------------------
 
-    def materialize(self, work_id: str, claim: Any, data: bytes = RENDERED, before: Any = None) -> dict[str, Any]:
-        return annotation_commands.materialize_pdf(self.db, self.ctx, works_fixtures.objects(self.storage), work_id, writing(data, before), claim)
+    def materialize(self, work_id: str, claim: Any, data: bytes = RENDERED, before: Any = None,
+                    missing: tuple[str, ...] = ()) -> dict[str, Any]:
+        return annotation_commands.materialize_pdf(self.db, self.ctx, works_fixtures.objects(self.storage), work_id,
+                                                   writing(data, before), claim, missing)
 
     def put(self, data: bytes) -> StoredObject:
         key = StorageKey(NAMESPACE_ASSET_OBJECTS, uuid.uuid4().hex + ".pdf")
@@ -141,7 +143,8 @@ class SuccessTests(MaterializeTestCase):
                                 "content_sha256": digest, "byte_size": len(RENDERED),
                                 "export_sha256": digest, "export_byte_size": len(RENDERED),
                                 "materialized_pdf_annotation_revision": canonical,
-                                "canonical_annotation_set_revision": canonical, "stale": False})
+                                "canonical_annotation_set_revision": canonical, "stale": False,
+                                "pdf_missing_annotation_ids": []})
         self.assertEqual(self.objects.verify(StorageKey(NAMESPACE_ASSET_OBJECTS, after["storage_locator"]), digest),
                          True)
         # Nothing was modified in place: the upload still holds its bytes, as the Asset's source.
@@ -200,6 +203,59 @@ class SuccessTests(MaterializeTestCase):
         # from a replacement after the server rewrote the bytes.
         self.assertEqual((done["export_sha256"], done["export_byte_size"]),
                          (hashlib.sha256(RENDERED).hexdigest(), len(RENDERED)))
+
+
+class MissingAnnotationTests(MaterializeTestCase):
+    """Bytes that lack annotations the viewer could not draw are current, and say what they lack."""
+
+    def missing(self, work_id: str) -> list[str]:
+        (row,) = self.sql("SELECT pdf_missing_annotation_ids AS missing FROM prks.assets WHERE work_id = %s",
+                          (work_id,))
+        return list(row["missing"])
+
+    def test_the_bytes_are_current_and_name_what_they_lack(self) -> None:
+        work_id = self.add_pdf_work()
+        self.edited(work_id)
+        self.create(work_id, annotation(id="stamp-1", type=13))
+        canonical = self.asset(work_id)["canonical"]
+        done = self.materialize(work_id, canonical, missing=("stamp-1",))
+        self.assertEqual((done["stale"], done["pdf_missing_annotation_ids"]), (False, ["stamp-1"]))
+        self.assertEqual(self.asset(work_id)["materialized"], canonical)
+        status = require(annotation_commands.materialization(self.db, self.ctx, work_id))
+        self.assertEqual((status["stale"], status["pdf_missing_annotation_ids"]), (False, ["stamp-1"]))
+        snapshot = require(annotation_commands.snapshot(self.db, self.ctx, work_id))
+        self.assertEqual(snapshot["pdf_missing_annotation_ids"], ["stamp-1"])
+        # The next export that draws every annotation clears the list.
+        self.materialize(work_id, canonical)
+        self.assertEqual(self.missing(work_id), [])
+
+    def test_an_id_that_names_no_annotation_of_the_pdf_writes_nothing(self) -> None:
+        work_id = self.add_pdf_work()
+        other = self.add_pdf_work()
+        canonical = self.edited(work_id)
+        self.create(other, annotation(id="elsewhere"))
+        before = self.asset(work_id)
+        for missing in (("nowhere",), (HIGHLIGHT["id"], "elsewhere")):
+            with self.subTest(missing=missing):
+                self.assert_refused(materialize.MISSING_UNKNOWN,
+                                    lambda missing=missing: self.materialize(work_id, canonical, missing=missing))
+                self.assertEqual(self.asset(work_id), before)
+                written = self.written()
+                self.assertEqual(self.run_command(lambda scope, written=written, missing=missing: materialize.commit(
+                    scope, self.objects, work_id, written, canonical, missing)), materialize.MISSING_UNKNOWN)
+                self.assertIn(written.working.key.name, self.claims())
+                self.settle_all()
+        self.assertEqual(self.missing(work_id), [])
+
+    def test_a_replaced_pdf_lacks_nothing_until_it_is_materialized(self) -> None:
+        work_id = self.add_pdf_work()
+        self.edited(work_id)
+        self.create(work_id, annotation(id="stamp-1", type=13))
+        self.materialize(work_id, self.asset(work_id)["canonical"], missing=("stamp-1",))
+        replaced = annotation_commands.replace_pdf(self.db, self.ctx, works_fixtures.objects(self.storage), work_id,
+                                                   writing(RENDERED + b"replaced"))
+        self.assertEqual((replaced["stale"], replaced["pdf_missing_annotation_ids"]), (True, []))
+        self.assertEqual(self.missing(work_id), [])
 
 
 class RenderingRaceTests(MaterializeTestCase):
