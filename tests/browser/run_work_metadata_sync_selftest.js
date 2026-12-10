@@ -2724,29 +2724,53 @@ async function delayedAcknowledgement() {
 
 /* ---- the other device already wrote the same value, or another page ----
  *
- * A convergent ACK (changed: false) retires the edit like any other. A
- * thumb_page conflict travels in the wire form, so Apply my value resends the
- * string the server compared, at the revision it reported.
+ * The shipped handler and the real offline reconciliation take a convergent
+ * ACK (changed: false) on a stale base: the cache moves to the server revision
+ * and the edit retires. A thumb_page conflict travels in the wire form, so
+ * Apply my value resends the string the server compared, at the revision it
+ * reported.
  */
 async function convergenceAndWireFormConflicts() {
-    const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
-    await store.saveWorkMetadataFields('W-M', { doi: 'agreed', thumb_page: '7' }, resolved(base()));
-    const reconciled = [];
+    const factory = createFakeIndexedDBFactory();
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: factory, uuid });
+    readOrder.useQueue(store);
+    await store.getOrCreateDeviceId();
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
+    await cache.putEntity('work', 'W-M', { id: 'W-M', title: 'Paper', doi: 'old', thumb_page: 2 });
+    await cache.putEntity('work-metadata-state', 'W-M', { work_id: 'W-M',
+        fields: base({ doi: { value: 'old', revision: 3 }, thumb_page: { value: '2', revision: 1 } }) });
+    const offline = createPrksOfflineRuntime({ store: cache, window: null,
+        prksRequest: async () => { throw new Error('no reads in this scenario'); } });
+    const previous = globalThis.prksOfflineReconcileWorkField;
+    globalThis.prksOfflineReconcileWorkField = offline.reconcileWorkField;
+
+    const observed = resolved(base({ doi: { value: 'old', revision: 3 }, thumb_page: { value: '2', revision: 1 } }));
+    await store.saveWorkMetadataFields('W-M', { doi: 'agreed', thumb_page: '7' }, observed);
     const conflict = { work_id: 'W-M', field: 'thumb_page', code: 'REVISION_CONFLICT',
         current_revision: 2, current_value: '4', requested_value: '7' };
-    const runtime = metaRuntime(store, async (path, init) => {
-        const body = JSON.parse(init.body);
-        if (body.payload.field === 'doi') {
-            return { ok: true, status: 200, json: async () => ack('doi', 'agreed', 1, false) };
-        }
-        return { ok: false, status: 409, json: async () => conflict };
-    }, async result => { reconciled.push(result); return true; });
-    await runtime.wake(); await settle(); runtime.stop();
+    const runtime = globalThis.createPrksSyncRuntime({ store, online: () => true,
+        handlers: { SET_WORK_METADATA_FIELD: globalThis.prksWorkMetadataSyncHandler },
+        request: async (path, init) => {
+            const body = JSON.parse(init.body);
+            if (body.payload.field === 'doi') {
+                return { ok: true, status: 200, json: async () => ack('doi', 'agreed', 4, false) };
+            }
+            return { ok: false, status: 409, json: async () => conflict };
+        } });
+    try {
+        await runtime.wake(); await settle();
+    } finally {
+        runtime.stop();
+        globalThis.prksOfflineReconcileWorkField = previous;
+        readOrder.install();
+    }
 
     const rows = await store.listOperations();
     assert.deepEqual(rows.map(r => [r.payload.field, r.status]), [['thumb_page', 'conflict']],
         'the convergent edit retired; only the real disagreement remains');
-    assert.deepEqual(reconciled.map(r => [r.field, r.changed, r.server_revision]), [['doi', false, 1]]);
+    assert.equal((await cache.getEntity('work', 'W-M')).value.doi, 'agreed');
+    assert.deepEqual((await cache.getEntity('work-metadata-state', 'W-M')).value.fields.doi,
+        { value: 'agreed', revision: 4 }, 'the cache takes the server revision');
     assert.deepEqual(rows[0].server_result, { code: 'REVISION_CONFLICT', current_revision: 2,
         current_value: '4', requested_value: '7' });
     const replacement = await store.resolveConflict(rows[0].op_id, true);
