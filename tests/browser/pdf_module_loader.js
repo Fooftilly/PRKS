@@ -18,15 +18,17 @@ const MODULE_GLOBALS = {
 };
 
 const moduleDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prks-pdf-module-'));
+const copies = new Map();
 
 /** A copy of a frontend/js module, and of each module it imports, whose site paths name the copies. */
 function copyModule(rel) {
-    const file = path.join(moduleDir, rel.replace(/\.js$/, '.mjs'));
-    if (!fs.existsSync(file)) {
+    if (!copies.has(rel)) {
+        const file = path.join(moduleDir, rel.replace(/\.js$/, '.mjs'));
+        copies.set(rel, file);
         fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, withSitePathsOnDisk(fs.readFileSync(path.join(jsDir, rel), 'utf8')));
+        fs.writeFileSync(file, withSitePathsOnDisk(fs.readFileSync(path.join(jsDir, rel), 'utf8')), { flag: 'wx' });
     }
-    return file;
+    return copies.get(rel);
 }
 
 function withSitePathsOnDisk(source) {
@@ -51,12 +53,16 @@ function loadManagedWrite() {
 function worksPdfScriptSource() {
     let source = fs.readFileSync(path.join(jsDir, 'components', 'works-pdf.js'), 'utf8');
     if (!globalThis.__prksAnnotationEdits) globalThis.__prksAnnotationEdits = loadModule('pdf-annotation-edits.js');
-    for (const [name, global] of Object.entries(MODULE_GLOBALS)) {
-        const pattern = new RegExp(`import \\{[^}]*\\} from '/js/${name.replace(/\./g, '\\.')}';\\n`);
-        const block = source.match(pattern);
-        if (!block) throw new Error(`works-pdf.js no longer imports ${name}`);
-        const names = block[0].slice(block[0].indexOf('{') + 1, block[0].indexOf('}')).split(',').map((n) => n.trim()).filter(Boolean);
-        source = source.replace(block[0], `const { ${names.join(', ')} } = globalThis.${global};\n`);
+    const replaced = new Set();
+    source = source.replace(/import \{([^}]*)\} from '\/js\/([\w.-]+)';\n/g, (line, list, name) => {
+        const global = MODULE_GLOBALS[name];
+        if (!global) return line;
+        replaced.add(name);
+        const names = list.split(',').map((n) => n.trim()).filter(Boolean);
+        return `const { ${names.join(', ')} } = globalThis.${global};\n`;
+    });
+    for (const name of Object.keys(MODULE_GLOBALS)) {
+        if (!replaced.has(name)) throw new Error(`works-pdf.js no longer imports ${name}`);
     }
     return source;
 }
