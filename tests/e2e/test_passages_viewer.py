@@ -355,6 +355,8 @@ class PassageViewerTests(unittest.TestCase):
 
         server, page, _context = self.start(
             lambda page: page.route("**/api/assets/*/pages", other_document))
+        # A capture before the reader read its document names none, so the server never answers it.
+        page.wait_for_function(_PASSAGE_SOURCE_READ)
         self.capture(page)
         refused = page.locator('[data-prks-role="work-passage-refused"]')
         refused.wait_for()
