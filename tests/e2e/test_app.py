@@ -3750,6 +3750,109 @@ class PdfAnnotationEventOwnerTests(_BrowserE2E):
         _wait_pdf_annotation_ops_drained(page, work_id)
 
 
+    def test_a_user_highlight_made_while_a_reconcile_runs_is_saved(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        page.evaluate(
+            """() => {
+                const v = %s;
+                const create = v.createAnnotation;
+                window.__heldReconcile = new Promise((release) => { window.__releaseReconcile = release; });
+                v.createAnnotation = (pageIndex, object) => window.__heldReconcile.then(() => create.call(v, pageIndex, object));
+                window.__restoreCreate = () => { v.createAnnotation = create; };
+                const rect = { origin: { x: 72, y: 640 }, size: { width: 120, height: 14 } };
+                const stored = {
+                    id: crypto.randomUUID(), type: 9, pageIndex: 0, rect, segmentRects: [rect],
+                    color: '#ffcd45', strokeColor: '#ffcd45', opacity: 1, blendMode: 1, contents: '',
+                    author: 'Reader', created: '2020-01-02T03:04:05.000Z',
+                };
+                const desired = v.getAnnotations().map((a) => a.raw).concat([stored]);
+                window.__reconcileDone = window.prksReconcileViewerAnnotations(v, desired);
+            }"""
+            % _FOCUSED_VIEWER
+        )
+        before = set(_viewer_annotation_ids(page))
+        _commit_pdf_highlight(page)
+        added = sorted(set(_viewer_annotation_ids(page)) - before)
+        self.assertEqual(len(added), 1, added)
+        try:
+            wait_for_async(
+                page,
+                "([workId, annId]) => (%s)([workId, annId]).then(row => !!row)" % _SERVER_ANNOTATION_JS,
+                arg=[work_id, added[0]],
+                timeout=30000,
+                message="the highlight made during the reconcile never reached the server",
+            )
+        finally:
+            page.evaluate(
+                """async () => {
+                    window.__restoreCreate();
+                    window.__releaseReconcile();
+                    await window.__reconcileDone;
+                }"""
+            )
+        _wait_pdf_annotation_ops_drained(page, work_id)
+
+
+class PdfAnnotationLoadOrderTests(_BrowserE2E):
+    """A stored annotation counts as shown only once the reader holds it."""
+
+    def test_a_pending_load_is_not_listed_and_a_failed_load_fails_later_writes(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        result = page.evaluate(
+            """async () => {
+                const v = %s;
+                await v.whenAnnotationsLoaded();
+                const rect = { origin: { x: 72, y: 600 }, size: { width: 160, height: 14 } };
+                const stored = (id) => ({
+                    id, type: 9, pageIndex: 0, rect, segmentRects: [rect],
+                    color: '#ffcd45', strokeColor: '#ffcd45', opacity: 1, blendMode: 1, contents: '',
+                    author: 'Reader', created: '2020-01-02T03:04:05.000Z',
+                });
+                const id = crypto.randomUUID();
+                v.beginProgrammaticAnnotationMutation();
+                const loaded = v.createAnnotation(0, stored(id));
+                const listedWhileLoading = v.getAnnotations().some((a) => a.id === id);
+                v.endProgrammaticAnnotationMutation();
+                await loaded;
+                const listedAfter = v.getAnnotations().some((a) => a.id === id);
+                // The reader already holds this name, so the engine refuses the second load.
+                v.beginProgrammaticAnnotationMutation();
+                const refused = v.createAnnotation(0, stored(id));
+                const update = v.updateAnnotation(id, { color: '#4aa3ff', strokeColor: '#4aa3ff' });
+                v.endProgrammaticAnnotationMutation();
+                const [load, write] = await Promise.allSettled([refused, update]);
+                const held = v.getAnnotations().find((a) => a.id === id);
+                return {
+                    listedWhileLoading, listedAfter, load: load.status, write: write.status,
+                    color: held ? held.raw.color : null,
+                };
+            }"""
+            % _FOCUSED_VIEWER
+        )
+        collector.console_errors[:] = [e for e in collector.console_errors if "name-conflict" not in e]
+        self.assertEqual(
+            result,
+            {
+                "listedWhileLoading": False,
+                "listedAfter": True,
+                "load": "rejected",
+                "write": "rejected",
+                "color": "#ffcd45",
+            },
+        )
+        _wait_pdf_annotation_ops_drained(page, work_id)
+
+
 class PdfAnnotationLoadFidelityTests(_BrowserE2E):
     """The managed PDF holds a loaded annotation as PRKS stored it, not as this reader would make it."""
 
