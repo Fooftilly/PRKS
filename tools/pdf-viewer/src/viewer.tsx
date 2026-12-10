@@ -294,7 +294,7 @@ function ApiBinder({
                 const before = gone && writtenGone.get(gone.id);
                 if (before) {
                     writtenGone.delete(gone.id);
-                    written.set(id, before);
+                    written.set(id, { ...before, stored: { ...before.stored, id } });
                 }
                 if (gone?.told) tell('create', id);
                 else if (gone && id !== gone.id) {

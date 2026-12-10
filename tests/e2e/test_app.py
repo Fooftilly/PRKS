@@ -3868,6 +3868,26 @@ class PdfAnnotationUndoTests(_BrowserE2E):
         )
         self.assertEqual(custom, {"prksComment": "Note", "tags": ["kept"]})
 
+        # A later kind change recreates the restored annotation under its own id, not the deleted one.
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+        ids = page.evaluate(
+            """async (id) => {
+                const v = %s;
+                // A reconcile patch carries no id.
+                const { id: _id, ...patch } = v.getAnnotation(id).raw;
+                v.beginProgrammaticAnnotationMutation();
+                let written;
+                try { written = v.updateAnnotation(id, { ...patch, type: 10 }); } finally { v.endProgrammaticAnnotationMutation(); }
+                await written;
+                return (v.getAnnotations() || []).map((a) => [String(a.id), a.raw.type]);
+            }"""
+            % _FOCUSED_VIEWER,
+            restored,
+        )
+        self.assertEqual(ids, [[restored, 10]])
+
 class PdfAnnotationLoadFidelityTests(_BrowserE2E):
     """The managed PDF holds a loaded annotation as PRKS stored it, not as this reader would make it."""
 
