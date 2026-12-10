@@ -1663,6 +1663,9 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 label = runtime.annotationMutationAllowed === true
                     ? 'Offline · editable'
                     : 'Offline · read-only';
+            } else if (runtime.annotationMutationReason === 'online_read_only') {
+                tone = 'offline';
+                label = 'Read-only · browser storage unavailable';
             } else if (durable) {
                 tone = 'saved';
                 const t = prksFormatSyncClock(syncState.lastSuccessAt);

@@ -2506,6 +2506,14 @@ class OfflineFoundationTests(unittest.TestCase):
             arg=ann_id,
             timeout=30000,
         )
+        page.wait_for_function(
+            """() => {
+                const ctx = window.prksGetFocusedTabContext();
+                const el = ctx && ctx.root && ctx.root.querySelector('.work-annotation-sync-status__label');
+                return !!el && el.textContent === 'Read-only · browser storage unavailable';
+            }""",
+            timeout=30000,
+        )
         page.unroute("**/api/works/**", refuse_pdf_save)
 
     def test_transport_failure_while_browser_stays_online_goes_offline_and_recovers(self):
