@@ -5,6 +5,7 @@ import {
     Viewer,
     useCapability,
     useDocuments,
+    useKernel,
     type PageRef,
 } from '@embedpdf/react/runtime';
 import { Stage, useStage } from '@embedpdf/react/stage';
@@ -13,6 +14,7 @@ import { SelectionClipboard, SelectionHandles, SelectionMenu, useSelection, useS
 import { AnnotationMenu, useAnnotation, useAnnotationState } from '@embedpdf/react/annotation';
 import { useHistory } from '@embedpdf/react/history';
 import { useSearch } from '@embedpdf/react/search';
+import type { AnnotationRef } from '@embedpdf/engine-core';
 import { ViewerController } from './controller';
 import { buildPlugins, createEngine, srcToOpenInput } from './plugins';
 import { PageView } from './page-view';
@@ -110,6 +112,7 @@ function ApiBinder({
     const history = useHistory();
     const interaction = useInteraction();
     const documents = useDocuments();
+    const kernel = useKernel();
     const text = useCapability(PrksTextToken);
     const annotationsReady = useAnnotationState((state) => state.status === 'ready');
     const selecting = useSelectionState((state) => state.isSelecting);
@@ -200,16 +203,25 @@ function ApiBinder({
     }, [mode, annotationsReady]);
 
     /**
-     * Writes each PRKS id as the record's /NM, so the id survives a save. The
-     * engine names a nameless create with its own UUID, and a file without
-     * names gets ids from object numbers.
+     * The document's bytes with each PRKS id as the record's /NM, so the id
+     * survives a save. The engine names a nameless create with its own UUID,
+     * and a file without names gets ids from object numbers. The names go into
+     * a copy: a write to the open document would be a step of its undo history.
      */
-    const pinNames = async () => {
-        for (const record of records()) {
+    const savedBytes = async () => {
+        const pins = records().flatMap((record) => {
             const id = remember(record);
-            if (record.nm === id) continue;
-            expectEcho(id);
-            await engineWrite(annotation.update(record.ref as never, { nm: id } as never), id, written.get(id), true);
+            return record.nm === id ? [] : [{ ref: record.ref as unknown as AnnotationRef, id }];
+        });
+        if (!pins.length) return documents.download(undefined, { mode: 'rewrite' });
+        // An incremental save keeps the object numbers the refs name.
+        const bytes = await documents.download(undefined, { mode: 'incremental' });
+        const copy = await kernel.engine.open({ kind: 'bytes', bytes });
+        try {
+            for (const { ref, id } of pins) await copy.page(ref.page).annotations.update(ref, { nm: id });
+            return await copy.download({ mode: 'rewrite' });
+        } finally {
+            await copy.close();
         }
     };
 
@@ -426,8 +438,7 @@ function ApiBinder({
                     settleSelection(null);
                 },
                 saveCopy: async () => {
-                    await pinNames();
-                    const bytes = await documents.download(undefined, { mode: 'rewrite' });
+                    const bytes = await savedBytes();
                     return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
                 },
                 readTextUnder: (pageIndex, rects) => text.readTextUnder(pageIndex, rects),

@@ -3704,6 +3704,33 @@ class PdfAnnotationUndoTests(_BrowserE2E):
         _wait_pdf_annotation_ops_drained(page, work_id)
         self.assertIsNotNone(_server_annotation(page, work_id, ann_id))
 
+    def test_one_undo_takes_back_a_saved_highlight(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        before = set(_viewer_annotation_ids(page))
+        _commit_pdf_highlight(page)
+        created = set(_viewer_annotation_ids(page)) - before
+        self.assertEqual(len(created), 1)
+        ann_id = created.pop()
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        # The materialization writes the managed PDF, with the highlight's PRKS name.
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+        names = [a["name"] for a in _managed_pdf_annotations(page, work_id)]
+        self.assertIn(ann_id, names)
+
+        page.evaluate("() => %s.undo()" % _FOCUSED_VIEWER)
+
+        page.wait_for_function(
+            "(id) => !(%s.getAnnotations() || []).some(a => String(a.id) === id)" % _FOCUSED_VIEWER,
+            arg=ann_id,
+            timeout=10000,
+        )
+
 
 class PdfAnnotationLoadFidelityTests(_BrowserE2E):
     """The managed PDF holds a loaded annotation as PRKS stored it, not as this reader would make it."""
