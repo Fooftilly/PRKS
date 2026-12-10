@@ -36,9 +36,8 @@ updates:
     patterns: ["*"]
     cooldown:
       default-days: 7
-    # EmbedPDF 3.x is a re-architecture (headless kernel, renamed plugins,
-    # no 3.x scroll/viewport/zoom yet) and the viewer patches are pinned to
-    # 2.15.1: a deliberate migration, not a Dependabot bump.
+    # A major EmbedPDF release changes the headless API: a deliberate
+    # viewer migration, not a Dependabot bump.
     ignore:
       - dependency-name: "@embedpdf/*"
         update-types: ["version-update:semver-major"]

@@ -8,6 +8,7 @@ deleted one reads as the Library default.
 
 from __future__ import annotations
 
+import uuid
 from pathlib import Path
 
 from backend.domain.works import custom_citation_styles
@@ -46,6 +47,32 @@ class CitationStyleRouteTests(ServerApiTestCase):
         self.refused(self.send("DELETE", f"/api/citation-styles/{ieee['id']}"), 404)
         self.refused(self.get("/api/citation-styles/apa"), 404)
         self.assertEqual([s["title"] for s in self.ok(self.get("/api/citation-styles"))["styles"]], ["Zeta House"])
+
+    def keyed(self, csl: str, key: str):
+        return self.send("POST", "/api/citation-styles", {"csl": csl}, headers=[("PRKS-Request-Key", key)])
+
+    def close(self, key: str) -> dict:
+        return self.ok(self.send("POST", f"/api/request-outcomes/{key}/close"))
+
+    def test_a_keyed_import_answers_its_first_import_again(self) -> None:
+        key = str(uuid.uuid4())
+        first = self.ok(self.keyed(style("Once"), key), 201)
+        self.assertEqual(self.ok(self.keyed(style("Once"), key)), first)
+        self.assertEqual([s["title"] for s in self.ok(self.get("/api/citation-styles"))["styles"]], ["Once"])
+        self.assertEqual(self.refused(self.keyed(style("Other"), key), 409)["code"], "REQUEST_KEY_REUSED")
+        self.assertEqual(self.close(key), {"request_key": key, "outcome": "committed",
+                                           "route": "POST /api/citation-styles", "response": first})
+
+    def test_a_closed_key_imports_nothing(self) -> None:
+        key = str(uuid.uuid4())
+        self.assertEqual(self.close(key), {"request_key": key, "outcome": "closed"})
+        self.assertEqual(self.refused(self.keyed(style("Late"), key), 409)["code"], "REQUEST_CLOSED")
+        self.assertEqual(self.ok(self.get("/api/citation-styles")), {"styles": []})
+
+    def test_a_refused_import_leaves_its_key_unused(self) -> None:
+        key = str(uuid.uuid4())
+        self.refused(self.keyed("not xml at all", key), 400)
+        self.assertEqual(self.close(key), {"request_key": key, "outcome": "closed"})
 
     def test_a_file_that_is_not_an_independent_csl_style_is_refused_with_its_reason(self) -> None:
         dependent = style(info='<link href="http://www.zotero.org/styles/apa" rel="independent-parent"/>')

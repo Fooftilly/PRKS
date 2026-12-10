@@ -562,13 +562,11 @@
     }
 }
 
-.prks-pdf-stage .ep-viewport,
 .prks-pdf-viewport {
     position: relative;
     height: 100%;
     min-height: 0;
-    overflow: auto;
-    overscroll-behavior: contain;
+    overflow: hidden;
     background: var(--pdf-pane-chrome-light, #dfe3e9);
 }
 
@@ -585,10 +583,15 @@
     isolation: isolate;
 }
 
+.prks-pdf-stage-view {
+    height: 100%;
+}
+
 .prks-pdf-page {
+    position: absolute;
+    inset: 0;
     background: #fff;
     box-shadow: 0 0 0 1px var(--border, #e2e8f0);
-    touch-action: none;
 }
 
 .prks-pdf-render-image {

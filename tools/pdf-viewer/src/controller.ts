@@ -23,9 +23,10 @@ type ReadyApi = {
     undo: () => void;
     redo: () => void;
     getAnnotations: () => PrksAnnotation[];
+    getAnnotation: (annotationId: string) => PrksAnnotation | null;
     jumpToAnnotation: (annotationId: string, pageIndex?: number) => void;
-    updateAnnotation: (annotationId: string, patch: Record<string, unknown>) => void;
-    createAnnotation: (pageIndex: number, annotation: Record<string, unknown>) => void;
+    updateAnnotation: (annotationId: string, patch: Record<string, unknown>) => Promise<void>;
+    createAnnotation: (pageIndex: number, annotation: Record<string, unknown>) => Promise<void>;
     deleteAnnotation: (id: string) => Promise<void>;
     selectAnnotation: (id: string) => void;
     deselectAnnotation: () => void;
@@ -57,15 +58,15 @@ type SearchChrome = {
 export class ViewerController {
     readonly ready: Promise<void>;
     private resolveReady!: () => void;
-    readonly annotationsLoaded: Promise<void>;
-    private resolveAnnotationsLoaded!: () => void;
-    private rejectAnnotationsLoaded!: (err: Error) => void;
+    private annotationLoad: { status: 'loading' | 'ready' } | { status: 'failed'; error: Error } = { status: 'loading' };
+    private annotationWaiters: { resolve: () => void; reject: (error: Error) => void }[] = [];
     private rejectReady!: (err: Error) => void;
     private api: ReadyApi | null = null;
     private annotationListeners = new Set<(event: PrksAnnotationEvent) => void>();
     private destroyed = false;
     private failed = false;
     private destroyImpl: () => void = () => {};
+    private errorSink: ((error: Error) => void) | undefined;
     /** Nestable depth: create/update/delete may run while user input is locked. */
     private programmaticMutationDepth = 0;
     private searchDriver: PrksPdfSearchDriver | null = null;
@@ -78,7 +79,6 @@ export class ViewerController {
         applySettlement: () => {},
     };
     private outlineChrome: { onSearchPresented: () => void } = { onSearchPresented: () => {} };
-    private cancelInitialPage: () => void = () => {};
     private drawerOpen = false;
     private drawerChrome: { setOpen: (open: boolean) => void } = { setOpen: () => {} };
     private pageLabels: unknown = null;
@@ -100,20 +100,51 @@ export class ViewerController {
             this.resolveReady = resolve;
             this.rejectReady = reject;
         });
-        this.annotationsLoaded = new Promise((resolve, reject) => {
-            this.resolveAnnotationsLoaded = resolve;
-            this.rejectAnnotationsLoaded = reject;
-        });
-        // Rejected on destroy even when no projection waits for it.
-        this.annotationsLoaded.catch(() => {});
+    }
+
+    /** Settles once the annotations are listed, or rejects while they could not load. */
+    whenAnnotationsLoaded(): Promise<void> {
+        const load = this.annotationLoad;
+        if (load.status === 'failed') return Promise.reject(load.error);
+        if (this.destroyed) return Promise.reject(new Error('viewer destroyed'));
+        if (load.status === 'ready') return Promise.resolve();
+        return new Promise((resolve, reject) => this.annotationWaiters.push({ resolve, reject }));
+    }
+
+    markAnnotationsLoading() {
+        this.annotationLoad = { status: 'loading' };
     }
 
     markAnnotationsLoaded() {
-        this.resolveAnnotationsLoaded();
+        this.annotationLoad = { status: 'ready' };
+        this.settleAnnotationWaiters((waiter) => waiter.resolve());
     }
 
-    failAnnotationsLoaded() {
-        this.rejectAnnotationsLoaded(Object.assign(new Error('annotations unreadable'), { code: 'ANNOTATIONS_UNREADABLE' }));
+    markAnnotationsFailed(error: Error) {
+        this.annotationLoad = { status: 'failed', error };
+        this.settleAnnotationWaiters((waiter) => waiter.reject(error));
+    }
+
+    /** Follows the engine's annotation status for the document. */
+    applyAnnotationStatus(status: string | undefined) {
+        if (status === 'ready') {
+            this.markAnnotationsLoaded();
+        } else if (status === 'error' || status === 'forbidden') {
+            // An empty list here would read as "the PDF has no annotations".
+            const error = Object.assign(new Error(`The reader could not list the PDF's annotations (${status})`), {
+                code: 'ANNOTATIONS_UNREADABLE',
+            });
+            this.markAnnotationsFailed(error);
+            this.reportError(error);
+        } else {
+            this.markAnnotationsLoading();
+        }
+    }
+
+    private settleAnnotationWaiters(settle: (waiter: { resolve: () => void; reject: (error: Error) => void }) => void) {
+        const waiters = this.annotationWaiters;
+        this.annotationWaiters = [];
+        waiters.forEach(settle);
     }
 
     setUserMutationEnabled(enabled: boolean) {
@@ -214,15 +245,6 @@ export class ViewerController {
         done(region);
     }
 
-    bindInitialPageRestore(cancel: () => void) {
-        this.cancelInitialPage = cancel;
-    }
-
-    /** An explicit jump wins over the last-page restore, which keeps retrying for a few seconds. */
-    cancelInitialPageRestore() {
-        this.cancelInitialPage();
-    }
-
     bindOutlineChrome(chrome: { onSearchPresented: () => void }) {
         this.outlineChrome = chrome;
     }
@@ -302,11 +324,20 @@ export class ViewerController {
         this.resolveReady();
     }
 
+    setErrorSink(sink: ((error: Error) => void) | undefined) {
+        this.errorSink = sink;
+    }
+
+    /** A user action that failed after the viewer was ready. */
+    readonly reportError = (error: unknown) => {
+        this.errorSink?.(error instanceof Error ? error : new Error(String(error)));
+    };
+
     fail(err: Error) {
         if (this.destroyed || this.api || this.failed) return;
         this.failed = true;
         this.rejectReady(err);
-        this.rejectAnnotationsLoaded(err);
+        this.markAnnotationsFailed(err);
     }
 
     emitAnnotation(event: PrksAnnotationEvent) {
@@ -323,9 +354,10 @@ export class ViewerController {
             destroy: () => {
                 if (this.destroyed) return;
                 this.destroyed = true;
-                // A host that waits for a region must not wait for a viewer that is gone.
+                // A host that waits for a region or for the annotations must not wait for a viewer that is gone.
                 this.finishPassageRegion(null);
-                this.rejectAnnotationsLoaded(new Error('viewer destroyed'));
+                const gone = new Error('viewer destroyed');
+                this.settleAnnotationWaiters((waiter) => waiter.reject(gone));
                 this.destroyImpl();
                 this.api = null;
                 this.annotationListeners.clear();
@@ -345,10 +377,7 @@ export class ViewerController {
             zoomOut: () => need().zoomOut(),
             fitWidth: () => need().fitWidth(),
             fitPage: () => need().fitPage(),
-            goToPage: (pageNumber) => {
-                this.cancelInitialPageRestore();
-                need().goToPage(pageNumber);
-            },
+            goToPage: (pageNumber) => need().goToPage(pageNumber),
             getCurrentPage: () => (this.api ? this.api.getCurrentPage() : 1),
             getPageCount: () => (this.api ? this.api.getPageCount() : 0),
             setInteractionMode: (mode) => need().setInteractionMode(mode),
@@ -357,7 +386,8 @@ export class ViewerController {
             undo: () => need().undo(),
             redo: () => need().redo(),
             getAnnotations: () => (this.api ? this.api.getAnnotations() : []),
-            whenAnnotationsLoaded: () => this.annotationsLoaded,
+            getAnnotation: (id) => (this.api ? this.api.getAnnotation(id) : null),
+            whenAnnotationsLoaded: () => this.whenAnnotationsLoaded(),
             jumpToAnnotation: (id, pageIndex) => need().jumpToAnnotation(id, pageIndex),
             updateAnnotation: (id, patch) => need().updateAnnotation(id, patch),
             createAnnotation: (pageIndex, annotation) => need().createAnnotation(pageIndex, annotation),

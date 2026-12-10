@@ -1039,10 +1039,13 @@ function prksViewerProgrammaticDelete(viewer, annId) {
     }
     const useProg = typeof viewer.beginProgrammaticAnnotationMutation === 'function' &&
         typeof viewer.endProgrammaticAnnotationMutation === 'function';
+    // The viewer reads the bracket when called; holding it across the wait would mark user writes as PRKS's.
     if (useProg) viewer.beginProgrammaticAnnotationMutation();
-    return Promise.resolve(viewer.deleteAnnotation(String(annId))).finally(function () {
+    try {
+        return Promise.resolve(viewer.deleteAnnotation(String(annId)));
+    } finally {
         if (useProg) viewer.endProgrammaticAnnotationMutation();
-    });
+    }
 }
 
 function prksViewerProgrammaticUpdate(viewer, annId, patch) {
@@ -1297,7 +1300,12 @@ window.savePdfAnnotationComment = async function (ctx, text, captured) {
         if (typeof pdf.noteAnnotationEditAttempt === 'function') {
             pdf.noteAnnotationEditAttempt(ticket.annId, val);
         }
-        viewer.updateAnnotation(ticket.annId, patch);
+        await viewer.updateAnnotation(ticket.annId, patch);
+        if (owner && owner.destroyed) return;
+        if (pdf.viewer !== viewer) {
+            prksReportPdfAnnotationEditNotSaved(pdf, ticket.annId, val);
+            return;
+        }
         // The viewer gate can refuse the update without throwing. Keep the
         // popup draft and say so rather than showing the text as saved.
         const applied = prksFindViewerAnnotation(viewer, ticket.annId);
@@ -1305,6 +1313,14 @@ window.savePdfAnnotationComment = async function (ctx, text, captured) {
             prksReportPdfAnnotationEditNotSaved(pdf, ticket.annId, val);
             return;
         }
+        // The popup draft stays unsaved, and leaving keeps asking, until the
+        // durable queue holds the edit: the viewer alone loses it on close.
+        if (typeof pdf.whenAnnotationEditRecorded === 'function' &&
+            !(await pdf.whenAnnotationEditRecorded(ticket.annId))) {
+            return;
+        }
+        if (owner && owner.destroyed) return;
+        if (!prksAnnotationPopupGenerationCurrent(owner, ticket)) return;
         if (typeof pdf.annotationPopupStill === 'function' && pdf.annotationPopupStill(ticket)) {
             if (typeof pdf.noteAnnotationPopupComment === 'function' &&
                 pdf.noteAnnotationPopupComment(ticket, val)) {
@@ -1560,6 +1576,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
     // Comment edits the viewer took whose committed event (which enqueues
     // their durable write) has not arrived yet: id -> { comment, timer }.
     const uncommittedEdits = new Map();
+    runtime.unrecordedAnnotationEditIds = function () { return newerEditIds(); };
 
     // An edit the viewer shows that is not yet in the durable queue.
     function localEditUnrecorded() {
@@ -2008,6 +2025,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
     // annotation ops exist (pending local intent is not adoption authority).
     if (isOnlineRuntime() && typeof viewer.getAnnotations === 'function') {
         try {
+            // A viewer can be ready before it lists the PDF's own annotations: adopting then sends none.
+            if (typeof viewer.whenAnnotationsLoaded === 'function') await viewer.whenAnnotationsLoaded();
             let adoptBlocked = window.prksPdfAnnotationBytesBehind(runtime);
             if (!adoptBlocked &&
                 typeof window.prksWorkHasUnresolvedPdfAnnotationOps === 'function') {
@@ -2655,29 +2674,11 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 ? window.prksEffectiveWorkAnnotations(ackOnly, String(workId))
                 : ackOnly;
         };
-        // Annotations with a newer edit still to be recorded keep what the
-        // viewer shows: that write reads the viewer when it runs (#401).
-        // Only the viewer projection holds them; the list stays on stored
-        // state.
-        const projected = function () {
-            const effective = effectiveNow();
-            const holdIds = (opts && opts.holdIds) || newerEditIds();
-            if (holdIds.size === 0) return effective;
-            const held = effective.filter(function (row) {
-                const id = typeof window.prksPdfAnnotationCanonicalId === 'function'
-                    ? window.prksPdfAnnotationCanonicalId(row)
-                    : row && row.id;
-                return !(id != null && holdIds.has(String(id)));
-            });
-            holdIds.forEach(function (id) {
-                const live = prksFindViewerAnnotation(activeViewer, id);
-                if (live) held.push(live);
-            });
-            return held;
-        };
         if (typeof window.prksReconcileViewerAnnotations === 'function') {
-            await window.prksReconcileViewerAnnotations(activeViewer, projected, {
+            await window.prksReconcileViewerAnnotations(activeViewer, effectiveNow, {
                 isManaged: prksIsUserMarkupAnnotation,
+                // An edit still to be recorded keeps what the viewer shows: its write reads the viewer when it runs (#401).
+                holdIds: (opts && opts.holdIds) || newerEditIds,
                 knownAbsent: () => window.prksKnownAbsentPdfAnnotations(runtime),
             });
         } else if (required) {
@@ -3228,10 +3229,12 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
 
     function noteUncommittedEdit(id, comment) {
         forgetUncommittedEdit(id);
-        const entry = { comment: comment, timer: null };
+        const entry = { comment: comment, timer: null, settle: null, settled: null };
+        entry.settled = new Promise(function (resolve) { entry.settle = resolve; });
         entry.timer = setTimeout(function () {
             if (uncommittedEdits.get(id) !== entry) return;
             uncommittedEdits.delete(id);
+            entry.settle();
             if (!stillLive()) return;
             runtime.reportAnnotationEditNotSaved(id, comment);
         }, UNCOMMITTED_EDIT_TIMEOUT_MS);
@@ -3244,7 +3247,22 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         if (!entry) return;
         clearTimeout(entry.timer);
         uncommittedEdits.delete(id);
+        entry.settle();
     }
+
+    // Whether the durable queue now holds the viewer's edits of `annId`:
+    // their committed events arrived and their writes ran without a failure.
+    runtime.whenAnnotationEditRecorded = async function (annId) {
+        const id = String(annId || '');
+        let entry;
+        while ((entry = uncommittedEdits.get(id))) await entry.settled;
+        let queued;
+        do {
+            queued = runtime._annotationDurableWriteChain;
+            await queued;
+        } while (queued !== runtime._annotationDurableWriteChain);
+        return stillLive() && !localSaveFailures.has(id);
+    };
 
     function countQueuedWrite(id, delta) {
         const n = (queuedWriteIds.get(id) || 0) + delta;
@@ -3497,12 +3515,6 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         if (!stillLive()) return;
         if (evt && evt.committed === true && evt.annotationId != null) {
             forgetUncommittedEdit(String(evt.annotationId));
-        }
-        const eventViewer = liveAnnotationViewer();
-        // Reconcile create/update/delete must not look like user mutations.
-        if (typeof window.prksViewerIsReconcilingAnnotations === 'function' &&
-            window.prksViewerIsReconcilingAnnotations(eventViewer)) {
-            return;
         }
         if (!evt || evt.committed !== true) return;
         if (evt.kind !== 'create' && evt.kind !== 'update' && evt.kind !== 'delete') return;

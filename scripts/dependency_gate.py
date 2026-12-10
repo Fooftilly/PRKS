@@ -140,7 +140,9 @@ REGISTERED_VENDOR_RUNTIME_FILES = (
     *CSL_VENDOR_FILES,
     "prks-pdf-viewer/prks-pdf-viewer.js",
     "prks-pdf-viewer/prks-pdf-viewer.css",
-    "prks-pdf-viewer/pdfium.wasm",
+    "prks-pdf-viewer/embedpdf.wasm",
+    "prks-pdf-viewer/embedpdf-worker.js",
+    "prks-pdf-viewer/encoder-worker.js",
 )
 
 
@@ -322,7 +324,7 @@ def parse_version_file(text: str) -> dict[str, str]:
         if ":" in line:
             key, _, val = line.partition(":")
             data[key.strip().lower()] = val.strip()
-    # pdf-viewer VERSION uses "embedpdf 2.15.1" style
+    # pdf-viewer VERSION uses "embedpdf 3.6.0" style
     for line in lines:
         parts = line.split()
         if len(parts) == 2 and parts[0] in ("embedpdf", "react", "react-dom", "fontFallback"):
@@ -431,7 +433,9 @@ def validate_pdf_viewer_vendor(repo_root: Path | None = None) -> GateResult:
     mapping = {
         "js": "prks-pdf-viewer.js",
         "css": "prks-pdf-viewer.css",
-        "wasm": "pdfium.wasm",
+        "wasm": "embedpdf.wasm",
+        "worker": "embedpdf-worker.js",
+        "encoderWorker": "encoder-worker.js",
     }
     vendor_dir = root / "frontend" / "vendor" / "prks-pdf-viewer"
     for key, filename in mapping.items():
@@ -680,14 +684,19 @@ def build_dependency_manifest(repo_root: Path | None = None) -> dict[str, Any]:
     )
 
     pdf_pkg = load_json(root / "tools" / "pdf-viewer" / "package.json")
-    embed = pdf_pkg["dependencies"]["@embedpdf/core"]
+    embed = pdf_pkg["dependencies"]["@embedpdf/react"]
+    pdf_build = root / "frontend" / "vendor" / "prks-pdf-viewer" / "BUILD-MANIFEST.json"
+    pdf_chunks = sorted(load_json(pdf_build).get("chunks") or {}) if pdf_build.is_file() else []
     add(
         "prks-pdf-viewer",
         embed,
         [
             "prks-pdf-viewer/prks-pdf-viewer.js",
             "prks-pdf-viewer/prks-pdf-viewer.css",
-            "prks-pdf-viewer/pdfium.wasm",
+            "prks-pdf-viewer/embedpdf.wasm",
+            "prks-pdf-viewer/embedpdf-worker.js",
+            "prks-pdf-viewer/encoder-worker.js",
+            *(f"prks-pdf-viewer/chunks/{name}" for name in pdf_chunks),
         ],
         "npm:tools/pdf-viewer",
     )

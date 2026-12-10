@@ -2722,9 +2722,16 @@ def _pdf_selection_geometry(page, band=None):
             const pageEl = viewer && viewer.querySelector('.prks-pdf-page');
             const vp = viewer && viewer.querySelector('.prks-pdf-viewport');
             if (!pageEl || !vp) return;
-            const host = pageEl.firstElementChild instanceof Element ? pageEl.firstElementChild : pageEl;
-            const yOnPage = host.offsetHeight * band.fy;
-            vp.scrollTop = Math.max(0, yOnPage - vp.clientHeight * 0.35);
+            const hr = pageEl.getBoundingClientRect();
+            const vr = vp.getBoundingClientRect();
+            const deltaY = hr.top + hr.height * band.fy - (vr.top + vr.height * 0.35);
+            viewer.querySelector('.prks-pdf-stage-view').dispatchEvent(new WheelEvent('wheel', {
+                deltaY,
+                bubbles: true,
+                cancelable: true,
+                clientX: vr.left + vr.width / 2,
+                clientY: vr.top + vr.height / 2,
+            }));
         }""",
         band,
     )
@@ -2734,8 +2741,7 @@ def _pdf_selection_geometry(page, band=None):
             const pageEl = viewer && viewer.querySelector('.prks-pdf-page');
             const vp = viewer && viewer.querySelector('.prks-pdf-viewport');
             if (!pageEl || !vp) return false;
-            const host = pageEl.firstElementChild instanceof Element ? pageEl.firstElementChild : pageEl;
-            const hr = host.getBoundingClientRect();
+            const hr = pageEl.getBoundingClientRect();
             const vr = vp.getBoundingClientRect();
             const y = hr.top + hr.height * band.fy;
             return y >= vr.top + 8 && y <= vr.bottom - 8;
@@ -2748,9 +2754,8 @@ def _pdf_selection_geometry(page, band=None):
             const viewer = document.querySelector('[data-prks-role="pdf-viewer"]');
             const pageEl = viewer && viewer.querySelector('.prks-pdf-page');
             if (!viewer || !pageEl) return { error: 'missing page' };
-            const host = pageEl.firstElementChild instanceof Element ? pageEl.firstElementChild : pageEl;
             const vp = viewer.querySelector('.prks-pdf-viewport') || viewer;
-            const hr = host.getBoundingClientRect();
+            const hr = pageEl.getBoundingClientRect();
             const vr = vp.getBoundingClientRect();
             const clampX = (x) => Math.min(Math.max(x, vr.left + 6), vr.right - 6);
             const clampY = (y) => Math.min(Math.max(y, vr.top + 6), vr.bottom - 6);
@@ -2789,7 +2794,7 @@ def _commit_pdf_highlight(page, band=None):
             return b && b.getAttribute('aria-pressed') === 'true';
         }"""
     )
-    before = _viewer_annotation_count(page)
+    before = _viewer_annotation_ids(page)
     geo = _pdf_selection_geometry(page, band)
     page.mouse.move(geo["sx"], geo["sy"])
     page.mouse.down()
@@ -2806,12 +2811,16 @@ def _commit_pdf_highlight(page, band=None):
     highlight = popup.locator("[aria-label='Highlight']")
     highlight.wait_for(state="visible")
     highlight.click()
+    # The viewer selects the new highlight once the engine holds it; a test
+    # that closes its popup before then would see it open again.
     page.wait_for_function(
-        """(n) => {
+        """(known) => {
             const ctx = window.prksGetFocusedTabContext && window.prksGetFocusedTabContext();
             const pdf = ctx && ctx.getResource ? ctx.getResource('pdf') : null;
             const v = pdf && pdf.viewer;
-            return !!(v && v.getAnnotations && v.getAnnotations().length > n);
+            if (!(v && v.getAnnotations && v.getAnnotations().length > known.length)) return false;
+            const anchor = ctx.root.querySelector('[data-prks-role="pdf-annotation-anchor"]');
+            return !!anchor && !known.includes(anchor.getAttribute('data-prks-annotation-id'));
         }""",
         arg=before,
         timeout=10000,
@@ -3240,8 +3249,27 @@ _WAIT_PDF_DURABLE_JS = """() => {
 }"""
 
 
+_PDF_DURABLE_STATE_JS = """() => {
+    const ctx = window.prksGetFocusedTabContext && window.prksGetFocusedTabContext();
+    const pdf = ctx && ctx.getResource ? ctx.getResource('pdf') : null;
+    return pdf && {
+        mode: pdf.mode, baseReady: pdf.annotationBaseReady, durable: pdf.annotationMutationDurable,
+        allowed: pdf.annotationMutationAllowed, reason: pdf.annotationMutationReason,
+        bridgeReady: pdf.annotationDurableBridgeReady, materializing: !!pdf._annotationMaterializing,
+        handoff: !!pdf._annotationMaterializationHandoff, catchUpBlocks: !!pdf._annotationCatchUpBlocksMutation,
+        online: typeof prksOfflineRuntimeState === 'function' ? prksOfflineRuntimeState() : null,
+    };
+}"""
+
+
 def _wait_pdf_annotation_durable(page):
-    page.wait_for_function(_WAIT_PDF_DURABLE_JS, timeout=30000)
+    try:
+        page.wait_for_function(_WAIT_PDF_DURABLE_JS, timeout=30000)
+    except Exception as exc:
+        raise AssertionError(
+            "PDF annotations did not become durably editable: %r"
+            % (page.evaluate(_PDF_DURABLE_STATE_JS),)
+        ) from exc
 
 
 _PDF_ANNOTATION_OPS_JS = """(workId) => prksSync.store.listOperations().then(rows => rows
@@ -3288,6 +3316,50 @@ def _server_annotation(page, work_id, ann_id):
     return page.evaluate(_SERVER_ANNOTATION_JS, [work_id, ann_id])
 
 
+# True only for a snapshot the server answered that lists no such annotation.
+_SERVER_ANNOTATION_ABSENT_JS = """async ([workId, annId]) => {
+    const res = await fetch('/api/works/' + workId + '/annotations-snapshot', { cache: 'no-store' });
+    if (!res.ok) return false;
+    const body = await res.json();
+    if (!body || !Array.isArray(body.items)) return false;
+    return !body.items.some(it => it && String(it.id) === annId);
+}"""
+
+
+def _wait_server_annotation_gone(page, work_id, ann_id):
+    wait_for_async(
+        page,
+        "([workId, annId]) => (%s)([workId, annId])" % _SERVER_ANNOTATION_ABSENT_JS,
+        arg=[work_id, ann_id],
+        timeout=30000,
+        message="server kept annotation %s" % ann_id,
+    )
+
+
+def _wait_server_annotation_stored(page, work_id, ann_id):
+    wait_for_async(
+        page,
+        "([workId, annId]) => (%s)([workId, annId]).then(row => !!row)" % _SERVER_ANNOTATION_JS,
+        arg=[work_id, ann_id],
+        timeout=30000,
+        message="server never stored annotation %s" % ann_id,
+    )
+
+
+def _wait_new_viewer_annotation(page, old_id):
+    """The one annotation the reader shows, once it is not `old_id`."""
+    page.wait_for_function(
+        """(old) => {
+            const ids = (%s.getAnnotations() || []).map(a => String(a.id));
+            return ids.length === 1 && ids[0] !== old;
+        }"""
+        % _FOCUSED_VIEWER,
+        arg=old_id,
+        timeout=10000,
+    )
+    return _only_viewer_annotation_id(page)
+
+
 def _wait_server_comment(page, work_id, ann_id, text, timeout=30000):
     wait_for_async(
         page,
@@ -3301,9 +3373,8 @@ def _wait_server_comment(page, work_id, ann_id, text, timeout=30000):
 
 
 def _keep_imported_highlight_unadopted(page):
-    """Opening a Work adopts byte-only markup the viewer has already loaded,
-    which it may or may not have by then. These tests need the imported
-    highlight to have no stored row, so the adoption finds nothing."""
+    """Opening a Work adopts the byte-only markup of the PDF. These tests need
+    the imported highlight to have no stored row, so the adoption finds nothing."""
     page.route(
         "**/api/works/*/annotations/adopt",
         lambda route: route.fulfill(
@@ -3335,8 +3406,8 @@ def _wait_pdf_materialized(page, work_id, timeout=30000):
     )
 
 
-def _managed_pdf_annotation_contents(page, work_id):
-    """Every annotation /Contents in the managed PDF bytes the server holds.
+def _managed_pdf_annotations(page, work_id):
+    """Every annotation of page 1 in the managed PDF bytes the server holds, as PyMuPDF reads it.
 
     Read through the server's own PDF route, so the bytes are the ones the
     store names on either backend (a file under ``pdfs/`` on SQLite, a
@@ -3360,9 +3431,23 @@ def _managed_pdf_annotation_contents(page, work_id):
     )
     doc = pymupdf.open(stream=base64.b64decode(encoded), filetype="pdf")
     try:
-        return [a.info.get("content", "") for a in doc[0].annots()]
+        return [
+            {
+                "name": a.info.get("id", ""),
+                "content": a.info.get("content", ""),
+                "author": a.info.get("title", ""),
+                "created": a.info.get("creationDate", ""),
+                "flags": a.flags,
+            }
+            for a in doc[0].annots()
+        ]
     finally:
         doc.close()
+
+
+def _managed_pdf_annotation_contents(page, work_id):
+    """Every annotation /Contents in the managed PDF bytes the server holds."""
+    return [a["content"] for a in _managed_pdf_annotations(page, work_id)]
 
 
 def _viewer_annotation_ids(page):
@@ -3607,6 +3692,317 @@ class PdfAnnotationStaleSnapshotTests(_BrowserE2E):
         self.assertEqual(sorted(_viewer_annotation_ids(page)), expected)
         self.assertIsNotNone(_server_annotation(page, work_id, second_id))
         self.assertEqual(len(_managed_pdf_annotation_contents(page, work_id)), 2)
+
+
+class PdfAnnotationUndoTests(_BrowserE2E):
+    """Undo in the reader takes back what the user did here, never what PRKS loaded."""
+
+    def test_undo_keeps_an_annotation_another_tab_saved(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        # The step undo takes back, so an undo that ran is observable.
+        before = set(_viewer_annotation_ids(page))
+        _commit_pdf_highlight(page)
+        (own_id,) = sorted(set(_viewer_annotation_ids(page)) - before)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+        ann_id = page.evaluate(
+            """async (workId) => {
+                const id = crypto.randomUUID();
+                const rect = { origin: { x: 72, y: 600 }, size: { width: 160, height: 14 } };
+                const annotation = {
+                    id, type: 9, pageIndex: 0, rect, segmentRects: [rect],
+                    color: '#ffcd45', strokeColor: '#ffcd45', opacity: 1, blendMode: 1,
+                    contents: '', author: 'Another tab', created: '2020-01-02T03:04:05.000Z',
+                };
+                await window.prksSavePdfAnnotationDurably(
+                    workId,
+                    { annotation_id: id, annotation },
+                    { annotation_id: id, present: false, revision: 0, annotation: null },
+                );
+                return id;
+            }""",
+            work_id,
+        )
+        page.wait_for_function(
+            """(id) => {
+                const v = %s;
+                return !!v && (v.getAnnotations() || []).some(a => String(a.id) === id);
+            }"""
+            % _FOCUSED_VIEWER,
+            arg=ann_id,
+            timeout=30000,
+        )
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        # Undo answers only once the reader is back in work mode after the materialization.
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+
+        page.evaluate("() => { %s.undo(); }" % _FOCUSED_VIEWER)
+        page.wait_for_function(
+            """(id) => !(%s.getAnnotations() || []).some(a => String(a.id) === id)"""
+            % _FOCUSED_VIEWER,
+            arg=own_id,
+            timeout=10000,
+        )
+
+        self.assertIn(ann_id, _viewer_annotation_ids(page))
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        self.assertIsNotNone(_server_annotation(page, work_id, ann_id))
+        _wait_server_annotation_gone(page, work_id, own_id)
+
+    def test_one_undo_takes_back_a_saved_highlight(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        before = set(_viewer_annotation_ids(page))
+        _commit_pdf_highlight(page)
+        created = set(_viewer_annotation_ids(page)) - before
+        self.assertEqual(len(created), 1)
+        ann_id = created.pop()
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        # The materialization writes the managed PDF, with the highlight's PRKS name.
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+        names = [a["name"] for a in _managed_pdf_annotations(page, work_id)]
+        self.assertIn(ann_id, names)
+
+        page.evaluate("() => %s.undo()" % _FOCUSED_VIEWER)
+
+        page.wait_for_function(
+            "(id) => !(%s.getAnnotations() || []).some(a => String(a.id) === id)" % _FOCUSED_VIEWER,
+            arg=ann_id,
+            timeout=10000,
+        )
+
+
+    def test_a_redone_highlight_is_saved_under_a_new_id(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        _commit_pdf_highlight(page)
+        ann_id = _only_viewer_annotation_id(page)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+
+        page.evaluate("() => %s.undo()" % _FOCUSED_VIEWER)
+        _wait_server_annotation_gone(page, work_id, ann_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+        page.evaluate("() => %s.redo()" % _FOCUSED_VIEWER)
+
+        # The server keeps a deleted id from being used again.
+        redone = _wait_new_viewer_annotation(page, ann_id)
+        _wait_server_annotation_stored(page, work_id, redone)
+        self.assertIsNone(_server_annotation(page, work_id, ann_id))
+
+    def test_undo_of_a_delete_saves_the_annotation_again(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        _commit_pdf_highlight(page)
+        ann_id = _only_viewer_annotation_id(page)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+        popup = _open_annotation_popup(page, ann_id)
+        popup.get_by_role("button", name="Delete annotation").click()
+        page.locator("#prks-modal-confirm-ok").click()
+        _wait_server_annotation_gone(page, work_id, ann_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+
+        page.evaluate("() => %s.undo()" % _FOCUSED_VIEWER)
+
+        restored = _wait_new_viewer_annotation(page, ann_id)
+        _wait_server_annotation_stored(page, work_id, restored)
+
+    def test_undo_of_a_delete_keeps_the_stored_custom_fields(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        ann_id = page.evaluate(
+            """async (workId) => {
+                const id = crypto.randomUUID();
+                const rect = { origin: { x: 72, y: 600 }, size: { width: 160, height: 14 } };
+                const annotation = {
+                    id, type: 9, pageIndex: 0, rect, segmentRects: [rect],
+                    color: '#ffcd45', strokeColor: '#ffcd45', opacity: 1, blendMode: 1,
+                    contents: 'Note', custom: { prksComment: 'Note', tags: ['kept'] },
+                };
+                await window.prksSavePdfAnnotationDurably(
+                    workId,
+                    { annotation_id: id, annotation },
+                    { annotation_id: id, present: false, revision: 0, annotation: null },
+                );
+                return id;
+            }""",
+            work_id,
+        )
+        page.wait_for_function(
+            "(id) => (%s.getAnnotations() || []).some(a => String(a.id) === id)" % _FOCUSED_VIEWER,
+            arg=ann_id,
+            timeout=10000,
+        )
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+        popup = _open_annotation_popup(page, ann_id)
+        popup.get_by_role("button", name="Delete annotation").click()
+        page.locator("#prks-modal-confirm-ok").click()
+        _wait_server_annotation_gone(page, work_id, ann_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+
+        page.evaluate("() => %s.undo()" % _FOCUSED_VIEWER)
+
+        restored = _wait_new_viewer_annotation(page, ann_id)
+        _wait_server_annotation_stored(page, work_id, restored)
+        custom = page.evaluate(
+            """async ([workId, annId]) => {
+                const res = await fetch('/api/works/' + workId + '/annotations-snapshot', { cache: 'no-store' });
+                const row = ((await res.json()).items || []).find((it) => String(it.id) === annId);
+                return row.custom;
+            }""",
+            [work_id, restored],
+        )
+        self.assertEqual(custom, {"prksComment": "Note", "tags": ["kept"]})
+
+        # A later kind change recreates the restored annotation under its own id, not the deleted one.
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+        ids = page.evaluate(
+            """async (id) => {
+                const v = %s;
+                // A reconcile patch carries no id.
+                const { id: _id, ...patch } = v.getAnnotation(id).raw;
+                v.beginProgrammaticAnnotationMutation();
+                let written;
+                try { written = v.updateAnnotation(id, { ...patch, type: 10 }); } finally { v.endProgrammaticAnnotationMutation(); }
+                await written;
+                return (v.getAnnotations() || []).map((a) => [String(a.id), a.raw.type]);
+            }"""
+            % _FOCUSED_VIEWER,
+            restored,
+        )
+        self.assertEqual(ids, [[restored, 10]])
+
+class PdfAnnotationLoadFidelityTests(_BrowserE2E):
+    """The managed PDF holds a loaded annotation as PRKS stored it, not as this reader would make it."""
+
+    def test_the_managed_pdf_keeps_the_stored_author_date_and_print_only_flags(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        self.assertNotEqual(page.evaluate("() => getPrksAnnotationAuthor()"), "Reader")
+        ann_id = page.evaluate(
+            """async (workId) => {
+                const id = crypto.randomUUID();
+                const rect = { origin: { x: 72, y: 600 }, size: { width: 160, height: 14 } };
+                const annotation = {
+                    id, type: 9, pageIndex: 0, rect, segmentRects: [rect],
+                    color: '#ffcd45', strokeColor: '#ffcd45', opacity: 1, blendMode: 1,
+                    contents: '', author: 'Reader', created: '2020-01-02T03:04:05.000Z',
+                    flags: ['print', 'noView'],
+                };
+                await window.prksSavePdfAnnotationDurably(
+                    workId,
+                    { annotation_id: id, annotation },
+                    { annotation_id: id, present: false, revision: 0, annotation: null },
+                );
+                return id;
+            }""",
+            work_id,
+        )
+        page.wait_for_function(
+            """(id) => {
+                const v = %s;
+                return !!v && (v.getAnnotations() || []).some(a => String(a.id) === id);
+            }"""
+            % _FOCUSED_VIEWER,
+            arg=ann_id,
+            timeout=30000,
+        )
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+
+        stored = [a for a in _managed_pdf_annotations(page, work_id) if a["name"] == ann_id]
+        self.assertEqual(len(stored), 1, _managed_pdf_annotations(page, work_id))
+        self.assertEqual(stored[0]["author"], "Reader")
+        self.assertTrue(stored[0]["created"].startswith("D:20200102030405"), stored[0]["created"])
+        # PDF annotation flags: 4 is Print, 32 is NoView.
+        self.assertEqual(stored[0]["flags"], 4 | 32)
+
+
+class PdfTouchSelectionTests(_BrowserE2E):
+    """A finger selects text the way a phone does: a long press takes one whole word."""
+
+    def test_a_long_press_selects_the_word_and_highlights_it(self):
+        # parity: touch-word-snap
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        import pymupdf as fitz
+
+        doc = fitz.open(str(MINIMAL_PDF))
+        try:
+            entry = doc[0].get_text("words")[1]
+            x0, x1, word = float(entry[0]), float(entry[2]), str(entry[4])
+            width = float(doc[0].rect.width)
+        finally:
+            doc.close()
+        self.assertEqual(word, "page")
+        geo = _pdf_selection_geometry(page, _pdf_text_band_fractions(1, 1))
+        scale = geo["host"]["w"] / width
+        x = geo["host"]["x"] + (x0 + x1) / 2 * scale
+        y = geo["sy"]
+        cdp = page.context.new_cdp_session(page)
+        cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y, "id": 1}]})
+        # prks-allow-wait-for-timeout: a long press is a finger held still for this long
+        page.wait_for_timeout(900)
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        highlight = page.locator(".prks-pdf-selection-popup [aria-label='Highlight']")
+        highlight.wait_for(state="visible", timeout=8000)
+        highlight.click()
+        page.wait_for_function(
+            """() => { const v = %s; return !!v && (v.getAnnotations() || []).length === 1; }""" % _FOCUSED_VIEWER,
+            timeout=15000,
+        )
+        rects = page.evaluate(
+            """() => (%s.getAnnotations()[0].raw.segmentRects || [])
+                .map(r => [r.origin.x, r.origin.x + r.size.width])""" % _FOCUSED_VIEWER
+        )
+        self.assertEqual(len(rects), 1, rects)
+        self.assertAlmostEqual(rects[0][0], x0, delta=2)
+        self.assertAlmostEqual(rects[0][1], x1, delta=2)
+        _wait_pdf_annotation_ops_drained(page, work_id)
 
 
 class PdfAnnotationSaveKeepsViewerTests(_BrowserE2E):
@@ -4237,6 +4633,80 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
         page.wait_for_function("() => location.hash === '#/recent'")
         self.assertEqual(page.locator("#prks-modal-confirm:not(.hidden)").count(), 0)
 
+    def _open_comment_draft(self, text):
+        server, page, _collector = self._start_app()
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        _commit_pdf_highlight(page)
+        ann_id = _only_viewer_annotation_id(page)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        popup = _open_annotation_popup(page, ann_id)
+        popup.locator('[data-prks-role="pdf-annotation-popup-text"]').fill(text)
+        page.evaluate(
+            """() => {
+                const ask = window.prksConfirmUnsavedRouteLeave;
+                window.__prksLeaveAsked = 0;
+                window.prksConfirmUnsavedRouteLeave = function (...args) {
+                    window.__prksLeaveAsked += 1;
+                    return ask.apply(this, args);
+                };
+            }"""
+        )
+        return page, work_id, ann_id, popup
+
+    def test_closing_a_work_while_a_comment_save_waits_keeps_the_comment(self):
+        page, work_id, ann_id, popup = self._open_comment_draft("Held note")
+        page.evaluate("() => { %s._annotationMaterializationGate = new Promise(() => {}); }" % _FOCUSED_PDF)
+        popup.get_by_role("button", name="Save comment").click()
+        page.evaluate("() => { void window.prksNavigate('#/recent'); }")
+        page.evaluate("() => { %s._annotationMaterializationGate = null; }" % _FOCUSED_PDF)
+
+        page.wait_for_function("() => location.hash === '#/recent'")
+        self.assertEqual(page.evaluate("() => window.__prksLeaveAsked"), 0)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        self.assertEqual(_server_annotation(page, work_id, ann_id)["contents"], "Held note")
+
+    def test_leaving_after_a_comment_save_that_was_not_recorded_asks(self):
+        page, work_id, _ann_id, popup = self._open_comment_draft("Lost note")
+        page.evaluate(
+            """() => {
+                const store = window.prksSync.store;
+                const real = store.savePdfAnnotation;
+                store.savePdfAnnotation = function () {
+                    store.savePdfAnnotation = real;
+                    return Promise.reject(Object.assign(new Error('disk full'), { code: 'write_failed' }));
+                };
+                window.prksTabLeave.registerProbe({
+                    id: 'pdf-sync',
+                    order: 10,
+                    assess: (ctx, destination) => {
+                        window.__prksPdfSyncProbed = true;
+                        return window.prksAssessPendingPdfSyncLeave(ctx, destination);
+                    },
+                });
+                window.confirm = (m) => { window.__prksNativeAsked = m; return false; };
+            }"""
+        )
+        page.evaluate("() => { %s._annotationMaterializationGate = new Promise(() => {}); }" % _FOCUSED_PDF)
+        popup.get_by_role("button", name="Save comment").click()
+        page.evaluate("() => { void window.prksNavigate('#/recent'); }")
+        # The write fails after the PDF sync probe found nothing pending.
+        page.wait_for_function("() => window.__prksPdfSyncProbed === true")
+        page.evaluate("() => { %s._annotationMaterializationGate = null; }" % _FOCUSED_PDF)
+
+        confirm = page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard comment?")
+        confirm.wait_for()
+        page.locator("#prks-modal-confirm-cancel").click()
+        confirm.wait_for(state="hidden")
+        self.assertIsNone(page.evaluate("() => window.__prksNativeAsked || null"))
+        self.assertIn("#/works/" + work_id, page.url)
+        self.assertEqual(
+            popup.locator('[data-prks-role="pdf-annotation-popup-text"]').input_value(), "Lost note"
+        )
+
     def test_a_discarded_comment_does_not_return_with_a_parked_tab(self):
         server, page, _collector = self._start_app()
         page.set_viewport_size({"width": 1600, "height": 900})
@@ -4812,9 +5282,18 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
             timeout=15000,
         )
         # Let the rollback finish: the user's committed update, then the
-        # viewer's commit echo of putting the stored comment back, and the
-        # durable write that echo starts. None of it may clear the error.
-        page.wait_for_function("() => window.__prksCommittedUpdates >= 2", timeout=15000)
+        # stored comment back in the viewer. None of it may clear the error.
+        page.wait_for_function(
+            """([annId, comment]) => {
+                if (window.__prksCommittedUpdates < 1) return false;
+                const pdf = window.prksGetFocusedTabContext().getResource('pdf');
+                const ann = (pdf.viewer.getAnnotations() || []).find((a) => String(a.id) === annId);
+                const shown = ann && ((ann.custom && ann.custom.prksComment) || ann.contents);
+                return !!ann && shown !== comment;
+            }""",
+            arg=[str(ann_id), text_value],
+            timeout=15000,
+        )
         wait_for_async(
             page,
             """() => {
@@ -12289,6 +12768,8 @@ class WorkspaceDragDropTests(_BrowserE2E):
         work_b = server.ids["work_b"]
         _open_work_from_home(page, WORK_A_TITLE)
         _wait_pdf_viewer(page)
+        # The opening annotation catch-up reads the snapshot again after it adopts; that GET is not the reorder's.
+        _wait_pdf_annotation_durable(page)
         work_hash = page.evaluate("() => location.hash")
         for hash_ in ("#/people/" + person_id, "#/positions/" + position_id, "#/works/" + work_b):
             page.evaluate(

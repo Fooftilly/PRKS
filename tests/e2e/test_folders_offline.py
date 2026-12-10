@@ -357,6 +357,8 @@ class FoldersOfflineTests(unittest.TestCase):
         ids = server.ids
         self.cache(page, ids)
         o._open_work_from_home(page, WORK_A_TITLE)
+        # The reader works offline only after its engine files loaded online once.
+        o._wait_pdf_viewer(page)
         o._wait_entity_cached(page, 'work', ids['work_a'])
 
         self.offline(page, context)
@@ -518,6 +520,7 @@ class FoldersOfflineTests(unittest.TestCase):
         server, page, context, _c = self.start()
         ids = server.ids
         o._open_work_from_home(page, WORK_A_TITLE)
+        o._wait_pdf_viewer(page)
         o._wait_entity_cached(page, 'work', ids['work_a'])
         self.offline(page, context)
         page.evaluate("id => prksNavigate('#/works/' + encodeURIComponent(id))", ids['work_a'])

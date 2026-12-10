@@ -48,17 +48,15 @@ class WorkPdfAnnotationPopupTests(unittest.TestCase):
         self.assertNotIn("pdf-annotation-editor", PDF)
         self.assertNotIn("id=\"pdf-annotation-editor\"", UI)
         self.assertIn("data-prks-role=\"pdf-annotation-anchor\"", MENU)
-        self.assertIn("deletable:", MENU)
         self.assertNotIn("Edit comment", MENU)
-        cleanup = MENU[MENU.index("return () => {"):MENU.index("}, [commentable, id, pageIndex]")]
-        self.assertLess(cleanup.index("getSelectedAnnotations"), cleanup.index("dismissRef.current"))
-        self.assertIn("if (!stillSelected)", cleanup)
-        selection = VIEWER[VIEWER.index("let lastSelected"):VIEWER.index("controller.attach")]
-        self.assertLess(
-            selection.index("onAnnotationCommentDismiss"),
-            selection.index("lastSelected = id"),
-        )
-        self.assertIn("const previousSelected = lastSelected", selection)
+        # The engine keeps the selection when a page leaves the stage, so a
+        # popup closes only on a real change of selection.
+        settle_at = VIEWER.index("const settleSelection = ")
+        settle = VIEWER[settle_at : VIEWER.index("const savedBytes = ", settle_at)]
+        self.assertIn("deletable: !!actions.deletable", settle)
+        self.assertLess(settle.index("onAnnotationCommentDismiss"), settle.index("onAnnotationSelect"))
+        self.assertIn("if (previous && previous !== currentId)", settle)
+        self.assertIn("annotation.onSelectionChanged(() => settleSelection(selectedRecord()))", VIEWER)
         close_popup = RUNTIME[
             RUNTIME.index("runtime.closeAnnotationPopup") : RUNTIME.index(
                 "runtime.captureAnnotationPopupTicket"

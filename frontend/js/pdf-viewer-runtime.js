@@ -31,10 +31,23 @@ export function loadPrksPdfViewerModule(assetBaseUrl) {
     return loaders.get(base);
 }
 
+// Keep in sync with VIEWER_BUILD_MESSAGE in sw.source.js.
+const VIEWER_BUILD_MESSAGE = 'prks-pdf-viewer-build';
+
+/** Asks the service worker to finish caching the viewer build, so a later offline document finds every part. */
+function askForViewerBuild() {
+    try {
+        if (typeof navigator === 'undefined' || navigator.onLine === false) return;
+        const controller = navigator.serviceWorker && navigator.serviceWorker.controller;
+        if (controller) controller.postMessage({ type: VIEWER_BUILD_MESSAGE });
+    } catch (_e) { /* no service worker: nothing to fill */ }
+}
+
 export async function createPrksPdfViewer(options) {
     const opts = options && typeof options === 'object' ? options : {};
     const assetBaseUrl = normalizeBase(opts.assetBaseUrl || DEFAULT_ASSET_BASE);
     const mod = await loadPrksPdfViewerModule(assetBaseUrl);
+    askForViewerBuild();
     return mod.createPrksPdfViewer({
         ...opts,
         assetBaseUrl,

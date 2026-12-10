@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
-import { useRegistry } from '@embedpdf/core/react';
-import { useDocumentManagerCapability } from '@embedpdf/plugin-document-manager/react';
-import { useScroll } from '@embedpdf/plugin-scroll/react';
-import { buildOutline, outlineKey, outlineScrollTarget, visibleOutline, type OutlineNode } from './outline';
+import { useDocuments, type PageRef } from '@embedpdf/react/runtime';
+import { useOutline } from '@embedpdf/react/outline';
+import { useStage } from '@embedpdf/react/stage';
+import { buildOutline, outlineKey, visibleOutline, type OutlineNode } from './outline';
 import { Icon, ICONS } from './icons';
 import { pageName, pageText } from './page-labels';
 import { usePageLabels } from './page-labels-context';
@@ -115,23 +115,19 @@ function OutlineItem({
  * or reading position.
  */
 export function OutlinePanel({
-    documentId,
     open,
     panelId,
     onClose,
-    onNavigate,
     returnFocusRef,
 }: {
-    documentId: string;
     open: boolean;
     panelId: string;
     onClose: () => void;
-    onNavigate: () => void;
     returnFocusRef: RefObject<HTMLButtonElement | null>;
 }) {
-    const { registry } = useRegistry();
-    const { provides: docs } = useDocumentManagerCapability();
-    const { provides: scroll } = useScroll(documentId);
+    const outline = useOutline();
+    const documents = useDocuments();
+    const stage = useStage();
     const [load, setLoad] = useState<LoadState>({ status: 'idle' });
     const wanted = open || load.status !== 'idle';
     const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
@@ -142,29 +138,27 @@ export function OutlinePanel({
 
     useEffect(() => {
         if (!wanted) return;
-        const doc = docs?.getDocument(documentId);
-        const engine = registry?.getEngine();
-        if (!doc || !engine) return;
         let alive = true;
         setLoad({ status: 'loading' });
-        engine
-            .getBookmarks(doc)
-            .toPromise()
-            .then(
-                (result) => {
-                    if (!alive) return;
-                    const nodes = buildOutline(result.bookmarks || [], doc.pageCount);
-                    setLoad({ status: 'ready', nodes });
-                    setFocusId(nodes.length ? nodes[0].id : '');
-                },
-                () => {
-                    if (alive) setLoad({ status: 'error' });
-                },
-            );
+        outline.ensureLoaded().then(
+            () => {
+                if (!alive) return;
+                const nodes = buildOutline(
+                    outline.getChildren(null),
+                    (item) => outline.getChildren(item.ref),
+                    (page) => documents.getPageIndex(page as PageRef),
+                );
+                setLoad({ status: 'ready', nodes });
+                setFocusId(nodes.length ? nodes[0].id : '');
+            },
+            () => {
+                if (alive) setLoad({ status: 'error' });
+            },
+        );
         return () => {
             alive = false;
         };
-    }, [wanted, registry, docs, documentId]);
+    }, [wanted, outline, documents]);
 
     useEffect(() => {
         if (open) panelRef.current?.focus();
@@ -185,14 +179,11 @@ export function OutlinePanel({
     };
 
     const activate = (node: OutlineNode) => {
-        const doc = docs?.getDocument(documentId);
-        if (!doc || !scroll) return;
-        const page = node.pageIndex != null ? doc.pages[node.pageIndex] : undefined;
-        const target = outlineScrollTarget(node, page ? page.size.height : 0, page?.boxes?.crop.bottom ?? 0);
-        if (!target) return;
-        onNavigate();
-        // 'auto' scrolls synchronously (viewport patch); any other behavior waits a frame.
-        scroll.scrollToPage({ ...target, behavior: 'auto' });
+        if (node.page == null) return;
+        const page = node.page as PageRef;
+        // The reader keeps their zoom and the view does not move sideways.
+        if (node.top == null) stage.goToPage(page, { behavior: 'instant', arrivalAlign: { x: 'keep' } });
+        else stage.goToDestination({ kind: 'xyz', page, x: null, y: node.top, zoom: null }, { behavior: 'instant' });
         const viewer = panelRef.current?.closest<HTMLElement>('.prks-pdf-viewer');
         if (viewer && viewer.clientWidth < NARROW_VIEWER_PX) {
             onClose();

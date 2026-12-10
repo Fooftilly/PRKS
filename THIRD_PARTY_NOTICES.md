@@ -28,10 +28,11 @@ and [individual upstream license files](frontend/vendor/prks-pdf-viewer/LICENSES
 In particular, the [PDFium WASM engine's upstream license](frontend/vendor/prks-pdf-viewer/LICENSES/pdfium-runtime-LICENSE)
 contains PDFium's original BSD-style copyright and redistribution conditions
 plus the Apache-2.0 terms covering parts of PDFium. The separate
-`pdfium-LICENSE` file is the npm wrapper's MIT license, **not** a license
-for PDFium's native code. Both notices are preserved. The engine derives
-from [upstream PDFium](https://pdfium.googlesource.com/pdfium/), as shipped
-by the [EmbedPDF runtime fork](https://github.com/embedpdf/runtime).
+`embedpdf-engine-runtime-wasm32-LICENSE` and `embedpdf-engine-runtime-wasm32-NOTICE.md`
+files are the Apache-2.0 license and notice of the npm package that ships the
+WASM engine, **not** a license for PDFium's native code. All notices are
+preserved. The engine derives from [upstream PDFium](https://pdfium.googlesource.com/pdfium/),
+as shipped by the `@embedpdf/engine-runtime-wasm32` package.
 Generated JavaScript and WebAssembly are not relicensed by the PRKS root license.
 
 ## Bundled data

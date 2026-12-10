@@ -1,95 +1,62 @@
 #!/usr/bin/env node
 'use strict';
 
-/**
- * The viewer handle's annotation load waiter (controller.ts) always settles:
- * a projection that waits for it must not wait for a viewer that is gone.
- */
-
 const { spawnSync } = require('child_process');
 const path = require('path');
+const { pathToFileURL } = require('url');
 
 const rootDir = path.resolve(__dirname, '../..');
 const controllerPath = path.join(rootDir, 'tools/pdf-viewer/src/controller.ts');
-const eventsPath = path.join(rootDir, 'tools/pdf-viewer/src/annotation-events.ts');
 
 const runner = `
-import { ViewerController } from ${JSON.stringify(controllerPath)};
-import { applyAnnotationLoadEvent, forwardAnnotationMutation } from ${JSON.stringify(eventsPath)};
+import { ViewerController } from ${JSON.stringify(pathToFileURL(controllerPath).href)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
 const outcome = (promise) => Promise.race([
-    promise.then(() => 'loaded', (err) => 'rejected: ' + err.message),
-    new Promise((done) => setTimeout(() => done('pending'), 50)),
+    promise.then(() => 'resolved', (error) => 'rejected: ' + error.message),
+    new Promise((done) => setTimeout(() => done('pending'), 20)),
 ]);
 
-{
-    const controller = new ViewerController();
-    const handle = controller.asHandle();
-    const waiting = handle.whenAnnotationsLoaded();
-    controller.attach({}, () => {});
-    handle.destroy();
-    check('a viewer destroyed before its load rejects the waiter', await outcome(waiting), 'rejected: viewer destroyed');
-    controller.markAnnotationsLoaded();
-    check('a late load event does not make a destroyed viewer loaded', await outcome(handle.whenAnnotationsLoaded()), 'rejected: viewer destroyed');
+const failing = new ViewerController();
+const waiting = failing.whenAnnotationsLoaded();
+failing.markAnnotationsFailed(new Error('error'));
+check('a waiting host learns that the annotations could not load', await outcome(waiting), 'rejected: error');
+check('a later wait is refused too', await outcome(failing.whenAnnotationsLoaded()), 'rejected: error');
+failing.markAnnotationsLoading();
+const retried = failing.whenAnnotationsLoaded();
+failing.markAnnotationsLoaded();
+check('a load after the failure settles the next wait', await outcome(retried), 'resolved');
+
+for (const status of ['error', 'forbidden']) {
+    const engine = new ViewerController();
+    const reported = [];
+    engine.setErrorSink((error) => reported.push(error.code));
+    const before = engine.asHandle().whenAnnotationsLoaded().catch((error) => error.code);
+    engine.applyAnnotationStatus(status);
+    check('the engine status ' + status + ' rejects a waiting host as unreadable', await outcome(before.then((code) => { throw new Error(code); })),
+        'rejected: ANNOTATIONS_UNREADABLE');
+    check('the engine status ' + status + ' is reported', reported, ['ANNOTATIONS_UNREADABLE']);
+    engine.applyAnnotationStatus('loading');
+    const again = engine.asHandle().whenAnnotationsLoaded();
+    engine.applyAnnotationStatus('ready');
+    check('the engine status ready after ' + status + ' settles the next wait', await outcome(again), 'resolved');
 }
 
-{
-    const controller = new ViewerController();
-    const handle = controller.asHandle();
-    controller.ready.catch(() => {});
-    controller.fail(new Error('open failed'));
-    check('a viewer that fails to open rejects the waiter', await outcome(handle.whenAnnotationsLoaded()), 'rejected: open failed');
-}
+const loading = new ViewerController();
+check('a viewer still loading keeps the host waiting', await outcome(loading.whenAnnotationsLoaded()), 'pending');
+const gone = new ViewerController();
+const handle = gone.asHandle();
+const beforeDestroy = handle.whenAnnotationsLoaded();
+handle.destroy();
+check('destroy ends the wait', await outcome(beforeDestroy), 'rejected: viewer destroyed');
+gone.markAnnotationsLoaded();
+check('a late load does not answer for a destroyed viewer', await outcome(handle.whenAnnotationsLoaded()), 'rejected: viewer destroyed');
 
-{
-    const controller = new ViewerController();
-    const handle = controller.asHandle();
-    controller.attach({}, () => {});
-    controller.markAnnotationsLoaded();
-    handle.destroy();
-    check('a load that finished stays finished', await outcome(handle.whenAnnotationsLoaded()), 'loaded');
-}
-
-{
-    const controller = new ViewerController();
-    const handle = controller.asHandle();
-    controller.attach({}, () => {});
-    controller.failAnnotationsLoaded();
-    const code = await handle.whenAnnotationsLoaded().then(() => 'loaded', (err) => err.code);
-    check('an opened PDF whose annotations cannot be read rejects the waiter', code, 'ANNOTATIONS_UNREADABLE');
-    controller.markAnnotationsLoaded();
-    check('a failed read is never made a load', await outcome(handle.whenAnnotationsLoaded()), 'rejected: annotations unreadable');
-}
-
-{
-    // Both plugin listeners of viewer.tsx, given the event the plugin patch emits.
-    const controller = new ViewerController();
-    const handle = controller.asHandle();
-    controller.attach({}, () => {});
-    const forwarded = [];
-    handle.onAnnotationEvent((event) => forwarded.push(event.kind + ' ' + event.annotationId));
-    const listeners = [
-        (evt) => applyAnnotationLoadEvent(controller, evt),
-        (evt) => forwardAnnotationMutation(controller, evt),
-    ];
-    const dispatch = (evt) => listeners.map((listener) => {
-        try { listener(evt); return 'ok'; } catch (err) { return String(err); }
-    });
-    check('a failed read passes both listeners',
-        dispatch({ type: 'loadFailed', documentId: 'doc', error: new Error('read failed') }), ['ok', 'ok']);
-    const code = await handle.whenAnnotationsLoaded().then(() => 'loaded', (err) => err.code);
-    check('a failed read event rejects the waiter', code, 'ANNOTATIONS_UNREADABLE');
-    dispatch({ type: 'loaded', documentId: 'doc' });
-    dispatch({ type: 'create', documentId: 'doc', annotation: { id: 'a1' }, pageIndex: 0, committed: true });
-    check('only changes reach the host', forwarded, ['create a1']);
-}
-
-{
-    const controller = new ViewerController();
-    controller.attach({}, () => {});
-    check('a waiter stays open until the viewer answers', await outcome(controller.asHandle().whenAnnotationsLoaded()), 'pending');
-}
+const unopened = new ViewerController();
+unopened.ready.catch(() => {});
+const beforeOpen = unopened.whenAnnotationsLoaded();
+unopened.fail(new Error('open failed'));
+check('a document that fails to open ends the wait', await outcome(beforeOpen), 'rejected: open failed');
 
 console.log(JSON.stringify(rows));
 `;

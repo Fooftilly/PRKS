@@ -95,11 +95,10 @@ class RouteTableTests(unittest.TestCase):
 # when its family gains one; no route joins it.
 _UNPROTECTED = frozenset({
     "POST /api/arguments", "POST /api/backups/progress", "POST /api/backups/restore", "POST /api/backups/stage",
-    "POST /api/citation-styles", "POST /api/concepts", "POST /api/folders", "POST /api/folders/{folder_id}/works",
+    "POST /api/concepts", "POST /api/folders", "POST /api/folders/{folder_id}/works",
     "POST /api/folders/{owner_id}/tags", "POST /api/person-groups", "POST /api/person-groups/{group_id}/members",
     "POST /api/persons", "POST /api/playlists", "POST /api/playlists/{playlist_id}/items", "POST /api/positions",
-    "POST /api/processing-items", "POST /api/processing-items/import",
-    "POST /api/processing-items/{item_id}/import", "POST /api/publishers/{publisher_id}/aliases",
+    "POST /api/processing-items", "POST /api/publishers/{publisher_id}/aliases",
     "POST /api/roles", "POST /api/tags/merge", "POST /api/tags/{tag_id}/aliases",
     "POST /api/works/bulk", "POST /api/works/linearize-existing-pdfs", "POST /api/works/reindex-pdf-text",
     "POST /api/works/{owner_id}/tags", "POST /api/works/{work_id}/annotations/adopt",
@@ -108,7 +107,7 @@ _UNPROTECTED = frozenset({
 _KEYED = frozenset({
     "POST /api/works", "POST /api/works/import", "POST /api/works/{work_id}/merge",
     "POST /api/persons/{person_id}/merge", "POST /api/projects", "POST /api/projects/{project_id}/questions",
-    "POST /api/passages", "POST /api/saved-views",
+    "POST /api/passages", "POST /api/saved-views", "POST /api/citation-styles",
 })
 
 

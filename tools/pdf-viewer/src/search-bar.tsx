@@ -1,8 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { useSearch } from '@embedpdf/plugin-search/react';
+import { useSearch, useSearchState } from '@embedpdf/react/search';
 import type { ViewerController } from './controller';
-import { clearPdfSearchFlight, commitPdfSearch, type PdfSearchFlightSlot } from './search-commit';
+import {
+    clearPdfSearchFlight,
+    commitPdfSearch,
+    searchCommitScope,
+    type PdfSearchFlightSlot,
+} from './search-commit';
 import { pdfSearchBarView, type PdfSearchBarSettlement } from './search-bar-view';
 
 function returnFocusToPages(form: HTMLFormElement | null) {
@@ -17,17 +22,20 @@ function returnFocusToPages(form: HTMLFormElement | null) {
  * Match highlights come from the search plugin's layer, not from annotations.
  */
 export function PdfSearchBar({
-    documentId,
     controller,
     ownerTabId,
     ownerGeneration,
 }: {
-    documentId: string;
     controller: ViewerController;
     ownerTabId?: string;
     ownerGeneration?: number | string;
 }) {
-    const { state, provides } = useSearch(documentId);
+    const search = useSearch();
+    const state = useSearchState((s) => ({
+        loading: s.status === 'searching',
+        total: s.hitCount,
+        activeResultIndex: s.activeHitIndex,
+    }));
     const countId = useId();
     const inputRef = useRef<HTMLInputElement | null>(null);
     const formRef = useRef<HTMLFormElement | null>(null);
@@ -90,11 +98,7 @@ export function PdfSearchBar({
         if (controller.hasSearchDriver()) controller.emitSearchClose();
         else {
             dropStandaloneSearch();
-            try {
-                provides?.stopSearch();
-            } catch {
-                /* session already stopped */
-            }
+            search.clear();
             returnFocusToPages(formRef.current);
             setOpen(false);
             setDraft('');
@@ -105,12 +109,12 @@ export function PdfSearchBar({
 
     const next = () => {
         if (controller.hasSearchDriver()) controller.emitSearchNext();
-        else controller.revealSearchResult(provides?.nextResult() ?? -1);
+        else search.nextHit();
     };
 
     const previous = () => {
         if (controller.hasSearchDriver()) controller.emitSearchPrevious();
-        else controller.revealSearchResult(provides?.previousResult() ?? -1);
+        else search.previousHit();
     };
 
     const onDraft = (value: string) => {
@@ -129,12 +133,10 @@ export function PdfSearchBar({
         commitPdfSearch({
             query: value,
             epoch: 0,
-            scope: provides,
+            scope: searchCommitScope(search),
             beginSeq: () => ++seq.current,
             currentSeq: () => seq.current,
-            settle: (result) => {
-                if (result.total > 0) controller.revealSearchResult(result.activeIndex);
-            },
+            settle: () => {},
             flight: flight.current,
         });
     };
