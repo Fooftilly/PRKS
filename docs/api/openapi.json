@@ -6883,7 +6883,7 @@
           "processing-items"
         ],
         "description": "One item's failure never affects another's: each has its own result.",
-        "x-prks-outcome": "unprotected",
+        "x-prks-outcome": "idempotent",
         "parameters": [
           {
             "name": "PRKS-Library-Epoch",
@@ -7218,7 +7218,7 @@
           "processing-items"
         ],
         "description": "A retry of a finished import answers with the same Work and creates nothing.",
-        "x-prks-outcome": "unprotected",
+        "x-prks-outcome": "idempotent",
         "parameters": [
           {
             "name": "PRKS-Library-Epoch",
