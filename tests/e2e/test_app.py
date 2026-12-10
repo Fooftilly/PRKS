@@ -3249,8 +3249,27 @@ _WAIT_PDF_DURABLE_JS = """() => {
 }"""
 
 
+_PDF_DURABLE_STATE_JS = """() => {
+    const ctx = window.prksGetFocusedTabContext && window.prksGetFocusedTabContext();
+    const pdf = ctx && ctx.getResource ? ctx.getResource('pdf') : null;
+    return pdf && {
+        mode: pdf.mode, baseReady: pdf.annotationBaseReady, durable: pdf.annotationMutationDurable,
+        allowed: pdf.annotationMutationAllowed, reason: pdf.annotationMutationReason,
+        bridgeReady: pdf.annotationDurableBridgeReady, materializing: !!pdf._annotationMaterializing,
+        handoff: !!pdf._annotationMaterializationHandoff, catchUpBlocks: !!pdf._annotationCatchUpBlocksMutation,
+        online: typeof prksOfflineRuntimeState === 'function' ? prksOfflineRuntimeState() : null,
+    };
+}"""
+
+
 def _wait_pdf_annotation_durable(page):
-    page.wait_for_function(_WAIT_PDF_DURABLE_JS, timeout=30000)
+    try:
+        page.wait_for_function(_WAIT_PDF_DURABLE_JS, timeout=30000)
+    except Exception as exc:
+        raise AssertionError(
+            "PDF annotations did not become durably editable: %r"
+            % (page.evaluate(_PDF_DURABLE_STATE_JS),)
+        ) from exc
 
 
 _PDF_ANNOTATION_OPS_JS = """(workId) => prksSync.store.listOperations().then(rows => rows
