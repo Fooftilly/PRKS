@@ -1035,10 +1035,13 @@ function prksViewerProgrammaticDelete(viewer, annId) {
     }
     const useProg = typeof viewer.beginProgrammaticAnnotationMutation === 'function' &&
         typeof viewer.endProgrammaticAnnotationMutation === 'function';
+    // The viewer reads the bracket when called; holding it across the wait would mark user writes as PRKS's.
     if (useProg) viewer.beginProgrammaticAnnotationMutation();
-    return Promise.resolve(viewer.deleteAnnotation(String(annId))).finally(function () {
+    try {
+        return Promise.resolve(viewer.deleteAnnotation(String(annId)));
+    } finally {
         if (useProg) viewer.endProgrammaticAnnotationMutation();
-    });
+    }
 }
 
 function prksViewerProgrammaticUpdate(viewer, annId, patch) {

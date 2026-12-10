@@ -201,11 +201,20 @@
             }
         };
 
-        // The viewer drops the events of writes made inside this bracket; every other change reaches the host.
-        if (typeof viewer.beginProgrammaticAnnotationMutation === 'function') {
-            viewer.beginProgrammaticAnnotationMutation();
-        }
-        try {
+        // The viewer drops the events of a write called inside this bracket. The bracket holds only
+        // the call: a user write made while this reconcile waits MUST still reach the host.
+        const programmatic = (call) => {
+            const bracket = typeof viewer.beginProgrammaticAnnotationMutation === 'function' &&
+                typeof viewer.endProgrammaticAnnotationMutation === 'function';
+            if (bracket) viewer.beginProgrammaticAnnotationMutation();
+            try {
+                return call();
+            } finally {
+                if (bracket) viewer.endProgrammaticAnnotationMutation();
+            }
+        };
+
+        {
             const current = viewerRawObjects(viewer);
             const currentById = new Map();
             for (let i = 0; i < current.length; i++) {
@@ -221,6 +230,9 @@
             for (const id of previously) {
                 if (effectiveById.has(id)) continue;
                 if (!currentById.has(id)) {
+                    // A load of this id may still be in flight: the viewer deletes after it, and ignores an id it never held.
+                    if (typeof viewer.deleteAnnotation === 'function' &&
+                        !(await write(id, () => programmatic(() => viewer.deleteAnnotation(id))))) continue;
                     nextManaged.delete(id);
                     continue;
                 }
@@ -228,7 +240,7 @@
                 if (isLinkLike(live)) continue;
                 if (!isManaged(live) && !previously.has(id)) continue;
                 if (typeof viewer.deleteAnnotation === 'function') {
-                    if (!(await write(id, () => viewer.deleteAnnotation(id)))) continue;
+                    if (!(await write(id, () => programmatic(() => viewer.deleteAnnotation(id))))) continue;
                     stats.deleted += 1;
                 }
                 nextManaged.delete(id);
@@ -241,7 +253,7 @@
                 if (!live) {
                     if (typeof viewer.createAnnotation === 'function') {
                         const page = pageIndexOf(desired);
-                        if (await write(id, () => viewer.createAnnotation(page, viewerAnnotationObject(desired)))) {
+                        if (await write(id, () => programmatic(() => viewer.createAnnotation(page, viewerAnnotationObject(desired))))) {
                             stats.created += 1;
                         }
                     }
@@ -254,22 +266,18 @@
                 // Prefer update; fall back to delete+create when update is absent.
                 if (typeof viewer.updateAnnotation === 'function') {
                     const patch = viewerUpdatePatch(live, desired);
-                    if (await write(id, () => viewer.updateAnnotation(id, patch))) stats.updated += 1;
+                    if (await write(id, () => programmatic(() => viewer.updateAnnotation(id, patch)))) stats.updated += 1;
                 } else if (typeof viewer.deleteAnnotation === 'function' &&
                            typeof viewer.createAnnotation === 'function') {
                     const replaced = await write(id, async () => {
-                        await viewer.deleteAnnotation(id);
-                        await viewer.createAnnotation(pageIndexOf(desired), viewerAnnotationObject(desired));
+                        await programmatic(() => viewer.deleteAnnotation(id));
+                        await programmatic(() => viewer.createAnnotation(pageIndexOf(desired), viewerAnnotationObject(desired)));
                     });
                     if (replaced) stats.updated += 1;
                 }
             }
 
             viewer[MANAGED_IDS] = nextManaged;
-        } finally {
-            if (typeof viewer.endProgrammaticAnnotationMutation === 'function') {
-                viewer.endProgrammaticAnnotationMutation();
-            }
         }
         if (refused.length) {
             const failure = new Error('PDF reader refused annotations ' +

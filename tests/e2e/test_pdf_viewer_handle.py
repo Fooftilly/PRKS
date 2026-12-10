@@ -16,7 +16,15 @@ from tests.e2e.test_app import (
     _viewer_annotation_ids,
     _wait_pdf_annotation_durable,
     _wait_pdf_annotation_ops_drained,
+    _wait_pdf_materialized,
 )
+
+_SERVER_COLOR_JS = """(async ([workId, annId]) => {
+    const res = await fetch('/api/works/' + workId + '/annotations-snapshot', { cache: 'no-store' });
+    const body = await res.json();
+    const row = ((body && body.items) || []).find(it => it && String(it.id) === annId);
+    return row ? String(row.color || '').toLowerCase() : null;
+})([workId, annId])"""
 
 _PW = None
 _BROWSER = None
@@ -90,7 +98,6 @@ class PdfAnnotationEventOwnerTests(_HandleE2E):
         self.assertEqual(events, ["update"])
         _wait_pdf_annotation_ops_drained(page, work_id)
 
-
     def test_a_user_highlight_made_while_a_reconcile_runs_is_saved(self):
         server, page, collector = self._start_app()
         self.collector = collector
@@ -123,10 +130,69 @@ class PdfAnnotationEventOwnerTests(_HandleE2E):
         try:
             wait_for_async(
                 page,
-                "([workId, annId]) => (%s)([workId, annId]).then(row => !!row)" % _SERVER_ANNOTATION_JS,
+                "([workId, annId]) => (%s)([workId, annId]).then(row => !!row)"
+                % _SERVER_ANNOTATION_JS,
                 arg=[work_id, added[0]],
                 timeout=30000,
                 message="the highlight made during the reconcile never reached the server",
+            )
+        finally:
+            page.evaluate(
+                """async () => {
+                    window.__restoreCreate();
+                    window.__releaseReconcile();
+                    await window.__reconcileDone;
+                }"""
+            )
+        _wait_pdf_annotation_ops_drained(page, work_id)
+
+    def test_a_user_edit_made_while_a_reconcile_runs_is_saved(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        before = set(_viewer_annotation_ids(page))
+        _commit_pdf_highlight(page)
+        (ann_id,) = sorted(set(_viewer_annotation_ids(page)) - before)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        page.evaluate(
+            """() => {
+                const v = %s;
+                const create = v.createAnnotation;
+                window.__heldReconcile = new Promise((release) => { window.__releaseReconcile = release; });
+                v.createAnnotation = (pageIndex, object) => window.__heldReconcile.then(() => create.call(v, pageIndex, object));
+                window.__restoreCreate = () => { v.createAnnotation = create; };
+                const rect = { origin: { x: 72, y: 640 }, size: { width: 120, height: 14 } };
+                const stored = {
+                    id: crypto.randomUUID(), type: 9, pageIndex: 0, rect, segmentRects: [rect],
+                    color: '#ffcd45', strokeColor: '#ffcd45', opacity: 1, blendMode: 1, contents: '',
+                    author: 'Reader', created: '2020-01-02T03:04:05.000Z',
+                };
+                const desired = v.getAnnotations().map((a) => a.raw).concat([stored]);
+                window.__reconcileDone = window.prksReconcileViewerAnnotations(v, desired);
+            }"""
+            % _FOCUSED_VIEWER
+        )
+        try:
+            # A user path calls the handle without the programmatic bracket.
+            page.evaluate(
+                "(id) => (%s).updateAnnotation(id, { color: '#4aa3ff', strokeColor: '#4aa3ff' })"
+                % _FOCUSED_VIEWER,
+                ann_id,
+            )
+            wait_for_async(
+                page,
+                "([workId, annId]) => "
+                + _SERVER_COLOR_JS
+                + ".then(color => color === '#4aa3ff')",
+                arg=[work_id, ann_id],
+                timeout=30000,
+                message="the edit made during the reconcile never reached the server",
             )
         finally:
             page.evaluate(
@@ -180,7 +246,9 @@ class PdfAnnotationLoadOrderTests(_HandleE2E):
             }"""
             % _FOCUSED_VIEWER
         )
-        collector.console_errors[:] = [e for e in collector.console_errors if "name-conflict" not in e]
+        collector.console_errors[:] = [
+            e for e in collector.console_errors if "name-conflict" not in e
+        ]
         self.assertEqual(
             result,
             {
@@ -191,4 +259,36 @@ class PdfAnnotationLoadOrderTests(_HandleE2E):
                 "color": "#ffcd45",
             },
         )
+        _wait_pdf_annotation_ops_drained(page, work_id)
+
+    def test_a_reconcile_deletes_an_annotation_whose_load_is_still_pending(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        result = page.evaluate(
+            """async () => {
+                const v = %s;
+                await v.whenAnnotationsLoaded();
+                const id = crypto.randomUUID();
+                const rect = { origin: { x: 72, y: 600 }, size: { width: 160, height: 14 } };
+                const desired = v.getAnnotations().map((a) => a.raw);
+                v.beginProgrammaticAnnotationMutation();
+                const loaded = v.createAnnotation(0, {
+                    id, type: 9, pageIndex: 0, rect, segmentRects: [rect],
+                    color: '#ffcd45', strokeColor: '#ffcd45', opacity: 1, blendMode: 1, contents: '',
+                    author: 'Reader', created: '2020-01-02T03:04:05.000Z',
+                });
+                v.endProgrammaticAnnotationMutation();
+                const pendingWhenReconciled = !v.getAnnotations().some((a) => a.id === id);
+                // A newer state deleted the annotation while its load is still in flight.
+                await window.prksReconcileViewerAnnotations(v, desired, { knownAbsent: { [id]: 2 } });
+                await loaded;
+                return { pendingWhenReconciled, held: v.getAnnotations().some((a) => a.id === id) };
+            }"""
+            % _FOCUSED_VIEWER
+        )
+        self.assertEqual(result, {"pendingWhenReconciled": True, "held": False})
         _wait_pdf_annotation_ops_drained(page, work_id)
