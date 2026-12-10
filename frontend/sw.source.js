@@ -764,7 +764,8 @@
          * Resolves true only when every part is cached.
          */
         async function cacheViewerBuild(entryUrl, cache) {
-            const manifestRes = await fetchImpl(new URL('BUILD-MANIFEST.json', entryUrl).href);
+            // The static server sends no Cache-Control for JSON: an HTTP-cached manifest would name the previous build's parts.
+            const manifestRes = await fetchImpl(new Request(new URL('BUILD-MANIFEST.json', entryUrl).href, { cache: 'no-cache' }));
             if (!isCacheableStaticResponse(manifestRes)) return false;
             const manifest = await manifestRes.json();
             const names = Object.values(manifest.engineFiles || {})
