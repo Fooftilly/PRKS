@@ -21,6 +21,9 @@ ENTRY_POINTS = ("AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", ".github/pull_reque
 IMPACT_RULE = "PRKS / Security impact recorded"
 SENSITIVE_RULE = "PRKS / Security-sensitive change reviewed"
 _COMMENT = re.compile(r"<!--.*?-->", re.S)
+# INV-OWNER-001 enforces its mutation owner inventory; the rest of the
+# document is design work that the label rule does not gate.
+UNGATED_POLICY_PATHS = {"docs/postgresql-architecture.md"}
 
 
 def _protections() -> dict[str, dict]:
@@ -32,6 +35,11 @@ def _regex(condition: str, attribute: str) -> re.Pattern[str]:
     prefix = f"{attribute} ~= "
     assert condition.startswith(prefix), condition
     return re.compile(condition[len(prefix):])
+
+
+def _controls_table() -> str:
+    text = (ROOT / POLICY).read_text(encoding="utf-8")
+    return text.split("## 3.", 1)[1].split("## 4.", 1)[0]
 
 
 def _template() -> str:
@@ -65,8 +73,7 @@ class SecureCodingPolicyTests(unittest.TestCase):
         self.assertIn(POLICY, [entry["path"] for entry in greptile["files"]])
 
     def test_policy_names_only_existing_controls(self):
-        text = (ROOT / POLICY).read_text(encoding="utf-8")
-        table = text.split("## 3.", 1)[1].split("## 4.", 1)[0]
+        table = _controls_table()
         paths = {
             token for token in re.findall(r"`([^`\s]+)`", table)
             if "/" in token and not token.startswith("prks.")
@@ -112,7 +119,9 @@ class SecureCodingPolicyTests(unittest.TestCase):
         for path in (
             ".github/workflows/test-gate.yml", ".github/actions/frontend-build/action.yml",
             ".github/dependabot.yml", ".github/zizmor.yml", ".mergify.yml", ".claude/settings.json",
-            ".importlinter", "ruff.toml", "pyrightconfig.typed-slice.json", "eslint.config.mjs",
+            ".importlinter", "ruff.toml", ".greptile/config.json", ".agents/checks/example.md",
+            ".github/pull_request_template.md", ".claude/agents/example.md",
+            ".claude/skills/prks-review/example.md", "pyrightconfig.typed-slice.json", "eslint.config.mjs",
             "frontend-app/eslint.config.js", "sonar-project.properties",
             "scripts/check_invariants.py", "scripts/invariants/boundaries.py", "scripts/ci/docs_only.py",
             "scripts/dependency_gate.py", "run_tests.py", "scripts/test-postgres",
@@ -126,23 +135,27 @@ class SecureCodingPolicyTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(self.needs_label([path]))
         for path in (
-            ".github/pull_request_template.md", ".github/ISSUE_TEMPLATE/config.yml",
+            ".github/ISSUE_TEMPLATE/config.yml", "backend/web/routing_helpers.py",
             "docs/secure-coding.md.bak", "backend/web/dispatch_helpers.py", "tests/pg/test_authorization_extra.py",
             "tests/e2e/test_app.py", "scripts/test-postgres-extra",
         ):
             with self.subTest(path=path):
                 self.assertFalse(self.needs_label([path]))
 
-    def test_every_guard_test_of_the_policy_needs_the_label(self):
-        text = (ROOT / POLICY).read_text(encoding="utf-8")
-        table = text.split("## 3.", 1)[1].split("## 4.", 1)[0]
-        guards = {Path(__file__).relative_to(ROOT).as_posix()} | {
-            token for token in re.findall(r"`(tests/[^`\s]+\.py)`", table)
+    def test_every_owner_and_guard_of_the_policy_needs_the_label(self):
+        controls = {Path(__file__).relative_to(ROOT).as_posix()} | {
+            token for token in re.findall(r"`([^`\s]+)`", _controls_table())
+            if "/" in token and (ROOT / token).exists()
         }
-        self.assertGreater(len(guards), 10)
-        for path in sorted(guards):
+        self.assertGreater(len(controls), 30)
+        self.assertLessEqual(UNGATED_POLICY_PATHS, controls)
+        for path in sorted(controls - UNGATED_POLICY_PATHS):
+            probe = f"{path}example.py" if path.endswith("/") else path
             with self.subTest(path=path):
-                self.assertTrue(self.needs_label([path]))
+                self.assertTrue(self.needs_label([probe]))
+        for path in sorted(UNGATED_POLICY_PATHS):
+            with self.subTest(ungated=path):
+                self.assertFalse(self.needs_label([path]))
 
     def test_claude_file_tools_cannot_reach_production_data_or_env(self):
         settings = json.loads((ROOT / ".claude/settings.json").read_text(encoding="utf-8"))

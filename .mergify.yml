@@ -53,12 +53,12 @@ merge_protections:
   # read from master can ask for the maintainer's review of these paths.
   - name: PRKS / Security-sensitive change reviewed
     description: >-
-      A PR that changes a workflow, a gate runner, an invariant, a scanner or
-      lint rule, the identity or Library isolation code, or a test that guards
-      them needs the
-      security-reviewed label. Only the maintainer adds it.
+      A PR that changes a workflow, a gate runner, an invariant, a scanner,
+      lint or review rule, a canonical security control, or a test that
+      guards them needs the security-reviewed label. Only the maintainer
+      adds it.
     if:
       - base = master
-      - 'files ~= ^(\.github/(workflows|actions)/|\.github/(dependabot|zizmor)\.yml$|\.mergify\.yml$|\.claude/(settings\.json$|hooks/)|\.importlinter$|ruff\.toml$|pyrightconfig[\w.-]*\.json$|eslint\.config\.mjs$|frontend-app/eslint\.config\.js$|sonar-project\.properties$|scripts/(check_invariants\.py$|invariants/|ci/|dependency_gate\.py$)|backend/domain/identity/|backend/db/library_isolation\.py$|backend/web/(dispatch|hosts|upload_body)\.py$|frontend/js/markdown-sanitize\.js$|tests/(test_workflow_supply_chain|test_engineering_invariants|test_markdown_security|test_web_routing|test_web_asgi|test_secure_coding_policy|test_person_image_fetch|test_pdf_text_bounded|test_pdf_linearize_durability)\.py$|tests/pg/test_(library_isolation|http_authorization_matrix|http_admission|authorization|login|login_limiter|sessions|http_session|identity_passwords|http_processing|restore_staging)\.py$|run_tests\.py$|scripts/test-postgres$|tests/e2e/(run|policy|sharding|ci_gate_summary|coverage_map)\.py$|SECURITY\.md$|docs/secure-coding\.md$)'
+      - 'files ~= ^(\.github/(workflows|actions)/|\.github/(dependabot|zizmor)\.yml$|\.mergify\.yml$|\.coderabbit\.yaml$|\.greptile/|\.pr_agent\.toml$|\.agents/checks/|\.github/pull_request_template\.md$|\.claude/(agents/|skills/prks-review/)|\.claude/(settings\.json$|hooks/)|\.importlinter$|ruff\.toml$|pyrightconfig[\w.-]*\.json$|eslint\.config\.mjs$|frontend-app/eslint\.config\.js$|sonar-project\.properties$|scripts/(check_invariants\.py$|invariants/|ci/|dependency_gate\.py$)|backend/domain/identity/|backend/db/library_isolation\.py$|backend/web/(dispatch|hosts|upload_body|routing)\.py$|backend/storage/(objects|paths)\.py$|backend/domain/maintenance/archive\.py$|backend/media/person_image\.py$|backend/pdf/pdf_(text|linearize)\.py$|backend/runtime/log_safety\.py$|frontend-app/src/research-index/markdown\.ts$|frontend/js/markdown-sanitize\.js$|tests/(test_workflow_supply_chain|test_engineering_invariants|test_markdown_security|test_web_routing|test_web_asgi|test_secure_coding_policy|test_person_image_fetch|test_pdf_text_bounded|test_pdf_linearize_durability)\.py$|tests/pg/test_(library_isolation|http_authorization_matrix|http_admission|authorization|login|login_limiter|sessions|http_session|identity_passwords|http_processing|restore_staging)\.py$|run_tests\.py$|scripts/test-postgres$|tests/e2e/(run|policy|sharding|ci_gate_summary|coverage_map)\.py$|SECURITY\.md$|docs/secure-coding\.md$)'
     success_conditions:
       - label = security-reviewed
