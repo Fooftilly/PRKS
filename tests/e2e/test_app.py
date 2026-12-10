@@ -3329,9 +3329,8 @@ def _wait_server_comment(page, work_id, ann_id, text, timeout=30000):
 
 
 def _keep_imported_highlight_unadopted(page):
-    """Opening a Work adopts byte-only markup the viewer has already loaded,
-    which it may or may not have by then. These tests need the imported
-    highlight to have no stored row, so the adoption finds nothing."""
+    """Opening a Work adopts the byte-only markup of the PDF. These tests need
+    the imported highlight to have no stored row, so the adoption finds nothing."""
     page.route(
         "**/api/works/*/annotations/adopt",
         lambda route: route.fulfill(

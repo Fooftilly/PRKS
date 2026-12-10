@@ -2059,6 +2059,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
     // annotation ops exist (pending local intent is not adoption authority).
     if (isOnlineRuntime() && typeof viewer.getAnnotations === 'function') {
         try {
+            // A viewer can be ready before it lists the PDF's own annotations: adopting then sends none.
+            if (typeof viewer.whenAnnotationsLoaded === 'function') await viewer.whenAnnotationsLoaded();
             let adoptBlocked = window.prksPdfAnnotationBytesBehind(runtime);
             if (!adoptBlocked &&
                 typeof window.prksWorkHasUnresolvedPdfAnnotationOps === 'function') {

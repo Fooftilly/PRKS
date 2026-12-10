@@ -138,7 +138,50 @@ async function adoptionAbortAfterQueue() {
     checks += 6;
 }
 
+/* A viewer can be ready before it lists the PDF's own annotations. Adoption
+ * MUST read the list only after the viewer says it holds them. */
+async function adoptionWaitsForThePdfsOwnAnnotations() {
+    const markup = { id: 'pdf-object-7-0', type: 9, rect: { origin: { x: 1, y: 2 }, size: { width: 3, height: 4 } } };
+    let loaded = false;
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    const bodies = [];
+    const window = {
+        prksOfflineRuntimeState: () => 'online',
+        prksOfflineRuntimeSubscribe: () => () => {},
+        prksPdfAnnotationBytesBehind: global.prksPdfAnnotationBytesBehind,
+        prksWorkHasUnresolvedPdfAnnotationOps: async () => false,
+    };
+    const viewer = {
+        getAnnotations: () => (loaded ? [{ id: markup.id, raw: markup }] : []),
+        whenAnnotationsLoaded: () => held,
+    };
+    const runtime = {};
+    global.prksNotePdfAnnotationSnapshot(runtime, {
+        canonical_annotation_set_revision: 0, materialized_pdf_annotation_revision: 0,
+    });
+    const working = actualAdoptionBranch(
+        window, viewer, runtime, 'W-ADOPT',
+        () => true, () => strict.fail('unexpected abandon'),
+        (v) => v.getAnnotations().map((a) => a.raw), () => true,
+        async (_url, init) => {
+            bodies.push(JSON.parse(init.body));
+            return { ok: true, json: async () => ({ adopted_count: 0 }) };
+        },
+        () => strict.fail('unexpected projection'),
+        () => true
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    strict.deepEqual(bodies, [], 'adoption waits while the viewer loads the PDF annotations');
+    loaded = true;
+    release();
+    await working;
+    strict.deepEqual(bodies, [{ viewer_annotations: [markup] }], 'adoption sends the loaded markup');
+    checks += 2;
+}
+
 (async () => {
+    await adoptionWaitsForThePdfsOwnAnnotations();
     await adoptionAbortAfterQueue();
     let calls = await runCase('online', 'online');
     strict.equal(calls.length, 1);
