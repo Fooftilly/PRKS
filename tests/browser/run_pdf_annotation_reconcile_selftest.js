@@ -215,7 +215,33 @@ async function rollbackClearsACommentTheStoredRowNeverHad() {
     assert.equal(again.updated, 0, 'cleared viewer row matches the stored row');
 }
 
+async function aRefusedEngineWriteFailsTheReconcile() {
+    // The engine writes in a worker: a refused write must fail the projection,
+    // or materialization exports bytes without the canonical annotations.
+    const refused = fakeViewer([highlight('a', 'Old')]);
+    refused.createAnnotation = () => Promise.reject(new Error('engine refused create'));
+    refused.updateAnnotation = () => Promise.reject(new Error('engine refused update'));
+    await assert.rejects(
+        globalThis.prksReconcileViewerAnnotations(refused, [highlight('b', 'B')]),
+        /engine refused create/,
+    );
+    await assert.rejects(
+        globalThis.prksReconcileViewerAnnotations(refused, [highlight('a', 'New')]),
+        /engine refused update/,
+    );
+    const slow = fakeViewer([]);
+    const order = [];
+    slow.createAnnotation = (_page, ann) => new Promise((done) => setTimeout(() => {
+        order.push('engine ' + ann.id);
+        done();
+    }, 5));
+    await globalThis.prksReconcileViewerAnnotations(slow, [highlight('c', 'C')]);
+    order.push('reconciled');
+    assert.deepEqual(order, ['engine c', 'reconciled']);
+}
+
 (async () => {
+    await aRefusedEngineWriteFailsTheReconcile();
     await createUpdateIdempotent();
     await updateAndManagedDelete();
     await suppressDepth();

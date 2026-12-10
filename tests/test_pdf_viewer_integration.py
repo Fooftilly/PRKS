@@ -144,6 +144,18 @@ class PdfViewerIntegrationTests(unittest.TestCase):
         esbuild_pin = (pkg.get("devDependencies") or {}).get("esbuild")
         self.assertEqual(manifest.get("esbuild"), esbuild_pin)
 
+    def test_annotation_model_in_node(self):
+        result = subprocess.run(
+            ["node", os.path.join(_PROJECT_DIR, "tests", "browser", "run_pdf_annotation_model_selftest.js")],
+            cwd=_PROJECT_DIR,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + "\n" + result.stderr)
+        self.assertIn(" passed, 0 failed", result.stdout)
+
     def test_failed_open_destroys_the_partial_viewer(self):
         """A rejected `ready` destroys the React root and host before the
         error reaches the caller, who never gets a handle to release."""

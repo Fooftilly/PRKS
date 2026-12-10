@@ -148,6 +148,26 @@ function ApiBinder({
         return true;
     };
 
+    /**
+     * Settles when the engine holds the write. A refused write restores what
+     * PRKS held and rejects, so reconciliation fails closed. Callers that do
+     * not wait leave no unhandled rejection: the error is reported here.
+     */
+    const engineWrite = (write: Promise<unknown>, id: string, before: Written | undefined, echo: boolean) => {
+        const done = write.then(
+            () => undefined,
+            (error: unknown) => {
+                if (before) written.set(id, before);
+                else written.delete(id);
+                if (echo) takeEcho(id);
+                controller.reportError(error);
+                throw error;
+            },
+        );
+        done.catch(() => undefined);
+        return done;
+    };
+
     useEffect(() => {
         if (annotationsReady) records().forEach(remember);
     }, [annotationsReady]);
@@ -262,26 +282,29 @@ function ApiBinder({
                     annotation.selection.select([record.ref as never]);
                 },
                 updateAnnotation: (id, patch) => {
-                    if (!controller.allowsAnnotationMutation()) return;
+                    if (!controller.allowsAnnotationMutation()) return Promise.resolve();
                     const record = find(id);
-                    if (!record) return;
+                    if (!record) return Promise.resolve();
                     const before = written.get(id);
                     const stored = mergePrks(before ? before.stored : toPrks(record, pageIndexOf(record)), patch);
                     const enginePatch = toPatch(patch, record);
                     written.set(id, { stored, fields: { ...(before ? before.fields : {}), ...enginePatch } });
-                    if (!Object.keys(enginePatch).length) return;
-                    if (controller.allowsProgrammaticAnnotationMutation()) expectEcho(id);
-                    void annotation.update(record.ref as never, enginePatch as never).catch(controller.reportError);
+                    if (!Object.keys(enginePatch).length) return Promise.resolve();
+                    const echo = controller.allowsProgrammaticAnnotationMutation();
+                    if (echo) expectEcho(id);
+                    return engineWrite(annotation.update(record.ref as never, enginePatch as never), id, before, echo);
                 },
                 createAnnotation: (pageIndex, object) => {
-                    if (!controller.allowsAnnotationMutation()) return;
+                    if (!controller.allowsAnnotationMutation()) return Promise.resolve();
                     const draft = toDraft(object);
-                    if (!draft) return;
+                    if (!draft) return Promise.resolve();
                     const id = String(object.id);
+                    const before = written.get(id);
                     const { subtype: _subtype, nm: _nm, ...fields } = draft;
                     written.set(id, { stored: object, fields: { subtype: draft.subtype, ...fields } });
-                    if (controller.allowsProgrammaticAnnotationMutation()) expectEcho(id);
-                    void annotation.create(pageIndex, draft as never).catch(controller.reportError);
+                    const echo = controller.allowsProgrammaticAnnotationMutation();
+                    if (echo) expectEcho(id);
+                    return engineWrite(annotation.create(pageIndex, draft as never), id, before, echo);
                 },
                 deleteAnnotation: async (id) => {
                     if (!controller.allowsAnnotationMutation()) return;

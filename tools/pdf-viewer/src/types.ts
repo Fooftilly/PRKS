@@ -105,8 +105,10 @@ export interface PrksPdfViewerHandle {
     redo(): void;
     getAnnotations(): PrksAnnotation[];
     jumpToAnnotation(annotationId: string, pageIndex?: number): void;
-    updateAnnotation(annotationId: string, patch: Record<string, unknown>): void;
-    createAnnotation(pageIndex: number, annotation: Record<string, unknown>): void;
+    /** Settles once the engine holds the change; rejects when the engine refuses it. */
+    updateAnnotation(annotationId: string, patch: Record<string, unknown>): Promise<void>;
+    /** Settles once the engine holds the annotation; rejects when the engine refuses it. */
+    createAnnotation(pageIndex: number, annotation: Record<string, unknown>): Promise<void>;
     deleteAnnotation(annotationId: string): Promise<void>;
     selectAnnotation(annotationId: string): void;
     deselectAnnotation(): void;

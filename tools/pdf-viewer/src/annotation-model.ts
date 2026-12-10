@@ -230,6 +230,13 @@ export function toPrks(
     return out;
 }
 
+/** Stored objects hold the blend mode as the v2 number or as the PDF name. */
+function blendOf(value: unknown): 'normal' | 'multiply' | undefined {
+    if (value === 1 || (typeof value === 'string' && /^multiply$/i.test(value))) return 'multiply';
+    if (value === 0 || (typeof value === 'string' && /^normal$/i.test(value))) return 'normal';
+    return undefined;
+}
+
 function hex(value: unknown): string | undefined {
     return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : undefined;
 }
@@ -256,7 +263,7 @@ export function toDraft(object: Record<string, unknown>): Record<string, unknown
     if (MARKUP.has(subtype)) {
         if (!rect) return null;
         draft.quadPoints = (segments.length ? segments : [rect]).map(boxQuad);
-        draft.blendMode = object.blendMode === 1 ? 'multiply' : 'normal';
+        draft.blendMode = blendOf(object.blendMode) ?? 'normal';
     } else if (BOXED.has(subtype)) {
         if (!rect) return null;
         draft.rect = { x: rect.origin.x, y: rect.origin.y, width: rect.size.width, height: rect.size.height };
@@ -283,7 +290,8 @@ export function toPatch(patch: Record<string, unknown>, record?: EngineRecord | 
     const color = hex(patch.color) || hex(patch.strokeColor);
     if (color) out.color = color;
     if (typeof patch.opacity === 'number') out.opacity = patch.opacity;
-    if (patch.blendMode === 0 || patch.blendMode === 1) out.blendMode = patch.blendMode === 1 ? 'multiply' : 'normal';
+    const blend = blendOf(patch.blendMode);
+    if (blend) out.blendMode = blend;
     const segments = Array.isArray(patch.segmentRects) ? patch.segmentRects.filter(isBox) : [];
     if (segments.length) out.quadPoints = segments.map(boxQuad);
     if (!record) return out;

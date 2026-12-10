@@ -243,7 +243,7 @@
                 if (!live) {
                     if (typeof viewer.createAnnotation === 'function') {
                         const page = pageIndexOf(desired);
-                        viewer.createAnnotation(page, viewerAnnotationObject(desired));
+                        await Promise.resolve(viewer.createAnnotation(page, viewerAnnotationObject(desired)));
                         stats.created += 1;
                     }
                     continue;
@@ -255,12 +255,12 @@
                 // Prefer update; fall back to delete+create when update is absent.
                 if (typeof viewer.updateAnnotation === 'function') {
                     const patch = viewerUpdatePatch(live, desired);
-                    viewer.updateAnnotation(id, patch);
+                    await Promise.resolve(viewer.updateAnnotation(id, patch));
                     stats.updated += 1;
                 } else if (typeof viewer.deleteAnnotation === 'function' &&
                            typeof viewer.createAnnotation === 'function') {
                     await Promise.resolve(viewer.deleteAnnotation(id));
-                    viewer.createAnnotation(pageIndexOf(desired), viewerAnnotationObject(desired));
+                    await Promise.resolve(viewer.createAnnotation(pageIndexOf(desired), viewerAnnotationObject(desired)));
                     stats.updated += 1;
                 }
             }
