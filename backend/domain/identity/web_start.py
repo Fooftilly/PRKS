@@ -35,7 +35,6 @@ import threading
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
-from datetime import timedelta
 from enum import Enum
 from typing import Optional
 
@@ -73,7 +72,7 @@ class WebAuthConfigError(ValueError):
 class WebAuthSettings:
     mode: AuthMode
     limits: LoginLimits
-    idle: timedelta
+    lifetime: sessions.SessionLifetime
     trusted_proxies: TrustedProxies
     # The origin browsers use when it is not the server's own address (an
     # HTTPS reverse proxy). ``None``: only the request's own origin (https over
@@ -137,7 +136,7 @@ def settings_from_env(
     return WebAuthSettings(
         mode=mode,
         limits=LoginLimits.from_env(environ),
-        idle=sessions.idle_from_env(environ),
+        lifetime=sessions.lifetime_from_env(environ),
         trusted_proxies=TrustedProxies.from_env(environ),
         public_origin=_public_origin(environ, parse_origin),
     )
@@ -199,20 +198,20 @@ class WebAuth:
             return None
         with self._lock:
             if self._owner_cookie is not None:
-                valid = sessions.resolve_session(self.db, self._owner_cookie, idle=self.settings.idle)
+                valid = sessions.resolve_session(self.db, self._owner_cookie, lifetime=self.settings.lifetime)
                 if valid is not None:
                     return valid
             self._owner_cookie = self.db.command(self._new_owner_session)
             if self._owner_cookie is None:
                 return None
-            return sessions.resolve_session(self.db, self._owner_cookie, idle=self.settings.idle)
+            return sessions.resolve_session(self.db, self._owner_cookie, lifetime=self.settings.lifetime)
 
     def _new_owner_session(self, tx: Transaction) -> Optional[str]:
         owner = _bootstrap_owner(tx)
         if owner is None:
             return None
         user_id, library_id = owner
-        new = sessions.create_session(tx, user_id=user_id, library_id=library_id, idle=self.settings.idle)
+        new = sessions.create_session(tx, user_id=user_id, library_id=library_id, lifetime=self.settings.lifetime)
         return new.token.reveal()
 
 

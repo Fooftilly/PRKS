@@ -24,7 +24,7 @@ from psycopg import sql
 import prks_app
 from backend.domain.identity import root_pairing
 from backend.domain.identity.login_limiter import LimiterConfigError
-from backend.domain.identity.sessions import SessionConfigError
+from backend.domain.identity.sessions import SessionConfigError, SessionLifetime
 from backend.domain.identity.web_start import (
     AuthMode,
     WebAuth,
@@ -63,7 +63,7 @@ class SettingsTests(unittest.TestCase):
     def test_session_mode(self) -> None:
         got = settings({"PRKS_AUTH": "session", "PRKS_SESSION_IDLE_DAYS": "7"}, testing=False, host=ALL_INTERFACES)
         self.assertEqual(got.mode, AuthMode.SESSION)
-        self.assertEqual(got.idle, timedelta(days=7))
+        self.assertEqual(got.lifetime, SessionLifetime(idle=timedelta(days=7), maximum=timedelta(days=30)))
         self.assertFalse(got.secure_cookies)
 
     def test_unknown_mode_is_refused(self) -> None:

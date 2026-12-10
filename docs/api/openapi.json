@@ -109,7 +109,7 @@
             "description": "Changed: every session of the user ended; a new session cookie is set for this browser.",
             "headers": {
               "Set-Cookie": {
-                "description": "The session cookie (prks_session); on a login also the login device cookie.",
+                "description": "The session cookie (prks_session, __Host-prks_session under HTTPS); on a login also the login device cookie.",
                 "schema": {
                   "type": "string"
                 },
@@ -3764,7 +3764,7 @@
             "description": "Signed in: sets the session and login device cookies and replaces this browser's earlier session.",
             "headers": {
               "Set-Cookie": {
-                "description": "The session cookie (prks_session); on a login also the login device cookie.",
+                "description": "The session cookie (prks_session, __Host-prks_session under HTTPS); on a login also the login device cookie.",
                 "schema": {
                   "type": "string"
                 },
@@ -3879,7 +3879,7 @@
             "description": "Signed out (also without a session): clears the session cookie.",
             "headers": {
               "Set-Cookie": {
-                "description": "The session cookie (prks_session); on a login also the login device cookie.",
+                "description": "The session cookie (prks_session, __Host-prks_session under HTTPS); on a login also the login device cookie.",
                 "schema": {
                   "type": "string"
                 },
@@ -30701,7 +30701,7 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "prks_session",
-        "description": "The session cookie POST /api/login sets."
+        "description": "The session cookie POST /api/login sets; __Host-prks_session under HTTPS."
       }
     },
     "responses": {

@@ -22,7 +22,6 @@ hash or token.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import timedelta
 from enum import Enum
 from typing import Any, Optional
 
@@ -36,8 +35,9 @@ from backend.domain.identity.login import revoke_device_tokens
 from backend.domain.identity.login_limiter import ClientAddress, LoginLimits
 from backend.domain.identity.password_policy import PasswordRefused
 from backend.domain.identity.sessions import (
-    DEFAULT_IDLE,
+    DEFAULT_LIFETIME,
     NewSession,
+    SessionLifetime,
     ValidSession,
     create_session,
     revoke_user_sessions,
@@ -130,7 +130,7 @@ def change_password(
     *,
     client: ClientAddress,
     limits: Optional[LoginLimits] = None,
-    idle: timedelta = DEFAULT_IDLE,
+    lifetime: SessionLifetime = DEFAULT_LIFETIME,
     hasher: Optional[PasswordHasher] = None,
 ) -> ChangeResult:
     """Change the password of ``session``'s user, who proves the current one."""
@@ -176,7 +176,7 @@ def change_password(
         with enter_instance_scope(tx, InstanceScope.SESSION):
             if not _replace(tx, account, expected_hash=stored, new_hash=new_hash):
                 return None
-            return create_session(tx, user_id=account.user_id, library_id=session.library_id, idle=idle)
+            return create_session(tx, user_id=account.user_id, library_id=session.library_id, lifetime=lifetime)
 
     try:
         created = db.command(write)

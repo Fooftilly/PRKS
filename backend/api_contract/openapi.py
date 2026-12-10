@@ -288,7 +288,7 @@ def build_document(routes: Iterable[Any], admission: Iterable[Any] = ()) -> dict
             "schemas": dict(sorted(components.schemas.items())),
             "securitySchemes": {SESSION_SCHEME: {
                 "type": "apiKey", "in": "cookie", "name": SESSION_COOKIE,
-                "description": "The session cookie POST /api/login sets.",
+                "description": "The session cookie POST /api/login sets; __Host-prks_session under HTTPS.",
             }},
             "responses": {
                 name: {"description": text,

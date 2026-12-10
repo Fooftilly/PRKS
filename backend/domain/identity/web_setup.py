@@ -436,7 +436,7 @@ class SetupPhase:
         try:
             session = self.db.command(
                 lambda tx: sessions.create_session(
-                    tx, user_id=result.user_id, library_id=result.library_id, idle=self.settings.idle
+                    tx, user_id=result.user_id, library_id=result.library_id, lifetime=self.settings.lifetime
                 )
             )
         except DatabaseError:

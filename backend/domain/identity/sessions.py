@@ -1,11 +1,14 @@
 """Browser sessions (``docs/postgresql-architecture.md`` §6.2, §9.3; L-ID-1 #626).
 
 A session is a row of ``prks.sessions`` for one user in one Library. The
-``prks_session`` cookie holds a 256-bit token; the row holds only its
-SHA-256. A session expires after an idle period (30 days by default,
-``PRKS_SESSION_IDLE_DAYS``): every use that is at least
+session cookie holds a 256-bit token; the row holds only its SHA-256. A
+session ends after an idle period (``PRKS_SESSION_IDLE_DAYS``, 7 by
+default) and at the latest a maximum lifetime after its creation
+(``PRKS_SESSION_MAX_DAYS``, 30 by default). Every use that is at least
 :data:`RENEW_AFTER` after the last renewal moves ``expires_at`` to now plus
-the idle period. Sign-out revokes the row; an expired or revoked session,
+the idle period, never past the maximum. Lookup checks the maximum against
+``created_at`` too, so a lower ``PRKS_SESSION_MAX_DAYS`` also ends older
+sessions. Sign-out revokes the row; an expired or revoked session,
 one whose user is disabled, and one whose membership is gone (the foreign
 key deletes it) are refused.
 
@@ -29,7 +32,9 @@ from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity.secret_tokens import SessionToken
 
 IDLE_ENV = "PRKS_SESSION_IDLE_DAYS"
-DEFAULT_IDLE = timedelta(days=30)
+MAX_ENV = "PRKS_SESSION_MAX_DAYS"
+# NIST SP 800-63B-4 AAL1: reauthenticate at least every 30 days.
+LONGEST_DAYS = 30
 
 # A session used again within this much of its last renewal is not written:
 # sliding expiry costs at most one write per session per minute.
@@ -37,20 +42,40 @@ RENEW_AFTER = timedelta(seconds=60)
 
 
 class SessionConfigError(ValueError):
-    """``PRKS_SESSION_IDLE_DAYS`` is not usable; the process does not start."""
+    """A session lifetime setting is not usable; the process does not start."""
 
 
-def idle_from_env(environ: Mapping[str, str]) -> timedelta:
-    text = (environ.get(IDLE_ENV) or "").strip()
+@dataclass(frozen=True)
+class SessionLifetime:
+    idle: timedelta
+    maximum: timedelta
+
+    def __post_init__(self) -> None:
+        if not timedelta(0) < self.idle <= self.maximum:
+            raise SessionConfigError(f"{IDLE_ENV} must not be longer than {MAX_ENV}.")
+
+
+DEFAULT_LIFETIME = SessionLifetime(idle=timedelta(days=7), maximum=timedelta(days=30))
+
+
+def _days(environ: Mapping[str, str], name: str, default: timedelta) -> timedelta:
+    text = (environ.get(name) or "").strip()
     if not text:
-        return DEFAULT_IDLE
+        return default
     try:
         days = int(text, 10)
     except ValueError:
-        raise SessionConfigError(f"{IDLE_ENV} must be a whole number of days.") from None
-    if not 1 <= days <= 365:
-        raise SessionConfigError(f"{IDLE_ENV} must be from 1 to 365.")
+        raise SessionConfigError(f"{name} must be a whole number of days.") from None
+    if not 1 <= days <= LONGEST_DAYS:
+        raise SessionConfigError(f"{name} must be from 1 to {LONGEST_DAYS}.")
     return timedelta(days=days)
+
+
+def lifetime_from_env(environ: Mapping[str, str]) -> SessionLifetime:
+    return SessionLifetime(
+        idle=_days(environ, IDLE_ENV, DEFAULT_LIFETIME.idle),
+        maximum=_days(environ, MAX_ENV, DEFAULT_LIFETIME.maximum),
+    )
 
 
 @dataclass(frozen=True)
@@ -73,7 +98,11 @@ class ValidSession:
 
 
 def create_session(
-    tx: Transaction, *, user_id: str, library_id: str, idle: timedelta = DEFAULT_IDLE
+    tx: Transaction,
+    *,
+    user_id: str,
+    library_id: str,
+    lifetime: SessionLifetime = DEFAULT_LIFETIME,
 ) -> NewSession:
     """Insert a session for an existing membership, inside the caller's transaction."""
     token = SessionToken.new()
@@ -81,7 +110,7 @@ def create_session(
         row = tx.execute(
             "INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at) "
             "VALUES (%s, %s, %s, now() + make_interval(secs => %s)) RETURNING id, expires_at",
-            (token.digest, user_id, library_id, idle.total_seconds()),
+            (token.digest, user_id, library_id, lifetime.idle.total_seconds()),
         ).fetchone()
     if row is None:  # pragma: no cover - INSERT … RETURNING always returns the row
         raise RuntimeError("session insert returned no row")
@@ -92,13 +121,15 @@ def create_session(
 # the transaction-start ``now()``: see ``authorization`` for why it matters
 # after a lock wait.
 _LOOKUP_SQL = """
-SELECT s.id, s.user_id, s.library_id, s.expires_at,
+SELECT s.id, s.user_id, s.library_id,
+       least(s.expires_at, s.created_at + make_interval(secs => %(maximum)s)) AS expires_at,
        s.last_used_at <= clock_timestamp() - %(renew_after)s AS renew
   FROM prks.sessions s
   JOIN prks.users u ON u.id = s.user_id
  WHERE s.token_sha256 = %(digest)s
    AND s.revoked_at IS NULL
    AND s.expires_at > clock_timestamp()
+   AND s.created_at + make_interval(secs => %(maximum)s) > clock_timestamp()
    AND u.disabled_at IS NULL
 """
 
@@ -107,7 +138,7 @@ SELECT s.id, s.user_id, s.library_id, s.expires_at,
 # extended (a row that was only locked, not changed, is not re-read by an
 # UPDATE that waited for it).
 _LOCK_FOR_RENEWAL_SQL = """
-SELECT expires_at
+SELECT least(expires_at, created_at + make_interval(secs => %(maximum)s)) AS expires_at
   FROM prks.sessions
  WHERE id = %(id)s AND revoked_at IS NULL
    FOR NO KEY UPDATE
@@ -116,7 +147,10 @@ SELECT expires_at
 _RENEW_SQL = """
 UPDATE prks.sessions
    SET last_used_at = clock_timestamp(),
-       expires_at = clock_timestamp() + make_interval(secs => %(idle_seconds)s)
+       expires_at = least(
+         clock_timestamp() + make_interval(secs => %(idle)s),
+         created_at + make_interval(secs => %(maximum)s)
+       )
  WHERE id = %(id)s
 RETURNING expires_at
 """
@@ -126,7 +160,7 @@ def resolve_session(
     db: Database,
     cookie: object,
     *,
-    idle: timedelta = DEFAULT_IDLE,
+    lifetime: SessionLifetime = DEFAULT_LIFETIME,
     library_id: Optional[str] = None,
 ) -> Optional[ValidSession]:
     """The live session a cookie value names, renewed if due; ``None`` otherwise.
@@ -146,13 +180,16 @@ def resolve_session(
 
     def _resolve(tx: Transaction) -> Optional[ValidSession]:
         row = tx.execute(
-            _LOOKUP_SQL, {"digest": token.digest, "renew_after": RENEW_AFTER}
+            _LOOKUP_SQL,
+            {"digest": token.digest, "renew_after": RENEW_AFTER, "maximum": lifetime.maximum.total_seconds()},
         ).fetchone()
         if row is None or (library_id is not None and row["library_id"] != library_id):
             return None
         expires_at = row["expires_at"]
         if row["renew"]:
-            locked = tx.execute(_LOCK_FOR_RENEWAL_SQL, {"id": row["id"]}).fetchone()
+            locked = tx.execute(
+                _LOCK_FOR_RENEWAL_SQL, {"id": row["id"], "maximum": lifetime.maximum.total_seconds()}
+            ).fetchone()
             # A separate statement, so the clock is read after the lock wait.
             live = locked is not None and tx.execute(
                 "SELECT %s > clock_timestamp() AS live", (locked["expires_at"],)
@@ -160,7 +197,8 @@ def resolve_session(
             if not live or not live["live"]:  # revoked or expired since the lookup
                 return None
             renewed = tx.execute(
-                _RENEW_SQL, {"idle_seconds": idle.total_seconds(), "id": row["id"]}
+                _RENEW_SQL,
+                {"idle": lifetime.idle.total_seconds(), "maximum": lifetime.maximum.total_seconds(), "id": row["id"]},
             ).fetchone()
             if renewed is None:  # pragma: no cover - the row is locked by this transaction
                 return None
@@ -194,6 +232,27 @@ def revoke_user_sessions(tx: Transaction, user_id: str) -> int:
             (user_id,),
         )
     return cursor.rowcount
+
+
+def end_sessions(db: Database, login_name: Optional[str]) -> Optional[int]:
+    """Revoke the live sessions of one account, or of all with ``None`` (``prks admin end-sessions``).
+
+    Returns ``None`` when no account has that login, otherwise the number of
+    sessions it ended.
+    """
+
+    def run(tx: Transaction) -> Optional[int]:
+        if login_name is None:
+            with enter_instance_scope(tx, InstanceScope.SESSION):
+                return tx.execute(
+                    "UPDATE prks.sessions SET revoked_at = now() WHERE revoked_at IS NULL"
+                ).rowcount
+        user = tx.execute(
+            "SELECT id FROM prks.users WHERE login_key = prks.identity_key(%s)", (login_name,)
+        ).fetchone()
+        return None if user is None else revoke_user_sessions(tx, user["id"])
+
+    return db.command(run)
 
 
 def prune_sessions(tx: Transaction) -> int:

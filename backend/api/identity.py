@@ -35,7 +35,7 @@ def _answered_by_admission(req: Request) -> Response:  # pragma: no cover - neve
 
 
 _TAG = "identity"
-_SET_COOKIE = Header("The session cookie (prks_session); on a login also the login device cookie.", required=True)
+_SET_COOKIE = Header("The session cookie (prks_session, __Host-prks_session under HTTPS); on a login also the login device cookie.", required=True)
 _EPOCH = Header("The Library's current epoch.", required=True)
 _RETRY = {"Retry-After": Header("Seconds to wait.", {"type": "string", "pattern": "^[0-9]+$"}, required=True)}
 _ORIGIN = error("The Origin or Sec-Fetch-Site is not allowed (origin_not_allowed).")

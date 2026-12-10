@@ -52,7 +52,12 @@ from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity import login_limiter, login_names, passwords
 from backend.domain.identity.login_limiter import ClientAddress, LoginLimits
 from backend.domain.identity.secret_tokens import LoginDeviceToken
-from backend.domain.identity.sessions import DEFAULT_IDLE, NewSession, create_session
+from backend.domain.identity.sessions import (
+    DEFAULT_LIFETIME,
+    NewSession,
+    SessionLifetime,
+    create_session,
+)
 
 # The prks_login_device cookie lives one year; its row is valid as long.
 DEVICE_TOKEN_LIFETIME = timedelta(days=365)
@@ -319,7 +324,7 @@ def _succeed(
     device: Optional[LoginDeviceToken],
     new_hash: Optional[str],
     library_id: Optional[str],
-    idle: timedelta,
+    lifetime: SessionLifetime,
 ) -> Union[LoginResult, _HashChanged]:
     current = tx.execute(
         "SELECT password_hash FROM prks.users WHERE id = %s AND disabled_at IS NULL FOR UPDATE",
@@ -349,7 +354,7 @@ def _succeed(
             "UPDATE prks.users SET password_hash = %s WHERE id = %s",
             (new_hash, account.user_id),
         )
-    session = create_session(tx, user_id=account.user_id, library_id=library, idle=idle)
+    session = create_session(tx, user_id=account.user_id, library_id=library, lifetime=lifetime)
     return LoginResult(LoginOutcome.SUCCEEDED, session=session, device_token=token)
 
 
@@ -401,7 +406,7 @@ def _commit(
     hasher: PasswordHasher,
     gate: _Gate,
     library_id: Optional[str],
-    idle: timedelta,
+    lifetime: SessionLifetime,
 ) -> LoginResult:
     """Step 5 for a password just verified against ``stored``; retried when the hash changes."""
     # Argon2 work (checks and rehashes) stays outside the transaction so the
@@ -422,7 +427,7 @@ def _commit(
                     device=gate.device,
                     new_hash=new_hash,
                     library_id=library_id,
-                    idle=idle,
+                    lifetime=lifetime,
                 )
             )
         except DatabaseError:
@@ -445,7 +450,7 @@ def login(
     device_cookie: object = None,
     library_id: Optional[str] = None,
     limits: Optional[LoginLimits] = None,
-    idle: timedelta = DEFAULT_IDLE,
+    lifetime: SessionLifetime = DEFAULT_LIFETIME,
     hasher: Optional[PasswordHasher] = None,
 ) -> LoginResult:
     """Check one password login and, when it is right, create the session.
@@ -475,4 +480,4 @@ def login(
         return refused
     if account.library(library_id) is None:
         return LoginResult(LoginOutcome.NO_LIBRARY)
-    return _commit(db, account, stored, password, hasher, gate, library_id, idle)
+    return _commit(db, account, stored, password, hasher, gate, library_id, lifetime)
