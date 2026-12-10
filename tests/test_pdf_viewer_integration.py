@@ -163,6 +163,18 @@ class PdfViewerIntegrationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + "\n" + result.stderr)
         self.assertIn(" passed, 0 failed", result.stdout)
 
+    def test_annotation_load_states_in_node(self):
+        result = subprocess.run(
+            ["node", os.path.join(_PROJECT_DIR, "tests", "browser", "run_pdf_viewer_annotation_load_selftest.js")],
+            cwd=_PROJECT_DIR,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + "\n" + result.stderr)
+        self.assertIn(" passed, 0 failed", result.stdout)
+
     def test_search_reveal_in_node(self):
         result = subprocess.run(
             ["node", os.path.join(_PROJECT_DIR, "tests", "browser", "run_pdf_search_reveal_selftest.js")],

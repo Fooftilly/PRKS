@@ -369,7 +369,19 @@ async function aNewerProjectionRestoresWhatAnOlderOneDeleted() {
     assert.deepEqual(contentsOf(viewer), { c: 'C' });
 }
 
+async function aProjectionFailsWhileTheViewerCannotListItsAnnotations() {
+    const viewer = fakeViewer([highlight('a', 'A0')]);
+    let failed = true;
+    viewer.whenAnnotationsLoaded = () => (failed ? Promise.reject(new Error('cannot list')) : Promise.resolve());
+    const blocked = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1')]);
+    await assert.rejects(blocked, /cannot list/);
+    assert.deepEqual(viewer.events, []);
+    failed = false;
+    assert.equal((await globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1')])).updated, 1);
+}
+
 (async () => {
+    await aProjectionFailsWhileTheViewerCannotListItsAnnotations();
     await aNewerProjectionRestoresWhatAnOlderOneDeleted();
     await anOverlappingProjectionEndsOnTheNewerState();
     await aWaitingProjectionGivesWayToANewerOne();

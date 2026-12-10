@@ -106,7 +106,10 @@ export interface PrksPdfViewerHandle {
     getAnnotations(): PrksAnnotation[];
     /** One annotation as getAnnotations() lists it, without converting the others; null when the viewer does not hold it. */
     getAnnotation(annotationId: string): PrksAnnotation | null;
-    /** Resolves once the viewer lists the PDF's own annotations, or is destroyed. Before that, getAnnotations() misses them. */
+    /**
+     * Resolves once the viewer lists the PDF's own annotations, or is destroyed. Before that, getAnnotations() misses them.
+     * Rejects while the viewer could not list them: the list is then not the PDF's.
+     */
     whenAnnotationsLoaded(): Promise<void>;
     jumpToAnnotation(annotationId: string, pageIndex?: number): void;
     /** Settles once the engine holds the change; rejects when the engine refuses it. */

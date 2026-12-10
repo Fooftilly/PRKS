@@ -180,7 +180,40 @@ async function adoptionWaitsForThePdfsOwnAnnotations() {
     checks += 2;
 }
 
+async function aFailedAnnotationListAdoptsNothing() {
+    // An empty list here would claim the PDF has no markup of its own.
+    const bodies = [];
+    const window = {
+        prksOfflineRuntimeState: () => 'online',
+        prksOfflineRuntimeSubscribe: () => () => {},
+        prksPdfAnnotationBytesBehind: global.prksPdfAnnotationBytesBehind,
+        prksWorkHasUnresolvedPdfAnnotationOps: async () => false,
+    };
+    const viewer = {
+        getAnnotations: () => [],
+        whenAnnotationsLoaded: () => Promise.reject(new Error('The reader could not list the PDF\'s annotations (error)')),
+    };
+    const runtime = {};
+    global.prksNotePdfAnnotationSnapshot(runtime, {
+        canonical_annotation_set_revision: 0, materialized_pdf_annotation_revision: 0,
+    });
+    await actualAdoptionBranch(
+        window, viewer, runtime, 'W-ADOPT',
+        () => true, () => strict.fail('unexpected abandon'),
+        (v) => v.getAnnotations().map((a) => a.raw), () => true,
+        async (_url, init) => {
+            bodies.push(JSON.parse(init.body));
+            return { ok: true, json: async () => ({ adopted_count: 0 }) };
+        },
+        () => strict.fail('unexpected projection'),
+        () => true
+    );
+    strict.deepEqual(bodies, [], 'no adoption request without the PDF\'s own list');
+    checks += 1;
+}
+
 (async () => {
+    await aFailedAnnotationListAdoptsNothing();
     await adoptionWaitsForThePdfsOwnAnnotations();
     await adoptionAbortAfterQueue();
     let calls = await runCase('online', 'online');

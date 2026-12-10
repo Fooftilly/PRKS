@@ -58,8 +58,8 @@ type SearchChrome = {
 export class ViewerController {
     readonly ready: Promise<void>;
     private resolveReady!: () => void;
-    readonly annotationsLoaded: Promise<void>;
-    private resolveAnnotationsLoaded!: () => void;
+    private annotationLoad: { status: 'loading' | 'ready' } | { status: 'failed'; error: Error } = { status: 'loading' };
+    private annotationWaiters: { resolve: () => void; reject: (error: Error) => void }[] = [];
     private rejectReady!: (err: Error) => void;
     private api: ReadyApi | null = null;
     private annotationListeners = new Set<(event: PrksAnnotationEvent) => void>();
@@ -100,13 +100,34 @@ export class ViewerController {
             this.resolveReady = resolve;
             this.rejectReady = reject;
         });
-        this.annotationsLoaded = new Promise((resolve) => {
-            this.resolveAnnotationsLoaded = resolve;
-        });
+    }
+
+    /** Settles once the annotations are listed, or rejects while they could not load. */
+    whenAnnotationsLoaded(): Promise<void> {
+        const load = this.annotationLoad;
+        if (this.destroyed || load.status === 'ready') return Promise.resolve();
+        if (load.status === 'failed') return Promise.reject(load.error);
+        return new Promise((resolve, reject) => this.annotationWaiters.push({ resolve, reject }));
+    }
+
+    markAnnotationsLoading() {
+        this.annotationLoad = { status: 'loading' };
     }
 
     markAnnotationsLoaded() {
-        this.resolveAnnotationsLoaded();
+        this.annotationLoad = { status: 'ready' };
+        this.settleAnnotationWaiters((waiter) => waiter.resolve());
+    }
+
+    markAnnotationsFailed(error: Error) {
+        this.annotationLoad = { status: 'failed', error };
+        this.settleAnnotationWaiters((waiter) => waiter.reject(error));
+    }
+
+    private settleAnnotationWaiters(settle: (waiter: { resolve: () => void; reject: (error: Error) => void }) => void) {
+        const waiters = this.annotationWaiters;
+        this.annotationWaiters = [];
+        waiters.forEach(settle);
     }
 
     setUserMutationEnabled(enabled: boolean) {
@@ -317,7 +338,7 @@ export class ViewerController {
                 this.destroyed = true;
                 // A host that waits for a region or for the annotations must not wait for a viewer that is gone.
                 this.finishPassageRegion(null);
-                this.resolveAnnotationsLoaded();
+                this.settleAnnotationWaiters((waiter) => waiter.resolve());
                 this.destroyImpl();
                 this.api = null;
                 this.annotationListeners.clear();
@@ -347,7 +368,7 @@ export class ViewerController {
             redo: () => need().redo(),
             getAnnotations: () => (this.api ? this.api.getAnnotations() : []),
             getAnnotation: (id) => (this.api ? this.api.getAnnotation(id) : null),
-            whenAnnotationsLoaded: () => this.annotationsLoaded,
+            whenAnnotationsLoaded: () => this.whenAnnotationsLoaded(),
             jumpToAnnotation: (id, pageIndex) => need().jumpToAnnotation(id, pageIndex),
             updateAnnotation: (id, patch) => need().updateAnnotation(id, patch),
             createAnnotation: (pageIndex, annotation) => need().createAnnotation(pageIndex, annotation),

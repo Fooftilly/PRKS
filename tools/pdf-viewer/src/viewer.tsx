@@ -114,7 +114,8 @@ function ApiBinder({
     const documents = useDocuments();
     const kernel = useKernel();
     const text = useCapability(PrksTextToken);
-    const annotationsReady = useAnnotationState((state) => state.status === 'ready');
+    const annotationStatus = useAnnotationState((state) => state.status);
+    const annotationsReady = annotationStatus === 'ready';
     const selecting = useSelectionState((state) => state.isSelecting);
     const selectingRef = useRef(selecting);
     selectingRef.current = selecting;
@@ -226,10 +227,18 @@ function ApiBinder({
     };
 
     useEffect(() => {
-        if (!annotationsReady) return;
-        records().forEach(remember);
-        controller.markAnnotationsLoaded();
-    }, [annotationsReady]);
+        if (annotationStatus === 'ready') {
+            records().forEach(remember);
+            controller.markAnnotationsLoaded();
+        } else if (annotationStatus === 'error' || annotationStatus === 'forbidden') {
+            // An empty list here would read as "the PDF has no annotations".
+            const error = new Error(`The reader could not list the PDF's annotations (${annotationStatus})`);
+            controller.markAnnotationsFailed(error);
+            controller.reportError(error);
+        } else {
+            controller.markAnnotationsLoading();
+        }
+    }, [annotationStatus]);
 
     useEffect(() => {
         if (initialPageDone.current) return;
