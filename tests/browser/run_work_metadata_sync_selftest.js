@@ -2722,6 +2722,41 @@ async function delayedAcknowledgement() {
     }
 }
 
+/* ---- the other device already wrote the same value, or another page ----
+ *
+ * A convergent ACK (changed: false) retires the edit like any other. A
+ * thumb_page conflict travels in the wire form, so Apply my value resends the
+ * string the server compared, at the revision it reported.
+ */
+async function convergenceAndWireFormConflicts() {
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
+    await store.saveWorkMetadataFields('W-M', { doi: 'agreed', thumb_page: '7' }, resolved(base()));
+    const reconciled = [];
+    const conflict = { work_id: 'W-M', field: 'thumb_page', code: 'REVISION_CONFLICT',
+        current_revision: 2, current_value: '4', requested_value: '7' };
+    const runtime = metaRuntime(store, async (path, init) => {
+        const body = JSON.parse(init.body);
+        if (body.payload.field === 'doi') {
+            return { ok: true, status: 200, json: async () => ack('doi', 'agreed', 1, false) };
+        }
+        return { ok: false, status: 409, json: async () => conflict };
+    }, async result => { reconciled.push(result); return true; });
+    await runtime.wake(); await settle(); runtime.stop();
+
+    const rows = await store.listOperations();
+    assert.deepEqual(rows.map(r => [r.payload.field, r.status]), [['thumb_page', 'conflict']],
+        'the convergent edit retired; only the real disagreement remains');
+    assert.deepEqual(reconciled.map(r => [r.field, r.changed, r.server_revision]), [['doi', false, 1]]);
+    assert.deepEqual(rows[0].server_result, { code: 'REVISION_CONFLICT', current_revision: 2,
+        current_value: '4', requested_value: '7' });
+    const replacement = await store.resolveConflict(rows[0].op_id, true);
+    assert.equal(replacement.base_revision, 2);
+    assert.deepEqual(replacement.payload, { field: 'thumb_page', value: '7' });
+    assert.equal(globalThis.prksWorkMetadataSyncHandler.isResult(
+        Object.assign({}, conflict, { requested_value: 7 }), rows[0]), false,
+        'a typed page is not the wire value this edit sent');
+}
+
 async function main() {
     backgroundSaveBaselineCommit();
     await coalescing();
@@ -2739,6 +2774,7 @@ async function main() {
     await lostResponse();
     await staleReads();
     await conflicts();
+    await convergenceAndWireFormConflicts();
     await isolation();
     await crossProjection();
     await projectionReconciliation();

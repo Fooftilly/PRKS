@@ -175,3 +175,18 @@ Per-family KEEP / SPLIT / MOVE decisions (rule in `tests/e2e/AGENTS.md`): which 
 | --- | --- | --- |
 | `ResearchGraphOfflineTests.test_corrupted_cache_never_mounts` ran 8 cache corruptions in one browser test | `run_research_graph_offline_selftest.js` reads each of the 8 corrupted cached copies offline through the shipped `prksOfflineResearchGraphFetch` (validator wired into the read) and gets `unavailable`; the uncorrupted control gets `cache`. The browser test keeps one corruption: offline-unavailable route, IndexedDB eviction, no mounted graph | SPLIT |
 | `ResearchGraphOfflineTests.test_malformed_authoritative_core` | The same selftest answers both variants with a malformed 200: the read rejects, the cached copy stays and the runtime stays online. `test_malformed_authoritative_people` keeps the browser error text, kept cache and offline mount | MOVE |
+
+Saving: the two Research Graph tests took 20.4 test-seconds per Full E2E run (CI medians 15.7 and 4.7). The kept corruption test takes 5.5 s locally.
+
+## Work metadata conflict permutations
+
+| Former browser scenario | Replacement fast coverage | Decision |
+| --- | --- | --- |
+| `test_different_fields_synchronize_independently` | `tests/pg/test_works_metadata_sync.py` `test_different_fields_never_conflict_with_each_other`; Node `independence()`. `test_same_field_conflict_leaves_the_other_fields_working` keeps a second field synchronizing through reconnect | MOVE |
+| `test_a_convergent_edit_is_not_a_conflict` | PG `test_a_stale_but_convergent_edit_is_not_a_conflict`; Node `convergenceAndWireFormConflicts()` retires an edit on a `changed: false` ACK | MOVE |
+| `test_a_bulk_status_change_conflicts_with_an_offline_device` | PG `test_a_bulk_change_makes_an_offline_device_conflict` and `test_bulk_status_advances_the_revisions_every_other_path_uses`. `test_a_status_conflict_uses_the_existing_field_level_ux` keeps the browser status conflict | MOVE |
+| `test_a_thumb_page_conflict_uses_the_existing_field_level_ux` | PG `test_a_stale_but_convergent_page_is_not_a_conflict` (wire-form `current_value`/`requested_value`) and `test_the_column_stays_typed_whichever_path_writes_it`; Node `convergenceAndWireFormConflicts()` (Apply my value resends `"7"` at the reported revision; a typed page is refused as a result) and `thumbPageCodec()`. The doi tests keep the shared conflict UI | MOVE |
+| `test_a_publisher_conflict_uses_the_existing_field_path` | PG `test_publisher_and_location_are_ordinary_independent_fields`; the doi tests keep the disabled field, Use server and Apply my value | MOVE |
+| `test_status_left_the_online_save`, `test_publisher_and_location_left_the_online_save` | Merged into `test_online_save_uses_the_same_durable_queue`: one online Save of status, DOI, publisher and location, no PATCH, every field at revision 1 | SPLIT (one browser boundary) |
+
+Saving: the seven removed tests took 49.4 test-seconds per Full E2E run (CI medians). The merged test takes about 1.3 s longer locally.
