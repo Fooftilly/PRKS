@@ -282,9 +282,14 @@ function ApiBinder({
             const read = new Set(pages.map((page) => page.objectNumber));
             for (const record of records()) {
                 if (!read.has(record.page.objectNumber) || ids.shown(record.ref)) continue;
-                const told = ids.toldGone(record.ref);
+                const gone = ids.goneAs(record.ref);
                 const id = ids.show(record);
-                if (told) tell('create', id);
+                if (gone?.told) tell('create', id);
+                else if (gone && id !== gone.id) {
+                    // PRKS already shows another annotation under its id (a kind or page change recreated it).
+                    expectEcho(id);
+                    void engineWrite(annotation.delete(record.ref as never), id, undefined, true);
+                }
             }
         });
         // An event can arrive after the handle already settled a later select, so it reads the selection now.

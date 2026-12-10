@@ -282,6 +282,50 @@ class PdfAnnotationEventOwnerTests(_HandleE2E):
             "#4aa3ff",
         )
 
+    def test_undo_of_a_delete_prks_made_keeps_the_id_the_next_projection_removes(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        before = set(_viewer_annotation_ids(page))
+        _commit_pdf_highlight(page)
+        (ann_id,) = sorted(set(_viewer_annotation_ids(page)) - before)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        keep = sorted(before)
+        page.evaluate(
+            """async ([keep, id]) => {
+                const v = %s;
+                window.__kindChange = { v };
+                const others = v.getAnnotations().map((a) => a.raw).filter((raw) => keep.includes(String(raw.id)));
+                window.__others = others;
+                await window.prksReconcileViewerAnnotations(v, others, { knownAbsent: { [id]: 1 } });
+            }"""
+            % _FOCUSED_VIEWER,
+            [keep, ann_id],
+        )
+        self.assertNotIn(ann_id, _viewer_annotation_ids(page))
+
+        page.evaluate("() => %s.undo()" % _FOCUSED_VIEWER)
+        page.wait_for_function(
+            "() => (%s.getAnnotations() || []).length === %d" % (_FOCUSED_VIEWER, len(before) + 1),
+            timeout=10000,
+        )
+        self.assertIn(ann_id, _viewer_annotation_ids(page))
+
+        # As after another tab's delete: the host knows the id is gone.
+        page.evaluate(
+            "(id) => window.prksReconcileViewerAnnotations(%s, window.__others, { knownAbsent: { [id]: 1 } })"
+            % _FOCUSED_VIEWER,
+            ann_id,
+        )
+        self.assertEqual(sorted(_viewer_annotation_ids(page)), keep)
+        self.assertEqual(_saved_annotation_ids(page), set(keep))
+
 
 class PdfAnnotationLoadOrderTests(_HandleE2E):
     """A stored annotation counts as shown only once the reader holds it."""
@@ -457,8 +501,8 @@ class PdfAnnotationLoadShapeTests(_HandleE2E):
         )
 
 
-def _saved_annotations(page, name):
-    """(page, subtype, author) of each annotation named `name` in the reader's own saved copy."""
+def _saved_document(page):
+    """The reader's own saved copy, opened with PyMuPDF."""
     import base64
 
     import pymupdf
@@ -473,7 +517,26 @@ def _saved_annotations(page, name):
             return btoa(text);
         }"""
     )
-    doc = pymupdf.open(stream=base64.b64decode(encoded), filetype="pdf")
+    return pymupdf.open(stream=base64.b64decode(encoded), filetype="pdf")
+
+
+def _saved_annotation_ids(page):
+    """The /NM of every annotation but links in the reader's own saved copy."""
+    doc = _saved_document(page)
+    try:
+        return {
+            str(annot.info.get("id"))
+            for number in range(doc.page_count)
+            for annot in doc[number].annots()
+            if annot.type[1] != "Link"
+        }
+    finally:
+        doc.close()
+
+
+def _saved_annotations(page, name):
+    """(page, subtype, author) of each annotation named `name` in the reader's own saved copy."""
+    doc = _saved_document(page)
     try:
         return [
             (number, annot.type[1], annot.info.get("title"))
