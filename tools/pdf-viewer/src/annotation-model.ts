@@ -343,7 +343,7 @@ function hex(value: unknown): string | undefined {
 }
 
 const MARKUP = new Set(['highlight', 'underline', 'strikeout', 'squiggly']);
-const BOXED = new Set(['square', 'circle', 'text', 'free-text']);
+const BOXED = new Set(['square', 'circle', 'text', 'free-text', 'caret']);
 const VERTEX = new Set(['polygon', 'polyline']);
 
 function points(value: unknown): Point[] {

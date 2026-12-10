@@ -40,6 +40,9 @@ check('an unmoved line patches nothing', toPatch({ linePoints: line.linePoints, 
 check('a moved line end patches its end points', toPatch({ linePoints: { start: { x: 10, y: 20 }, end: { x: 90, y: 40 } } }, lineRecord).linePoints,
     { start: { x: 10, y: 20 }, end: { x: 90, y: 40 } });
 check('a line record holds the line PRKS wrote', holdsWritten(lineRecord, toDraft(line)), true);
+const caret = { id: 'ct', type: 14, rect: { origin: { x: 40, y: 50 }, size: { width: 12, height: 10 } }, color: '#E44234' };
+check('a caret takes its box', [toDraft(caret).subtype, toDraft(caret).rect], ['caret', { x: 40, y: 50, width: 12, height: 10 }]);
+check('a stamp is not written without its drawing', toDraft({ id: 'st', type: 13, rect: caret.rect }), null);
 check('markup keeps the PRKS id and quads', [toDraft(mark(1)).nm, toDraft(mark(1)).quadPoints.length], ['a', 1]);
 check('square takes its rect', toDraft({ id: 's', type: 5, rect: box(72, 400, 80, 40), strokeWidth: 1 }).rect,
     { x: 72, y: 400, width: 80, height: 40 });

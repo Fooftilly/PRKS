@@ -570,6 +570,7 @@ class PdfAnnotationLoadShapeTests(_HandleE2E):
                         type: 4, linePoints: { start: { x: 100, y: 300 }, end: { x: 220, y: 300 } },
                         lineEndings: { start: 0, end: 5 }, strokeWidth: 2, strokeColor: '#e44234',
                     },
+                    caret: { type: 14, rect: { origin: { x: 300, y: 400 }, size: { width: 12, height: 10 } }, color: '#e44234' },
                 };
                 const ids = {};
                 v.beginProgrammaticAnnotationMutation();
@@ -598,6 +599,7 @@ class PdfAnnotationLoadShapeTests(_HandleE2E):
                 "ink": ["fulfilled", True],
                 "polygon": ["fulfilled", True],
                 "line": ["fulfilled", True],
+                "caret": ["fulfilled", True],
                 "lineShape": [
                     4,
                     {"start": {"x": 100, "y": 300}, "end": {"x": 220, "y": 300}},
