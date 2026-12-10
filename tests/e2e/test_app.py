@@ -3728,6 +3728,143 @@ class PdfAnnotationSaveKeepsViewerTests(_BrowserE2E):
         self.assertIsNotNone(_server_annotation(page, work_id, ann_id))
 
 
+class PdfManagedExportOwnerTests(_BrowserE2E):
+    """#1677: one export coordinator; the reopened managed bytes are the proof.
+
+    Another device changes the annotation set and the page labels while this
+    page's export is on its way to the server. The obsolete export must not
+    become the Work's bytes. The bytes PRKS ends with hold the newer set and
+    the labels, and the pristine upload stays unchanged.
+    """
+
+    def _asset(self, server, work_id):
+        from tests.e2e.library_store import library_for
+
+        rows = library_for(server).query(
+            "SELECT storage_locator, source_locator FROM prks.assets"
+            " WHERE work_id = %s AND kind = 'managed_file' AND state = 'active'",
+            params=(work_id,),
+        )
+        self.assertEqual(len(rows), 1)
+        return rows[0]
+
+    def _object(self, server, name):
+        from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, LocalFilesystemStorage, StorageKey
+        from tests.e2e.library_store import library_for
+
+        objects = LocalFilesystemStorage.for_config(library_for(server).storage)
+        with objects.open_read(StorageKey(NAMESPACE_ASSET_OBJECTS, name)) as handle:
+            return handle.read()
+
+    def _other_device_writes(self, server, work_id):
+        from backend.domain.annotations import annotation_commands
+        from backend.domain.page_labels import commands as page_labels
+        from backend.storage.objects import LocalFilesystemStorage
+        from tests.e2e.library_store import library_for
+
+        store = library_for(server)
+        held = require(store.run(annotation_commands.snapshot, work_id))
+        items = json.loads(store.run(annotation_commands.annotations_json, work_id))
+        theirs = json.loads(json.dumps(items[0]))
+        theirs["id"] = "other-device-highlight"
+        theirs["contents"] = "theirs"
+        theirs["custom"] = dict(theirs.get("custom") or {}, prksComment="theirs")
+        store.run(annotation_commands.replace_all, work_id, items + [theirs],
+                  base_set_revision=held["canonical_annotation_set_revision"])
+        objects = LocalFilesystemStorage.for_config(store.storage)
+        labels = store.run(page_labels.read, objects, work_id)
+        store.run(page_labels.save, objects, work_id, {
+            "base_revision": labels["revision"],
+            "base_document_version": labels["document_version"],
+            "ranges": [{"page_index": 0, "style": "decimal", "prefix": "p", "first_number": 7}],
+        })
+
+    def test_an_export_overtaken_by_another_device_is_not_installed(self):
+        import hashlib
+
+        import pymupdf
+
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        upload = self._object(server, self._asset(server, work_id)["storage_locator"])
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        _commit_pdf_highlight(page)
+        ann_id = _only_viewer_annotation_id(page)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+
+        held = []
+        pattern = re.compile(r".*/api/works/%s/pdf(\?.*)?$" % re.escape(work_id))
+
+        def hold_export(route):
+            if route.request.method == "POST":
+                held.append(route)
+                return
+            route.fallback()
+
+        answers = []
+        page.on("response", lambda r: answers.append(r.status)
+                if r.request.method == "POST" and pattern.match(r.url) else None)
+        page.route(pattern, hold_export)
+        try:
+            _wait_pdf_annotation_durable(page)
+            _save_annotation_comment(page, ann_id, "mine")
+            _wait_server_comment(page, work_id, ann_id, "mine")
+            deadline = time.time() + 30
+            while time.time() < deadline and not held:
+                page.wait_for_timeout(50)
+            self.assertTrue(held, "the export never started")
+
+            # Another device: a second highlight, and page labels. Written
+            # by the server's own commands: this page's requests queue behind
+            # the held export.
+            self._other_device_writes(server, work_id)
+        finally:
+            _continue_held_routes(held)
+            page.unroute(pattern, hold_export)
+
+        _wait_server_annotation(page, work_id, "other-device-highlight")
+        wait_for_async(
+            page,
+            """async (workId) => {
+                const b = '/api/works/' + workId;
+                const m = await (await fetch(b + '/pdf-materialization', { cache: 'no-store' })).json();
+                const l = await (await fetch(b + '/page-labels', { cache: 'no-store' })).json();
+                return m.stale === false && m.materialized_pdf_annotation_revision === m.canonical_annotation_set_revision
+                    && l.pdf_current === true;
+            }""",
+            arg=work_id,
+            timeout=60000,
+            message="the managed PDF never caught up with the other device",
+        )
+        deadline = time.time() + 30
+        while sorted(_managed_pdf_annotation_contents(page, work_id)) != ["mine", "theirs"] and time.time() < deadline:
+            page.wait_for_timeout(250)
+
+        # The held export claimed a revision the other device moved past.
+        self.assertEqual(answers[0], 409)
+        self.assertEqual(answers[-1], 200)
+        asset = self._asset(server, work_id)
+        stored = self._object(server, asset["storage_locator"])
+        doc = pymupdf.open(stream=stored, filetype="pdf")
+        try:
+            contents = sorted(a.info.get("content", "") for a in doc[0].annots())
+            labels = [doc[i].get_label() for i in range(doc.page_count)]
+        finally:
+            doc.close()
+        self.assertEqual(contents, ["mine", "theirs"])
+        self.assertEqual(labels[0], "p7")
+        self.assertEqual(sorted(_managed_pdf_annotation_contents(page, work_id)), ["mine", "theirs"])
+        self.assertIsNotNone(asset["source_locator"])
+        self.assertEqual(
+            hashlib.sha256(self._object(server, asset["source_locator"])).hexdigest(),
+            hashlib.sha256(upload).hexdigest(),
+        )
+
+
 class PdfAnnotationAckDuringLocalWriteTests(_BrowserE2E):
     """#1212: an ACK that lands while its own local write settles is kept.
 
