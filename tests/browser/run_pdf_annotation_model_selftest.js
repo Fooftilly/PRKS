@@ -30,6 +30,15 @@ check('ink without strokes is not written', toDraft({ id: 'i', type: 15, inkList
 check('ink takes bare point arrays too', toDraft({ id: 'i', type: 15, inkList: [[{ x: 5, y: 6 }]] }).inkList, [[{ x: 5, y: 6 }]]);
 check('a polygon takes its vertices', toDraft({ id: 'p', type: 7, vertices: [{ x: 1, y: 1 }, { x: 4, y: 1 }, { x: 4, y: 5 }] }).vertices,
     [{ x: 1, y: 1 }, { x: 4, y: 1 }, { x: 4, y: 5 }]);
+const flagged = { ...mark(1), flags: ['print', 'hidden', 'locked'] };
+check('stored flags reach the draft', [toDraft(flagged).hidden, toDraft(flagged).locked, toDraft(flagged).print, toDraft(flagged).readOnly],
+    [true, true, true, false]);
+check('no stored flag list leaves the engine defaults', 'hidden' in toDraft(mark(1)), false);
+const hiddenMark = { ref: { kind: 'objectNumber', objectNumber: 11 }, nm: 'a', subtype: 'highlight', rect: { x: 1, y: 2, width: 3, height: 4 },
+    hidden: true, locked: true, print: true };
+check('a flags patch clears dropped flags', [toPatch({ flags: ['print'] }, hiddenMark).hidden, toPatch({ flags: ['print'] }, hiddenMark).locked,
+    'print' in toPatch({ flags: ['print'] }, hiddenMark)], [false, false, false]);
+check('a record without the written lock does not hold it', holdsWritten({ ...hiddenMark, locked: false }, { locked: true }), false);
 check('a stamp is not written', toDraft({ id: 't', type: 13, rect: box(1, 1, 1, 1) }), null);
 const square = { ref: { kind: 'objectNumber', objectNumber: 9 }, nm: 's', subtype: 'square',
     rect: { x: 72, y: 400, width: 80, height: 40 }, strokeWidth: 1 };

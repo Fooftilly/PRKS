@@ -127,15 +127,17 @@ export function annotationId(record: Pick<EngineRecord, 'nm' | 'ref'>): string {
     return `pdf-index-${page}-${ref.baseIndex ?? 'x'}`;
 }
 
+const FLAGS = ['print', 'noZoom', 'noRotate', 'hidden', 'readOnly', 'locked', 'lockedContents'] as const;
+
 function flags(record: EngineRecord): string[] {
-    const out: string[] = [];
-    if (record.print) out.push('print');
-    if (record.noZoom) out.push('noZoom');
-    if (record.noRotate) out.push('noRotate');
-    if (record.hidden) out.push('hidden');
-    if (record.readOnly) out.push('readOnly');
-    if (record.locked) out.push('locked');
-    return out;
+    return FLAGS.filter((name) => !!record[name]);
+}
+
+/** The engine flag fields for a stored `flags` list; none when the object has no list. */
+function flagFields(object: Record<string, unknown>): Record<string, boolean> {
+    if (!Array.isArray(object.flags)) return {};
+    const named = new Set(object.flags.map(String));
+    return Object.fromEntries(FLAGS.map((name) => [name, named.has(name)]));
 }
 
 function date(value: string | null | undefined): Date | null {
@@ -176,6 +178,7 @@ export function heldFields(record: EngineRecord): Record<string, unknown> {
         inkList: record.inkList || null,
         vertices: record.vertices || null,
         strokeWidth: record.strokeWidth ?? null,
+        ...Object.fromEntries(FLAGS.map((name) => [name, !!record[name]])),
     };
 }
 
@@ -317,6 +320,7 @@ export function toDraft(object: Record<string, unknown>): Record<string, unknown
     const color = hex(object.color) || hex(object.strokeColor);
     if (color) draft.color = color;
     if (typeof object.opacity === 'number') draft.opacity = object.opacity;
+    Object.assign(draft, flagFields(object));
     return draft;
 }
 
@@ -331,6 +335,7 @@ export function toPatch(patch: Record<string, unknown>, record?: EngineRecord | 
     if (blend) out.blendMode = blend;
     const segments = Array.isArray(patch.segmentRects) ? patch.segmentRects.filter(isBox) : [];
     if (segments.length) out.quadPoints = segments.map(boxQuad);
+    Object.assign(out, flagFields(patch));
     if (!record) return out;
     Object.assign(out, geometry(record.subtype, patch));
     const held = heldFields(record);
