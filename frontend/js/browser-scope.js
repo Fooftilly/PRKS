@@ -549,7 +549,10 @@
                         // A page bound offline learns the content from its
                         // first confirmed answer, without a reload.
                         if (answer.content) libraryContent = answer.content;
-                        if (answer.authMode) authMode = answer.authMode;
+                        if (answer.authMode && answer.authMode !== authMode) {
+                            authMode = answer.authMode;
+                            emit({ type: 'auth-mode', authMode: authMode });
+                        }
                         return 'same';
                     }
                     retire('changed');

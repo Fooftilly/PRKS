@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { canSignOut, signOutThisBrowser } from '../api/account'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { canSignOut, onSignInModeLearned, signOutThisBrowser } from '../api/account'
 import PrksIconButton from '../components/PrksIconButton.vue'
 import {
   GROUP_LINK,
@@ -91,9 +91,13 @@ function openSettings(): void {
 const signOutShown = ref(false)
 const signingOut = ref(false)
 const signOutFailed = ref(false)
+const stopWatchingMode = onSignInModeLearned(async () => {
+  signOutShown.value = await canSignOut()
+})
 onMounted(async () => {
   signOutShown.value = await canSignOut()
 })
+onUnmounted(stopWatchingMode)
 
 async function signOut(): Promise<void> {
   if (signingOut.value) return

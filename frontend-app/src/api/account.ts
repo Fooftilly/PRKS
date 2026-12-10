@@ -80,7 +80,10 @@ export async function listAccountSessions(signal?: AbortSignal): Promise<Account
  * POST /api/account/sessions/end: sign out one session (`target` is its id) or
  * every other one (`'others'`). Resolves whether this browser was signed out.
  */
-export async function endAccountSessions(currentPassword: string, target: string | 'others'): Promise<boolean> {
+export async function endAccountSessions(
+  currentPassword: string,
+  target: string | 'others',
+): Promise<{ ended: number; signedOut: boolean }> {
   const payload = await prksApiRequest('/api/account/sessions/end', {
     method: 'POST',
     body: JSON.stringify(
@@ -89,7 +92,8 @@ export async function endAccountSessions(currentPassword: string, target: string
         : { current_password: currentPassword, session_id: target },
     ),
   })
-  return (payload as { signed_out?: unknown } | null)?.signed_out === true
+  const answer = payload as { ended?: unknown; signed_out?: unknown } | null
+  return { ended: typeof answer?.ended === 'number' ? answer.ended : 0, signedOut: answer?.signed_out === true }
 }
 
 /** Which field a refused sign-out belongs to, and its message. */
@@ -110,6 +114,7 @@ export interface BrowserScopeSignOut {
   signOut?: () => Promise<unknown>
   authMode?: () => string | null
   resolve?: () => Promise<unknown>
+  subscribe?: (listener: (event: { type?: string }) => void) => () => void
 }
 
 function browserScope(): BrowserScopeSignOut | null {
@@ -126,6 +131,14 @@ export async function canSignOut(): Promise<boolean> {
     return false
   }
   return scope.authMode() === 'session'
+}
+
+/** Calls `listener` when the page later learns its sign-in mode, as after an offline start. */
+export function onSignInModeLearned(listener: () => void): () => void {
+  const unsubscribe = browserScope()?.subscribe?.((event) => {
+    if (event.type === 'auth-mode') listener()
+  })
+  return unsubscribe ?? (() => {})
 }
 
 /**

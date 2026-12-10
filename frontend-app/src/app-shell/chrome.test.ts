@@ -123,6 +123,32 @@ describe('app chrome presentation', () => {
     expect(document.querySelector('#prks-sign-out-btn')?.getAttribute('aria-label')).toBe('Sign out')
   })
 
+  it('shows Sign out once an offline start learns the sign-in mode', async () => {
+    let mode: string | null = null
+    const listeners: ((event: { type?: string }) => void)[] = []
+    wrapper?.unmount()
+    hosts()
+    ;(window as Window & { prksBrowserScope?: unknown }).prksBrowserScope = {
+      resolve: async () => ({}),
+      authMode: () => mode,
+      signOut: async () => undefined,
+      subscribe: (listener: (event: { type?: string }) => void) => {
+        listeners.push(listener)
+        return () => listeners.splice(listeners.indexOf(listener), 1)
+      },
+    }
+    onTestFinished(() => {
+      delete (window as Window & { prksBrowserScope?: unknown }).prksBrowserScope
+    })
+    wrapper = mount(AppChrome, { attachTo: document.body })
+    await flushPromises()
+    expect(document.querySelector('#prks-sign-out-btn')).toBeNull()
+    mode = 'session'
+    for (const listener of listeners) listener({ type: 'auth-mode' })
+    await flushPromises()
+    expect(document.querySelector('#prks-sign-out-btn')).not.toBeNull()
+  })
+
   it('signs out through the browser scope and reports a failure', async () => {
     let calls = 0
     await remountWithScope('session', async () => {

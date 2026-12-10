@@ -2,7 +2,7 @@ import { VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createPrksQueryClient } from '../../query/client'
-import { activateSettingsCategory, resetSettingsNavigationForTests } from './navigation'
+import { activateSettingsCategory, resetSettingsNavigationForTests, settingsOpenCount } from './navigation'
 import SettingsAccountSessions from './SettingsAccountSessions.vue'
 
 const CURRENT = 'the current long passphrase'
@@ -78,6 +78,25 @@ describe('SettingsAccountSessions', () => {
     expect(ends(fetchMock)).toEqual([{ current_password: CURRENT, others: true }])
     expect(wrapper.text()).toContain('1 other session was signed out.')
     expect((wrapper.get('#prks-account-sessions-current').element as HTMLInputElement).value).toBe('')
+  })
+
+  it('says how many sessions the server signed out', async () => {
+    answers({ status: 200, body: { ended: 3, signed_out: false } })
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-account-sessions-current').setValue(CURRENT)
+    await wrapper.get('#prks-account-sessions-form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('3 other sessions were signed out.')
+  })
+
+  it('reads the list again when Settings reopens on Account', async () => {
+    const fetchMock = answers({ status: 200, body: {} })
+    await mountPanel()
+    const listed = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/api/account/sessions')).length
+    const before = listed()
+    settingsOpenCount.value += 1
+    await flushPromises()
+    expect(listed()).toBe(before + 1)
   })
 
   it('signs out one session by its id', async () => {

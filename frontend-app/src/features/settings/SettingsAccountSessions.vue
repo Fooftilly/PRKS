@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { formatters, t } from '../../i18n'
 import {
@@ -14,7 +14,7 @@ import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { prksQueryKeys } from '../../query/keys'
-import { settingsActiveCategory } from './navigation'
+import { settingsActiveCategory, settingsOpenCount } from './navigation'
 
 /**
  * Signed-in sessions (#1783): the user's live sessions, signing one out or
@@ -29,6 +29,17 @@ const list = useQuery({
   refetchOnWindowFocus: false,
   retry: false,
   queryFn: ({ signal }) => listAccountSessions(signal),
+})
+
+// Settings keeps this panel mounted, so read again when the category or the modal reopens.
+function readBefore(): boolean {
+  return list.data.value !== undefined || list.isError.value
+}
+watch(settingsActiveCategory, (now, before) => {
+  if (now === 'account' && before !== 'account' && readBefore()) void list.refetch()
+})
+watch(settingsOpenCount, () => {
+  if (settingsActiveCategory.value === 'account' && readBefore()) void list.refetch()
 })
 
 const sessions = computed<AccountSession[]>(() => list.data.value ?? [])
@@ -53,16 +64,15 @@ async function end(target: string | 'others'): Promise<void> {
     passwordError.value = t('settings.account.enterCurrent')
     return
   }
-  const before = others.value.length
   busy.value = target
   try {
-    const signedOut = await endAccountSessions(password.value, target)
+    const { ended, signedOut } = await endAccountSessions(password.value, target)
     if (signedOut) {
       window.location.reload()
       return
     }
     status.value = target === 'others'
-      ? t('settings.account.endedOthers', { count: before })
+      ? t('settings.account.endedOthers', { count: ended })
       : t('settings.account.endedOne')
   } catch (error) {
     const refused = endSessionsError(error)

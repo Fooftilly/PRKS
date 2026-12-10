@@ -907,6 +907,8 @@ async function testEpoch() {
     const lateStart = scopeApi.createPrksBrowserScope({ indexedDB: pgIdb, fetchImpl: sessionFetch([offline(), ok(pg)]) });
     const lateBound = await lateStart.resolve();
     const lateBefore = lateStart.libraryContent();
+    const lateEvents = [];
+    lateStart.subscribe(function (event) { lateEvents.push(event); });
     const verdict = await lateStart.verify();
     record('an offline start learns the content once the session answers',
         lateBound !== null && lateBefore === null && verdict === 'same' && lateStart.libraryContent() === 'postgres',
@@ -921,7 +923,10 @@ async function testEpoch() {
     await oddModePage.resolve();
     record('loopback-owner is named, an unknown mode is not',
         ownerPage.authMode() === 'loopback-owner' && oddModePage.authMode() === null);
-    record('an offline start learns the sign-in mode once the session answers', lateStart.authMode() === 'session');
+    record('an offline start learns the sign-in mode once the session answers, and says so',
+        lateStart.authMode() === 'session'
+        && JSON.stringify(lateEvents.filter(function (e) { return e.type === 'auth-mode'; })) === JSON.stringify([{ type: 'auth-mode', authMode: 'session' }]),
+        JSON.stringify(lateEvents));
     const noEpoch = Object.assign({}, SESSION_A, { library: Object.assign({}, SESSION_A.library, { epoch: undefined }) });
     const odd = scopeApi.createPrksBrowserScope({ indexedDB: createFakeIndexedDBFactory(), fetchImpl: sessionFetch([ok(noEpoch)]) });
     record('a session without an epoch binds no scope', (await odd.resolve()) === null && odd.pageEpoch() === null);
