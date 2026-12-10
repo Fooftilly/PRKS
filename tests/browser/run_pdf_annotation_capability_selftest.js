@@ -109,7 +109,7 @@ async function onlineWithoutDurableIsReadOnly() {
     );
     assert.equal(cap.mode, 'preview');
     assert.equal(cap.durable, false);
-    assert.equal(cap.reason, 'durable_unavailable');
+    assert.equal(cap.reason, 'online_read_only');
 }
 
 async function offlineNeedsPdfAndBase() {

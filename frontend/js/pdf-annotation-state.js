@@ -354,9 +354,9 @@
         }
 
         // Every annotation save goes through the durable queue: without it
-        // markup is read-only.
+        // markup is read-only. Online, the saved annotations still load.
         if (!(await durableStoreWritable())) {
-            return { mode: 'preview', durable: false, reason: 'durable_unavailable' };
+            return { mode: 'preview', durable: false, reason: online ? 'online_read_only' : 'durable_unavailable' };
         }
         if (online) {
             if (!(await hasAcknowledgedAnnotationBase(workId, runtime))) {

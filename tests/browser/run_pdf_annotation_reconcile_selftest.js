@@ -41,6 +41,7 @@ function fakeViewer(initial) {
     const events = [];
     return {
         events,
+        whenAnnotationsLoaded: () => Promise.resolve(),
         getAnnotations() {
             return Array.from(store.values()).map((raw) => ({ raw }));
         },
@@ -215,8 +216,28 @@ async function rollbackClearsACommentTheStoredRowNeverHad() {
     assert.equal(again.updated, 0, 'cleared viewer row matches the stored row');
 }
 
+async function projectionWaitsForTheViewersOwnLoad() {
+    const viewer = fakeViewer([]);
+    let loaded;
+    // The viewer replaces its whole set when it reads the PDF.
+    viewer.whenAnnotationsLoaded = () => new Promise((resolve) => {
+        loaded = () => {
+            viewer.getAnnotations().forEach((x) => viewer.deleteAnnotation(x.raw.id));
+            resolve();
+        };
+    });
+    const pass = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A')]);
+    await Promise.resolve();
+    assert.equal(viewer.getAnnotations().length, 0, 'nothing projected before the load');
+    loaded();
+    const stats = await pass;
+    assert.equal(stats.created, 1);
+    assert.deepEqual(viewer.getAnnotations().map((x) => x.raw.id), ['a']);
+}
+
 (async () => {
     await createUpdateIdempotent();
+    await projectionWaitsForTheViewersOwnLoad();
     await updateAndManagedDelete();
     await suppressDepth();
     await neverTouchLink();

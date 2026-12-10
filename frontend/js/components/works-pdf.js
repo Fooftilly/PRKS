@@ -1871,6 +1871,12 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         }
     }
 
+    /** A read-only page only shows the set; the catch-up projects it for editing. */
+    function showAcknowledgedAnnotations() {
+        if (runtime.annotationMutationDurable) return maybeCatchUpMaterialization();
+        return restoreEffectiveViewerAnnotations().catch(function () { return false; });
+    }
+
     /** The held base is stale: markup waits until a new snapshot is adopted. */
     async function replaceAnnotationBaseFromServer() {
         runtime.annotationBaseReady = false;
@@ -1918,7 +1924,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                                 file_path: runtime.filePath,
                             });
                         }
-                        void maybeCatchUpMaterialization();
+                        void showAcknowledgedAnnotations();
                         return;
                     }
                     delay = Math.min(Math.floor(delay * 1.55), 4000);
@@ -3638,7 +3644,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                     file_path: runtime.filePath,
                 }).then(function () {
                     if (!stillLive()) return;
-                    void maybeCatchUpMaterialization();
+                    void showAcknowledgedAnnotations();
                 });
             } else {
                 void maybeCatchUpMaterialization();
@@ -4636,6 +4642,7 @@ async function prksMountPdfViewer(ctx, work, runtime, targetNode, initialPage, m
         desired === 'work' ||
         runtime.annotationMutationReason === 'online_awaiting_base' ||
         runtime.annotationMutationReason === 'online_awaiting_bridge' ||
+        runtime.annotationMutationReason === 'online_read_only' ||
         runtime.annotationMutationReason === 'offline_awaiting_bridge';
     if (needsPersistenceSetup) {
         // Hydrate + event bridge while still preview, then enable.
@@ -4764,6 +4771,7 @@ function prksReconcilePdfMutationMode(ctx, runtime) {
         desired === 'work' ||
         runtime.annotationMutationReason === 'online_awaiting_base' ||
         runtime.annotationMutationReason === 'online_awaiting_bridge' ||
+        runtime.annotationMutationReason === 'online_read_only' ||
         runtime.annotationMutationReason === 'offline_awaiting_bridge';
     if (runtime.mode === desired) {
         // Mode unchanged can still need a (re)start: e.g. abandon left both

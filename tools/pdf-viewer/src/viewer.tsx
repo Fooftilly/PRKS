@@ -117,6 +117,14 @@ function ApiBinder({
     const restoreDeadlineRef = useRef(0);
 
     useEffect(() => {
+        if (!annotationCap) return;
+        // Subscribes before the first document read: the plugin does not replay 'loaded'.
+        return annotationCap.onAnnotationEvent((evt) => {
+            if (evt.type === 'loaded') controller.markAnnotationsLoaded();
+        });
+    }, [annotationCap, controller]);
+
+    useEffect(() => {
         if (!registry || !docs || !activeDocumentId) return;
         const engine = registry.getEngine();
         const scrollForDoc = () => scroll || scrollCap?.forDocument(activeDocumentId);
