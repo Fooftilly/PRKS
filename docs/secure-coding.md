@@ -15,8 +15,9 @@ References: [OWASP Cheat Sheet Series](https://cheatsheetseries.owasp.org/),
 [OWASP Secure Coding with AI](https://cheatsheetseries.owasp.org/cheatsheets/Secure_Coding_with_AI_Cheat_Sheet.html),
 [OWASP ASVS 5.0](https://asvs.owasp.org/),
 [NIST SP 800-218 (SSDF)](https://csrc.nist.gov/pubs/sp/800/218/final).
-The ASVS mapping and the threat model are #1778. Boundary guards and
-negative tests are #1780.
+The ASVS 5.0.0 verification matrix is [`asvs-verification.md`](asvs-verification.md).
+The threat model is [`threat-model.md`](threat-model.md). Boundary guards
+and negative tests are #1780.
 
 ## 1. When to read this
 
