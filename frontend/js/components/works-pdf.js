@@ -1742,7 +1742,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                         }
                     }
                     await window.prksSync.resolveConflict(op, choice);
-                    if (reread) await hydrateAnnotationBaseFromServer();
+                    if (reread) await replaceAnnotationBaseFromServer();
                     // Project only after the resolved operation leaves the
                     // pending set, so other pending changes stay displayed.
                     try {
@@ -1869,6 +1869,16 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         } catch (_eHydrate) {
             return false;
         }
+    }
+
+    /** The held base is stale: markup waits until a new snapshot is adopted. */
+    async function replaceAnnotationBaseFromServer() {
+        runtime.annotationBaseReady = false;
+        if (await hydrateAnnotationBaseFromServer()) return;
+        if (!stillLive()) return;
+        runtime._annotationBaseHydrationNeedsRetry = true;
+        await prksApplyPdfAnnotationCapability(ctx, runtime, { id: workId, file_path: runtime.filePath });
+        scheduleAnnotationBaseHydrationRetry();
     }
 
     /**

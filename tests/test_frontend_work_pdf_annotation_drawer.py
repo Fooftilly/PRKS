@@ -219,6 +219,20 @@ class WorkPdfAnnotationDrawerTests(unittest.TestCase):
         self.assertLess(refreshed, projected)
         self.assertIn("window.prksEffectiveWorkAnnotations(ackItems, String(workId))", decide[projected:])
 
+    def test_a_bodyless_conflict_replaces_the_held_base(self):
+        decide = PDF[PDF.index("reread = true;") : PDF.index("void maybeCatchUpMaterialization();", PDF.index("reread = true;"))]
+        self.assertRegex(decide, r"await window\.prksSync\.resolveConflict\(op, choice\);\s*"
+                                 r"if \(reread\) await replaceAnnotationBaseFromServer\(\);")
+        replace = PDF[
+            PDF.index("async function replaceAnnotationBaseFromServer")
+            : PDF.index("function scheduleAnnotationBaseHydrationRetry")
+        ]
+        self.assertRegex(replace, r"runtime\.annotationBaseReady = false;\s*"
+                                  r"if \(await hydrateAnnotationBaseFromServer\(\)\) return;")
+        self.assertIn("runtime._annotationBaseHydrationNeedsRetry = true;", replace)
+        self.assertLess(replace.index("prksApplyPdfAnnotationCapability(ctx, runtime"),
+                        replace.index("scheduleAnnotationBaseHydrationRetry();"))
+
     def test_popup_session_republishes_the_drawer(self):
         sync = PDF[
             PDF.index("function prksSyncAnnotationPopup")
