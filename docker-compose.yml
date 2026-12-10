@@ -84,6 +84,8 @@ services:
       PRKS_PUBLIC_ORIGIN: "${PRKS_PUBLIC_ORIGIN:-}"
       PRKS_TRUSTED_PROXIES: "${PRKS_TRUSTED_PROXIES:-}"
       PRKS_HTTP_THREADS: "${PRKS_HTTP_THREADS:-}"
+      PRKS_SESSION_IDLE_DAYS: "${PRKS_SESSION_IDLE_DAYS:-}"
+      PRKS_SESSION_MAX_DAYS: "${PRKS_SESSION_MAX_DAYS:-}"
       # PRKS's own TLS (docs/https.md): paths inside the container, mounted
       # by an override file. Empty serves plain HTTP.
       PRKS_TLS_CERT_FILE: "${PRKS_TLS_CERT_FILE:-}"
