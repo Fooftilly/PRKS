@@ -48,6 +48,11 @@
         return out;
     }
 
+    function viewerRawObject(viewer, id) {
+        const a = viewer.getAnnotation(id);
+        return a && a.raw && typeof a.raw === 'object' ? a.raw : a;
+    }
+
     /**
      * Conservative PRKS-managed user-markup classifier for reconcile.
      * Prefer a caller-supplied isManaged when works-pdf's richer filter is available.
@@ -266,7 +271,7 @@
                 }
                 // A user edit made while earlier writes waited is not in `desired` yet: writing would
                 // undo it before its own event records it.
-                const now = viewerRawObjects(viewer).find((item) => annotationId(item) === id);
+                const now = viewerRawObject(viewer, id);
                 if (!now || !semanticallyEqual(now, live)) {
                     stats.held += 1;
                     continue;

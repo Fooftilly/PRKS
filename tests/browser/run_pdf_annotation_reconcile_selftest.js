@@ -41,6 +41,10 @@ function fakeViewer(initial) {
     const events = [];
     return {
         events,
+        getAnnotation(id) {
+            const raw = store.get(String(id));
+            return raw ? { raw: JSON.parse(JSON.stringify(raw)) } : null;
+        },
         getAnnotations() {
             return Array.from(store.values()).map((raw) => ({ raw: JSON.parse(JSON.stringify(raw)) }));
         },

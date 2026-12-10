@@ -377,6 +377,10 @@ function ApiBinder({
                         const id = remember(record);
                         return normalizeAnnotation(toPrks(record, pageIndexOf(record), written.get(id), idOf));
                     }),
+                getAnnotation: (id) => {
+                    const record = find(id);
+                    return record ? normalizeAnnotation(toPrks(record, pageIndexOf(record), written.get(id), idOf)) : null;
+                },
                 jumpToAnnotation: (id, pageIndex) => {
                     const record = find(id);
                     if (!record) {
