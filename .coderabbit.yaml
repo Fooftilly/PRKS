@@ -89,7 +89,7 @@ reviews:
       instructions: |
         Prioritize correctness, data integrity, filesystem safety, concurrency,
         trust boundaries, SSRF/path handling, error handling, and durable
-        writes. Follow AGENTS.md and SECURITY.md.
+        writes. Follow AGENTS.md, SECURITY.md and docs/secure-coding.md.
 
     - path: "tests/e2e/**"
       instructions: |
@@ -170,6 +170,7 @@ knowledge_base:
       - "README.md"
       - "DESIGN.md"
       - "SECURITY.md"
+      - "docs/secure-coding.md"
       - "docs/local-first-sync.md"
       - "docs/local-first-rollout-status.md"
 

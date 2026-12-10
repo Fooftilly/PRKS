@@ -80,6 +80,14 @@
         ".github/workflows/**"
       ],
       "severity": "high"
+    },
+    {
+      "id": "secure-coding",
+      "rule": "Changes must follow docs/secure-coding.md. Flag a new security mechanism that duplicates a canonical control it lists, a changed entry point where that control no longer holds, a touched boundary without a negative test that checks the absent side effect, and a weakened control, test, gate, scanner rule or permission that the PR's Security impact section does not name. Verify the PR's security claims against the diff; do not accept them as evidence.",
+      "scope": [
+        "**"
+      ],
+      "severity": "high"
     }
   ]
 }
