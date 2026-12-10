@@ -3811,11 +3811,11 @@ class PdfManagedExportOwnerTests(_BrowserE2E):
         page.route(pattern, hold_export)
         try:
             _wait_pdf_annotation_durable(page)
-            _save_annotation_comment(page, ann_id, "mine")
+            with page.expect_request(
+                lambda r: r.method == "POST" and bool(pattern.match(r.url)), timeout=30000,
+            ):
+                _save_annotation_comment(page, ann_id, "mine")
             _wait_server_comment(page, work_id, ann_id, "mine")
-            deadline = time.time() + 30
-            while time.time() < deadline and not held:
-                page.wait_for_timeout(50)
             self.assertTrue(held, "the export never started")
 
             # Another device: a second highlight, and page labels. Written
@@ -3840,10 +3840,6 @@ class PdfManagedExportOwnerTests(_BrowserE2E):
             timeout=60000,
             message="the managed PDF never caught up with the other device",
         )
-        deadline = time.time() + 30
-        while sorted(_managed_pdf_annotation_contents(page, work_id)) != ["mine", "theirs"] and time.time() < deadline:
-            page.wait_for_timeout(250)
-
         # The held export claimed a revision the other device moved past.
         self.assertEqual(answers[0], 409)
         self.assertEqual(answers[-1], 200)
