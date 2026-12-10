@@ -3861,6 +3861,108 @@ class PdfManagedExportOwnerTests(_BrowserE2E):
         )
 
 
+class PdfAnnotationBodylessConflictTests(_BrowserE2E):
+    """#1677: "Keep server" on a refusal without the server's body reads the set again.
+
+    The refusal is too large to carry the server's annotation, so the page
+    holds only a stale copy. Markup stays read-only through a failed read and
+    offline time, and only a fresh snapshot shown in the viewer unlocks it.
+    """
+
+    _VIEWER_COMMENT_JS = """(annId) => {
+        const v = %s;
+        const a = v && (v.getAnnotations() || []).find(x => String(x.id) === annId);
+        return a ? String((a.custom && a.custom.prksComment) || a.contents || a.text || '') : null;
+    }""" % _FOCUSED_VIEWER
+
+    _LOCK_JS = """() => {
+        const pdf = window.prksGetFocusedTabContext().getResource('pdf');
+        return { blocked: !!pdf._annotationCatchUpBlocksMutation,
+                 allowed: pdf.annotationMutationAllowed === true };
+    }"""
+
+    def test_keep_server_without_a_body_stays_read_only_until_a_fresh_set_is_shown(self):
+        from backend.domain.annotations import annotation_commands
+        from tests.e2e.library_store import library_for
+
+        server, page, collector = self._start_app()
+        self.collector = collector
+        context = page.context
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        _commit_pdf_highlight(page)
+        ann_id = _only_viewer_annotation_id(page)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_gates_idle(page)
+
+        # No read may show the page the other device's change before its own save.
+        snapshot = re.compile(r".*/api/works/%s/annotations-snapshot(\?.*)?$" % re.escape(work_id))
+        refused = []
+
+        def refuse(route):
+            refused.append(route.request.url)
+            route.fulfill(status=503, body="")
+
+        page.route(snapshot, refuse)
+        try:
+            # Another device writes a comment too large for a refusal to carry.
+            theirs = "theirs " + "x" * 4000
+            store = library_for(server)
+            held = require(store.run(annotation_commands.snapshot, work_id))
+            items = json.loads(store.run(annotation_commands.annotations_json, work_id))
+            items[0]["contents"] = theirs
+            items[0]["custom"] = dict(items[0].get("custom") or {}, prksComment=theirs)
+            store.run(annotation_commands.replace_all, work_id, items,
+                      base_set_revision=held["canonical_annotation_set_revision"])
+
+            _save_annotation_comment(page, ann_id, "mine")
+            _close_annotation_popup(page)
+            conflict = page.locator('[data-prks-annotation-conflict="%s"]' % ann_id)
+            conflict.wait_for(state="visible", timeout=30000)
+
+            before = len(refused)
+            conflict.get_by_role("button", name="Keep server").click()
+            conflict.wait_for(state="detached", timeout=30000)
+            # The first read and at least one retry fail.
+            while len(refused) < before + 2:
+                page.wait_for_event("request", lambda r: bool(snapshot.match(r.url)), timeout=30000)
+            self.assertEqual(page.evaluate(self._LOCK_JS), {"blocked": True, "allowed": False})
+            self.assertNotEqual(page.evaluate(self._VIEWER_COMMENT_JS, ann_id), theirs)
+
+            offline_from = len(collector.failed_requests)
+            context.set_offline(True)
+            page.evaluate("() => prksOfflineNoteRequestFailure()")
+            page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'")
+            self.assertEqual(page.evaluate(self._LOCK_JS), {"blocked": True, "allowed": False})
+        finally:
+            page.unroute(snapshot, refuse)
+
+        context.set_offline(False)
+        page.evaluate("() => window.dispatchEvent(new Event('online'))")
+        page.wait_for_function("() => prksOfflineRuntimeState() === 'online'")
+        # Requests that failed while the browser was offline are this test's own.
+        del collector.failed_requests[offline_from:]
+        page.wait_for_function(
+            "([annId, text]) => (%s)(annId) === text" % self._VIEWER_COMMENT_JS,
+            arg=[ann_id, theirs],
+            timeout=30000,
+        )
+        page.wait_for_function("() => (%s)().allowed === true" % self._LOCK_JS, timeout=30000)
+        self.assertFalse(page.evaluate(self._LOCK_JS)["blocked"])
+        # The next write builds on the fresh base: no second conflict.
+        _save_annotation_comment(page, ann_id, "after")
+        _wait_server_comment(page, work_id, ann_id, "after")
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        self.assertEqual(conflict.count(), 0)
+        # The refusal and the refused reads are this test's own.
+        own = ("409 (Conflict)", "/annotations-snapshot", "ERR_INTERNET_DISCONNECTED")
+        for failures in (collector.console_errors, collector.http_5xx):
+            failures[:] = [f for f in failures if not any(o in f for o in own)]
+
+
 class PdfAnnotationAckDuringLocalWriteTests(_BrowserE2E):
     """#1212: an ACK that lands while its own local write settles is kept.
 

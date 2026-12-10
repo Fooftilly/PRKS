@@ -33,6 +33,7 @@ function shippedCatchUp() {
 function harness() {
     let releaseWait = null;
     const seenAtGate = [];
+    const retries = [];
     const ctx = {
         Number,
         Promise,
@@ -44,10 +45,11 @@ function harness() {
             seenAtGate.push(runtime._annotationCatchUpsWaiting);
             return false;
         },
+        scheduleCatchUpProjectionRetry: () => { retries.push(ctx.runtime._annotationCatchUpBlocksMutation); },
     };
     vm.createContext(ctx);
     vm.runInContext(shippedCatchUp(), ctx);
-    return { ctx, seenAtGate, release: () => releaseWait() };
+    return { ctx, seenAtGate, retries, release: () => releaseWait() };
 }
 
 async function aQueuedCatchUpCountsUntilItsGate() {
@@ -60,6 +62,15 @@ async function aQueuedCatchUpCountsUntilItsGate() {
     assert.equal(ctx.runtime._annotationCatchUpsWaiting, 0, 'released once the gate is tried');
 }
 
+async function aCatchUpThatMissesTheGateTriesAgain() {
+    const { ctx, retries, release } = harness();
+    ctx.runtime._annotationCatchUpBlocksMutation = true;
+    const done = ctx.maybeCatchUpMaterialization();
+    release();
+    await done;
+    assert.deepEqual(retries, [true], 'a stale base is read again later');
+}
+
 async function anOfflineCatchUpIsNeverCounted() {
     const { ctx, seenAtGate } = harness();
     ctx.window.prksOfflineRuntimeState = () => 'offline';
@@ -70,6 +81,7 @@ async function anOfflineCatchUpIsNeverCounted() {
 
 (async function main() {
     await aQueuedCatchUpCountsUntilItsGate();
+    await aCatchUpThatMissesTheGateTriesAgain();
     await anOfflineCatchUpIsNeverCounted();
     console.log('All ' + checks + ' catch-up waiting checks passed');
 })().catch((err) => {

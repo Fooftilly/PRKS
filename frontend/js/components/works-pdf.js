@@ -1745,8 +1745,18 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                         }
                     }
                     await window.prksSync.resolveConflict(op, choice);
-                    // The held revisions are stale: input stays locked until the fresh set is shown.
-                    if (reread) await maybeCatchUpMaterialization();
+                    if (reread) {
+                        // The held base is stale: markup stays read-only until a
+                        // catch-up shows a fresh snapshot, through failed reads,
+                        // offline time and failed projections.
+                        runtime._annotationCatchUpBlocksMutation = true;
+                        runtime.annotationMutationAllowed = false;
+                        const staleViewer = liveAnnotationViewer();
+                        if (staleViewer && typeof staleViewer.setMutationEnabled === 'function') {
+                            staleViewer.setMutationEnabled(false);
+                        }
+                        await maybeCatchUpMaterialization();
+                    }
                     // Project only after the resolved operation leaves the
                     // pending set, so other pending changes stay displayed.
                     try {
@@ -2830,7 +2840,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 const viewerBoundExclusive = viewerBoundToManagedPath(runtime.filePath);
                 if (userInputLocked && stillLive() && unlockViewer &&
                     typeof unlockViewer.setMutationEnabled === 'function') {
-                    const allowUnlock = !!(unlockToWork && viewerBoundExclusive);
+                    const allowUnlock = !!(unlockToWork && viewerBoundExclusive &&
+                        !runtime._annotationCatchUpBlocksMutation);
                     runtime.annotationMutationAllowed = allowUnlock;
                     unlockViewer.setMutationEnabled(allowUnlock);
                     if (!viewerBoundExclusive && managedPdfApiPath(runtime.filePath)) {
@@ -2987,7 +2998,10 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         } finally {
             noteCatchUpWaiting(-1);
         }
-        if (!startedGate) return;
+        if (!startedGate) {
+            scheduleCatchUpProjectionRetry();
+            return;
+        }
         let userInputLocked = false;
         let acceptedSnapshot = false;
         let projectionReady = false;
@@ -3088,7 +3102,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 } else if (!catchUpBound && managedPdfApiPath(runtime.filePath)) {
                     lockViewerPendingCowRemount(runtime.filePath);
                 }
-            } else if (acceptedSnapshot && !projectionReady && userInputLocked && stillLive()) {
+            } else if (runtime._annotationCatchUpBlocksMutation && stillLive()) {
                 // Remain preview/read-only until a later catch-up projects successfully.
                 const blockedViewer = liveAnnotationViewer();
                 if (blockedViewer && typeof blockedViewer.setMutationEnabled === 'function') {

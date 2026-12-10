@@ -401,7 +401,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         gate_end_at = mat_finally.index("prksEndAnnotationMaterializationGate")
         between = mat_finally[enable_at:gate_end_at]
         self.assertNotIn("await ", between)
-        self.assertIn("allowUnlock = !!(unlockToWork && viewerBoundExclusive)", mat_finally)
+        self.assertIn("allowUnlock = !!(unlockToWork && viewerBoundExclusive &&", mat_finally)
         # Capability helper respects catch-up projection + handoff blocks.
         self.assertIn("catch_up_projection_pending", works_pdf)
         self.assertIn("materialization_handoff", works_pdf)
@@ -538,7 +538,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertIn("file_path: runtime.filePath", mat_pass)
         self.assertIn("liveAnnotationViewer", mat_pass)
         self.assertIn("viewerBoundExclusive", mat_pass)
-        self.assertIn("allowUnlock = !!(unlockToWork && viewerBoundExclusive)", mat_pass)
+        self.assertIn("allowUnlock = !!(unlockToWork && viewerBoundExclusive &&", mat_pass)
         self.assertIn("unlockViewer.setMutationEnabled(allowUnlock)", mat_pass)
         # Module-level capability must refuse mutation until viewerFilePath matches.
         cap_at = works_pdf.index("async function prksApplyPdfAnnotationCapability")

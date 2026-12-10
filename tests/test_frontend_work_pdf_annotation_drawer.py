@@ -222,8 +222,10 @@ class WorkPdfAnnotationDrawerTests(unittest.TestCase):
     def test_a_bodyless_conflict_reads_the_set_again_with_input_locked(self):
         start = PDF.index("reread = true;")
         decide = PDF[start : PDF.index("void maybeCatchUpMaterialization();", start)]
-        self.assertRegex(decide, r"await window\.prksSync\.resolveConflict\(op, choice\);\s*"
-                                 r"(//[^\n]*\s*)?if \(reread\) await maybeCatchUpMaterialization\(\);")
+        resolved = decide.index("await window.prksSync.resolveConflict(op, choice);")
+        obliged = decide.index("runtime._annotationCatchUpBlocksMutation = true;", resolved)
+        reread = decide.index("await maybeCatchUpMaterialization();", obliged)
+        self.assertLess(obliged, reread)
         catch_up = PDF[
             PDF.index("async function maybeCatchUpMaterialization")
             : PDF.index("function scheduleStaleSnapshotCatchUp")
@@ -240,6 +242,10 @@ class WorkPdfAnnotationDrawerTests(unittest.TestCase):
         self.assertLess(blocked, shown)
         self.assertLess(shown, unblocked)
         self.assertNotIn("replaceAnnotationBaseFromServer", PDF)
+        # A read that fails or is refused keeps the obligation and tries again.
+        kept = catch_up.index("} else if (runtime._annotationCatchUpBlocksMutation && stillLive()) {")
+        self.assertIn("scheduleCatchUpProjectionRetry();", catch_up[kept:])
+        self.assertLess(kept, catch_up.index("// Snapshot never accepted (fetch/apply failed): restore capability."))
 
     def test_popup_session_republishes_the_drawer(self):
         sync = PDF[
