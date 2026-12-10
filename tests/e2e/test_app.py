@@ -12003,6 +12003,8 @@ class WorkspaceDragDropTests(_BrowserE2E):
         work_b = server.ids["work_b"]
         _open_work_from_home(page, WORK_A_TITLE)
         _wait_pdf_viewer(page)
+        # The opening annotation catch-up reads the snapshot again after it adopts; that GET is not the reorder's.
+        _wait_pdf_annotation_durable(page)
         work_hash = page.evaluate("() => location.hash")
         for hash_ in ("#/people/" + person_id, "#/positions/" + position_id, "#/works/" + work_b):
             page.evaluate(
