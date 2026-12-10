@@ -1,3 +1,4 @@
+import { sliceText } from '@embedpdf/engine-core';
 import { createCapabilityToken, definePlugin } from '@embedpdf/react/runtime';
 import { charRangesUnder } from './passage-selection';
 
@@ -26,7 +27,10 @@ export const prksTextPlugin = definePlugin({
                 const page = ctx.doc.page(info.ref);
                 const layout = await page.text.layout();
                 const ranges = charRangesUnder(layout.charCount, (index) => layout.charQuad(index), rects);
-                return Promise.all(ranges.map((range) => page.text.slice(range)));
+                if (!ranges.length) return [];
+                // One read of the page text: every part comes from the same text.
+                const text = await page.text.get();
+                return ranges.map((range) => sliceText(text, range));
             },
         },
     }),

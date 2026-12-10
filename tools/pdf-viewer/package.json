@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@embedpdf/engine": "3.6.0",
+    "@embedpdf/engine-core": "3.6.0",
     "@embedpdf/react": "3.6.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
