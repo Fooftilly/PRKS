@@ -1493,6 +1493,8 @@ describe('Research Projects session', () => {
     await flush()
     expect(queue.rows).toHaveLength(1)
     expect(el.querySelector('[data-prks-project-refused]')).not.toBeNull()
+    expect(el.querySelector('[data-prks-project-refused] .prks-inline-message--error[role="status"]')?.textContent?.trim())
+      .toBeTruthy()
     ;(el.querySelector('[data-prks-role="project-refused-discard"]') as HTMLButtonElement).click()
     await flush()
     expect(window.prksConfirmDestructive).toHaveBeenCalled()
