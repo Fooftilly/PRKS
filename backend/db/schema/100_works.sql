@@ -141,7 +141,8 @@ CREATE TABLE prks.assets (
   materialized_pdf_annotation_revision bigint NOT NULL DEFAULT 0
     CHECK (materialized_pdf_annotation_revision >= 0),
   -- annotations of the materialized set that the stored bytes lack
-  pdf_missing_annotation_ids text[] NOT NULL DEFAULT '{}',
+  pdf_missing_annotation_ids jsonb NOT NULL DEFAULT '[]'
+    CHECK (jsonb_typeof(pdf_missing_annotation_ids) = 'array'),
   captured_at      timestamptz,
   created_at       timestamptz NOT NULL DEFAULT now(),
   updated_at       timestamptz NOT NULL DEFAULT now(),

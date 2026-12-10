@@ -47,6 +47,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, LiteralString, Optional, Union
 
+from psycopg.types.json import Jsonb
+
 from backend.domain.annotations import store
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import lifecycle
@@ -139,7 +141,7 @@ def commit(scope: LibraryScope, storage: StorageBackend, work_id: str, written: 
         raise RuntimeError("the Work's managed-PDF Asset vanished under its lock")
     if written.source.key != written.working.key:
         lifecycle.release(scope, written.source.key)
-    scope.execute(_COMMIT_MARK, decided.params(revision=decided.canonical, missing=list(missing)))
+    scope.execute(_COMMIT_MARK, decided.params(revision=decided.canonical, missing=Jsonb(list(missing))))
     revisions.touch_works(scope, [decided.work_id])
     page_labels.bytes_rewritten(scope, asset_id)
     return Materialized(work_id, asset_id, decided.canonical, written.working.key.name,

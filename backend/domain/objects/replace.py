@@ -87,7 +87,7 @@ _SWITCH: LiteralString = """
 UPDATE prks.assets
 SET storage_locator = %(storage_locator)s, source_locator = %(source_locator)s,
     content_sha256 = %(sha256)s, ingest_sha256 = %(ingest_sha256)s, byte_size = %(size)s,
-    materialized_pdf_annotation_revision = %(materialized)s, pdf_missing_annotation_ids = '{}',
+    materialized_pdf_annotation_revision = %(materialized)s, pdf_missing_annotation_ids = '[]',
     updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(asset_id)s
 """
