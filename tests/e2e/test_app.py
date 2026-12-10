@@ -3316,6 +3316,30 @@ def _server_annotation(page, work_id, ann_id):
     return page.evaluate(_SERVER_ANNOTATION_JS, [work_id, ann_id])
 
 
+def _wait_server_annotation_gone(page, work_id, ann_id):
+    wait_for_async(
+        page,
+        "([workId, annId]) => (%s)([workId, annId]).then(row => !row)" % _SERVER_ANNOTATION_JS,
+        arg=[work_id, ann_id],
+        timeout=30000,
+        message="server kept annotation %s" % ann_id,
+    )
+
+
+def _wait_new_viewer_annotation(page, old_id):
+    """The one annotation the reader shows, once it is not `old_id`."""
+    page.wait_for_function(
+        """(old) => {
+            const ids = (%s.getAnnotations() || []).map(a => String(a.id));
+            return ids.length === 1 && ids[0] !== old;
+        }"""
+        % _FOCUSED_VIEWER,
+        arg=old_id,
+        timeout=10000,
+    )
+    return _only_viewer_annotation_id(page)
+
+
 def _wait_server_comment(page, work_id, ann_id, text, timeout=30000):
     wait_for_async(
         page,
@@ -3731,6 +3755,56 @@ class PdfAnnotationUndoTests(_BrowserE2E):
             timeout=10000,
         )
 
+
+    def test_a_redone_highlight_is_saved_under_a_new_id(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        _commit_pdf_highlight(page)
+        ann_id = _only_viewer_annotation_id(page)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+
+        page.evaluate("() => %s.undo()" % _FOCUSED_VIEWER)
+        _wait_server_annotation_gone(page, work_id, ann_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+        page.evaluate("() => %s.redo()" % _FOCUSED_VIEWER)
+
+        # The server keeps a deleted id from being used again.
+        redone = _wait_new_viewer_annotation(page, ann_id)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        self.assertIsNotNone(_server_annotation(page, work_id, redone))
+        self.assertIsNone(_server_annotation(page, work_id, ann_id))
+
+    def test_undo_of_a_delete_saves_the_annotation_again(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        _commit_pdf_highlight(page)
+        ann_id = _only_viewer_annotation_id(page)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+        popup = _open_annotation_popup(page, ann_id)
+        popup.get_by_role("button", name="Delete annotation").click()
+        page.locator("#prks-modal-confirm-ok").click()
+        _wait_server_annotation_gone(page, work_id, ann_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+
+        page.evaluate("() => %s.undo()" % _FOCUSED_VIEWER)
+
+        restored = _wait_new_viewer_annotation(page, ann_id)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        self.assertIsNotNone(_server_annotation(page, work_id, restored))
 
 class PdfAnnotationLoadFidelityTests(_BrowserE2E):
     """The managed PDF holds a loaded annotation as PRKS stored it, not as this reader would make it."""

@@ -229,7 +229,7 @@ function ApiBinder({
 
     useEffect(() => {
         if (annotationStatus === 'ready') {
-            records().forEach(remember);
+            records().forEach((record) => ids.show(record));
             controller.markAnnotationsLoaded();
         } else if (annotationStatus === 'error' || annotationStatus === 'forbidden') {
             // An empty list here would read as "the PDF has no annotations".
@@ -250,15 +250,17 @@ function ApiBinder({
     }, [stage, initialPage]);
 
     useEffect(() => {
-        const emit = (kind: 'create' | 'update' | 'delete', id: string) => {
-            if (takeEcho(id)) return;
+        const tell = (kind: 'create' | 'update' | 'delete', id: string) => {
             controller.emitAnnotation({ kind, annotationId: id, documentId: documents.getActiveId() || '', committed: true });
+        };
+        const emit = (kind: 'create' | 'update' | 'delete', id: string) => {
+            if (!takeEcho(id)) tell(kind, id);
         };
         const offPage = stage.onPageChanged((event) => {
             callbacks.current.onPageChange?.({ pageNumber: event.pageIndex + 1, pageCount: stage.getPageCount() });
         });
         const offCreated = annotation.onCreated(({ annotation: record }) => {
-            emit('create', remember(record as unknown as Record_));
+            emit('create', ids.show(record as unknown as Record_));
         });
         const offUpdated = annotation.onUpdated(({ annotation: record }) => {
             emit('update', remember(record as unknown as Record_));
@@ -267,9 +269,22 @@ function ApiBinder({
             for (const ref of refs) {
                 const id = ids.held(ref);
                 if (!id) continue;
-                ids.forget(ref);
+                const told = !takeEcho(id);
+                ids.forget(ref, told);
                 written.delete(id);
-                emit('delete', id);
+                if (told) tell('delete', id);
+            }
+        });
+        // Undo of a delete and redo of a create read the page again instead of announcing a create.
+        // A restore of a delete the host never heard of (its own) stays untold: the host projects its state over it.
+        const offResynced = annotation.onResynced(({ pages }) => {
+            if (pages === 'all') return;
+            const read = new Set(pages.map((page) => page.objectNumber));
+            for (const record of records()) {
+                if (!read.has(record.page.objectNumber) || ids.shown(record.ref)) continue;
+                const told = ids.toldGone(record.ref);
+                const id = ids.show(record);
+                if (told) tell('create', id);
             }
         });
         // An event can arrive after the handle already settled a later select, so it reads the selection now.
@@ -279,6 +294,7 @@ function ApiBinder({
             offCreated();
             offUpdated();
             offDeleted();
+            offResynced();
             offSelection();
         };
     }, [controller, stage, annotation, documents]);
