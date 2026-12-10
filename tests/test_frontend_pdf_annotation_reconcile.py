@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import subprocess
 import unittest
 from pathlib import Path
@@ -26,18 +25,19 @@ class PdfAnnotationReconcileContractTests(unittest.TestCase):
         )
         for needle in (
             "prksReconcileViewerAnnotations",
-            "prksViewerIsReconcilingAnnotations",
-            "prksBeginViewerAnnotationReconcile",
+            "beginProgrammaticAnnotationMutation",
+            "endProgrammaticAnnotationMutation",
             "__prksManagedAnnotationIds",
             "Never touch",
         ):
             self.assertIn(needle, src)
 
-    def test_works_pdf_suppresses_reconcile_events(self) -> None:
+    def test_works_pdf_hears_every_viewer_event(self) -> None:
+        """The viewer drops the echoes of reconcile writes; the host drops no event itself."""
         src = (ROOT / "frontend" / "js" / "components" / "works-pdf.js").read_text(
             encoding="utf-8"
         )
-        self.assertIn("prksViewerIsReconcilingAnnotations", src)
+        self.assertNotIn("ReconcilingAnnotations", src)
         self.assertIn("prksReconcileViewerAnnotations", src)
         self.assertIn("prksEffectiveWorkAnnotations", src)
         # Tombstones are read with the bodies, after the viewer's load wait.
@@ -78,16 +78,9 @@ class PdfAnnotationReconcileContractTests(unittest.TestCase):
                 self.assertIn(passed, proc.stdout)
 
     def test_an_unreadable_annotation_set_reaches_the_host(self) -> None:
-        patch = (ROOT / "tools" / "pdf-viewer" / "patches" / "embedpdf-plugin-annotation-2.15.1.patch").read_text(
-            encoding="utf-8")
-        self.assertIn('this.events$.emit(documentId, { type: "loadFailed", documentId, error });', patch)
+        # run_pdf_viewer_annotation_load_selftest.js drives applyAnnotationStatus with each engine status.
         viewer = (ROOT / "tools" / "pdf-viewer" / "src" / "viewer.tsx").read_text(encoding="utf-8")
-        # Every plugin listener goes through the event module the load selftest runs.
-        self.assertIn("onAnnotationEvent((evt) => applyAnnotationLoadEvent(controller, evt))", viewer)
-        self.assertIn("const mutation = forwardAnnotationMutation(controller, evt);", viewer)
-        self.assertEqual(len(re.findall(r"annotationCap\??\.onAnnotationEvent\(", viewer)), 2)
-        self.assertIn(".set(documentId, error);", patch)
-        self.assertIn("plugin?.initialLoadFailed?.has(activeDocumentId)", viewer)
+        self.assertIn("controller.applyAnnotationStatus(annotationStatus);", viewer)
         works = (ROOT / "frontend" / "js" / "components" / "works-pdf.js").read_text(encoding="utf-8")
         watch = works[works.index("function watchAnnotationRead(target)"):works.index("watchAnnotationRead(viewer);")]
         self.assertIn("err.code !== 'ANNOTATIONS_UNREADABLE'", watch)

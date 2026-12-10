@@ -41,9 +41,13 @@ function fakeViewer(initial) {
     const events = [];
     return {
         events,
+        getAnnotation(id) {
+            const raw = store.get(String(id));
+            return raw ? { raw: JSON.parse(JSON.stringify(raw)) } : null;
+        },
         whenAnnotationsLoaded: () => Promise.resolve(),
         getAnnotations() {
-            return Array.from(store.values()).map((raw) => ({ raw }));
+            return Array.from(store.values()).map((raw) => ({ raw: JSON.parse(JSON.stringify(raw)) }));
         },
         createAnnotation(_page, ann) {
             const copy = JSON.parse(JSON.stringify(ann));
@@ -104,27 +108,20 @@ async function updateAndManagedDelete() {
     assert.deepEqual(ids, ['a', 'legacy']);
 }
 
-async function suppressDepth() {
+async function writesAreProgrammatic() {
     const viewer = fakeViewer([]);
-    assert.equal(globalThis.prksViewerIsReconcilingAnnotations(viewer), false);
-    globalThis.prksBeginViewerAnnotationReconcile(viewer);
-    assert.equal(globalThis.prksViewerIsReconcilingAnnotations(viewer), true);
-    globalThis.prksBeginViewerAnnotationReconcile(viewer);
-    globalThis.prksEndViewerAnnotationReconcile(viewer);
-    assert.equal(globalThis.prksViewerIsReconcilingAnnotations(viewer), true);
-    globalThis.prksEndViewerAnnotationReconcile(viewer);
-    assert.equal(globalThis.prksViewerIsReconcilingAnnotations(viewer), false);
-
-    // reconcile itself wraps suppress
+    let depth = 0;
+    viewer.beginProgrammaticAnnotationMutation = () => { depth += 1; };
+    viewer.endProgrammaticAnnotationMutation = () => { depth -= 1; };
     let sawInside = false;
     const origCreate = viewer.createAnnotation.bind(viewer);
     viewer.createAnnotation = function (page, ann) {
-        sawInside = globalThis.prksViewerIsReconcilingAnnotations(viewer);
+        sawInside = depth === 1;
         return origCreate(page, ann);
     };
     await globalThis.prksReconcileViewerAnnotations(viewer, [highlight('z', 'Z')]);
     assert.equal(sawInside, true);
-    assert.equal(globalThis.prksViewerIsReconcilingAnnotations(viewer), false);
+    assert.equal(depth, 0);
 }
 
 async function neverTouchLink() {
@@ -160,6 +157,26 @@ async function knownAbsentRemovesStaleDeletedMarkup() {
     assert.equal(stats.deleted, 1);
     const ids = viewer.getAnnotations().map((x) => x.raw.id).sort((a, b) => a.localeCompare(b));
     assert.deepEqual(ids, ['legacy-byte', 'link-1']);
+}
+
+async function aReconcileWaitsForThePdfsOwnAnnotations() {
+    // The viewer lists the PDF's annotations only once they are loaded.
+    const viewer = fakeViewer([highlight('deleted-ann', 'Gone', 700)]);
+    const listed = viewer.getAnnotations;
+    let loaded = false;
+    viewer.getAnnotations = () => (loaded ? listed.call(viewer) : []);
+    let release = () => {};
+    viewer.whenAnnotationsLoaded = () => new Promise((resolve) => { release = resolve; });
+    const done = globalThis.prksReconcileViewerAnnotations(viewer, [], {
+        knownAbsent: { 'deleted-ann': 3 },
+        isManaged: globalThis.prksDefaultIsManagedPdfAnnotation,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    loaded = true;
+    release();
+    const stats = await done;
+    assert.equal(stats.deleted, 1);
+    assert.deepEqual(viewer.getAnnotations().map((x) => x.raw.id), []);
 }
 
 async function acknowledgedDatesReachTheViewerAsDates() {
@@ -214,6 +231,279 @@ async function rollbackClearsACommentTheStoredRowNeverHad() {
     assert.equal(globalThis.prksPdfAnnotationsSemanticallyEqual(live, stored), true);
     const again = await globalThis.prksReconcileViewerAnnotations(viewer, [stored], {});
     assert.equal(again.updated, 0, 'cleared viewer row matches the stored row');
+}
+
+async function aRefusedEngineWriteFailsTheReconcile() {
+    // The engine writes in a worker: a refused write must fail the projection,
+    // or materialization exports bytes without the canonical annotations.
+    const refused = fakeViewer([highlight('a', 'Old')]);
+    refused.createAnnotation = () => Promise.reject(new Error('engine refused create'));
+    refused.updateAnnotation = () => Promise.reject(new Error('engine refused update'));
+    await assert.rejects(
+        globalThis.prksReconcileViewerAnnotations(refused, [highlight('b', 'B')]),
+        /engine refused create/,
+    );
+    await assert.rejects(
+        globalThis.prksReconcileViewerAnnotations(refused, [highlight('a', 'New')]),
+        /engine refused update/,
+    );
+    // A note PRKS cannot write does not keep a later highlight out of the reader.
+    const partial = fakeViewer([]);
+    const create = partial.createAnnotation.bind(partial);
+    partial.createAnnotation = (page, ann) => (ann.id === 'note'
+        ? Promise.reject(new Error('PRKS cannot write annotation note'))
+        : create(page, ann));
+    const failure = await globalThis.prksReconcileViewerAnnotations(
+        partial, [{ ...highlight('note', 'N'), type: 1 }, highlight('later', 'L')]).catch((error) => error);
+    assert.deepEqual(failure.refusedIds, ['note']);
+    assert.deepEqual(partial.getAnnotations().map((a) => a.raw.id), ['later']);
+    const slow = fakeViewer([]);
+    const order = [];
+    slow.createAnnotation = (_page, ann) => new Promise((done) => setTimeout(() => {
+        order.push('engine ' + ann.id);
+        done();
+    }, 5));
+    await globalThis.prksReconcileViewerAnnotations(slow, [highlight('c', 'C')]);
+    order.push('reconciled');
+    assert.deepEqual(order, ['engine c', 'reconciled']);
+}
+
+async function aUserEditDuringTheReconcileIsNotUndone() {
+    // The first write waits on the engine; the user edits `b` meanwhile. The
+    // projection still holds the old `b`, so writing it would undo the edit.
+    const viewer = fakeViewer([highlight('b', 'Old')]);
+    let release = () => {};
+    const create = viewer.createAnnotation.bind(viewer);
+    viewer.createAnnotation = (page, ann) => new Promise((done) => { release = done; }).then(() => create(page, ann));
+    const updates = [];
+    const update = viewer.updateAnnotation.bind(viewer);
+    viewer.updateAnnotation = (id, patch) => { updates.push(id); return update(id, patch); };
+    const running = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A'), highlight('b', 'Server')]);
+    await new Promise((done) => setImmediate(done));
+    update('b', { contents: 'Mine', custom: { prksComment: 'Mine' } });
+    release();
+    const stats = await running;
+    assert.deepEqual(updates, []);
+    assert.equal(stats.held, 1);
+    const held = viewer.getAnnotations().find((a) => a.raw.id === 'b').raw;
+    assert.equal(held.contents, 'Mine');
+}
+
+/** Waits until `ready()`; fails when `pending` (a projection) ends first or the wait runs long. */
+async function startedBefore(ready, pending, what) {
+    let ended = false;
+    Promise.resolve(pending).then(() => { ended = true; }, () => { ended = true; });
+    const deadline = Date.now() + 5000;
+    while (!ready()) {
+        if (ended) throw new Error(what + ' never started: the projection ended first');
+        if (Date.now() > deadline) throw new Error(what + ' never started');
+        await new Promise((done) => setImmediate(done));
+    }
+}
+
+/** A viewer whose writes to `held` wait until the test releases them, oldest first. */
+function gatedViewer(initial, held) {
+    const viewer = fakeViewer(initial);
+    const gates = [];
+    const written = [];
+    const update = viewer.updateAnnotation.bind(viewer);
+    viewer.updateAnnotation = (id, patch) => {
+        written.push([String(id), patch.contents]);
+        if (String(id) !== held) return update(id, patch);
+        return new Promise((done) => gates.push(done)).then(() => update(id, patch));
+    };
+    viewer.release = async (pending) => {
+        await startedBefore(() => gates.length > 0, pending, 'the update of ' + held);
+        gates.shift()();
+    };
+    viewer.written = written;
+    viewer.userUpdate = update;
+    return viewer;
+}
+
+const contentsOf = (viewer) => Object.fromEntries(viewer.getAnnotations().map((a) => [a.raw.id, a.raw.contents]));
+
+async function anOverlappingProjectionEndsOnTheNewerState() {
+    // Two ACKs project one after the other while the engine holds the first write. The newer pass
+    // must not read the older pass's write of `b` as a user edit.
+    const viewer = gatedViewer([highlight('a', 'A0', 600), highlight('b', 'B0', 650)], 'a');
+    const older = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600), highlight('b', 'B1', 650)]);
+    const newer = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A2', 600), highlight('b', 'B2', 650)]);
+    await viewer.release(older);
+    await older;
+    await viewer.release(newer);
+    const stats = await newer;
+    assert.deepEqual(contentsOf(viewer), { a: 'A2', b: 'B2' });
+    assert.equal(stats.held, 0);
+    assert.equal(stats.updated, 2);
+}
+
+async function aUserEditMadeWhileAProjectionWaitsIsKept() {
+    // The second projection is submitted with B0. The user changes `b` before that pass starts:
+    // the pass reads the change as its starting point, but the state it holds is older.
+    const viewer = gatedViewer([highlight('a', 'A0', 600), highlight('b', 'B0', 650)], 'a');
+    const first = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600), highlight('b', 'B0', 650)]);
+    const queued = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600), highlight('b', 'B0', 650)]);
+    viewer.userUpdate('b', { contents: 'Mine', custom: { prksComment: 'Mine' } });
+    await viewer.release(first);
+    await first;
+    const stats = await queued;
+    assert.deepEqual(contentsOf(viewer), { a: 'A1', b: 'Mine' });
+    assert.equal(stats.held, 1);
+    assert.deepEqual(viewer.written.filter(([id]) => id === 'b'), []);
+}
+
+async function aUserEditMadeWhileAProjectionWaitsIsNotDeleted() {
+    const viewer = gatedViewer([highlight('a', 'A0', 600), highlight('b', 'B0', 650)], 'a');
+    const first = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600), highlight('b', 'B0', 650)]);
+    const queued = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600)]);
+    viewer.userUpdate('b', { contents: 'Mine', custom: { prksComment: 'Mine' } });
+    await viewer.release(first);
+    await first;
+    const stats = await queued;
+    assert.deepEqual(contentsOf(viewer), { a: 'A1', b: 'Mine' });
+    assert.equal(stats.held, 1);
+}
+
+async function aUserEditMadeWhileAnEarlierDeleteWaitsIsNotDeleted() {
+    const viewer = fakeViewer([highlight('a', 'A0', 600), highlight('b', 'B0', 650)]);
+    let release = null;
+    const remove = viewer.deleteAnnotation.bind(viewer);
+    const update = viewer.updateAnnotation.bind(viewer);
+    viewer.deleteAnnotation = (id) => (String(id) === 'a'
+        ? new Promise((done) => { release = done; }).then(() => remove(id))
+        : remove(id));
+    await globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A0', 600), highlight('b', 'B0', 650)]);
+    const running = globalThis.prksReconcileViewerAnnotations(viewer, []);
+    await startedBefore(() => !!release, running, 'the delete of a');
+    update('b', { contents: 'Mine', custom: { prksComment: 'Mine' } });
+    release();
+    const stats = await running;
+    assert.deepEqual(contentsOf(viewer), { b: 'Mine' });
+    assert.equal(stats.deleted, 1);
+    assert.equal(stats.held, 1);
+}
+
+async function aReplacedProjectionKeepsItsDeletionSeeds() {
+    // `g` is markup from the PDF bytes that PRKS never projected; only the required pass knows it is deleted.
+    const viewer = gatedViewer([highlight('a', 'A0', 600), highlight('g', 'Stale', 700)], 'a');
+    const first = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600)]);
+    const required = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600)], { knownAbsent: { g: 3 } });
+    const ack = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600)]);
+    await viewer.release(first);
+    await first;
+    const [requiredStats, ackStats] = await Promise.all([required, ack]);
+    assert.deepEqual(contentsOf(viewer), { a: 'A1' });
+    assert.equal(requiredStats.deleted, 1);
+    assert.deepEqual(requiredStats, ackStats);
+}
+
+async function anAckReplacingAHoldingRestoreKeepsTheHold() {
+    // The restore holds `b`: its edit waits behind the durable write of `a`. The ACK that replaces
+    // the restore before it starts names no hold, and was submitted after the edit.
+    const viewer = gatedViewer([highlight('a', 'A0', 600), highlight('b', 'B0', 650)], 'a');
+    const first = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600), highlight('b', 'B0', 650)]);
+    viewer.userUpdate('b', { contents: 'Mine', custom: { prksComment: 'Mine' } });
+    const restore = globalThis.prksReconcileViewerAnnotations(
+        viewer, [highlight('a', 'A1', 600), highlight('b', 'B0', 650)], { holdIds: new Set(['b']) });
+    const ack = globalThis.prksReconcileViewerAnnotations(viewer, () => [highlight('a', 'A1', 600), highlight('b', 'B0', 650)]);
+    await viewer.release(first);
+    await first;
+    const [restoreStats, ackStats] = await Promise.all([restore, ack]);
+    assert.deepEqual(contentsOf(viewer), { a: 'A1', b: 'Mine' });
+    assert.deepEqual(viewer.written.filter(([id]) => id === 'b'), []);
+    assert.equal(ackStats.held, 1);
+    assert.deepEqual(restoreStats, ackStats);
+}
+
+async function aHeldEditIsNeitherWrittenNorDeleted() {
+    const viewer = fakeViewer([highlight('a', 'Mine', 600), highlight('b', 'Mine', 650)]);
+    viewer.__prksManagedAnnotationIds = new Set(['a', 'b']);
+    const holdIds = () => ['a', 'b', 'c'];
+    const stats = await globalThis.prksReconcileViewerAnnotations(
+        viewer, [highlight('a', 'Stored', 600), highlight('c', 'Stored', 700)], { holdIds });
+    assert.deepEqual(contentsOf(viewer), { a: 'Mine', b: 'Mine' });
+    assert.deepEqual(viewer.events, []);
+    assert.equal(stats.held, 3);
+}
+
+async function aLinkWithASeededIdIsNotDeleted() {
+    // The adapter gives a link `target`, not `action`. Its id can match a tombstone: imported PDF bytes.
+    const link = { id: 'link-id', type: 2, pageIndex: 0, target: { type: 'action', action: { type: 3, uri: 'https://example.test' } },
+        rect: { origin: { x: 10, y: 10 }, size: { width: 40, height: 12 } } };
+    const viewer = fakeViewer([link]);
+    const stats = await globalThis.prksReconcileViewerAnnotations(viewer, [], { knownAbsent: { 'link-id': 2 } });
+    assert.deepEqual(viewer.events, []);
+    assert.equal(stats.deleted, 0);
+    assert.equal(viewer.getAnnotations().length, 1);
+    assert.equal(viewer.__prksManagedAnnotationIds.has('link-id'), false);
+}
+
+async function aRequiredAnnotationALinkHoldsIsRefused() {
+    const link = { id: 'link-id', type: 2, pageIndex: 0, target: { type: 'action', action: { type: 3, uri: 'https://example.test' } },
+        rect: { origin: { x: 10, y: 10 }, size: { width: 40, height: 12 } } };
+    const viewer = fakeViewer([link]);
+    await assert.rejects(
+        globalThis.prksReconcileViewerAnnotations(viewer, [highlight('link-id', 'Stored')]),
+        (error) => JSON.stringify(error.refusedIds) === JSON.stringify(['link-id']));
+    assert.deepEqual(viewer.events, []);
+    assert.equal(viewer.getAnnotation('link-id').raw.type, 2);
+}
+
+async function aWaitingProjectionGivesWayToANewerOne() {
+    const viewer = gatedViewer([highlight('a', 'A0')], 'a');
+    const first = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1')]);
+    const stale = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'Stale')]);
+    const latest = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'Latest')]);
+    await viewer.release(first);
+    await first;
+    await viewer.release(latest);
+    const [staleStats, latestStats] = await Promise.all([stale, latest]);
+    assert.deepEqual(viewer.written.map(([, contents]) => contents), ['A1', 'Latest']);
+    assert.deepEqual(staleStats, latestStats);
+    assert.deepEqual(contentsOf(viewer), { a: 'Latest' });
+}
+
+async function aRefusedProjectionDoesNotStopTheNextOne() {
+    const viewer = fakeViewer([highlight('a', 'A0')]);
+    const update = viewer.updateAnnotation.bind(viewer);
+    let refuse = true;
+    viewer.updateAnnotation = (id, patch) => {
+        if (refuse) { refuse = false; return Promise.reject(new Error('refused')); }
+        return update(id, patch);
+    };
+    const refused = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1')]);
+    const next = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A2')]);
+    await assert.rejects(refused, /refused/);
+    assert.equal((await next).updated, 1);
+    assert.deepEqual(contentsOf(viewer), { a: 'A2' });
+}
+
+async function aNewerProjectionRestoresWhatAnOlderOneDeleted() {
+    // The older ACK state lacks `c`, the newer one has it again: the older delete must land first.
+    const viewer = fakeViewer([]);
+    await globalThis.prksReconcileViewerAnnotations(viewer, [highlight('c', 'C')]);
+    let release = () => {};
+    const remove = viewer.deleteAnnotation.bind(viewer);
+    viewer.deleteAnnotation = (id) => new Promise((done) => { release = done; }).then(() => remove(id));
+    const older = globalThis.prksReconcileViewerAnnotations(viewer, []);
+    const newer = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('c', 'C')]);
+    await new Promise((done) => setImmediate(done));
+    release();
+    await older;
+    await newer;
+    assert.deepEqual(contentsOf(viewer), { c: 'C' });
+}
+
+async function aProjectionFailsWhileTheViewerCannotListItsAnnotations() {
+    const viewer = fakeViewer([highlight('a', 'A0')]);
+    let failed = true;
+    viewer.whenAnnotationsLoaded = () => (failed ? Promise.reject(new Error('cannot list')) : Promise.resolve());
+    const blocked = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1')]);
+    await assert.rejects(blocked, /cannot list/);
+    assert.deepEqual(viewer.events, []);
+    failed = false;
+    assert.equal((await globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1')])).updated, 1);
 }
 
 async function projectionWaitsForTheViewersOwnLoad() {
@@ -280,15 +570,31 @@ async function aViewerDestroyedBeforeItsLoadIsNotProjected() {
 }
 
 (async () => {
-    await createUpdateIdempotent();
     await aViewerDestroyedBeforeItsLoadIsNotProjected();
+    await aProjectionFailsWhileTheViewerCannotListItsAnnotations();
+    await aNewerProjectionRestoresWhatAnOlderOneDeleted();
+    await anOverlappingProjectionEndsOnTheNewerState();
+    await aUserEditMadeWhileAProjectionWaitsIsKept();
+    await aUserEditMadeWhileAProjectionWaitsIsNotDeleted();
+    await aUserEditMadeWhileAnEarlierDeleteWaitsIsNotDeleted();
+    await aReplacedProjectionKeepsItsDeletionSeeds();
+    await anAckReplacingAHoldingRestoreKeepsTheHold();
+    await aHeldEditIsNeitherWrittenNorDeleted();
+    await aLinkWithASeededIdIsNotDeleted();
+    await aRequiredAnnotationALinkHoldsIsRefused();
+    await aWaitingProjectionGivesWayToANewerOne();
+    await aRefusedProjectionDoesNotStopTheNextOne();
+    await aUserEditDuringTheReconcileIsNotUndone();
+    await aRefusedEngineWriteFailsTheReconcile();
+    await createUpdateIdempotent();
     await projectionWaitsForTheViewersOwnLoad();
     await aWaitingPassProjectsTheStateAfterTheLoad();
     await aDeletionAcknowledgedDuringTheLoadRemovesTheLaggingCopy();
     await updateAndManagedDelete();
-    await suppressDepth();
+    await writesAreProgrammatic();
     await neverTouchLink();
     await knownAbsentRemovesStaleDeletedMarkup();
+    await aReconcileWaitsForThePdfsOwnAnnotations();
     await acknowledgedDatesReachTheViewerAsDates();
     await rollbackClearsACommentTheStoredRowNeverHad();
     console.log(checks + ' checks passed');

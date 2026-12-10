@@ -3,7 +3,7 @@
 Reference for the PRKS headless PDF viewer. The baseline is the last pre-headless customized snippet viewer. Architecture stays:
 
 ```text
-PRKS app → PrksPdfViewer adapter → PRKS React shell → EmbedPDF 2.15 plugins → PDFium
+PRKS app → PrksPdfViewer adapter → PRKS React shell → EmbedPDF 3.x headless plugins → PDFium engine (worker)
 ```
 
 Do not return to `@embedpdf/snippet`. Do not replace EmbedPDF in this contract.
@@ -20,6 +20,7 @@ Coverage tokens use a prefix and a slug. KEEP coverage cannot be empty or `—`.
 browser:slug       data-parity="slug" in tests/browser/pdf_viewer.html
 playwright:slug    # parity: slug in tests/browser/pointer_capture.py
 python:slug        # parity: slug in tests/test_*.py
+e2e:slug           # parity: slug in tests/e2e/test_*.py
 manual:slug        [manual:slug] in tests/PDF_VIEWER_MANUAL.md
 ```
 
@@ -52,15 +53,15 @@ Comma-separated tokens are allowed. Future viewer changes that keep, drop, or re
 | Annotation metadata persistence | KEEP | browser:annotation-delete-reload, manual:annotation-persistence |
 | Save confirmation | KEEP | manual:save-confirm |
 | Coarse-pointer selection lifecycle | KEEP | playwright:selection-outside-release, playwright:pan-outside-release, playwright:no-native-drag, manual:touch-selection |
-| Word snapping on coarse pointer | PRKS_REPLACEMENT | python:touch-selection-api-probe |
-| Selection adjustment handles | PRKS_REPLACEMENT | python:touch-selection-api-probe |
+| Word snapping on coarse pointer | KEEP | e2e:touch-word-snap, python:touch-selection-api-probe |
+| Selection adjustment handles | KEEP | python:selection-handles, manual:selection-handles, manual:touch-selection |
 | Zoom percentage control | KEEP | browser:zoom-menu, manual:zoom-menu |
 | Fit width and fit page | KEEP | browser:zoom-menu, manual:fit-commands |
 | Responsive toolbar | KEEP | python:responsive-toolbar, browser:responsive-toolbar, manual:responsive-toolbar |
 | Selection release outside the page | KEEP | playwright:selection-outside-release, browser:selection-in-page |
 | Pan release outside the viewport | KEEP | playwright:pan-outside-release |
 | Native page ghost-drag suppressed | KEEP | browser:no-native-drag, playwright:no-native-drag |
-| Ctrl/Cmd+wheel zoom | PRKS_REPLACEMENT | python:wheel-zoom |
+| Ctrl/Cmd+wheel zoom | KEEP | python:wheel-zoom, browser:wheel-zoom |
 | Generic EmbedPDF search UI | INTENTIONALLY_REMOVED | — |
 | Document outline | PRKS_REPLACEMENT | python:pdf-outline-model, manual:outline-panel |
 | Page labels | PRKS_REPLACEMENT | python:pdf-page-label-rules, manual:page-labels |
@@ -97,9 +98,11 @@ Rotate and Spread are `INTENTIONALLY_REMOVED`. Neither plugin is registered. The
 
 ## Word snapping and handles
 
-Word snapping and selection handles are `PRKS_REPLACEMENT`. The documented EmbedPDF 2.15 SelectionScope surface used by PRKS is `copyToClipboard`, `getSelectedText`, `getFormattedSelection`, `onSelectionChange`, and `onEndSelection`. That surface cannot replace the active selection range. `setSelection` / `getState` exist on the installed TypeScript interface and are not treated as supported public mutation APIs.
+The stage of EmbedPDF 3.x draws selection handles. The viewer mounts `SelectionHandles` in the stage overlay. PRKS does not change the selection range itself: no PRKS code calls a selection mutation API.
 
-Do not restore `prks-selection-touch.js` or store actions. Do not add a selection-plugin patch for this gap. The coarse-pointer start/end/popup/Highlight lifecycle remains `KEEP`.
+A long press selects one whole word. An E2E test emulates touch input and highlights the word it selected. A handle drag moves the selection end by characters, not by words. That is EmbedPDF behaviour; PRKS does not change it. A real touch device was not used.
+
+Do not restore `prks-selection-touch.js` or store actions. Do not patch the selection plugin. The coarse-pointer start/end/popup/Highlight lifecycle remains `KEEP`.
 
 ## Persistence
 

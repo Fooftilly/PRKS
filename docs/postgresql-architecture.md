@@ -2435,7 +2435,7 @@ item it lost track of.
 **Preview** (`GET /api/processing-items/{id}/pdf`): streams a `ready`
 item's object with `HEAD` and `Range` support through the same object read
 path as Asset PDFs, for the PRKS viewer in read-only mode. The original
-bytes are served as uploaded. The bundled viewer (EmbedPDF 2.15.1) fetches
+bytes are served as uploaded. The bundled viewer (EmbedPDF 3.x) fetches
 the whole file and opens it from memory, so linearization gives it no
 progressive loading and the queue does not linearize. If a later viewer
 loads progressively, optimizing an imported PDF is an Asset rewrite

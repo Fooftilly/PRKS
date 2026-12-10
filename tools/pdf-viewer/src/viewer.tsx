@@ -1,62 +1,65 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { EmbedPDF, useRegistry } from '@embedpdf/core/react';
-import { usePdfiumEngine } from '@embedpdf/engines/react';
 import {
-    DocumentContent,
-    useDocumentManagerCapability,
-} from '@embedpdf/plugin-document-manager/react';
-import { Viewport } from '@embedpdf/plugin-viewport/react';
-import { Scroller, useScroll, useScrollCapability } from '@embedpdf/plugin-scroll/react';
-import { ZoomMode, ZoomGestureWrapper, useZoom, useZoomCapability } from '@embedpdf/plugin-zoom/react';
-import {
-    GlobalPointerProvider,
-    useInteractionManager,
-} from '@embedpdf/plugin-interaction-manager/react';
-import { usePan } from '@embedpdf/plugin-pan/react';
-import { useAnnotation, useAnnotationCapability } from '@embedpdf/plugin-annotation/react';
-import { useHistoryCapability } from '@embedpdf/plugin-history/react';
-import { useSearchCapability } from '@embedpdf/plugin-search/react';
-import { useSelectionCapability } from '@embedpdf/plugin-selection/react';
-import type { PdfAnnotationObject } from '@embedpdf/models';
+    DocumentGate,
+    Viewer,
+    useCapability,
+    useDocuments,
+    useKernel,
+    type PageRef,
+} from '@embedpdf/react/runtime';
+import { Stage, useStage } from '@embedpdf/react/stage';
+import { useInteraction } from '@embedpdf/react/interaction';
+import { SelectionClipboard, SelectionHandles, SelectionMenu, useSelection, useSelectionState } from '@embedpdf/react/selection';
+import { AnnotationMenu, useAnnotation, useAnnotationState } from '@embedpdf/react/annotation';
+import { useHistory } from '@embedpdf/react/history';
+import { useSearch } from '@embedpdf/react/search';
+import type { AnnotationRef } from '@embedpdf/engine-core';
 import { ViewerController } from './controller';
-import { applyAnnotationLoadEvent, forwardAnnotationMutation } from './annotation-events';
-import { buildPluginRegistrations, srcToInitialDocument } from './plugins';
+import { buildPlugins, createEngine, srcToOpenInput } from './plugins';
 import { PageView } from './page-view';
-import { clearPdfSearchFlight, commitPdfSearch, type PdfSearchFlightSlot } from './search-commit';
+import {
+    clearPdfSearchFlight,
+    commitPdfSearch,
+    searchCommitScope,
+    type PdfSearchFlightSlot,
+} from './search-commit';
 import { PdfSearchBar } from './search-bar';
 import { Toolbar } from './toolbar';
 import { NARROW_VIEWER_PX, OutlinePanel } from './outline-panel';
 import { PageLabelsContext, useControllerPageLabels } from './page-labels-context';
 import { PassageMarkersContext, useControllerPassageMarkers } from './passage-markers-context';
-import { PassageRegionContext, useControllerPassageRegion } from './passage-region';
-import { WheelZoom } from './gestures';
-import type {
-    PrksAnnotation,
-    PrksPdfViewerHandle,
-    PrksPdfViewerOptions,
-} from './types';
-import { textSlicesUnder } from './passage-selection';
+import { PassageRegionContext, PassageRegionCover, usePassageRegionTool } from './passage-region';
+import { SelectionActions } from './selection-menu';
+import { AnnotationActions, annotationActionsOf } from './annotation-menu';
+import { AnnotationIds, AnnotationIdsContext } from './annotation-ids';
+import {
+    importRecord,
+    mergePrks,
+    subtypeName,
+    toDraft,
+    toPatch,
+    toPrks,
+    type EngineRecord,
+    type Written,
+} from './annotation-model';
+import { PrksTextToken } from './text-plugin';
+import type { PrksAnnotation, PrksPdfViewerHandle, PrksPdfViewerOptions, ViewerMode } from './types';
 import './styles.css';
 
-function normalizeAnnotation(raw: PdfAnnotationObject): PrksAnnotation {
-    const custom =
-        raw && typeof raw === 'object' && 'custom' in raw
-            ? (raw as { custom?: { prksComment?: string } }).custom
-            : undefined;
-    const comment =
-        (custom && typeof custom.prksComment === 'string' && custom.prksComment) ||
-        (typeof raw.contents === 'string' ? raw.contents : '');
-    const rects =
-        'segmentRects' in raw && Array.isArray((raw as { segmentRects?: unknown }).segmentRects)
-            ? (raw as { segmentRects: unknown }).segmentRects
-            : raw.rect;
+type Record_ = EngineRecord & { page: PageRef };
+type Caller = { allowed: boolean; echo: boolean };
+
+function normalizeAnnotation(raw: Record<string, unknown>): PrksAnnotation {
+    const custom = raw.custom as { prksComment?: unknown } | null | undefined;
+    const contents = typeof raw.contents === 'string' ? raw.contents : '';
+    const comment = (custom && typeof custom.prksComment === 'string' && custom.prksComment) || contents;
     return {
         id: String(raw.id),
         type: String(raw.type),
-        pageIndex: raw.pageIndex,
-        rects,
-        text: typeof raw.contents === 'string' ? raw.contents : '',
+        pageIndex: raw.pageIndex as number,
+        rects: Array.isArray(raw.segmentRects) ? raw.segmentRects : raw.rect,
+        text: contents,
         comment,
         raw,
     };
@@ -78,404 +81,500 @@ function isNarrowViewer(inside: Element | null) {
     return !!viewer && viewer.clientWidth < NARROW_VIEWER_PX;
 }
 
+/**
+ * Binds the controller API to the plugin capabilities. PRKS keeps its stored
+ * annotation shape: `written` holds what PRKS last wrote per annotation, so
+ * fields the engine record has no place for (`custom`) and values it spells
+ * otherwise read back as written.
+ */
 function ApiBinder({
     controller,
+    ids,
     mode,
     initialPage,
     onPageChange,
     onAnnotationSelect,
+    onAnnotationCommentRequest,
     onAnnotationCommentDismiss,
 }: {
     controller: ViewerController;
-    mode: 'work' | 'preview';
+    ids: AnnotationIds;
+    mode: ViewerMode;
     initialPage?: number;
     onPageChange?: PrksPdfViewerOptions['onPageChange'];
     onAnnotationSelect?: PrksPdfViewerOptions['onAnnotationSelect'];
+    onAnnotationCommentRequest?: PrksPdfViewerOptions['onAnnotationCommentRequest'];
     onAnnotationCommentDismiss?: PrksPdfViewerOptions['onAnnotationCommentDismiss'];
 }) {
+    const stage = useStage();
+    const annotation = useAnnotation();
+    const selection = useSelection();
+    const search = useSearch();
+    const history = useHistory();
+    const interaction = useInteraction();
+    const documents = useDocuments();
+    const kernel = useKernel();
+    const text = useCapability(PrksTextToken);
+    const annotationStatus = useAnnotationState((state) => state.status);
+    const annotationsReady = annotationStatus === 'ready';
+    const selecting = useSelectionState((state) => state.isSelecting);
+    const selectingRef = useRef(selecting);
+    selectingRef.current = selecting;
+    const written = useRef(new Map<string, Written>()).current;
+    // What PRKS wrote for a deleted annotation, by its old id: the engine record has no place for `custom`.
+    const writtenGone = useRef(new Map<string, Written>()).current;
+    const echoes = useRef(new Map<string, number>()).current;
+    const loading = useRef(new Map<string, Promise<void>>()).current;
     const searchFlight = useRef<PdfSearchFlightSlot>({ current: null });
-    const { registry, activeDocumentId } = useRegistry();
-    const { provides: docs } = useDocumentManagerCapability();
-    const { provides: zoomCap } = useZoomCapability();
-    const { provides: scrollCap } = useScrollCapability();
-    const { provides: annotationCap } = useAnnotationCapability();
-    const { provides: historyCap } = useHistoryCapability();
-    const docId = activeDocumentId || '';
-    const { provides: zoom } = useZoom(docId);
-    const { provides: scroll, state: scrollState } = useScroll(docId);
-    const { provides: pan } = usePan(docId);
-    const { provides: interaction } = useInteractionManager(docId);
-    const { provides: annotation } = useAnnotation(docId);
-    const { provides: selectionCap } = useSelectionCapability();
-    const { provides: searchCap } = useSearchCapability();
-    const scrollStateRef = useRef(scrollState);
-    scrollStateRef.current = scrollState;
-    const pendingPageRef = useRef(
-        Number.isFinite(initialPage) && (initialPage as number) > 1
-            ? Math.floor(initialPage as number)
-            : 0,
-    );
-    const restoreDeadlineRef = useRef(0);
+    const initialPageDone = useRef(false);
+    const callbacks = useRef({ onPageChange, onAnnotationSelect, onAnnotationCommentRequest, onAnnotationCommentDismiss });
+    callbacks.current = { onPageChange, onAnnotationSelect, onAnnotationCommentRequest, onAnnotationCommentDismiss };
+    const modeRef = useRef(mode);
+    modeRef.current = mode;
 
-    useEffect(() => {
-        if (!annotationCap) return;
-        const stop = annotationCap.onAnnotationEvent((evt) => applyAnnotationLoadEvent(controller, evt));
-        // The plugin does not replay its events, and its read can finish before this effect runs.
-        const plugin = registry?.getPlugin('annotation') as {
-            isInitialLoadComplete?: Map<string, boolean>;
-            initialLoadFailed?: Map<string, unknown>;
-        } | null;
-        if (activeDocumentId && plugin?.isInitialLoadComplete?.get(activeDocumentId)) {
-            controller.markAnnotationsLoaded();
-        } else if (activeDocumentId && plugin?.initialLoadFailed?.has(activeDocumentId)) {
-            controller.failAnnotationsLoaded();
-        }
-        return stop;
-    }, [annotationCap, controller, registry, activeDocumentId]);
+    const records = () => annotation.list() as unknown as Record_[];
+    const remember = (record: Record_) => ids.keep(record);
+    const idOf = (ref: unknown) => {
+        const held = ids.held(ref);
+        if (held) return held;
+        const record = annotation.get(ref as never) as unknown as Record_ | null;
+        return record ? remember(record) : null;
+    };
+    const find = (id: string) => records().find((record) => remember(record) === id) || null;
+    const pageIndexOf = (record: Record_) => documents.getPageIndex(record.page);
+    const expectEcho = (id: string) => echoes.set(id, (echoes.get(id) || 0) + 1);
+    const takeEcho = (id: string) => {
+        const left = echoes.get(id) || 0;
+        if (!left) return false;
+        if (left === 1) echoes.delete(id);
+        else echoes.set(id, left - 1);
+        return true;
+    };
 
-    useEffect(() => {
-        if (!registry || !docs || !activeDocumentId) return;
-        const engine = registry.getEngine();
-        const scrollForDoc = () => scroll || scrollCap?.forDocument(activeDocumentId);
-        const applyInitialPage = () => {
-            const target = pendingPageRef.current;
-            if (!target) return;
-            if (!restoreDeadlineRef.current) restoreDeadlineRef.current = Date.now() + 8000;
-            if (Date.now() > restoreDeadlineRef.current) {
-                pendingPageRef.current = 0;
-                return;
-            }
-            const sc = scrollForDoc();
-            if (!sc) return;
-            try {
-                const total = sc.getTotalPages() || 0;
-                if (total < 1) return;
-                const page = Math.min(target, total);
-                if (page <= 1) {
-                    pendingPageRef.current = 0;
-                    return;
-                }
-                sc.scrollToPage({ pageNumber: page, behavior: 'instant' });
-            } catch {
-                /* layout not ready */
-            }
-        };
-        const handlePage = (evt: { pageNumber: number; totalPages: number }) => {
-            onPageChange?.({ pageNumber: evt.pageNumber, pageCount: evt.totalPages });
-        };
-        const unsubPage = scrollCap?.onPageChange(handlePage);
-        const unsubLayoutReady = scrollCap?.onLayoutReady((evt) => {
-            if (evt.documentId && evt.documentId !== activeDocumentId) return;
-            applyInitialPage();
-        });
-        const unsubLayoutChange = scrollCap?.onLayoutChange((evt) => {
-            if (evt.documentId && evt.documentId !== activeDocumentId) return;
-            applyInitialPage();
-        });
-        const unsubZoom = zoomCap?.onZoomChange((evt) => {
-            if (evt.documentId && evt.documentId !== activeDocumentId) return;
-            requestAnimationFrame(applyInitialPage);
-        });
-        applyInitialPage();
-        controller.bindInitialPageRestore(() => {
-            pendingPageRef.current = 0;
-        });
-        const restoreTimer = pendingPageRef.current
-            ? window.setInterval(() => {
-                  applyInitialPage();
-                  if (!pendingPageRef.current) window.clearInterval(restoreTimer);
-              }, 150)
-            : 0;
-        const revealSearchResult = (index: number) => {
-            if (index < 0) return;
-            const result = searchCap?.forDocument(activeDocumentId)?.getState()?.results?.[index];
-            if (!result) return;
-            pendingPageRef.current = 0;
-            const rect = result.rects[0];
-            scrollForDoc()?.scrollToPage({
-                pageNumber: result.pageIndex + 1,
-                behavior: 'auto',
-                alignX: 50,
-                alignY: 50,
-                pageCoordinates: rect
-                    ? { x: rect.origin.x + rect.size.width / 2, y: rect.origin.y + rect.size.height / 2 }
-                    : undefined,
+    /**
+     * Settles when the engine holds the write. A refused write restores what
+     * PRKS held and rejects, so reconciliation fails closed. Callers that do
+     * not wait leave no unhandled rejection: the error is reported here.
+     */
+    const engineWrite = (write: Promise<unknown>, id: string, before: Written | undefined, echo: boolean) => {
+        const done = write.then(
+            () => undefined,
+            (error: unknown) => {
+                if (before) written.set(id, before);
+                else written.delete(id);
+                if (echo) takeEcho(id);
+                controller.reportError(error);
+                throw error;
+            },
+        );
+        done.catch(() => undefined);
+        return done;
+    };
+
+    const shown = useRef('');
+    const selectedRecord = () => {
+        const selected = annotation.selection.getSelected();
+        return selected.length === 1 ? (selected[0] as unknown as Record_) : null;
+    };
+    /**
+     * Tells the host which annotation is selected, once per change. The engine
+     * coalesces a clear and a select in one tick into no event, so the handle
+     * settles its own selections too. Outside work mode nothing is told;
+     * `again` tells the current selection once work mode returns.
+     */
+    const settleSelection = (current: Record_ | null, again = false) => {
+        if (modeRef.current !== 'work') return;
+        const currentId = current ? remember(current) : '';
+        const previous = shown.current;
+        if (currentId === previous && !again) return;
+        shown.current = currentId;
+        if (previous && previous !== currentId) callbacks.current.onAnnotationCommentDismiss?.({ annotationId: previous });
+        if (!current) return;
+        const pageIndex = pageIndexOf(current);
+        callbacks.current.onAnnotationSelect?.({ annotationId: currentId, pageIndex });
+        const actions = annotationActionsOf(current);
+        if (actions.commentable) {
+            callbacks.current.onAnnotationCommentRequest?.({
+                annotationId: currentId,
+                pageIndex,
+                deletable: !!actions.deletable,
             });
+        }
+    };
+
+    useEffect(() => {
+        if (mode === 'work' && annotationsReady) settleSelection(selectedRecord(), true);
+    }, [mode, annotationsReady]);
+
+    /**
+     * The document's bytes with each PRKS id as the record's /NM, so the id
+     * survives a save. The engine names a nameless create with its own UUID,
+     * and a file without names gets ids from object numbers. The names go into
+     * a copy: a write to the open document would be a step of its undo history.
+     */
+    const savedBytes = async () => {
+        const pins = records().flatMap((record) => {
+            const id = remember(record);
+            return record.nm === id ? [] : [{ ref: record.ref as unknown as AnnotationRef, id }];
+        });
+        if (!pins.length) return documents.download(undefined, { mode: 'rewrite' });
+        // An incremental save keeps the object numbers the refs name.
+        const bytes = await documents.download(undefined, { mode: 'incremental' });
+        const copy = await kernel.engine.open({ kind: 'bytes', bytes });
+        try {
+            for (const { ref, id } of pins) await copy.page(ref.page).annotations.update(ref, { nm: id });
+            return await copy.download({ mode: 'rewrite' });
+        } finally {
+            await copy.close();
+        }
+    };
+
+    useEffect(() => {
+        if (annotationStatus === 'ready') records().forEach((record) => ids.show(record));
+        controller.applyAnnotationStatus(annotationStatus);
+    }, [annotationStatus]);
+
+    useEffect(() => {
+        if (initialPageDone.current) return;
+        initialPageDone.current = true;
+        if (Number.isFinite(initialPage) && (initialPage as number) > 1) {
+            stage.goToPage(Math.floor(initialPage as number) - 1, { behavior: 'instant' });
+        }
+    }, [stage, initialPage]);
+
+    useEffect(() => {
+        const tell = (kind: 'create' | 'update' | 'delete', id: string) => {
+            controller.emitAnnotation({ kind, annotationId: id, documentId: documents.getActiveId() || '', committed: true });
         };
-        const unsubAnn = annotationCap?.onAnnotationEvent((evt) => {
-            const mutation = forwardAnnotationMutation(controller, evt);
-            if (mutation?.kind === 'create' && mutation.committed) {
-                annotation?.setActiveTool(null);
-                interaction?.activate('pointerMode');
+        const emit = (kind: 'create' | 'update' | 'delete', id: string) => {
+            if (!takeEcho(id)) tell(kind, id);
+        };
+        const offPage = stage.onPageChanged((event) => {
+            callbacks.current.onPageChange?.({ pageNumber: event.pageIndex + 1, pageCount: stage.getPageCount() });
+        });
+        const offCreated = annotation.onCreated(({ annotation: record }) => {
+            emit('create', ids.show(record as unknown as Record_));
+        });
+        const offUpdated = annotation.onUpdated(({ annotation: record }) => {
+            emit('update', remember(record as unknown as Record_));
+        });
+        const offDeleted = annotation.onDeleted(({ refs }) => {
+            for (const ref of refs) {
+                const id = ids.held(ref);
+                if (!id) continue;
+                const told = !takeEcho(id);
+                ids.forget(ref, told);
+                const before = written.get(id);
+                if (before) writtenGone.set(id, before);
+                written.delete(id);
+                if (told) tell('delete', id);
             }
         });
-        let lastSelected = '';
-        const unsubSel =
-            mode === 'work' && annotation
-                ? annotation.onStateChange(() => {
-                      const selected = annotation.getSelectedAnnotations() || [];
-                      const first = selected[0];
-                      const id = first && first.object ? String(first.object.id) : '';
-                      if (id === lastSelected) return;
-                      const previousSelected = lastSelected;
-                      if (previousSelected) {
-                          onAnnotationCommentDismiss?.({ annotationId: previousSelected });
-                      }
-                      lastSelected = id;
-                      if (!id) return;
-                      const pi = first.object.pageIndex;
-                      onAnnotationSelect?.({
-                          annotationId: id,
-                          pageIndex: Number.isFinite(pi) ? pi : 0,
-                      });
-                  })
-                : undefined;
+        // Undo of a delete and redo of a create read the page again instead of announcing a create.
+        // A restore of a delete the host never heard of (its own) stays untold: the host projects its state over it.
+        const offResynced = annotation.onResynced(({ pages }) => {
+            if (pages === 'all') return;
+            const read = new Set(pages.map((page) => page.objectNumber));
+            for (const record of records()) {
+                if (!read.has(record.page.objectNumber) || ids.shown(record.ref)) continue;
+                const gone = ids.goneAs(record.ref);
+                const id = ids.show(record);
+                const before = gone && writtenGone.get(gone.id);
+                if (before) {
+                    writtenGone.delete(gone.id);
+                    written.set(id, { ...before, stored: { ...before.stored, id } });
+                }
+                if (gone?.told) tell('create', id);
+                else if (gone && id !== gone.id) {
+                    // PRKS already shows another annotation under its id (a kind or page change recreated it).
+                    expectEcho(id);
+                    void engineWrite(annotation.delete(record.ref as never), id, undefined, true);
+                }
+            }
+        });
+        // An event can arrive after the handle already settled a later select, so it reads the selection now.
+        const offSelection = annotation.onSelectionChanged(() => settleSelection(selectedRecord()));
+        return () => {
+            offPage();
+            offCreated();
+            offUpdated();
+            offDeleted();
+            offResynced();
+            offSelection();
+        };
+    }, [controller, stage, annotation, documents]);
+
+    useEffect(() => {
+        const revealSearchResult = (index: number) => {
+            if (index >= 0) search.goToHit(index);
+        };
+        const activeHit = (hit: unknown) => (hit ? search.getActiveHitIndex() : -1);
+        /**
+         * Who asked for a write, read when the handle is called: a write that
+         * waits for a load runs after the caller's reconcile may have ended.
+         * Only a reconcile's writes are PRKS's own, so only their events are dropped.
+         */
+        const callerOf = (): Caller => ({
+            allowed: controller.allowsAnnotationMutation(),
+            echo: controller.allowsProgrammaticAnnotationMutation(),
+        });
+        const update = (id: string, patch: Record<string, unknown>, caller: Caller) => {
+            if (!caller.allowed) return Promise.resolve();
+            const record = find(id);
+            if (!record) return Promise.resolve();
+            const before = written.get(id);
+            const stored = mergePrks(before ? before.stored : toPrks(record, pageIndexOf(record), null, idOf), patch);
+            const page = typeof patch.pageIndex === 'number' ? patch.pageIndex : pageIndexOf(record);
+            if (('type' in patch && subtypeName(patch.type) !== record.subtype) || page !== pageIndexOf(record)) {
+                // The engine changes neither the kind nor the page of an annotation in place.
+                // A replacement that cannot load fails before the delete, or puts the original back.
+                if (!toDraft(stored) || !documents.getPage(page)) return load(page, stored, caller);
+                const original = toPrks(record, pageIndexOf(record), before ?? null, idOf);
+                return remove(id, caller).then(() =>
+                    load(page, stored, caller).catch(async (error: unknown) => {
+                        await load(pageIndexOf(record), original, caller).catch(() => undefined);
+                        throw error;
+                    }),
+                );
+            }
+            const enginePatch = toPatch(patch, record);
+            written.set(id, { stored, fields: { ...(before ? before.fields : {}), ...enginePatch } });
+            if (!Object.keys(enginePatch).length) return Promise.resolve();
+            if (record.nm !== id) enginePatch.nm = id;
+            if (caller.echo) expectEcho(id);
+            return engineWrite(annotation.update(record.ref as never, enginePatch as never), id, before, caller.echo);
+        };
+        const remove = async (id: string, caller: Caller) => {
+            if (!caller.allowed) return;
+            const record = find(id);
+            if (!record) return;
+            if (caller.echo) expectEcho(id);
+            await engineWrite(annotation.delete(record.ref as never), id, written.get(id), caller.echo);
+        };
+        /**
+         * Loads a stored PRKS annotation. An import keeps it out of undo and
+         * keeps its author and dates; it shows only once the engine wrote it,
+         * so later writes for the same id wait for it.
+         */
+        const load = (pageIndex: number, object: Record<string, unknown>, caller: Caller) => {
+            const draft = toDraft(object);
+            if (!draft) {
+                // A canonical annotation the engine cannot hold must fail the projection, not vanish.
+                const error = new Error(`PRKS cannot write annotation ${String(object.id)} of type ${String(object.type)}`);
+                controller.reportError(error);
+                return Promise.reject(error);
+            }
+            const id = String(object.id);
+            const page = documents.getPage(pageIndex);
+            if (!page) {
+                const error = new Error(`PRKS cannot write annotation ${id} on missing page ${pageIndex + 1}`);
+                controller.reportError(error);
+                return Promise.reject(error);
+            }
+            const before = written.get(id);
+            const { subtype: _subtype, nm: _nm, ...fields } = draft;
+            written.set(id, { stored: object, fields: { subtype: draft.subtype, ...fields } });
+            const echo = caller.echo;
+            if (echo) expectEcho(id);
+            const bundle = {
+                format: 'embedpdf/annotations',
+                version: 1,
+                pages: [{ page: page.ref, position: page.index, size: page.size }],
+                items: [{ data: importRecord(object, draft, page.ref), resources: {} }],
+                resources: {},
+            };
+            const imported = annotation.import(bundle as never, { history: false }).then((result) => {
+                if (!result.dropped.length) return;
+                const reasons = result.dropped.map((drop) => (drop.field ? `${drop.field}: ${drop.reason}` : drop.reason));
+                const error = new Error(`The reader left out annotation ${id} or its fields: ${reasons.join(', ')}`);
+                if (result.annotations.length) controller.reportError(error);
+                else throw error;
+            });
+            const done = engineWrite(imported, id, before, echo);
+            loading.set(id, done);
+            const settle = () => {
+                if (loading.get(id) === done) loading.delete(id);
+            };
+            done.then(settle, settle);
+            return done;
+        };
+        /** Runs `run` once a load of `id` succeeded. A failed load fails the write too. */
+        const afterLoad = <T,>(id: string, run: () => Promise<T>) => {
+            const pending = loading.get(id);
+            return pending ? pending.then(run) : run();
+        };
         controller.attach(
             {
-                zoomIn: () => (zoom || zoomCap?.forDocument(activeDocumentId))?.zoomIn(),
-                zoomOut: () => (zoom || zoomCap?.forDocument(activeDocumentId))?.zoomOut(),
-                fitWidth: () =>
-                    (zoom || zoomCap?.forDocument(activeDocumentId))?.requestZoom(ZoomMode.FitWidth),
-                fitPage: () =>
-                    (zoom || zoomCap?.forDocument(activeDocumentId))?.requestZoom(ZoomMode.FitPage),
-                goToPage: (pageNumber) => {
-                    (scroll || scrollCap?.forDocument(activeDocumentId))?.scrollToPage({
-                        pageNumber,
-                        behavior: 'instant',
-                    });
-                },
-                getCurrentPage: () =>
-                    (scroll || scrollCap?.forDocument(activeDocumentId))?.getCurrentPage() ||
-                    scrollStateRef.current.currentPage ||
-                    1,
-                getPageCount: () =>
-                    (scroll || scrollCap?.forDocument(activeDocumentId))?.getTotalPages() ||
-                    scrollStateRef.current.totalPages ||
-                    0,
-                setInteractionMode: (m) => {
-                    annotation?.setActiveTool(null);
-                    if (m === 'pan') pan?.enablePan();
-                    else {
-                        pan?.disablePan();
-                        interaction?.activate('pointerMode');
-                    }
-                },
+                zoomIn: () => stage.zoomIn(),
+                zoomOut: () => stage.zoomOut(),
+                fitWidth: () => stage.fitWidth(),
+                fitPage: () => stage.fitPage(),
+                goToPage: (pageNumber) => stage.goToPage(pageNumber - 1, { behavior: 'instant' }),
+                getCurrentPage: () => stage.getCurrentPageIndex() + 1,
+                getPageCount: () => stage.getPageCount(),
+                setInteractionMode: (m) => interaction.activateTool(m === 'pan' ? 'pan' : 'pointer'),
                 activateMarkupTool: (tool) => {
-                    // User tool activation only — programmatic depth must never
-                    // authorize markup tools (reconcile uses create/update/delete).
+                    // Programmatic depth never authorizes a markup tool: reconcile uses create/update/delete.
                     if (!controller.allowsUserAnnotationMutation()) return;
-                    pan?.disablePan();
-                    annotation?.setActiveTool(tool);
+                    interaction.activateTool(tool);
                 },
-                clearActiveTool: () => annotation?.setActiveTool(null),
+                clearActiveTool: () => {
+                    const active = interaction.getActiveToolId();
+                    if (active === 'highlight' || active === 'underline') interaction.activateDefaultTool();
+                },
                 undo: () => {
-                    if (!controller.allowsUserAnnotationMutation()) return;
-                    historyCap?.forDocument(activeDocumentId)?.undo();
+                    if (controller.allowsUserAnnotationMutation()) void history.undo();
                 },
                 redo: () => {
-                    if (!controller.allowsUserAnnotationMutation()) return;
-                    historyCap?.forDocument(activeDocumentId)?.redo();
+                    if (controller.allowsUserAnnotationMutation()) void history.redo();
                 },
-                getAnnotations: () => {
-                    const items = annotation?.getAnnotations() || [];
-                    return items.map((ta) => normalizeAnnotation(ta.object));
+                getAnnotations: () =>
+                    records().map((record) => {
+                        const id = remember(record);
+                        return normalizeAnnotation(toPrks(record, pageIndexOf(record), written.get(id), idOf));
+                    }),
+                getAnnotation: (id) => {
+                    const record = find(id);
+                    return record ? normalizeAnnotation(toPrks(record, pageIndexOf(record), written.get(id), idOf)) : null;
                 },
-                jumpToAnnotation: (annotationId, pageIndex) => {
-                    const got = annotation?.getAnnotationById(annotationId);
-                    const obj = got?.object;
-                    const pi =
-                        obj?.pageIndex ??
-                        (pageIndex != null && Number.isFinite(pageIndex) ? pageIndex : undefined);
-                    if (pi == null || !Number.isFinite(pi)) return;
-                    const rect = obj?.rect;
-                    (scroll || scrollCap?.forDocument(activeDocumentId))?.scrollToPage({
-                        pageNumber: pi + 1,
+                jumpToAnnotation: (id, pageIndex) => {
+                    const record = find(id);
+                    if (!record) {
+                        if (pageIndex != null && Number.isFinite(pageIndex)) stage.goToPage(pageIndex);
+                        return;
+                    }
+                    stage.reveal(record.page, {
                         behavior: 'smooth',
-                        alignX: 50,
-                        alignY: 22,
-                        pageCoordinates: rect
-                            ? { x: rect.origin.x + rect.size.width / 2, y: rect.origin.y }
-                            : undefined,
+                        rect: record.rect,
+                        zoom: 'keep',
+                        align: { x: 0.5, y: 0.22 },
                     });
-                    annotation?.selectAnnotation(pi, annotationId);
+                    annotation.selection.select([record.ref as never]);
                 },
-                updateAnnotation: (annotationId, patch) => {
-                    // Synchronous controller gate — do not rely only on React mode.
-                    if (!controller.allowsAnnotationMutation()) {
-                        return;
-                    }
-                    const got = annotation?.getAnnotationById(annotationId);
-                    const obj = got?.object;
-                    const pi = obj?.pageIndex;
-                    if (pi == null || !Number.isFinite(pi)) return;
-                    annotation?.updateAnnotation(pi, annotationId, patch as never);
+                updateAnnotation: (id, patch) => {
+                    const caller = callerOf();
+                    return afterLoad(id, () => update(id, patch, caller));
                 },
-                createAnnotation: (pageIndex, annotationObj) => {
-                    if (!controller.allowsAnnotationMutation()) {
-                        return;
-                    }
-                    annotation?.createAnnotation(pageIndex, annotationObj as never);
+                createAnnotation: (pageIndex, object) => {
+                    const caller = callerOf();
+                    if (!caller.allowed) return Promise.resolve();
+                    const id = String(object.id);
+                    // A second load of the same object joins the first: the engine would refuse its name.
+                    const pending = loading.get(id);
+                    if (pending) return pending.then(() => update(id, object, caller));
+                    return load(pageIndex, object, caller);
                 },
-                deleteAnnotation: async (annotationId) => {
-                    if (!controller.allowsAnnotationMutation()) {
-                        return;
-                    }
-                    const got = annotation?.getAnnotationById(annotationId);
-                    const obj = got?.object;
-                    const pi = obj?.pageIndex;
-                    if (pi == null || !Number.isFinite(pi)) return;
-                    annotation?.deleteAnnotation(pi, annotationId);
+                deleteAnnotation: (id) => {
+                    const caller = callerOf();
+                    // A failed load left nothing to delete.
+                    const pending = loading.get(id);
+                    const run = () => remove(id, caller);
+                    return pending ? pending.then(run, run) : run();
                 },
-                selectAnnotation: (annotationId) => {
-                    const got = annotation?.getAnnotationById(annotationId);
-                    const obj = got?.object;
-                    const pi = obj?.pageIndex;
-                    if (pi == null || !Number.isFinite(pi)) return;
-                    annotation?.selectAnnotation(pi, annotationId);
+                selectAnnotation: (id) => {
+                    const record = find(id);
+                    if (!record) return;
+                    annotation.selection.select([record.ref as never]);
+                    settleSelection(record);
                 },
                 deselectAnnotation: () => {
-                    annotation?.deselectAnnotation();
+                    annotation.selection.clear();
+                    settleSelection(null);
                 },
                 saveCopy: async () => {
-                    await annotation?.commit()?.toPromise();
-                    const pdfDoc = docs.getDocument(activeDocumentId);
-                    if (!pdfDoc) throw new Error('no document');
-                    const buf = await engine.saveAsCopy(pdfDoc).toPromise();
-                    return buf;
+                    const bytes = await savedBytes();
+                    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
                 },
-                readTextUnder: async (pageIndex, rects) => {
-                    const pdfDoc = docs.getDocument(activeDocumentId);
-                    const page = pdfDoc?.pages[pageIndex];
-                    if (!pdfDoc || !page) return [];
-                    const geometry = await engine.getPageGeometry(pdfDoc, page).toPromise();
-                    const slices = textSlicesUnder(pageIndex, geometry, rects);
-                    return slices.length ? engine.getTextSlices(pdfDoc, slices).toPromise() : [];
-                },
-                getDocumentId: () => activeDocumentId,
-                isSelecting: () => {
-                    const scope = selectionCap?.forDocument(activeDocumentId);
-                    return !!scope?.getState()?.selecting;
-                },
+                readTextUnder: (pageIndex, rects) => text.readTextUnder(pageIndex, rects),
+                getDocumentId: () => documents.getActiveId(),
+                isSelecting: () => selectingRef.current,
                 openSearch: () => {
                     controller.presentSearch();
-                    try {
-                        searchCap?.forDocument(activeDocumentId)?.startSearch();
-                    } catch {
-                        /* document not ready; the bar can still open */
-                    }
                     controller.focusSearch();
                 },
                 closeSearch: () => {
                     clearPdfSearchFlight(searchFlight.current);
                     controller.nextSearchSeq();
                     controller.dismissSearch();
-                    try {
-                        searchCap?.forDocument(activeDocumentId)?.stopSearch();
-                    } catch {
-                        /* session already stopped */
-                    }
+                    search.clear();
                 },
                 clearSearchMatches: () => {
                     clearPdfSearchFlight(searchFlight.current);
                     controller.nextSearchSeq();
-                    const scope = searchCap?.forDocument(activeDocumentId);
-                    if (!scope) return;
-                    try {
-                        const task = scope.searchAllPages('');
-                        if (task && typeof task.toPromise === 'function') {
-                            task.toPromise().catch(() => {});
-                        }
-                    } catch {
-                        /* document not ready */
-                    }
+                    search.clear();
                 },
                 commitSearch: (query, epoch) => {
                     commitPdfSearch({
                         query,
                         epoch,
-                        scope: searchCap?.forDocument(activeDocumentId),
+                        scope: searchCommitScope(search),
                         beginSeq: () => controller.nextSearchSeq(),
                         currentSeq: () => controller.searchSeqCurrent(),
-                        settle: (result) => {
-                            controller.emitSearchSettled(result);
-                            if (result.total > 0) revealSearchResult(result.activeIndex);
-                        },
+                        // The scope reveals the first hit; the count settling MUST NOT move the reader.
+                        settle: (result) => controller.emitSearchSettled(result),
                         flight: searchFlight.current,
                     });
                 },
-                searchNext: () => {
-                    const index = searchCap?.forDocument(activeDocumentId)?.nextResult();
-                    if (typeof index !== 'number') return -1;
-                    revealSearchResult(index);
-                    return index;
-                },
-                searchPrevious: () => {
-                    const index = searchCap?.forDocument(activeDocumentId)?.previousResult();
-                    if (typeof index !== 'number') return -1;
-                    revealSearchResult(index);
-                    return index;
-                },
+                searchNext: () => activeHit(search.nextHit()),
+                searchPrevious: () => activeHit(search.previousHit()),
                 revealSearchResult,
             },
             () => {},
         );
-        return () => {
-            window.clearInterval(restoreTimer);
-            if (typeof unsubPage === 'function') unsubPage();
-            if (typeof unsubAnn === 'function') unsubAnn();
-            if (typeof unsubSel === 'function') unsubSel();
-            if (typeof unsubLayoutReady === 'function') unsubLayoutReady();
-            if (typeof unsubLayoutChange === 'function') unsubLayoutChange();
-            if (typeof unsubZoom === 'function') unsubZoom();
-        };
-    }, [
-        registry,
-        docs,
-        activeDocumentId,
-        zoom,
-        zoomCap,
-        scroll,
-        scrollCap,
-        pan,
-        interaction,
-        annotation,
-        annotationCap,
-        historyCap,
-        selectionCap,
-        searchCap,
-        controller,
-        mode,
-        onPageChange,
-        onAnnotationSelect,
-        onAnnotationCommentDismiss,
-    ]);
+    }, [controller, stage, annotation, selection, search, history, interaction, documents, text]);
 
     return null;
 }
 
-function ViewerTree({
+function Overlay({
     options,
+    mode,
     controller,
-    plugins,
-    wasmUrl,
 }: {
     options: PrksPdfViewerOptions;
+    mode: ViewerMode;
     controller: ViewerController;
-    plugins: ReturnType<typeof buildPluginRegistrations>;
-    wasmUrl: string;
 }) {
-    const { engine, isLoading, error } = usePdfiumEngine({
-        wasmUrl,
-        worker: true,
-        fontFallback: null,
-    });
-    const mode = options.mode || 'work';
+    return (
+        <>
+            {mode === 'work' ? (
+                <>
+                    <SelectionMenu>
+                        <SelectionActions
+                            controller={controller}
+                            onPassageCaptureRequest={options.onPassageCaptureRequest}
+                            passageCaptureLabel={options.passageCaptureLabel}
+                            passageCaptureBusyLabel={options.passageCaptureBusyLabel}
+                            onPassageProjectRequest={options.onPassageProjectRequest}
+                            passageProjectLabel={options.passageProjectLabel}
+                        />
+                    </SelectionMenu>
+                    <AnnotationMenu>
+                        <AnnotationActions onDeleteRequest={options.onAnnotationDeleteRequest} />
+                    </AnnotationMenu>
+                </>
+            ) : null}
+            <SelectionHandles />
+            <PassageRegionCover />
+        </>
+    );
+}
+
+function Reader({
+    options,
+    mode,
+    controller,
+}: {
+    options: PrksPdfViewerOptions;
+    mode: ViewerMode;
+    controller: ViewerController;
+}) {
     const [outlineOpen, setOutlineOpen] = useState(false);
     const outlineButtonRef = useRef<HTMLButtonElement | null>(null);
     const outlinePanelId = useId();
-    const pageLabels = useControllerPageLabels(controller);
-    const passageMarkers = useControllerPassageMarkers(controller);
-    const passageRegion = useControllerPassageRegion(controller);
+    const region = usePassageRegionTool(controller);
+    const host = useRef<HTMLElement | null>(controller.host);
+    const ids = useRef(new AnnotationIds()).current;
 
     useEffect(() => {
         // In a narrow viewer the outline and the find bar would overlap, so one closes the other.
@@ -502,222 +601,174 @@ function ViewerTree({
         return () => observer.disconnect();
     }, [outlineOpen, controller, outlinePanelId]);
 
-    useEffect(() => {
-        if (error) {
-            controller.fail(error instanceof Error ? error : new Error(String(error)));
-            options.onError?.(error instanceof Error ? error : new Error(String(error)));
-        }
-    }, [error, options, controller]);
+    return (
+        <AnnotationIdsContext.Provider value={ids}>
+        <PassageRegionContext.Provider value={region}>
+            <ApiBinder
+                controller={controller}
+                ids={ids}
+                mode={mode}
+                initialPage={options.initialPage}
+                onPageChange={options.onPageChange}
+                onAnnotationSelect={options.onAnnotationSelect}
+                onAnnotationCommentRequest={options.onAnnotationCommentRequest}
+                onAnnotationCommentDismiss={options.onAnnotationCommentDismiss}
+            />
+            <SelectionClipboard target={host} />
+            <Toolbar
+                mode={mode}
+                documentTitle={options.documentTitle}
+                documentTypeLabel={options.documentTypeLabel}
+                documentTypeColor={options.documentTypeColor}
+                documentTypeBorder={options.documentTypeBorder}
+                controller={controller}
+                onAnnotationDrawerToggle={options.onAnnotationDrawerToggle}
+                onPageLabelsRequest={options.onPageLabelsRequest}
+                outlineOpen={outlineOpen}
+                outlinePanelId={outlinePanelId}
+                outlineButtonRef={outlineButtonRef}
+                onOutlineToggle={() => {
+                    if (!outlineOpen && controller.isSearchOpen() && isNarrowViewer(outlineButtonRef.current)) {
+                        controller.requestSearchClose();
+                    }
+                    setOutlineOpen((open) => !open);
+                }}
+            />
+            <div className="prks-pdf-stage">
+                <PdfSearchBar
+                    controller={controller}
+                    ownerTabId={options.ownerTabId}
+                    ownerGeneration={options.ownerGeneration}
+                />
+                <OutlinePanel
+                    open={outlineOpen}
+                    panelId={outlinePanelId}
+                    returnFocusRef={outlineButtonRef}
+                    onClose={() => setOutlineOpen(false)}
+                />
+                <div className="prks-pdf-viewport-host">
+                    <div className="prks-pdf-viewport" role="region" aria-label="PDF pages" tabIndex={0}>
+                        <Stage
+                            className="prks-pdf-stage-view"
+                            overlay={<Overlay options={options} mode={mode} controller={controller} />}
+                        >
+                            {(page) => <PageView page={page} />}
+                        </Stage>
+                    </div>
+                </div>
+            </div>
+        </PassageRegionContext.Provider>
+        </AnnotationIdsContext.Provider>
+    );
+}
 
-    if (error) {
-        return <div className="prks-pdf-status prks-pdf-status--error">PDF engine failed to load.</div>;
-    }
-    if (isLoading || !engine) {
-        return <div className="prks-pdf-status">Loading PDF engine…</div>;
-    }
+function Failed({ controller, error, engine = false }: { controller: ViewerController; error: unknown; engine?: boolean }) {
+    useEffect(() => {
+        const failure = error instanceof Error ? error : new Error(String(error));
+        controller.fail(failure);
+        if (engine) controller.reportError(failure);
+    }, [controller, error, engine]);
+    return <div className="prks-pdf-status prks-pdf-status--error">Could not open PDF.</div>;
+}
+
+function ViewerTree({
+    options,
+    mode,
+    controller,
+    engine,
+    plugins,
+    source,
+}: {
+    options: PrksPdfViewerOptions;
+    mode: ViewerMode;
+    controller: ViewerController;
+    engine: () => ReturnType<typeof createEngine>;
+    plugins: ReturnType<typeof buildPlugins>;
+    source: Parameters<typeof srcToOpenInput>[0];
+}) {
+    const pageLabels = useControllerPageLabels(controller);
+    const passageMarkers = useControllerPassageMarkers(controller);
+    const initialDocuments = useRef([{ source: () => srcToOpenInput(source) }]).current;
+    const identity = useRef(options.annotationAuthor ? { displayName: options.annotationAuthor } : null).current;
 
     return (
         <PageLabelsContext.Provider value={pageLabels}>
-        <PassageMarkersContext.Provider value={passageMarkers}>
-        <PassageRegionContext.Provider value={passageRegion}>
-        <EmbedPDF engine={engine} plugins={plugins}>
-            {({ activeDocumentId }) => (
-                <>
-                    <ApiBinder
-                        controller={controller}
-                        mode={mode}
-                        initialPage={options.initialPage}
-                        onPageChange={options.onPageChange}
-                        onAnnotationSelect={options.onAnnotationSelect}
-                        onAnnotationCommentDismiss={options.onAnnotationCommentDismiss}
-                    />
-                    {activeDocumentId ? (
-                        <Toolbar
-                            documentId={activeDocumentId}
-                            mode={mode}
-                            documentTitle={options.documentTitle}
-                            documentTypeLabel={options.documentTypeLabel}
-                            documentTypeColor={options.documentTypeColor}
-                            documentTypeBorder={options.documentTypeBorder}
-                            controller={controller}
-                            onAnnotationDrawerToggle={options.onAnnotationDrawerToggle}
-                            onPageLabelsRequest={options.onPageLabelsRequest}
-                            outlineOpen={outlineOpen}
-                            outlinePanelId={outlinePanelId}
-                            outlineButtonRef={outlineButtonRef}
-                            onOutlineToggle={() => {
-                                if (!outlineOpen && controller.isSearchOpen() && isNarrowViewer(outlineButtonRef.current)) {
-                                    controller.requestSearchClose();
-                                }
-                                setOutlineOpen((open) => !open);
-                            }}
-                        />
-                    ) : null}
-                    <div className="prks-pdf-stage">
-                        {activeDocumentId ? (
-                            <PdfSearchBar
-                                documentId={activeDocumentId}
-                                controller={controller}
-                                ownerTabId={options.ownerTabId}
-                                ownerGeneration={options.ownerGeneration}
-                            />
-                        ) : null}
-                        <DocumentContent documentId={activeDocumentId}>
-                            {({ isLoading: docLoading, isError, isLoaded }) => {
-                                if (docLoading) {
-                                    return <div className="prks-pdf-status">Loading document…</div>;
-                                }
-                                if (isError) {
-                                    controller.fail(new Error('Could not open PDF'));
-                                    return (
-                                        <div className="prks-pdf-status prks-pdf-status--error">
-                                            Could not open PDF.
-                                        </div>
-                                    );
-                                }
-                                if (!isLoaded || !activeDocumentId) return null;
-                                return (
-                                    <>
-                                    <OutlinePanel
-                                        documentId={activeDocumentId}
-                                        open={outlineOpen}
-                                        panelId={outlinePanelId}
-                                        returnFocusRef={outlineButtonRef}
-                                        onClose={() => setOutlineOpen(false)}
-                                        onNavigate={() => controller.cancelInitialPageRestore()}
-                                    />
-                                    <GlobalPointerProvider documentId={activeDocumentId}>
-                                        <div className="prks-pdf-viewport-host">
-                                            <Viewport
-                                                documentId={activeDocumentId}
-                                                className="prks-pdf-viewport"
-                                                role="region"
-                                                aria-label="PDF pages"
-                                                tabIndex={0}
-                                            >
-                                                <ZoomGestureWrapper
-                                                    documentId={activeDocumentId}
-                                                    enableWheel={false}
-                                                >
-                                                    <Scroller
-                                                        documentId={activeDocumentId}
-                                                        renderPage={(layout) => (
-                                                            <PageView
-                                                                documentId={activeDocumentId}
-                                                                layout={layout}
-                                                                workMode={mode === 'work'}
-                                                                onCommentRequest={
-                                                                    options.onAnnotationCommentRequest
-                                                                }
-                                                                onCommentDismiss={
-                                                                    options.onAnnotationCommentDismiss
-                                                                }
-                                                                onDeleteRequest={
-                                                                    options.onAnnotationDeleteRequest
-                                                                }
-                                                                onPassageCaptureRequest={
-                                                                    options.onPassageCaptureRequest
-                                                                }
-                                                                passageCaptureLabel={options.passageCaptureLabel}
-                                                                passageCaptureBusyLabel={options.passageCaptureBusyLabel}
-                                                                onPassageProjectRequest={
-                                                                    options.onPassageProjectRequest
-                                                                }
-                                                                passageProjectLabel={options.passageProjectLabel}
-                                                            />
-                                                        )}
-                                                    />
-                                                </ZoomGestureWrapper>
-                                                <WheelZoom documentId={activeDocumentId} />
-                                            </Viewport>
-                                        </div>
-                                    </GlobalPointerProvider>
-                                    </>
-                                );
-                            }}
-                        </DocumentContent>
-                    </div>
-                </>
-            )}
-        </EmbedPDF>
-        </PassageRegionContext.Provider>
-        </PassageMarkersContext.Provider>
+            <PassageMarkersContext.Provider value={passageMarkers}>
+                <Viewer
+                    engine={engine}
+                    plugins={plugins}
+                    initialDocuments={initialDocuments}
+                    identity={identity}
+                    fallback={<div className="prks-pdf-status">Loading PDF engine…</div>}
+                    renderError={(error) => <Failed controller={controller} error={error} engine />}
+                >
+                    <DocumentGate
+                        fallback={<div className="prks-pdf-status">Loading document…</div>}
+                        error={(failed) => <Failed controller={controller} error={failed.error} />}
+                        locked={() => <Failed controller={controller} error={new Error('PDF is locked')} />}
+                    >
+                        <Reader options={options} mode={mode} controller={controller} />
+                    </DocumentGate>
+                </Viewer>
+            </PassageMarkersContext.Provider>
         </PageLabelsContext.Provider>
     );
 }
 
-export async function createPrksPdfViewer(
-    options: PrksPdfViewerOptions,
-): Promise<PrksPdfViewerHandle> {
-    const initial = await srcToInitialDocument(options.src);
-    const plugins = buildPluginRegistrations(
-        [initial],
-        options.annotationAuthor,
-    );
+export async function createPrksPdfViewer(options: PrksPdfViewerOptions): Promise<PrksPdfViewerHandle> {
     const host = document.createElement('div');
     host.className = 'prks-pdf-viewer';
     host.style.height = '100%';
-    const base = (options.assetBaseUrl || '/vendor/prks-pdf-viewer/').replace(/\/?$/, '/');
-    const wasmUrl = new URL(`${base}pdfium.wasm`, window.location.origin).href;
-    host.dataset.wasmUrl = wasmUrl;
+    const base = new URL((options.assetBaseUrl || '/vendor/prks-pdf-viewer/').replace(/\/?$/, '/'), window.location.origin)
+        .href;
+    host.dataset.wasmUrl = `${base}embedpdf.wasm`;
     if (options.ownerTabId) {
         host.dataset.prksOwnerTabId = String(options.ownerTabId);
-        host.dataset.prksOwnerGeneration =
-            options.ownerGeneration == null ? '' : String(options.ownerGeneration);
+        host.dataset.prksOwnerGeneration = options.ownerGeneration == null ? '' : String(options.ownerGeneration);
     }
     options.target.appendChild(host);
-    try {
-        await fetch(wasmUrl);
-    } catch {
-        /* engine load reports wasm failures */
-    }
     const controller = new ViewerController();
     controller.host = host;
+    controller.setErrorSink(options.onError);
+    // A thunk: the Viewer owns the engine and destroys it, with its worker, on unmount.
+    const engine = () => createEngine(base);
+    const plugins = buildPlugins(options.initialZoom || 'fit-width');
     const root = createRoot(host);
-    // `currentMode` is the one piece of live-mutable viewer state. Re-rendering
-    // the same `<ViewerTree>` element type with a new `mode` prop is an
-    // ordinary React prop update -- it never remounts `EmbedPDF`/the pdfium
-    // engine/document, so toggling it is safe to do at any time without
-    // losing in-memory (including unsaved) annotation state.
-    let currentMode: 'work' | 'preview' = options.mode || 'work';
+    // Mode is the one live-mutable piece of viewer state. A new `mode` prop
+    // is a plain React update: it never reopens the engine or the document.
+    let currentMode: ViewerMode = options.mode || 'work';
     controller.setUserMutationEnabled(currentMode === 'work');
     const renderTree = () => {
         root.render(
             <ViewerTree
-                options={{ ...options, mode: currentMode }}
+                options={options}
+                mode={currentMode}
                 controller={controller}
+                engine={engine}
                 plugins={plugins}
-                wasmUrl={wasmUrl}
+                source={options.src}
             />,
         );
     };
     renderTree();
     const handle = controller.asHandle();
     handle.setMutationEnabled = (enabled: boolean) => {
-        // Synchronous controller gate first — ApiBinder create/update/delete
-        // consult this immediately; do not wait for React mode rerender.
+        // The controller gate changes first: create/update/delete read it at once.
         controller.setUserMutationEnabled(enabled);
-        const nextMode = enabled ? 'work' : 'preview';
+        const nextMode: ViewerMode = enabled ? 'work' : 'preview';
         if (nextMode === currentMode) return;
         if (!enabled) {
-            // Leaving 'work' mode: synchronously return the annotation
-            // plugin to a non-mutating pointer state *before* the render
-            // that flips ApiBinder's own mode-gated implementations -- an
-            // already-active markup tool (Highlight, etc.) must never stay
-            // selectable the instant PRKS goes offline, and must not rely
-            // solely on the toolbar button disappearing a frame later.
+            // An active markup tool must stop before the toolbar rerenders.
             try {
                 handle.clearActiveTool();
             } catch {
-                /* viewer not ready yet -- nothing to clear */
+                /* viewer not ready: no tool to clear */
             }
         }
         currentMode = nextMode;
         renderTree();
     };
-    if (options.onAnnotationChange) {
-        handle.onAnnotationEvent(options.onAnnotationChange);
-    }
+    if (options.onAnnotationChange) handle.onAnnotationEvent(options.onAnnotationChange);
     const onFindKey = (event: KeyboardEvent) => {
         if (!isFindShortcut(event) || event.defaultPrevented || controller.hasSearchDriver()) return;
         if (isForeignEditable(event.target)) return;
@@ -736,8 +787,7 @@ export async function createPrksPdfViewer(
     try {
         await controller.ready;
     } catch (error) {
-        // A document that fails to open must not leave a live React root and
-        // engine behind: the caller never gets a handle to destroy it with.
+        // The caller gets no handle to destroy a viewer whose document failed to open.
         handle.destroy();
         throw error;
     }

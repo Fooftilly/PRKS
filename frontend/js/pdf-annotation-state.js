@@ -812,6 +812,11 @@
                         ? root.prksIsUserMarkupAnnotation
                         : undefined,
                     knownAbsent: function () { return knownAbsentAnnotations(runtime); },
+                    holdIds: function () {
+                        return typeof runtime.unrecordedAnnotationEditIds === 'function'
+                            ? runtime.unrecordedAnnotationEditIds()
+                            : null;
+                    },
                 }).catch(function () {});
             }
         }

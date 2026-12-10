@@ -268,12 +268,22 @@ FEATURES = {
             "tests.e2e.test_app.PdfAnnotationStaleSnapshotTests",
             "tests.e2e.test_app.PdfAnnotationCommentEditTests",
             "tests.e2e.test_app.PdfAnnotationAckDuringLocalWriteTests",
+            "tests.e2e.test_app.PdfAnnotationUndoTests",
+            "tests.e2e.test_pdf_viewer_handle",
+            "tests.e2e.test_app.PdfAnnotationLoadFidelityTests",
             "tests.e2e.test_offline.OfflineFoundationTests",
         ),
     },
     "pdf-viewer": {
         "description": "PDF viewer navigation: outline panel, find in document and page labels",
-        "selectors": ("tests.e2e.test_pdf_viewer_navigation", "tests.e2e.test_pdf_page_labels"),
+        "selectors": (
+            "tests.e2e.test_pdf_viewer_navigation",
+            "tests.e2e.test_pdf_page_labels",
+            "tests.e2e.test_app.PdfTouchSelectionTests",
+            "tests.e2e.test_app.PdfAnnotationUndoTests",
+            "tests.e2e.test_pdf_viewer_handle",
+            "tests.e2e.test_app.PdfAnnotationLoadFidelityTests",
+        ),
     },
     "passages": {
         "description": "Passages: capture from a PDF text selection, the Work panel list, offline and reload",

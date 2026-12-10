@@ -11,8 +11,8 @@
     'use strict';
 
     const ID_KEYS = ['id', 'uuid', 'annotationId', '_id', 'annotation_id', 'ID'];
-    const RECONCILE_DEPTH = '__prksAnnotationReconcileDepth';
     const MANAGED_IDS = '__prksManagedAnnotationIds';
+    const PROJECTION = '__prksAnnotationProjection';
 
     function annotationId(item) {
         if (!item || typeof item !== 'object') return '';
@@ -49,6 +49,11 @@
         return out;
     }
 
+    function viewerRawObject(viewer, id) {
+        const a = viewer.getAnnotation(id);
+        return a && a.raw && typeof a.raw === 'object' ? a.raw : a;
+    }
+
     /**
      * Conservative PRKS-managed user-markup classifier for reconcile.
      * Prefer a caller-supplied isManaged when works-pdf's richer filter is available.
@@ -68,31 +73,10 @@
 
     function isLinkLike(item) {
         if (!item || typeof item !== 'object') return false;
-        const typeNum = Number(item.type ?? item.annotationType);
-        if (typeNum === 2) {
-            // EmbedPDF type 2 is overloaded; URI / GoTo links are not user markup.
-            const action = item.action || item.A || item.dest || item.uri || item.url;
-            if (action) return true;
-        }
+        if (Number(item.type ?? item.annotationType) === 2) return true;
         const blob = [item.type, item.annotationType, item.subtype, item.subType]
             .filter(Boolean).map(String).join(' ').toLowerCase();
         return blob.includes('link') || blob.includes('uri') || blob.includes('goto');
-    }
-
-    function beginViewerAnnotationReconcile(viewer) {
-        if (!viewer || typeof viewer !== 'object') return;
-        const depth = Number(viewer[RECONCILE_DEPTH]) || 0;
-        viewer[RECONCILE_DEPTH] = depth + 1;
-    }
-
-    function endViewerAnnotationReconcile(viewer) {
-        if (!viewer || typeof viewer !== 'object') return;
-        const depth = Number(viewer[RECONCILE_DEPTH]) || 0;
-        viewer[RECONCILE_DEPTH] = Math.max(0, depth - 1);
-    }
-
-    function viewerIsReconcilingAnnotations(viewer) {
-        return !!(viewer && (Number(viewer[RECONCILE_DEPTH]) || 0) > 0);
     }
 
     function managedIdSet(viewer) {
@@ -173,13 +157,97 @@
      * @param {object|function(): object} [options.knownAbsent] map of tombstone annotation id →
      *   revision; keys are merged into the managed seed (same role as seedManagedIds). A
      *   function is read together with a reader of effectiveAnnotations
-     * @returns {Promise<{created:number,updated:number,deleted:number,skipped:number}>}
+     * @param {Iterable<string>|function(): Iterable<string>} [options.holdIds] ids with a user
+     *   edit the host has not recorded yet; the pass writes none of them
+     * @returns {Promise<{created:number,updated:number,deleted:number,skipped:number,held:number}>}
+     *   `held`: annotations the user changed while this pass waited; their own events record them.
      */
-    async function reconcileViewerAnnotations(viewer, effectiveAnnotations, options) {
+    function reconcileViewerAnnotations(viewer, effectiveAnnotations, options) {
+        if (!viewer || typeof viewer.getAnnotations !== 'function') {
+            return Promise.resolve({ created: 0, updated: 0, deleted: 0, skipped: 0, held: 0 });
+        }
+        // One pass at a time per viewer: an overlapping pass would read the other pass's writes as
+        // user edits and keep them. A waiting pass gives way to a later call, whose state is newer,
+        // and settles with that call's result.
+        const owner = viewer[PROJECTION] || (viewer[PROJECTION] = { running: false, next: null });
+        // What the viewer showed when this state was submitted. A change after that is a user edit
+        // the state cannot hold yet, however long the pass waits to start.
+        const baseline = new Map();
+        for (const item of viewerRawObjects(viewer)) {
+            const id = annotationId(item);
+            if (id) baseline.set(id, item);
+        }
+        if (!owner.running) return startProjection(viewer, owner, effectiveAnnotations, options, baseline);
+        if (!owner.next) {
+            const next = { effective: null, options: null };
+            next.result = new Promise(function (resolve, reject) {
+                next.resolve = resolve;
+                next.reject = reject;
+            });
+            owner.next = next;
+        }
+        owner.next.effective = effectiveAnnotations;
+        owner.next.options = withReplacedProtection(options, owner.next.options);
+        owner.next.baseline = baseline;
+        return owner.next.result;
+    }
+
+    function readIds(value) {
+        const ids = typeof value === 'function' ? value() : value;
+        const out = new Set();
+        if (ids && typeof ids[Symbol.iterator] === 'function') {
+            for (const id of ids) if (id) out.add(String(id));
+        }
+        return out;
+    }
+
+    /**
+     * A replaced caller settles with the newer pass, so that pass keeps every id the replaced one
+     * was told is deleted, and every user edit it was told to hold. A newer present row still
+     * wins over a deletion seed: a pass never deletes an effective id.
+     */
+    function withReplacedProtection(options, replaced) {
+        if (!replaced) return options;
+        const merged = Object.assign({}, options || {});
+        const seeds = new Set(merged.seedManagedIds || []);
+        for (const id of replaced.seedManagedIds || []) seeds.add(id);
+        if (seeds.size) merged.seedManagedIds = seeds;
+        const read = (value) => {
+            const known = typeof value === 'function' ? value() : value;
+            return known && typeof known === 'object' && !Array.isArray(known) ? known : {};
+        };
+        const older = replaced.knownAbsent;
+        const newer = merged.knownAbsent;
+        if (older || newer) merged.knownAbsent = () => Object.assign({}, read(older), read(newer));
+        const olderHold = replaced.holdIds;
+        const newerHold = merged.holdIds;
+        if (olderHold || newerHold) {
+            merged.holdIds = () => new Set([...readIds(olderHold), ...readIds(newerHold)]);
+        }
+        return merged;
+    }
+
+    function startProjection(viewer, owner, effectiveAnnotations, options, baseline) {
+        owner.running = true;
+        const pass = projectAnnotations(viewer, owner, effectiveAnnotations, options, baseline);
+        const after = function () {
+            owner.running = false;
+            const next = owner.next;
+            owner.next = null;
+            if (next) {
+                startProjection(viewer, owner, next.effective, next.options, next.baseline)
+                    .then(next.resolve, next.reject);
+            }
+        };
+        pass.then(after, after);
+        return pass;
+    }
+
+    async function projectAnnotations(viewer, owner, effectiveAnnotations, options, baseline) {
         const opts = options || {};
-        const stats = { created: 0, updated: 0, deleted: 0, skipped: 0 };
-        if (!viewer || typeof viewer.getAnnotations !== 'function') return stats;
-        await viewer.whenAnnotationsLoaded();
+        const stats = { created: 0, updated: 0, deleted: 0, skipped: 0, held: 0 };
+        // Until the viewer lists the PDF's own annotations, a known-absent one looks deleted already.
+        if (typeof viewer.whenAnnotationsLoaded === 'function') await viewer.whenAnnotationsLoaded();
 
         const isManaged = typeof opts.isManaged === 'function' ? opts.isManaged : defaultIsManaged;
         // Bodies and tombstones are read in one turn, after the wait: one state.
@@ -187,6 +255,7 @@
             ? effectiveAnnotations()
             : effectiveAnnotations;
         const knownAbsent = typeof opts.knownAbsent === 'function' ? opts.knownAbsent() : opts.knownAbsent;
+        const holding = readIds(opts.holdIds);
         const effectiveList = Array.isArray(effectiveRead) ? effectiveRead : [];
         const effectiveById = new Map();
         for (let i = 0; i < effectiveList.length; i++) {
@@ -210,19 +279,57 @@
             });
         }
         const nextManaged = new Set(previously);
+        // One refused write must not keep the reader from the others. The
+        // reconcile still fails at the end, so materialization never exports
+        // a projection with an annotation missing.
+        const refused = [];
+        const write = async function (id, run) {
+            try {
+                await Promise.resolve(run());
+                // This pass's own write is no user edit to the waiting pass.
+                const next = owner.next;
+                if (next) {
+                    const now = viewerRawObject(viewer, id);
+                    if (now) next.baseline.set(id, now);
+                    else next.baseline.delete(id);
+                }
+                return true;
+            } catch (error) {
+                refused.push({ id: id, error: error });
+                return false;
+            }
+        };
 
-        beginViewerAnnotationReconcile(viewer);
-        if (typeof viewer.beginProgrammaticAnnotationMutation === 'function') {
-            viewer.beginProgrammaticAnnotationMutation();
-        }
-        try {
+        // The viewer drops the events of a write called inside this bracket. The bracket holds only
+        // the call: a user write made while this reconcile waits MUST still reach the host.
+        const programmatic = (call) => {
+            const bracket = typeof viewer.beginProgrammaticAnnotationMutation === 'function' &&
+                typeof viewer.endProgrammaticAnnotationMutation === 'function';
+            if (bracket) viewer.beginProgrammaticAnnotationMutation();
+            try {
+                return call();
+            } finally {
+                if (bracket) viewer.endProgrammaticAnnotationMutation();
+            }
+        };
+
+        const editedSinceSubmitted = (id, live) => {
+            const seen = baseline.get(id);
+            return !!seen && !semanticallyEqual(seen, live);
+        };
+
+        {
             const current = viewerRawObjects(viewer);
             const currentById = new Map();
+            const excluded = new Set();
             for (let i = 0; i < current.length; i++) {
                 const item = current[i];
                 const id = annotationId(item);
                 if (!id) continue;
-                if (isLinkLike(item)) continue;
+                if (isLinkLike(item)) {
+                    excluded.add(id);
+                    continue;
+                }
                 if (!isManaged(item) && !previously.has(id) && !effectiveById.has(id)) continue;
                 currentById.set(id, item);
             }
@@ -230,15 +337,36 @@
             // Deletes: only previously-known managed IDs absent from effective.
             for (const id of previously) {
                 if (effectiveById.has(id)) continue;
+                if (holding.has(id)) {
+                    if (currentById.has(id)) stats.held += 1;
+                    continue;
+                }
+                if (excluded.has(id)) {
+                    nextManaged.delete(id);
+                    continue;
+                }
                 if (!currentById.has(id)) {
+                    // A load of this id may still be in flight: the viewer deletes after it, and ignores an id it never held.
+                    if (typeof viewer.deleteAnnotation === 'function' &&
+                        !(await write(id, () => programmatic(() => viewer.deleteAnnotation(id))))) continue;
                     nextManaged.delete(id);
                     continue;
                 }
                 const live = currentById.get(id);
-                if (isLinkLike(live)) continue;
                 if (!isManaged(live) && !previously.has(id)) continue;
+                // As for an update: a user edit made while earlier writes waited is not in this state yet.
+                const now = viewerRawObject(viewer, id);
+                if (!now) {
+                    nextManaged.delete(id);
+                    currentById.delete(id);
+                    continue;
+                }
+                if (!semanticallyEqual(now, live) || editedSinceSubmitted(id, live)) {
+                    stats.held += 1;
+                    continue;
+                }
                 if (typeof viewer.deleteAnnotation === 'function') {
-                    await Promise.resolve(viewer.deleteAnnotation(id));
+                    if (!(await write(id, () => programmatic(() => viewer.deleteAnnotation(id))))) continue;
                     stats.deleted += 1;
                 }
                 nextManaged.delete(id);
@@ -248,11 +376,21 @@
             for (const [id, desired] of effectiveById) {
                 nextManaged.add(id);
                 const live = currentById.get(id);
+                if (holding.has(id)) {
+                    if (!live || !semanticallyEqual(live, desired)) stats.held += 1;
+                    continue;
+                }
+                if (excluded.has(id)) {
+                    // A link holds the id: the annotation cannot be shown, so the projection is incomplete.
+                    refused.push({ id: id, error: new Error('a link holds this annotation id') });
+                    continue;
+                }
                 if (!live) {
                     if (typeof viewer.createAnnotation === 'function') {
                         const page = pageIndexOf(desired);
-                        viewer.createAnnotation(page, viewerAnnotationObject(desired));
-                        stats.created += 1;
+                        if (await write(id, () => programmatic(() => viewer.createAnnotation(page, viewerAnnotationObject(desired))))) {
+                            stats.created += 1;
+                        }
                     }
                     continue;
                 }
@@ -260,32 +398,39 @@
                     stats.skipped += 1;
                     continue;
                 }
+                // A user edit made while earlier writes waited is not in `desired` yet: writing would
+                // undo it before its own event records it.
+                const now = viewerRawObject(viewer, id);
+                if (!now || !semanticallyEqual(now, live) || editedSinceSubmitted(id, live)) {
+                    stats.held += 1;
+                    continue;
+                }
                 // Prefer update; fall back to delete+create when update is absent.
                 if (typeof viewer.updateAnnotation === 'function') {
                     const patch = viewerUpdatePatch(live, desired);
-                    viewer.updateAnnotation(id, patch);
-                    stats.updated += 1;
+                    if (await write(id, () => programmatic(() => viewer.updateAnnotation(id, patch)))) stats.updated += 1;
                 } else if (typeof viewer.deleteAnnotation === 'function' &&
                            typeof viewer.createAnnotation === 'function') {
-                    await Promise.resolve(viewer.deleteAnnotation(id));
-                    viewer.createAnnotation(pageIndexOf(desired), viewerAnnotationObject(desired));
-                    stats.updated += 1;
+                    const replaced = await write(id, async () => {
+                        await programmatic(() => viewer.deleteAnnotation(id));
+                        await programmatic(() => viewer.createAnnotation(pageIndexOf(desired), viewerAnnotationObject(desired)));
+                    });
+                    if (replaced) stats.updated += 1;
                 }
             }
 
             viewer[MANAGED_IDS] = nextManaged;
-        } finally {
-            if (typeof viewer.endProgrammaticAnnotationMutation === 'function') {
-                viewer.endProgrammaticAnnotationMutation();
-            }
-            endViewerAnnotationReconcile(viewer);
+        }
+        if (refused.length) {
+            const failure = new Error('PDF reader refused annotations ' +
+                refused.map((item) => item.id).join(', ') + ': ' + String(refused[0].error && refused[0].error.message));
+            failure.refusedIds = refused.map((item) => item.id);
+            failure.stats = stats;
+            throw failure;
         }
         return stats;
     }
 
-    root.prksBeginViewerAnnotationReconcile = beginViewerAnnotationReconcile;
-    root.prksEndViewerAnnotationReconcile = endViewerAnnotationReconcile;
-    root.prksViewerIsReconcilingAnnotations = viewerIsReconcilingAnnotations;
     root.prksReconcileViewerAnnotations = reconcileViewerAnnotations;
     root.prksDefaultIsManagedPdfAnnotation = defaultIsManaged;
     root.prksViewerAnnotationObject = viewerAnnotationObject;

@@ -8,37 +8,38 @@ const rootDir = path.resolve(__dirname, '../..');
 const outlinePath = path.join(rootDir, 'tools/pdf-viewer/src/outline.ts');
 
 const runner = `
-import { buildOutline, outlineKey, outlineScrollTarget, visibleOutline } from ${JSON.stringify(outlinePath)};
+import { buildOutline, outlineKey, visibleOutline } from ${JSON.stringify(outlinePath)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
 
-const XYZ = (pageIndex, y) => ({ pageIndex, zoom: { mode: 1, params: { x: 72, y, zoom: 0 } }, view: [] });
-const goTo = (destination) => ({ type: 'action', action: { type: 1, destination } });
-const dest = (destination) => ({ type: 'destination', destination });
+const XYZ = (page, y) => ({ kind: 'xyz', page, x: 72, y, zoom: null });
+const goTo = (destination) => ({ kind: 'goto', destination });
 
 const bookmarks = [
-    { title: 'Part One', target: goTo(XYZ(0, 756)), children: [
-        { title: 'Chapter 1.1', target: goTo(XYZ(1, 756)), children: [
-            { title: 'Section 1.1.1', target: goTo(XYZ(2, 392)), children: [] },
+    { title: 'Part One', target: goTo(XYZ(0, 36)), children: [
+        { title: 'Chapter 1.1', target: goTo(XYZ(1, 36)), children: [
+            { title: 'Section 1.1.1', target: goTo(XYZ(2, 400)), children: [] },
         ] },
-        { title: 'Chapter 1.2', target: dest({ pageIndex: 3, zoom: { mode: 3 }, view: [700] }) },
+        { title: 'Chapter 1.2', target: goTo({ kind: 'fitH', page: 3, y: 92 }) },
     ] },
-    { title: '  Part Two  ', target: dest({ pageIndex: 4, zoom: { mode: 2 }, view: [] }), children: [] },
-    { title: '', target: { type: 'action', action: { type: 3, uri: 'https://example.com' } } },
-    { title: 'Remote', target: { type: 'action', action: { type: 2, destination: XYZ(0, 10) } } },
-    { title: 'Past the end', target: dest(XYZ(9, 10)) },
+    { title: '  Part Two  ', target: goTo({ kind: 'fit', page: 4 }), children: [] },
+    { title: '', target: { kind: 'uri', uri: 'https://example.com' } },
+    { title: 'Remote', target: { kind: 'remoteGoto', destination: XYZ(0, 10) } },
+    { title: 'Past the end', target: goTo(XYZ(9, 10)) },
     { title: 'No target' },
-    { title: 'Top unknown', target: dest(XYZ(1, 0)) },
+    { title: 'Top unknown', target: goTo(XYZ(1, null)) },
 ];
 
+const childrenOf = (item) => item.children || [];
+const pageIndexOf = (count) => (page) => (typeof page === 'number' && page < count ? page : -1);
 const shape = (nodes) => nodes.map((n) => [n.id, n.level, n.title, n.pageIndex, n.top, shape(n.children)]);
-const tree = buildOutline(bookmarks, 5);
+const tree = buildOutline(bookmarks, childrenOf, pageIndexOf(5));
 check('nested outline', shape(tree), [
-    ['0', 1, 'Part One', 0, 756, [
-        ['0.0', 2, 'Chapter 1.1', 1, 756, [
-            ['0.0.0', 3, 'Section 1.1.1', 2, 392, []],
+    ['0', 1, 'Part One', 0, 36, [
+        ['0.0', 2, 'Chapter 1.1', 1, 36, [
+            ['0.0.0', 3, 'Section 1.1.1', 2, 400, []],
         ]],
-        ['0.1', 2, 'Chapter 1.2', 3, 700, []],
+        ['0.1', 2, 'Chapter 1.2', 3, 92, []],
     ]],
     ['1', 1, 'Part Two', 4, null, []],
     ['2', 1, 'Untitled', null, null, []],
@@ -47,43 +48,12 @@ check('nested outline', shape(tree), [
     ['5', 1, 'No target', null, null, []],
     ['6', 1, 'Top unknown', 1, null, []],
 ]);
-check('empty outline', buildOutline([], 3), []);
-const negative = buildOutline([
-    { title: 'Below origin', target: dest(XYZ(0, -400)) },
-    { title: 'FitH below origin', target: dest({ pageIndex: 0, zoom: { mode: 3 }, view: [-400] }) },
-    { title: 'FitH without top', target: dest({ pageIndex: 0, zoom: { mode: 3 }, view: [] }) },
-], 1);
-check('negative destination y is kept', negative.map((n) => n.top), [-400, -400, null]);
-check('negative crop box space converts to page coordinates', outlineScrollTarget(negative[0], 792, -792), {
-    pageNumber: 1,
-    pageCoordinates: { x: 0, y: 400 },
-});
-
-const section = tree[0].children[0].children[0];
-check('xyz target converts to page top coordinates', outlineScrollTarget(section, 792), {
-    pageNumber: 3,
-    pageCoordinates: { x: 0, y: 400 },
-});
-check('fit page target is the page top', outlineScrollTarget(tree[1], 792), { pageNumber: 5 });
-check('top at the page edge is the page top', outlineScrollTarget({ ...section, top: 792 }, 792), { pageNumber: 3 });
-check('top above the page clamps to the page top', outlineScrollTarget({ ...section, top: 900 }, 792), { pageNumber: 3 });
-check('top below the page clamps to the page bottom', outlineScrollTarget({ ...section, top: -5 }, 792), {
-    pageNumber: 3,
-    pageCoordinates: { x: 0, y: 792 },
-});
-check('unknown page height is the page top', outlineScrollTarget(section, 0), { pageNumber: 3 });
-check('crop box origin offsets the destination', outlineScrollTarget(section, 692, 100), {
-    pageNumber: 3,
-    pageCoordinates: { x: 0, y: 400 },
-});
-check('top below the crop box clamps to the page bottom', outlineScrollTarget({ ...section, top: 50 }, 692, 100), {
-    pageNumber: 3,
-    pageCoordinates: { x: 0, y: 692 },
-});
-check('unlinked entry has no target', outlineScrollTarget(tree[2], 792), null);
+check('linked entry keeps its page reference', tree[0].children[0].page, 1);
+check('unlinked entry has no page reference', tree[2].page, null);
+check('empty outline', buildOutline([], childrenOf, pageIndexOf(3)), []);
 
 const ids = (list) => list.map((row) => row.node.id);
-const small = buildOutline(bookmarks.slice(0, 2), 5);
+const small = buildOutline(bookmarks.slice(0, 2), childrenOf, pageIndexOf(5));
 check('collapsed shows top level', ids(visibleOutline(small, new Set())), ['0', '1']);
 check('expanded shows children', ids(visibleOutline(small, new Set(['0']))), ['0', '0.0', '0.1', '1']);
 check('collapsed parent hides expanded child', ids(visibleOutline(small, new Set(['0.0']))), ['0', '1']);
