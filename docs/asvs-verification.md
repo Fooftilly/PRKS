@@ -208,7 +208,7 @@ work, owner issue. "TM" points to `threat-model.md`.
 | 5.3.2 | 1 | Verified | `StorageKey` and `resolved_child_path`; user file names never build a path. `INV-STORAGE-*` | | |
 | 5.4.1 | 2 | Partial | Backups: `attachment` with a server-made name. PDFs: no `Content-Disposition` | Add `Content-Disposition` with a server-made name to file responses | #1786 |
 | 5.4.2 | 2 | Verified (review) | No user-supplied name reaches a header | | |
-| 5.4.3 | 2 | Partial | Optional clamd scan of every stored PDF before adoption (`backend/domain/objects/malware_scan.py`); `PRKS_MALWARE_SCAN=required` refuses every result except clean. `tests/test_malware_scan.py`, disposable clamd in `tests/pg/test_clamd_scan.py`, HTTP refusals in `tests/pg/test_http_processing.py`, `tests/pg/test_server_api_routes.py`. Images are re-encoded, never stored as received | Off by default: a deployment without clamd and `required` does not meet it. Proposed deployment-specific exception E13 | #1785 |
+| 5.4.3 | 2 | Partial (accepted exception) | Optional clamd scan of every stored PDF before adoption (`backend/domain/objects/malware_scan.py`); `PRKS_MALWARE_SCAN=required` refuses every result except clean. `tests/test_malware_scan.py`, disposable clamd in `tests/pg/test_clamd_scan.py`, HTTP refusals in `tests/pg/test_http_processing.py`, `tests/pg/test_server_api_routes.py`. Images are re-encoded, never stored as received | Off by default: a deployment without `required` and a current clamd relies on E13, accepted 2026-12-11 (§4.1) | #1785 |
 
 ### V6 Authentication
 
@@ -436,7 +436,7 @@ then, the row stays Partial or Missing. An accepted exception is recorded as
 | E10 | 6.3.3 | Password-only sign-in on D1 to D3 if the maintainer decides MFA is optional there | Decided in #1782; D4 should not rely on it |
 | E11 | 12.3.1 | Plain HTTP between the D4 proxy and PRKS on a private network | Dedicated Compose `edge` network or loopback; PRKS port not published; `PRKS_TRUSTED_PROXIES` limited to the proxy address |
 | E12 | 12.3.1 | User-named `http` image URLs are fetched | Public unicast only, pinned address, no redirects, size, type and pixel limits, re-encode; the browser never loads the remote URL |
-| E13 | 5.4.3 | Deployment-specific: a deployment that runs without `PRKS_MALWARE_SCAN=required` and a current clamd (D1 to D3 by default). Never covers a deployment that turns scanning on | Every parse in a restricted child (TB10); images re-encoded; PDFs served as data with `nosniff`; members are invited, not anonymous; `required` available to any operator |
+| E13 | 5.4.3 | Deployment-specific: a deployment that runs without `PRKS_MALWARE_SCAN=required` and a current clamd (D1 to D3 by default). Never covers a deployment that turns scanning on. **Accepted 2026-12-11 by the maintainer** (§4.1) | Every parse in a restricted child (TB10); images re-encoded; PDFs served as data with `nosniff`; members are invited, not anonymous; `required` available to any operator |
 
 E13 evaluation. PRKS supports an operator's clamd as an optional scanner
 (`docs/malware-scanning.md`); it does not ship ClamAV. ClamAV needs about
@@ -447,8 +447,8 @@ known in advance. The restricted child limits a parser exploit on the
 server; a member's own PDF reader is outside PRKS. Residual risk on a
 deployment without scanning: a member can pass a known malicious PDF to
 another member of the same Library, who opens it in an outside reader.
-Proposal: accept E13 only for deployments that do not turn scanning on; 5.4.3
-stays Partial until the maintainer accepts it. A VirusTotal hash lookup was
+The maintainer accepted E13 on 2026-12-11 for deployments that do not turn
+scanning on; 5.4.3 is "Partial (accepted exception)". A VirusTotal hash lookup was
 evaluated and not adopted (maintainer decision 2026-12-11): the public API
 terms exclude workflows that contribute no files, and each lookup discloses
 which documents a Library holds.
@@ -483,6 +483,15 @@ a verified loopback-only deployment.
   and forwards remote browsers to a loopback-bound PRKS defeats the
   per-request check (`SECURITY.md` excludes that setup).
 
+**E13, row 5.4.3** (accepted by the maintainer, 2026-12-11, #1785): no
+malware scan of stored PDFs on a deployment that does not set
+`PRKS_MALWARE_SCAN=required` with a current clamd.
+
+- Scope: deployment-specific. It never covers a deployment that sets
+  `required`; there, any result except clean refuses the file.
+- Justification, compensating controls and residual risk: the E13
+  evaluation in §4.
+
 ## 5. Remaining work, ranked
 
 Priority: P1 blocks the Level 2 target for an Internet-facing (D4) 1.0;
@@ -496,7 +505,7 @@ implementation work.
 | --- | --- | --- | --- | --- | --- |
 | 1 | Done: password policy (15 characters, bundled breached list, context words), change with the current password, operator reset, sessions ended on change | 6.1.2, 6.2.1 to 6.2.4, 6.2.11, 6.2.12, 6.4.3, 7.4.3 | T-AUTH-3, T-AUTH-7 | #1781 | P1 |
 | 2 | Done: absolute lifetime, visible sign-out, session list and revocation, `__Host-` prefix, concurrency policy. 7.4.2 and 7.4.5 transferred to #1791 on 2026-12-11, not implemented | 3.3.1, 3.3.3, 7.1.1, 7.1.2, 7.3.1, 7.3.2, 7.4.4, 7.5.2 | T-SES-2 to T-SES-4 | #1783 | P1 |
-| 3 | Done: restricted child for MuPDF, qpdf and Pillow (thumbnails out of the web process, minimal environment, Landlock, seccomp, limits, fail closed). Optional clamd scan with an `off`, `on` or `required` policy; E13 proposed for deployments without it. OCR and LaTeX MUST use the restricted child | 1.4.1, 5.2.1, 13.3.1, 15.2.2, 5.4.3 (E13) | T-DOC-1, T-DOC-2, T-DOC-7, T-OCR-1, T-TEX-* | #1785 | P1 |
+| 3 | Done: restricted child for MuPDF, qpdf and Pillow (thumbnails out of the web process, minimal environment, Landlock, seccomp, limits, fail closed). Optional clamd scan with an `off`, `on` or `required` policy; E13 accepted 2026-12-11 for deployments without it. OCR and LaTeX MUST use the restricted child | 1.4.1, 5.2.1, 13.3.1, 15.2.2, 5.4.3 (E13) | T-DOC-1, T-DOC-2, T-DOC-7, T-OCR-1, T-TEX-* | #1785 | P1 |
 | 4 | Database role separation (migration owner vs runtime), explicit TLS pins, certificate key strength, verifying database TLS, Compose hardening, credential scope | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.2, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-SUP-3 | #1789 | P1 |
 | 5 | Account and membership administration with session revocation; owner ends another member's sessions (7.4.2 and 7.4.5, transferred from #1783) | 7.4.2, 7.4.5 | T-AUTHZ-4 | #1791 | P1 |
 | 6 | MFA (WebAuthn first) | 6.3.3, 6.4.4, 6.5.1 to 6.5.3, 7.5.1 | T-AUTH-4 | #1782 | P1 |

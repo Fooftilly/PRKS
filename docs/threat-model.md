@@ -203,7 +203,7 @@ Status words: **Mitigated** (control in code, with a test that fails
 without it), **Partial**, **Open** (no control yet), **Proposed exception**
 (an exception in `asvs-verification.md` §4 that the maintainer has not
 accepted; the risk stays open), **Accepted** (the maintainer accepted the
-exception on a recorded date; none so far), **Planned** (feature not built).
+exception on a recorded date), **Planned** (feature not built).
 
 ### 6.1 Authentication, accounts and sessions (TB1)
 
@@ -281,7 +281,7 @@ exception on a recorded date; none so far), **Planned** (feature not built).
 | T-DOC-4 | T, D | Hostile backup archive (zip slip, bomb, link, duplicate) | Never extracted; name normalization; entry, size and ratio limits; manifest hashes | `tests/pg/test_restore_staging.py`, `INV-BACKUP-001` | Mitigated | |
 | T-DOC-5 | T | Restore of a backup that a third party altered | SHA-256 manifest detects accident only; owner-only restore | Review | Proposed exception (E7) | |
 | T-DOC-6 | E | XXE or entity expansion in CSL import | DTD declarations refused; stdlib parser resolves no external entity | Code review | Mitigated | |
-| T-DOC-7 | T | Known malware passed on to other members | Optional clamd scan of every stored PDF before adoption; `PRKS_MALWARE_SCAN=required` refuses any result except clean (`docs/malware-scanning.md`). Off by default | `tests/test_malware_scan.py`, `tests/pg/test_clamd_scan.py`, `tests/pg/test_http_processing.py` | Mitigated with `required`; proposed exception (E13) without it | #1785 |
+| T-DOC-7 | T | Known malware passed on to other members | Optional clamd scan of every stored PDF before adoption; `PRKS_MALWARE_SCAN=required` refuses any result except clean (`docs/malware-scanning.md`). Off by default | `tests/test_malware_scan.py`, `tests/pg/test_clamd_scan.py`, `tests/pg/test_http_processing.py` | Mitigated with `required`; Accepted (E13, 2026-12-11) without it | #1785 |
 
 ### 6.7 Planned OCR and LaTeX (TB4)
 
