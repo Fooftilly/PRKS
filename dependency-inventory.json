@@ -883,6 +883,19 @@
       "dependabot_monitored": false,
       "optional": true,
       "notes": "Optional PDF linearization capability. Not required for PRKS startup; do not make mandatory."
+    },
+    {
+      "name": "libseccomp2",
+      "scope": "system",
+      "authoritative_source": "Dockerfile apt package (unpinned)",
+      "manifest": "Dockerfile",
+      "lockfile": null,
+      "generated_assets": [],
+      "version_metadata": null,
+      "exact_installed_version_check": false,
+      "dependabot_monitored": false,
+      "optional": false,
+      "notes": "Loaded by backend/runtime/restricted_process.py to confine document parser children. Not checked at startup; without it PRKS refuses to parse PDFs and images (fail closed)."
     }
   ]
 }

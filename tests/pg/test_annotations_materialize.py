@@ -271,6 +271,32 @@ class MissingAnnotationTests(MaterializeTestCase):
         done = self.materialize(work_id, canonical, b"%PDF-1.4\n% not a readable document\n" + b"x" * 512)
         self.assertEqual((done["stale"], done["pdf_missing_annotation_ids"]), (False, [HIGHLIGHT["id"], "ann-2"]))
 
+    def test_bytes_nothing_could_read_change_neither_revision_nor_list(self) -> None:
+        from backend.pdf.pdf_text import PDFTextExtractorBusy, PDFTextExtractorUnavailable
+        from backend.runtime import restricted_process
+
+        work_id = self.add_pdf_work()
+        self.edited(work_id)
+        self.create(work_id, annotation(id="stamp-1", type=13))
+        canonical = self.asset(work_id)["canonical"]
+        self.materialize(work_id, canonical)
+        self.create(work_id, annotation(id="ann-3"))
+        newer = self.asset(work_id)["canonical"]
+        before = (self.asset(work_id), self.missing(work_id))
+        no_slot = restricted_process.MemoryBudget(1)
+        no_slot.reserve(1, 0)
+        with mock.patch.object(restricted_process, "_budget", no_slot), \
+                mock.patch.object(annotation_commands, "ANNOTATION_NAMES_TIMEOUT_SECONDS", 0.2), \
+                self.assertRaises(PDFTextExtractorBusy):
+            self.materialize(work_id, newer, rendered(HIGHLIGHT["id"], "stamp-1", "ann-3"))
+        with mock.patch.object(restricted_process.platform, "system", return_value="Windows"), \
+                self.assertRaises(PDFTextExtractorUnavailable):
+            self.materialize(work_id, newer, rendered(HIGHLIGHT["id"], "stamp-1", "ann-3"))
+        self.assertEqual((self.asset(work_id), self.missing(work_id)), before)
+        done = self.materialize(work_id, newer, rendered(HIGHLIGHT["id"], "stamp-1", "ann-3"))
+        self.assertEqual((done["materialized_pdf_annotation_revision"], done["pdf_missing_annotation_ids"]),
+                         (newer, []))
+
     def test_a_replaced_pdf_lacks_nothing_until_it_is_materialized(self) -> None:
         work_id = self.add_pdf_work()
         self.edited(work_id)

@@ -31,7 +31,7 @@ FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd3190
 WORKDIR /app
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends qpdf \
+    && apt-get install -y --no-install-recommends qpdf libseccomp2 \
     && rm -rf /var/lib/apt/lists/*
 
 # Unprivileged runtime user. UID/GID 1000 matches docker-compose.yml's

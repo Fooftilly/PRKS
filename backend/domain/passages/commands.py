@@ -23,6 +23,7 @@ from backend.domain.page_labels import commands as page_labels
 from backend.domain.passages import passages, rules
 from backend.domain.request_outcomes import RequestKey
 from backend.pdf.pdf_page_labels import PageLabelsUnavailable
+from backend.runtime.restricted_process import ChildBusy
 from backend.storage.objects import StorageBackend, StorageObjectError
 
 T = TypeVar("T")
@@ -51,7 +52,7 @@ def _with_current_labels(db: Database, ctx: RequestContext, storage: StorageBack
         if current and asset_id not in shown:
             try:
                 shown[asset_id] = page_labels.of_asset(db, ctx, storage, asset_id)
-            except (StorageObjectError, PageLabelsUnavailable):
+            except (StorageObjectError, PageLabelsUnavailable, ChildBusy):
                 # The stored Passage is still true; only the derived labels are unknown.
                 shown[asset_id] = None
         pages = shown[asset_id] if current else None

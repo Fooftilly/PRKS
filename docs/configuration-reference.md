@@ -41,6 +41,7 @@ Set in the host's environment, Compose `.env` or a secret file, by whoever runs 
 | `PRKS_PERF_LOG_SLOW` | `serve` | off | no | Log a privacy-safe slow_request line for slow API requests. |
 | `PRKS_BACKUP_MAX_UPLOAD_BYTES` | `serve` | 68719476736 (64 GiB) | no | Largest uploaded .prks-backup restore archive, in bytes. |
 | `PRKS_PDF_LINEARIZE` | `serve`, `worker` | auto | no | Linearize PDFs on import. Unset: on when qpdf is installed. |
+| `PRKS_DOCUMENT_MEMORY_BYTES` | `serve`, `worker` | a quarter of the cgroup or machine memory | no | Address space the document parsers of one process may hold together; a parser waits for room. Unset: a quarter of the process's memory limit. |
 | `PRKS_THUMB_LOSSLESS` | `serve` | off | no | Lossless thumbnail cache encoding (debugging). |
 
 ## Compose (`.env`)

@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 from typing import Any
 from urllib.parse import urlencode
+from unittest import mock
 
 from tests.pg.server_api_fixtures import ServerApiTestCase
 from tests.pg.test_annotations_materialize import rendered
@@ -228,6 +229,19 @@ class LegacyReplaceTests(AnnotationHttpTestCase):
 
 
 class MaterializationClaimTests(AnnotationHttpTestCase):
+    def test_a_busy_name_check_answers_503_and_leaves_the_claim_open(self) -> None:
+        from backend.pdf import pdf_text
+
+        work_id = self.pdf_work("Busy Check")
+        tip = self.save(work_id, [row("busy-ann-1", "hi")])["canonical_annotation_set_revision"]
+        with mock.patch.object(pdf_text, "_run_child", side_effect=pdf_text.PDFTextExtractorBusy):
+            res = self.post_pdf(work_id, "busy bytes", materialized_annotation_set_revision=tip)
+        self.assertEqual((self.refused(res, 503).get("code"), res.header("Retry-After")),
+                         ("DOCUMENT_PROCESSING_BUSY", ["5"]))
+        self.assertTrue(self.materialization(work_id)["stale"])
+        self.ok(self.post_pdf(work_id, "busy bytes", materialized_annotation_set_revision=tip))
+        self.assertFalse(self.materialization(work_id)["stale"])
+
     def test_only_a_pdf_claim_marks_the_bytes_materialized(self) -> None:
         work_id = self.pdf_work("Legacy Mat Order")
         body = self.save(work_id, [row("legacy-ann-1", "hi")])

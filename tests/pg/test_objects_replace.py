@@ -13,11 +13,11 @@ from __future__ import annotations
 
 import hashlib
 import os
-from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
 from backend.pdf import pdf_linearize
+from backend.runtime import restricted_process
 from backend.db.config import DatabaseConfig
 from backend.db.database import Database
 from backend.domain.annotations import materialize, operations
@@ -104,14 +104,14 @@ class LinearizingTestCase(ReplaceTestCase):
         super().setUp()
         for patch in (mock.patch.dict(os.environ, {"PRKS_PDF_LINEARIZE": "1"}),
                       mock.patch.object(pdf_linearize.shutil, "which", return_value="/usr/bin/qpdf"),
-                      mock.patch.object(pdf_linearize.subprocess, "run", self.fake_qpdf)):
+                      mock.patch.object(pdf_linearize.restricted_process, "run_program", self.fake_qpdf)):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def fake_qpdf(self, argv: list[str], **_: Any) -> SimpleNamespace:
-        with open(argv[3], "wb") as handle:
+    def fake_qpdf(self, program: str, args: list[str], **kwargs: Any) -> restricted_process.Outcome:
+        with open(kwargs["output_to"], "wb") as handle:
             handle.write(LINEARIZED)
-        return SimpleNamespace(returncode=0, stdout="", stderr="")
+        return restricted_process.Outcome("ok", {}, kwargs["output_to"], 0)
 
 
 class SuccessTests(ReplaceTestCase):

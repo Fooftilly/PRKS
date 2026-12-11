@@ -10,8 +10,8 @@ is left untouched whatever qpdf does, the reasons it reports, and that the logs
 never carry a path. The ``backend.storage.fs_durability`` primitives stay below.
 
 qpdf is not installed in the test environment and must not be required: every
-test here drives a fake ``subprocess.run`` that writes the "linearized" output
-the real binary would.
+test here drives a fake ``restricted_process.run_program`` that writes the
+"linearized" output the real binary would.
 """
 
 import errno
@@ -19,12 +19,12 @@ import logging
 import os
 import tempfile
 import unittest
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from backend.storage import fs_durability
 from backend.pdf import pdf_linearize
 from backend.pdf.pdf_linearize import linearize_pdf_to
+from backend.runtime import restricted_process
 
 
 ORIGINAL = b"%PDF-1.4\n% original managed bytes\n%%EOF\n"
@@ -32,15 +32,17 @@ LINEARIZED = b"%PDF-1.4\n%\x80\x80\x80\x80\n/Linearized 1\n% qpdf output\n%%EOF\
 
 
 def _fake_qpdf(output: bytes = LINEARIZED, returncode: int = 0, calls=None):
-    """A ``subprocess.run`` stand-in that writes qpdf's output file."""
+    """A ``restricted_process.run_program`` stand-in that writes qpdf's output file."""
 
-    def run(argv, **kwargs):
+    def run(program, args, **kwargs):
         if calls is not None:
-            calls.append(list(argv))
+            calls.append(([program, *args], kwargs["reads"], kwargs["output_to"]))
+        written = None
         if returncode in (0, pdf_linearize.QPDF_WARNINGS_EXIT):
-            with open(argv[3], "wb") as fh:
+            written = kwargs["output_to"]
+            with open(written, "wb") as fh:
                 fh.write(output)
-        return SimpleNamespace(returncode=returncode, stdout="", stderr="qpdf noise")
+        return restricted_process.Outcome("ok", {}, written, returncode)
 
     return run
 
@@ -62,7 +64,7 @@ class _LinearizeCase(unittest.TestCase):
     def run_linearize(self, *, qpdf=None, context="processing-ingest"):
         with patch.object(pdf_linearize, "_linearize_enabled", return_value=True), \
                 patch.object(pdf_linearize.shutil, "which", return_value="/usr/bin/qpdf"), \
-                patch.object(pdf_linearize.subprocess, "run", qpdf or _fake_qpdf()):
+                patch.object(pdf_linearize.restricted_process, "run_program", qpdf or _fake_qpdf()):
             return linearize_pdf_to(self.pdf_path, self.out_path, context=context)
 
 
@@ -72,7 +74,8 @@ class TestLinearizeToACopy(_LinearizeCase):
         written, reason = self.run_linearize(qpdf=_fake_qpdf(calls=calls))
 
         self.assertEqual((written, reason), (True, "ok"))
-        self.assertEqual(calls, [["/usr/bin/qpdf", "--linearize", self.pdf_path, self.out_path]])
+        self.assertEqual(calls, [(["/usr/bin/qpdf", "--linearize", self.pdf_path, "linearized.pdf"],
+                                  [self.pdf_path], self.out_path)])
         self.assertEqual(self.source_bytes(), ORIGINAL)
         with open(self.out_path, "rb") as fh:
             self.assertEqual(fh.read(), LINEARIZED)
@@ -122,9 +125,9 @@ class TestLinearizeToACopy(_LinearizeCase):
     def test_a_qpdf_that_runs_too_long_is_killed_and_reported_as_a_timeout(self):
         seen = {}
 
-        def hang(argv, **kwargs):
-            seen.update(kwargs)
-            raise pdf_linearize.subprocess.TimeoutExpired(argv, pdf_linearize.QPDF_TIMEOUT_SECONDS)
+        def hang(program, args, **kwargs):
+            seen.update(timeout=kwargs["limits"].seconds)
+            return restricted_process.Outcome("timeout")
 
         with self.assertLogs("prks.pdf", level=logging.WARNING) as logs:
             written, reason = self.run_linearize(qpdf=hang)
@@ -142,16 +145,47 @@ class TestLinearizeToACopy(_LinearizeCase):
         seen = {}
         fake = _fake_qpdf()
 
-        def run(argv, **kwargs):
-            seen.update(kwargs)
-            return fake(argv, **kwargs)
+        def run(program, args, **kwargs):
+            seen.update(timeout=kwargs["limits"].seconds)
+            return fake(program, args, **kwargs)
 
         self.assertEqual(self.run_linearize(qpdf=run), (True, "ok"))
         self.assertEqual(seen.get("timeout"), pdf_linearize.QPDF_TIMEOUT_SECONDS)
 
+    def test_a_host_that_cannot_confine_qpdf_keeps_the_source(self):
+        with self.assertLogs("prks.pdf", level=logging.WARNING) as logs:
+            written, reason = self.run_linearize(
+                qpdf=lambda program, args, **kwargs: restricted_process.Outcome("unconfined"))
+
+        self.assertEqual((written, reason), (False, "unconfined"))
+        self.assertEqual(self.source_bytes(), ORIGINAL)
+        self.assertFalse(os.path.exists(self.out_path))
+        self.assertIn("pdf_linearize_unconfined", "\n".join(logs.output))
+
+    def test_qpdf_without_a_free_child_keeps_the_source_as_busy(self):
+        def busy(program, args, **kwargs):
+            raise restricted_process.ChildBusy()
+
+        with self.assertLogs("prks.pdf", level=logging.WARNING) as logs:
+            written, reason = self.run_linearize(qpdf=busy)
+
+        self.assertEqual((written, reason), (False, "busy"))
+        self.assertEqual(self.source_bytes(), ORIGINAL)
+        self.assertIn("pdf_linearize_busy", "\n".join(logs.output))
+
+    def test_qpdf_past_its_scratch_budget_keeps_the_source(self):
+        with self.assertLogs("prks.pdf", level=logging.WARNING) as logs:
+            written, reason = self.run_linearize(
+                qpdf=lambda program, args, **kwargs: restricted_process.Outcome("scratch_exceeded", returncode=-9))
+
+        self.assertEqual((written, reason), (False, "qpdf-failed"))
+        self.assertEqual(self.source_bytes(), ORIGINAL)
+        self.assertFalse(os.path.exists(self.out_path))
+        self.assertIn("pdf_linearize_scratch_exceeded", "\n".join(logs.output))
+
     def test_a_qpdf_that_cannot_run_is_reported_as_error_without_a_path(self):
-        def boom(argv, **kwargs):
-            raise OSError(errno.ENOEXEC, "Exec format error", argv[0])
+        def boom(program, args, **kwargs):
+            raise OSError(errno.ENOEXEC, "Exec format error", program)
 
         with self.assertLogs("prks.pdf", level=logging.WARNING) as logs:
             written, reason = self.run_linearize(qpdf=boom)
@@ -170,7 +204,7 @@ class TestLinearizeWithoutQpdf(_LinearizeCase):
 
     def test_disabled_linearization_touches_nothing(self):
         with patch.object(pdf_linearize, "_linearize_enabled", return_value=False), \
-                patch.object(pdf_linearize.subprocess, "run") as run:
+                patch.object(pdf_linearize.restricted_process, "run_program") as run:
             written, reason = linearize_pdf_to(
                 self.pdf_path, self.out_path, context="processing-ingest"
             )
@@ -183,7 +217,7 @@ class TestLinearizeWithoutQpdf(_LinearizeCase):
         missing = os.path.join(self.work_dir, "gone.pdf")
         with patch.object(pdf_linearize, "_linearize_enabled", return_value=True), \
                 patch.object(pdf_linearize.shutil, "which", return_value="/usr/bin/qpdf"), \
-                patch.object(pdf_linearize.subprocess, "run") as run:
+                patch.object(pdf_linearize.restricted_process, "run_program") as run:
             written, reason = linearize_pdf_to(missing, self.out_path, context="processing-ingest")
         self.assertEqual((written, reason), (False, "missing-file"))
         run.assert_not_called()
@@ -193,7 +227,7 @@ class TestLinearizeWithoutQpdf(_LinearizeCase):
         with patch.object(pdf_linearize, "_linearize_enabled", return_value=True), \
                 patch.object(pdf_linearize.shutil, "which", return_value=None), \
                 patch.object(pdf_linearize, "_MISSING_QPDF_WARNED", False), \
-                patch.object(pdf_linearize.subprocess, "run") as run:
+                patch.object(pdf_linearize.restricted_process, "run_program") as run:
             with self.assertLogs("prks.pdf", level=logging.WARNING) as logs:
                 first = linearize_pdf_to(self.pdf_path, self.out_path, context="processing-ingest")
                 second = linearize_pdf_to(self.pdf_path, self.out_path, context="processing-ingest")

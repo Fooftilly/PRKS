@@ -270,7 +270,9 @@ ROUTES = (
          411: error("No Content-Length (PDF_LENGTH_REQUIRED)."),
          413: error("Larger than the upload limit (PDF_UPLOAD_TOO_LARGE)."),
          415: error("Not sent as application/pdf (unsupported_media_type), or the body does not start with "
-                    "%PDF- (PDF_NOT_A_PDF).")},
+                    "%PDF- (PDF_NOT_A_PDF)."),
+         503: error("The Work is unchanged: no document child could start in time (DOCUMENT_PROCESSING_BUSY, "
+                    "with Retry-After), or this server cannot read documents (DOCUMENT_PROCESSING_UNAVAILABLE).")},
         request=body(BINARY, media_type=PDF),
         params=(Param("materialized_annotation_set_revision", schema={"type": "integer", "minimum": 0},
                       description="The set revision the bytes render: they are the viewer's annotated PDF. "

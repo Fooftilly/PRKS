@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import base64
 from typing import Any
+from unittest import mock
 
+from backend.domain.page_labels import materialize
+from backend.runtime import restricted_process
 from tests.pg.server_api_fixtures import ServerApiTestCase
 from tests.pg.test_page_labels import BODY, ROMAN, native, pdf, rule
 
@@ -89,3 +92,21 @@ class PageLabelHttpTests(ServerApiTestCase):
         refused = self.refused(self.send("POST", f"/api/works/{work_id}/pdf?keep_page_labels=true", broken), 400)
         self.assertEqual(refused.get("code"), "PAGE_LABELS_UNREADABLE")
         self.assertEqual(self.labels(work_id)["ranges"], [rule(2)])
+
+    def test_a_host_that_cannot_read_documents_answers_503_and_changes_nothing(self) -> None:
+        work_id = self.pdf_work(pdf(6))
+        self.ok(self.put(work_id, {"base_revision": 0, "ranges": [rule(2)]}))
+        unread = self.pdf_work(pdf(3, text="unread"))
+        self.sql("DELETE FROM prks.asset_page_labels WHERE asset_id = (SELECT id FROM prks.assets WHERE work_id = %s)",
+                 (unread,))
+        before = (self.labels(work_id), self.sql("SELECT storage_locator FROM prks.assets WHERE work_id = %s",
+                                                  (work_id,)))
+        materialize._READS.clear()
+        with mock.patch.object(restricted_process.platform, "system", return_value="Windows"):
+            answers = [self.send("POST", f"/api/works/{work_id}/pdf?keep_page_labels=true", pdf(5, text="second")),
+                       self.get(f"/api/works/{unread}/page-labels")]
+        for res in answers:
+            with self.subTest(status=res.status):
+                self.assertEqual(self.refused(res, 503).get("code"), "DOCUMENT_PROCESSING_UNAVAILABLE")
+        self.assertEqual((self.labels(work_id), self.sql("SELECT storage_locator FROM prks.assets WHERE work_id = %s",
+                                                          (work_id,))), before)

@@ -76,7 +76,7 @@ its own tests, and names it in this table.
 | Upload bodies | `backend/web/upload_body.py` | `tests/pg/test_http_processing.py` |
 | Backup archives | `backend/domain/maintenance/archive.py` (`normalize_member_name`, `Limits`) | `INV-BACKUP-001`, `tests/pg/test_restore_staging.py` |
 | Outbound fetch | `backend/media/person_image.py` (public unicast only, pinned address, bounded body, deadline) | `tests/test_person_image_fetch.py` |
-| Subprocesses | `backend/pdf/pdf_text.py`, `backend/pdf/pdf_linearize.py` (fixed argv, no shell, timeout) | `tests/test_pdf_text_bounded.py`, `tests/test_pdf_linearize_durability.py` |
+| Subprocesses and untrusted documents | `backend/runtime/restricted_process.py` (the only runner of document parsers: fixed argv, no shell, Landlock, seccomp, limits, bounded scratch, fail closed) | `tests/test_restricted_process.py`, `tests/test_pdf_text_bounded.py`, `tests/test_pdf_linearize_durability.py` |
 | HTML from Markdown | `frontend/js/markdown-sanitize.js`; Vue reaches it through `frontend-app/src/research-index/markdown.ts` | `tests/test_markdown_security.py` |
 | Log and metric privacy | `backend/runtime/log_safety.py`, `PrivacySafeFormatter` | `.agents/checks/metadata-only-logging.md` (review only) |
 | Mutation owners | `docs/postgresql-architecture.md` §5.6 | `INV-OWNER-001` |
@@ -159,6 +159,14 @@ its own tests, and names it in this table.
 - Untrusted PDFs, images and archives MUST be processed with size, page,
   pixel and time limits. A parser failure MUST refuse the input, not crash
   the worker or the server.
+- Native parsers of untrusted files (MuPDF, Pillow, qpdf, and later OCR and
+  TeX) MUST run only through `backend/runtime/restricted_process.py`: one
+  child per job, confined by Landlock, seccomp and resource limits, with a
+  minimal environment. Import the parser only in the child module, confine
+  before opening the file, and let only the parent publish the output. A
+  host that cannot confine the child MUST refuse to parse. Confinement needs
+  Linux with Landlock ABI 3 or later (kernel 6.2) and libseccomp.
+  `tests/test_restricted_process.py` guards the imports and call sites.
 - Tool stderr MUST NOT reach logs or responses (section 4.8).
 
 ### 4.7 Sessions and cryptography

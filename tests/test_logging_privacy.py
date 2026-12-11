@@ -28,6 +28,7 @@ from backend.runtime.log_safety import (
     safe_route,
 )
 from backend.pdf.pdf_linearize import linearize_pdf_to
+from backend.runtime.restricted_process import Outcome
 from backend.api import diagnostics
 from backend.web.app import App
 from backend.web.dispatch import finalize, internal_error
@@ -383,15 +384,12 @@ class TestQpdfPrivacy(unittest.TestCase):
             pdf_path = os.path.join(tmp, f"{SECRET_TITLE}.pdf")
             with open(pdf_path, "wb") as fh:
                 fh.write(b"%PDF-1.4\n")
-            completed = SimpleNamespace(
-                returncode=2,
-                stdout="",
-                stderr=f"{SECRET_QPDF} {SECRET_PATH}",
-            )
+            # The restricted child sends qpdf's stderr to /dev/null; only the exit code returns.
+            completed = Outcome("ok", {}, None, 2)
             with patch("backend.pdf.pdf_linearize._linearize_enabled", return_value=True):
                 with patch("backend.pdf.pdf_linearize.shutil.which", return_value="/usr/bin/qpdf"):
                     with patch(
-                        "backend.pdf.pdf_linearize.subprocess.run",
+                        "backend.pdf.pdf_linearize.restricted_process.run_program",
                         return_value=completed,
                     ):
                         with _capture_formatted("prks.pdf") as records:
