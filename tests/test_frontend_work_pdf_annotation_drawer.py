@@ -10,6 +10,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = (ROOT / "frontend" / "js" / "pdf-work-runtime.js").read_text(encoding="utf-8")
 PDF = (ROOT / "frontend" / "js" / "components" / "works-pdf.js").read_text(encoding="utf-8")
+CATCH_UP = (ROOT / "frontend" / "js" / "pdf-annotation-catch-up.js").read_text(encoding="utf-8")
 ADAPTER = (ROOT / "frontend-app" / "src" / "features" / "work" / "pdf-adapter.ts").read_text(encoding="utf-8")
 DRAWER = (ROOT / "frontend-app" / "src" / "features" / "work" / "pdf-annotation-drawer.ts").read_text(encoding="utf-8")
 VIEW = (ROOT / "frontend-app" / "src" / "features" / "work" / "WorkPdfAnnotationDrawer.vue").read_text(encoding="utf-8")
@@ -197,38 +198,43 @@ class WorkPdfAnnotationDrawerTests(unittest.TestCase):
         self.assertIn("width: 100%;", css[css.index('data-prks-annotation-drawer="sheet"') : css.index(".pdf-annotation-drawer__header")])
 
     def test_valid_snapshots_publish_an_empty_list(self):
-        apply = PDF[
-            PDF.index("function applyAnnotationSnapshotToRuntime")
-            : PDF.index("async function hydrateAnnotationBaseFromServer")
+        apply = CATCH_UP[
+            CATCH_UP.index("function applyAnnotationSnapshotToRuntime")
+            : CATCH_UP.index("async function readInitialBase")
         ]
-        self.assertNotIn("saved.length > 0", apply)
-        self.assertRegex(
-            apply,
-            r"const effective = typeof window\.prksEffectiveWorkAnnotations === 'function'\s*"
-            r"\? window\.prksEffectiveWorkAnnotations\(saved, String\(workId\)\)\s*: saved;\s*"
-            r"renderAnnotationFallbackList\(effective, docId \|\| 'DB', workId, ctx\);",
-        )
+        self.assertNotIn("items.length > 0", apply)
+        self.assertIn("paintList(effectiveAnnotations(), docId || 'DB');", apply)
+        effective = CATCH_UP[
+            CATCH_UP.index("function effectiveAnnotations()")
+            : CATCH_UP.index("async function publishSnapshot")
+        ]
+        self.assertIn("window.prksEffectiveWorkAnnotations(ackItems, String(workId))", effective)
         decide = PDF[
             PDF.index("window.prksAdoptServerPdfAnnotation(runtime, ack);")
-            : PDF.index("void maybeCatchUpMaterialization();", PDF.index("window.prksAdoptServerPdfAnnotation(runtime, ack);"))
+            : PDF.index("void catchUp.catchUp();", PDF.index("window.prksAdoptServerPdfAnnotation(runtime, ack);"))
         ]
         resolved = decide.index("await window.prksSync.resolveConflict")
         refreshed = decide.index("await window.prksRefreshPendingPdfAnnotations();")
-        projected = decide.index("await restoreEffectiveViewerAnnotations()")
+        projected = decide.index("await catchUp.restoreEffective()")
         self.assertLess(resolved, refreshed)
         self.assertLess(refreshed, projected)
-        self.assertIn("window.prksEffectiveWorkAnnotations(ackItems, String(workId))", decide[projected:])
+        self.assertIn("catchUp.effectiveAnnotations()", decide[projected:])
 
     def test_a_bodyless_conflict_reads_the_set_again_with_input_locked(self):
         start = PDF.index("reread = true;")
-        decide = PDF[start : PDF.index("void maybeCatchUpMaterialization();", start)]
+        decide = PDF[start : PDF.index("void catchUp.catchUp();", start)]
         resolved = decide.index("await window.prksSync.resolveConflict(op, choice);")
-        obliged = decide.index("runtime._annotationCatchUpBlocksMutation = true;", resolved)
-        reread = decide.index("await maybeCatchUpMaterialization();", obliged)
-        self.assertLess(obliged, reread)
-        catch_up = PDF[
-            PDF.index("async function maybeCatchUpMaterialization")
-            : PDF.index("function scheduleStaleSnapshotCatchUp")
+        reread = decide.index("if (reread) await catchUp.catchUpFromStaleBase();", resolved)
+        self.assertLess(resolved, reread)
+        stale = CATCH_UP[
+            CATCH_UP.index("function catchUpFromStaleBase()")
+            : CATCH_UP.index("function pdfAnnotationAckForWork")
+        ]
+        obliged = stale.index("runtime._annotationCatchUpBlocksMutation = true;")
+        self.assertLess(obliged, stale.index("return maybeCatchUpMaterialization();"))
+        catch_up = CATCH_UP[
+            CATCH_UP.index("async function maybeCatchUpMaterialization")
+            : CATCH_UP.index("function scheduleStaleSnapshotCatchUp")
         ]
         locked = catch_up.index("catchUpLock.setMutationEnabled(false);")
         read = catch_up.index("await prksRequestAnnotationSnapshot(workId, runtime);")
@@ -241,7 +247,7 @@ class WorkPdfAnnotationDrawerTests(unittest.TestCase):
         self.assertLess(adopted, blocked)
         self.assertLess(blocked, shown)
         self.assertLess(shown, unblocked)
-        self.assertNotIn("replaceAnnotationBaseFromServer", PDF)
+        self.assertNotIn("replaceAnnotationBaseFromServer", PDF + CATCH_UP)
         # A read that fails or is refused keeps the obligation and tries again.
         kept = catch_up.index("} else if (runtime._annotationCatchUpBlocksMutation && stillLive()) {")
         self.assertIn("scheduleCatchUpProjectionRetry();", catch_up[kept:])

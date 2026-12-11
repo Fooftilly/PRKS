@@ -78,8 +78,8 @@ class PdfViewerPageLabelTests(unittest.TestCase):
         mount = mount[: mount.index("\n}\n")]
         self.assertIn("onPageLabelsRequest: prksPdfPageLabelsRequest(work, runtime)", mount)
         self.assertIn("prksWatchPdfPageLabels(ctx, work, runtime);", mount)
-        remount = source[source.index("async function remountPdfViewerAfterCowRetarget(") :]
-        remount = remount[: remount.index("prksAttachPdfSearch(ctx, runtime, newViewer")]
+        remount = source[source.index("async function createReplacementViewer(") :]
+        remount = remount[: remount.index("prksAttachPdfSearch(ctx, runtime, next")]
         self.assertIn("onPageLabelsRequest: prksPdfPageLabelsRequest(work, runtime)", remount)
         self.assertIn("prksShowPdfPageLabels(runtime);", remount)
         watch = source[source.index("function prksWatchPdfPageLabels(") : source.index("function prksPdfPageLabelsRequest(")]

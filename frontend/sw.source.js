@@ -203,6 +203,8 @@
         '/js/pdf-cache-install.js',
         '/js/pdf-managed-write.js',
         '/js/pdf-annotation-edits.js',
+        '/js/pdf-annotation-catch-up.js',
+        '/js/pdf-viewer-replacement.js',
         '/js/components/playlists.js',
         '/js/components/people.js',
         '/js/components/people-groups.js',

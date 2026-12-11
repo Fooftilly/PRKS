@@ -273,14 +273,18 @@ class FrontendOfflinePdfViewerTests(unittest.TestCase):
         self.assertIn("if (n > (id === runningId ? 1 : 0)) ids.add(id);", newer)
         # Held rows reach the viewer only; the list sets the acknowledged
         # cache and stays on stored state.
-        restore = src[src.index("async function restoreEffectiveViewerAnnotations("):src.index("    let worker = null;")]
-        self.assertIn("window.prksReconcileViewerAnnotations(activeViewer, effectiveNow, {", restore)
-        self.assertIn("holdIds: (opts && opts.holdIds) || newerEditIds,", restore)
+        catch_up = _read(os.path.join(_FRONTEND, "js", "pdf-annotation-catch-up.js"))
+        restore = catch_up[
+            catch_up.index("async function restoreEffectiveViewerAnnotations("):catch_up.index("function noteCatchUpWaiting(")
+        ]
+        self.assertIn("window.prksReconcileViewerAnnotations(activeViewer, effectiveAnnotations, {", restore)
+        self.assertIn("holdIds: (opts && opts.holdIds) || deps.newerEditIds,", restore)
+        self.assertIn("newerEditIds: (exceptId) => edits.newerEditIds(exceptId),", src)
         # Every other projection, the ACK one included, holds the same edits.
         self.assertIn("runtime.unrecordedAnnotationEditIds = function () { return newerEditIds(); };", src)
         state = _read(os.path.join(_FRONTEND, "js", "pdf-annotation-state.js"))
         self.assertIn("runtime.unrecordedAnnotationEditIds()", state)
-        self.assertIn("renderAnnotationFallbackList(\n            effectiveNow(),", restore)
+        self.assertIn("paintList(\n            effectiveAnnotations(),", restore)
         # An edit whose commit never comes (a failed engine write) is
         # reported after a bound, not left pending for the session.
         note = edits[edits.index("function noteUncommittedEdit("):edits.index("function forgetUncommittedEdit(")]

@@ -2,33 +2,34 @@
 'use strict';
 
 /**
- * Execute the real PDF byte-adoption branch from works-pdf.js with a paused
+ * Execute the real PDF byte-adoption step (pdf-annotation-catch-up.js) with a paused
  * unresolved-annotation-ops query. The test intentionally holds setupEligible
  * true so the connectivity guard itself, not an unrelated setup lifecycle
  * guard, must prevent a POST after an online -> offline transition.
  */
-const fs = require('node:fs');
-const path = require('node:path');
 const strict = require('node:assert/strict');
 require('../../frontend/js/pdf-annotation-state.js');
+const { loadCatchUp } = require('./pdf_module_loader.js');
 
-const source = fs.readFileSync(
-    path.resolve(__dirname, '../../frontend/js/components/works-pdf.js'), 'utf8'
-);
-const startMarker = '    // Slice G: adopt byte-only user markup from PDF bytes into canonical';
-const endMarker = '    // Project acknowledged (+ pending durable) annotations into the';
-const start = source.indexOf(startMarker);
-const end = source.indexOf(endMarker, start);
-strict.ok(start !== -1 && end > start, 'source adoption boundaries are present');
-strict.equal(source.indexOf(startMarker, start + 1), -1, 'unique adoption branch');
+const { createPdfAnnotationCatchUp } = loadCatchUp();
 
-const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-const actualAdoptionBranch = new AsyncFunction(
-    'window', 'viewer', 'runtime', 'workId', 'setupEligible', 'abandonSetup',
-    'prksViewerAnnotationObjects', 'isLikelyAnnotationObject', 'prksRequest',
-    'applyAnnotationSnapshotToRuntime', 'isOnlineRuntime',
-    source.slice(start, end)
-);
+/** The setup's adoption step over these page globals and request transport. */
+async function actualAdoptionBranch(window, viewer, runtime, workId, setupEligible, abandonSetup,
+    viewerAnnotations, isAnnotationObject, request, unexpectedProjection) {
+    global.window = window;
+    global.prksRequest = request;
+    const catchUp = createPdfAnnotationCatchUp({
+        runtime,
+        workId,
+        stillLive: () => true,
+        setupEligible,
+        abandonSetup,
+        viewerAnnotations,
+        isAnnotationObject,
+        paintList: unexpectedProjection,
+    });
+    if (!await catchUp.adoptByteMarkup(viewer)) abandonSetup();
+}
 
 let checks = 0;
 
@@ -67,8 +68,7 @@ async function runCase(initialState, stateAfterPending, hasUnresolvedOps = false
                 cancellable: policy && policy.cancellableMutation === true });
             return { ok: true, json: async () => ({ adopted_count: 0 }) };
         },
-        () => strict.fail('unexpected projection'),
-        () => state === 'online'
+        () => strict.fail('unexpected projection')
     );
     // A real async pending-ops query suspends this branch after the initial
     // online check. Switch network state while that Promise is unsettled.
@@ -119,8 +119,7 @@ async function adoptionAbortAfterQueue() {
             policy = requestPolicy;
             return new Promise((resolve) => { resolveRequest = resolve; });
         },
-        () => strict.fail('unexpected projection'),
-        () => state === 'online'
+        () => strict.fail('unexpected projection')
     );
     // Allow async adoption setup (including the pending-ops microtask) to
     // reach dispatch without polling mutable state or waiting on a timer.
@@ -168,8 +167,7 @@ async function adoptionWaitsForThePdfsOwnAnnotations() {
             bodies.push(JSON.parse(init.body));
             return { ok: true, json: async () => ({ adopted_count: 0 }) };
         },
-        () => strict.fail('unexpected projection'),
-        () => true
+        () => strict.fail('unexpected projection')
     );
     await new Promise((resolve) => setImmediate(resolve));
     strict.deepEqual(bodies, [], 'adoption waits while the viewer loads the PDF annotations');
@@ -205,8 +203,7 @@ async function aFailedAnnotationListAdoptsNothing() {
             bodies.push(JSON.parse(init.body));
             return { ok: true, json: async () => ({ adopted_count: 0 }) };
         },
-        () => strict.fail('unexpected projection'),
-        () => true
+        () => strict.fail('unexpected projection')
     );
     strict.deepEqual(bodies, [], 'no adoption request without the PDF\'s own list');
     checks += 1;

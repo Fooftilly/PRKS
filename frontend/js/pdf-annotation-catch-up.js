@@ -1,0 +1,655 @@
+/**
+ * Brings one PDF runtime to the server's annotation set: the base read at
+ * setup and its retries, byte-only markup adoption, the projection of the
+ * effective set (acknowledged plus pending) into the live viewer, and the
+ * catch-up that shows a fresh snapshot before markup unlocks and claims a
+ * PDF export when the bytes are behind. Snapshot adoption and revisions go
+ * through pdf-annotation-state.js; the export runs in the coordinator
+ * (pdf-managed-write.js).
+ */
+
+import {
+    prksBeginAnnotationMaterializationGate,
+    prksBeginMaterializationHandoff,
+    prksEndAnnotationMaterializationGate,
+    prksWaitOutAnnotationMaterialization,
+} from '/js/pdf-managed-write.js';
+
+const PDF_ANNOTATION_OPERATIONS = ['CREATE_PDF_ANNOTATION', 'SET_PDF_ANNOTATION', 'DELETE_PDF_ANNOTATION'];
+
+/** Fetches the one coherent annotation snapshot. `mark` is taken before the
+ * request and goes to prksPublishAcknowledgedPdfAnnotations with the answer:
+ * the cache never takes a snapshot read before an ACK patched it. */
+async function prksRequestAnnotationSnapshot(workId, runtime) {
+    const fence = window.prksPdfAnnotationExportFence(runtime);
+    const mark = typeof window.prksOfflineReadMark === 'function'
+        ? await window.prksOfflineReadMark().catch(function () { return null; })
+        : null;
+    const response = await prksRequest(
+        `/api/works/${workId}/annotations-snapshot`,
+        { cache: 'no-store' },
+        { dedupe: false, retry: false, freshForMs: 0 }
+    );
+    return { response, mark, fence };
+}
+
+function isSnapshotShape(snapBody) {
+    return typeof window.prksIsPdfAnnotationsSnapshotShape === 'function'
+        ? window.prksIsPdfAnnotationsSnapshotShape(snapBody)
+        : !!(snapBody && Array.isArray(snapBody.items) && Array.isArray(snapBody.annotations));
+}
+
+export function createPdfAnnotationCatchUp(deps) {
+    const runtime = deps.runtime;
+    const workId = deps.workId;
+    const stillLive = deps.stillLive;
+    const setupEligible = deps.setupEligible;
+    const abandonSetup = deps.abandonSetup;
+    const liveAnnotationViewer = deps.liveViewer;
+    const renderSyncIndicator = deps.renderSyncIndicator;
+    const paintList = deps.paintList;
+    const applyCapability = deps.applyCapability;
+    const viewerBoundToManagedPath = deps.viewerBound;
+    const managedPdfApiPath = deps.managedPath;
+    const lockViewerPendingCowRemount = deps.lockPendingRemount;
+    const isManaged = deps.isManaged;
+    const requestFlush = deps.requestFlush;
+
+    function isOnlineRuntime() {
+        return typeof window.prksOfflineRuntimeState !== 'function' ||
+            window.prksOfflineRuntimeState() === 'online';
+    }
+
+    function effectiveAnnotations() {
+        const ackItems = Array.isArray(runtime.annotationCache && runtime.annotationCache.items)
+            ? runtime.annotationCache.items
+            : [];
+        return typeof window.prksEffectiveWorkAnnotations === 'function'
+            ? window.prksEffectiveWorkAnnotations(ackItems, String(workId))
+            : ackItems;
+    }
+
+    async function publishSnapshot(snapBody, snapMark) {
+        if (typeof window.prksPublishAcknowledgedPdfAnnotations === 'function') {
+            await window.prksPublishAcknowledgedPdfAnnotations(String(workId), snapBody, null, snapMark);
+        }
+    }
+
+    async function refreshPendingBestEffort() {
+        if (typeof window.prksRefreshPendingPdfAnnotations !== 'function') return;
+        try {
+            await window.prksRefreshPendingPdfAnnotations();
+        } catch (_e) { /* best-effort */ }
+    }
+
+    function applyAnnotationSnapshotToRuntime(snapBody, docId, fence) {
+        // Refused when the runtime holds a later set change than the snapshot (#1212).
+        if (!snapBody || !window.prksAdoptPdfAnnotationSnapshot(runtime, snapBody, docId || 'DB', workId, fence)) {
+            return false;
+        }
+        runtime.annotationBaseReady = true;
+        runtime._annotationBaseHydrationNeedsRetry = false;
+        // The snapshot lacks this page's pending changes. Painting it alone
+        // would show a pending delete's row again, or drop a pending create.
+        paintList(effectiveAnnotations(), docId || 'DB');
+        return true;
+    }
+
+    /** The setup's base read. False when the setup is no longer eligible. */
+    async function readInitialBase() {
+        try {
+            // One coherent snapshot from one server transaction — never pair a
+            // separate /annotations list with a later /annotations-state revision.
+            const { response: snapRes, mark: snapMark, fence: snapFence } =
+                await prksRequestAnnotationSnapshot(workId, runtime);
+            if (!setupEligible()) return false;
+            const snapBody = snapRes.ok ? await snapRes.json() : null;
+            if (!setupEligible()) return false;
+            if (isSnapshotShape(snapBody)) {
+                // A snapshot this runtime refuses as stale (#1212) is neither the
+                // page's base nor a base to publish for a later reopen: retry.
+                if (applyAnnotationSnapshotToRuntime(snapBody, 'DB', snapFence)) {
+                    await publishSnapshot(snapBody, snapMark);
+                } else if (!runtime.annotationBaseReady) {
+                    runtime._annotationBaseHydrationNeedsRetry = true;
+                }
+            } else if (snapRes && !snapRes.ok) {
+                // Transient non-OK must not strand online_awaiting_base forever.
+                runtime._annotationBaseHydrationNeedsRetry = true;
+            }
+        } catch (_e) {
+            // Offline reopen: try disposable coherent snapshot as acknowledged base.
+            if (typeof window.prksLoadAcknowledgedPdfAnnotationSnapshot === 'function') {
+                try {
+                    const snapBody = await window.prksLoadAcknowledgedPdfAnnotationSnapshot(String(workId));
+                    if (isSnapshotShape(snapBody)) {
+                        applyAnnotationSnapshotToRuntime(snapBody, 'CACHE');
+                    }
+                } catch (_e2) {}
+            }
+            if (!runtime.annotationBaseReady) {
+                runtime._annotationBaseHydrationNeedsRetry = true;
+            }
+        }
+        return setupEligible();
+    }
+
+    async function hydrateAnnotationBaseFromServer() {
+        if (!stillLive() || !isOnlineRuntime()) return false;
+        if (runtime.annotationBaseReady) return true;
+        try {
+            const { response: snapRes, mark: snapMark, fence: snapFence } =
+                await prksRequestAnnotationSnapshot(workId, runtime);
+            if (!stillLive()) return false;
+            if (!snapRes || !snapRes.ok) return false;
+            const snapBody = await snapRes.json();
+            if (!stillLive()) return false;
+            if (!applyAnnotationSnapshotToRuntime(snapBody, 'DB', snapFence)) return false;
+            await publishSnapshot(snapBody, snapMark);
+            return true;
+        } catch (_eHydrate) {
+            return false;
+        }
+    }
+
+    /** A read-only page only shows the set; the catch-up projects it for editing. */
+    function showAcknowledgedAnnotations() {
+        if (runtime.annotationMutationDurable) return maybeCatchUpMaterialization();
+        return restoreEffectiveViewerAnnotations().catch(function () { return false; });
+    }
+
+    /**
+     * Transient 500/503 (or aborted) snapshot must not leave permanent
+     * online_awaiting_base with an installed bridge that never restarts.
+     * Retry until coherent base lands, then re-resolve capability in place.
+     */
+    function scheduleAnnotationBaseHydrationRetry() {
+        if (runtime._annotationBaseHydrationRetryScheduled) return;
+        if (runtime.annotationBaseReady) return;
+        if (!runtime._annotationBaseHydrationNeedsRetry) return;
+        runtime._annotationBaseHydrationRetryScheduled = true;
+        void (async function retryHydrationLoop() {
+            let delay = 350;
+            try {
+                for (let attempt = 0; attempt < 16; attempt++) {
+                    if (!stillLive()) return;
+                    if (runtime.annotationBaseReady) return;
+                    if (!isOnlineRuntime()) {
+                        // Reconnect path calls ensure / offline subscribe catch-up.
+                        runtime._annotationBaseHydrationNeedsRetry = true;
+                        return;
+                    }
+                    await new Promise(function (resolve) { setTimeout(resolve, delay); });
+                    if (!stillLive()) return;
+                    const ok = await hydrateAnnotationBaseFromServer();
+                    if (!stillLive()) return;
+                    if (ok) {
+                        await refreshPendingBestEffort();
+                        await applyCapability();
+                        void showAcknowledgedAnnotations();
+                        return;
+                    }
+                    delay = Math.min(Math.floor(delay * 1.55), 4000);
+                }
+            } finally {
+                runtime._annotationBaseHydrationRetryScheduled = false;
+                // If still missing a base while the viewer lives online, allow
+                // another ensure/retry cycle rather than permanent stranding.
+                if (stillLive() && !runtime.annotationBaseReady && isOnlineRuntime()) {
+                    runtime._annotationBaseHydrationNeedsRetry = true;
+                    // Soft-reset so reconnect/reconcile can call ensure again if
+                    // the worker never installed; if it did, re-arm this loop.
+                    if (!runtime.annotationPersistence) {
+                        abandonSetup();
+                    } else {
+                        scheduleAnnotationBaseHydrationRetry();
+                    }
+                }
+            }
+        })();
+    }
+
+    /**
+     * Slice G: adopt byte-only user markup from PDF bytes into canonical
+     * metadata before projecting. Never deletes metadata-only rows; Links /
+     * widgets stay out of the annotations table. Offline skips (server needed).
+     * Never adopt from known-stale PDF bytes, and never while unresolved PDF
+     * annotation ops exist (pending local intent is not adoption authority).
+     * False when the setup is no longer eligible.
+     */
+    async function adoptByteMarkup(viewer) {
+        if (!isOnlineRuntime() || typeof viewer.getAnnotations !== 'function') return true;
+        try {
+            // A viewer can be ready before it lists the PDF's own annotations: adopting then sends none.
+            if (typeof viewer.whenAnnotationsLoaded === 'function') await viewer.whenAnnotationsLoaded();
+            let adoptBlocked = window.prksPdfAnnotationBytesBehind(runtime);
+            if (!adoptBlocked &&
+                typeof window.prksWorkHasUnresolvedPdfAnnotationOps === 'function') {
+                try {
+                    adoptBlocked = await window.prksWorkHasUnresolvedPdfAnnotationOps(
+                        String(workId)
+                    );
+                } catch (_eDirtyAdopt) {
+                    adoptBlocked = true;
+                }
+            }
+            if (!setupEligible()) return false;
+            // The unresolved-op read above yields to IndexedDB: connectivity
+            // can change while it is pending. Never send a byte-adoption write
+            // after transitioning offline/reconnecting, even when this viewer
+            // was initially opened online and its setup identity remains live.
+            if (!adoptBlocked && isOnlineRuntime()) {
+                // The request coordinator serializes mutations, and the Library
+                // epoch adapter may await /api/session before transport. A
+                // synchronous online check alone cannot protect that later
+                // dispatch. Abort this *non-durable* adoption if reachability
+                // changes while either queue is waiting.
+                const controller = new AbortController();
+                const unsubscribe = typeof window.prksOfflineRuntimeSubscribe === 'function'
+                    ? window.prksOfflineRuntimeSubscribe(function () {
+                        if (!isOnlineRuntime()) controller.abort();
+                    }) : null;
+                try {
+                    if (!isOnlineRuntime()) controller.abort();
+                    if (!controller.signal.aborted) {
+                        const viewerItems = deps.viewerAnnotations(viewer).filter(deps.isAnnotationObject);
+                        const adoptRes = await prksRequest(
+                            `/api/works/${workId}/annotations/adopt`,
+                            {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ viewer_annotations: viewerItems }),
+                                signal: controller.signal,
+                            },
+                            { dedupe: false, retry: false, freshForMs: 0, cancellableMutation: true }
+                        );
+                        if (!controller.signal.aborted && setupEligible() && adoptRes && adoptRes.ok) {
+                            const adoptBody = await adoptRes.json().catch(function () { return null; });
+                            if (adoptBody && Number(adoptBody.adopted_count) > 0 && setupEligible()) {
+                                const { response: refreshed, mark: snapMark, fence: snapFence } =
+                                    await prksRequestAnnotationSnapshot(workId, runtime);
+                                if (setupEligible() && refreshed && refreshed.ok) {
+                                    const snapBody = await refreshed.json();
+                                    if (applyAnnotationSnapshotToRuntime(snapBody, 'DB', snapFence)) {
+                                        await publishSnapshot(snapBody, snapMark);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } finally {
+                    if (typeof unsubscribe === 'function') unsubscribe();
+                }
+            }
+        } catch (_eAdopt) {
+            // Adoption failure must not block viewing; byte-only markup remains
+            // in the viewer and reconciler preserves unknown legacy IDs.
+        }
+        return setupEligible();
+    }
+
+    /**
+     * Project acknowledged (+ pending durable) annotations into the setup's
+     * viewer. PDF bytes may lag; the reconciler is the authority for
+     * PRKS-managed user markup and never touches Links / widgets. False when
+     * the setup is no longer eligible.
+     */
+    async function projectIntoSetupViewer(viewer) {
+        if (typeof window.prksReconcileViewerAnnotations !== 'function') return true;
+        try {
+            await window.prksReconcileViewerAnnotations(viewer, effectiveAnnotations, {
+                isManaged: isManaged,
+                knownAbsent: () => window.prksKnownAbsentPdfAnnotations(runtime),
+            });
+        } catch (_e) {
+            // Projection failure must not block viewing.
+        }
+        return setupEligible();
+    }
+
+    async function restoreEffectiveViewerAnnotations(opts) {
+        const required = !!(opts && opts.required);
+        const activeViewer = liveAnnotationViewer();
+        if (!stillLive() || !activeViewer) {
+            if (required) throw new Error('ANNOTATION_PROJECTION_UNAVAILABLE');
+            return false;
+        }
+        const listed = !opts || opts.paintList !== false;
+        if (typeof window.prksReconcileViewerAnnotations === 'function') {
+            await window.prksReconcileViewerAnnotations(activeViewer, effectiveAnnotations, {
+                isManaged: isManaged,
+                // An edit still to be recorded keeps what the viewer shows: its write reads the viewer when it runs (#401).
+                holdIds: (opts && opts.holdIds) || deps.newerEditIds,
+                knownAbsent: () => window.prksKnownAbsentPdfAnnotations(runtime),
+            });
+        } else if (required) {
+            throw new Error('ANNOTATION_PROJECTION_UNAVAILABLE');
+        }
+        // A projection into a viewer that was replaced meanwhile shows nothing.
+        if (!stillLive() || liveAnnotationViewer() !== activeViewer) {
+            if (required) throw new Error('ANNOTATION_PROJECTION_UNAVAILABLE');
+            return false;
+        }
+        // Materialization finally restores the viewer only: repainting the
+        // sidebar would detach a live delete-confirm opener under load.
+        if (!listed) return true;
+        paintList(
+            effectiveAnnotations(),
+            activeViewer.getDocumentId ? activeViewer.getDocumentId() : (
+                runtime.annotationCache && runtime.annotationCache.docId
+            )
+        );
+        return true;
+    }
+
+    // Catch-ups still to come: a sync notice that can start one, or one that
+    // waits for the gate. Each locks the markup tools when it starts, so
+    // settle checks read this count. It stays above zero up to the gate.
+    function noteCatchUpWaiting(delta) {
+        runtime._annotationCatchUpsWaiting = (Number(runtime._annotationCatchUpsWaiting) || 0) + delta;
+    }
+
+    function unlockAfterCatchUp() {
+        const live = liveAnnotationViewer();
+        const bound = viewerBoundToManagedPath(runtime.filePath);
+        if (live && typeof live.setMutationEnabled === 'function') {
+            live.setMutationEnabled(bound && runtime.mode === 'work');
+        }
+        if (bound) return applyCapability().catch(function () { /* unlock above already applied */ });
+        if (managedPdfApiPath(runtime.filePath)) lockViewerPendingCowRemount(runtime.filePath);
+        return undefined;
+    }
+
+    /**
+     * Materialization catch-up that survives closed tabs/reloads.
+     *
+     * Always fetches/applies coherent `/annotations-snapshot` (bodies + gens).
+     * After every successful apply: refresh pending ops, reconcile the mounted
+     * viewer to fresh ack+pending effective state, and update the sidebar
+     * (including empty). Only then allow subsequent user mutation or claim a
+     * generation for PDF materialization. Even when canonical <= materialized
+     * (no saveCopy needed), the live viewer must show the snapshot bodies
+     * before editing resumes — otherwise a reconnect can leave stale B4 on
+     * screen while base_revision is already gen 5.
+     *
+     * Gate ownership: catch-up holds `_annotationMaterializationGate` only for
+     * snapshot+projection. It never hands that gate into async materialization.
+     * When a PDF export is needed it sets `shouldMaterialize`, keeps a handoff
+     * user-mutation block (does **not** re-enable editing), releases the
+     * catch-up gate, then starts `requestFlush('materialize')` so materialization
+     * acquires its own independent gate and owns the user lock through
+     * saveCopy + final capability restore.
+     */
+    async function maybeCatchUpMaterialization() {
+        if (!stillLive()) return;
+        if (!runtime.annotationMutationDurable || !isOnlineRuntime()) {
+            // A blocked page needs no other event to try again.
+            scheduleCatchUpProjectionRetry();
+            return;
+        }
+        // Wait out any in-flight materialization/projection gate first.
+        let startedGate = false;
+        noteCatchUpWaiting(1);
+        try {
+            await prksWaitOutAnnotationMaterialization(runtime);
+            if (!stillLive()) return;
+            startedGate = prksBeginAnnotationMaterializationGate(runtime);
+        } finally {
+            noteCatchUpWaiting(-1);
+        }
+        if (!startedGate) {
+            scheduleCatchUpProjectionRetry();
+            return;
+        }
+        let userInputLocked = false;
+        let acceptedSnapshot = false;
+        let projectionReady = false;
+        let shouldMaterialize = false;
+        let staleSnapshot = false;
+        try {
+            const catchUpLock = liveAnnotationViewer();
+            if (catchUpLock && typeof catchUpLock.setMutationEnabled === 'function') {
+                catchUpLock.setMutationEnabled(false);
+                userInputLocked = true;
+            }
+            let snapBody = null;
+            let snapMark = null;
+            let snapFence;
+            // A read that started before a stale base was found cannot replace it.
+            const readAfterStaleBase = Number(runtime._annotationStaleBaseSeq) || 0;
+            try {
+                const snapshot = await prksRequestAnnotationSnapshot(workId, runtime);
+                const snapRes = snapshot.response;
+                snapMark = snapshot.mark;
+                snapFence = snapshot.fence;
+                if (!stillLive()) return;
+                if (!snapRes || !snapRes.ok) return;
+                snapBody = await snapRes.json();
+            } catch (_eSnap) {
+                return;
+            }
+            if (!stillLive()) return;
+            if (snapBody && typeof window.prksPdfAnnotationSnapshotPredatesRuntime === 'function' &&
+                window.prksPdfAnnotationSnapshotPredatesRuntime(
+                    runtime, snapBody.canonical_annotation_set_revision)) {
+                // Read before an ACK this page already applied: read again.
+                staleSnapshot = true;
+                return;
+            }
+            if (!applyAnnotationSnapshotToRuntime(snapBody, 'DB', snapFence)) return;
+            runtime._annotationStaleSnapshotRetries = 0;
+            // Snapshot/revision state is now accepted. Pending hydration and
+            // viewer projection are fail-closed from here: do not unlock user
+            // mutation until effective ack+pending is successfully visible.
+            acceptedSnapshot = true;
+            runtime._annotationCatchUpBlocksMutation = true;
+            try {
+                await publishSnapshot(snapBody, snapMark);
+            } catch (_ePub) { /* best-effort cache publish */ }
+            if (!stillLive()) return;
+            if (typeof window.prksRefreshPendingPdfAnnotations !== 'function') {
+                throw new Error('ANNOTATION_PENDING_HYDRATION_UNAVAILABLE');
+            }
+            if (await window.prksRefreshPendingPdfAnnotations() === null) {
+                throw new Error('ANNOTATION_PENDING_UNREADABLE');
+            }
+            if (!stillLive()) return;
+            // Project fresh ack+pending into the live viewer + sidebar before
+            // unlocking user mutation (even when no PDF export is needed).
+            await restoreEffectiveViewerAnnotations({ paintList: true, required: true });
+            if (!stillLive()) return;
+            if ((Number(runtime._annotationStaleBaseOwed) || 0) > readAfterStaleBase) return;
+            runtime._annotationStaleBaseOwed = 0;
+            runtime._annotationCatchUpBlocksMutation = false;
+            projectionReady = true;
+            runtime._annotationCatchUpRetryAttempt = 0;
+            if (!window.prksPdfAnnotationBytesBehind(runtime)) return;
+            if (typeof window.prksWorkHasUnresolvedPdfAnnotationOps === 'function') {
+                if (await window.prksWorkHasUnresolvedPdfAnnotationOps(String(workId))) return;
+            }
+            if (!stillLive()) return;
+            if (!window.prksClaimPdfAnnotationExport(runtime)) return;
+            shouldMaterialize = true;
+            const worker = deps.worker();
+            if (worker && worker.paused && typeof worker.resume === 'function') {
+                worker.resume();
+            }
+            // Do NOT requestFlush here — release this catch-up gate first.
+        } catch (_eCatchUp) {
+            // Fail-closed only when projection has not yet succeeded. A later
+            // dirty-check/materialize-decision error must not re-lock editing
+            // after the viewer already shows effective ack+pending.
+            if (!projectionReady && acceptedSnapshot) {
+                runtime._annotationCatchUpBlocksMutation = true;
+            }
+        } finally {
+            if (shouldMaterialize && stillLive()) {
+                // Materialization required: do NOT re-enable user mutation here.
+                // Retain a handoff block across catch-up gate release until the
+                // materialization pass acquires its own gate and finishes.
+                prksBeginMaterializationHandoff(runtime);
+                const handoffViewer = liveAnnotationViewer();
+                if (handoffViewer && typeof handoffViewer.setMutationEnabled === 'function') {
+                    handoffViewer.setMutationEnabled(false);
+                }
+            } else if (projectionReady && userInputLocked && stillLive() &&
+                       !runtime._annotationCatchUpBlocksMutation) {
+                await unlockAfterCatchUp();
+            } else if (runtime._annotationCatchUpBlocksMutation && stillLive()) {
+                // Remain preview/read-only until a later catch-up projects successfully.
+                const blockedViewer = liveAnnotationViewer();
+                if (blockedViewer && typeof blockedViewer.setMutationEnabled === 'function') {
+                    blockedViewer.setMutationEnabled(false);
+                }
+                runtime.annotationMutationAllowed = false;
+                runtime._annotationCatchUpBlocksMutation = true;
+                scheduleCatchUpProjectionRetry();
+            } else if (userInputLocked && stillLive()) {
+                // Snapshot never accepted (fetch/apply failed): restore capability.
+                await unlockAfterCatchUp();
+            }
+            // Always end the catch-up gate here — never hand it to materialization.
+            prksEndAnnotationMaterializationGate(runtime);
+            if (stillLive()) renderSyncIndicator();
+            // Here, not after the try: the stale branch returns from it.
+            if (staleSnapshot && stillLive()) scheduleStaleSnapshotCatchUp();
+        }
+        // Independent materialization gate: only after catch-up gate is gone.
+        // Handoff block (if shouldMaterialize) keeps mutation disabled until
+        // materialization's final sync cleanup.
+        if (shouldMaterialize && stillLive()) {
+            void requestFlush('materialize');
+        }
+    }
+
+    // The server already committed the ACK the stale snapshot predates, so a
+    // fresh read catches up; the bound only stops a misbehaving server.
+    // Single-flight like the projection retry: one scheduled catch-up reads
+    // a fresh snapshot for every caller, and its flag stays observable (a
+    // catch-up is still to come) until that one retry is dispatched.
+    function scheduleStaleSnapshotCatchUp() {
+        if (runtime._annotationStaleSnapshotRetryScheduled) return;
+        const attempt = Number(runtime._annotationStaleSnapshotRetries) || 0;
+        if (attempt >= 5) return;
+        runtime._annotationStaleSnapshotRetries = attempt + 1;
+        runtime._annotationStaleSnapshotRetryScheduled = true;
+        setTimeout(function () {
+            runtime._annotationStaleSnapshotRetryScheduled = false;
+            if (stillLive()) void maybeCatchUpMaterialization();
+        }, 50 * (attempt + 1));
+    }
+
+    function scheduleCatchUpProjectionRetry() {
+        if (!stillLive() || runtime._annotationCatchUpRetryScheduled) return;
+        if (!runtime._annotationCatchUpBlocksMutation) return;
+        runtime._annotationCatchUpRetryScheduled = true;
+        const attempt = Number(runtime._annotationCatchUpRetryAttempt) || 0;
+        runtime._annotationCatchUpRetryAttempt = attempt + 1;
+        const delay = Math.min(350 * Math.max(1, attempt + 1), 4000);
+        setTimeout(function () {
+            runtime._annotationCatchUpRetryScheduled = false;
+            if (!stillLive()) return;
+            if (!runtime._annotationCatchUpBlocksMutation) return;
+            void maybeCatchUpMaterialization();
+        }, delay);
+    }
+
+    /**
+     * The held base is stale: markup stays read-only until a catch-up shows
+     * a fresh snapshot, through failed reads, offline time and failed
+     * projections.
+     */
+    function catchUpFromStaleBase() {
+        runtime._annotationStaleBaseSeq = (Number(runtime._annotationStaleBaseSeq) || 0) + 1;
+        runtime._annotationStaleBaseOwed = runtime._annotationStaleBaseSeq;
+        runtime._annotationCatchUpBlocksMutation = true;
+        runtime.annotationMutationAllowed = false;
+        const staleViewer = liveAnnotationViewer();
+        if (staleViewer && typeof staleViewer.setMutationEnabled === 'function') {
+            staleViewer.setMutationEnabled(false);
+        }
+        return maybeCatchUpMaterialization();
+    }
+
+    function pdfAnnotationAckForWork(event) {
+        const ack = event && event.acknowledged;
+        const op = event && event.op;
+        const isPdfAck = ack && op && PDF_ANNOTATION_OPERATIONS.indexOf(op.operation) !== -1 &&
+            String(op.entity_id) === String(workId);
+        return isPdfAck ? ack : null;
+    }
+
+    async function unresolvedPdfAnnotationOps() {
+        if (typeof window.prksWorkHasUnresolvedPdfAnnotationOps !== 'function') return false;
+        try {
+            return await window.prksWorkHasUnresolvedPdfAnnotationOps(String(workId));
+        } catch (_eDirty) {
+            return true;
+        }
+    }
+
+    /** A sync-queue notice: an ACK of this Work's annotation, or any other change. */
+    function onSyncEvent(event) {
+        if (!stillLive()) return;
+        noteCatchUpWaiting(1);
+        void (async function () {
+            try {
+                await refreshPendingBestEffort();
+                if (!stillLive()) return;
+                const ack = pdfAnnotationAckForWork(event);
+                if (ack) {
+                    if (typeof window.prksApplyPdfAnnotationAckToLiveRuntimes === 'function') {
+                        window.prksApplyPdfAnnotationAckToLiveRuntimes(ack, event.op);
+                    }
+                    const dirty = await unresolvedPdfAnnotationOps();
+                    if (!stillLive()) return;
+                    // Every materialization — including the normal
+                    // ACK-drained path — goes through a fresh coherent
+                    // /annotations-snapshot. Never claim
+                    // an export from an
+                    // incremental ACK alone (cache may only have
+                    // patched one annotation while the set gen jumped).
+                    if (!dirty) {
+                        void maybeCatchUpMaterialization();
+                    }
+                    paintList(effectiveAnnotations(), runtime.annotationCache && runtime.annotationCache.docId);
+                } else {
+                    // Non-PDF ACK may have cleared a dependency; retry catch-up.
+                    void maybeCatchUpMaterialization();
+                }
+                renderSyncIndicator();
+            } finally {
+                noteCatchUpWaiting(-1);
+            }
+        })();
+    }
+
+    /** A connectivity change. */
+    function onConnectivityChange() {
+        if (!stillLive()) return;
+        renderSyncIndicator();
+        if (!runtime.annotationBaseReady && isOnlineRuntime()) {
+            runtime._annotationBaseHydrationNeedsRetry = true;
+            scheduleAnnotationBaseHydrationRetry();
+        }
+        // Reconnect catch-up: stale PDF materialization must not
+        // depend solely on a live ACK that already fired. Always
+        // fetch/apply a coherent annotations-snapshot (see
+        // maybeCatchUpMaterialization).
+        void maybeCatchUpMaterialization();
+    }
+
+    return {
+        readInitialBase,
+        scheduleBaseHydrationRetry: scheduleAnnotationBaseHydrationRetry,
+        adoptByteMarkup,
+        projectIntoSetupViewer,
+        restoreEffective: restoreEffectiveViewerAnnotations,
+        showAcknowledged: showAcknowledgedAnnotations,
+        catchUp: maybeCatchUpMaterialization,
+        catchUpFromStaleBase,
+        onSyncEvent,
+        onConnectivityChange,
+        effectiveAnnotations,
+    };
+}

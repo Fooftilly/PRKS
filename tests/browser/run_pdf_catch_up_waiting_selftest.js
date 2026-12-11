@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * The shipped catch-up (works-pdf.js) counts itself as waiting from its call
+ * The shipped catch-up (pdf-annotation-catch-up.js) counts itself as waiting from its call
  * until it tries to take the gate. E2E settle checks read the count, so a
  * catch-up queued behind a materialization must not look settled in the
  * moment between that materialization's end and its own gate.
@@ -19,7 +19,7 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
 
 function shippedCatchUp() {
     const source = fs.readFileSync(
-        path.join(__dirname, '../../frontend/js/components/works-pdf.js'), 'utf8');
+        path.join(__dirname, '../../frontend/js/pdf-annotation-catch-up.js'), 'utf8');
     const marker = 'function noteCatchUpWaiting(';
     const at = source.indexOf(marker);
     assert.ok(at >= 0 && source.indexOf(marker, at + 1) < 0, 'one shipped counter');
@@ -39,7 +39,10 @@ function harness() {
         Promise,
         runtime: { annotationMutationDurable: true },
         window: { prksOfflineRuntimeState: () => 'online' },
+        isOnlineRuntime: () => ctx.window.prksOfflineRuntimeState() === 'online',
         stillLive: () => true,
+        publishSnapshot: async () => {},
+        deps: { worker: () => null, requestFlush: () => {} },
         prksWaitOutAnnotationMaterialization: () => new Promise((resolve) => { releaseWait = resolve; }),
         prksBeginAnnotationMaterializationGate: (runtime) => {
             seenAtGate.push(runtime._annotationCatchUpsWaiting);
@@ -113,7 +116,7 @@ function projectingHarness() {
         prksEndAnnotationMaterializationGate: () => {},
         liveAnnotationViewer: () => viewer,
         viewerBoundToManagedPath: () => true,
-        prksApplyPdfAnnotationCapability: async () => {},
+        applyCapability: async () => {},
         prksRequestAnnotationSnapshot: () => new Promise((resolve) => {
             reads.push((answer) => resolve({ response: answer, mark: null }));
         }),
