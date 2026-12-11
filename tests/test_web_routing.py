@@ -265,9 +265,10 @@ class JsonBodyTests(unittest.TestCase):
         request.body = body
         with mock.patch.multiple(upload_body, UPLOAD_IDLE_SECONDS=5.0, UPLOAD_GRACE_SECONDS=1.0,
                                  UPLOAD_MIN_BYTES_PER_SECOND=10**12), \
-                mock.patch.object(upload_body.time, "monotonic", side_effect=[10.0, 10.5, 11.1]):
+                mock.patch.object(upload_body.time, "monotonic", side_effect=[10.0, 10.5, 11.1]) as clock:
             self.assertEqual(self.refusal(request),
                              (400, b'{"error": "request_read_failed", "code": "invalid_request"}'))
+        self.assertEqual(clock.call_count, 3)
         self.assertEqual(body.reads, 1)
         self.assertEqual(len(body.timeouts), 1)
         self.assertLess(body.timeouts[0], 1.0)
