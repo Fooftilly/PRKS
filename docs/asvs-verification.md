@@ -15,7 +15,7 @@ The threats, trust boundaries and inventories are in
 | Item | Value |
 | --- | --- |
 | Standard | OWASP ASVS 5.0.0 (`OWASP_Application_Security_Verification_Standard_5.0.0_en.json`, release `v5.0.0_release`). Cite a row as `v5.0.0-<id>`, for example `v5.0.0-6.2.1`. |
-| Target | Level 2, approved by the maintainer on 2026-12-10 as the PRKS 1.0 target. The exceptions E1 to E12 in §4 are proposals until the maintainer accepts each one. |
+| Target | Level 2, approved by the maintainer on 2026-12-10 as the PRKS 1.0 target. The exceptions E1 to E13 in §4 are proposals until the maintainer accepts each one. |
 | Supporting guidance | OWASP Cheat Sheet Series; NIST SP 800-218 (SSDF 1.1); NIST SP 800-63B-4 (identity and sessions); IBM Security and Privacy by Design (lifecycle) |
 | Assessed commit | `c52979e3d9692fdd8525cc6cb019be13829a90b6` (master, 2026-12-10, after #1790) |
 | Deployments | D1 to D5 in `threat-model.md` §2. The rows below assume D4 (behind an HTTPS reverse proxy) unless a row says otherwise. |
@@ -90,15 +90,15 @@ first needs SQL execution as `prks`. Owner: #1789 (T-AUTHZ-5).
 
 | Status | L1 | L2 | Total |
 | --- | --- | --- | --- |
-| Verified | 39 | 62 | 101 |
-| Partial | 15 | 44 | 59 |
+| Verified | 40 | 62 | 102 |
+| Partial | 14 | 44 | 58 |
 | Missing | 1 | 8 | 9 |
 | N/A | 13 | 63 | 76 |
 | Not verified | 2 | 1 | 3 |
 | Planned | 0 | 5 | 5 |
 | **Total** | **70** | **183** | **253** |
 
-Of the 177 applicable rows, 101 are verified (57%). The counts include the
+Of the 177 applicable rows, 102 are verified (58%). The counts include the
 rows that later changes closed or reopened (§7); the evidence runs in §2.1
 to §2.3 are from the assessed commit. No suspected
 vulnerability was found that needs a private advisory. The gaps are missing
@@ -135,7 +135,7 @@ work, owner issue. "TM" points to `threat-model.md`.
 | 1.3.9 | 2 | N/A | No memcache | | |
 | 1.3.10 | 2 | Verified (review) | Logging uses `%` arguments; no format string comes from input | | |
 | 1.3.11 | 2 | N/A | PRKS sends no mail | | |
-| 1.4.1 | 2 | Partial | Python and TypeScript are memory safe. MuPDF, qpdf and Pillow are C or C++ and parse untrusted files in PRKS processes | Restricted processor (TM T-DOC-1, T-DOC-2) | #1785 |
+| 1.4.1 | 2 | Partial | Python and TypeScript are memory safe. MuPDF, qpdf and Pillow (C and C++) parse untrusted files only in restricted children: Landlock, seccomp, resource limits, minimal environment, fail closed (`backend/runtime/restricted_process.py`, TM TB10). `tests/test_restricted_process.py` | The parsers themselves stay memory-unsafe code; confinement limits what an overflow can reach, it does not prevent one | #1785 |
 | 1.4.2 | 2 | Verified | Integer bounds at the boundary: JSON numbers finite, `Content-Length` 19 digits, epoch 1 to `bigint` max (`request_context.parse_epoch`). `tests/pg/test_http_request_fuzz_regressions.py` | | |
 | 1.4.3 | 2 | N/A | Managed runtimes; native libraries are covered by 1.4.1 | | |
 | 1.5.1 | 1 | Verified (review) | CSL import refuses DTD declarations; stdlib `ElementTree` resolves no external entity (`custom_citation_styles.py`) | Add a negative test with an entity declaration | #1780 |
@@ -201,14 +201,14 @@ work, owner issue. "TM" points to `threat-model.md`.
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
 | 5.1.1 | 2 | Partial | Types and sizes per upload in TM §5.4 | Document how a malicious file is handled once #1785 decides on screening | #1785 |
-| 5.2.1 | 1 | Partial | Size limits on every upload; text extraction 300 s in a child | Thumbnail rendering has no time or memory bound (TM T-DOC-1) | #1785 |
+| 5.2.1 | 1 | Verified | Size limits on every upload. Every parse of an untrusted file runs in a restricted child with wall time, CPU time, address-space, file-size and open-file limits (text 300 s, page labels 30 s, thumbnail 20 s, image 20 s, qpdf 120 s; 2 GiB address space), at most one child per CPU per process. `tests/test_restricted_process.py` (limit probes and caller bounds), `tests/test_pdf_text_bounded.py`, `tests/test_pdf_linearize_durability.py` | | |
 | 5.2.2 | 1 | Verified | PDF: `application/pdf` and `%PDF-`, then parsed. Images: content type, Pillow format allowlist, re-encode. CSL: XML parse. Backups: ZIP structure and manifest. `tests/pg/test_http_processing.py`, `tests/test_person_image_fetch.py` | | |
 | 5.2.3 | 2 | Verified | Entry count, declared uncompressed size, ratio and free space checked before any read (`archive.py` `Limits`). `tests/pg/test_restore_staging.py`, `INV-BACKUP-001` | | |
 | 5.3.1 | 1 | Verified | Managed files live in the data root, outside the static root; served only as data with `nosniff` | | |
 | 5.3.2 | 1 | Verified | `StorageKey` and `resolved_child_path`; user file names never build a path. `INV-STORAGE-*` | | |
 | 5.4.1 | 2 | Partial | Backups: `attachment` with a server-made name. PDFs: no `Content-Disposition` | Add `Content-Disposition` with a server-made name to file responses | #1786 |
 | 5.4.2 | 2 | Verified (review) | No user-supplied name reaches a header | | |
-| 5.4.3 | 2 | Missing | No malware screening | Evaluate screening; record the decision (in #1785 scope) | #1785 |
+| 5.4.3 | 2 | Missing | No malware screening. Evaluated 2026-12-11: proposed exception E13 (§4) | Maintainer decision on E13 | #1785 |
 
 ### V6 Authentication
 
@@ -348,8 +348,8 @@ identity provider is added: 10.1.1, 10.1.2, 10.2.1, 10.2.2, 10.3.1 to
 | 13.2.3 | 2 | Verified (review) | Compose needs operator-made secrets; no default password | | |
 | 13.2.4 | 2 | Partial | Fixed provider hosts; user URLs restricted to public unicast | Exception E8 for user-named public image URLs; optional egress allowlist | #1788 |
 | 13.2.5 | 2 | Partial | Same | Same | #1788 |
-| 13.3.1 | 2 | Partial | Secrets by `*_FILE` and Compose secrets; secret scanning on the repository | Parser children inherit the environment (T-DOC-2) | #1785, #1789 |
-| 13.3.2 | 2 | Partial | Compose gives the admin password only to `db` | `serve`, `worker`, `migrate` and parser children share one credential | #1789, #1785 |
+| 13.3.1 | 2 | Partial | Secrets by `*_FILE` and Compose secrets; secret scanning on the repository. Parser children get a minimal environment with no PRKS setting and cannot read `/proc` or files outside their inputs (`restricted_process.child_environment`, `tests/test_restricted_process.py`) | `serve`, `worker` and `migrate` share one database credential | #1789 |
+| 13.3.2 | 2 | Partial | Compose gives the admin password only to `db`; parser children hold no credential (`tests/test_restricted_process.py`) | `serve`, `worker` and `migrate` share one credential | #1789 |
 | 13.4.1 | 1 | Partial | Image: `.dockerignore` excludes `.git`. Release archive: built by `git archive` (`.github/workflows/release.yml`), so no `.git`. HTTP: static root is `frontend/` | A run from a Git checkout (`README.md`) keeps `.git` readable by the application process. Require the image or the release archive for a deployed instance, or propose an exception for checkout runs | #1789 |
 | 13.4.2 | 2 | Verified | No debug mode; testing paths need `--testing` and a testing database (`web_start.py`, `testing_guard.py`) | | |
 | 13.4.3 | 2 | Verified (review) | `static.serve_frontend` serves a file or the shell, never a listing | | |
@@ -378,7 +378,7 @@ identity provider is added: 10.1.1, 10.1.2, 10.2.1, 10.2.2, 10.3.1 to
 | 15.1.2 | 2 | Partial | Hashed lockfiles, `dependency-inventory.json`, SPDX SBOM per release; coverage table in `SECURITY.md` | npm code not in the image SBOM | #77 |
 | 15.1.3 | 2 | Verified | TM §5.4 | | |
 | 15.2.1 | 1 | Not verified | Depends on 15.1.1 time frames | | #861 |
-| 15.2.2 | 2 | Partial | Wait queue, body limits, job queue, extraction timeout | Thumbnail render in the request thread; no per-user quotas | #1785, #1780 |
+| 15.2.2 | 2 | Partial | Wait queue, body limits, job queue; every document parse in a bounded restricted child, at most one per CPU per process (`tests/test_restricted_process.py`) | No per-user quotas | #1780 |
 | 15.2.3 | 2 | Verified | Tests, `run_tests.py` and dev tools excluded from the image (`.dockerignore`); testing reset needs `--testing` | | |
 | 15.3.1 | 1 | Verified (review) | Typed response DTOs; secrets never serialized | | |
 | 15.3.2 | 2 | Partial | Lookups and portrait fetches refuse redirects | oEmbed follows redirects | #1788 |
@@ -436,6 +436,20 @@ then, the row stays Partial or Missing. An accepted exception is recorded as
 | E10 | 6.3.3 | Password-only sign-in on D1 to D3 if the maintainer decides MFA is optional there | Decided in #1782; D4 should not rely on it |
 | E11 | 12.3.1 | Plain HTTP between the D4 proxy and PRKS on a private network | Dedicated Compose `edge` network or loopback; PRKS port not published; `PRKS_TRUSTED_PROXIES` limited to the proxy address |
 | E12 | 12.3.1 | User-named `http` image URLs are fetched | Public unicast only, pinned address, no redirects, size, type and pixel limits, re-encode; the browser never loads the remote URL |
+| E13 | 5.4.3 | No antivirus scan of uploaded PDFs and fetched images (evaluated in #1785, 2026-12-11; see below) | Every parse in a restricted child (TB10); images re-encoded; PDFs served as data with `nosniff`; members are invited, not anonymous |
+
+E13 evaluation. A local signature scanner (ClamAV) needs about 1.2 GiB of
+memory for its signatures and up to twice that while it reloads them each
+day; the project documents 3 to 4 GiB in total. It also needs a daily
+signature download, which is outbound network access that PRKS does not
+have today. Signatures find known malware; a crafted PDF that targets a
+reader is rarely known in advance, and heuristic PDF rules give false
+positives on ordinary academic PDFs with scripts or forms. The restricted
+child is the control that limits a parser exploit on the server; a member's
+own PDF reader is outside PRKS. Residual risk: a member can pass a known
+malicious PDF to another member of the same Library, who opens it in an
+outside reader. Proposal: no scanner in 1.0; reconsider if PRKS accepts
+anonymous uploads or public sharing.
 
 ### 4.1 Accepted exceptions
 
@@ -480,7 +494,7 @@ implementation work.
 | --- | --- | --- | --- | --- | --- |
 | 1 | Done: password policy (15 characters, bundled breached list, context words), change with the current password, operator reset, sessions ended on change | 6.1.2, 6.2.1 to 6.2.4, 6.2.11, 6.2.12, 6.4.3, 7.4.3 | T-AUTH-3, T-AUTH-7 | #1781 | P1 |
 | 2 | Done: absolute lifetime, visible sign-out, session list and revocation, `__Host-` prefix, concurrency policy. 7.4.2 and 7.4.5 transferred to #1791 on 2026-12-11, not implemented | 3.3.1, 3.3.3, 7.1.1, 7.1.2, 7.3.1, 7.3.2, 7.4.4, 7.5.2 | T-SES-2 to T-SES-4 | #1783 | P1 |
-| 3 | Restricted processor for MuPDF, qpdf and image decoding: thumbnail render out of the web process, no secrets in child environments, memory and time limits; then OCR and LaTeX on it | 1.4.1, 5.2.1, 13.3.1, 13.3.2, 15.2.2, 5.4.3 (evaluation) | T-DOC-1, T-DOC-2, T-OCR-1, T-TEX-* | #1785 | P1 |
+| 3 | Done: restricted child for MuPDF, qpdf and Pillow (thumbnails out of the web process, minimal environment, Landlock, seccomp, limits, fail closed). Open: malware screening decision (E13). OCR and LaTeX MUST use it | 1.4.1, 5.2.1, 13.3.1, 15.2.2, 5.4.3 (E13) | T-DOC-1, T-DOC-2, T-DOC-7, T-OCR-1, T-TEX-* | #1785 | P1 |
 | 4 | Database role separation (migration owner vs runtime), explicit TLS pins, certificate key strength, verifying database TLS, Compose hardening, credential scope | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.2, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-SUP-3 | #1789 | P1 |
 | 5 | Account and membership administration with session revocation; owner ends another member's sessions (7.4.2 and 7.4.5, transferred from #1783) | 7.4.2, 7.4.5 | T-AUTHZ-4 | #1791 | P1 |
 | 6 | MFA (WebAuthn first) | 6.3.3, 6.4.4, 6.5.1 to 6.5.3, 7.5.1 | T-AUTH-4 | #1782 | P1 |
@@ -527,9 +541,11 @@ parallel; none of them waits for this whole list.
 8. **#1786, #1784, #1788, #1780** in any order. #1788 goes before
    Web ingestion (#1705, #1706).
 
-**Next task:** #1785 (document-processing isolation). #1781 (password
-policy) and #1783 (session lifecycle) are done; #1791 and #1782 reuse the
-policy and the re-authentication.
+**Next task:** #1789 (database role separation). #1781 (password
+policy), #1783 (session lifecycle) and #1785 (restricted document
+processing) are done; #1791 and #1782 reuse the policy and the
+re-authentication, and OCR (#1704) and LaTeX (#1707) MUST use the
+restricted child.
 
 ## 6. Not tested, and limits of this assessment
 

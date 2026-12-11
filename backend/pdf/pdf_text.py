@@ -3,25 +3,25 @@
 PyMuPDF extraction with its size cap and privacy-safe failure labels, the
 per-Work sync result and the empty rebuild summary. No store.
 
-:func:`extract_pdf_bounded` runs :func:`extract_pdf` in a child process
-that is killed after ``EXTRACT_TIMEOUT_SECONDS`` (#1321): a page loop can
-check a deadline only between pages, and one slow page would still hold
-the job worker. A child that times out or dies without a result is a
-per-PDF failure (``extraction_timeout`` / ``extractor_crashed``), never an
-empty document.
+:func:`extract_pdf_bounded` runs :func:`extract_pdf` in a restricted child
+process (``backend.runtime.restricted_process``) that is killed after
+``EXTRACT_TIMEOUT_SECONDS`` (#1321): a page loop can check a deadline only
+between pages, and one slow page would still hold the job worker. A child
+that times out or dies without a result is a per-PDF failure
+(``extraction_timeout`` / ``extractor_crashed``), never an empty document. A
+host that cannot confine the child cannot extract at all, like one without
+PyMuPDF.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import subprocess  # nosec B404 - runs this module's own extractor, no shell
 import sys
-import tempfile
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from backend.runtime import restricted_process
 from backend.runtime.log_safety import safe_error_type
 
 _MAX_EXTRACTED_CHARS = 2_000_000
@@ -29,8 +29,6 @@ _MAX_EXTRACTED_CHARS = 2_000_000
 # Wall-time bound for one PDF. PyMuPDF reads ordinary books in seconds; only
 # a pathological file gets near this.
 EXTRACT_TIMEOUT_SECONDS = 300
-_PACKAGE_ROOT = str(Path(__file__).resolve().parents[2])
-_RESULT_NAME = "result.json"
 # Above the largest result a valid child writes: json escapes one character
 # to at most 12 bytes, and extraction keeps at most 2M characters.
 _MAX_RESULT_BYTES = 32 * 1024 * 1024
@@ -93,39 +91,15 @@ def extract_pdf(
     return PDFTextExtraction(text=txt, empty=False, truncated=truncated)
 
 
-def _run_child(args: List[str], timeout: float) -> tuple[str, Dict[str, Any]]:
-    """Run ``python -m backend.pdf.pdf_text *args``: ``("ok", result)``, ``("timeout", {})`` or ``("crashed", {})``.
+def _run_child(args: List[str], reads: List[str], timeout: float) -> tuple[str, Dict[str, Any]]:
+    """Run ``python -m backend.pdf.pdf_text *args`` restricted to ``reads``.
 
-    The child writes its JSON result as ``_RESULT_NAME`` in its working
-    directory, a fresh scratch, and imports backend through PYTHONPATH. The
-    result goes through a file, not stdout, because MuPDF writes its own
-    messages to stdout. A timed-out child is killed and reaped.
+    ``(status, result)`` with the status of :class:`restricted_process.Outcome`.
     """
-    with tempfile.TemporaryDirectory(prefix="prks-pdf-text-") as scratch:
-        env = dict(os.environ)
-        env["PYTHONPATH"] = os.pathsep.join(p for p in (_PACKAGE_ROOT, env.get("PYTHONPATH")) if p)
-        try:
-            subprocess.run(  # nosec B603 - fixed argv, no shell
-                [sys.executable, "-m", "backend.pdf.pdf_text", *args],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                cwd=scratch,
-                env=env,
-                check=False,
-                timeout=timeout,
-            )
-        except subprocess.TimeoutExpired:
-            return "timeout", {}
-        path = os.path.join(scratch, _RESULT_NAME)
-        try:
-            if os.path.getsize(path) > _MAX_RESULT_BYTES:
-                return "crashed", {}
-            with open(path, encoding="utf-8") as handle:
-                result = json.load(handle)
-        except (OSError, ValueError):
-            return "crashed", {}
-    return ("ok", result) if isinstance(result, dict) else ("crashed", {})
+    outcome = restricted_process.run(
+        "backend.pdf.pdf_text", args, reads=reads,
+        limits=restricted_process.Limits(seconds=timeout, result_bytes=_MAX_RESULT_BYTES))
+    return outcome.status, outcome.result
 
 
 def extract_pdf_bounded(
@@ -140,7 +114,10 @@ def extract_pdf_bounded(
     timeout (``extraction_timeout``) or a child that ends without a result
     (``extractor_crashed``).
     """
-    outcome, result = _run_child(["extract", os.path.abspath(pdf_path), str(int(max_chars))], timeout)
+    path = os.path.abspath(pdf_path)
+    outcome, result = _run_child(["extract", path, str(int(max_chars))], [path], timeout)
+    if outcome == "unconfined":
+        raise PDFTextExtractorUnavailable()
     if outcome == "timeout":
         raise PDFTextExtractionError("extraction_timeout")
     if outcome != "ok":
@@ -160,8 +137,8 @@ def same_pages_bounded(first_path: str, second_path: str, timeout: float) -> boo
     Runs in a child process killed after ``timeout`` seconds; a timeout, a
     crash, a missing PyMuPDF or an unreadable file all answer False.
     """
-    outcome, result = _run_child(
-        ["compare", os.path.abspath(first_path), os.path.abspath(second_path)], timeout)
+    paths = [os.path.abspath(first_path), os.path.abspath(second_path)]
+    outcome, result = _run_child(["compare", *paths], paths, timeout)
     return outcome == "ok" and result.get("same") is True
 
 
@@ -171,7 +148,8 @@ def annotation_names_bounded(pdf_path: str, timeout: float) -> Optional[frozense
     Runs in a child process killed after ``timeout`` seconds; a timeout, a
     crash, a missing PyMuPDF or an unreadable file all answer None.
     """
-    outcome, result = _run_child(["names", os.path.abspath(pdf_path)], timeout)
+    path = os.path.abspath(pdf_path)
+    outcome, result = _run_child(["names", path], [path], timeout)
     names = result.get("names")
     if outcome != "ok" or not isinstance(names, list):
         return None
@@ -246,10 +224,17 @@ def _pdf_fingerprint(pdf_path: str) -> Dict[str, Any]:
 def _child_main(argv: List[str]) -> int:
     """``python -m backend.pdf.pdf_text extract PDF MAX_CHARS``, ``... compare PDF PDF`` or ``... names PDF``.
 
-    Writes its JSON result as ``_RESULT_NAME`` in the working directory (the
-    parent's scratch), never to a path from argv.
+    Confines itself (:func:`restricted_process.confine_child`) after its
+    imports and before it opens a file.
     """
     result: Dict[str, Any]
+    try:
+        import pymupdf  # noqa: F401
+    except Exception:
+        restricted_process.write_result({"unavailable": True})
+        return 0
+    if not restricted_process.confine_child():
+        return 0
     if argv[0] == "names":
         try:
             result = {"names": _annotation_names(argv[1])}
@@ -268,10 +253,8 @@ def _child_main(argv: List[str]) -> int:
             result = {"unavailable": True}
         except PDFTextExtractionError as exc:
             result = {"error": exc.reason}
-    # Scratch read once by the parent after this process exits; a write cut
-    # short is not valid JSON, which the parent reads as a crash.
-    with open(_RESULT_NAME, "w", encoding="utf-8") as handle:
-        json.dump(result, handle)
+    # A write cut short is not valid JSON, which the parent reads as a crash.
+    restricted_process.write_result(result)
     return 0
 
 

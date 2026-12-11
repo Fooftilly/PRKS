@@ -170,20 +170,21 @@ class ManagedPdfTests(ManagedPdfTestCase):
 
         work = self.upload("Thumb Race", "thumbraceold", "thumb_race.pdf")
         old_name = self.stored_name(work["file_path"])  # the Asset names other bytes once replaced
-        original = thumbnails._prks_thumbnail_bytes_from_pixmap
+        original = thumbnails.pdf_thumbnail.render_bounded
         rendering, replaced = threading.Event(), threading.Event()
         self.addCleanup(replaced.set)
         first = [True]
 
-        def slow(pix: Any) -> tuple[bytes, str]:
+        def slow(*args: Any) -> Any:
+            found = original(*args)
             if first[0]:
                 first[0] = False
                 rendering.set()
                 self.assertTrue(replaced.wait(10))
-            return original(pix)
+            return found
 
         result: dict[str, Any] = {}
-        with mock.patch.object(thumbnails, "_prks_thumbnail_bytes_from_pixmap", slow):
+        with mock.patch.object(thumbnails.pdf_thumbnail, "render_bounded", slow):
             viewer = threading.Thread(target=lambda: result.setdefault(
                 "res", self.get(f"/api/works/{work['id']}/thumbnail?page=1")), daemon=True)
             viewer.start()

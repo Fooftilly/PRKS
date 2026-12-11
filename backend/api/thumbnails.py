@@ -4,7 +4,8 @@ A page of the Work's managed PDF (``page``, else the Work's ``thumb_page``,
 else 1), rendered card-sized and encoded as lossy WebP (JPEG, then PNG when
 WebP encoding is unavailable; ``PRKS_THUMB_LOSSLESS=1`` keeps lossless
 WebP/PNG for debugging). The PDF is read through the Library's
-``StorageBackend`` (#1427). Renders are cached under the root's thumbs
+``StorageBackend`` (#1427) and rendered in a restricted child
+(``backend.media.pdf_thumbnail``), never in the web process. Renders are cached under the root's thumbs
 directory, keyed by Work, page, primary Asset and PDF name; a copy older
 than the stored object is a miss. A cache write is best effort: a read-only volume
 still serves the rendered image.
@@ -23,8 +24,9 @@ from backend.media.derived_caches import (
     prks_prune_thumbnail_page,
     prks_thumb_cache_stem,
 )
-from backend.runtime.log_safety import safe_error_type, safe_log_id
-from backend.runtime.performance import clock_ns, record_counter, record_span
+from backend.media import pdf_thumbnail
+from backend.runtime.log_safety import safe_log_id
+from backend.runtime.performance import record_counter, record_span
 from backend.storage.objects import (
     NAMESPACE_ASSET_OBJECTS,
     InvalidStorageKey,
@@ -36,156 +38,6 @@ from backend.web.http import Request, Response, bytes_response, error_response
 from backend.web.routing import route
 
 LOGGER = logging.getLogger("prks.server")
-
-#: Card width the page is scaled to, and the scale bounds.
-TARGET_WIDTH = 560.0
-MAX_SCALE = 2.25
-MIN_SCALE = 0.6
-
-
-def _prks_pixmap_to_pil(pix):
-    """PyMuPDF pixmap → Pillow Image (RGB/RGBA). None if Pillow missing or conversion fails."""
-    try:
-        from PIL import Image
-    except Exception:
-        return None
-    try:
-        n = int(getattr(pix, "n", 3))
-        w, h = int(pix.width), int(pix.height)
-        samples = pix.samples
-        mode = "RGB" if n == 3 else "RGBA"
-        stride = int(getattr(pix, "stride", w * n))
-        row_bytes = w * n
-        if stride == row_bytes:
-            return Image.frombytes(mode, (w, h), samples)
-        return Image.frombytes(mode, (w, h), samples, "raw", mode, stride, 1)
-    except Exception:
-        return None
-
-
-def _prks_env_truthy(name: str) -> bool:
-    v = (os.environ.get(name) or "").strip().lower()
-    return v in ("1", "true", "yes", "on")
-
-
-def _prks_pil_to_card_webp_bytes(img) -> bytes | None:
-    """Lossy WebP from a Pillow image (quality 82, method 4)."""
-    from io import BytesIO
-
-    try:
-        from PIL import Image
-    except Exception:
-        return None
-    try:
-        if img.mode == "RGBA":
-            bg = Image.new("RGB", img.size, (255, 255, 255))
-            bg.paste(img, mask=img.split()[3])
-            img = bg
-        elif img.mode != "RGB":
-            img = img.convert("RGB")
-        buf = BytesIO()
-        img.save(buf, format="WEBP", quality=82, method=4)
-        out = buf.getvalue()
-        return out if out else None
-    except Exception:
-        return None
-
-
-def _prks_pixmap_to_card_webp_bytes(pix) -> bytes | None:
-    """Lossy WebP for library card thumbnails (quality 82, method 4)."""
-    img = _prks_pixmap_to_pil(pix)
-    if img is None:
-        return None
-    return _prks_pil_to_card_webp_bytes(img)
-
-
-def _prks_pixmap_to_jpeg_bytes(pix, quality: int = 82) -> bytes | None:
-    """JPEG fallback when WebP encode is unavailable."""
-    from io import BytesIO
-
-    img = _prks_pixmap_to_pil(pix)
-    if img is None:
-        return None
-    try:
-        from PIL import Image
-
-        if img.mode == "RGBA":
-            bg = Image.new("RGB", img.size, (255, 255, 255))
-            bg.paste(img, mask=img.split()[3])
-            img = bg
-        elif img.mode != "RGB":
-            img = img.convert("RGB")
-        buf = BytesIO()
-        img.save(buf, format="JPEG", quality=quality, optimize=True)
-        out = buf.getvalue()
-        return out if out else None
-    except Exception:
-        return None
-
-
-def _prks_pixmap_to_lossless_webp_bytes(pix) -> bytes | None:
-    """
-    Lossless WebP from a PyMuPDF pixmap. Usually smaller than PNG for page renders.
-    Returns None if Pillow/WebP encode is unavailable.
-    """
-    from io import BytesIO
-
-    img = _prks_pixmap_to_pil(pix)
-    if img is None:
-        return None
-    try:
-        buf = BytesIO()
-        # method=6: slowest preset, best lossless compression in libwebp
-        img.save(buf, format="WEBP", lossless=True, method=6)
-        out = buf.getvalue()
-        return out if out else None
-    except Exception:
-        return None
-
-
-def _prks_pixmap_to_lossless_png_bytes(pix) -> bytes | None:
-    """
-    Lossless PNG with maximum DEFLATE (Pillow). Smaller than raw PyMuPDF PNG tobytes().
-    """
-    from io import BytesIO
-
-    img = _prks_pixmap_to_pil(pix)
-    if img is None:
-        return None
-    try:
-        buf = BytesIO()
-        img.save(buf, format="PNG", optimize=True, compress_level=9)
-        out = buf.getvalue()
-        return out if out else None
-    except Exception:
-        return None
-
-
-def _prks_thumbnail_bytes_from_pixmap(pix) -> tuple[bytes, str]:
-    """
-    Encode extracted raster for caching/serving.
-    Default: lossy WebP (card-sized), then JPEG, then PNG last resort.
-    PRKS_THUMB_LOSSLESS=1 restores lossless WebP → PNG chain for debugging.
-    Returns (bytes, mime_subtype) for Content-Type image/<subtype>.
-    """
-    if _prks_env_truthy("PRKS_THUMB_LOSSLESS"):
-        webp = _prks_pixmap_to_lossless_webp_bytes(pix)
-        if webp is not None:
-            return webp, "webp"
-        png = _prks_pixmap_to_lossless_png_bytes(pix)
-        if png is not None:
-            return png, "png"
-        return pix.tobytes("png"), "png"
-    webp = _prks_pixmap_to_card_webp_bytes(pix)
-    if webp is not None:
-        return webp, "webp"
-    jpeg = _prks_pixmap_to_jpeg_bytes(pix)
-    if jpeg is not None:
-        return jpeg, "jpeg"
-    png = _prks_pixmap_to_lossless_png_bytes(pix)
-    if png is not None:
-        return png, "png"
-    return pix.tobytes("png"), "png"
 
 
 def _page(req: Request, thumb: dict[str, Any]) -> int:
@@ -217,37 +69,13 @@ def _cached(path_webp: str, pdf_mtime: float) -> Optional[bytes]:
     return None
 
 
-def _render(req: Request, pdf_path: str, page: int) -> tuple[bytes, str]:
-    """The page rendered and encoded: ``(bytes, image subtype)``."""
-    import pymupdf as fitz  # PyMuPDF
+def _lossless() -> bool:
+    return (os.environ.get("PRKS_THUMB_LOSSLESS") or "").strip().lower() in ("1", "true", "yes", "on")
 
-    t_render = clock_ns()
-    doc = fitz.open(pdf_path)
+
+def _record_ns(name: str, elapsed: int) -> None:
     try:
-        page_index = page - 1
-        if page_index < 0 or page_index >= doc.page_count:
-            page_index = 0
-        pg = doc.load_page(page_index)
-        rect = pg.rect
-        width = float(rect.width) if rect and rect.width else 612.0
-        scale = TARGET_WIDTH / width if width > 0 else 1.0
-        scale = min(max(scale, MIN_SCALE), MAX_SCALE)
-        pix = pg.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
-        _record_span("thumbnail_render", t_render)
-        t_encode = clock_ns()
-        encoded = _prks_thumbnail_bytes_from_pixmap(pix)
-        _record_span("thumbnail_encode", t_encode)
-        return encoded
-    finally:
-        try:
-            doc.close()
-        except Exception:
-            pass
-
-
-def _record_span(name: str, started: int) -> None:
-    try:
-        record_span(name, clock_ns() - started)
+        record_span(name, elapsed)
     except Exception:
         pass
 
@@ -299,22 +127,20 @@ def thumbnail(req: Request) -> Response:
         except OSError:
             pass
     try:
-        import pymupdf  # noqa: F401
-    except Exception as e:
-        # Common when the image/venv omits `pip install -r requirements.txt` (see Dockerfile).
-        LOGGER.warning("thumbnail_fitz_import_failed error_type=%s request_id=%s",
-                       safe_error_type(e), safe_log_id(req.request_id))
-        return error_response(404, "Thumbnail unavailable")
-    try:
         with readable_path(store, key) as pdf_path:
-            image, subtype = _render(req, pdf_path, page)
-    except Exception as exc:
+            found = pdf_thumbnail.render_bounded(pdf_path, page, _lossless())
+    except (StorageObjectError, OSError):
+        found = pdf_thumbnail.Thumbnail("failed")
+    if found.status != "ok":
         # A PDF that cannot be rendered never takes down the request path.
         LOGGER.warning(
-            "thumbnail_render_failed work_id=%s page=%s request_id=%s error_type=%s",
-            safe_log_id(w_id), page, safe_log_id(req.request_id), safe_error_type(exc),
+            "thumbnail_render_failed work_id=%s page=%s request_id=%s reason=%s",
+            safe_log_id(w_id), page, safe_log_id(req.request_id), found.status,
         )
         return error_response(404, "Thumbnail unavailable")
+    _record_ns("thumbnail_render", found.render_ns)
+    _record_ns("thumbnail_encode", found.encode_ns)
+    image, subtype = found.image, found.subtype
     # v2 cache: WebP only (lossy default); fallbacks use matching ext.
     name = f"{cache_base}.{subtype}"
     try:

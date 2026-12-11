@@ -1,0 +1,246 @@
+"""The restricted child boundary for untrusted documents (#1785).
+
+The probe child (``tests/restricted_probe_child.py``) confines itself and
+tries what the boundary must refuse. On Linux the kernel must confine it:
+these tests fail, never skip, on a Linux host without Landlock or libseccomp,
+because PRKS refuses to process documents there.
+"""
+
+import os
+import platform
+import shutil
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+from backend.runtime import restricted_process
+from backend.runtime.restricted_process import ConfinementUnavailable, Limits
+
+LINUX = platform.system() == "Linux"
+PROBE = "tests.restricted_probe_child"
+
+
+@unittest.skipUnless(LINUX, "confinement is Linux only; other hosts refuse (see the fail-closed test)")
+class ConfinementTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = tempfile.TemporaryDirectory(prefix="prks-restricted-test-")
+        self.addCleanup(self.dir.cleanup)
+        self.input = self.file("input.pdf", b"%PDF-1.4 input")
+        self.file("neighbour.txt", b"not for the child")
+
+    def file(self, name: str, data: bytes) -> str:
+        path = os.path.join(self.dir.name, name)
+        with open(path, "wb") as handle:
+            handle.write(data)
+        return path
+
+    def run_probe(self, mode: str, **limits: int) -> restricted_process.Outcome:
+        return restricted_process.run(PROBE, [mode], reads=[self.input],
+                                      limits=Limits(seconds=limits.pop("seconds", 30), **limits))
+
+    def test_the_child_reads_its_input_and_writes_only_its_scratch(self) -> None:
+        with mock.patch.dict(os.environ, {"PRKS_DATABASE_URL": "postgresql://secret@db/prks"}):
+            outcome = self.run_probe("probe")
+        self.assertEqual(outcome.status, "ok")
+        found = outcome.result
+        self.assertEqual(found.pop("read_input"), "allowed")
+        self.assertEqual(found.pop("write_scratch"), "allowed")
+        self.assertEqual(found.pop("thread"), "allowed")
+        self.assertIs(found.pop("secret_in_env"), False)
+        for probe, answer in found.items():
+            with self.subTest(probe=probe):
+                self.assertEqual(answer, "PermissionError")
+        self.assertFalse(os.path.exists(os.path.join(self.dir.name, "escape.txt")))
+
+    def test_the_environment_carries_no_setting_of_the_parent(self) -> None:
+        with mock.patch.dict(os.environ, {"PRKS_DATABASE_URL": "x", "PRKS_SECRET": "y", "HOME": "/root"}):
+            env = restricted_process.child_environment()
+        self.assertLessEqual(set(env), {"PYTHONPATH", "LC_ALL", "PYTHONDONTWRITEBYTECODE", "PATH"})
+
+    def test_memory_past_the_limit_is_refused(self) -> None:
+        outcome = self.run_probe("memory", memory_bytes=512 * 1024 * 1024)
+        self.assertEqual(outcome.result, {"allocate": "MemoryError"})
+
+    def test_output_past_the_file_size_limit_is_refused(self) -> None:
+        outcome = self.run_probe("output", output_bytes=1024)
+        self.assertEqual(outcome.result, {"write": "OSError"})
+
+    def test_a_child_past_its_time_is_killed_with_its_group(self) -> None:
+        started = []
+        real = subprocess.Popen
+
+        def popen(*args, **kwargs):
+            started.append(real(*args, **kwargs))
+            return started[-1]
+
+        with mock.patch.object(restricted_process.subprocess, "Popen", side_effect=popen):
+            outcome = self.run_probe("hang", seconds=2)
+        self.assertEqual(outcome.status, "timeout")
+        self.assertIsNotNone(started[0].returncode)
+        with self.assertRaises(ProcessLookupError):
+            os.killpg(started[0].pid, 0)
+
+    def test_a_result_past_its_bound_is_not_read(self) -> None:
+        self.assertEqual(self.run_probe("big", result_bytes=1024).status, "crashed")
+
+    def test_a_child_that_cannot_confine_itself_is_reported_unconfined(self) -> None:
+        self.assertEqual(self.run_probe("unconfined").status, "unconfined")
+
+    @unittest.skipUnless(shutil.which("qpdf"), "qpdf is not installed")
+    def test_a_native_program_reads_only_its_input(self) -> None:
+        qpdf = shutil.which("qpdf") or ""
+        ok = restricted_process.run_program(qpdf, ["--check", self.input], reads=[self.input],
+                                            limits=Limits(seconds=30))
+        refused = restricted_process.run_program(qpdf, ["--check", os.path.join(self.dir.name, "neighbour.txt")],
+                                                 reads=[self.input], limits=Limits(seconds=30))
+        self.assertEqual(ok.status, "ok")
+        self.assertEqual(refused.status, "ok")
+        self.assertNotEqual(refused.returncode, 0)
+
+    def test_a_native_program_may_not_run_another_program(self) -> None:
+        shell = shutil.which("sh") or "/bin/sh"
+        outcome = restricted_process.run_program(shell, ["-c", "exec /bin/true"], reads=[],
+                                                 limits=Limits(seconds=30))
+        self.assertEqual(outcome.status, "ok")
+        self.assertNotEqual(outcome.returncode, 0)
+
+
+class FailClosedTests(unittest.TestCase):
+    def test_a_host_other_than_linux_cannot_confine(self) -> None:
+        with mock.patch.object(restricted_process.platform, "system", return_value="Darwin"), \
+                self.assertRaises(ConfinementUnavailable):
+            restricted_process.confine([], Limits(seconds=1))
+
+    def test_a_kernel_without_landlock_cannot_confine(self) -> None:
+        with mock.patch.object(restricted_process.ctypes, "CDLL") as cdll:
+            cdll.return_value.syscall.return_value = -1
+            with self.assertRaises(ConfinementUnavailable):
+                restricted_process._landlock([], "/nonexistent", None)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class BoundaryGuardTests(unittest.TestCase):
+    """Untrusted documents are parsed only in the restricted children."""
+
+    ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    PARSER_MODULES = {
+        "backend/pdf/pdf_text.py",
+        "backend/pdf/pdf_page_labels.py",
+        "backend/media/pdf_thumbnail.py",
+        "backend/media/person_image.py",
+    }
+    # In-process parsers: each runs only in its own module's child entry point.
+    IN_PROCESS = {
+        "backend.pdf.pdf_text": {"extract_pdf", "_pdf_fingerprint", "_annotation_names"},
+        "backend.pdf.pdf_page_labels": {"_open", "_read", "_write"},
+        "backend.media.pdf_thumbnail": {"render"},
+        "backend.media.person_image": {"decode_and_transcode"},
+    }
+    # Runs mount and filesystem tools on the operator's own paths, never on a document.
+    SUBPROCESS_MODULES = {"backend/runtime/restricted_process.py", "backend/storage/root_binding.py"}
+
+    def sources(self):
+        import ast
+
+        for folder, _, names in os.walk(os.path.join(self.ROOT, "backend")):
+            for name in names:
+                if name.endswith(".py"):
+                    path = os.path.join(folder, name)
+                    rel = os.path.relpath(path, self.ROOT).replace(os.sep, "/")
+                    with open(path, encoding="utf-8") as handle:
+                        source = handle.read()
+                    yield rel, source, ast.parse(source)
+
+    def test_only_the_restricted_children_import_a_document_parser(self) -> None:
+        import ast
+
+        for rel, _, tree in self.sources():
+            for node in ast.walk(tree):
+                names = ([a.name for a in node.names] if isinstance(node, ast.Import)
+                         else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
+                for name in names:
+                    if name.split(".")[0] in ("pymupdf", "fitz", "PIL"):
+                        with self.subTest(module=rel):
+                            self.assertIn(rel, self.PARSER_MODULES)
+
+    def test_an_in_process_parser_is_called_only_inside_its_module(self) -> None:
+        import ast
+
+        for rel, _, tree in self.sources():
+            module = rel[:-3].replace("/", ".")
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom) and node.module in self.IN_PROCESS and node.module != module:
+                    for alias in node.names:
+                        with self.subTest(module=rel, name=alias.name):
+                            self.assertNotIn(alias.name, self.IN_PROCESS[node.module])
+                if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+                    for owner, private in self.IN_PROCESS.items():
+                        if owner != module and node.value.id == owner.rsplit(".", 1)[1] and node.attr in private:
+                            with self.subTest(module=rel, name=node.attr):
+                                self.fail(f"{rel} calls {owner}.{node.attr} outside its restricted child")
+
+    def test_no_child_process_inherits_the_parent_environment(self) -> None:
+        import ast
+
+        for rel, source, tree in self.sources():
+            with self.subTest(module=rel):
+                self.assertNotIn("dict(os.environ)", source)
+            imports = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+            if "subprocess" in imports:
+                with self.subTest(module=rel):
+                    self.assertIn(rel, self.SUBPROCESS_MODULES)
+
+
+class CallerTests(unittest.TestCase):
+    """Each document parser goes through the restricted runner with its own bounds."""
+
+    def outcome(self, status: str, result=None, output=None):
+        return mock.patch.object(restricted_process, "run", return_value=restricted_process.Outcome(
+            status, result or {}, output))
+
+    def test_a_thumbnail_reads_only_its_pdf_within_its_bounds(self) -> None:
+        from backend.media import pdf_thumbnail
+
+        with self.outcome("timeout") as run:
+            found = pdf_thumbnail.render_bounded("/data/a.pdf", 3)
+        self.assertEqual(found.status, "failed")
+        self.assertEqual(run.call_args.args, ("backend.media.pdf_thumbnail", ["/data/a.pdf", "3", "0"]))
+        self.assertEqual(run.call_args.kwargs["reads"], ["/data/a.pdf"])
+        limits = run.call_args.kwargs["limits"]
+        self.assertEqual((limits.seconds, limits.output_bytes), (pdf_thumbnail.TIMEOUT_SECONDS, 16 * 1024 * 1024))
+        with self.outcome("unconfined"):
+            self.assertEqual(pdf_thumbnail.render_bounded("/data/a.pdf", 1).status, "unconfined")
+
+    def test_a_thumbnail_with_an_unknown_image_type_is_refused(self) -> None:
+        from backend.media import pdf_thumbnail
+
+        def run(module, args, **kwargs):
+            with open(kwargs["output_to"], "wb") as handle:
+                handle.write(b"<svg/>")
+            return restricted_process.Outcome("ok", {"subtype": "svg+xml"}, kwargs["output_to"])
+
+        with mock.patch.object(restricted_process, "run", side_effect=run):
+            self.assertEqual(pdf_thumbnail.render_bounded("/data/a.pdf", 1).status, "failed")
+
+    def test_an_image_is_decoded_only_in_a_child_that_reads_nothing_else(self) -> None:
+        from backend.media import person_image
+
+        with self.outcome("unconfined") as run:
+            self.assertIsNone(person_image.transcode_bounded(b"\x89PNG"))
+        self.assertEqual(run.call_args.kwargs["reads"], [])
+        self.assertEqual(run.call_args.kwargs["files"], {"source": b"\x89PNG"})
+        with self.outcome("ok", {"subtype": "webp"}) as run:
+            self.assertIsNone(person_image.transcode_bounded(b"x", "text/html"))
+        run.assert_not_called()
+
+    def test_page_labels_cannot_be_read_on_a_host_that_cannot_confine(self) -> None:
+        from backend.pdf import pdf_page_labels
+
+        with self.outcome("unconfined"), self.assertRaises(pdf_page_labels.PageLabelsUnavailable):
+            pdf_page_labels.read("/data/a.pdf")
+        with self.outcome("timeout"), self.assertRaises(pdf_page_labels.PageLabelsTimeout):
+            pdf_page_labels.read("/data/a.pdf")

@@ -26,7 +26,6 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
-from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
@@ -34,6 +33,7 @@ from backend.domain.annotations import annotation_commands
 from backend.domain.objects import replace
 from backend.domain.works import work_commands
 from backend.pdf import pdf_linearize
+from backend.runtime import restricted_process
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
 from tests import interaction_evidence, works_fixtures
 from tests.narrowing import require
@@ -90,21 +90,19 @@ class ReplaceContractTestCase(DeleteContractTestCase):
     @contextmanager
     def linearizing(self, linearized: bool) -> Iterator[None]:
         """Fix whether an upload gets a second, linearized object, whatever qpdf the machine has."""
-        run, found = pdf_linearize.subprocess.run, pdf_linearize.shutil.which
+        found = pdf_linearize.shutil.which
 
-        def qpdf(argv: list[str], **kwargs: Any) -> Any:
-            if argv[0] != _QPDF:  # the patch reaches every caller of subprocess.run
-                return run(argv, **kwargs)
-            with open(argv[3], "wb") as handle:
+        def qpdf(program: str, args: list[str], **kwargs: Any) -> restricted_process.Outcome:
+            with open(kwargs["output_to"], "wb") as handle:
                 handle.write(_LINEARIZED)
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
+            return restricted_process.Outcome("ok", {}, kwargs["output_to"], 0)
 
         def which(name: str, *args: Any, **kwargs: Any) -> Any:
             return _QPDF if name == "qpdf" else found(name, *args, **kwargs)
 
         with mock.patch.dict(os.environ, {"PRKS_PDF_LINEARIZE": "1" if linearized else "0"}), \
                 mock.patch.object(pdf_linearize.shutil, "which", which), \
-                mock.patch.object(pdf_linearize.subprocess, "run", qpdf):
+                mock.patch.object(pdf_linearize.restricted_process, "run_program", qpdf):
             yield
 
     def is_stored(self, name: str) -> bool:

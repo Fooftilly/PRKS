@@ -1,6 +1,7 @@
 """Person portrait URL validation, pinned fetch, and safe transcode.
 
 Remote portrait bytes never leave this module as something callers may serve.
+Pillow decodes them only in a restricted child (:func:`transcode_bounded`).
 Once DNS resolution returns, no connection/TLS/HTTP/body work happens past the
 original total deadline. Synchronous getaddrinfo itself cannot be interrupted.
 """
@@ -9,8 +10,11 @@ from __future__ import annotations
 
 import http.client
 import ipaddress
+import os
 import socket
 import ssl
+import sys
+import tempfile
 import time
 import warnings
 from dataclasses import dataclass
@@ -18,6 +22,7 @@ from email.message import Message
 from io import BytesIO
 from urllib.parse import urlsplit
 
+from backend.runtime import restricted_process
 from backend.runtime.performance import span as perf_span
 from backend.runtime.socket_deadline import SocketDeadlineWatchdog, close_socket, remaining
 
@@ -28,6 +33,8 @@ PRKS_PORTRAIT_MAX_SOURCE_PIXELS = 25_000_000
 PRKS_PORTRAIT_MAX_DIMENSION = 12_000
 PRKS_PORTRAIT_MAX_EDGE = 512
 PRKS_PORTRAIT_USER_AGENT = "PRKS/1.0 (person portrait cache)"
+PRKS_PORTRAIT_TRANSCODE_TIMEOUT_SECONDS = 20.0
+_SOURCE_NAME = "source"
 
 _ALLOWED_PIL_FORMATS = ("JPEG", "PNG", "WEBP", "GIF")
 _ALLOWED_PIL_FORMAT_SET = frozenset(_ALLOWED_PIL_FORMATS)
@@ -141,6 +148,30 @@ def identify_cached_portrait_subtype(body: bytes) -> str | None:
     return None
 
 
+def transcode_bounded(
+    raw: bytes, content_type: str | None = None, max_edge: int = PRKS_PORTRAIT_MAX_EDGE
+) -> tuple[bytes, str] | None:
+    """:func:`decode_and_transcode` in a restricted child that reads only its scratch.
+
+    None as well when the child fails, times out or the host cannot confine it.
+    """
+    if not raw or _content_type_rejected(content_type):
+        return None
+    with tempfile.TemporaryDirectory(prefix="prks-image-") as scratch:
+        target = os.path.join(scratch, "image")
+        outcome = restricted_process.run(
+            "backend.media.person_image", [str(int(max_edge))], reads=[],
+            files={_SOURCE_NAME: raw}, output_to=target,
+            limits=restricted_process.Limits(seconds=PRKS_PORTRAIT_TRANSCODE_TIMEOUT_SECONDS,
+                                              output_bytes=PRKS_PORTRAIT_MAX_DOWNLOAD_BYTES))
+        subtype = outcome.result.get("subtype")
+        if outcome.status != "ok" or outcome.output is None or subtype not in ("webp", "jpeg"):
+            return None
+        with open(target, "rb") as handle:
+            body = handle.read()
+    return (body, str(subtype)) if body else None
+
+
 def decode_and_transcode(
     raw: bytes, content_type: str | None = None, max_edge: int = PRKS_PORTRAIT_MAX_EDGE
 ) -> tuple[bytes, str] | None:
@@ -221,7 +252,7 @@ def _fetch_and_prepare_inner(url: str, max_edge: int) -> PortraitImage | None:
     if fetched is None:
         return None
     raw, content_type = fetched
-    encoded = decode_and_transcode(raw, content_type, max_edge)
+    encoded = transcode_bounded(raw, content_type, max_edge)
     if encoded is None:
         return None
     body, subtype = encoded
@@ -642,3 +673,30 @@ def _encode_jpeg(img) -> bytes | None:
         return out or None
     except Exception:
         return None
+
+
+def _child_main(argv: list[str]) -> int:
+    """``python -m backend.media.person_image MAX_EDGE``: ``_SOURCE_NAME`` in, ``OUTPUT_NAME`` out."""
+    try:
+        from PIL import Image, ImageOps  # noqa: F401
+
+        Image.init()
+    except Exception:
+        restricted_process.write_result({"unavailable": True})
+        return 0
+    if not restricted_process.confine_child():
+        return 0
+    with open(_SOURCE_NAME, "rb") as handle:
+        raw = handle.read()
+    encoded = decode_and_transcode(raw, None, int(argv[0]))
+    if encoded is None:
+        restricted_process.write_result({"failed": True})
+        return 0
+    with open(restricted_process.OUTPUT_NAME, "wb") as handle:
+        handle.write(encoded[0])
+    restricted_process.write_result({"subtype": encoded[1]})
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_child_main(sys.argv[1:]))

@@ -1,12 +1,12 @@
 """Time-bounded PDF text extraction in a child process (#1321).
 
 ``extract_pdf_bounded`` runs ``extract_pdf`` in ``python -m backend.pdf.pdf_text``
-and kills it after a timeout. A timeout or a child that leaves no result is a
+as a restricted child and kills it after a timeout. A timeout or a child that leaves no result is a
 per-PDF ``PDFTextExtractionError``, never an empty document; a child without
-PyMuPDF is ``PDFTextExtractorUnavailable`` so the job is retried.
+PyMuPDF, or a host that cannot confine it, is ``PDFTextExtractorUnavailable``
+so the job is retried.
 """
 
-import json
 import os
 import shutil
 import subprocess
@@ -16,6 +16,7 @@ from typing import Any
 from unittest import mock
 
 from backend.pdf import pdf_text
+from backend.runtime import restricted_process
 from backend.pdf.pdf_text import (
     PDFTextExtractionError,
     PDFTextExtractorUnavailable,
@@ -31,14 +32,10 @@ except ImportError:  # pragma: no cover - CI installs it
     HAVE_PYMUPDF = False
 
 
-def _child_writing(result: Any):
-    """A stand-in for ``subprocess.run`` whose child writes ``result`` (None: writes nothing)."""
-    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        if result is not None:
-            with open(os.path.join(kwargs["cwd"], "result.json"), "w", encoding="utf-8") as handle:
-                json.dump(result, handle)
-        return subprocess.CompletedProcess(argv, 0 if result is not None else -11)
-    return run
+def _child(status: str, result: Any = None):
+    """A stand-in for ``restricted_process.run`` that ends with ``status`` and ``result``."""
+    return mock.patch.object(pdf_text.restricted_process, "run",
+                             return_value=restricted_process.Outcome(status, result or {}))
 
 
 class BoundedExtractionTests(unittest.TestCase):
@@ -58,39 +55,33 @@ class BoundedExtractionTests(unittest.TestCase):
         # A real child: starting Python alone takes longer than this bound.
         self.assertEqual(self.reason(timeout=0.001), "extraction_timeout")
 
-    def test_the_timeout_is_always_passed_to_the_child(self) -> None:
-        with mock.patch.object(pdf_text.subprocess, "run", side_effect=_child_writing(
-                {"text": "x", "empty": False, "truncated": False})) as run:
-            extract_pdf_bounded(self.pdf)
-        self.assertEqual(run.call_args.kwargs["timeout"], pdf_text.EXTRACT_TIMEOUT_SECONDS)
+    def test_the_child_reads_only_the_pdf_within_the_timeout(self) -> None:
+        with _child("ok", {"text": "x", "empty": False, "truncated": False}) as run:
+            extract_pdf_bounded(self.pdf, max_chars=7)
+        self.assertEqual(run.call_args.args, ("backend.pdf.pdf_text", ["extract", self.pdf, "7"]))
+        self.assertEqual(run.call_args.kwargs["reads"], [self.pdf])
+        self.assertEqual(run.call_args.kwargs["limits"].seconds, pdf_text.EXTRACT_TIMEOUT_SECONDS)
 
     def test_a_child_that_leaves_no_result_is_failed_not_empty(self) -> None:
-        with mock.patch.object(pdf_text.subprocess, "run", side_effect=_child_writing(None)):
-            self.assertEqual(self.reason(), "extractor_crashed")
-
-    def test_a_result_past_the_byte_bound_is_not_read(self) -> None:
-        with mock.patch.object(pdf_text.subprocess, "run", side_effect=_child_writing(
-                {"text": "x" * 64, "empty": False, "truncated": False})), \
-                mock.patch.object(pdf_text, "_MAX_RESULT_BYTES", 32), \
-                mock.patch.object(pdf_text.json, "load", side_effect=AssertionError("read")):
+        with _child("crashed"):
             self.assertEqual(self.reason(), "extractor_crashed")
 
     def test_a_child_without_pymupdf_means_the_extractor_is_unavailable(self) -> None:
-        with mock.patch.object(pdf_text.subprocess, "run", side_effect=_child_writing({"unavailable": True})):
-            with self.assertRaises(PDFTextExtractorUnavailable):
-                extract_pdf_bounded(self.pdf)
+        with _child("ok", {"unavailable": True}), self.assertRaises(PDFTextExtractorUnavailable):
+            extract_pdf_bounded(self.pdf)
+
+    def test_a_host_that_cannot_confine_the_child_cannot_extract(self) -> None:
+        with _child("unconfined"), self.assertRaises(PDFTextExtractorUnavailable):
+            extract_pdf_bounded(self.pdf)
 
     def test_a_child_error_keeps_its_reason(self) -> None:
-        with mock.patch.object(pdf_text.subprocess, "run", side_effect=_child_writing({"error": "FileDataError"})):
+        with _child("ok", {"error": "FileDataError"}):
             self.assertEqual(self.reason(), "FileDataError")
 
-    def test_the_child_argv_has_no_shell_and_names_this_module(self) -> None:
-        with mock.patch.object(pdf_text.subprocess, "run", side_effect=_child_writing(
-                {"text": "", "empty": True, "truncated": False})) as run:
-            extract_pdf_bounded(self.pdf, max_chars=7)
-        argv = run.call_args.args[0]
-        self.assertEqual(argv[1:], ["-m", "backend.pdf.pdf_text", "extract", self.pdf, "7"])
-        self.assertNotIn("shell", run.call_args.kwargs)
+    def test_comparison_and_names_answer_unknown_when_the_host_cannot_confine(self) -> None:
+        with _child("unconfined"):
+            self.assertFalse(same_pages_bounded(self.pdf, self.pdf, 30))
+            self.assertIsNone(pdf_text.annotation_names_bounded(self.pdf, 30))
 
 
 @unittest.skipUnless(HAVE_PYMUPDF, "PyMuPDF is not installed")

@@ -65,7 +65,7 @@ flowchart LR
   subgraph Host["Server host"]
     WEB["serve: Uvicorn + dispatch\n(admission, routes)"]
     WRK["worker: job runner"]
-    CHILD["child processes:\nPyMuPDF text, page labels, qpdf"]
+    CHILD["restricted children (TB10):\nMuPDF text, page labels, thumbnails,\nPillow images, qpdf"]
     ADM["admin / migrate CLI"]
     ROOT[("data root:\nmanaged PDFs, derived caches,\nbackups, logs")]
   end
@@ -98,6 +98,7 @@ Trust boundaries:
 | TB7 | Host operator to PRKS | Admin CLI, environment, secrets files, data root, backups. |
 | TB8 | Supply chain to PRKS | Dependencies, base images, GitHub Actions, development agents. |
 | TB9 | Library to Library | Rows of different Libraries in one database (one Library per instance today). |
+| TB10 | Parent to restricted child | One child process per document job (`backend/runtime/restricted_process.py`). Landlock, seccomp and resource limits; a minimal environment; inputs read only, output only in its scratch; only the parent publishes. A host that cannot confine the child refuses to parse (fail closed). |
 
 ### 3.2 Planned functionality in 1.0 scope
 
@@ -185,11 +186,11 @@ Argon2id parameter changes need the timing review in
 | Backup restore upload | Owner | 64 GiB (`PRKS_BACKUP_MAX_UPLOAD_BYTES`) | ZIP structure, manifest, hashes | `archive.py` `Limits`: entries, uncompressed size, ratio, free space; never extracted |
 | CSL style import | Owner | 1 MiB, 50 styles | XML, DTD refused, CSL 1.0 | `custom_citation_styles.py` |
 | BibTeX and RIS import | Editor | Field limits (#370) | Parser | `backend/domain/works/` |
-| PDF text extraction | Worker | 300 s wall time, 2 M characters | MuPDF | Child process, environment inherited (T-DOC-2) |
-| PDF native page labels | Worker and web | Timeout | MuPDF | Child process |
-| PDF linearization | Worker | `QPDF_TIMEOUT_SECONDS` | qpdf | Child process, fixed argv |
-| PDF thumbnail render | Web request thread | Scale clamp only; no deadline, no memory bound | MuPDF | In the web process (T-DOC-1) |
-| Remote image | Editor (fill), reader (uncached) | 8 MiB, 25 Mpx, 12 000 px edge | Content type and Pillow format allowlist | In the web process; re-encoded to WebP or JPEG |
+| PDF text extraction | Worker | 300 s wall time, 2 M characters, 2 GiB address space | MuPDF | Restricted child (TB10) |
+| PDF native page labels | Worker and web | 30 s, 2 GiB address space | MuPDF | Restricted child (TB10); output in its scratch |
+| PDF linearization | Worker | `QPDF_TIMEOUT_SECONDS`, 2 GiB address space | qpdf | Restricted child (TB10), fixed argv; qpdf is the only program it may run |
+| PDF thumbnail render | Web, on a cache miss | Scale clamp, 20 s, 2 GiB address space, 16 MiB image | MuPDF, Pillow | Restricted child (TB10); the web process only reads the image |
+| Remote image | Editor (fill), reader (uncached) | 8 MiB, 25 Mpx, 12 000 px edge, 20 s | Content type and Pillow format allowlist | Fetched by the web process; decoded and re-encoded to WebP or JPEG in a restricted child (TB10) |
 | Requests waiting for a thread | Anyone | `PRKS_HTTP_THREADS` x 8, then 503 | | `asgi.py` |
 | Login attempts | Anyone | 5 per account, 20 per address, 5 per device in 15 min | | `login_limiter.py` |
 
@@ -274,20 +275,20 @@ exception on a recorded date; none so far), **Planned** (feature not built).
 
 | Id | STRIDE | Threat | Mitigation in code | Verification | Status | Owner |
 | --- | --- | --- | --- | --- | --- | --- |
-| T-DOC-1 | D, E | A crafted PDF hangs or exploits MuPDF in the web process (thumbnail) | Scale clamp | None | Open | #1785 |
-| T-DOC-2 | E, I | A parser child compromise reads secrets | Children have a timeout, no shell, a scratch directory; they inherit the full environment, including `PRKS_DATABASE_URL` | Code review | Open | #1785 |
+| T-DOC-1 | D, E | A crafted PDF hangs or exploits MuPDF in the web process (thumbnail) | Rendering runs in a restricted child (TB10) with time, memory, file-size and open-file limits; at most one child per CPU per process; no host can parse without the boundary (fail closed) | `tests/test_restricted_process.py`, `tests/pg/test_server_api_files.py` | Mitigated | |
+| T-DOC-2 | E, I | A parser child compromise reads secrets | Restricted child (TB10): a minimal environment with no PRKS setting; Landlock allows reading only its inputs and the Python code directories, writing only its scratch; seccomp refuses sockets, new programs and processes, tracing and signals to other processes | `tests/test_restricted_process.py` (probe child; each control fails the test when removed); guard tests in the same module | Mitigated | |
 | T-DOC-3 | D | Decompression bomb in an image | Pillow bomb check as error, pixel and edge limits, re-encode | `tests/test_person_image_fetch.py` | Mitigated | |
 | T-DOC-4 | T, D | Hostile backup archive (zip slip, bomb, link, duplicate) | Never extracted; name normalization; entry, size and ratio limits; manifest hashes | `tests/pg/test_restore_staging.py`, `INV-BACKUP-001` | Mitigated | |
 | T-DOC-5 | T | Restore of a backup that a third party altered | SHA-256 manifest detects accident only; owner-only restore | Review | Proposed exception (E7) | |
 | T-DOC-6 | E | XXE or entity expansion in CSL import | DTD declarations refused; stdlib parser resolves no external entity | Code review | Mitigated | |
-| T-DOC-7 | T | Known malware passed on to other members | None | None | Open (evaluation) | #1785 |
+| T-DOC-7 | T | Known malware passed on to other members | None. Evaluation: `asvs-verification.md` §4 (E13) | None | Proposed exception (E13) | #1785 |
 
 ### 6.7 Planned OCR and LaTeX (TB4)
 
 | Id | STRIDE | Threat | Required control | Status | Owner |
 | --- | --- | --- | --- | --- | --- |
-| T-OCR-1 | D, E | Hostile image or PDF exploits the OCR engine | Same restricted processor as T-DOC-1; no network, no secrets, memory and time limits | Planned | #1704, #1785 |
-| T-TEX-1 | E | TeX `\write18` or `--shell-escape` runs commands | Shell escape off with an empty restricted-command allowlist; restricted `openin`/`openout`; no `latexmkrc` from the project; isolated processor | Planned | #1707, #1785 |
+| T-OCR-1 | D, E | Hostile image or PDF exploits the OCR engine | MUST run in the restricted child (TB10, `backend/runtime/restricted_process.py`) | Planned | #1704 |
+| T-TEX-1 | E | TeX `\write18` or `--shell-escape` runs commands | Shell escape off with an empty restricted-command allowlist; restricted `openin`/`openout`; no `latexmkrc` from the project; restricted child (TB10) | Planned | #1707 |
 | T-TEX-2 | I | TeX reads host files (`\input{/etc/...}`) | Confined working directory; `openin_any=p` | Planned | #1707 |
 | T-TEX-3 | D | Infinite loop or huge output | Time, output and page limits | Planned | #1707 |
 
@@ -349,7 +350,7 @@ V9 and V10 become applicable then.
 | --- | --- | --- | --- |
 | A1 | Internet attacker sprays common passwords at a D4 instance | T-AUTH-1, T-AUTH-3 | Slowed by limits; new passwords are 15 or more characters and not on the breached list. A password set before the policy stays until changed |
 | A2 | Former editor keeps using an old browser tab | T-AUTHZ-3 | Refused at the next command once the membership is gone; no UI to remove it (#1791) |
-| A3 | Editor uploads a PDF that loops MuPDF in the thumbnail renderer | T-DOC-1 | Holds a request thread; repeated requests exhaust the pool |
+| A3 | Editor uploads a PDF that loops MuPDF in the thumbnail renderer | T-DOC-1 | The child is killed at 20 s; the card shows no thumbnail; concurrent renders wait for a free child slot |
 | A4 | Editor names `http://169.254.169.254/` as a portrait URL | T-OUT-1 | Refused |
 | A5 | Owner restores a backup received from someone else | T-BAK-2, T-DOC-5 | No accounts injected; content is trusted as the owner's choice |
 | A6 | Next person at a library computer opens PRKS | T-OFF-1, T-SES-4 | Session may still be live (up to 7 days unused, 30 days at most) if nobody signed out; the owner can sign it out from another browser; offline copy present |
@@ -357,7 +358,7 @@ V9 and V10 become applicable then.
 | A8 | Cross-site form posts to `/api/works` | T-SES-6 | Refused (403 `origin_not_allowed`) |
 | A9 | SQL flaw in a new query | T-DB-1, T-AUTHZ-5 | Bound parameters stop injection; if a flaw existed, the owner role could disable RLS |
 | A10 | Caching reverse proxy configured by the operator | T-WEB-3 | Thumbnails may be stored and served to others |
-| A11 | Compromised parser child | T-DOC-2 | Reads the database URL from its environment |
+| A11 | Compromised parser child | T-DOC-2 | Holds no secret; cannot read other files, open sockets, start programs or signal other processes |
 | A12 | Crafted `.tex` project in a LaTeX compile | T-TEX-1, T-TEX-2 | Planned control |
 | A13 | Prompt-injected issue text asks an agent to widen permissions | T-SUP-4 | Policy refuses; enforced by maintainer review |
 
@@ -368,8 +369,9 @@ supported one. The full ranked work list is `asvs-verification.md` §5.
 
 1. Single-factor passwords on an Internet-facing instance (T-AUTH-4). The
    password policy, change and reset (T-AUTH-3, T-AUTH-7) are in place.
-2. Native document parsers in privileged processes (T-DOC-1, T-DOC-2),
-   before OCR and LaTeX add more (T-OCR-1, T-TEX-*).
+2. Native document parsers (MuPDF, Pillow, qpdf) are memory-unsafe code.
+   They run only in restricted children (T-DOC-1, T-DOC-2); OCR and LaTeX
+   MUST use the same boundary (T-OCR-1, T-TEX-*).
 3. Session lifecycle on shared devices (T-SES-3, T-SES-4, T-OFF-1).
 4. Runtime database role can turn RLS off (T-AUTHZ-5).
 5. No security event trail (T-LOG-2).

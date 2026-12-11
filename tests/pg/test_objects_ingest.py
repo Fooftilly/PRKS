@@ -20,11 +20,11 @@ import os
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from types import SimpleNamespace
 from typing import Any, Optional
 from unittest import mock
 
 from backend.pdf import pdf_linearize
+from backend.runtime import restricted_process
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import ingest, lifecycle
 from backend.domain.objects.ingest import IngestedPdf
@@ -56,18 +56,20 @@ class IngestTestCase(ObjectsTestCase):
         patches = [
             mock.patch.dict(os.environ, {"PRKS_PDF_LINEARIZE": "1"}),
             mock.patch.object(pdf_linearize.shutil, "which", return_value="/usr/bin/qpdf"),
-            mock.patch.object(pdf_linearize.subprocess, "run", self.fake_qpdf),
+            mock.patch.object(pdf_linearize.restricted_process, "run_program", self.fake_qpdf),
         ]
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
 
-    def fake_qpdf(self, argv: list[str], **_: Any) -> SimpleNamespace:
+    def fake_qpdf(self, program: str, args: list[str], **kwargs: Any) -> restricted_process.Outcome:
         self.qpdf_runs += 1
+        written = None
         if self.qpdf_exit == 0:
-            with open(argv[3], "wb") as handle:
+            written = kwargs["output_to"]
+            with open(written, "wb") as handle:
                 handle.write(LINEARIZED)
-        return SimpleNamespace(returncode=self.qpdf_exit, stdout="", stderr="")
+        return restricted_process.Outcome("ok", {}, written, self.qpdf_exit)
 
     def ingest(self, data: bytes = RAW, name: str = "paper.pdf") -> IngestedPdf:
         return ingest.store_pdf(self.objects, name, writer(data))

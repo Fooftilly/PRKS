@@ -1,8 +1,8 @@
 import logging
 import os
 import shutil
-import subprocess
 
+from backend.runtime import restricted_process
 from backend.runtime.log_safety import safe_error_type, safe_log_label
 from backend.runtime.performance import span as perf_span
 
@@ -70,28 +70,27 @@ def _qpdf(ctx: str) -> tuple[str | None, str]:
 
 
 def _run_qpdf(qpdf: str, src_path: str, dst_path: str, ctx: str) -> str:
-    """Run ``qpdf --linearize src dst``: ``ok``, ``qpdf-warnings``, ``qpdf-failed`` or ``qpdf-timeout`` (logged)."""
-    try:
-        proc = subprocess.run(
-            [qpdf, "--linearize", src_path, dst_path],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            check=False,
-            timeout=QPDF_TIMEOUT_SECONDS,
-        )
-    except subprocess.TimeoutExpired:
-        # subprocess.run has already killed and reaped qpdf.
+    """Run ``qpdf --linearize src dst`` restricted to ``src``: ``ok``, ``qpdf-warnings``,
+    ``qpdf-failed``, ``qpdf-timeout`` or ``unconfined`` (logged)."""
+    source = os.path.abspath(src_path)
+    proc = restricted_process.run_program(
+        qpdf, ["--linearize", source, restricted_process.OUTPUT_NAME], reads=[source],
+        output_to=os.path.abspath(dst_path),
+        limits=restricted_process.Limits(seconds=QPDF_TIMEOUT_SECONDS))
+    if proc.status == "timeout":
         LOGGER.warning(
             "pdf_linearize_timeout context=%s timeout_seconds=%s",
             ctx,
             QPDF_TIMEOUT_SECONDS,
         )
         return "qpdf-timeout"
+    if proc.status == "unconfined":
+        LOGGER.warning("pdf_linearize_unconfined context=%s", ctx)
+        return "unconfined"
     if proc.returncode == QPDF_WARNINGS_EXIT:
         LOGGER.info("pdf_linearize_warnings context=%s", ctx)
         return "qpdf-warnings"
-    if proc.returncode != 0:
+    if proc.returncode != 0 or proc.output is None:
         LOGGER.warning(
             "pdf_linearize_failed context=%s exit_code=%s",
             ctx,
@@ -122,10 +121,12 @@ def linearize_pdf_to(src_path: str, dst_path: str, *, context: str = "") -> tupl
     under a new key through its ``StorageBackend``, which makes it durable,
     so nothing is synced here. Reasons, with (written) in front: (False)
     ``disabled`` / ``missing-qpdf`` / ``missing-file`` / ``qpdf-failed`` /
-    ``qpdf-warnings`` / ``qpdf-timeout`` / ``error``; (True) ``ok`` /
+    ``qpdf-warnings`` / ``qpdf-timeout`` / ``unconfined`` / ``error``; (True) ``ok`` /
     ``ok-repaired``. A timed-out qpdf is killed after
     ``QPDF_TIMEOUT_SECONDS``; its partial output is scratch the caller
-    discards. A qpdf that exits 3 (warnings) gives ``ok-repaired`` when its
+    discards. qpdf runs confined (``restricted_process.run_program``): it may
+    read only the source and write only its scratch; a host that cannot
+    confine it keeps the source (``unconfined``). A qpdf that exits 3 (warnings) gives ``ok-repaired`` when its
     copy shows the source's content unchanged (``same_pages_bounded``), else
     ``qpdf-warnings``.
     """

@@ -1,0 +1,413 @@
+"""Restricted child processes for untrusted documents and images (#1785).
+
+A parser of an untrusted file (MuPDF, Pillow) runs in a fresh child process,
+one per job. The parent (:func:`run`) gives the child a minimal environment,
+a new session and a fresh scratch directory, kills the whole process group at
+the deadline, and reads one bounded JSON result from the scratch. The child
+imports what it needs, then calls :func:`confine` before it opens the
+untrusted file. From then on the kernel holds it to:
+
+- Landlock: read the named input files and the Python code directories
+  (standard library, installed packages) only; read and write inside the
+  scratch only; no other file, directory, device or ``/proc`` entry. Where the
+  kernel supports it, no TCP and no signal or abstract socket outside itself.
+- seccomp: no sockets, no new programs or processes (threads are allowed), no
+  tracing, no namespaces, mounts, BPF, keyrings, ``io_uring`` or signals to
+  other processes.
+- Resource limits: address space, CPU time, file size, open files, no core.
+
+Confinement fails closed: a host without Landlock or libseccomp gets
+:class:`ConfinementUnavailable` in the child, and the parent reports
+``unconfined``. Nothing parses the file without the boundary.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import ctypes.util
+import errno
+import glob
+import json
+import os
+import platform
+import shutil
+import signal
+import subprocess  # nosec B404 - runs this package's own modules, no shell
+import sys
+import sysconfig
+import tempfile
+import threading
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Optional, Sequence
+
+_PACKAGE_ROOT = str(Path(__file__).resolve().parents[2])
+RESULT_NAME = "result.json"
+OUTPUT_NAME = "output"
+_SPEC_ENV = "PRKS_RESTRICTED_SPEC"
+# Each child may hold Limits.memory_bytes; a burst of requests waits here instead of exhausting memory.
+_SLOTS = threading.BoundedSemaphore(max(2, os.cpu_count() or 2))
+
+# Landlock ABI (include/uapi/linux/landlock.h).
+_SYS_LANDLOCK_CREATE_RULESET = 444
+_SYS_LANDLOCK_ADD_RULE = 445
+_SYS_LANDLOCK_RESTRICT_SELF = 446
+_LANDLOCK_CREATE_RULESET_VERSION = 1
+_LANDLOCK_RULE_PATH_BENEATH = 1
+_FS_EXECUTE = 1 << 0
+_FS_WRITE_FILE = 1 << 1
+_FS_READ_FILE = 1 << 2
+_FS_READ_DIR = 1 << 3
+_FS_TRUNCATE = 1 << 14
+_FS_IOCTL_DEV = 1 << 15
+_NET_BIND_TCP = 1 << 0
+_NET_CONNECT_TCP = 1 << 1
+_SCOPE_ABSTRACT_UNIX_SOCKET = 1 << 0
+_SCOPE_SIGNAL = 1 << 1
+_PR_SET_NO_NEW_PRIVS = 38
+
+# libseccomp (seccomp.h).
+_SCMP_ACT_ALLOW = 0x7FFF0000
+_SCMP_ACT_ERRNO = 0x00050000
+_SCMP_CMP_NE = 1
+_SCMP_CMP_MASKED_EQ = 7
+_CLONE_THREAD = 0x00010000
+
+_DENIED_SYSCALLS = (
+    "socket", "socketpair", "connect", "bind", "listen", "accept", "accept4",
+    "execve", "execveat", "fork", "vfork",
+    "ptrace", "process_vm_readv", "process_vm_writev", "pidfd_open", "pidfd_getfd",
+    "pidfd_send_signal", "tkill", "rt_sigqueueinfo", "rt_tgsigqueueinfo",
+    "mount", "umount2", "pivot_root", "chroot", "unshare", "setns",
+    "open_tree", "move_mount", "fsopen", "fsconfig", "fsmount", "fspick", "mount_setattr",
+    "bpf", "perf_event_open", "keyctl", "add_key", "request_key", "userfaultfd",
+    "io_uring_setup", "io_uring_enter", "io_uring_register",
+    "init_module", "finit_module", "delete_module", "kexec_load", "kexec_file_load",
+    "name_to_handle_at", "open_by_handle_at", "personality", "quotactl", "syslog",
+)
+# A missing name on this architecture (fork on aarch64) is skipped.
+
+
+class ConfinementUnavailable(Exception):
+    """The kernel or the system libraries cannot confine this child."""
+
+
+@dataclass(frozen=True)
+class Limits:
+    """Per-child bounds. ``seconds`` is wall time; CPU time is held a little above it."""
+
+    seconds: float
+    memory_bytes: int = 2 * 1024 * 1024 * 1024
+    output_bytes: int = 256 * 1024 * 1024
+    open_files: int = 64
+    result_bytes: int = 32 * 1024 * 1024
+
+
+@dataclass
+class Outcome:
+    """``status`` is ``ok``, ``timeout``, ``crashed`` or ``unconfined``.
+
+    ``output`` is where the child's output file was moved, when the call asked
+    for one and the child wrote it.
+    """
+
+    status: str
+    result: dict[str, Any] = field(default_factory=dict)
+    output: Optional[str] = None
+    returncode: Optional[int] = None
+
+
+def child_environment() -> dict[str, str]:
+    """The whole environment of a restricted child: no secret, no PRKS setting."""
+    env = {"PYTHONPATH": _PACKAGE_ROOT, "LC_ALL": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
+    if os.environ.get("PATH"):
+        env["PATH"] = os.environ["PATH"]
+    return env
+
+
+def _set_limits(limits: Limits) -> None:
+    import resource
+
+    cpu = int(limits.seconds) + 5
+    resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
+    resource.setrlimit(resource.RLIMIT_AS, (limits.memory_bytes, limits.memory_bytes))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (limits.output_bytes, limits.output_bytes))
+    resource.setrlimit(resource.RLIMIT_NOFILE, (limits.open_files, limits.open_files))
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
+
+class _RulesetAttr(ctypes.Structure):
+    _fields_ = [("handled_access_fs", ctypes.c_uint64), ("handled_access_net", ctypes.c_uint64),
+                ("scoped", ctypes.c_uint64)]
+
+
+class _PathBeneathAttr(ctypes.Structure):
+    _layout_ = "ms"
+    _pack_ = 1
+    _fields_ = [("allowed_access", ctypes.c_uint64), ("parent_fd", ctypes.c_int32)]
+
+
+def _fs_rights(abi: int) -> int:
+    rights = (1 << 13) - 1
+    if abi >= 2:
+        rights |= 1 << 13  # REFER
+    if abi >= 3:
+        rights |= _FS_TRUNCATE
+    if abi >= 5:
+        rights |= _FS_IOCTL_DEV
+    return rights
+
+
+def _code_dirs() -> list[str]:
+    """The Python standard library and installed packages: code only, read for lazy imports."""
+    paths = sysconfig.get_paths()
+    found = {os.path.realpath(paths[name]) for name in ("stdlib", "platstdlib", "purelib", "platlib")
+             if paths.get(name) and os.path.isdir(paths[name])}
+    return sorted(found)
+
+
+def _program_dirs() -> list[str]:
+    """System directories a native program loads its shared libraries from: read only."""
+    found = {os.path.realpath(p) for p in ("/usr", "/lib", "/lib64", "/etc/ld.so.cache") if os.path.exists(p)}
+    return sorted(found)
+
+
+def _dynamic_loaders() -> list[str]:
+    """The ELF interpreters the kernel opens, with execute access, to start a dynamic program."""
+    return sorted({os.path.realpath(p) for pattern in ("/lib64/ld-linux*.so*", "/lib/ld-linux*.so*",
+                                                        "/lib/ld-musl-*.so*")
+                   for p in glob.glob(pattern)})
+
+
+def _landlock(reads: Sequence[str], scratch: str, program: Optional[str]) -> None:
+    libc = ctypes.CDLL(None, use_errno=True)
+    syscall = libc.syscall
+    syscall.restype = ctypes.c_long
+    abi = syscall(_SYS_LANDLOCK_CREATE_RULESET, None, ctypes.c_size_t(0),
+                  ctypes.c_uint32(_LANDLOCK_CREATE_RULESET_VERSION))
+    if abi < 1:
+        raise ConfinementUnavailable("landlock")
+    fs = _fs_rights(abi)
+    attr = _RulesetAttr(fs, (_NET_BIND_TCP | _NET_CONNECT_TCP) if abi >= 4 else 0,
+                        (_SCOPE_ABSTRACT_UNIX_SOCKET | _SCOPE_SIGNAL) if abi >= 6 else 0)
+    size = 24 if abi >= 6 else 16 if abi >= 4 else 8
+    ruleset = syscall(_SYS_LANDLOCK_CREATE_RULESET, ctypes.byref(attr), ctypes.c_size_t(size),
+                      ctypes.c_uint32(0))
+    if ruleset < 0:
+        raise ConfinementUnavailable("landlock")
+    try:
+        scratch_rights = fs & ~(_FS_EXECUTE | _FS_IOCTL_DEV)
+        code = [(p, _FS_READ_FILE | _FS_READ_DIR) for p in _code_dirs()]
+        if program is not None:
+            code += [(p, _FS_READ_FILE | (_FS_READ_DIR if os.path.isdir(p) else 0)) for p in _program_dirs()]
+            code += [(p, _FS_READ_FILE | _FS_EXECUTE) for p in [program, *_dynamic_loaders()]]
+        for path, allowed in [(p, _FS_READ_FILE) for p in reads] + code + [(scratch, scratch_rights)]:
+            fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
+            try:
+                rule = _PathBeneathAttr(allowed, fd)
+                if syscall(_SYS_LANDLOCK_ADD_RULE, ctypes.c_int(ruleset),
+                           ctypes.c_int(_LANDLOCK_RULE_PATH_BENEATH), ctypes.byref(rule),
+                           ctypes.c_uint32(0)) != 0:
+                    raise ConfinementUnavailable("landlock")
+            finally:
+                os.close(fd)
+        if libc.prctl(_PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
+            raise ConfinementUnavailable("no_new_privs")
+        if syscall(_SYS_LANDLOCK_RESTRICT_SELF, ctypes.c_int(ruleset), ctypes.c_uint32(0)) != 0:
+            raise ConfinementUnavailable("landlock")
+    finally:
+        os.close(ruleset)
+
+
+class _ArgCmp(ctypes.Structure):
+    _fields_ = [("arg", ctypes.c_uint), ("op", ctypes.c_int),
+                ("datum_a", ctypes.c_uint64), ("datum_b", ctypes.c_uint64)]
+
+
+def _seccomp_filter(may_exec: bool) -> Callable[[], None]:
+    """The seccomp filter, built now; the returned call loads it.
+
+    Building loads libseccomp, which needs files Landlock will hide.
+    """
+    name = ctypes.util.find_library("seccomp")
+    if not name:
+        raise ConfinementUnavailable("seccomp")
+    try:
+        lib = ctypes.CDLL(name, use_errno=True)
+    except OSError:
+        raise ConfinementUnavailable("seccomp") from None
+    lib.seccomp_init.restype = ctypes.c_void_p
+    lib.seccomp_init.argtypes = [ctypes.c_uint32]
+    lib.seccomp_syscall_resolve_name.argtypes = [ctypes.c_char_p]
+    lib.seccomp_rule_add_array.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int,
+                                           ctypes.c_uint, ctypes.POINTER(_ArgCmp)]
+    lib.seccomp_load.argtypes = [ctypes.c_void_p]
+    lib.seccomp_release.argtypes = [ctypes.c_void_p]
+    ctx = lib.seccomp_init(_SCMP_ACT_ALLOW)
+    if not ctx:
+        raise ConfinementUnavailable("seccomp")
+    deny = _SCMP_ACT_ERRNO | errno.EPERM
+
+    def rule(syscall: str, action: int, *cmps: _ArgCmp) -> None:
+        number = lib.seccomp_syscall_resolve_name(syscall.encode())
+        if number < 0:
+            return
+        array = (_ArgCmp * len(cmps))(*cmps) if cmps else None
+        if lib.seccomp_rule_add_array(ctx, action, number, len(cmps), array) != 0:
+            raise ConfinementUnavailable("seccomp")
+
+    def load() -> None:
+        try:
+            if lib.seccomp_load(ctx) != 0:
+                raise ConfinementUnavailable("seccomp")
+        finally:
+            lib.seccomp_release(ctx)
+
+    try:
+        for syscall in _DENIED_SYSCALLS:
+            # Landlock lets only the named program run.
+            if not (may_exec and syscall in ("execve", "execveat")):
+                rule(syscall, deny)
+        rule("clone", deny, _ArgCmp(0, _SCMP_CMP_MASKED_EQ, _CLONE_THREAD, 0))
+        # clone3 passes its flags in memory a filter cannot read; glibc falls back to clone.
+        rule("clone3", _SCMP_ACT_ERRNO | errno.ENOSYS)
+        own = os.getpid()
+        rule("kill", deny, _ArgCmp(0, _SCMP_CMP_NE, own, 0))
+        rule("tgkill", deny, _ArgCmp(0, _SCMP_CMP_NE, own, 0))
+    except BaseException:
+        lib.seccomp_release(ctx)
+        raise
+    return load
+
+
+def confine(reads: Sequence[str], limits: Limits, program: Optional[str] = None) -> None:
+    """Hold this process to ``reads`` (read only) and its working directory (the scratch).
+
+    Call after every import the child needs and before it opens an untrusted
+    file. With ``program``, that one native program may be executed (with
+    read access to the system library directories). Raises
+    :class:`ConfinementUnavailable` when the host cannot do it.
+    """
+    if platform.system() != "Linux":
+        raise ConfinementUnavailable("platform")
+    load_seccomp = _seccomp_filter(program is not None)
+    _set_limits(limits)
+    _landlock([os.path.abspath(p) for p in reads], os.getcwd(), program)
+    load_seccomp()
+
+
+def run(module: str, args: Sequence[str], *, reads: Sequence[str], limits: Limits,
+        files: Optional[dict[str, bytes]] = None, output_to: Optional[str] = None) -> Outcome:
+    """Run ``python -m module *args`` as a restricted child.
+
+    ``reads`` are the only files the child may read besides its scratch;
+    ``files`` are written into the scratch first. The child finds its limits
+    and reads through :func:`child_spec`. With ``output_to`` the child's
+    ``OUTPUT_NAME`` file is moved to that path, named in :attr:`Outcome.output`.
+    Only the parent publishes anything. At most one child per CPU (at least
+    two) runs at a time in this process; a call waits for a free slot.
+    """
+    return _spawn(["-m", module, *args], reads, limits, files, output_to, program=None)
+
+
+def run_program(program: str, args: Sequence[str], *, reads: Sequence[str], limits: Limits,
+                output_to: Optional[str] = None) -> Outcome:
+    """Run the native ``program`` with ``args`` under the same confinement.
+
+    The child confines itself, then executes ``program``, the only file it
+    may execute. ``OUTPUT_NAME`` in ``args`` names the scratch output. The
+    status is ``ok`` whatever the exit code, which is in
+    :attr:`Outcome.returncode`.
+    """
+    program = os.path.realpath(program)
+    return _spawn(["-m", __name__, "exec", program, *args], reads, limits, None, output_to, program=program)
+
+
+def _spawn(argv: Sequence[str], reads: Sequence[str], limits: Limits, files: Optional[dict[str, bytes]],
+           output_to: Optional[str], program: Optional[str]) -> Outcome:
+    with _SLOTS, tempfile.TemporaryDirectory(prefix="prks-restricted-") as scratch:
+        for name, data in (files or {}).items():
+            with open(os.path.join(scratch, name), "wb") as handle:
+                handle.write(data)
+        env = child_environment()
+        env[_SPEC_ENV] = json.dumps({"reads": [os.path.abspath(p) for p in reads],
+                                     "seconds": limits.seconds, "memory": limits.memory_bytes,
+                                     "output": limits.output_bytes, "files": limits.open_files})
+        proc = subprocess.Popen(  # nosec B603 - fixed argv, no shell
+            [sys.executable, *argv],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            cwd=scratch, env=env, start_new_session=True,
+        )
+        try:
+            proc.wait(timeout=limits.seconds)
+        except BaseException as exc:
+            # The group is killed while its leader is unreaped, so its id cannot name another group.
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait()
+            if isinstance(exc, subprocess.TimeoutExpired):
+                return Outcome("timeout")
+            raise
+        result = _read_result(scratch, limits.result_bytes)
+        if result is not None and result.get("unconfined"):
+            return Outcome("unconfined")
+        if program is None and result is None:
+            return Outcome("crashed", returncode=proc.returncode)
+        output = None
+        produced = os.path.join(scratch, OUTPUT_NAME)
+        if output_to is not None and os.path.isfile(produced):
+            output = shutil.move(produced, output_to)
+        return Outcome("ok", result or {}, output, proc.returncode)
+
+
+def _read_result(scratch: str, limit: int) -> Optional[dict[str, Any]]:
+    path = os.path.join(scratch, RESULT_NAME)
+    try:
+        if os.path.getsize(path) > limit:
+            return None
+        with open(path, encoding="utf-8") as handle:
+            result = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    return result if isinstance(result, dict) else None
+
+
+def child_spec() -> tuple[list[str], Limits]:
+    """In the child: the reads and limits its parent set."""
+    spec = json.loads(os.environ[_SPEC_ENV])
+    return list(spec["reads"]), Limits(seconds=float(spec["seconds"]), memory_bytes=int(spec["memory"]),
+                                       output_bytes=int(spec["output"]), open_files=int(spec["files"]))
+
+
+def write_result(result: dict[str, Any]) -> None:
+    """In the child: the one JSON result the parent reads after exit."""
+    with open(RESULT_NAME, "w", encoding="utf-8") as handle:
+        json.dump(result, handle)
+
+
+def confine_child() -> bool:
+    """In the child: confine with the parent's spec; False (and an ``unconfined`` result) when impossible."""
+    reads, limits = child_spec()
+    try:
+        confine(reads, limits)
+    except ConfinementUnavailable:
+        write_result({"unconfined": True})
+        return False
+    return True
+
+
+def _exec_main(argv: list[str]) -> int:
+    """``python -m backend.runtime.restricted_process exec PROGRAM ARGS...``: confine, then become PROGRAM."""
+    reads, limits = child_spec()
+    try:
+        confine(reads, limits, program=argv[0])
+    except ConfinementUnavailable:
+        write_result({"unconfined": True})
+        return 0
+    os.execv(argv[0], argv)  # nosec B606 - the one program Landlock lets this child run
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["exec"]:
+    sys.exit(_exec_main(sys.argv[2:]))

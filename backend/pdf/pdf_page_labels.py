@@ -5,9 +5,11 @@ the output through ``backend.domain.objects.ingest.store_pdf``. A rule is
 ``(page_index, style, prefix, first_number)`` with the PDF style name
 (``D``, ``R``, ``r``, ``A``, ``a``, or ``""`` for no number).
 
-:func:`read` and :func:`write` run PyMuPDF in a child process that is
-killed after ``TIMEOUT_SECONDS``: a damaged file can hold MuPDF for an
-unbounded time, and the caller is an API request or the job worker.
+:func:`read` and :func:`write` run PyMuPDF in a restricted child process
+(``backend.runtime.restricted_process``) that is killed after
+``TIMEOUT_SECONDS``: a damaged file can hold MuPDF for an unbounded time,
+and the caller is an API request or the job worker. A host that cannot
+confine the child raises :class:`PageLabelsUnavailable`.
 
 Writing changes the document catalog only. Pages, their order, their boxes
 and their annotations are copied as they are.
@@ -17,11 +19,10 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess  # nosec B404 - runs this module's own reader, no shell
 import sys
-import tempfile
-from pathlib import Path
 from typing import Any, Optional, Sequence
+
+from backend.runtime import restricted_process
 
 Rule = tuple[int, str, str, int]
 PDF_STYLES = frozenset({"D", "R", "r", "A", "a"})
@@ -29,13 +30,11 @@ PDF_STYLES = frozenset({"D", "R", "r", "A", "a"})
 # PyMuPDF reads and rewrites an ordinary book in well under a second.
 TIMEOUT_SECONDS = 30.0
 
-_PACKAGE_ROOT = str(Path(__file__).resolve().parents[2])
 _RULES_NAME = "rules.json"
-_RESULT_NAME = "result.json"
 
 
 class PageLabelsUnavailable(Exception):
-    """PyMuPDF cannot be imported."""
+    """PyMuPDF cannot be imported, or the host cannot confine it."""
 
 
 class PageLabelsUnreadable(Exception):
@@ -102,38 +101,23 @@ def _write(source: str, target: str, rules: Sequence[Rule]) -> None:
         doc.close()
 
 
-def _run_child(args: list[str], timeout: float, rules: Optional[Sequence[Rule]] = None) -> dict[str, Any]:
-    """Run ``python -m backend.pdf.pdf_page_labels *args`` and return its JSON result.
-
-    ``rules`` and the result go through files in a fresh scratch directory,
-    the child's working directory: MuPDF writes its own messages to stdout.
-    """
-    with tempfile.TemporaryDirectory(prefix="prks-page-labels-") as scratch:
-        if rules is not None:
-            with open(os.path.join(scratch, _RULES_NAME), "w", encoding="utf-8") as handle:
-                json.dump([list(rule) for rule in rules], handle)
-        env = dict(os.environ)
-        env["PYTHONPATH"] = os.pathsep.join(p for p in (_PACKAGE_ROOT, env.get("PYTHONPATH")) if p)
-        try:
-            subprocess.run(  # nosec B603 - fixed argv, no shell
-                [sys.executable, "-m", "backend.pdf.pdf_page_labels", *args],
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                cwd=scratch, env=env, check=False, timeout=timeout,
-            )
-        except subprocess.TimeoutExpired:
-            raise PageLabelsTimeout() from None
-        try:
-            with open(os.path.join(scratch, _RESULT_NAME), encoding="utf-8") as handle:
-                result = json.load(handle)
-        except (OSError, ValueError):
-            raise PageLabelsTimeout() from None
-    if not isinstance(result, dict):
+def _run_child(args: list[str], reads: list[str], timeout: float, rules: Optional[Sequence[Rule]] = None,
+               output_to: Optional[str] = None) -> tuple[dict[str, Any], Optional[str]]:
+    """Run ``python -m backend.pdf.pdf_page_labels *args`` restricted to ``reads``: its result and output file."""
+    files = None if rules is None else {_RULES_NAME: json.dumps([list(rule) for rule in rules]).encode()}
+    outcome = restricted_process.run(
+        "backend.pdf.pdf_page_labels", args, reads=reads, files=files,
+        limits=restricted_process.Limits(seconds=timeout), output_to=output_to)
+    if outcome.status == "unconfined":
+        raise PageLabelsUnavailable()
+    if outcome.status != "ok":
         raise PageLabelsTimeout()
+    result = outcome.result
     if result.get("unavailable"):
         raise PageLabelsUnavailable()
     if result.get("unreadable"):
         raise PageLabelsUnreadable()
-    return result
+    return result, outcome.output
 
 
 def read(path: str, timeout: float = TIMEOUT_SECONDS) -> tuple[int, list[Rule]]:
@@ -142,7 +126,8 @@ def read(path: str, timeout: float = TIMEOUT_SECONDS) -> tuple[int, list[Rule]]:
     Raises :class:`PageLabelsUnreadable` (:class:`PageLabelsTimeout` when
     the child was killed or died) and :class:`PageLabelsUnavailable`.
     """
-    result = _run_child(["read", os.path.abspath(path)], timeout)
+    source = os.path.abspath(path)
+    result, _ = _run_child(["read", source], [source], timeout)
     return int(result["page_count"]), [(int(i), str(style), str(prefix), int(first))
                                        for i, style, prefix, first in result["rules"]]
 
@@ -153,8 +138,11 @@ def write(source: str, target: str, rules: Sequence[Rule], timeout: float = TIME
     No rules removes ``/PageLabels``. ``source`` is not modified. Raises as
     :func:`read` does; a failed write leaves no usable ``target``.
     """
+    path = os.path.abspath(source)
     try:
-        _run_child(["write", os.path.abspath(source), os.path.abspath(target)], timeout, rules)
+        _, written = _run_child(["write", path], [path], timeout, rules, output_to=os.path.abspath(target))
+        if written is None:
+            raise PageLabelsTimeout()
     except PageLabelsUnreadable:
         try:
             os.unlink(target)
@@ -164,8 +152,19 @@ def write(source: str, target: str, rules: Sequence[Rule], timeout: float = TIME
 
 
 def _child_main(argv: list[str]) -> int:
-    """``... read PDF`` or ``... write SOURCE TARGET``; ``_RULES_NAME`` and ``_RESULT_NAME`` are in the cwd."""
+    """``... read PDF`` or ``... write SOURCE``.
+
+    Confines itself after its imports. ``_RULES_NAME``, the result and the
+    written PDF (``OUTPUT_NAME``) are in the working directory, its scratch.
+    """
     result: dict[str, Any]
+    try:
+        import pymupdf  # noqa: F401
+    except Exception:
+        restricted_process.write_result({"unavailable": True})
+        return 0
+    if not restricted_process.confine_child():
+        return 0
     try:
         if argv[0] == "read":
             page_count, rules = _read(argv[1])
@@ -174,14 +173,13 @@ def _child_main(argv: list[str]) -> int:
             with open(_RULES_NAME, encoding="utf-8") as handle:
                 rules = [(int(i), str(style), str(prefix), int(first))
                          for i, style, prefix, first in json.load(handle)]
-            _write(argv[1], argv[2], rules)
+            _write(argv[1], restricted_process.OUTPUT_NAME, rules)
             result = {"written": True}
     except PageLabelsUnavailable:
         result = {"unavailable": True}
     except PageLabelsUnreadable:
         result = {"unreadable": True}
-    with open(_RESULT_NAME, "w", encoding="utf-8") as handle:
-        json.dump(result, handle)
+    restricted_process.write_result(result)
     return 0
 
 

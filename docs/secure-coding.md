@@ -159,6 +159,13 @@ its own tests, and names it in this table.
 - Untrusted PDFs, images and archives MUST be processed with size, page,
   pixel and time limits. A parser failure MUST refuse the input, not crash
   the worker or the server.
+- Native parsers of untrusted files (MuPDF, Pillow, qpdf, and later OCR and
+  TeX) MUST run only through `backend/runtime/restricted_process.py`: one
+  child per job, confined by Landlock, seccomp and resource limits, with a
+  minimal environment. Import the parser only in the child module, confine
+  before opening the file, and let only the parent publish the output. A
+  host that cannot confine the child MUST refuse to parse.
+  `tests/test_restricted_process.py` guards the imports and call sites.
 - Tool stderr MUST NOT reach logs or responses (section 4.8).
 
 ### 4.7 Sessions and cryptography
