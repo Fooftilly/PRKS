@@ -46,6 +46,13 @@ Then open the printed origin’s `/tests/browser/design_system.html?theme=light`
 
 ## Development and tests
 
+### Optional repository visualizations
+
+Run `python scripts/repo_viz.py --help` for on-demand CodeCharta maps,
+dependency-cruiser import graphs and the maintained Structurizr C4 workspace.
+These tools are not runtime or CI dependencies. Setup and model maintenance:
+[repository visualization guide](https://github.com/Fooftilly/PRKS/blob/master/docs/architecture/structurizr/README.md).
+
 Install both requirement files first. The unflagged unit suite always preflights
 `openapi-core` from `requirements-dev.txt` (Playwright is only needed for `--e2e`):
 
