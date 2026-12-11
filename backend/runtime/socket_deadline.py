@@ -17,7 +17,11 @@ import time
 def client_tls_context(cafile: str | None = None) -> ssl.SSLContext:
     """A verifying client context that accepts nothing older than TLS 1.2."""
     context = ssl.create_default_context(cafile=cafile)
+    system_minimum = context.minimum_version
     context.minimum_version = ssl.TLSVersion.TLSv1_2
+    # A floor, not a pin: a system policy of TLS 1.3 stays.
+    if system_minimum == ssl.TLSVersion.TLSv1_3:
+        context.minimum_version = ssl.TLSVersion.TLSv1_3
     return context
 
 

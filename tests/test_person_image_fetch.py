@@ -532,19 +532,31 @@ class TestPinnedFetch(unittest.TestCase):
         self.assertIn("Accept-Encoding: identity", sent)
         self.assertNotIn("example.com", sock.connected_to)
 
-    def test_tls_minimum_is_tls_1_2(self):
+    def test_tls_minimum_is_a_floor_and_never_lowers_a_stricter_default(self):
+        """The wrapper states TLS 1.2 as a minimum, not as a pin. Assigning it
+        unconditionally would downgrade a future interpreter whose own default
+        had already risen past it."""
         png = _png_bytes()
         body = _http_bytes(
             headers=[("Content-Length", str(len(png)))], body=png
         )
-        ctx = FakeSSLContext()
-        ctx.minimum_version = ssl.TLSVersion.TLSv1
-        result, _created, used = self._fetch(
-            "https://example.com/p.jpg", body, _public_addrinfo(), ssl_ctx=ctx
-        )
-        self.assertIsNotNone(result)
-        self.assertIs(used, ctx)
-        self.assertEqual(used.minimum_version, ssl.TLSVersion.TLSv1_2)
+        for started_at, expected in (
+            (ssl.TLSVersion.TLSv1_1, ssl.TLSVersion.TLSv1_2),
+            (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_2),
+            (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_3),
+        ):
+            ctx = FakeSSLContext()
+            ctx.minimum_version = started_at
+            result, _created, used = self._fetch(
+                "https://example.com/p.jpg", body, _public_addrinfo(), ssl_ctx=ctx
+            )
+            self.assertIsNotNone(result)
+            self.assertIs(used, ctx)
+            self.assertEqual(
+                used.minimum_version,
+                expected,
+                "starting at %s should end at %s" % (started_at, expected),
+            )
 
     def test_httpconnection_connect_never_used(self):
         png = _png_bytes()

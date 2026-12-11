@@ -7,14 +7,22 @@ import ssl
 import threading
 import time
 import unittest
+from unittest import mock
 
 from backend.runtime.socket_deadline import SocketDeadlineWatchdog, client_tls_context
 
 
 class ClientContextTests(unittest.TestCase):
-    def test_the_context_verifies_and_accepts_nothing_older_than_tls_1_2(self) -> None:
+    def test_the_floor_is_tls_1_2_and_a_tls_1_3_system_minimum_stays(self) -> None:
+        for started_at, expected in ((ssl.TLSVersion.MINIMUM_SUPPORTED, ssl.TLSVersion.TLSv1_2),
+                                     (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_2),
+                                     (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_3)):
+            with self.subTest(started_at=started_at):
+                context = ssl.create_default_context()
+                context.minimum_version = started_at
+                with mock.patch("ssl.create_default_context", return_value=context):
+                    self.assertEqual(client_tls_context().minimum_version, expected)
         context = client_tls_context()
-        self.assertEqual(context.minimum_version, ssl.TLSVersion.TLSv1_2)
         self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
         self.assertTrue(context.check_hostname)
 
