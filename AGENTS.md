@@ -96,7 +96,6 @@ Distinguish **implemented constraints** from **accepted target architecture**.
 - Full E2E gate: `python tests/e2e/run.py --jobs 4` (1200 s hard limit; 7-10 min is normal).
 - **Never run browser E2E tests while iterating.** Use unit, Node, static and API tests; run the relevant E2E feature once the slice is done. Cadence and debugging policy: `tests/e2e/AGENTS.md`.
 - App: `python prks_app.py --testing`. If asked only to "run the app", use exactly that: never unflagged `prks_app.py`, Docker Compose or `./data` without run-real authorization.
-- Git hooks: `./scripts/setup-git-hooks.sh` (sets `core.hooksPath` to `.githooks`; commits refresh the gitignored `prks-latest.zip`).
 
 ## Storage
 

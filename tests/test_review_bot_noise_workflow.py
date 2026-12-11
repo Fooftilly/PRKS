@@ -84,6 +84,8 @@ _QODO = "qodo-code-review[bot]"
 _GREPTILE = "greptile-apps[bot]"
 _SOURCERY = "sourcery-ai[bot]"
 _CODERABBIT = "coderabbitai[bot]"
+_HEYDEER = "heydeer[bot]"
+_PR_LENS = "coldtea-pr-lens[bot]"
 
 # Bodies copied from real bot output on this repository (PRs #349, #359, #362)
 # where available; the rest are reconstructed from the fragments the
@@ -218,6 +220,84 @@ GENERIC_WORDS = (
     "quota is close. Your trial is ending soon."
 )
 
+# New notice formats observed on PRs #1819, #1809, #1796, #1792 and #1818.
+# HeyDeer identifiers are synthetic; the CodeRabbit fixture omits run metadata.
+SOURCERY_MONTHLY_LINES = (
+    "Sorry @Fooftilly, this pull request wasn't reviewed: you've used your 10,000 reviewed "
+    "lines for this month.\n"
+    "\n"
+    "Reviews resume on 30 December 2026."
+)
+
+SOURCERY_SIZE_LIMIT = (
+    "Sorry @Fooftilly, your pull request is larger than the review limit of 150,000 diff characters"
+)
+
+HEYDEER_CREDITS = (
+    "<!-- heydeer-billing:12345678-abcd-1234-abcd-123456789abc -->\n"
+    "\n"
+    "HeyDeer didn’t review this PR. The workspace is out of credits. [Choose a plan or add "
+    "credits](https://heydeer.ai/app/resume-review?workspace=12345678-abcd-1234-abcd-123456789a"
+    "bc&repo=1&pr=2), or share the link with a workspace admin."
+)
+
+PR_LENS_UNDRAWN = (
+    "<!-- pr-lens:sticky -->\n"
+    "\n"
+    "> [!NOTE]\n"
+    "> Nothing here is code, only docs, data or images, so PR Lens left this pull request "
+    "undrawn. Comment `@pr-lens draw` to draw it\n"
+    "\n"
+    "<sub>`github.comment.notice: false` in `.github/pr-lens.yml` turns this note off</sub>"
+)
+
+CODERABBIT_NONDEFAULT_SKIP = (
+    "<!-- coderabbit-ai-generated:v1 -->\n"
+    "\n"
+    "<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n"
+    "<!-- This is an auto-generated comment: skip review by coderabbit.ai -->\n"
+    "\n"
+    "> [!IMPORTANT]\n"
+    "> ## Review skipped\n"
+    "> \n"
+    "> Auto reviews are disabled on base/target branches other than the default branch.\n"
+    "> \n"
+    "> Please check the settings in the CodeRabbit UI or the `.coderabbit.yaml` file in this "
+    "repository. To trigger a single review, invoke the `@coderabbitai review` command.\n"
+    "\n"
+    "<!-- end of auto-generated comment: skip review by coderabbit.ai -->"
+)
+
+HEYDEER_FINDING = (
+    "<!-- heydeer-finding:v1:medium -->\n"
+    "\n"
+    "**Medium (Reliability):** A retry can fail to release the lock."
+)
+
+HEYDEER_REVIEW = (
+    "<!-- heydeer:12345678-abcd-1234-abcd-123456789abc -->\n"
+    "✅ Review completed. No issues found.\n"
+    "\n"
+    "🛡️ Security: no issues found.\n"
+    "\n"
+    "<details>\n"
+    "<summary>ℹ️ About this review</summary>\n"
+    "\n"
+    "- **Review summary:** No new problems were found.\n"
+    "- Risk level: high. Changes write ownership.\n"
+    "</details>"
+)
+
+PR_LENS_DRAWING = (
+    "<!-- pr-lens:sticky -->\n"
+    "\n"
+    "<!-- pr-lens:drawing -->\n"
+    "\n"
+    "**Architecture**\n"
+    "\n"
+    "A diagram of the changed code."
+)
+
 POSITIVE_CASES = {
     "codex-usage-limit": (_CODEX, CODEX_QUOTA),
     "codex-completed-review-status": (_CODEX, CODEX_COMPLETED_SUMMARY),
@@ -226,6 +306,11 @@ POSITIVE_CASES = {
     "greptile-free-plan-credits": (_GREPTILE, GREPTILE_FREE_PLAN_CREDITS),
     "greptile-trial-ended": (_GREPTILE, GREPTILE_TRIAL_ENDED),
     "sourcery-review-budget": (_SOURCERY, SOURCERY_BUDGET),
+    "sourcery-monthly-lines": (_SOURCERY, SOURCERY_MONTHLY_LINES),
+    "sourcery-pr-size-limit": (_SOURCERY, SOURCERY_SIZE_LIMIT),
+    "heydeer-out-of-credits": (_HEYDEER, HEYDEER_CREDITS),
+    "pr-lens-undrawn-notice": (_PR_LENS, PR_LENS_UNDRAWN),
+    "coderabbit-nondefault-base-skipped": (_CODERABBIT, CODERABBIT_NONDEFAULT_SKIP),
     "qodo-trial-expiring": (_QODO, QODO_TRIAL_EXPIRING),
     "coderabbit-auto-review-unavailable": (_CODERABBIT, CODERABBIT_NO_AUTO_REVIEW),
     "coderabbit-bot-author-skipped": (_CODERABBIT, CODERABBIT_BOT_AUTHOR_SKIPPED),
@@ -330,6 +415,9 @@ class NoiseClassifierTests(unittest.TestCase):
             "greptile summary": (_GREPTILE, GREPTILE_SUMMARY),
             "greptile finding": (_GREPTILE, GREPTILE_FINDING),
             "sourcery findings": (_SOURCERY, SOURCERY_FINDINGS),
+            "heydeer finding": (_HEYDEER, HEYDEER_FINDING),
+            "heydeer substantive clean review": (_HEYDEER, HEYDEER_REVIEW),
+            "pr lens architecture drawing": (_PR_LENS, PR_LENS_DRAWING),
             "qodo generic review": (_QODO, QODO_GENERIC_REVIEW),
             "codex review": (_CODEX, "**P1** Guard the null host before registration."),
         }
@@ -337,8 +425,31 @@ class NoiseClassifierTests(unittest.TestCase):
             with self.subTest(case=name):
                 self.assertEqual(_classify(_subject(login, body)), "none")
 
+    def test_fixed_notice_with_extra_content_stays_visible(self) -> None:
+        for login, notice in (
+            (_SOURCERY, SOURCERY_MONTHLY_LINES),
+            (_SOURCERY, SOURCERY_SIZE_LIMIT),
+            (_HEYDEER, HEYDEER_CREDITS),
+            (_PR_LENS, PR_LENS_UNDRAWN),
+        ):
+            for body in (notice + "\n\nA real finding needs attention.", "Review:\n" + notice):
+                with self.subTest(login=login, body=body):
+                    self.assertEqual(_classify(_subject(login, body)), "none")
+
+    def test_fixed_notice_dynamic_values_and_crlf(self) -> None:
+        cases = (
+            (_SOURCERY, SOURCERY_MONTHLY_LINES.replace("10,000", "20,000").replace("30 December", "1 January"),
+             "sourcery-monthly-lines"),
+            (_SOURCERY, SOURCERY_SIZE_LIMIT.replace("150,000", "200,000"), "sourcery-pr-size-limit"),
+            (_HEYDEER, HEYDEER_CREDITS.replace("&repo=1&pr=2", "&repo=42&pr=99"), "heydeer-out-of-credits"),
+            (_PR_LENS, PR_LENS_UNDRAWN, "pr-lens-undrawn-notice"),
+        )
+        for login, body, rule in cases:
+            with self.subTest(rule=rule):
+                self.assertEqual(_classify(_subject(login, body.replace("\n", "\r\n") + "\n")), rule)
+
     def test_generic_trial_upgrade_budget_quota_words_stay_visible(self) -> None:
-        for login in (_CODEX, _QODO, _GREPTILE, _SOURCERY, _CODERABBIT):
+        for login in (_CODEX, _QODO, _GREPTILE, _SOURCERY, _CODERABBIT, _HEYDEER, _PR_LENS):
             for body in (GENERIC_WORDS, "trial", "upgrade", "budget", "quota", "no issues"):
                 with self.subTest(login=login, body=body):
                     self.assertEqual(_classify(_subject(login, body)), "none")
@@ -376,7 +487,8 @@ class NoiseRuleTableTests(unittest.TestCase):
         coderabbit = [r for r in self._rules() if r["login"] == _CODERABBIT]
         self.assertEqual(
             {r["rule"] for r in coderabbit},
-            {"coderabbit-auto-review-unavailable", "coderabbit-bot-author-skipped", "coderabbit-review-limit"},
+            {"coderabbit-auto-review-unavailable", "coderabbit-bot-author-skipped",
+             "coderabbit-review-limit", "coderabbit-nondefault-base-skipped"},
         )
         for rule in coderabbit:
             self.assertTrue(rule["excluded"])
