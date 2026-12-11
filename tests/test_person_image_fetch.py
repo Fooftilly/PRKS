@@ -156,6 +156,9 @@ class FakeSocket:
     def shutdown(self, how):
         pass
 
+    def do_handshake(self):
+        self.handshakes = getattr(self, "handshakes", 0) + 1
+
 
 class FakeSSLContext:
     def __init__(self):

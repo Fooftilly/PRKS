@@ -486,10 +486,7 @@ def _read_bounded_body(resp, sock, deadline: float) -> bytes | None:
     return bytes(buf)
 
 
-def _wrap_tls(sock, server_hostname: str, deadline: float):
-    if not _set_sock_timeout(sock, deadline):
-        close_socket(sock)
-        return None
+def _wrap_tls(watchdog: SocketDeadlineWatchdog, sock, server_hostname: str):
     try:
         context = ssl.create_default_context()
         # A floor, not a pin: only raise a weaker interpreter default to TLS 1.2.
@@ -497,14 +494,9 @@ def _wrap_tls(sock, server_hostname: str, deadline: float):
         if context.minimum_version < ssl.TLSVersion.TLSv1_2:
             context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.set_alpn_protocols(["http/1.1"])
-        wrapped = context.wrap_socket(sock, server_hostname=server_hostname)
+        return watchdog.start_tls(context, sock, server_hostname)
     except (ssl.SSLError, OSError, ValueError):
-        close_socket(sock)
         return None
-    if not _set_sock_timeout(wrapped, deadline):
-        close_socket(wrapped)
-        return None
-    return wrapped
 
 
 def _http_exchange(
@@ -586,11 +578,10 @@ def _fetch_via_record(
         if not _set_sock_timeout(sock, deadline):
             return "connect_fail", None
         if scheme == "https":
-            wrapped = _wrap_tls(sock, tls_host, deadline)
+            wrapped = _wrap_tls(watchdog, sock, tls_host)
             if wrapped is None:
                 return "connect_fail", None
             sock = wrapped
-            watchdog.retarget(sock)
         result = _http_exchange(
             sock, host_header, constructor_host, port, target, deadline
         )

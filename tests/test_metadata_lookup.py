@@ -194,6 +194,22 @@ class FetchTests(unittest.TestCase):
                 server.close()
                 listener.close()
 
+        class Cleartext:
+            """A TLS socket in name only: the handshake does nothing."""
+
+            def __init__(self, sock: socket.socket) -> None:
+                self._sock = sock
+
+            def __getattr__(self, name: str) -> Any:
+                return getattr(self._sock, name)
+
+            def do_handshake(self) -> None:
+                pass
+
+        class NoTLS:
+            def wrap_socket(self, sock: socket.socket, **kwargs: Any) -> Cleartext:
+                return Cleartext(sock)
+
         class Plain(http.client.HTTPConnection):
             """An HTTPS connection to Crossref that reaches this local server, in plain HTTP."""
 
@@ -206,6 +222,7 @@ class FetchTests(unittest.TestCase):
         started = time.monotonic()
         with mock.patch.object(lookup, "TIMEOUT_SECONDS", 0.5), \
                 mock.patch("http.client.HTTPSConnection", Plain), \
+                mock.patch.object(lookup, "_tls_context", NoTLS), \
                 mock.patch("urllib.request.getproxies", return_value={}):
             with self.assertRaises(OSError):
                 lookup.fetch("https://api.crossref.org/works/10.1%2Fx")
