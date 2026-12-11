@@ -54,7 +54,8 @@ const matches = computed(() => {
     const entries = [{ id, section, label: section, target: panel, field: '' }]
     if (id === 'account' && !panel?.querySelector('#prks-account-loopback')) {
       for (const [field, key] of accountFields) {
-        entries.push({ id, section, label: t(key), target: panel, field })
+        const context = field === 'prks-account-sessions-current' ? t('settings.account.sessionsHeading') : section
+        entries.push({ id, section: context, label: t(key), target: panel, field })
       }
     }
     for (const node of panel?.querySelectorAll<HTMLElement>(
@@ -157,7 +158,7 @@ onMounted(() => {
         <SettingsGeneral />
       </SettingsPanel>
       <SettingsPanel category="account" :active="settingsActiveCategory === 'account'">
-        <SettingsAccount @vue:updated="focusAccountField" />
+        <SettingsAccount @vue:updated="focusAccountField" @password-ready="focusAccountField" />
       </SettingsPanel>
       <SettingsPanel category="reading" :active="settingsActiveCategory === 'reading'">
         <SettingsReading />

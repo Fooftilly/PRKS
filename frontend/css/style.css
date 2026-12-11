@@ -689,7 +689,7 @@ body {
 .tab-btn.active,
 .tab-link.active {
     color: var(--text-primary);
-    border-bottom-color: var(--accent-strong);
+    border-bottom-color: var(--border-strong);
     font-weight: var(--weight-semibold);
 }
 
@@ -2913,8 +2913,7 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 .nav-link.active,
 .nav-link[aria-current="page"] {
     background-color: var(--surface-selected);
-    box-shadow: inset 3px 0 var(--accent-strong);
-    color: var(--accent-strong-hover);
+    color: var(--text-primary);
     font-weight: 600;
 }
 
@@ -5900,7 +5899,7 @@ a.tag {
     padding-inline: var(--space-md);
 }
 .prks-folder-library__tabs .prks-tab.is-active {
-    color: var(--accent-strong-hover);
+    background: var(--surface-selected);
 }
 .prks-folder-library__tabs {
     margin-bottom: var(--space-md);

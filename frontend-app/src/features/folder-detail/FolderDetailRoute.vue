@@ -92,12 +92,14 @@ const collectionClass = computed(() => {
 
 const fileQuery = ref('')
 watch(() => folder.value?.id, () => { fileQuery.value = '' })
-const works = computed(() => {
-  const rows = props.projection.effectiveWorks as readonly PrksWorkCardWork[]
+// Keep every card mounted. Selection owns the card's checkbox, focus and
+// selected styling, and its Select all action already ignores hidden cards.
+const works = computed(() => props.projection.effectiveWorks as readonly PrksWorkCardWork[])
+const matching = computed(() => {
   const query = fileQuery.value.trim().toLocaleLowerCase()
-  if (!query) return rows
-  return rows.filter((work) => [workCardTitle(work), workCardCreditText(work), work.year, work.doc_type]
-    .some((part) => String(part ?? '').toLocaleLowerCase().includes(query)))
+  if (!query) return null
+  return new Set(works.value.filter((work) => [workCardTitle(work), workCardCreditText(work), work.year, work.doc_type]
+    .some((part) => String(part ?? '').toLocaleLowerCase().includes(query))))
 })
 
 function paintMode(): void {
@@ -334,10 +336,11 @@ watch(
           <div ref="modeHost" data-prks-folder-detail-mode-host style="display: contents"></div>
         </div>
       </div>
-      <PrksInlineMessage v-if="fileQuery.trim() && !works.length" status>{{ t('folders.recent.noMatch') }}</PrksInlineMessage>
+      <PrksInlineMessage v-if="matching?.size === 0" status>{{ t('folders.recent.noMatch') }}</PrksInlineMessage>
       <div :class="collectionClass">
         <PrksWorkCard
           v-for="work in works"
+          v-show="!matching || matching.has(work)"
           :key="String(work.id ?? '')"
           :work="work"
           :options="workCardThumbOptions(projection.offlineCached)"

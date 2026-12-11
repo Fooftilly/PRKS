@@ -21,6 +21,7 @@ import { settingsActiveCategory, settingsOpenCount } from './navigation'
  * every other one after the current password, and signing out this browser.
  * The password lives only in its field and is cleared after each answer.
  */
+const emit = defineEmits<{ passwordReady: [] }>()
 const queryClient = useQueryClient()
 const list = useQuery({
   queryKey: prksQueryKeys.account.sessions(),
@@ -148,6 +149,7 @@ async function signOutHere(): Promise<void> {
           <template #default="{ labelledBy, describedBy }">
             <input
               id="prks-account-sessions-current"
+              @vue:mounted="emit('passwordReady')"
               v-model="password"
               :aria-labelledby="labelledBy"
               :aria-describedby="describedBy"

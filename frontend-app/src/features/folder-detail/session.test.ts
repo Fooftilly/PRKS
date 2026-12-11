@@ -122,12 +122,21 @@ describe('Folder detail route bridge', () => {
       preserveWorkspace: false, generation: 1, shell: true,
     })
     const field = mainHost.querySelector<HTMLInputElement>('.folder-file-search')!
+    const selected = mainHost.querySelector<HTMLElement>('[data-work-id="one"]')!
+    const selectionControl = document.createElement('input')
+    selectionControl.type = 'checkbox'
+    selectionControl.checked = true
+    selected.append(selectionControl)
+    selected.classList.add('is-selected')
     for (const [query, expected] of [['goethe', 'one'], ['tempest', 'two'], ['missing', ''], ['', 'one,two']]) {
       field.value = query
       field.dispatchEvent(new Event('input'))
       await nextTick()
-      expect(Array.from(mainHost.querySelectorAll<HTMLElement>('[data-work-id]'), (el) => el.dataset.workId).join(',')).toBe(expected)
+      const shown = Array.from(mainHost.querySelectorAll<HTMLElement>('[data-work-id]')).filter((el) => el.style.display !== 'none')
+      expect(shown.map((el) => el.dataset.workId).join(',')).toBe(expected)
     }
+    expect(mainHost.querySelector('[data-work-id="one"].is-selected input')).toBe(selectionControl)
+    expect(selectionControl.checked).toBe(true)
   })
 
   it('keeps a retained hierarchy shell and drops a stale generation', async () => {

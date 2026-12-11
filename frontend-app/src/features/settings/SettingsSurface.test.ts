@@ -102,6 +102,30 @@ describe('Settings navigation', () => {
 })
 
 describe('Settings surface', () => {
+  it('focuses the signed-in sessions field after its own delayed query', async () => {
+    installMatchMedia(false)
+    let finish!: (response: Response) => void
+    const sessions = new Promise<Response>((resolve) => { finish = resolve })
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).endsWith('/api/session')) return Response.json({ auth_mode: 'session' })
+      if (String(url).endsWith('/api/account/sessions')) return sessions
+      throw new Error('Unexpected request')
+    }))
+    mountSurface()
+    await nextTick()
+    const search = document.querySelector<HTMLInputElement>('.prks-settings-search input')!
+    search.value = 'current password'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    const results = Array.from(document.querySelectorAll<HTMLButtonElement>('.prks-settings-results button'))
+    results.find((el) => el.textContent?.includes('Signed-in sessions'))!.click()
+    await vi.waitFor(() => expect(document.getElementById('prks-account-sign-out')).not.toBeNull())
+    expect(document.activeElement?.id).toBe('prks-settings-panel-account')
+    const time = '2026-12-01T10:00:00+00:00'
+    finish(Response.json({ sessions: [{ id: 'bbbb', created_at: time, last_used_at: time, expires_at: time, current: false }] }))
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe('prks-account-sessions-current'))
+  })
+
   it('finds lazy password fields before the first Account visit', async () => {
     installMatchMedia(false)
     mountSurface()
