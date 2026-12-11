@@ -162,7 +162,7 @@ class DocsOnlyCIClassifierTests(unittest.TestCase):
             "docs/wiki/Getting-Started.md", "docs/wiki/Glossary.md",
             "docs/wiki/Offline-and-Sync.md", "docs/wiki/Troubleshooting.md",
             "docs/wiki/Architecture.md", "docs/e2e-performance.md",
-            "docs/agent-workflows/agent-queue.md", "SECURITY.md", "docs/wiki/Testing.md",
+            "docs/agent-workflows/github-discussions.md", "SECURITY.md", "docs/wiki/Testing.md",
             "docs/guide.md", "docs/wiki/Home.md", "backend/notes.md", "ACCESSIBILITY.md",
             ".github/ISSUE_TEMPLATE/bug-report.md",
         )

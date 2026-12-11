@@ -34,7 +34,7 @@ An edge that already exists is a no-op. If the write call errors but a re-read s
 
 ## What it never does
 
-It only adds one relationship per run. It never removes or rewrites relationships, including ones people created by hand, never writes comments or labels, and never touches pull requests, Project #3 fields or merge state. To retire an obsolete relationship, remove it by hand on the issue.
+It only adds one relationship per run. It never removes or rewrites relationships, including ones people created by hand, never writes comments or labels, and never touches pull requests, project boards or merge state. To retire an obsolete relationship, remove it by hand on the issue.
 
 ## Audit
 
