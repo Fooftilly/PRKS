@@ -68,6 +68,13 @@ class BoundedExtractionTests(unittest.TestCase):
         with mock.patch.object(pdf_text.subprocess, "run", side_effect=_child_writing(None)):
             self.assertEqual(self.reason(), "extractor_crashed")
 
+    def test_a_result_past_the_byte_bound_is_not_read(self) -> None:
+        with mock.patch.object(pdf_text.subprocess, "run", side_effect=_child_writing(
+                {"text": "x" * 64, "empty": False, "truncated": False})), \
+                mock.patch.object(pdf_text, "_MAX_RESULT_BYTES", 32), \
+                mock.patch.object(pdf_text.json, "load", side_effect=AssertionError("read")):
+            self.assertEqual(self.reason(), "extractor_crashed")
+
     def test_a_child_without_pymupdf_means_the_extractor_is_unavailable(self) -> None:
         with mock.patch.object(pdf_text.subprocess, "run", side_effect=_child_writing({"unavailable": True})):
             with self.assertRaises(PDFTextExtractorUnavailable):
@@ -258,7 +265,7 @@ class BoundedExtractionRoundTripTests(unittest.TestCase):
         path = self.write("many.pdf", doc.tobytes())
         doc.close()
         self.assertEqual(pdf_text._annotation_names(path), ["a", "b"])
-        with mock.patch.object(pdf_text, "MAX_ANNOTATION_NAMES", 1), self.assertRaises(ValueError):
+        with mock.patch.object(pdf_text, "MAX_ANNOTATION_NAMES_BYTES", 4), self.assertRaises(ValueError):
             pdf_text._annotation_names(path)
 
     def test_annotation_names_of_an_unreadable_or_slow_pdf_are_unknown(self) -> None:

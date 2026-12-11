@@ -31,8 +31,10 @@ _MAX_EXTRACTED_CHARS = 2_000_000
 EXTRACT_TIMEOUT_SECONDS = 300
 _PACKAGE_ROOT = str(Path(__file__).resolve().parents[2])
 _RESULT_NAME = "result.json"
-# Bounds the names result: at most about 20 MB of JSON.
-MAX_ANNOTATION_NAMES = 100_000
+# Above the largest result a valid child writes: json escapes one character
+# to at most 12 bytes, and extraction keeps at most 2M characters.
+_MAX_RESULT_BYTES = 32 * 1024 * 1024
+MAX_ANNOTATION_NAMES_BYTES = 16 * 1024 * 1024
 MAX_ANNOTATION_NAME_CHARS = 200  # keep equal to annotations.rules.MAX_ANNOTATION_ID_CHARS
 
 
@@ -115,8 +117,11 @@ def _run_child(args: List[str], timeout: float) -> tuple[str, Dict[str, Any]]:
             )
         except subprocess.TimeoutExpired:
             return "timeout", {}
+        path = os.path.join(scratch, _RESULT_NAME)
         try:
-            with open(os.path.join(scratch, _RESULT_NAME), encoding="utf-8") as handle:
+            if os.path.getsize(path) > _MAX_RESULT_BYTES:
+                return "crashed", {}
+            with open(path, encoding="utf-8") as handle:
                 result = json.load(handle)
         except (OSError, ValueError):
             return "crashed", {}
@@ -177,6 +182,7 @@ def _annotation_names(pdf_path: str) -> List[str]:
     import pymupdf
 
     names: List[str] = []
+    size = 0
     with pymupdf.open(pdf_path) as doc:
         for page in doc:
             for annot in page.annots():
@@ -184,7 +190,8 @@ def _annotation_names(pdf_path: str) -> List[str]:
                 # Longer names cannot be annotation ids, so they cannot match.
                 if not name or len(name) > MAX_ANNOTATION_NAME_CHARS:
                     continue
-                if len(names) >= MAX_ANNOTATION_NAMES:
+                size += len(json.dumps(name)) + 1
+                if size > MAX_ANNOTATION_NAMES_BYTES:
                     raise ValueError("too many annotation names")
                 names.append(name)
     return names
