@@ -1453,6 +1453,7 @@
                     }
                     filters[key] = !!el.checked;
                     const vis = applyGraphFilters(liveCy, snapshot, filters);
+                    updateGraphSummary(vis);
                     const selectedNodeStillVisible =
                         !selectedId ||
                         vis.nodes.some(function (n) {
@@ -1517,11 +1518,28 @@
             note.hidden = !on;
         }
 
+        function updateGraphSummary(visible) {
+            const empty = queryRole('graph-empty');
+            const summary = queryRole('graph-summary');
+            if (!empty || !summary) return;
+            const ready = visible && snapshot && Array.isArray(snapshot.nodes);
+            empty.hidden = !ready || snapshot.nodes.length > 0;
+            const showSummary = ready && snapshot.nodes.length > 0 && visible.nodes.length <= 5;
+            summary.hidden = !showSummary;
+            if (!showSummary) summary.textContent = '';
+            else if (!visible.nodes.length) summary.textContent = T('graph.filteredEmpty');
+            else summary.textContent = T('graph.sparseSummary', {
+                nodes: visible.nodes.length,
+                edges: visible.edges.length,
+            });
+        }
+
         function paintAdoptedBody(host, htmlOpts) {
             const body = graphBodyEl(host);
             if (!body) return false;
             const failed = htmlOpts && (htmlOpts.tooLarge || htmlOpts.offlineUnavailable || htmlOpts.loadError);
             if (failed) {
+                updateGraphSummary(null);
                 body.innerHTML = graphFailureMarkup(htmlOpts);
                 return true;
             }
@@ -1599,7 +1617,7 @@
             liveCy.on('dbltap', 'node', function (evt) {
                 openSelectedRecord(evt.target.id());
             });
-            applyGraphFilters(liveCy, snapshot, filters);
+            updateGraphSummary(applyGraphFilters(liveCy, snapshot, filters));
             pendingFocus = pendingFocus || '';
             const layout = liveCy.layout(coseLayoutOptions(true));
             layout.one('layoutstop', function () {
@@ -1743,6 +1761,7 @@
             requestedPeople = null;
             const originHost = container;
             bindShell(container);
+            updateGraphSummary(null);
             syncPeopleCheckbox();
             try {
                 const result = await loadSnapshot(includePeople, options.signal);

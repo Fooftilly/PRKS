@@ -37,7 +37,7 @@ describe('FolderTree presentation', () => {
     expect(wrapper.get('.prks-folder-tree__branch').classes()).not.toContain('is-collapsed')
   })
 
-  it('offers a new folder when the catalogue and the search are empty', async () => {
+  it('offers one first-file action when the catalogue and search are empty', async () => {
     const created: string[] = []
     const wrapper = mount(FolderTree, {
       props: {
@@ -46,9 +46,15 @@ describe('FolderTree presentation', () => {
       },
     })
     expect(wrapper.text()).toContain('No folders yet.')
+    await wrapper.get('.prks-btn--primary').trigger('click')
+    expect(wrapper.emitted('newFile')).toHaveLength(1)
+    expect(wrapper.get('.prks-folder-tree__empty-state').findAll('button')).toHaveLength(1)
+    await wrapper.setProps({ filterQuery: 'zzz' })
     await wrapper.get('[data-prks-create-folder-query]').trigger('click')
-    expect(created).toEqual([''])
-    await wrapper.setProps({ folders, filterQuery: 'zzz' })
+    expect(created).toEqual(['zzz'])
+    expect(wrapper.text()).not.toContain('New File')
+    expect(wrapper.text()).toContain('No folders match your search.')
+    await wrapper.setProps({ folders })
     expect(wrapper.text()).toContain('Create folder "zzz"')
   })
 

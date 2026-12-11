@@ -117,7 +117,7 @@ export function buildFolderTree(
   const hasCollapsible = collapsibleIds.length > 0
   const allCollapsed = hasCollapsible && collapsibleIds.every((id) => !expandedIds.has(id))
   const selectedId = options.selectedId == null || options.selectedId === '' ? null : String(options.selectedId)
-  if (!folders.length) {
+  if (!folders.length && !filtering) {
     return { nodes: [], empty: true, emptySearch: false, hasCollapsible, allCollapsed, collapsibleIds }
   }
   if (filtering && visible.size === 0) {

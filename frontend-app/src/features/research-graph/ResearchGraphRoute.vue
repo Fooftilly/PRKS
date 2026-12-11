@@ -137,6 +137,10 @@ onBeforeUnmount(() => {
         </ul>
       </div>
     </div>
+    <div data-prks-role="graph-empty" class="prks-inline-message" hidden>
+      {{ t('graph.emptyHelp') }} <a href="#/concepts">{{ t('graph.openConcepts') }}</a>
+    </div>
+    <p data-prks-role="graph-summary" class="meta-row" role="status" hidden></p>
     <div data-prks-role="graph-body">
       <PrksInlineMessage v-if="graphUnavailable" status>{{ t('graph.unavailable') }}</PrksInlineMessage>
       <template v-else>

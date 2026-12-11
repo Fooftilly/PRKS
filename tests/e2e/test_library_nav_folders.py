@@ -111,6 +111,22 @@ class LibraryNavFolderSwitcherTests(unittest.TestCase):
         )
         page.wait_for_selector(f"{scope} [data-prks-role='folder-detail']", timeout=10000)
 
+    def test_details_manage_files_opens_assignment(self):
+        _server, page, ids = self.start()
+        self.open_folder(page, ids["research"])
+        panel = page.locator("#panel-content")
+        manage = panel.get_by_role("button", name="Manage files", exact=True)
+        manage.wait_for(state="visible")
+        self.assertEqual(manage.get_attribute("aria-expanded"), "false")
+        manage.click()
+        search = panel.get_by_role("textbox", name="Search files to add")
+        search.wait_for(state="visible")
+        done = panel.get_by_role("button", name="Done", exact=True)
+        self.assertEqual(done.get_attribute("aria-expanded"), "true")
+        done.click()
+        search.wait_for(state="detached")
+        self.assertEqual(manage.get_attribute("aria-expanded"), "false")
+
     def test_desktop_tree_selects_and_indents(self):
         """Normal-width Folder workspace: persistent tree | contents (not Location+Nearby)."""
         _server, page, ids = self.start()
