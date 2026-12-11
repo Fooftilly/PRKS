@@ -54,7 +54,7 @@ class WatchdogTests(unittest.TestCase):
         self.assertTrue(watchdog.arm(sock))
         time.sleep(0.2)
         with self.assertRaises(TimeoutError):
-            watchdog.start_tls(ssl.create_default_context(), self.stalled_peer(), "localhost")
+            watchdog.start_tls(client_tls_context(), self.stalled_peer(), "localhost")
 
 
 if __name__ == "__main__":
