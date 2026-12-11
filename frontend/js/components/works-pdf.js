@@ -16,7 +16,8 @@ function prksManagedPdfApiPath(filePath) {
 /** Fetches the one coherent annotation snapshot. `mark` is taken before the
  * request and goes to prksPublishAcknowledgedPdfAnnotations with the answer:
  * the cache never takes a snapshot read before an ACK patched it. */
-async function prksRequestAnnotationSnapshot(workId) {
+async function prksRequestAnnotationSnapshot(workId, runtime) {
+    const fence = window.prksPdfAnnotationExportFence(runtime);
     const mark = typeof window.prksOfflineReadMark === 'function'
         ? await window.prksOfflineReadMark().catch(function () { return null; })
         : null;
@@ -25,7 +26,7 @@ async function prksRequestAnnotationSnapshot(workId) {
         { cache: 'no-store' },
         { dedupe: false, retry: false, freshForMs: 0 }
     );
-    return { response, mark };
+    return { response, mark, fence };
 }
 
 /**
@@ -1624,7 +1625,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         void refreshAnnotationSyncUi();
     }
 
-    const SYNC_TONES = ['hidden', 'saving', 'saved', 'error', 'conflict', 'local', 'materializing', 'offline'];
+    const SYNC_TONES = ['hidden', 'saving', 'saved', 'warning', 'error', 'conflict', 'local', 'materializing', 'offline'];
 
     function paintSyncLabel(el, tone, label) {
         SYNC_TONES.forEach(function (t) { el.classList.remove('work-annotation-sync-status--' + t); });
@@ -1706,8 +1707,17 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 tone = 'offline';
                 label = prksI18n.t('work.annotations.reloading');
             } else if (runtime.annotationMutationReason === 'online_read_only') {
-                tone = 'offline';
-                label = prksI18n.t('work.annotations.readOnlyNoStorage');
+                // The saved PDF lacks these whether or not this browser can write.
+                const lacking = window.prksPdfAnnotationsMissingFromPdf(runtime).length;
+                tone = lacking ? 'warning' : 'offline';
+                label = lacking
+                    ? prksI18n.t('work.annotations.readOnlyPdfIncomplete', { count: lacking })
+                    : prksI18n.t('work.annotations.readOnlyNoStorage');
+            } else if (durable && window.prksPdfAnnotationsMissingFromPdf(runtime).length) {
+                tone = 'warning';
+                label = prksI18n.t('work.annotations.pdfIncomplete', {
+                    count: window.prksPdfAnnotationsMissingFromPdf(runtime).length,
+                });
             } else if (durable) {
                 tone = 'saved';
                 const t = prksFormatSyncClock(syncState.lastSuccessAt);
@@ -1846,7 +1856,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
     try {
         // One coherent snapshot from one server transaction — never pair a
         // separate /annotations list with a later /annotations-state revision.
-        const { response: snapRes, mark: snapMark } = await prksRequestAnnotationSnapshot(workId);
+        const { response: snapRes, mark: snapMark, fence: snapFence } =
+            await prksRequestAnnotationSnapshot(workId, runtime);
         if (!setupEligible()) {
             abandonSetup();
             return;
@@ -1862,7 +1873,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         if (snapOk) {
             // A snapshot this runtime refuses as stale (#1212) is neither the
             // page's base nor a base to publish for a later reopen: retry.
-            if (applyAnnotationSnapshotToRuntime(snapBody, 'DB')) {
+            if (applyAnnotationSnapshotToRuntime(snapBody, 'DB', snapFence)) {
                 if (typeof window.prksPublishAcknowledgedPdfAnnotations === 'function') {
                     await window.prksPublishAcknowledgedPdfAnnotations(String(workId), snapBody, null, snapMark);
                 }
@@ -1895,9 +1906,11 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         return;
     }
 
-    function applyAnnotationSnapshotToRuntime(snapBody, docId) {
+    function applyAnnotationSnapshotToRuntime(snapBody, docId, fence) {
         // Refused when the runtime holds a later set change than the snapshot (#1212).
-        if (!snapBody || !window.prksAdoptPdfAnnotationSnapshot(runtime, snapBody, docId || 'DB', workId)) return false;
+        if (!snapBody || !window.prksAdoptPdfAnnotationSnapshot(runtime, snapBody, docId || 'DB', workId, fence)) {
+            return false;
+        }
         const saved = snapBody.items;
         runtime.annotationBaseReady = true;
         runtime._annotationBaseHydrationNeedsRetry = false;
@@ -1914,12 +1927,13 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         if (!stillLive() || !isOnlineRuntime()) return false;
         if (runtime.annotationBaseReady) return true;
         try {
-            const { response: snapRes, mark: snapMark } = await prksRequestAnnotationSnapshot(workId);
+            const { response: snapRes, mark: snapMark, fence: snapFence } =
+                await prksRequestAnnotationSnapshot(workId, runtime);
             if (!stillLive()) return false;
             if (!snapRes || !snapRes.ok) return false;
             const snapBody = await snapRes.json();
             if (!stillLive()) return false;
-            if (!applyAnnotationSnapshotToRuntime(snapBody, 'DB')) return false;
+            if (!applyAnnotationSnapshotToRuntime(snapBody, 'DB', snapFence)) return false;
             if (typeof window.prksPublishAcknowledgedPdfAnnotations === 'function') {
                 await window.prksPublishAcknowledgedPdfAnnotations(String(workId), snapBody, null, snapMark);
             }
@@ -2078,11 +2092,11 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                         Number(adoptBody.adopted_count) > 0 &&
                         setupEligible()
                     ) {
-                        const { response: refreshed, mark: snapMark } =
-                            await prksRequestAnnotationSnapshot(workId);
+                        const { response: refreshed, mark: snapMark, fence: snapFence } =
+                            await prksRequestAnnotationSnapshot(workId, runtime);
                         if (setupEligible() && refreshed && refreshed.ok) {
                             const snapBody = await refreshed.json();
-                            if (applyAnnotationSnapshotToRuntime(snapBody, 'DB')) {
+                            if (applyAnnotationSnapshotToRuntime(snapBody, 'DB', snapFence)) {
                                 if (typeof window.prksPublishAcknowledgedPdfAnnotations === 'function') {
                                     await window.prksPublishAcknowledgedPdfAnnotations(
                                         String(workId), snapBody, null, snapMark
@@ -2526,6 +2540,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         return Object.assign(new Error('ANNOTATION_MATERIALIZATION_STALE'), { claimed: claimed });
     }
 
+    /** `{ missing }` once the bytes are stored: the annotations of the set the server found absent from them. */
     async function exportAndPersistPdfCopy(materializeRevision) {
         if (!stillLive()) return;
         const activeViewer = liveAnnotationViewer();
@@ -2583,8 +2598,12 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         // Range loads do not replace that whole-file entry. A failed cache
         // write throws before the export claim is settled.
         let cowRemountFailed = null;
+        let missing = [];
         try {
             const okBody = await pdfRes.json();
+            if (okBody && Array.isArray(okBody.pdf_missing_annotation_ids)) {
+                missing = okBody.pdf_missing_annotation_ids.map(String);
+            }
             const canonical = okBody && typeof okBody.file_path === 'string'
                 ? managedPdfApiPath(okBody.file_path)
                 : '';
@@ -2655,7 +2674,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             // deliberately stays out of it.
             prksMarkFoldersDomainChanged();
         }
-        return true;
+        return { missing: missing };
     }
 
     async function restoreEffectiveViewerAnnotations(opts) {
@@ -2821,7 +2840,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 }
                 const persisted = await exportAndPersistPdfCopy(claimed);
                 if (!stillLive()) return;
-                if (persisted !== true) {
+                if (!persisted) {
                     // No bytes were written (viewer detached / empty copy):
                     // keep the claim and retry it; nothing else may come
                     // along to (no later ACK, reconnect or reload). The flush
@@ -2832,7 +2851,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                     }
                     return PDF_PASS_NOT_WRITTEN;
                 }
-                window.prksSettlePdfAnnotationExport(runtime, claimed);
+                window.prksSettlePdfAnnotationExport(runtime, claimed, persisted.missing);
                 // Do not paint ACK-only items into the sidebar here — finally
                 // restores effective ack+pending (and skips identical DOM).
                 return true;
@@ -3055,12 +3074,14 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             }
             let snapBody = null;
             let snapMark = null;
+            let snapFence;
             // A read that started before a stale base was found cannot replace it.
             const readAfterStaleBase = Number(runtime._annotationStaleBaseSeq) || 0;
             try {
-                const snapshot = await prksRequestAnnotationSnapshot(workId);
+                const snapshot = await prksRequestAnnotationSnapshot(workId, runtime);
                 const snapRes = snapshot.response;
                 snapMark = snapshot.mark;
+                snapFence = snapshot.fence;
                 if (!stillLive()) return;
                 if (!snapRes || !snapRes.ok) return;
                 snapBody = await snapRes.json();
@@ -3075,7 +3096,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 staleSnapshot = true;
                 return;
             }
-            if (!applyAnnotationSnapshotToRuntime(snapBody, 'DB')) return;
+            if (!applyAnnotationSnapshotToRuntime(snapBody, 'DB', snapFence)) return;
             runtime._annotationStaleSnapshotRetries = 0;
             // Snapshot/revision state is now accepted. Pending hydration and
             // viewer projection are fail-closed from here: do not unlock user

@@ -2614,6 +2614,11 @@ export interface components {
             };
             /** Materialized Pdf Annotation Revision */
             materialized_pdf_annotation_revision: number;
+            /**
+             * Pdf Missing Annotation Ids
+             * @description Annotations of the materialized set whose name the PDF bytes do not hold.
+             */
+            pdf_missing_annotation_ids: string[];
             /** Work Id */
             work_id: string;
         };
@@ -4286,6 +4291,11 @@ export interface components {
             code: "ANNOTATION_MATERIALIZATION_STALE" | null;
             /** Materialized Pdf Annotation Revision */
             materialized_pdf_annotation_revision: number;
+            /**
+             * Pdf Missing Annotation Ids
+             * @description Annotations of the materialized set whose name the PDF bytes do not hold.
+             */
+            pdf_missing_annotation_ids: string[];
             /** Stale */
             stale: boolean;
             /** Work Id */
@@ -4931,6 +4941,11 @@ export interface components {
             file_path: string;
             /** Materialized Pdf Annotation Revision */
             materialized_pdf_annotation_revision: number;
+            /**
+             * Pdf Missing Annotation Ids
+             * @description Annotations of the materialized set whose name the PDF bytes do not hold.
+             */
+            pdf_missing_annotation_ids: string[];
             /** Stale */
             stale: boolean;
             /**
@@ -4964,6 +4979,11 @@ export interface components {
             ingest_sha256: string;
             /** Materialized Pdf Annotation Revision */
             materialized_pdf_annotation_revision: number;
+            /**
+             * Pdf Missing Annotation Ids
+             * @description Annotations of the materialized set whose name the PDF bytes do not hold.
+             */
+            pdf_missing_annotation_ids: string[];
             /** Stale */
             stale: boolean;
             /**

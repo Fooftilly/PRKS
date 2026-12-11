@@ -39,6 +39,13 @@
         return 0;
     }
 
+    /** Whether `desired` needs a load this reader cannot do: a new annotation, or another kind or page. */
+    function cannotLoad(viewer, live, desired) {
+        if (typeof viewer.canLoadAnnotation !== 'function') return false;
+        if (live && Number(live.type) === Number(desired.type) && pageIndexOf(live) === pageIndexOf(desired)) return false;
+        return !viewer.canLoadAnnotation(viewerAnnotationObject(desired));
+    }
+
     function viewerRawObjects(viewer) {
         if (!viewer || typeof viewer.getAnnotations !== 'function') return [];
         const out = [];
@@ -159,12 +166,13 @@
      *   function is read together with a reader of effectiveAnnotations
      * @param {Iterable<string>|function(): Iterable<string>} [options.holdIds] ids with a user
      *   edit the host has not recorded yet; the pass writes none of them
-     * @returns {Promise<{created:number,updated:number,deleted:number,skipped:number,held:number}>}
+     * @returns {Promise<{created:number,updated:number,deleted:number,skipped:number,held:number,unshowable:string[]}>}
      *   `held`: annotations the user changed while this pass waited; their own events record them.
+     *   `unshowable`: annotations this viewer cannot draw; they stay out of the PDF.
      */
     function reconcileViewerAnnotations(viewer, effectiveAnnotations, options) {
         if (!viewer || typeof viewer.getAnnotations !== 'function') {
-            return Promise.resolve({ created: 0, updated: 0, deleted: 0, skipped: 0, held: 0 });
+            return Promise.resolve({ created: 0, updated: 0, deleted: 0, skipped: 0, held: 0, unshowable: [] });
         }
         // One pass at a time per viewer: an overlapping pass would read the other pass's writes as
         // user edits and keep them. A waiting pass gives way to a later call, whose state is newer,
@@ -245,7 +253,7 @@
 
     async function projectAnnotations(viewer, owner, effectiveAnnotations, options, baseline) {
         const opts = options || {};
-        const stats = { created: 0, updated: 0, deleted: 0, skipped: 0, held: 0 };
+        const stats = { created: 0, updated: 0, deleted: 0, skipped: 0, held: 0, unshowable: [] };
         // Until the viewer lists the PDF's own annotations, a known-absent one looks deleted already.
         if (typeof viewer.whenAnnotationsLoaded === 'function') await viewer.whenAnnotationsLoaded();
 
@@ -383,6 +391,23 @@
                 if (excluded.has(id)) {
                     // A link holds the id: the annotation cannot be shown, so the projection is incomplete.
                     refused.push({ id: id, error: new Error('a link holds this annotation id') });
+                    continue;
+                }
+                if (cannotLoad(viewer, live, desired)) {
+                    // Stays stored and listed: no write of this reader can draw it, so it neither fails the
+                    // projection nor keeps the other annotations out of the PDF. The PDF lacks it, so a
+                    // copy of another kind or page under its id goes too.
+                    if (live) {
+                        const now = viewerRawObject(viewer, id);
+                        if (now && (!semanticallyEqual(now, live) || editedSinceSubmitted(id, live))) {
+                            stats.held += 1;
+                            continue;
+                        }
+                        if (now && typeof viewer.deleteAnnotation === 'function' &&
+                            !(await write(id, () => programmatic(() => viewer.deleteAnnotation(id))))) continue;
+                        currentById.delete(id);
+                    }
+                    stats.unshowable.push(id);
                     continue;
                 }
                 if (!live) {

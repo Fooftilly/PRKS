@@ -1029,6 +1029,12 @@
           "type": "bigint"
         },
         {
+          "default": "'[]'::jsonb",
+          "name": "pdf_missing_annotation_ids",
+          "not_null": true,
+          "type": "jsonb"
+        },
+        {
           "name": "captured_at",
           "not_null": false,
           "type": "timestamp with time zone"
@@ -1069,6 +1075,8 @@
         "assets_materialized_pdf_annotation_revision_check": "CHECK (materialized_pdf_annotation_revision >= 0)",
         "assets_materialized_pdf_annotation_revision_not_null": "NOT NULL materialized_pdf_annotation_revision",
         "assets_origin_check": "CHECK (origin = ANY (ARRAY['upload'::text, 'processing_import'::text, 'adopted'::text, 'web_capture'::text]))",
+        "assets_pdf_missing_annotation_ids_check": "CHECK (jsonb_typeof(pdf_missing_annotation_ids) = 'array'::text)",
+        "assets_pdf_missing_annotation_ids_not_null": "NOT NULL pdf_missing_annotation_ids",
         "assets_pkey": "PRIMARY KEY (id)",
         "assets_role_check": "CHECK (role = ANY (ARRAY['document'::text, 'snapshot'::text, 'readable_text'::text, 'attachment'::text, 'other'::text]))",
         "assets_role_not_null": "NOT NULL role",

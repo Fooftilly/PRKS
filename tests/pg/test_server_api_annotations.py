@@ -19,6 +19,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 from tests.pg.server_api_fixtures import ServerApiTestCase
+from tests.pg.test_annotations_materialize import rendered
 from tests.pg.test_search_text import pdf_bytes
 from backend.domain.annotations import annotation_commands
 from tests.acting_context import current_context
@@ -295,6 +296,15 @@ class MaterializationClaimTests(AnnotationHttpTestCase):
         self.assertTrue(self.materialization(work_id)["stale"])
         self.ok(self.post_pdf(work_id, "bytes", materialized_annotation_set_revision=tip))
         self.assertFalse(self.materialization(work_id)["stale"])
+
+    def test_the_server_records_the_annotations_the_bytes_lack(self) -> None:
+        work_id = self.pdf_work("Missing Stamp")
+        tip = self.save(work_id, [row("hi-1", "A"), row("stamp-1", "B")])["canonical_annotation_set_revision"]
+        done = self.ok(self.send("POST", f"/api/works/{work_id}/pdf?materialized_annotation_set_revision={tip}",
+                                 rendered("hi-1")))
+        self.assertEqual((done["stale"], done["pdf_missing_annotation_ids"]), (False, ["stamp-1"]))
+        state = self.materialization(work_id)
+        self.assertEqual((state["stale"], state["pdf_missing_annotation_ids"]), (False, ["stamp-1"]))
 
     def test_a_claim_overtaken_by_another_save_is_refused_and_the_current_one_wins(self) -> None:
         work_id = self.pdf_work("Legacy Race Claim")

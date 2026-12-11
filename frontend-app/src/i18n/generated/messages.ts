@@ -2794,11 +2794,13 @@ export interface MessageParams {
   'work.annotations.empty': never
   'work.annotations.heading': never
   'work.annotations.keepServer': never
+  'work.annotations.pdfIncomplete': { count: number }
   'work.annotations.pin': never
   'work.annotations.pinNarrow': never
   'work.annotations.pinTitle': never
   'work.annotations.popup': never
   'work.annotations.readOnlyNoStorage': never
+  'work.annotations.readOnlyPdfIncomplete': { count: number }
   'work.annotations.reloading': never
   'work.annotations.saveComment': never
   'work.annotations.type.comment': never

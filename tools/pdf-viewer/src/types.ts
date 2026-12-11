@@ -106,6 +106,8 @@ export interface PrksPdfViewerHandle {
     getAnnotations(): PrksAnnotation[];
     /** One annotation as getAnnotations() lists it, without converting the others; null when the viewer does not hold it. */
     getAnnotation(annotationId: string): PrksAnnotation | null;
+    /** Whether this reader can draw a stored annotation of this kind and shape. One it cannot draw is never loaded, and stays stored. */
+    canLoadAnnotation(annotation: Record<string, unknown>): boolean;
     /**
      * Resolves once the viewer lists the PDF's own annotations. Before that, getAnnotations() misses them.
      * Rejects with code ANNOTATIONS_UNREADABLE while the viewer could not list them (the list is then not the PDF's), and when it failed to open or is destroyed.
