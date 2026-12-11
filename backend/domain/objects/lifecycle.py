@@ -66,6 +66,7 @@ from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.search import text as search_text
 from backend.jobs import queue
+from backend.runtime.log_safety import safe_error_type
 from backend.storage.objects import (
     NAMESPACE_ASSET_OBJECTS,
     NAMESPACE_PORTRAITS,
@@ -371,6 +372,21 @@ def release(scope: LibraryScope, key: StorageKey, *, hold: bool = False) -> bool
             scope, CLEANUP_KIND, dedupe_key=CLEANUP_KIND, singleton_key=CLEANUP_KIND
         )
     return True
+
+
+def release_refused(command: Callable[[Callable[[LibraryScope], bool]], bool], key: Optional[StorageKey]) -> None:
+    """Claim the fresh ``key`` of a write the caller refused before adopting it.
+
+    ``command`` runs a function in one Library command. When recording the
+    claim fails, the orphan sweep claims the key later, so the caller's
+    refusal still stands.
+    """
+    if key is None:
+        return
+    try:
+        command(lambda scope: release(scope, key))
+    except Exception as exc:  # the sweep is the fallback; the refusal must still reach the caller
+        LOGGER.warning("object_refused_claim_failed namespace=%s error_type=%s", key.namespace, safe_error_type(exc))
 
 
 def replace_object(scope: LibraryScope, storage: StorageBackend, asset_id: str,

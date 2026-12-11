@@ -188,14 +188,21 @@ class ReplaceContractTests(ReplaceContractTestCase):
     @interaction_evidence.case(__name__, contract="a_replacement_the_malware_scan_refuses_changes_no_row")
     def test_a_replacement_the_malware_scan_refuses_changes_no_row(self) -> None:
         connected = self.connected()
-        before = self.rows()
+        before, stored = self.rows(), self.stored_names()
         scanner = StubScanner(malware_scan.Verdict.DETECTED)
         with mock.patch.object(malware_scan, "_settings", malware_scan.Settings(malware_scan.Mode.REQUIRED, scanner)), \
                 self.assertRaises(malware_scan.MalwareRefused):
             self.replace(connected.work)
         self.assertEqual(len(scanner.scanned), 1)
-        self.assertEqual(self.rows(), before)
         self.assertEqual(self.stored_now(connected), [True] * len(connected.stored))
+        written = self.stored_names() - stored
+        self.assertEqual(len(written), 1)
+        self.assertEqual(self.claimed_names(), written)
+        self.assertEqual(self.failed_jobs(), [])
+        self.assertEqual(self.stored_names(), stored)
+        self.assertEqual(self.claimed_names(), set())
+        after = self.rows()
+        self.assertEqual({table: rows for table, rows in after.items() if rows != before[table]}.keys(), {"jobs"})
 
     def assert_a_refused_replacement_claims_its_new_bytes(self, *, linearized: bool, written_keys: int) -> None:
         with self.linearizing(linearized):

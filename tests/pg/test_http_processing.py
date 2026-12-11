@@ -22,10 +22,12 @@ from unittest import mock
 from urllib.parse import quote
 
 from backend.api import processing as processing_api
-from backend.domain.objects import malware_scan
+from backend.domain.objects import lifecycle, malware_scan
 from backend.web import upload_body
+from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, LocalFilesystemStorage, StorageKey
 from backend.api_contract import processing_items as contract
 from backend.library import PostgresLibrary
+from tests.narrowing import require
 from tests.pg.http_fixtures import HttpAuthTestCase, Response
 from tests.test_malware_scan import StubScanner
 
@@ -205,10 +207,19 @@ class UploadTests(ProcessingHttpTestCase):
                     self.refused(self.raw_upload(data), status, code)
                 self.assertEqual(scanner.scanned, [data])
         self.assertEqual(self.ok(self.get("/api/processing-items"))["items"], [])
+        claimed = [StorageKey(NAMESPACE_ASSET_OBJECTS, str(row["name"]))
+                   for row in self.run_sql("SELECT name FROM prks.object_cleanup_claims")]
+        self.assertEqual(len(claimed), len(cases))
         for mode, verdict in ((Mode.REQUIRED, Verdict.CLEAN), (Mode.ON, Verdict.UNAVAILABLE)):
             with self.subTest(mode=mode, verdict=verdict), \
                     mock.patch.object(malware_scan, "_settings", malware_scan.Settings(mode, StubScanner(verdict))):
                 self.upload()
+        self.assertEqual(len(self.run_sql("SELECT name FROM prks.object_cleanup_claims")), len(cases))
+        objects = LocalFilesystemStorage.for_config(require(self.app.storage))
+        for key in claimed:
+            self.assertIsNotNone(objects.stat(key))
+            self.assertEqual(lifecycle.settle(self.db, objects, key), lifecycle.Settled.REMOVED)
+            self.assertIsNone(objects.stat(key))
 
     def test_no_filename_uses_the_fallback(self) -> None:
         item = self.upload(filename=None)

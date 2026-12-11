@@ -10,7 +10,7 @@ from openapi_core.testing import MockRequest, MockResponse
 from backend.api import deployment as deployment_api
 from backend.api.session import route_capability
 from backend.domain.identity.authorization import Capability
-from backend.runtime.config_reference import Scope, in_scope
+from backend.runtime.config_reference import Scope, effective, in_scope
 from backend.runtime.log_safety import safe_route
 from tests.openapi_api import served_openapi
 
@@ -21,6 +21,7 @@ _ENV = {
     "PRKS_STORAGE": "/srv/secret-place/prks",
     "PRKS_TLS_CERT_FILE": "/etc/private/cert.pem",
     "PRKS_HTTP_THREADS": "8",
+    "PRKS_CLAMD_ADDRESS": "unix:/srv/hidden-scanner/clamd.sock",
 }
 
 
@@ -43,16 +44,21 @@ class DeploymentSettingsTests(unittest.TestCase):
     def test_no_secret_or_host_path_reaches_the_browser(self) -> None:
         body = deployment_api.body(_ENV)
         text = json.dumps(body)
-        for leaked in ("hunter2", "secret-place", "/etc/private"):
+        for leaked in ("hunter2", "secret-place", "/etc/private", "hidden-scanner"):
             with self.subTest(leaked=leaked):
                 self.assertNotIn(leaked, text)
         rows = {row["key"]: row for row in body["settings"]}
         self.assertEqual(rows["PRKS_DATABASE_URL"]["value"], "(set, hidden)")
         self.assertEqual(rows["PRKS_STORAGE"]["value"], "set on the host")
+        self.assertEqual(rows["PRKS_CLAMD_ADDRESS"]["value"], "set on the host")
         self.assertEqual((rows["PRKS_HTTP_THREADS"]["value"], rows["PRKS_HTTP_THREADS"]["source"]), ("8", "environment"))
         self.assertEqual((rows["PRKS_AUTH"]["source"], rows["PRKS_AUTH"]["value"]),
                          ("default", rows["PRKS_AUTH"]["default"]))
         self.assertIs(body["editable_in_browser"], False)
+
+    def test_the_host_view_keeps_the_clamd_address(self) -> None:
+        rows = {row.key: row for row in effective(_ENV)}
+        self.assertEqual(rows["PRKS_CLAMD_ADDRESS"].shown, "unix:/srv/hidden-scanner/clamd.sock")
 
     def test_the_storage_root_names_the_source_that_chose_it(self) -> None:
         for root_source, shown in (("cli", "command line"), ("config_file", "bootstrap file"), ("env", "environment")):

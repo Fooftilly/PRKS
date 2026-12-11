@@ -21,6 +21,7 @@ import pymupdf
 from backend.domain.annotations import annotation_commands
 from backend.domain.identity.authorization import AccessRefused, Capability
 from backend.domain.identity.library_scope import library_command
+from backend.domain.objects import malware_scan
 from backend.domain.page_labels import commands, materialize, rules, store
 from backend.domain.page_labels.rules import PageLabelsRefused
 from backend.domain.works import work_commands
@@ -30,6 +31,7 @@ from tests.request_keys import test_key
 from tests.pg.test_annotations import HIGHLIGHT
 from tests.pg.test_annotations_materialize import MaterializeTestCase, writing
 from tests.pg.test_works_facade import instance_scope
+from tests.test_malware_scan import StubScanner
 
 Rule = dict[str, Any]
 
@@ -343,6 +345,20 @@ class WriteTests(PageLabelTestCase):
         self.assertEqual(len(self.listed(work_id)), 1)
         self.assertTrue(self.read_labels(work_id)["pdf_current"])
         self.assertEqual(self.write_labels(work_id), "current")
+
+    def test_a_write_the_malware_scan_refuses_claims_its_new_bytes_and_a_retry_writes(self) -> None:
+        work_id = self.add(pdf(6))
+        self.save(work_id, [rule(0, "roman_lower"), rule(2)])
+        before, names, claims = self.asset(work_id), self.names(), self.claims()
+        refusing = malware_scan.Settings(malware_scan.Mode.REQUIRED, StubScanner(malware_scan.Verdict.UNAVAILABLE))
+        with mock.patch.object(malware_scan, "_settings", refusing), self.assertRaises(malware_scan.MalwareRefused):
+            self.write_labels(work_id)
+        written = self.names() - names
+        self.assertEqual(len(written), 1)
+        self.assertEqual(self.claims() - claims, written)
+        self.assertEqual(self.asset(work_id)["storage_locator"], before["storage_locator"])
+        self.assertEqual(self.write_labels(work_id), "written")
+        self.assertNotIn(self.asset(work_id)["storage_locator"], written)
 
     def test_the_pristine_upload_is_kept_unchanged(self) -> None:
         data = pdf(4)
