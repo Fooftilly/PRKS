@@ -164,7 +164,8 @@ its own tests, and names it in this table.
   child per job, confined by Landlock, seccomp and resource limits, with a
   minimal environment. Import the parser only in the child module, confine
   before opening the file, and let only the parent publish the output. A
-  host that cannot confine the child MUST refuse to parse.
+  host that cannot confine the child MUST refuse to parse. Confinement needs
+  Linux with Landlock ABI 3 or later (kernel 6.2) and libseccomp.
   `tests/test_restricted_process.py` guards the imports and call sites.
 - Tool stderr MUST NOT reach logs or responses (section 4.8).
 

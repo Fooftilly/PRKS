@@ -98,7 +98,7 @@ Trust boundaries:
 | TB7 | Host operator to PRKS | Admin CLI, environment, secrets files, data root, backups. |
 | TB8 | Supply chain to PRKS | Dependencies, base images, GitHub Actions, development agents. |
 | TB9 | Library to Library | Rows of different Libraries in one database (one Library per instance today). |
-| TB10 | Parent to restricted child | One child process per document job (`backend/runtime/restricted_process.py`). Landlock, seccomp and resource limits; a minimal environment; inputs read only, output only in its scratch, never a link, a folder, a removed file or a file without a name; the scratch holds at most room for the output and the result and 16 new files, checked every 50 ms, else the child is killed and nothing is published; only the parent publishes, after it opens the output without following links. A host that cannot confine the child refuses to parse (fail closed). |
+| TB10 | Parent to restricted child | One child process per document job (`backend/runtime/restricted_process.py`). Landlock, seccomp and resource limits; a minimal environment; inputs read only, output only in its scratch, never a link, a folder, a removed file or a file without a name; the scratch holds at most room for the output and the result and 16 new files, checked every 50 ms, else the child is killed and nothing is published; only the parent publishes, after it opens the output without following links. seccomp also refuses changes of owner, mode, times and extended attributes, which Landlock does not check. A host that cannot confine the child (not Linux, Landlock ABI below 3, no libseccomp) refuses to parse (fail closed). |
 
 ### 3.2 Planned functionality in 1.0 scope
 

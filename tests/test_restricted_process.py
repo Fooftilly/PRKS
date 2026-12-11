@@ -275,11 +275,13 @@ class FailClosedTests(unittest.TestCase):
             outcome = restricted_process.run(PROBE, ["probe"], reads=[], limits=Limits(seconds=1))
         self.assertEqual(outcome.status, "unconfined")
 
-    def test_a_kernel_without_landlock_cannot_confine(self) -> None:
-        with mock.patch.object(restricted_process.ctypes, "CDLL") as cdll:
-            cdll.return_value.syscall.return_value = -1
-            with self.assertRaises(ConfinementUnavailable):
-                restricted_process._landlock([], "/nonexistent", None)
+    def test_a_kernel_without_landlock_truncation_rights_cannot_confine(self) -> None:
+        for abi in (-1, 0, 1, 2):
+            with self.subTest(abi=abi), mock.patch.object(restricted_process.ctypes, "CDLL") as cdll:
+                cdll.return_value.syscall.return_value = abi
+                with self.assertRaises(ConfinementUnavailable):
+                    restricted_process._landlock([], "/nonexistent", None)
+                self.assertEqual(cdll.return_value.syscall.call_count, 1)
 
 
 

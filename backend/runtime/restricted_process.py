@@ -85,6 +85,8 @@ _CLONE_THREAD = 0x00010000
 
 # A name this architecture lacks (fork on aarch64) is skipped. memfd files sit
 # outside every Landlock hierarchy, so they could hold a program to execute.
+# Landlock does not check owner, mode, times or extended attributes, so those
+# changes are refused for every file.
 _DENIED_SYSCALLS = (
     "memfd_create", "memfd_secret",
     "socket", "socketpair", "connect", "bind", "listen", "accept", "accept4",
@@ -98,6 +100,10 @@ _DENIED_SYSCALLS = (
     "init_module", "finit_module", "delete_module", "kexec_load", "kexec_file_load",
     "name_to_handle_at", "open_by_handle_at", "personality", "quotactl", "syslog",
     "setpriority", "ioprio_set", "migrate_pages", "move_pages",
+    "chmod", "fchmod", "fchmodat", "fchmodat2", "chown", "fchown", "lchown", "fchownat",
+    "utime", "utimes", "futimesat", "utimensat",
+    "setxattr", "lsetxattr", "fsetxattr", "setxattrat", "removexattr", "lremovexattr", "fremovexattr",
+    "removexattrat",
 )
 _OWN_PROCESS_SYSCALLS = (
     "prlimit64", "sched_setaffinity", "sched_setscheduler", "sched_setparam", "sched_setattr",
@@ -311,7 +317,8 @@ def _landlock(reads: Sequence[str], scratch: str, program: Optional[str]) -> Non
     syscall.restype = ctypes.c_long
     abi = syscall(_SYS_LANDLOCK_CREATE_RULESET, None, ctypes.c_size_t(0),
                   ctypes.c_uint32(_LANDLOCK_CREATE_RULESET_VERSION))
-    if abi < 1:
+    # Before ABI 3 Landlock cannot refuse truncation, so a read-only input could be emptied.
+    if abi < 3:
         raise ConfinementUnavailable("landlock")
     fs = _fs_rights(abi)
     attr = _RulesetAttr(fs, (_NET_BIND_TCP | _NET_CONNECT_TCP) if abi >= 4 else 0,
