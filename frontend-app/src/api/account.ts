@@ -144,10 +144,17 @@ export function onSignInModeLearned(listener: () => void): () => void {
 /**
  * Sign this browser out through the browser scope, which ends the server
  * session and retires every page of the scope, then reload to the sign-in page.
+ * Every open tab may refuse first, as on any leave; false when one does, and
+ * then the session is untouched.
  */
-export async function signOutThisBrowser(): Promise<void> {
+export async function signOutThisBrowser(): Promise<boolean> {
   const scope = browserScope()
   if (!scope?.signOut) throw new PrksApiError(t('shell.signOut.failed'), 0, 'unavailable', null, true)
-  await scope.signOut()
-  window.location.reload()
+  const commit = async () => {
+    await scope.signOut?.()
+    return true
+  }
+  const left = window.prksWorkspaceLeaveAll ? await window.prksWorkspaceLeaveAll(commit) : await commit()
+  if (left) window.location.reload()
+  return left
 }

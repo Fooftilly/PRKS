@@ -104,7 +104,7 @@ async function signOut(): Promise<void> {
   signingOut.value = true
   signOutFailed.value = false
   try {
-    await signOutThisBrowser()
+    if (!(await signOutThisBrowser())) signingOut.value = false
   } catch {
     signingOut.value = false
     signOutFailed.value = true

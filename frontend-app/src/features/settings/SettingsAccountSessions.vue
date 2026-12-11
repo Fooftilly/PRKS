@@ -90,7 +90,7 @@ async function signOutHere(): Promise<void> {
   formError.value = ''
   signingOut.value = true
   try {
-    await signOutThisBrowser()
+    if (!(await signOutThisBrowser())) signingOut.value = false
   } catch {
     formError.value = t('shell.signOut.failed')
     signingOut.value = false
