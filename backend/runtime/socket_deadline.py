@@ -17,11 +17,12 @@ import time
 def client_tls_context(cafile: str | None = None) -> ssl.SSLContext:
     """A verifying client context that accepts nothing older than TLS 1.2."""
     context = ssl.create_default_context(cafile=cafile)
-    stricter = context.minimum_version if context.minimum_version > ssl.TLSVersion.TLSv1_2 else None
-    context.minimum_version = ssl.TLSVersion.TLSv1_2
-    # A floor, not a pin: an interpreter whose default is already stricter keeps it.
-    if stricter is not None:
-        context.minimum_version = stricter
+    # A floor, not a pin: a TLS 1.3 default stays. Both branches assign a literal
+    # version because CodeQL accepts only those as a protocol restriction.
+    if context.minimum_version == ssl.TLSVersion.TLSv1_3:
+        context.minimum_version = ssl.TLSVersion.TLSv1_3
+    else:
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
     return context
 
 
