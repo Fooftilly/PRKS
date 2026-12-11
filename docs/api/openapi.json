@@ -14993,6 +14993,14 @@
           "materialized_pdf_annotation_revision": {
             "title": "Materialized Pdf Annotation Revision",
             "type": "integer"
+          },
+          "pdf_missing_annotation_ids": {
+            "description": "Annotations of the materialized set whose name the PDF bytes do not hold.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Pdf Missing Annotation Ids",
+            "type": "array"
           }
         },
         "required": [
@@ -15001,7 +15009,8 @@
           "known_absent",
           "items",
           "canonical_annotation_set_revision",
-          "materialized_pdf_annotation_revision"
+          "materialized_pdf_annotation_revision",
+          "pdf_missing_annotation_ids"
         ],
         "type": "object"
       },
@@ -19046,6 +19055,14 @@
             "title": "Stale",
             "type": "boolean"
           },
+          "pdf_missing_annotation_ids": {
+            "description": "Annotations of the materialized set whose name the PDF bytes do not hold.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Pdf Missing Annotation Ids",
+            "type": "array"
+          },
           "code": {
             "anyOf": [
               {
@@ -19065,6 +19082,7 @@
           "canonical_annotation_set_revision",
           "materialized_pdf_annotation_revision",
           "stale",
+          "pdf_missing_annotation_ids",
           "code"
         ],
         "type": "object"
@@ -20514,6 +20532,14 @@
             "title": "Stale",
             "type": "boolean"
           },
+          "pdf_missing_annotation_ids": {
+            "description": "Annotations of the materialized set whose name the PDF bytes do not hold.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Pdf Missing Annotation Ids",
+            "type": "array"
+          },
           "export_sha256": {
             "description": "The bytes as uploaded.",
             "title": "Export Sha256",
@@ -20533,6 +20559,7 @@
           "canonical_annotation_set_revision",
           "materialized_pdf_annotation_revision",
           "stale",
+          "pdf_missing_annotation_ids",
           "export_sha256",
           "export_byte_size"
         ],
@@ -20577,6 +20604,14 @@
             "title": "Stale",
             "type": "boolean"
           },
+          "pdf_missing_annotation_ids": {
+            "description": "Annotations of the materialized set whose name the PDF bytes do not hold.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Pdf Missing Annotation Ids",
+            "type": "array"
+          },
           "ingest_sha256": {
             "description": "The bytes as uploaded.",
             "title": "Ingest Sha256",
@@ -20592,6 +20627,7 @@
           "canonical_annotation_set_revision",
           "materialized_pdf_annotation_revision",
           "stale",
+          "pdf_missing_annotation_ids",
           "ingest_sha256"
         ],
         "type": "object"

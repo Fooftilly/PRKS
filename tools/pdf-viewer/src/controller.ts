@@ -24,6 +24,7 @@ type ReadyApi = {
     redo: () => void;
     getAnnotations: () => PrksAnnotation[];
     getAnnotation: (annotationId: string) => PrksAnnotation | null;
+    canLoadAnnotation: (annotation: Record<string, unknown>) => boolean;
     jumpToAnnotation: (annotationId: string, pageIndex?: number) => void;
     updateAnnotation: (annotationId: string, patch: Record<string, unknown>) => Promise<void>;
     createAnnotation: (pageIndex: number, annotation: Record<string, unknown>) => Promise<void>;
@@ -387,6 +388,7 @@ export class ViewerController {
             redo: () => need().redo(),
             getAnnotations: () => (this.api ? this.api.getAnnotations() : []),
             getAnnotation: (id) => (this.api ? this.api.getAnnotation(id) : null),
+            canLoadAnnotation: (annotation) => (this.api ? this.api.canLoadAnnotation(annotation) : false),
             whenAnnotationsLoaded: () => this.whenAnnotationsLoaded(),
             jumpToAnnotation: (id, pageIndex) => need().jumpToAnnotation(id, pageIndex),
             updateAnnotation: (id, patch) => need().updateAnnotation(id, patch),

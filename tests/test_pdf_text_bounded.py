@@ -68,6 +68,13 @@ class BoundedExtractionTests(unittest.TestCase):
         with mock.patch.object(pdf_text.subprocess, "run", side_effect=_child_writing(None)):
             self.assertEqual(self.reason(), "extractor_crashed")
 
+    def test_a_result_past_the_byte_bound_is_not_read(self) -> None:
+        with mock.patch.object(pdf_text.subprocess, "run", side_effect=_child_writing(
+                {"text": "x" * 64, "empty": False, "truncated": False})), \
+                mock.patch.object(pdf_text, "_MAX_RESULT_BYTES", 32), \
+                mock.patch.object(pdf_text.json, "load", side_effect=AssertionError("read")):
+            self.assertEqual(self.reason(), "extractor_crashed")
+
     def test_a_child_without_pymupdf_means_the_extractor_is_unavailable(self) -> None:
         with mock.patch.object(pdf_text.subprocess, "run", side_effect=_child_writing({"unavailable": True})):
             with self.assertRaises(PDFTextExtractorUnavailable):
@@ -232,6 +239,38 @@ class BoundedExtractionRoundTripTests(unittest.TestCase):
         with self.assertRaises(PDFTextExtractionError) as caught:
             extract_pdf_bounded(path)
         self.assertNotIn(caught.exception.reason, ("extraction_timeout", "extractor_crashed"))
+
+    def test_the_annotation_names_are_the_nm_entries_of_every_page(self) -> None:
+        import pymupdf
+
+        doc = pymupdf.open()
+        for name in ("first", "second"):
+            annot = doc.new_page().add_highlight_annot(pymupdf.Rect(10, 10, 90, 25))
+            doc.xref_set_key(annot.xref, "NM", pymupdf.get_pdf_str(name))
+        path = self.write("names.pdf", doc.tobytes())
+        doc.close()
+        self.assertEqual(pdf_text.annotation_names_bounded(path, 60), frozenset({"first", "second"}))
+
+    def test_the_annotation_names_result_is_bounded(self) -> None:
+        import pymupdf
+
+        from backend.domain.annotations.rules import MAX_ANNOTATION_ID_CHARS
+
+        self.assertEqual(pdf_text.MAX_ANNOTATION_NAME_CHARS, MAX_ANNOTATION_ID_CHARS)
+        doc = pymupdf.open()
+        page = doc.new_page()
+        for index, name in enumerate(("a", "b", "x" * (MAX_ANNOTATION_ID_CHARS + 1))):
+            annot = page.add_highlight_annot(pymupdf.Rect(10, 10 + 20 * index, 90, 25 + 20 * index))
+            doc.xref_set_key(annot.xref, "NM", pymupdf.get_pdf_str(name))
+        path = self.write("many.pdf", doc.tobytes())
+        doc.close()
+        self.assertEqual(pdf_text._annotation_names(path), ["a", "b"])
+        with mock.patch.object(pdf_text, "MAX_ANNOTATION_NAMES_BYTES", 4), self.assertRaises(ValueError):
+            pdf_text._annotation_names(path)
+
+    def test_annotation_names_of_an_unreadable_or_slow_pdf_are_unknown(self) -> None:
+        self.assertIsNone(pdf_text.annotation_names_bounded(self.write("bad.pdf", b"%PDF-1.4 not a pdf"), 60))
+        self.assertIsNone(pdf_text.annotation_names_bounded(self.pdf("slow.pdf", ["one"]), 0.001))
 
 
 if __name__ == "__main__":

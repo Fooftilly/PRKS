@@ -231,8 +231,8 @@ class WorkPdfAnnotationDrawerTests(unittest.TestCase):
             : PDF.index("function scheduleStaleSnapshotCatchUp")
         ]
         locked = catch_up.index("catchUpLock.setMutationEnabled(false);")
-        read = catch_up.index("await prksRequestAnnotationSnapshot(workId);")
-        adopted = catch_up.index("applyAnnotationSnapshotToRuntime(snapBody, 'DB')")
+        read = catch_up.index("await prksRequestAnnotationSnapshot(workId, runtime);")
+        adopted = catch_up.index("applyAnnotationSnapshotToRuntime(snapBody, 'DB', snapFence)")
         blocked = catch_up.index("runtime._annotationCatchUpBlocksMutation = true;", adopted)
         shown = catch_up.index("await restoreEffectiveViewerAnnotations({ paintList: true, required: true });")
         unblocked = catch_up.index("runtime._annotationCatchUpBlocksMutation = false;", shown)
