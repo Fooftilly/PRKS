@@ -21,10 +21,10 @@ The download URL follows upstream releases; confirm the installed version. See [
 The backend graphs reuse the existing Import Linter pin (2.17). Install its UI extra and Pylint (which supplies Pyreverse) into the existing virtual environment, respecting the runtime constraints. No automatic installation or runtime dependency changes are made. For example, with uv:
 
 ~~~sh
-uv pip install --python .venv/bin/python -c requirements.txt 'import-linter[ui]==2.17' pylint
+uv pip install --python .venv/bin/python -c requirements.txt -c requirements-dev.txt 'import-linter[ui]==2.17' pylint
 ~~~
 
-If using pip instead of uv, run the equivalent with ./.venv/bin/python -m pip install -c requirements.txt. Use a Pylint release supporting the Python version in your environment. On Arch Linux, install Gource with sudo pacman -S --needed gource. Graphviz is also required.
+If using pip instead of uv, run the equivalent with ./.venv/bin/python -m pip install -c requirements.txt -c requirements-dev.txt. Use a Pylint release supporting the Python version in your environment. On Arch Linux, install Gource with sudo pacman -S --needed gource. Graphviz is also required.
 
 The Storybook viewer reuses frontend-app/node_modules and the existing Storybook script; install the existing lockfile with npm ci in frontend-app if needed (Node 24 as required by PRKS). Swagger reuses the installed swagger-ui-dist package from tools/frontend-vendor/node_modules, or the matching generated frontend/vendor/swagger-ui assets with their recorded hashes. If neither is available, run npm ci in tools/frontend-vendor to install the existing vendor lockfile. The analyzer never installs these packages itself.
 
@@ -73,7 +73,7 @@ Open the CodeCharta map (.repo-viz/reports/codecharta/latest/prks.cc.json.gz) in
 - Import Linter Explorer: opens the upstream local browser UI for backend, with drill-down. It uses the committed snapshot and runs in the foreground until closed.
 - Database relationships: Graphviz renders the committed normalized catalog snapshot, not a live database. The overview includes every table and foreign-key constraint (sequence objects are excluded). Focused views show columns, types, nullability and nearby referenced tables for identity, Works/Assets, People, organization, research, documents, sync/jobs/recovery and derived state. Arrows point from the referencing table to the referenced table; tooltips include the constraint definition, including composite keys. No inferred foreign keys. The raw snapshot and coverage summary are included.
 - Python UML: Pyreverse creates class and package SVG diagrams for HTTP, identity, storage, synchronization and PDF packages. Static UML cannot prove runtime behavior.
-- Storybook: start the existing synthetic component catalog on http://localhost:6006. It uses a temporary committed source snapshot with a link to the checkout's installed frontend dependencies. Vite may write its ordinary dependency caches there. Keep the installed modules consistent with the analyzed lockfile. This does not start PRKS.
+- Storybook: build the existing synthetic component catalogue from the temporary committed source snapshot using the checkout's installed frontend dependencies. Serve only its generated static assets on http://localhost:6006. Vite may write its ordinary dependency caches in the installed modules. Keep the installed modules consistent with the analyzed lockfile. This does not start PRKS or a Vite development server.
 - Swagger: generate the offline reference from the committed OpenAPI document, then run swagger and open http://localhost:8093. It uses local Swagger UI assets, disables submission and remote validation, and blocks network requests in the viewer. No running PRKS instance or credentials are needed.
 - Gource: opens a desktop animation of the Git history in the temporary snapshot. It is not a batch report and does not require a live PRKS instance.
 

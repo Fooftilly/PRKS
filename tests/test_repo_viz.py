@@ -270,6 +270,49 @@ class RepoVizAdditionalReportsTests(unittest.TestCase):
         )
 
 
+    def test_static_viewer_rejects_linked_files(self):
+        (self.stage / "index.html").write_text("fixture")
+        (self.stage / "external").symlink_to(self.source, target_is_directory=True)
+        with (
+            patch.object(repo_viz, "run") as run,
+            self.assertRaisesRegex(repo_viz.VizError, "symlink"),
+        ):
+            repo_viz.serve_static(self.stage, 6006, "Storybook", self.env)
+        run.assert_not_called()
+
+    def test_storybook_reuses_installed_dependencies_but_serves_only_build(self):
+        from contextlib import nullcontext
+
+        front = self.source / "frontend-app"
+        existing = self.repo / "frontend-app"
+        front.mkdir()
+        modules = existing / "node_modules"
+        (modules / ".bin").mkdir(parents=True)
+        (modules / ".bin/storybook").write_text("fixture")
+        for path in (front, existing):
+            (path / "package-lock.json").write_text("{}")
+        output = front / "storybook-static"
+
+        def build(args, env, **kwargs):
+            self.assertEqual(args, ["npm", "run", "build-storybook"])
+            self.assertEqual(kwargs["cwd"], front)
+            self.assertEqual((front / "node_modules").resolve(), modules.resolve())
+            output.mkdir()
+            (output / "index.html").write_text("fixture")
+            (output / "iframe.html").write_text("fixture")
+
+        with (
+            patch.object(repo_viz, "source_snapshot",
+                         return_value=nullcontext((self.source, "a" * 40, set()))),
+            patch.object(repo_viz, "executable", return_value="npm"),
+            patch.object(repo_viz, "run", side_effect=build),
+            patch.object(repo_viz, "serve_static") as serve,
+        ):
+            repo_viz.launch_source_viewer(self.repo, "storybook", self.env)
+        serve.assert_called_once_with(output, 6006, "Storybook", self.env)
+        self.assertFalse((existing / "storybook-static").exists())
+
+
 class RepoVizMenuTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

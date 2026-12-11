@@ -431,19 +431,32 @@ def launch_source_viewer(repo, command, env):
             # Use the existing installed dependency island, not working-tree
             # frontend sources. Vite may write its normal dependency caches.
             (front / "node_modules").symlink_to(modules.resolve(), target_is_directory=True)
-            print("Storybook: http://localhost:6006", flush=True)
-            run([tool, "run", "storybook", "--", "--host", "127.0.0.1"], env,
-                cwd=front, timeout=None)
+            print("Building the existing Storybook catalogue from the snapshot...", flush=True)
+            run([tool, "run", "build-storybook"], env, cwd=front)
+            output = front / "storybook-static"
+            if not (output / "iframe.html").is_file():
+                raise VizError("Storybook did not produce its static catalogue.")
+            serve_static(output, 6006, "Storybook", env)
+
+
+def serve_static(directory, port, label, env):
+    directory = directory.resolve()
+    if not (directory / "index.html").is_file():
+        raise VizError(f"{label} has no generated index.")
+    # Serve generated assets only, not source files or linked local directories.
+    if any(path.is_symlink() for path in directory.rglob("*")):
+        raise VizError(f"{label} output contains a symlink; refusing to serve it.")
+    print(f"{label}: http://localhost:{port}", flush=True)
+    run([sys.executable, "-I", "-m", "http.server", str(port),
+         "--bind", "127.0.0.1", "--directory", directory],
+        env, cwd=directory, timeout=None)
 
 
 def launch_swagger(root, env):
     directory = root / "reports/swagger/latest"
     if not (directory / "index.html").is_file():
         raise VizError("Generate the Swagger report first (update swagger).")
-    print("Read-only Swagger UI: http://localhost:8093", flush=True)
-    run([sys.executable, "-I", "-m", "http.server", "8093",
-         "--bind", "127.0.0.1", "--directory", directory.resolve()],
-        env, cwd=directory.resolve(), timeout=None)
+    serve_static(directory, 8093, "Read-only Swagger UI", env)
 
 
 def generate(root, source, stage, sha, tracked, target, env):
