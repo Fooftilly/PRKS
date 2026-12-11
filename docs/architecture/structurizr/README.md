@@ -1,39 +1,48 @@
 # Optional repository visualizations
 
-This maintainer-only tool does not run PRKS or connect to a Library. It does not install packages, add CI jobs, or change the product's dependencies. Run the launcher from your existing PRKS checkout, using its Python virtual environment if available. It analyzes a temporary snapshot of the committed Git revision, never the working tree or the private Library.
+This maintainer-only tool does not run PRKS or connect to a Library. It can install missing optional tools only with explicit consent. It does not add CI jobs or change the product's dependency manifests. Run the launcher from your existing PRKS checkout, using its Python virtual environment if available. It analyzes a temporary snapshot of the committed Git revision, never the working tree or the private Library.
 
 ## Setup (Linux, macOS and Windows)
 
-Use the existing Python virtual environment (Python 3.14 or later). The launcher needs only the standard library. The same commands work on Linux, macOS and native Windows with the appropriate interpreter: ./.venv/bin/python on Linux/macOS, or .venv/Scripts/python.exe on Windows (PowerShell). Git, Java, npm, Graphviz and Gource are native tools or separate runtimes, not Python packages. Optional tools and reports live in the Git-ignored .repo-viz/ directory in this checkout. Install Git, Python, Node.js, npm, Graphviz and a compatible Java runtime through your OS package manager or their official distributions. Node 24 is required for PRKS's frontend catalogue. CodeCharta requires Java 22 or newer. Set JAVA_HOME to your chosen installed Java runtime, or make java available on PATH. The launcher searches .repo-viz/tools/bin, its optional npm island, the running Python interpreter's executable directory, the selected Java runtime and the system PATH. Portable native tool distributions may be extracted into .repo-viz/tools/bin with their companion libraries and resources. The tools used for the initial setup were CodeCharta 2.4.0, dependency-cruiser 18.9.1, TypeScript 5.9.3, Vue compiler 3.5.46 and Structurizr local v2026.10.26. Java 25 works with this setup.
+Use the existing Python virtual environment (Python 3.14 or later). The launcher needs only the standard library. The same commands work on Linux, macOS and native Windows with the appropriate interpreter: ./.venv/bin/python on Linux/macOS, or .venv/Scripts/python.exe on Windows (PowerShell). Git, Java, npm, Graphviz and Gource are native tools or separate runtimes, not Python packages. Optional tools and reports live in the Git-ignored .repo-viz/ directory in this checkout. Install Git, Python, Node.js, npm, Graphviz and a compatible Java runtime through your OS package manager or their official distributions. Node 24 is required for PRKS's frontend catalogue. Structurizr requires Java 21 or newer; CodeCharta requires Java 22 or newer. The launcher checks these versions before use. Storybook checks the committed frontend Node.js engine range before building. Set JAVA_HOME to your chosen installed Java runtime, or make java available on PATH. The launcher searches .repo-viz/tools/bin, its optional npm island, the running Python interpreter's executable directory, the selected Java runtime and the system PATH. Portable native tool distributions may be extracted into .repo-viz/tools/bin with their companion libraries and resources. The tools used for the initial setup were CodeCharta 2.4.0, dependency-cruiser 18.9.1, TypeScript 5.9.3, Vue compiler 3.5.46 and Structurizr local v2026.10.26. Java 25 works with this setup.
 
-For an existing installation, move or copy its tools/ directory into .repo-viz/tools/; do not move the old analysis checkout or reports. For a fresh install, create the directory and install the optional tools there, not in the PRKS frontend. Review package installation scripts before approving them. Use the official Structurizr download and verify the distribution before running it.
+### Read-only native dependency check
 
-~~~sh
-mkdir -p .repo-viz/tools
-npm install --prefix .repo-viz/tools --save-exact codecharta-analysis@2.4.0 dependency-cruiser@18.9.1 typescript@5.9.3 @vue/compiler-sfc@3.5.46
-curl -fL https://download.structurizr.com/structurizr.war -o .repo-viz/tools/structurizr.war
-~~~
-
-The download URL follows upstream releases; confirm the installed version. On Windows use PowerShell's New-Item -ItemType Directory -Force .repo-viz/tools instead of mkdir -p, and use curl.exe rather than the PowerShell curl alias. npm uses the same arguments on each platform. Do not copy a virtual environment or npm dependency installation from one operating system to another. See [Structurizr](https://docs.structurizr.com/local), [CodeCharta](https://codecharta.com/) and [dependency-cruiser](https://github.com/sverweij/dependency-cruiser).
-
-### Optional additional tools
-
-The backend graphs reuse the existing Import Linter pin (2.17). Install its UI extra and Pylint (which supplies Pyreverse) into the existing virtual environment, respecting the runtime constraints. No automatic installation or runtime dependency changes are made. For example, with uv:
+Use menu option 17, or run:
 
 ~~~sh
-uv pip install --python .venv/bin/python -c requirements.txt -c requirements-dev.txt 'import-linter[ui]==2.17' pylint
+python scripts/repo_viz.py check
 ~~~
 
-If using pip instead of uv, run the equivalent with ./.venv/bin/python -m pip install -c requirements.txt -c requirements-dev.txt. Use a Pylint release supporting the Python version in your environment. Graphviz is also required for the diagram generators. Gource is an optional native C++/OpenGL application, not a pip dependency; launching it from the Python virtual environment does not install its native libraries.
+This checks every native tool independently, even if Git is missing. It lists the selected executable, detected version where supported, incompatible Java and Storybook Node.js versions, and platform-specific manual installation guidance. It does not start Gource to detect its version or verify GPU/display support. It never creates .repo-viz, clones a repository, installs tools, or starts a report generator, even with --yes. It exits with status 1 if any listed native tool is missing, cannot report its version, or fails a checked version requirement. Missing optional tools do not prevent unrelated report targets from working. The check is a native-tool inventory, not proof that every analyzer package or report is ready.
 
-- Arch Linux: sudo pacman -S --needed graphviz gource
-- Debian/Ubuntu: sudo apt install graphviz gource
-- macOS: brew install graphviz gource
-- Windows: obtain Graphviz and Gource from their official distributions ([Graphviz downloads](https://graphviz.org/download/), [Gource releases](https://github.com/acaudwell/Gource/releases)). Put their executable directories on PATH, or extract the matching portable distributions (including required DLLs and resources) into .repo-viz/tools/bin. Use a supported architecture. Do not use an unrelated package with the same name from PyPI.
+The Storybook engine range in the inventory comes from the working checkout's frontend manifest; the actual Storybook launch checks the committed manifest. Use setup after resolving the native prerequisites to configure missing optional packages.
 
-No platform requires Gource to generate the other reports. Gource requires a graphical session and working OpenGL support. Headless environments can skip the desktop viewer.
+### Consent-based setup
 
-The Storybook viewer reuses frontend-app/node_modules and the existing Storybook script; install the existing lockfile with npm ci in frontend-app if needed (Node 24 as required by PRKS). Swagger reuses the installed swagger-ui-dist package from tools/frontend-vendor/node_modules, or the matching generated frontend/vendor/swagger-ui assets with their recorded hashes. If neither is available, run npm ci in tools/frontend-vendor to install the existing vendor lockfile. The analyzer never installs these packages itself.
+Start the launcher with your existing Python virtual environment, or use the system Python when the checkout's .venv has not yet been created. The launcher searches the existing .venv, specialized npm islands, the optional .repo-viz/tools island and PATH before offering an installation.
+
+~~~sh
+python scripts/repo_viz.py setup
+python scripts/repo_viz.py setup structurizr
+python scripts/repo_viz.py setup storybook
+~~~
+
+Menu option 16 checks the optional tools. Report generation and viewer commands also check only their own prerequisites. The launcher shows the proposed package-manager commands or download URL and destination, and asks before installing. The default is no. Without a terminal it never prompts or installs unless you explicitly authorize optional installs and report refreshes with the global --yes option:
+
+~~~sh
+python scripts/repo_viz.py --yes setup
+python scripts/repo_viz.py --yes update dependencies
+python scripts/repo_viz.py --yes serve
+~~~
+
+- Structurizr: if absent, download its official current WAR into .repo-viz/tools, with a bounded HTTPS curl transfer and archive validation before atomic publication. The official current-release URL is not checksum-pinned; review the upstream distribution before approving execution.
+- CodeCharta and dependency-cruiser: reuse installed commands first. Install missing analyzers in the optional local npm island. Use the checked-in frontend's Vue and TypeScript pins for dependency-cruiser, and verify that the selected analyzer supports both .vue and .ts before generating graphs. npm may execute dependency lifecycle scripts; approve only trusted packages.
+- Import Linter and Pyreverse: reuse installed tools and the existing .venv. If required, offer to create .venv and install the missing tool with uv or pip, constrained by the committed PRKS requirements. The Import Linter Explorer additionally requires the UI extra. No system Python installation or global npm installation is performed.
+- Storybook and Swagger: reuse frontend-app/node_modules and tools/frontend-vendor/node_modules, or the already built matching Swagger assets. If unavailable, offer npm ci against the existing matching committed lockfile. npm ci replaces only that island's node_modules and can execute lifecycle scripts. Dirty or mismatching manifests are refused; use the matching checkout.
+- Native tools: Git, Java, Node/npm, curl, Graphviz and Gource are installed via the OS or official distributions. The launcher checks for them, groups missing native prerequisites for installations where possible, and gives manual installation guidance, but never runs sudo, installs global/system packages, or downloads an arbitrary native executable. On Arch use pacman (for example, sudo pacman -S --needed graphviz gource); on Debian/Ubuntu use apt; on macOS use Homebrew; on Windows use the official distributions. Gource requires a graphical session and is not required by report generation.
+
+See [Structurizr](https://docs.structurizr.com/local), [CodeCharta](https://codecharta.com/) and [dependency-cruiser](https://github.com/sverweij/dependency-cruiser).
 
 ## Commands (from your PRKS checkout)
 
@@ -45,12 +54,13 @@ Run the launcher with no arguments for an interactive numbered menu:
 ./.venv/bin/python scripts/repo_viz.py
 ~~~
 
-Choose all reports, an individual report generator, one of the interactive viewers, the report dashboard, command help, or exit. Each selection runs one action. Invalid selections are prompted again. Exit and end-of-input do not create reports. Without an interactive terminal, specify a command instead of prompting.
+Choose all reports, an individual report generator, one of the interactive viewers, the report dashboard, setup, the read-only native-tool check, command help, or exit. Each selection runs one action. Invalid selections are prompted again. Exit and end-of-input do not create reports. Without an interactive terminal, specify a command instead of prompting.
 
 Use the explicit commands for direct access or automation:
 
 ~~~sh
 ./.venv/bin/python scripts/repo_viz.py --help
+./.venv/bin/python scripts/repo_viz.py check
 ./.venv/bin/python scripts/repo_viz.py update --help
 ./.venv/bin/python scripts/repo_viz.py update
 ./.venv/bin/python scripts/repo_viz.py update structurizr
@@ -72,7 +82,7 @@ Update analyzes the current committed HEAD, including on a feature branch or det
 
 Reports live in .repo-viz/reports/<tool>/revisions/. Each tool's ordinary latest.txt pointer selects its newest successful report under revisions/. No directory symlink privilege is needed. The report index links directly to the selected revision files. If you used the earlier draft's symlink layout, generate reports once again; the old revision directories are preserved. An update of only one tool does not relabel the others. The index records each report's own source revision. A failed generation or model inspection does not replace a successful report. Update all reports skips missing optional tools with a named diagnostic and publishes the available reports. An explicit update of a missing tool fails. Other analysis failures still fail the update. Keep or delete old report directories manually. Existing reports created by the earlier standalone script remain untouched.
 
-Open the selected CodeCharta map (follow the report index, or read .repo-viz/reports/codecharta/latest.txt to select the revision directory) in [Web Studio](https://codecharta.com/visualization/app/index.html), and use the report index for dependency graphs. Start serve to see the latest validated model at http://localhost:8092. It binds to localhost; it is not a public server. Restart serve after updating the model; saved layouts belong to the individual generated workspace. Stop the earlier standalone viewer if port 8092 is occupied.
+Open the selected CodeCharta map in [Web Studio](https://codecharta.com/visualization/app/index.html). The Repository Atlas dashboard shows each report group, generated revision, file links, missing and outdated status, search, filters, theme selection and copyable commands. Use open to regenerate the dashboard from existing report pointers and the current HEAD, including before any report has been generated; no analyzer is run by open. The dashboard is a self-contained local HTML file. Start serve to see the latest validated model at http://localhost:8092. It binds to localhost; it is not a public server. The serve and swagger commands offer to generate missing or incomplete reports, or refresh reports from a different HEAD, before opening the viewer. Decline a refresh to open an existing complete older report with a warning. Declining a missing report cancels the launch. Noninteractive commands require --yes to generate missing reports or refresh old reports automatically. Restart serve after updating the model; saved layouts belong to the individual generated workspace. Stop the earlier standalone viewer if port 8092 is occupied.
 
 ## Additional visualizations
 
