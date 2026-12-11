@@ -268,13 +268,15 @@ class RepoVizAdditionalReportsTests(unittest.TestCase):
 
         def run(args, env, *, cwd=None, output=None, **kwargs):
             commands.append(args)
-            if args[0] == "cruise" and args[args.index("--output-type") + 1] == "json":
-                output.write_text(json.dumps({"modules": [{"source": "src/App.vue"}]}))
-            elif args[0] == "dot":
+            if args[0] == "dot":
                 Path(args[args.index("-o") + 1]).write_text("<svg/>")
             else:
                 self.assertEqual(cwd, front)
-                output.write_text("fixture")
+                assert output is not None, "The renderer must write to a report file"
+                if args[0] == "cruise" and args[args.index("--output-type") + 1] == "json":
+                    output.write_text(json.dumps({"modules": [{"source": "src/App.vue"}]}))
+                else:
+                    output.write_text("fixture")
             return b""
 
         def npm_tool(root, package, command, env):
