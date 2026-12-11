@@ -166,7 +166,7 @@ class PolicySchemaTests(PostgresTestCase):
 
     def test_the_policies_bind_the_runtime_role_and_the_owner(self) -> None:
         # FORCE binds the owner; the runtime role owns nothing (#1789).
-        with self.connect() as conn:
+        with psycopg.connect(self.harness.conninfo(self.database_name)) as conn:
             row = conn.execute(
                 "SELECT r.rolsuper, r.rolbypassrls, c.relowner = r.oid, o.rolsuper, o.rolbypassrls "
                 "FROM pg_roles r, pg_class c JOIN pg_roles o ON o.oid = c.relowner "

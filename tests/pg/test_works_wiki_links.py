@@ -229,8 +229,7 @@ class BatchingTests(WikiLinkTestCase):
         rows = ", ".join(
             f"('{self.actor.library_id}', 'P-{uuid.uuid4().hex.upper()}', '', 'Person {i}')" for i in range(4000))
         self.sql(f"INSERT INTO prks.persons (library_id, id, first_name, last_name) VALUES {rows}")
-        self.sql("ANALYZE prks.works")
-        self.sql("ANALYZE prks.persons")
+        self.owner_sql("ANALYZE prks.works, prks.persons")
 
         def plan(sql: Any) -> str:
             params = {"library_id": self.actor.library_id, "targets": ["Work 7", "W-" + "0" * 32]}
