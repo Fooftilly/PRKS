@@ -258,6 +258,52 @@ class RepoVizAdditionalReportsTests(unittest.TestCase):
         with self.assertRaises(repo_viz.MissingTool):
             repo_viz.swagger_assets(self.repo, self.source)
 
+    def test_frontend_dependency_report_links_use_analyzed_commit(self):
+        revision = "1234567890abcdef" * 2 + "12345678"
+        prefix = f"{repo_viz.REPO}/tree/{revision}/frontend-app/"
+        front = self.source / "frontend-app"
+        front.mkdir()
+        root = self.repo / ".repo-viz"
+        commands = []
+
+        def run(args, env, *, cwd=None, output=None, **kwargs):
+            commands.append(args)
+            if args[0] == "cruise" and args[args.index("--output-type") + 1] == "json":
+                output.write_text(json.dumps({"modules": [{"source": "src/App.vue"}]}))
+            elif args[0] == "dot":
+                Path(args[args.index("-o") + 1]).write_text("<svg/>")
+            else:
+                self.assertEqual(cwd, front)
+                output.write_text("fixture")
+            return b""
+
+        def npm_tool(root, package, command, env):
+            self.assertEqual(package, "dependency-cruiser")
+            return ["cruise" if command == "dependency-cruiser" else "fmt"]
+
+        with (
+            patch.object(repo_viz, "prepare_target"),
+            patch.object(repo_viz, "npm_tool", side_effect=npm_tool),
+            patch.object(repo_viz, "executable", return_value="dot"),
+            patch.object(repo_viz, "run", side_effect=run),
+        ):
+            repo_viz.generate(root, self.source, self.stage, revision, set(),
+                              "dependencies", self.env)
+        formatted = [args for args in commands if args[0] == "fmt"]
+        interactive = [args for args in commands if "dot-webpage" in args]
+        self.assertEqual(len(formatted), 4)
+        self.assertEqual(len(interactive), 1)
+        for args in formatted + interactive:
+            self.assertEqual(args.count("--prefix"), 1)
+            self.assertEqual(args[args.index("--prefix") + 1], prefix)
+        self.assertEqual((self.stage / "revision.txt").read_text().strip(), revision)
+        self.assertEqual(
+            {path.name for path in self.stage.iterdir()},
+            {"vue-architecture.svg", "vue-sync.svg", "vue-workspace.svg",
+             "vue-api.svg", "vue-interactive.html", "vue-dependencies.json",
+             "revision.txt"},
+        )
+
     def test_backend_graph_commands_use_snapshot_import_path(self):
         with (
             patch.object(repo_viz, "executable", side_effect=lambda name, env: name),
