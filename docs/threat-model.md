@@ -180,7 +180,7 @@ Argon2id parameter changes need the timing review in
 
 | Input | Who | Limit | Type check | Processing |
 | --- | --- | --- | --- | --- |
-| JSON request body | Any signed-in member | 50 MiB, one object, finite numbers, no lone surrogates | `Content-Type` JSON | `dispatch.read_json_body`, typed contracts |
+| JSON request body | Anyone on public identity routes; any signed-in member elsewhere | 50 MiB, 30 s idle, 60 s grace plus minimum rate 256 KiB/s, one object, finite numbers, no lone surrogates | `Content-Type` JSON | `dispatch.read_json_body`, `TimedBody`, typed contracts |
 | Request head | Anyone | 64 KiB, 100 headers, 15 s to arrive | h11 | `asgi.py` |
 | PDF upload (Processing, Work PDF) | Editor | 2 GiB, `Content-Length` required, idle 30 s, minimum rate 256 KiB/s | `application/pdf` and `%PDF-` | Stored as is; parsed later (below) |
 | Backup restore upload | Owner | 64 GiB (`PRKS_BACKUP_MAX_UPLOAD_BYTES`) | ZIP structure, manifest, hashes | `archive.py` `Limits`: entries, uncompressed size, ratio, free space; never extracted |
@@ -253,7 +253,7 @@ exception on a recorded date; none so far), **Planned** (feature not built).
 | T-API-1 | S | Host header and DNS rebinding | `hosts.py` trusted-host check (421) | `tests/pg/test_http_admission.py` | Mitigated | |
 | T-API-2 | S | Forged `X-Forwarded-*` | `proxy_headers=False`; only `X-Forwarded-For` from `PRKS_TRUSTED_PROXIES` | `tests/pg/test_http_trust.py` | Mitigated | |
 | T-API-6 | I, S | Passwords and session cookies sent over plain HTTP beyond the host | Start refuses plain HTTP off a loopback bind, with a trusted proxy, or with an `http` public origin; a plain-HTTP request needs a loopback peer and no forwarded header, or a trusted proxy behind an https origin (403 `https_required`) | `tests/pg/test_web_start.py`, `tests/pg/test_http_admission.py`, `scripts/ci/test_postgres_compose.sh` | Mitigated; loopback plain HTTP is E1 (accepted) | |
-| T-API-3 | D | Slow or oversized requests | Head deadline, body limits, idle and rate deadline for uploads, bounded wait queue | `tests/test_web_asgi.py`, `tests/pg/test_http_request_fuzz_regressions.py` | Mitigated | |
+| T-API-3 | D | Slow or oversized requests | Head deadline, body limits, idle timeouts and absolute rate deadlines for JSON and upload bodies, bounded wait queue | `tests/test_web_asgi.py`, `tests/test_web_routing.py`, `tests/pg/test_http_request_fuzz_regressions.py` | Mitigated | |
 | T-API-4 | D | Expensive authenticated calls in a loop (search, thumbnails, fills, client error reports) | Thread pool bound only | None | Partial | #1780 |
 | T-API-5 | I | Stack traces, SQL or paths in errors | `internal_error` logs type and route, answers a fixed body | `tests/pg/test_http_route_failures.py` | Mitigated | |
 | T-WEB-1 | T, E | Stored XSS through notes or metadata | DOMPurify allowlist for Markdown; Vue text interpolation; CSP `script-src 'self'` without inline or eval | `tests/test_markdown_security.py`, `tests/test_frontend_csp.py` | Partial: 89 legacy `innerHTML` writes and 63 `v-html` slots have no mechanical guard | #1780 |
