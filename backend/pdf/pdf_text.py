@@ -40,6 +40,10 @@ class PDFTextExtractorUnavailable(Exception):
     """PyMuPDF cannot be imported; extraction is globally unavailable."""
 
 
+class PDFTextExtractorBusy(PDFTextExtractorUnavailable):
+    """The document memory budget had no room in time; the job is retried, nothing is recorded."""
+
+
 class PDFTextExtractionError(Exception):
     """Per-PDF extraction failed. ``reason`` is a privacy-safe error_type label."""
 
@@ -110,7 +114,8 @@ def extract_pdf_bounded(
     """:func:`extract_pdf` in a child process killed after ``timeout`` seconds.
 
     Raises :class:`PDFTextExtractorUnavailable` when the child cannot import
-    PyMuPDF and :class:`PDFTextExtractionError` for an unreadable PDF, a
+    PyMuPDF (:class:`PDFTextExtractorBusy` when it could not start for want of
+    memory budget) and :class:`PDFTextExtractionError` for an unreadable PDF, a
     timeout (``extraction_timeout``) or a child that ends without a result
     (``extractor_crashed``).
     """
@@ -118,6 +123,8 @@ def extract_pdf_bounded(
     outcome, result = _run_child(["extract", path, str(int(max_chars))], [path], timeout)
     if outcome == "unconfined":
         raise PDFTextExtractorUnavailable()
+    if outcome == "busy":
+        raise PDFTextExtractorBusy()
     if outcome == "timeout":
         raise PDFTextExtractionError("extraction_timeout")
     if outcome != "ok":

@@ -86,6 +86,7 @@ services:
       PRKS_HTTP_THREADS: "${PRKS_HTTP_THREADS:-}"
       PRKS_SESSION_IDLE_DAYS: "${PRKS_SESSION_IDLE_DAYS:-}"
       PRKS_SESSION_MAX_DAYS: "${PRKS_SESSION_MAX_DAYS:-}"
+      PRKS_DOCUMENT_MEMORY_BYTES: "${PRKS_DOCUMENT_MEMORY_BYTES:-}"
       # Optional malware scan by an operator's clamd (docs/malware-scanning.md).
       PRKS_MALWARE_SCAN: "${PRKS_MALWARE_SCAN:-}"
       PRKS_CLAMD_ADDRESS: "${PRKS_CLAMD_ADDRESS:-}"
@@ -124,6 +125,7 @@ services:
     command: ["worker"]
     environment:
       <<: *prks-env
+      PRKS_DOCUMENT_MEMORY_BYTES: "${PRKS_DOCUMENT_MEMORY_BYTES:-}"
       # The page-label job stores PDFs too: it scans as web does.
       PRKS_MALWARE_SCAN: "${PRKS_MALWARE_SCAN:-}"
       PRKS_CLAMD_ADDRESS: "${PRKS_CLAMD_ADDRESS:-}"

@@ -196,6 +196,10 @@ SETTINGS: tuple[Setting, ...] = (
             "68719476736 (64 GiB)", ("serve",), check=integer(1), owner="backend.domain.maintenance.upload"),
     Setting("PRKS_PDF_LINEARIZE", _D, "Linearize PDFs on import. Unset: on when qpdf is installed.",
             "auto", ("serve", "worker"), check=boolean, owner="backend.pdf.pdf_linearize"),
+    Setting("PRKS_DOCUMENT_MEMORY_BYTES", _D, "Address space the document parsers of one process may hold "
+            "together; a parser waits for room. Unset: half of the process's memory limit.",
+            "half of the cgroup or machine memory", ("serve", "worker"), check=integer(256 * 1024 * 1024),
+            owner="backend.runtime.restricted_process"),
     Setting("PRKS_MALWARE_SCAN", _D, "off, on (a detection refuses the file) or required (only a clean scan "
             "keeps it). Uploaded PDFs are scanned by clamd.", "off", ("serve", "worker"),
             owner="backend.domain.objects.malware_scan"),

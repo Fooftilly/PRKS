@@ -37,6 +37,8 @@ def _probes(inputs: list[str]) -> dict[str, str]:
         "exec": lambda: os.execv("/bin/true", ["true"]),
         "signal_parent": lambda: os.kill(os.getppid(), 0),
         "memfd": lambda: os.close(os.memfd_create("probe")),
+        "symlink": lambda: os.symlink("/etc/hostname", "link"),
+        "fifo": lambda: os.mkfifo("fifo"),
         "thread": lambda: (lambda t: (t.start(), t.join()))(threading.Thread(target=lambda: None)),
     }
     return {name: _try(action) for name, action in probes.items()}

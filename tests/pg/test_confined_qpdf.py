@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -26,26 +28,19 @@ class ConfinedQpdfTests(unittest.TestCase):
             handle.write(next(case for case in CORPUS if case.name == "valid").build())
 
     def confined_stderr(self, qpdf: str) -> str:
-        """qpdf's exit status and error text, run with the same confinement in a forked child."""
+        """qpdf's exit status and error text under the same confinement, bounded in time and size."""
         scratch = tempfile.mkdtemp(dir=self.tmp)
-        read_end, write_end = os.pipe()
-        pid = os.fork()
-        if pid == 0:  # pragma: no cover - replaced by qpdf
-            try:
-                os.close(read_end)
-                os.chdir(scratch)
-                os.dup2(write_end, 2)
-                restricted_process.confine([self.source], restricted_process.Limits.rewrite(60, self.source),
-                                           program=qpdf)
-                os.execve(qpdf, [qpdf, "--linearize", self.source, "linearized.pdf"],
-                          restricted_process.child_environment())
-            finally:
-                os._exit(120)
-        os.close(write_end)
-        with os.fdopen(read_end, "rb") as handle:
-            text = handle.read(8192).decode("utf-8", "replace")
-        status = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
-        return f"exit {status}: {text}"
+        script = ("import os, sys\n"
+                  "from backend.runtime import restricted_process as r\n"
+                  "r.confine([sys.argv[2]], r.Limits.rewrite(60, sys.argv[2]), program=sys.argv[1])\n"
+                  "os.execv(sys.argv[1], [sys.argv[1], '--linearize', sys.argv[2], 'linearized.pdf'])\n")
+        env = {**restricted_process.child_environment(), "TMPDIR": scratch}
+        try:
+            done = subprocess.run([sys.executable, "-c", script, qpdf, self.source], cwd=scratch, env=env,
+                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=60, check=False)
+        except subprocess.TimeoutExpired:
+            return "timed out"
+        return f"exit {done.returncode}: {done.stderr[:8192].decode('utf-8', 'replace')}"
 
     def test_qpdf_linearizes_a_pdf_under_confinement(self) -> None:
         qpdf = os.path.realpath(shutil.which("qpdf") or "")

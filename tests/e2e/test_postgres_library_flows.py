@@ -32,7 +32,7 @@ import re
 import json
 import os
 import shutil
-import stat
+import subprocess
 import tempfile
 import unittest
 
@@ -762,20 +762,36 @@ class PdfReplacedBytesTests(unittest.TestCase):
 
     # Stands in for qpdf on the server's PATH: a "linearized" copy is the
     # input plus one trailing comment, so the stored working file is the same
-    # document under different bytes, as with the real qpdf in the image.
+    # document under different bytes, as with the real qpdf in the image. It
+    # is a native program because the confined child may execute only that
+    # one file: no shell, no second program.
     LINEARIZED_MARK = b"% prks-e2e-linearized\n"
-    _FAKE_QPDF = """#!/bin/sh
-[ "$1" = "--linearize" ] || exit 2
-cat "$2" > "$3" && printf '%s\\n' '% prks-e2e-linearized' >> "$3"
+    _FAKE_QPDF = r"""
+#include <stdio.h>
+#include <string.h>
+int main(int argc, char **argv) {
+    if (argc != 4 || strcmp(argv[1], "--linearize") != 0) return 2;
+    FILE *in = fopen(argv[2], "rb"), *out = fopen(argv[3], "wb");
+    if (!in || !out) return 2;
+    char buf[65536];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, in)) > 0)
+        if (fwrite(buf, 1, n, out) != n) return 2;
+    if (ferror(in) || fputs("% prks-e2e-linearized\n", out) < 0) return 2;
+    return fclose(out) == 0 ? 0 : 2;
+}
 """
 
     def _linearizing_env(self):
         bin_dir = tempfile.mkdtemp(prefix="prks-e2e-qpdf-")
         self.addCleanup(shutil.rmtree, bin_dir, True)
-        qpdf = os.path.join(bin_dir, "qpdf")
-        with open(qpdf, "w", encoding="ascii") as handle:
+        source = os.path.join(bin_dir, "fake_qpdf.c")
+        with open(source, "w", encoding="ascii") as handle:
             handle.write(self._FAKE_QPDF)
-        os.chmod(qpdf, os.stat(qpdf).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        compiler = shutil.which("cc") or shutil.which("gcc")
+        self.assertIsNotNone(compiler, "a C compiler builds the stand-in qpdf")
+        subprocess.run([str(compiler), "-O2", "-o", os.path.join(bin_dir, "qpdf"), source],
+                       check=True, timeout=120)
         return {"PATH": bin_dir + os.pathsep + os.environ.get("PATH", ""), "PRKS_PDF_LINEARIZE": "1"}
 
     def test_a_linearized_save_caches_the_stored_bytes_and_reopens_them_offline(self):
