@@ -227,6 +227,7 @@ class DockerRuntimeSmokeTests(unittest.TestCase):
     def test_runs_actual_image_on_isolated_loopback_and_checks_api(self):
         source = WORKFLOW.read_text(encoding="utf-8") + SCRIPT.read_text(encoding="utf-8")
         self.assertIn("run: bash scripts/ci/runtime_smoke.sh prks-ci-runtime-smoke:latest", source)
+        self.assertNotIn("http://127.0.0.1:18080", source)
         # The image's own non-root user (#1374) must be what starts the app.
         self.assertNotIn("--user ", source)
         for required in (
@@ -235,6 +236,12 @@ class DockerRuntimeSmokeTests(unittest.TestCase):
             "--publish 127.0.0.1:18080:8080",
             "--tmpfs /data:rw,size=128m,uid=1000,gid=1000",
             "--env PRKS_STORAGE=/data --env PRKS_PDF_LINEARIZE=1",
+            # The image binds every interface, so it serves HTTPS (exception E1
+            # covers only a loopback bind), from a disposable certificate.
+            'disposable_tls "$tls" 644',
+            '--volume "$tls:/run/prks-tls:ro"',
+            "--env PRKS_TLS_CERT_FILE=/run/prks-tls/cert.pem --env PRKS_TLS_KEY_FILE=/run/prks-tls/key.pem",
+            'curl() { command curl --cacert "$tls/cert.pem" "$@"; }',
             # PostgreSQL is the only backend (PG-C2 #641): a private database,
             # an operator's first-run setup and a signed-in catalogue read.
             '--env PRKS_DATABASE_URL="postgresql://prks:${db_secret}@db:5432/prks"',
@@ -242,14 +249,14 @@ class DockerRuntimeSmokeTests(unittest.TestCase):
             'docker network rm "$network"',
             '"${admin[@]}" issue-token --root /data',
             '"${admin[@]}" complete --root /data --login owner --password-file /tmp/owner-password',
-            "http://127.0.0.1:18080/readyz",
-            "http://127.0.0.1:18080/api/login",
+            "https://127.0.0.1:18080/readyz",
+            "https://127.0.0.1:18080/api/login",
             '--cookie "$jar"',
-            "http://127.0.0.1:18080/api/works",
+            "https://127.0.0.1:18080/api/works",
             "--write-out '%{http_code}' --output \"$response\"",
             '&& [[ "$status" == "200" ]]; then',
             'python scripts/ci/check_runtime_smoke.py < "$response"',
-            "http://127.0.0.1:18080/index.html",
+            "https://127.0.0.1:18080/index.html",
             "prks-classic-head.bundle.js",
             "prks-classic-body.bundle.js",
             'docker logs --tail 120 "$container"',
@@ -260,9 +267,9 @@ class DockerRuntimeSmokeTests(unittest.TestCase):
             "hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest()",
             "/app/frontend/js/${bundle}",
             "/app/frontend/sw.js",
-            "http://127.0.0.1:18080/js/${bundle}",
-            "http://127.0.0.1:18080/sw.js",
-            "http://127.0.0.1:18080/vue/prks-vue.js",
+            "https://127.0.0.1:18080/js/${bundle}",
+            "https://127.0.0.1:18080/sw.js",
+            "https://127.0.0.1:18080/vue/prks-vue.js",
             "/app/frontend/vue/prks-vue.js",
             'python scripts/ci/check_runtime_smoke.py --html < "$html"',
             '--asset vue "$mime" "$expected_sha" < "$asset"',

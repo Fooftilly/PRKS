@@ -331,14 +331,45 @@ def route_capability(method: str, path: str) -> Capability:
     return Capability.READ_LIBRARY
 
 
-def _is_loopback_peer(peer: str) -> bool:
+def _peer_address(peer: str) -> Optional[Union[ipaddress.IPv4Address, ipaddress.IPv6Address]]:
     try:
         address = ipaddress.ip_address(peer.split("%", 1)[0])
     except ValueError:
-        return False
+        return None
     if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-        address = address.ipv4_mapped
-    return address.is_loopback
+        return address.ipv4_mapped
+    return address
+
+
+def _is_loopback_peer(peer: str) -> bool:
+    address = _peer_address(peer)
+    return address is not None and address.is_loopback
+
+
+# Headers a proxy adds. Any of them on plain HTTP means the browser is not on
+# this host, so they can only take the loopback exception away.
+_FORWARDING_HEADERS = ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-IP")
+
+
+def transport_allowed(settings: WebAuthSettings, request: HttpRequest) -> bool:
+    """Whether the request came over a transport password sign-in accepts.
+
+    HTTPS served by PRKS itself; plain HTTP from a ``PRKS_TRUSTED_PROXIES``
+    peer behind an https ``PRKS_PUBLIC_ORIGIN``; or plain HTTP under
+    exception E1: a loopback peer with no proxy between. The process starts
+    plain HTTP only in the last two shapes
+    (:func:`~backend.domain.identity.web_start.settings_from_env`); this is
+    the per-request check of the same boundary. Forwarded headers never
+    widen it.
+    """
+    if settings.mode is AuthMode.LOOPBACK_OWNER or request.scheme == "https":
+        return True
+    peer = _peer_address(request.peer)
+    if peer is None:
+        return False
+    if settings.public_origin is not None:
+        return settings.trusted_proxies.trusts(peer)
+    return peer.is_loopback and not any(request.all(name) for name in _FORWARDING_HEADERS)
 
 
 def _principal(auth: WebAuth, request: HttpRequest) -> Optional[ValidSession]:
@@ -563,6 +594,8 @@ def _admit(auth: WebAuth, request: HttpRequest) -> Union[Reply, Admitted]:
 
 def handle(auth: WebAuth, request: HttpRequest) -> Outcome:
     """Decide one ``/api/`` request: answer it, or admit it to its route."""
+    if not transport_allowed(auth.settings, request):
+        return _error(403, "https_required")
     if request.method in _MUTATING_METHODS and not origin_allowed(request, auth):
         return _error(403, "origin_not_allowed")
     identity = _identity_route(auth, request)

@@ -14,6 +14,13 @@ html="$(mktemp)"
 asset="$(mktemp)"
 jar="$(mktemp)"
 sign_in="$(mktemp)"
+tls="$(mktemp -d)"
+# shellcheck source=scripts/ci/disposable_tls.sh
+source "$(dirname "${BASH_SOURCE[0]}")/disposable_tls.sh"
+# The image runs as its own user, not the runner's, so this throwaway key is
+# world-readable. The image binds every interface, so it must serve HTTPS.
+disposable_tls "$tls" 644
+curl() { command curl --cacert "$tls/cert.pem" "$@"; }
 cleanup() {
   rc=$?
   if [[ "$rc" -ne 0 ]]; then
@@ -25,6 +32,7 @@ cleanup() {
   docker rm -f "$database" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
   rm -f "$response" "$html" "$asset" "$jar" "$sign_in"
+  rm -rf "$tls"
 }
 trap cleanup EXIT
 
@@ -58,6 +66,8 @@ done
 docker run -d --name "$container" --network "$network" --publish 127.0.0.1:18080:8080 \
   --tmpfs /data:rw,size=128m,uid=1000,gid=1000 \
   --env PRKS_STORAGE=/data --env PRKS_PDF_LINEARIZE=1 \
+  --volume "$tls:/run/prks-tls:ro" \
+  --env PRKS_TLS_CERT_FILE=/run/prks-tls/cert.pem --env PRKS_TLS_KEY_FILE=/run/prks-tls/key.pem \
   --env PRKS_DATABASE_URL="postgresql://prks:${db_secret}@db:5432/prks" \
   "$image"
 
@@ -94,15 +104,15 @@ for attempt in $(seq 1 60); do
     echo "::error::Production container exited before API readiness on attempt ${attempt}/60."
     exit 1
   fi
-  if curl --silent --fail --max-time 2 --output /dev/null http://127.0.0.1:18080/readyz \
+  if curl --silent --fail --max-time 2 --output /dev/null https://127.0.0.1:18080/readyz \
     && curl --silent --show-error --fail --max-time 5 --output /dev/null \
       --cookie-jar "$jar" --header 'Content-Type: application/json' \
-      --header 'Origin: http://127.0.0.1:18080' \
+      --header 'Origin: https://127.0.0.1:18080' \
       --data @"$sign_in" \
-      http://127.0.0.1:18080/api/login \
+      https://127.0.0.1:18080/api/login \
     && status=$(curl --silent --show-error --fail --max-time 2 --cookie "$jar" \
     --write-out '%{http_code}' --output "$response" \
-    http://127.0.0.1:18080/api/works 2>/dev/null) \
+    https://127.0.0.1:18080/api/works 2>/dev/null) \
     && [[ "$status" == "200" ]]; then
     # A fresh production Library must expose an empty works
     # catalogue. A static page or error JSON is NOT sufficient.
@@ -120,7 +130,7 @@ fi
 # Verify the real production server also serves generated frontend,
 # rather than passing from an unrelated container or static mock.
 curl --fail --silent --show-error --max-time 5 \
-  --output "$html" http://127.0.0.1:18080/index.html
+  --output "$html" https://127.0.0.1:18080/index.html
 grep -q 'prks-classic-head.bundle.js' "$html"
 grep -q 'prks-classic-body.bundle.js' "$html"
 # Check a real executable script element, not a string in an HTML
@@ -137,7 +147,7 @@ for bundle in prks-classic-head.bundle.js prks-classic-body.bundle.js; do
     "/app/frontend/js/${bundle}")"
   mime="$(curl --fail --silent --show-error --max-time 5 \
     --write-out '%{content_type}' --output "$asset" \
-    "http://127.0.0.1:18080/js/${bundle}")"
+    "https://127.0.0.1:18080/js/${bundle}")"
   python scripts/ci/check_runtime_smoke.py \
     --asset bundle "$mime" "$expected_sha" < "$asset"
 done
@@ -148,7 +158,7 @@ expected_sha="$(docker exec "$container" python -c \
   /app/frontend/vue/prks-vue.js)"
 mime="$(curl --fail --silent --show-error --max-time 5 \
   --write-out '%{content_type}' --output "$asset" \
-  http://127.0.0.1:18080/vue/prks-vue.js)"
+  https://127.0.0.1:18080/vue/prks-vue.js)"
 python scripts/ci/check_runtime_smoke.py \
   --asset vue "$mime" "$expected_sha" < "$asset"
 expected_sha="$(docker exec "$container" python -c \
@@ -156,7 +166,7 @@ expected_sha="$(docker exec "$container" python -c \
   /app/frontend/sw.js)"
 mime="$(curl --fail --silent --show-error --max-time 5 \
   --write-out '%{content_type}' --output "$asset" \
-  http://127.0.0.1:18080/sw.js)"
+  https://127.0.0.1:18080/sw.js)"
 python scripts/ci/check_runtime_smoke.py \
   --asset worker "$mime" "$expected_sha" < "$asset"
 
@@ -171,17 +181,17 @@ docker exec "$container" sh -c '
 
 # Backup and restore round trip through the shipped admin commands: a Tag
 # made before the backup survives the restore, and one made after it does not.
-session="$(curl --fail --silent --show-error --max-time 5 --cookie "$jar" http://127.0.0.1:18080/api/session)"
+session="$(curl --fail --silent --show-error --max-time 5 --cookie "$jar" https://127.0.0.1:18080/api/session)"
 library="$(jq -er '.library.id' <<<"$session")"
 epoch="$(jq -er '.library.epoch' <<<"$session")"
 make_tag() {
   curl --fail --silent --show-error --max-time 5 --cookie "$jar" \
-    --header 'Content-Type: application/json' --header 'Origin: http://127.0.0.1:18080' \
+    --header 'Content-Type: application/json' --header 'Origin: https://127.0.0.1:18080' \
     --header "PRKS-Library-Epoch: $1" --data "{\"name\": \"$2\"}" \
-    --output /dev/null http://127.0.0.1:18080/api/tags
+    --output /dev/null https://127.0.0.1:18080/api/tags
 }
 tag_names() {
-  curl --fail --silent --show-error --max-time 5 --cookie "$jar" http://127.0.0.1:18080/api/tags \
+  curl --fail --silent --show-error --max-time 5 --cookie "$jar" https://127.0.0.1:18080/api/tags \
     | jq -c '[.[].name] | sort'
 }
 make_tag "$epoch" "kept-by-backup"
@@ -195,8 +205,8 @@ make_tag "$epoch" "dropped-by-restore"
 for attempt in $(seq 1 30); do
   # A restore gives the Library a new epoch; sign in again, as a client would.
   curl --silent --fail --max-time 5 --output /dev/null --cookie-jar "$jar" \
-    --header 'Content-Type: application/json' --header 'Origin: http://127.0.0.1:18080' \
-    --data @"$sign_in" http://127.0.0.1:18080/api/login || true
+    --header 'Content-Type: application/json' --header 'Origin: https://127.0.0.1:18080' \
+    --data @"$sign_in" https://127.0.0.1:18080/api/login || true
   names="$(tag_names 2>/dev/null)" && [[ "$names" == '["kept-by-backup"]' ]] && break
   if [[ "$attempt" -eq 30 ]]; then
     echo "::error::After restore the Tags are ${names:-unreadable}, not the backed-up set."

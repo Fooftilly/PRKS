@@ -212,6 +212,8 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("PRKS_PUBLISH_HOST", Scope.COMPOSE, "Host address the web port is published on.", "127.0.0.1",
             ("compose",)),
     Setting("PRKS_PUBLISH_PORT", Scope.COMPOSE, "Host port the web port is published on.", "8080", ("compose",)),
+    Setting("PRKS_TLS_DIR", Scope.COMPOSE, "Host directory with cert.pem and key.pem; web serves HTTPS from them.",
+            "./secrets/tls", ("compose",)),
     # --- library (Settings) -----------------------------------------------------------
     Setting("annotation_author", Scope.LIBRARY, "Author name written into PDF annotations.", "empty",
             restart=False, owner="backend.domain.settings.app_settings"),

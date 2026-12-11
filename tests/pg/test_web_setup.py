@@ -149,7 +149,7 @@ class SetupTestCase(RootPairingTestCase):
 
     def settings(self, env: Optional[dict[str, str]] = None) -> Any:
         return settings_from_env(
-            {"PRKS_AUTH": "session", **(env or {})}, testing=True, host="127.0.0.1",
+            {"PRKS_AUTH": "session", **(env or {})}, testing=True, host="127.0.0.1", tls=False,
             parse_origin=parse_request_origin,
         )
 

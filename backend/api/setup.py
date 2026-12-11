@@ -45,7 +45,14 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from backend.api.session import ANSWERED, HttpRequest, Reply, origin_matches, session_cookie
+from backend.api.session import (
+    ANSWERED,
+    HttpRequest,
+    Reply,
+    origin_matches,
+    session_cookie,
+    transport_allowed,
+)
 from backend.domain.identity.errors import RootPairingRefused
 from backend.domain.identity.web_setup import (
     STATE_READY,
@@ -157,6 +164,8 @@ def _choose(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
 
 def handle_setup_phase(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
     """Answer an ``/api/`` request of the setup phase; ``None`` when the body reader already answered."""
+    if request.method == "POST" and not transport_allowed(phase.settings, request):
+        return _error(403, "https_required")
     if request.path == SETUP_PATH:
         if request.method in ("GET", "HEAD"):
             return _state(phase)

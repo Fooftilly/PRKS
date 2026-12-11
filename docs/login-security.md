@@ -212,7 +212,30 @@ ignores the bare ones.
 
 Plain HTTP keeps the bare names without `Secure`. Browsers do not accept a
 `__Host-` cookie over plain HTTP, `http://localhost` included in Chrome.
-This is proposed exception E1 in `docs/asvs-verification.md`.
+This is exception E1 in `docs/asvs-verification.md` §4.1, accepted by the
+maintainer for verified loopback-only deployments only.
+
+### HTTPS is required beyond loopback
+
+Password sign-in (`PRKS_AUTH=session`) starts in one of three shapes, and
+refuses to start in any other (exit status 2, with a message naming the
+settings to change):
+
+| Shape | Settings | Plain-HTTP requests answered from |
+| --- | --- | --- |
+| PRKS's own TLS | `PRKS_TLS_CERT_FILE`, `PRKS_TLS_KEY_FILE` | none: PRKS speaks only HTTPS |
+| HTTPS reverse proxy | `PRKS_PUBLIC_ORIGIN=https://…` and `PRKS_TRUSTED_PROXIES` | the trusted proxy addresses only |
+| Loopback-only direct run (E1) | `--host 127.0.0.1` or `--host ::1`; no public origin, no trusted proxy | a loopback peer that sends no forwarded header |
+
+An `http` public origin, a public origin without a trusted proxy, and plain
+HTTP on any other bind are refused. Docker Compose binds every container
+interface, so it always needs one of the first two shapes. Any other
+plain-HTTP request to `/api/` gets 403 `https_required` before it is
+authenticated or counted. `Forwarded`, `X-Forwarded-For`,
+`X-Forwarded-Host`, `X-Forwarded-Proto` and `X-Real-IP` on plain HTTP mean
+a proxy is in between, so outside the proxy shape they refuse the request;
+they never enable plain HTTP. `Host` and `Origin` checks, sign-in and
+authorization stay on in every shape.
 
 ### Session lifetime
 
