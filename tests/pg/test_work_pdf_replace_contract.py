@@ -185,6 +185,7 @@ class ReplaceContractTests(ReplaceContractTestCase):
         self.replace(connected.work)
         self.assert_contract_of_replace(connected, before, self.rows(), old, self.file_of(connected))
 
+    @interaction_evidence.case(__name__, contract="a_replacement_the_malware_scan_refuses_changes_no_row")
     def test_a_replacement_the_malware_scan_refuses_changes_no_row(self) -> None:
         connected = self.connected()
         before = self.rows()
