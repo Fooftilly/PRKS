@@ -16732,7 +16732,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description Scanning is required and the file got no clean verdict; the Work keeps its PDF (MALWARE_SCAN_INCOMPLETE). Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
+            /** @description The Work is unchanged: scanning is required and the file got no clean verdict (MALWARE_SCAN_INCOMPLETE), no document child could start in time (DOCUMENT_PROCESSING_BUSY, with Retry-After), or this server cannot read PDFs to check the annotations they hold (PDF_READER_UNAVAILABLE). Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
             503: {
                 headers: {
                     [name: string]: unknown;

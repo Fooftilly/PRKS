@@ -160,6 +160,16 @@ class ManagedPdfTests(ManagedPdfTestCase):
         self.assertEqual(res.status, 200, res.raw[:300])
         self.assertTrue(res.header("Content-Type")[0].startswith("image/"))
 
+    def test_a_thumbnail_without_a_free_child_is_503_and_caches_nothing(self) -> None:
+        from backend.runtime.restricted_process import ChildBusy
+
+        work = self.upload("Busy Thumb", "busy thumb token", "busy_thumb.pdf")
+        with mock.patch.object(thumbnails.pdf_thumbnail, "render_bounded", side_effect=ChildBusy):
+            res = self.get(f"/api/works/{work['id']}/thumbnail?page=1")
+        self.assertEqual((res.status, res.body.get("code"), res.header("Retry-After")),
+                         (503, "DOCUMENT_PROCESSING_BUSY", ["5"]), res.raw[:300])
+        self.assertEqual(self.get(f"/api/works/{work['id']}/thumbnail?page=1").status, 200)
+
     def test_a_thumbnail_rendered_from_replaced_bytes_is_never_served_for_the_new_ones(self) -> None:
         """A render that started before a replace and publishes after it (#1331:
         no gate orders the two any more) is cached under the old bytes' name:

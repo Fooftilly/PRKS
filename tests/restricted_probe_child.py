@@ -5,6 +5,7 @@
 """
 
 import os
+import resource
 import socket
 import sys
 import threading
@@ -36,6 +37,11 @@ def _probes(inputs: list[str]) -> dict[str, str]:
         "fork": lambda: os.fork() == 0 and os._exit(0),
         "exec": lambda: os.execv("/bin/true", ["true"]),
         "signal_parent": lambda: os.kill(os.getppid(), 0),
+        "parent_limits": lambda: resource.prlimit(os.getppid(), resource.RLIMIT_CORE),
+        "parent_affinity": lambda: os.sched_setaffinity(os.getppid(), os.sched_getaffinity(os.getppid())),
+        "parent_priority": lambda: os.setpriority(os.PRIO_PROCESS, os.getppid(),
+                                                  os.getpriority(os.PRIO_PROCESS, os.getppid())),
+        "own_limits": lambda: resource.setrlimit(resource.RLIMIT_CORE, resource.getrlimit(resource.RLIMIT_CORE)),
         "memfd": lambda: os.close(os.memfd_create("probe")),
         "symlink": lambda: os.symlink("/etc/hostname", "link"),
         "fifo": lambda: os.mkfifo("fifo"),

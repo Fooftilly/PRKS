@@ -162,6 +162,17 @@ class TestLinearizeToACopy(_LinearizeCase):
         self.assertFalse(os.path.exists(self.out_path))
         self.assertIn("pdf_linearize_unconfined", "\n".join(logs.output))
 
+    def test_qpdf_without_a_free_child_keeps_the_source_as_busy(self):
+        def busy(program, args, **kwargs):
+            raise restricted_process.ChildBusy()
+
+        with self.assertLogs("prks.pdf", level=logging.WARNING) as logs:
+            written, reason = self.run_linearize(qpdf=busy)
+
+        self.assertEqual((written, reason), (False, "busy"))
+        self.assertEqual(self.source_bytes(), ORIGINAL)
+        self.assertIn("pdf_linearize_busy", "\n".join(logs.output))
+
     def test_a_qpdf_that_cannot_run_is_reported_as_error_without_a_path(self):
         def boom(program, args, **kwargs):
             raise OSError(errno.ENOEXEC, "Exec format error", program)

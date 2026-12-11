@@ -40,8 +40,8 @@ class PDFTextExtractorUnavailable(Exception):
     """PyMuPDF cannot be imported; extraction is globally unavailable."""
 
 
-class PDFTextExtractorBusy(PDFTextExtractorUnavailable):
-    """The document memory budget had no room in time; the job is retried, nothing is recorded."""
+class PDFTextExtractorBusy(PDFTextExtractorUnavailable, restricted_process.ChildBusy):
+    """No child could start in time; the caller retries, nothing is recorded."""
 
 
 class PDFTextExtractionError(Exception):
@@ -99,10 +99,14 @@ def _run_child(args: List[str], reads: List[str], timeout: float) -> tuple[str, 
     """Run ``python -m backend.pdf.pdf_text *args`` restricted to ``reads``.
 
     ``(status, result)`` with the status of :class:`restricted_process.Outcome`.
+    Raises :class:`PDFTextExtractorBusy` when no child could start.
     """
-    outcome = restricted_process.run(
-        "backend.pdf.pdf_text", args, reads=reads,
-        limits=restricted_process.Limits(seconds=timeout, result_bytes=_MAX_RESULT_BYTES))
+    try:
+        outcome = restricted_process.run(
+            "backend.pdf.pdf_text", args, reads=reads,
+            limits=restricted_process.Limits(seconds=timeout, result_bytes=_MAX_RESULT_BYTES))
+    except restricted_process.ChildBusy:
+        raise PDFTextExtractorBusy() from None
     return outcome.status, outcome.result
 
 
@@ -114,8 +118,8 @@ def extract_pdf_bounded(
     """:func:`extract_pdf` in a child process killed after ``timeout`` seconds.
 
     Raises :class:`PDFTextExtractorUnavailable` when the child cannot import
-    PyMuPDF (:class:`PDFTextExtractorBusy` when it could not start for want of
-    memory budget) and :class:`PDFTextExtractionError` for an unreadable PDF, a
+    PyMuPDF (:class:`PDFTextExtractorBusy` when no child could start in time)
+    and :class:`PDFTextExtractionError` for an unreadable PDF, a
     timeout (``extraction_timeout``) or a child that ends without a result
     (``extractor_crashed``).
     """
@@ -123,8 +127,6 @@ def extract_pdf_bounded(
     outcome, result = _run_child(["extract", path, str(int(max_chars))], [path], timeout)
     if outcome == "unconfined":
         raise PDFTextExtractorUnavailable()
-    if outcome == "busy":
-        raise PDFTextExtractorBusy()
     if outcome == "timeout":
         raise PDFTextExtractionError("extraction_timeout")
     if outcome != "ok":
@@ -153,10 +155,15 @@ def annotation_names_bounded(pdf_path: str, timeout: float) -> Optional[frozense
     """The ``/NM`` names of the PDF's annotations, or None when it cannot be read.
 
     Runs in a child process killed after ``timeout`` seconds; a timeout, a
-    crash, a missing PyMuPDF or an unreadable file all answer None.
+    crash or an unreadable file answer None. Raises
+    :class:`PDFTextExtractorUnavailable` when nothing read the file: no child
+    could start (:class:`PDFTextExtractorBusy`), the host cannot confine one,
+    or PyMuPDF is missing.
     """
     path = os.path.abspath(pdf_path)
     outcome, result = _run_child(["names", path], [path], timeout)
+    if outcome == "unconfined" or result.get("unavailable"):
+        raise PDFTextExtractorUnavailable()
     names = result.get("names")
     if outcome != "ok" or not isinstance(names, list):
         return None

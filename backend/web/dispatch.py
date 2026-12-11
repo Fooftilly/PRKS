@@ -14,7 +14,8 @@ The ASGI adapter (:mod:`backend.web.asgi`) calls :func:`begin`,
    the route's body is read (:func:`read_json_body`: one JSON object, else
    one 400/413/415 envelope) and the route runs.
 6. A refusal raised in the route is answered as admission answers it, a
-   ``NotPortedError`` 501, a ``MalwareRefused`` 422 or 503, anything else a logged 500 that names no data.
+   ``NotPortedError`` 501, a ``MalwareRefused`` 422 or 503, a ``ChildBusy`` 503
+   with ``Retry-After``, anything else a logged 500 that names no data.
 
 :func:`finalize` then adds what every answer carries: the security headers
 (#1305), HSTS over PRKS's own TLS, ``X-Request-ID``, ``Server-Timing``, the
@@ -440,6 +441,15 @@ def read_request_key(request: Request, pattern: str) -> RequestKey:
     return request.request_key
 
 
+DOCUMENT_PROCESSING_BUSY = "DOCUMENT_PROCESSING_BUSY"
+
+
+def document_processing_busy(request: Request) -> Response:
+    """503: no document child could start in time; nothing was decided about the file."""
+    return json_response(request, 503, {"error": "Document processing is busy. Try again.",
+                                        "code": DOCUMENT_PROCESSING_BUSY}, headers=(("Retry-After", "5"),))
+
+
 def internal_error(request: Request, exc: Optional[BaseException] = None) -> Response:
     """The answer to ``exc`` raised in an admitted route (or a bare 500).
 
@@ -452,11 +462,14 @@ def internal_error(request: Request, exc: Optional[BaseException] = None) -> Res
         from backend.domain.identity.authorization import AccessRefused
         from backend.domain.objects.malware_scan import MalwareRefused
         from backend.library import NotPortedError
+        from backend.runtime.restricted_process import ChildBusy
 
         if isinstance(exc, NotPortedError):
             return not_ported(request, str(exc))
         if isinstance(exc, MalwareRefused):
             return json_response(request, exc.status, {"error": exc.message, "code": exc.code})
+        if isinstance(exc, ChildBusy):
+            return document_processing_busy(request)
         reply = session_api.route_failure(exc)
         if reply is not None:
             if isinstance(exc, AccessRefused):
