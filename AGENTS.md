@@ -9,6 +9,7 @@ Where things are documented:
 - `DESIGN.md`: UI and interaction authority. Read only the sections for the component you change.
 - `docs/i18n.md`: interface text, message catalogs, locale fallback and formatting. User-facing text in new or changed UI comes from the catalog.
 - `docs/local-first-rollout-status.md`: current offline/sync status.
+- `docs/architecture/structurizr/`: optional curated architecture views. Update the affected model and reference summaries when a documented process or ownership boundary changes; existing architecture docs remain authoritative.
 - `docs/postgresql-architecture.md`, `docs/storage-architecture.md`: design authority for persistence and storage.
 - `docs/threat-model.md`, `docs/asvs-verification.md`: threat model and ASVS 5.0.0 matrix; update the rows a security-relevant change affects.
 - Roadmap issues #179, #310 and #311: accepted long-term direction.
