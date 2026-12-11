@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * The shipped PDF export (works-pdf.js) sends no materialization claim that
+ * The export coordinator (pdf-managed-write.js) sends no materialization claim that
  * the page already knows is stale. The server accepts only the current set
  * revision, so such a POST would only come back as a 409.
  * The claim lives in the runtime's annotation revision record
@@ -10,27 +10,14 @@
  */
 
 const strict = require('assert/strict');
-const fs = require('fs');
-const path = require('path');
-const vm = require('vm');
 require('../../frontend/js/pdf-annotation-state.js');
+const { exportHarness, loadManagedWrite } = require('./pdf_module_loader.js');
+
+const managedWrite = loadManagedWrite();
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); }, {
     get: (_t, k) => (...args) => { checks += 1; return strict[k](...args); },
 });
-
-function shippedExport() {
-    const source = fs.readFileSync(
-        path.join(__dirname, '../../frontend/js/components/works-pdf.js'), 'utf8');
-    const marker = 'function staleClaim(';
-    const at = source.indexOf(marker);
-    assert.ok(at >= 0 && source.indexOf(marker, at + 1) < 0, 'one shipped stale claim error');
-    const exportAt = source.indexOf('async function exportAndPersistPdfCopy(', at);
-    assert.ok(exportAt > at, 'the export follows the stale claim error');
-    const end = source.indexOf('\n    }\n', exportAt);
-    assert.ok(end > exportAt, 'the export body closes');
-    return source.slice(at, end + 6);
-}
 
 function runtimeWith(revisions) {
     const runtime = {};
@@ -39,77 +26,54 @@ function runtimeWith(revisions) {
     return runtime;
 }
 
+// A flush with export claim 2 over `revisions`.
 function harness(revisions, saveCopy) {
-    const runtime = runtimeWith(revisions);
-    const requests = [];
-    const ctx = {
-        Number,
-        JSON,
-        Error,
-        Object,
-        Promise,
-        window: global,
-        runtime,
-        workId: 'W-1',
-        stillLive: () => true,
-        liveAnnotationViewer: () => ({
-            saveCopy: saveCopy || (async () => new Uint8Array([37, 80, 68, 70]).buffer),
-        }),
-        managedPdfApiPath: () => '',
-        prksRequest: async (url, init) => {
-            requests.push({ url, init });
-            return { ok: false, status: 500, json: async () => ({}) };
-        },
-    };
-    vm.createContext(ctx);
-    vm.runInContext(shippedExport(), ctx);
-    return { ctx, requests, runtime };
-}
-
-async function rejection(promise) {
-    try {
-        await promise;
-    } catch (err) {
-        return err.message;
-    }
-    return null;
+    return exportHarness({ revisions: Object.assign({ claim: 2 }, revisions), saveCopy, managedWrite });
 }
 
 async function aNewerAckSkipsThePost() {
-    const { ctx, requests } = harness({ ack: 3 });
-    assert.equal(await rejection(ctx.exportAndPersistPdfCopy(2)), 'ANNOTATION_MATERIALIZATION_STALE');
+    const { coordinator, requests, syncState, runtime, calls } = harness({ ack: 3 });
+    await coordinator.requestFlush('materialize');
     assert.equal(requests.length, 0, 'no request carries a claim known to be stale');
+    assert.equal(syncState.lastError, 'ANNOTATION_MATERIALIZATION_STALE');
+    assert.equal(global.prksPdfAnnotationExportClaim(runtime), null, 'the stale claim is dropped');
+    assert.equal(calls.catchUp, 1, 'a fresh snapshot is read instead');
 }
 
 async function aNewerSnapshotSkipsThePost() {
-    const { ctx, requests } = harness({ snapshot: 3 });
-    assert.equal(await rejection(ctx.exportAndPersistPdfCopy(2)), 'ANNOTATION_MATERIALIZATION_STALE');
+    const { coordinator, requests, syncState } = harness({ snapshot: 3 });
+    await coordinator.requestFlush('materialize');
     assert.equal(requests.length, 0);
+    assert.equal(syncState.lastError, 'ANNOTATION_MATERIALIZATION_STALE');
 }
 
 async function anAckDuringSaveCopySkipsThePost() {
     let started = null;
     let release = null;
     const saving = new Promise((resolve) => { started = resolve; });
-    const { ctx, requests, runtime } = harness({ ack: 2 }, () => {
+    const { coordinator, requests, runtime, syncState } = harness({ ack: 2 }, () => {
         started();
         return new Promise((resolve) => { release = () => resolve(new Uint8Array([37]).buffer); });
     });
-    const done = rejection(ctx.exportAndPersistPdfCopy(2));
+    const done = coordinator.requestFlush('materialize');
     await saving;
     runtime.annotationRevisions.ack = 3;
     release();
-    assert.equal(await done, 'ANNOTATION_MATERIALIZATION_STALE');
+    await done;
     assert.equal(requests.length, 0, 'the claim is checked after saveCopy');
+    assert.equal(syncState.lastError, 'ANNOTATION_MATERIALIZATION_STALE');
 }
 
 async function aCurrentClaimIsSent() {
-    const { ctx, requests } = harness({ ack: 2, snapshot: 1 });
-    assert.equal(await rejection(ctx.exportAndPersistPdfCopy(2)), 'PDF save failed (500)');
+    const { coordinator, requests, syncState, runtime, calls } = harness({ ack: 2, snapshot: 1 });
+    await coordinator.requestFlush('materialize');
     assert.equal(requests.length, 1);
     assert.equal(requests[0].url, '/api/works/W-1/pdf?materialized_annotation_set_revision=2');
     assert.equal(requests[0].init.headers['Content-Type'], 'application/pdf');
     assert.deepEqual(new Uint8Array(requests[0].init.body), new Uint8Array([37, 80, 68, 70]));
+    assert.equal(syncState.lastError, 'PDF save failed (500)');
+    assert.equal(global.prksPdfAnnotationExportClaim(runtime), 2, 'a failed write keeps its claim');
+    assert.equal(calls.retries, 1);
 }
 
 function thePdfLacksOnlyWhatItsOwnExportOrSnapshotNamed() {
@@ -166,14 +130,11 @@ function aSnapshotReadAcrossASettledExportKeepsTheExportsList() {
     assert.equal(runtime.annotationRevisions.materialized, 0, 'a later set proves the read newer');
 }
 
-async function theStaleErrorNamesItsClaim() {
-    const { ctx } = harness({ ack: 3 });
-    try {
-        await ctx.exportAndPersistPdfCopy(2);
-        assert.fail('the export must refuse');
-    } catch (err) {
-        assert.equal(err.claimed, 2);
-    }
+async function theStaleRefusalDropsItsOwnClaim() {
+    const { coordinator, runtime } = harness({ ack: 2 }, undefined);
+    global.prksRequest = async () => ({ ok: false, status: 409, json: async () => ({ code: 'ANNOTATION_MATERIALIZATION_STALE' }) });
+    await coordinator.requestFlush('materialize');
+    assert.equal(global.prksPdfAnnotationExportClaim(runtime), null, 'the refused claim is the one dropped');
 }
 
 function aClaimIsTakenOnlyWhenThePdfIsBehind() {
@@ -233,7 +194,7 @@ function droppingAStaleClaimKeepsTheNewerClaim() {
     aSnapshotNeverEndsTheClaim();
     thePdfLacksOnlyWhatItsOwnExportOrSnapshotNamed();
     aSnapshotReadAcrossASettledExportKeepsTheExportsList();
-    await theStaleErrorNamesItsClaim();
+    await theStaleRefusalDropsItsOwnClaim();
     await aNewerAckSkipsThePost();
     await aNewerSnapshotSkipsThePost();
     await anAckDuringSaveCopySkipsThePost();

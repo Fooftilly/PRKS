@@ -617,6 +617,8 @@ AFFECTED_RULES = (
             "frontend/js/components/works-pdf.js",
             "frontend/js/pdf-annotation-state.js",
             "frontend/js/pdf-annotation-reconcile.js",
+            "frontend/js/pdf-managed-write.js",
+            "frontend/js/pdf-annotation-edits.js",
             "frontend/js/pdf-work-runtime.js",
             "backend/pdf/pdf_annotations.py",
             "backend/domain/annotations/rules.py",
@@ -645,6 +647,8 @@ AFFECTED_RULES = (
     {
         "name": "passages",
         "paths": (
+            "frontend/js/pdf-managed-write.js",
+            "frontend/js/pdf-annotation-edits.js",
             "frontend/js/passage-state.js",
             "frontend/js/components/works-pdf.js",
             "frontend-app/src/features/passages/**",

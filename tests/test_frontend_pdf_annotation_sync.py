@@ -101,6 +101,17 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("checks passed", proc.stdout)
 
+    def test_a_recorded_edit_is_not_reported_failed_by_its_projection(self):
+        proc = subprocess.run(
+            ["node", str(ROOT / "tests" / "browser" / "run_pdf_annotation_edits_selftest.js")],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("checks passed", proc.stdout)
+
     def test_same_document_under_a_new_key_keeps_the_viewer(self):
         proc = subprocess.run(
             ["node", str(ROOT / "tests" / "browser" / "run_pdf_stored_export_selftest.js")],
@@ -214,6 +225,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
     def test_works_pdf_holds_review_invariants(self):
         """Static contracts for local-first PDF annotation review blockers."""
         works_pdf = (FRONTEND / "components" / "works-pdf.js").read_text(encoding="utf-8")
+        edits = (FRONTEND / "pdf-annotation-edits.js").read_text(encoding="utf-8")
         state = (FRONTEND / "pdf-annotation-state.js").read_text(encoding="utf-8")
         store = (FRONTEND / "local-store.js").read_text(encoding="utf-8")
         runtime = (FRONTEND / "sync-runtime.js").read_text(encoding="utf-8")
@@ -233,14 +245,15 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertIn("mode: 'preview', durable: false, reason: 'online_awaiting_base'", state)
         # 5. Materialize only after ACK + clean queue (the runtime's export claim)
         self.assertIn("window.prksClaimPdfAnnotationExport(runtime)", works_pdf)
-        self.assertIn("materialized_annotation_set_revision", works_pdf)
+        managed = (FRONTEND / "pdf-managed-write.js").read_text(encoding="utf-8")
+        self.assertIn("materialized_annotation_set_revision", managed)
         self.assertIn("prksWorkHasUnresolvedPdfAnnotationOps", works_pdf)
-        self.assertIn("Do NOT materialize PDF bytes here", works_pdf)
+        self.assertIn("Do NOT materialize PDF bytes here", edits)
         self.assertIn("maybeCatchUpMaterialization", works_pdf)
         # Catch-up always fetches/applies coherent /annotations-snapshot
         # (bodies + gens together; never gens-only /pdf-materialization).
         catch_up_at = works_pdf.index("async function maybeCatchUpMaterialization")
-        catch_up_end = works_pdf.index("function enqueueDurableAnnotationWrite", catch_up_at)
+        catch_up_end = works_pdf.index("function scheduleStaleSnapshotCatchUp", catch_up_at)
         catch_up_body = works_pdf[catch_up_at:catch_up_end]
         snapshot_at = works_pdf.index("async function prksRequestAnnotationSnapshot")
         snapshot_end = works_pdf.index("\n}\n", snapshot_at)
@@ -338,10 +351,10 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertIn("prksWaitOutAnnotationMaterialization", works_pdf)
         self.assertIn("prksBeginAnnotationMaterializationGate", works_pdf)
         self.assertIn("prksEndAnnotationMaterializationGate", works_pdf)
-        self.assertIn("_annotationMaterializationGate", works_pdf)
-        wait_fn_at = works_pdf.index("async function prksWaitOutAnnotationMaterialization")
-        wait_fn_end = works_pdf.index("\nfunction prksPdfUserMutationStillAllowed", wait_fn_at)
-        wait_fn = works_pdf[wait_fn_at:wait_fn_end]
+        self.assertIn("_annotationMaterializationGate", managed)
+        wait_fn_at = managed.index("async function prksWaitOutAnnotationMaterialization")
+        wait_fn_end = managed.index("\nfunction pdfCacheController", wait_fn_at)
+        wait_fn = managed[wait_fn_at:wait_fn_end]
         # Deadline/lifecycle must cover the gate itself — no unbounded await gate.
         self.assertNotIn("await gate", wait_fn)
         self.assertIn("Promise.race", wait_fn)
@@ -367,11 +380,11 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         wait_at = del_body.index("prksWaitOutAnnotationMaterialization")
         self.assertIn("prksPdfUserMutationStillAllowed", del_body[wait_at:])
         # Materialization fail-closed: ACK-only reconcile must not be swallowed.
-        mat_pass_at = works_pdf.index("async function runWorkAnnotationAndPdfPersistencePass")
-        mat_pass_end = works_pdf.index(
+        mat_pass_at = managed.index("async function runWorkAnnotationAndPdfPersistencePass")
+        mat_pass_end = managed.index(
             "\n    let queueRequested = false;", mat_pass_at
         )
-        mat_pass = works_pdf[mat_pass_at:mat_pass_end]
+        mat_pass = managed[mat_pass_at:mat_pass_end]
         self.assertIn("if (!prksBeginAnnotationMaterializationGate(runtime))", mat_pass)
         self.assertIn("_annotationDurableWriteChain", mat_pass)
         self.assertIn("setMutationEnabled(false)", mat_pass)
@@ -408,14 +421,14 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertIn("_annotationCatchUpBlocksMutation", works_pdf)
         self.assertIn("_annotationMaterializationHandoff", works_pdf)
         self.assertIn("prksBeginMaterializationHandoff", works_pdf)
-        self.assertIn("prksClearMaterializationHandoff", works_pdf)
+        self.assertIn("prksClearMaterializationHandoff", managed)
         # Real write-chain serializer: enqueue write fn, do not start early.
-        self.assertIn("function enqueueDurableAnnotationWrite", works_pdf)
-        self.assertIn("enqueueDurableAnnotationWrite(async function", works_pdf)
+        self.assertIn("function enqueueDurableAnnotationWrite", edits)
+        self.assertIn("enqueueDurableAnnotationWrite(async function", edits)
         # STALE recovery: clear obsolete claim, coherent catch-up, no identical retry.
-        self.assertIn("ANNOTATION_MATERIALIZATION_STALE", works_pdf)
-        stale_at = works_pdf.index("msg === 'ANNOTATION_MATERIALIZATION_STALE'")
-        stale_handler = works_pdf[stale_at:stale_at + 700]
+        self.assertIn("ANNOTATION_MATERIALIZATION_STALE", managed)
+        stale_at = managed.index("msg === 'ANNOTATION_MATERIALIZATION_STALE'")
+        stale_handler = managed[stale_at:stale_at + 700]
         self.assertIn("window.prksDropPdfAnnotationExportClaim(runtime, err.claimed)", stale_handler)
         self.assertIn("maybeCatchUpMaterialization", stale_handler)
         self.assertNotIn("scheduleRetry", stale_handler)
@@ -429,8 +442,8 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertIn("known-stale PDF bytes", adopt_py)
         self.assertIn("STALE_CODE", adopt_py)
         # Local durable save path must not immediately flush PDF bytes.
-        save_idx = works_pdf.index("await window.prksSavePdfAnnotationDurably")
-        save_tail = works_pdf[save_idx:save_idx + 1600]
+        save_idx = edits.index("await window.prksSavePdfAnnotationDurably")
+        save_tail = edits[save_idx:save_idx + 1600]
         self.assertIn("Do NOT materialize PDF bytes here", save_tail)
         self.assertNotIn("requestFlush('materialize')", save_tail)
         self.assertNotIn("prksClaimPdfAnnotationExport", save_tail)
@@ -438,10 +451,12 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         # handoff-retry flush if gate acquire fails — same string), and the
         # release of a claim held while an unsaved annotation was on the page
         # (#401), which only re-runs an already-claimed generation.
-        only_flush = works_pdf.count("void requestFlush('materialize')")
+        only_flush = works_pdf.count("void requestFlush('materialize')") + managed.count(
+            "void requestFlush('materialize')"
+        )
         self.assertGreaterEqual(only_flush, 1)
         self.assertLessEqual(only_flush, 3)
-        release = works_pdf[works_pdf.index("function releaseHeldMaterialization()"):]
+        release = managed[managed.index("function releaseHeldMaterialization()"):]
         release = release[:release.index("\n    }\n")]
         self.assertIn("window.prksPdfAnnotationExportClaim(runtime) !== null", release)
         self.assertIn("void requestFlush('materialize');", release)
@@ -456,6 +471,20 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertIn("discard: data.code", state)
         self.assertIn("ANNOTATION_ID_REUSED", state)
 
+    def test_only_the_export_coordinator_writes_the_managed_pdf(self):
+        """The managed PDF has one writer on the page: pdf-managed-write.js."""
+        js = ROOT / "frontend" / "js"
+        writes_pdf = re.compile(r"\.saveCopy\(|/api/works/(?:\$\{[^}]*\}|'\s*\+[^+]*\+\s*')/pdf[`'?]")
+        for other in ("`/api/works/${id}/pdf`", "'/api/works/' + id + '/pdf'", "`/api/works/${w.id}/pdf?x=1`"):
+            self.assertRegex(other, writes_pdf)
+        writers = []
+        for path in sorted(js.rglob("*.js")):
+            if writes_pdf.search(path.read_text(encoding="utf-8")):
+                writers.append(path.relative_to(js).as_posix())
+        self.assertEqual(writers, ["pdf-managed-write.js"])
+        works_pdf = (js / "components" / "works-pdf.js").read_text(encoding="utf-8")
+        self.assertEqual(works_pdf.count("createPdfExportCoordinator({"), 1)
+
     def test_export_applies_cow_file_path_retarget(self):
         """After shared-PDF COW, client must adopt returned file_path.
 
@@ -467,20 +496,21 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         works_pdf = (ROOT / "frontend" / "js" / "components" / "works-pdf.js").read_text(
             encoding="utf-8"
         )
-        export_at = works_pdf.index("async function exportAndPersistPdfCopy(")
-        export_end = works_pdf.index(
-            "\n    async function restoreEffectiveViewerAnnotations(", export_at
-        )
-        # Helpers that implement COW apply live immediately above export.
-        helpers_at = works_pdf.rindex("function liveAnnotationViewer()", 0, export_at)
-        cow_region = works_pdf[helpers_at:export_end]
-        self.assertIn("okBody.file_path", cow_region)
+        managed = (ROOT / "frontend" / "js" / "pdf-managed-write.js").read_text(encoding="utf-8")
+        export_at = managed.index("async function exportAndPersistPdfCopy(")
+        export_end = managed.index("\n    // A durable pass that kept its claim", export_at)
+        # Viewer replacement stays with the viewer lifecycle in works-pdf.js.
+        helpers_at = works_pdf.index("function liveAnnotationViewer()")
+        cow_region = works_pdf[helpers_at:works_pdf.index("\n    async function restoreEffectiveViewerAnnotations(", helpers_at)]
+        cache_at = managed.index("export async function prksCacheManagedPdfBytes(")
+        cache_fn = managed[cache_at:managed.index("export function createPdfExportCoordinator(", cache_at)]
+        self.assertIn("okBody.file_path", managed[export_at:export_end])
         self.assertIn("applyCowPdfRetarget", cow_region)
         self.assertIn("runtime.filePath = path", cow_region)
         self.assertIn("runtime.work.file_path = path", cow_region)
-        self.assertIn("cacheManagedPdfBytes", cow_region)
-        self.assertIn("caches.open", cow_region)
-        self.assertIn("cache.put(path, response)", cow_region)
+        self.assertIn("prksCacheManagedPdfBytes", cow_region)
+        self.assertIn("caches.open", cache_fn)
+        self.assertIn("cache.put(path, response)", cache_fn)
         self.assertIn("remountPdfViewerAfterCowRetarget", cow_region)
         self.assertIn("createPrksPdfViewer", cow_region)
         self.assertIn("detachAnnotationViewer", cow_region)
@@ -518,7 +548,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
             apply_fn.split("const remounted")[0],
         )
         # P1 failure path: apply file_path from non-OK bodies before throw.
-        export_fn = works_pdf[export_at:export_end]
+        export_fn = managed[export_at:export_end]
         err_path = export_fn.index("if (!pdfRes.ok)")
         err_block = export_fn[err_path : export_fn.index("Every successful replacement", err_path)]
         self.assertIn("errBody.file_path", err_block)
@@ -529,9 +559,9 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         )
         # Capability re-resolve after materialization must see the exclusive path
         # and must not unlock a shared-URL viewer still pending remount.
-        mat_pass_at = works_pdf.index("async function runWorkAnnotationAndPdfPersistencePass")
-        mat_pass = works_pdf[
-            mat_pass_at : works_pdf.index(
+        mat_pass_at = managed.index("async function runWorkAnnotationAndPdfPersistencePass")
+        mat_pass = managed[
+            mat_pass_at : managed.index(
                 "\n    let queueRequested = false;", mat_pass_at
             )
         ]
@@ -571,11 +601,10 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
             encoding="utf-8"
         )
         sw = (ROOT / "frontend" / "sw.js").read_text(encoding="utf-8")
-        export_at = works_pdf.index("async function exportAndPersistPdfCopy(")
-        export_end = works_pdf.index(
-            "\n    async function restoreEffectiveViewerAnnotations(", export_at
-        )
-        export_fn = works_pdf[export_at:export_end]
+        managed = (ROOT / "frontend" / "js" / "pdf-managed-write.js").read_text(encoding="utf-8")
+        export_at = managed.index("async function exportAndPersistPdfCopy(")
+        export_end = managed.index("\n    // A durable pass that kept its claim", export_at)
+        export_fn = managed[export_at:export_end]
         self.assertIn("okBody.file_path", export_fn)
         self.assertIn("throw new Error('PDF save missing file path')", export_fn)
         self.assertNotIn("runtime.filePath, buffer", export_fn)
@@ -586,9 +615,9 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         stored_at = export_fn.index(
             "const stored = await prksStoredPdfBytes(okBody, canonical, buffer, bufferSha);"
         )
-        refresh = "const cached = await cacheManagedPdfBytes(canonical, stored);"
+        refresh = "const cached = await prksCacheManagedPdfBytes(canonical, stored);"
         self.assertIn(refresh, export_fn)
-        self.assertNotIn("cacheManagedPdfBytes(canonical, buffer)", export_fn)
+        self.assertNotIn("prksCacheManagedPdfBytes(canonical, buffer)", export_fn)
         refresh_at = export_fn.index(refresh)
         fail_at = export_fn.index("if (!cached) throw new Error('PDF cache update failed')")
         self.assertLess(export_fn.index("throw new Error(`PDF save failed"), refresh_at)
@@ -607,8 +636,8 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertLess(rethrow, export_fn.index("prksOfflineMarkEntityChanged"))
         # Cache failure must escape export so the durable success path never
         # clears the pending revision. Only STALE does that, and it does not retry.
-        pass_at = works_pdf.index("await exportAndPersistPdfCopy(claimed)")
-        clear_at = works_pdf.index("window.prksDropPdfAnnotationExportClaim(runtime", pass_at)
+        pass_at = managed.index("await exportAndPersistPdfCopy(claimed)")
+        clear_at = managed.index("window.prksDropPdfAnnotationExportClaim(runtime", pass_at)
         self.assertLess(pass_at, clear_at)
         install_src = (ROOT / "frontend" / "js" / "pdf-cache-install.js").read_text(
             encoding="utf-8"
@@ -627,9 +656,10 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertIn("throw new Error('PDF cache install unacknowledged')", install_src)
         self.assertIn(
             "prksPostPdfCacheInstall(controller, pathname, body, { cacheName }).then(prksPdfCacheInstallOutcome)",
-            works_pdf,
+            managed,
         )
-        self.assertIn("from '/js/pdf-cache-install.js'", works_pdf)
+        self.assertIn("from '/js/pdf-cache-install.js'", managed)
+        self.assertIn("from '/js/pdf-managed-write.js'", works_pdf)
         self.assertIn("PDF_CACHE_INSTALL_MESSAGE = 'prks-pdf-cache-install'", sw)
         self.assertIn("advanceWholeFilePdfGeneration(path, cacheName)", sw)
         self.assertIn("wholeFilePdfGeneration(path, cacheName) !== snapshot", sw)

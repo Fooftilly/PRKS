@@ -14,12 +14,9 @@
  * after linearization, the stored copy read back and checked against
  * `content_sha256`, never the export.
  *
- * Drives the real helpers from works-pdf.js.
+ * Drives the real helpers from pdf-managed-write.js.
  */
 
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
 const { createHash } = require('crypto');
 const strict = require('assert/strict');
 
@@ -28,24 +25,14 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
     get: (_t, k) => (...args) => { checks += 1; return strict[k](...args); },
 });
 
-const rootDir = path.resolve(__dirname, '../..');
 global.window = global;
 
-let pdfSource = fs.readFileSync(path.join(rootDir, 'frontend/js/components/works-pdf.js'), 'utf8');
-pdfSource = pdfSource.replace(
-    "import { prksPdfCacheInstallOutcome, prksPostPdfCacheInstall } from '/js/pdf-cache-install.js';\nimport { createPrksPdfViewer } from '/js/pdf-viewer-runtime.js';\n",
-    'const prksPdfCacheInstallOutcome = null;\nconst prksPostPdfCacheInstall = null;\nconst createPrksPdfViewer = null;\n'
-);
-pdfSource = pdfSource.replace('export function initPdfViewerForWork', 'function initPdfViewerForWork');
-const scriptDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prks-pdf-stored-export-'));
-const scriptFile = path.join(scriptDir, 'works-pdf.cjs');
-fs.writeFileSync(scriptFile, pdfSource + '\nmodule.exports = { prksStoredExportMatches, prksStoredPdfBytes, prksViewerBoundToManagedPath, prksSha256HexSync };\n');
 const {
     prksStoredExportMatches: matches,
     prksStoredPdfBytes: storedBytes,
     prksViewerBoundToManagedPath: bound,
     prksSha256HexSync: sha256Sync,
-} = require(scriptFile);
+} = require('./pdf_module_loader.js').loadManagedWrite();
 
 function bytes(text) {
     return new TextEncoder().encode(text).buffer;

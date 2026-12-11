@@ -12,6 +12,8 @@ _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _FRONTEND = os.path.join(_PROJECT_DIR, "frontend")
 _WORKS_PDF = os.path.join(_FRONTEND, "js", "components", "works-pdf.js")
 _PDF_RUNTIME = os.path.join(_FRONTEND, "js", "pdf-work-runtime.js")
+_MANAGED_WRITE = os.path.join(_FRONTEND, "js", "pdf-managed-write.js")
+_EDITS = os.path.join(_FRONTEND, "js", "pdf-annotation-edits.js")
 
 
 def _read(path: str) -> str:
@@ -178,7 +180,7 @@ class FrontendOfflinePdfViewerTests(unittest.TestCase):
         self.assertIn("opts.hasPendingChanges", resume_body)
 
     def test_drain_queue_does_not_spin_while_paused(self):
-        src = _read(_WORKS_PDF)
+        src = _read(_MANAGED_WRITE)
         drain_start = src.index("async function drainFlushQueue")
         drain_end = src.index("function requestFlush(")
         drain_body = src[drain_start:drain_end]
@@ -186,7 +188,7 @@ class FrontendOfflinePdfViewerTests(unittest.TestCase):
 
     def test_empty_durable_pass_does_not_claim_pdf_updated(self):
         """#401: "Saved · PDF updated <time>" only after bytes were persisted."""
-        src = _read(_WORKS_PDF)
+        src = _read(_MANAGED_WRITE)
         drain = src[src.index("async function drainFlushQueue"):src.index("function requestFlush(")]
         self.assertIn("const persisted = await runWorkAnnotationAndPdfPersistencePass();", drain)
         guard = drain.index("if (persisted === true) {")
@@ -194,8 +196,8 @@ class FrontendOfflinePdfViewerTests(unittest.TestCase):
 
     def test_pdf_export_that_writes_nothing_is_not_reported_persisted(self):
         """#401: a detached viewer / empty copy keeps the claim and is not success."""
-        src = _read(_WORKS_PDF)
-        export = src[src.index("async function exportAndPersistPdfCopy"):src.index("async function restoreEffectiveViewerAnnotations")]
+        src = _read(_MANAGED_WRITE)
+        export = src[src.index("async function exportAndPersistPdfCopy"):src.index("    // A durable pass that kept its claim")]
         self.assertTrue(export.rstrip().endswith("return { missing: missing };\n    }"))
         self.assertEqual(export.count("return { missing"), 1)
         pass_src = src[src.index("async function runWorkAnnotationAndPdfPersistencePass"):src.index("async function drainFlushQueue")]
@@ -215,19 +217,23 @@ class FrontendOfflinePdfViewerTests(unittest.TestCase):
         """#401: no flush (durable or legacy) clears 'local_save_failed'; the
         failed annotation's own recorded write or closing its popup does."""
         src = _read(_WORKS_PDF)
-        keeps = src[src.index("function keepsLocalSaveFailure()"):src.index("function clearFlushError()")]
+        edits = _read(_EDITS)
+        coordinator = _read(_MANAGED_WRITE)
+        keeps = coordinator[coordinator.index("function keepsLocalSaveFailure()"):coordinator.index("function clearFlushError()")]
         self.assertIn("return syncState.lastError === 'local_save_failed';", keeps)
-        self.assertIn("runtime._onAnnotationPopupClosed = function (annId)", src)
-        self.assertIn("if (forgetLocalSaveFailure(annId)) renderSyncIndicator();", src)
+        self.assertIn("runtime._onAnnotationPopupClosed = edits.popupClosed;", src)
+        closed = edits[edits.index("popupClosed(annId) {"):]
+        self.assertIn("if (forgetLocalSaveFailure(annId)) renderSyncIndicator();", closed[:closed.index("\n        },")])
         self.assertNotIn("requestFlush('annotation-event')", src)
+        self.assertNotIn("requestFlush", edits)
         # Materialization never exports an annotation that failed to save;
         # it keeps the claim inside the locked section until that settles.
-        pass_src = src[src.index("async function runWorkAnnotationAndPdfPersistencePass"):src.index("async function drainFlushQueue")]
+        pass_src = coordinator[coordinator.index("async function runWorkAnnotationAndPdfPersistencePass"):coordinator.index("async function drainFlushQueue")]
         gate = pass_src.index("prksBeginAnnotationMaterializationGate(runtime)")
         held = pass_src.index("if (viewerHoldsUnsavedAnnotation()) {")
         self.assertLess(gate, held)
         self.assertLess(held, pass_src.index("const persisted = await exportAndPersistPdfCopy(claimed);"))
-        self.assertIn("releaseHeldMaterialization();", src[src.index("function forgetLocalSaveFailureId("):src.index("function forgetLocalSaveFailure(annId)")])
+        self.assertIn("releaseHeldMaterialization();", edits[edits.index("function forgetLocalSaveFailureId("):edits.index("function forgetLocalSaveFailure(annId)")])
         runtime_src = _read(os.path.join(_FRONTEND, "js", "pdf-work-runtime.js"))
         close = runtime_src[runtime_src.index("runtime.closeAnnotationPopup = function"):runtime_src.index("runtime.captureAnnotationPopupTicket")]
         self.assertIn("runtime._onAnnotationPopupClosed(closedAnnId);", close)
@@ -237,6 +243,7 @@ class FrontendOfflinePdfViewerTests(unittest.TestCase):
     def test_comment_save_never_rewrites_the_acknowledged_cache(self):
         """#401: the acknowledged cache is the base a SET intent is measured against."""
         src = _read(_WORKS_PDF)
+        edits = _read(_EDITS)
         self.assertNotIn("prksPatchAnnotationListCacheAfterCommentSave", src)
         at = src.index("window.savePdfAnnotationComment = async function")
         body = src[at:src.index("function prksReportPdfAnnotationEditNotSaved", at)]
@@ -251,22 +258,22 @@ class FrontendOfflinePdfViewerTests(unittest.TestCase):
         self.assertIn("await viewer.updateAnnotation(ticket.annId, patch);", body)
         # Every failure is tracked by its own id with the comment it has to
         # save; one whose annotation is gone from the viewer is dropped.
-        self.assertIn("await rollbackFailedDurableAnnotation(\n                        intent.id,", src)
-        self.assertIn("settleLocalSaveFailure(intent.id, durableIntentComment(intent));", src)
+        self.assertIn("await rollbackFailedDurableAnnotation(\n                        intent.id,", edits)
+        self.assertIn("settleLocalSaveFailure(intent.id, durableIntentComment(intent));", edits)
         # An imported annotation's first save is a create, whatever the event.
-        self.assertIn("intent.desired && !(intent.observed && intent.observed.present)", src)
-        self.assertIn("!hasEffectiveAnnotationRow(intent.id)", src)
+        self.assertIn("intent.desired && !(intent.observed && intent.observed.present)", edits)
+        self.assertIn("!hasEffectiveAnnotationRow(intent.id)", edits)
         # A newer queued write is not overwritten by this write's projection.
-        self.assertIn("await restoreEffectiveViewerAnnotations({\n                        holdIds: newerEditIds(intent.id),", src)
-        rollback_src = src[src.index("async function rollbackFailedDurableAnnotation"):src.index("function onAnnotationEvent(evt)")]
+        self.assertIn("await restoreEffectiveViewerAnnotations({\n                        holdIds: newerEditIds(intent.id),", edits)
+        rollback_src = edits[edits.index("async function rollbackFailedDurableAnnotation"):edits.index("function onAnnotationEvent(evt)")]
         self.assertIn("await restoreEffectiveViewerAnnotations({ holdIds: holdIds });", rollback_src)
         # Only annotations with a newer edit are held, not the whole Work.
-        newer = src[src.index("function newerEditIds(runningId)"):src.index("function enqueueDurableAnnotationWrite(")]
+        newer = edits[edits.index("function newerEditIds(runningId)"):edits.index("function enqueueDurableAnnotationWrite(")]
         self.assertIn("new Set(uncommittedEdits.keys())", newer)
         self.assertIn("if (n > (id === runningId ? 1 : 0)) ids.add(id);", newer)
         # Held rows reach the viewer only; the list sets the acknowledged
         # cache and stays on stored state.
-        restore = src[src.index("async function restoreEffectiveViewerAnnotations("):src.index("const PDF_PASS_NOT_WRITTEN")]
+        restore = src[src.index("async function restoreEffectiveViewerAnnotations("):src.index("    let worker = null;")]
         self.assertIn("window.prksReconcileViewerAnnotations(activeViewer, effectiveNow, {", restore)
         self.assertIn("holdIds: (opts && opts.holdIds) || newerEditIds,", restore)
         # Every other projection, the ACK one included, holds the same edits.
@@ -276,16 +283,16 @@ class FrontendOfflinePdfViewerTests(unittest.TestCase):
         self.assertIn("renderAnnotationFallbackList(\n            effectiveNow(),", restore)
         # An edit whose commit never comes (a failed engine write) is
         # reported after a bound, not left pending for the session.
-        note = src[src.index("function noteUncommittedEdit("):src.index("function forgetUncommittedEdit(")]
+        note = edits[edits.index("function noteUncommittedEdit("):edits.index("function forgetUncommittedEdit(")]
         self.assertIn("setTimeout(", note)
         self.assertIn("runtime.reportAnnotationEditNotSaved(id, comment);", note)
-        self.assertIn("forgetUncommittedEdit(String(evt.annotationId));", src)
+        self.assertIn("forgetUncommittedEdit(String(evt.annotationId));", edits)
         # A failure whose popup already closed has no draft to wait on.
-        note = src[src.index("function noteLocalSaveFailure("):src.index("function noteLocalSaveAttempt(")]
+        note = edits[edits.index("function noteLocalSaveFailure("):edits.index("function noteLocalSaveAttempt(")]
         self.assertIn("if (id !== '*' && !created && !annotationPopupOpenFor(id)) id = '*';", note)
-        rollback = src[src.index("async function rollbackFailedDurableAnnotation"):src.index("function onAnnotationEvent(evt)")]
+        rollback = edits[edits.index("async function rollbackFailedDurableAnnotation"):edits.index("function onAnnotationEvent(evt)")]
         self.assertIn("pruneLocalSaveFailuresGoneFromViewer();", rollback)
-        durable = src[src.index("const recorded = await window.prksSavePdfAnnotationDurably("):]
+        durable = edits[edits.index("const recorded = await window.prksSavePdfAnnotationDurably("):]
         self.assertLess(
             durable.index("pruneLocalSaveFailuresGoneFromViewer();"),
             durable.index("settleLocalSaveFailure(intent.id, durableIntentComment(intent));"),
@@ -463,7 +470,7 @@ class FrontendOfflinePdfViewerTests(unittest.TestCase):
     def test_a_save_is_confirmed_by_its_answers_alone(self):
         """No save-confirm poll (#1331): each POST answers after its commit,
         and a pass counts as saved only once its PDF POST succeeded."""
-        src = _read(_WORKS_PDF)
+        src = _read(_WORKS_PDF) + _read(_MANAGED_WRITE)
         self.assertNotIn("save-confirm", src)
         self.assertNotIn("save_token", src)
         drain = src[src.index("async function drainFlushQueue"):src.index("function requestFlush(")]
