@@ -106,11 +106,7 @@ class SessionTests(IdentityTestCase):
             )
         self.assertIsNotNone(renewed)
         row = self.row(created)
-        self.assertAlmostEqual(
-            (row["expires_at"] - row["last_used_at"]).total_seconds(),
-            idle.total_seconds(),
-            delta=1.0,  # separate clock_timestamp() calls in the UPDATE
-        )
+        self.assertEqual(row["expires_at"] - row["last_used_at"], idle)
 
     def test_create_and_resolve(self) -> None:
         created = self.new()
@@ -129,6 +125,21 @@ class SessionTests(IdentityTestCase):
         for cookie in (None, "", "garbage", SessionToken.new().reveal()):
             with self.subTest(cookie=cookie):
                 self.assertIsNone(sessions.resolve_session(self.db, cookie))
+
+    def test_a_renewed_session_is_not_renewed_again_within_a_minute(self) -> None:
+        # Two clock readings in one renewal differ only sometimes: repeat to catch it.
+        for attempt in range(50):
+            with self.subTest(attempt=attempt):
+                created = self.new()
+                self.run_sql(
+                    "UPDATE prks.sessions SET last_used_at = now() - interval '2 minutes' WHERE id = %s",
+                    (created.session_id,),
+                )
+                self.assertIsNotNone(sessions.resolve_session(self.db, created.token.reveal()))
+                renewed = self.row(created)
+                self.assertEqual(renewed["expires_at"] - renewed["last_used_at"], timedelta(days=7))
+                self.assertIsNotNone(sessions.resolve_session(self.db, created.token.reveal()))
+                self.assertEqual(self.row(created), renewed)
 
     def test_use_slides_the_expiry_at_most_once_a_minute(self) -> None:
         created = self.new()

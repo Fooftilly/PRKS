@@ -151,13 +151,16 @@ SELECT least(expires_at,
    FOR NO KEY UPDATE
 """
 
+# One clock reading for both columns: a later second reading would leave the
+# expiry past ``last_used_at + idle``, and the lookup would renew again at once.
 _RENEW_SQL = """
 UPDATE prks.sessions
-   SET last_used_at = clock_timestamp(),
+   SET last_used_at = used.at,
        expires_at = least(
-         clock_timestamp() + make_interval(secs => %(idle)s),
+         used.at + make_interval(secs => %(idle)s),
          created_at + make_interval(secs => %(maximum)s)
        )
+  FROM (SELECT clock_timestamp() AS at) AS used
  WHERE id = %(id)s
 RETURNING expires_at
 """
