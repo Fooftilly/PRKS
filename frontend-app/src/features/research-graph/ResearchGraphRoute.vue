@@ -8,6 +8,7 @@ import type { ResearchGraphChromeIds } from './session'
 
 const props = defineProps<{
   owner: object
+  focus?: string
   includePeople?: boolean
   chrome?: ResearchGraphChromeIds
 }>()
@@ -19,7 +20,8 @@ interface Connections {
   edges: { id: string; source: string; target: string; label: string }[]
 }
 const projection = shallowRef<Connections | null>(null)
-const list = ref(window.matchMedia?.('(max-width: 640px)').matches ?? false)
+// Focused routes center their destination on the map, even on a phone.
+const list = ref(!props.focus && !!window.matchMedia?.('(max-width: 640px)').matches)
 const term = ref('')
 const limit = ref(40)
 const labels = computed(() => new Map(projection.value?.nodes.map((node) => [node.id, node.label])))

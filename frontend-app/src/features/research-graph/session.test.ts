@@ -8,6 +8,7 @@ import {
 } from './session'
 
 afterEach(() => {
+  vi.unstubAllGlobals()
   resetResearchGraphSessionForTests()
   document.body.innerHTML = ''
   delete window.prksVuePresentRoute
@@ -38,6 +39,30 @@ function owner(tabId: string): RouteSurfaceOwner & {
 }
 
 describe('Research Graph route bridge', () => {
+  it('opens a focused phone route on the map even when the project is beyond the first page of links', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    window.renderResearchGraph = vi.fn(async () => {})
+    const target = 'project:RP-42'
+    const el = host()
+    presentResearchGraph({ owner: owner('project'), host: el, focus: target, attach: {} })
+    const graph = el.querySelector('.research-graph')!
+    const edges = Array.from({ length: 41 }, (_, i) => ({
+      id: String(i), source: i === 40 ? target : 'work:1', target: 'work:2', label: 'Link',
+    }))
+    graph.dispatchEvent(new CustomEvent('prks-connections', { detail: {
+      nodes: [{ id: target, label: 'Project' }, { id: 'work:1', label: 'One' }, { id: 'work:2', label: 'Two' }],
+      edges,
+    } }))
+    await nextTick()
+    expect(window.renderResearchGraph).toHaveBeenCalledWith(el, expect.objectContaining({ focus: target }))
+    expect(graph.querySelector('.prks-segmented__btn')?.getAttribute('aria-pressed')).toBe('true')
+    expect(graph.querySelector('.graph-list-active')).toBeNull()
+    const plain = host()
+    presentResearchGraph({ owner: owner('plain'), host: plain, attach: {} })
+    await nextTick()
+    expect(plain.querySelector('.prks-segmented__btn')?.getAttribute('aria-pressed')).toBe('false')
+  })
+
   it('paints each owner and asks the coordinator to mount that owner only', async () => {
     const mounts: object[] = []
     window.renderResearchGraph = vi.fn(async (_container, options) => {

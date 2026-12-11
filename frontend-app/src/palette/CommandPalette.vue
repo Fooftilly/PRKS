@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../components/PrksButton.vue'
-import { useMediaQuery } from '@vueuse/core'
 import type { PaletteView } from './types'
 import { t } from '../i18n'
 
@@ -23,7 +22,7 @@ const CLOSED: PaletteView = {
 }
 
 const view = ref<PaletteView>(CLOSED)
-const narrow = useMediaQuery('(max-width: 900px)')
+const narrow = ref(true)
 const rootEl = ref<HTMLElement | null>(null)
 const inputEl = ref<HTMLInputElement | null>(null)
 let stopSubscribe: (() => void) | null = null
@@ -101,8 +100,14 @@ onBeforeUnmount(() => {
 
 watch(
   () => view.value.open,
-  (open, was) => {
-    if (open && !was) focusInput()
+  (open, was, onCleanup) => {
+    if (!open) return
+    // The workspace publishes its current canvas state immediately and on each transition.
+    const stop = window.prksWorkspaceSubscribe?.((projection) => {
+      narrow.value = projection.narrowFallback
+    })
+    if (stop) onCleanup(stop)
+    if (!was) focusInput()
   },
 )
 
