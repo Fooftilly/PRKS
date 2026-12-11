@@ -98,7 +98,7 @@ Trust boundaries:
 | TB7 | Host operator to PRKS | Admin CLI, environment, secrets files, data root, backups. |
 | TB8 | Supply chain to PRKS | Dependencies, base images, GitHub Actions, development agents. |
 | TB9 | Library to Library | Rows of different Libraries in one database (one Library per instance today). |
-| TB10 | Parent to restricted child | One child process per document job (`backend/runtime/restricted_process.py`). Landlock, seccomp and resource limits; a minimal environment; inputs read only, output only in its scratch; only the parent publishes. A host that cannot confine the child refuses to parse (fail closed). |
+| TB10 | Parent to restricted child | One child process per document job (`backend/runtime/restricted_process.py`). Landlock, seccomp and resource limits; a minimal environment; inputs read only, output only in its scratch, never a link; only the parent publishes, after it opens the output without following links. A host that cannot confine the child refuses to parse (fail closed). |
 
 ### 3.2 Planned functionality in 1.0 scope
 
@@ -275,7 +275,7 @@ exception on a recorded date; none so far), **Planned** (feature not built).
 
 | Id | STRIDE | Threat | Mitigation in code | Verification | Status | Owner |
 | --- | --- | --- | --- | --- | --- | --- |
-| T-DOC-1 | D, E | A crafted PDF hangs or exploits MuPDF in the web process (thumbnail) | Rendering runs in a restricted child (TB10) with time, memory, file-size and open-file limits; at most one child per CPU per process; no host can parse without the boundary (fail closed) | `tests/test_restricted_process.py`, `tests/pg/test_server_api_files.py` | Mitigated | |
+| T-DOC-1 | D, E | A crafted PDF hangs or exploits MuPDF in the web process (thumbnail) | Rendering runs in a restricted child (TB10) with time, memory, file-size and open-file limits; at most one child per CPU per process, and together within the process's document memory budget (`PRKS_DOCUMENT_MEMORY_BYTES`, default half the container or host memory; a child without room waits up to its time limit, then is refused as `busy`); no host can parse without the boundary (fail closed) | `tests/test_restricted_process.py`, `tests/pg/test_server_api_files.py` | Mitigated | |
 | T-DOC-2 | E, I | A parser child compromise reads secrets | Restricted child (TB10): a minimal environment with no PRKS setting; Landlock allows reading only its inputs and the Python code directories, writing only its scratch; seccomp refuses sockets, new programs and processes, tracing and signals to other processes | `tests/test_restricted_process.py` (probe child; each control fails the test when removed); guard tests in the same module | Mitigated | |
 | T-DOC-3 | D | Decompression bomb in an image | Pillow bomb check as error, pixel and edge limits, re-encode | `tests/test_person_image_fetch.py` | Mitigated | |
 | T-DOC-4 | T, D | Hostile backup archive (zip slip, bomb, link, duplicate) | Never extracted; name normalization; entry, size and ratio limits; manifest hashes | `tests/pg/test_restore_staging.py`, `INV-BACKUP-001` | Mitigated | |

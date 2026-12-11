@@ -11,6 +11,8 @@ import platform
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -52,6 +54,35 @@ class ConfinementTests(unittest.TestCase):
             with self.subTest(probe=probe):
                 self.assertEqual(answer, "PermissionError")
         self.assertFalse(os.path.exists(os.path.join(self.dir.name, "escape.txt")))
+
+    def test_the_parent_never_follows_a_link_the_child_leaves(self) -> None:
+        secret = self.file("secret.json", b'{"text": "parent-only"}')
+        cases = {
+            "symlink": lambda path: os.symlink(secret, path),
+            "hard link": lambda path: os.link(secret, path),
+            "fifo": os.mkfifo,
+        }
+        for name, make in cases.items():
+            with self.subTest(link=name), tempfile.TemporaryDirectory() as scratch:
+                make(os.path.join(scratch, restricted_process.RESULT_NAME))
+                make(os.path.join(scratch, restricted_process.OUTPUT_NAME))
+                target = os.path.join(scratch, "published")
+                self.assertIsNone(restricted_process._read_result(scratch, 1 << 20))
+                self.assertFalse(restricted_process._copy_child_file(
+                    os.path.join(scratch, restricted_process.OUTPUT_NAME), target, 1 << 20))
+                self.assertFalse(os.path.exists(target))
+
+    def test_an_output_past_its_bound_is_not_published(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            produced = os.path.join(scratch, restricted_process.OUTPUT_NAME)
+            with open(produced, "wb") as handle:
+                handle.write(b"x" * 11)
+            target = os.path.join(scratch, "published")
+            self.assertFalse(restricted_process._copy_child_file(produced, target, 10))
+            self.assertFalse(os.path.exists(target))
+            self.assertTrue(restricted_process._copy_child_file(produced, target, 11))
+            with open(target, "rb") as handle:
+                self.assertEqual(handle.read(), b"x" * 11)
 
     def test_the_environment_carries_no_setting_of_the_parent(self) -> None:
         with mock.patch.dict(os.environ, {"PRKS_DATABASE_URL": "x", "PRKS_SECRET": "y", "HOME": "/root"}):
@@ -109,6 +140,56 @@ class ConfinementTests(unittest.TestCase):
                                                      limits=Limits(seconds=30))
         self.assertEqual(outcome.status, "ok")
         self.assertNotEqual(outcome.returncode, 0)
+
+
+class MemoryBudgetTests(unittest.TestCase):
+    MIB = 1024 * 1024
+
+    def test_a_reservation_waits_for_room_and_gives_up_at_its_deadline(self) -> None:
+        budget = restricted_process.MemoryBudget(300 * self.MIB)
+        self.assertEqual(budget.reserve(200 * self.MIB, 1), 200 * self.MIB)
+        started = time.monotonic()
+        self.assertIsNone(budget.reserve(200 * self.MIB, 0.3))
+        self.assertGreaterEqual(time.monotonic() - started, 0.3)
+        threading.Timer(0.2, budget.release, (200 * self.MIB,)).start()
+        self.assertEqual(budget.reserve(200 * self.MIB, 5), 200 * self.MIB)
+
+    def test_a_limit_above_the_whole_budget_is_lowered_to_it(self) -> None:
+        budget = restricted_process.MemoryBudget(300 * self.MIB)
+        self.assertEqual(budget.reserve(2048 * self.MIB, 1), 300 * self.MIB)
+        self.assertIsNone(budget.reserve(1, 0))
+
+    def test_children_share_the_budget_and_one_without_room_never_starts(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        source = os.path.join(tmp.name, "input.pdf")
+        with open(source, "wb") as handle:
+            handle.write(b"%PDF-1.4")
+        budget = restricted_process.MemoryBudget(512 * self.MIB)
+        outcomes: list[restricted_process.Outcome] = []
+        with mock.patch.object(restricted_process, "_budget", budget):
+            first = threading.Thread(target=lambda: outcomes.append(restricted_process.run(
+                PROBE, ["hang"], reads=[source], limits=Limits(seconds=3, memory_bytes=400 * self.MIB))))
+            first.start()
+            deadline = time.monotonic() + 10
+            while budget.reserve(400 * self.MIB, 0) is not None:
+                budget.release(400 * self.MIB)
+                self.assertLess(time.monotonic(), deadline, "the first child never reserved its memory")
+                time.sleep(0.05)
+            second = restricted_process.run(PROBE, ["probe"], reads=[source],
+                                            limits=Limits(seconds=0.5, memory_bytes=400 * self.MIB))
+            first.join(10)
+        self.assertEqual(second.status, "busy")
+        self.assertEqual([outcome.status for outcome in outcomes], ["timeout"])
+        self.assertIsNotNone(budget.reserve(512 * self.MIB, 0))
+
+    def test_the_budget_is_the_setting_or_half_the_memory_limit(self) -> None:
+        self.assertEqual(restricted_process.budget_from_env({"PRKS_DOCUMENT_MEMORY_BYTES": "1073741824"}),
+                         1024 * self.MIB)
+        with mock.patch.object(restricted_process, "memory_limit_of_this_host", return_value=8192 * self.MIB):
+            self.assertEqual(restricted_process.budget_from_env({}), 4096 * self.MIB)
+        with mock.patch.object(restricted_process, "memory_limit_of_this_host", return_value=100 * self.MIB):
+            self.assertEqual(restricted_process.budget_from_env({}), restricted_process.MIN_MEMORY_BUDGET)
 
 
 class FailClosedTests(unittest.TestCase):

@@ -30,14 +30,15 @@ import glob
 import json
 import os
 import platform
-import shutil
 import signal
+import stat
 import subprocess  # nosec B404 - runs this package's own modules, no shell
 import sys
 import sysconfig
 import tempfile
 import threading
-from dataclasses import dataclass, field
+import time
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Optional, Sequence
 
@@ -49,6 +50,8 @@ SPEC_NAME = "spec.json"
 PROGRAMS = frozenset({"qpdf"})
 # Each child may hold Limits.memory_bytes; a burst of requests waits here instead of exhausting memory.
 _SLOTS = threading.BoundedSemaphore(max(2, os.cpu_count() or 2))
+MEMORY_BUDGET_SETTING = "PRKS_DOCUMENT_MEMORY_BYTES"
+MIN_MEMORY_BUDGET = 256 * 1024 * 1024
 
 # Landlock ABI (include/uapi/linux/landlock.h).
 _SYS_LANDLOCK_CREATE_RULESET = 444
@@ -60,6 +63,11 @@ _FS_EXECUTE = 1 << 0
 _FS_WRITE_FILE = 1 << 1
 _FS_READ_FILE = 1 << 2
 _FS_READ_DIR = 1 << 3
+_FS_REMOVE_DIR = 1 << 4
+_FS_REMOVE_FILE = 1 << 5
+_FS_MAKE_DIR = 1 << 7
+_FS_MAKE_REG = 1 << 8
+_FS_REFER = 1 << 13
 _FS_TRUNCATE = 1 << 14
 _FS_IOCTL_DEV = 1 << 15
 _NET_BIND_TCP = 1 << 0
@@ -114,9 +122,77 @@ class Limits:
                    output_bytes=2 * size + 64 * 1024 * 1024)
 
 
+class MemoryBudget:
+    """Address space the restricted children of this process may hold together.
+
+    A child reserves its memory limit before it starts and waits at most its
+    own time limit for the reservation. A limit above the whole budget is
+    lowered to the budget, so a large document fails within the budget
+    instead of waiting forever.
+    """
+
+    def __init__(self, total: int):
+        self.total = total
+        self._used = 0
+        self._changed = threading.Condition()
+
+    def reserve(self, wanted: int, wait_seconds: float) -> Optional[int]:
+        """The bytes reserved, at most ``wanted``; None when they were not free in time."""
+        amount = min(wanted, self.total)
+        deadline = time.monotonic() + wait_seconds
+        with self._changed:
+            while self._used + amount > self.total:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    return None
+                self._changed.wait(left)
+            self._used += amount
+        return amount
+
+    def release(self, amount: int) -> None:
+        with self._changed:
+            self._used -= amount
+            self._changed.notify_all()
+
+
+def memory_limit_of_this_host() -> int:
+    """The memory this process may use: its cgroup limit, else the machine's memory."""
+    try:
+        with open("/sys/fs/cgroup/memory.max", encoding="ascii") as handle:
+            text = handle.read().strip()
+        if text != "max":
+            return int(text)
+    except (OSError, ValueError):
+        pass
+    return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+
+
+def budget_from_env(environ: Optional[dict[str, str]] = None) -> int:
+    """``PRKS_DOCUMENT_MEMORY_BYTES``, else half of :func:`memory_limit_of_this_host`."""
+    raw = ((os.environ if environ is None else environ).get(MEMORY_BUDGET_SETTING) or "").strip()
+    if raw:
+        return int(raw, 10)
+    return max(MIN_MEMORY_BUDGET, memory_limit_of_this_host() // 2)
+
+
+_budget: Optional[MemoryBudget] = None
+_budget_lock = threading.Lock()
+
+
+def _memory_budget() -> MemoryBudget:
+    global _budget
+    with _budget_lock:
+        if _budget is None:
+            _budget = MemoryBudget(budget_from_env())
+        return _budget
+
+
 @dataclass
 class Outcome:
-    """``status`` is ``ok``, ``timeout``, ``crashed`` or ``unconfined``.
+    """``status`` is ``ok``, ``timeout``, ``crashed``, ``unconfined`` or ``busy``.
+
+    ``busy``: the memory budget had no room for the child within its time
+    limit, so it never started.
 
     ``output`` is where the child's output file was moved, when the call asked
     for one and the child wrote it.
@@ -207,7 +283,9 @@ def _landlock(reads: Sequence[str], scratch: str, program: Optional[str]) -> Non
     if ruleset < 0:
         raise ConfinementUnavailable("landlock")
     try:
-        scratch_rights = fs & ~(_FS_EXECUTE | _FS_IOCTL_DEV)
+        # No symlink, device, FIFO or socket: the parent opens what the child leaves here.
+        scratch_rights = fs & (_FS_READ_FILE | _FS_WRITE_FILE | _FS_READ_DIR | _FS_REMOVE_DIR | _FS_REMOVE_FILE
+                               | _FS_MAKE_DIR | _FS_MAKE_REG | _FS_REFER | _FS_TRUNCATE)
         code = [(p, _FS_READ_FILE | _FS_READ_DIR) for p in _code_dirs()]
         if program is not None:
             code += [(p, _FS_READ_FILE | (_FS_READ_DIR if os.path.isdir(p) else 0)) for p in _program_dirs()]
@@ -340,6 +418,20 @@ def run_program(program: str, args: Sequence[str], *, reads: Sequence[str], limi
 def _spawn(argv: Sequence[str], reads: Sequence[str], limits: Limits, files: Optional[dict[str, bytes]],
            output_to: Optional[str], output_name: str, program: Optional[str],
            args: Sequence[str]) -> Outcome:
+    budget = _memory_budget()
+    reserved = budget.reserve(limits.memory_bytes, limits.seconds)
+    if reserved is None:
+        return Outcome("busy")
+    try:
+        return _run_reserved(argv, reads, replace(limits, memory_bytes=reserved), files,
+                             output_to, output_name, program, args)
+    finally:
+        budget.release(reserved)
+
+
+def _run_reserved(argv: Sequence[str], reads: Sequence[str], limits: Limits, files: Optional[dict[str, bytes]],
+                  output_to: Optional[str], output_name: str, program: Optional[str],
+                  args: Sequence[str]) -> Outcome:
     with _SLOTS, tempfile.TemporaryDirectory(prefix="prks-restricted-") as scratch:
         for name, data in (files or {}).items():
             with open(os.path.join(scratch, name), "wb") as handle:
@@ -373,19 +465,53 @@ def _spawn(argv: Sequence[str], reads: Sequence[str], limits: Limits, files: Opt
         if program is None and result is None:
             return Outcome("crashed", returncode=proc.returncode)
         output = None
-        produced = os.path.join(scratch, output_name)
-        if output_to is not None and os.path.isfile(produced):
-            output = shutil.move(produced, output_to)
+        if output_to is not None and _copy_child_file(os.path.join(scratch, output_name), output_to,
+                                                      limits.output_bytes):
+            output = output_to
         return Outcome("ok", result or {}, output, proc.returncode)
 
 
-def _read_result(scratch: str, limit: int) -> Optional[dict[str, Any]]:
-    path = os.path.join(scratch, RESULT_NAME)
+def _open_child_file(path: str, limit: int) -> Optional[int]:
+    """A descriptor of the regular file the child left at ``path``, at most ``limit`` bytes; else None.
+
+    A compromised child may leave a symlink or a hard link to a file only the
+    parent can read, so the parent never follows a link it finds here.
+    """
     try:
-        if os.path.getsize(path) > limit:
-            return None
-        with open(path, encoding="utf-8") as handle:
-            result = json.load(handle)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        return None
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > limit:
+        os.close(fd)
+        return None
+    return fd
+
+
+def _copy_child_file(path: str, target: str, limit: int) -> bool:
+    fd = _open_child_file(path, limit)
+    if fd is None:
+        return False
+    with os.fdopen(fd, "rb") as source, open(target, "wb") as sink:
+        copied = 0
+        while chunk := source.read(1 << 20):
+            copied += len(chunk)
+            if copied > limit:
+                break
+            sink.write(chunk)
+    if copied > limit:
+        os.unlink(target)
+        return False
+    return True
+
+
+def _read_result(scratch: str, limit: int) -> Optional[dict[str, Any]]:
+    fd = _open_child_file(os.path.join(scratch, RESULT_NAME), limit)
+    if fd is None:
+        return None
+    try:
+        with os.fdopen(fd, encoding="utf-8") as handle:
+            result = json.loads(handle.read(limit + 1))
     except (OSError, ValueError):
         return None
     return result if isinstance(result, dict) else None
