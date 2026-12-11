@@ -647,6 +647,8 @@ AFFECTED_RULES = (
     {
         "name": "passages",
         "paths": (
+            "frontend/js/pdf-managed-write.js",
+            "frontend/js/pdf-annotation-edits.js",
             "frontend/js/passage-state.js",
             "frontend/js/components/works-pdf.js",
             "frontend-app/src/features/passages/**",

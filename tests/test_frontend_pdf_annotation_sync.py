@@ -101,6 +101,17 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("checks passed", proc.stdout)
 
+    def test_a_recorded_edit_is_not_reported_failed_by_its_projection(self):
+        proc = subprocess.run(
+            ["node", str(ROOT / "tests" / "browser" / "run_pdf_annotation_edits_selftest.js")],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("checks passed", proc.stdout)
+
     def test_same_document_under_a_new_key_keeps_the_viewer(self):
         proc = subprocess.run(
             ["node", str(ROOT / "tests" / "browser" / "run_pdf_stored_export_selftest.js")],
@@ -463,10 +474,12 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
     def test_only_the_export_coordinator_writes_the_managed_pdf(self):
         """The managed PDF has one writer on the page: pdf-managed-write.js."""
         js = ROOT / "frontend" / "js"
+        writes_pdf = re.compile(r"\.saveCopy\(|/api/works/(?:\$\{[^}]*\}|'\s*\+[^+]*\+\s*')/pdf[`'?]")
+        for other in ("`/api/works/${id}/pdf`", "'/api/works/' + id + '/pdf'", "`/api/works/${w.id}/pdf?x=1`"):
+            self.assertRegex(other, writes_pdf)
         writers = []
         for path in sorted(js.rglob("*.js")):
-            text = path.read_text(encoding="utf-8")
-            if ".saveCopy(" in text or re.search(r"/api/works/\$\{workId\}/pdf[`?]", text):
+            if writes_pdf.search(path.read_text(encoding="utf-8")):
                 writers.append(path.relative_to(js).as_posix())
         self.assertEqual(writers, ["pdf-managed-write.js"])
         works_pdf = (js / "components" / "works-pdf.js").read_text(encoding="utf-8")

@@ -366,9 +366,10 @@ export function createPdfAnnotationEdits(deps) {
                     // Annotations with a later edit still to be recorded (e.g.
                     // a second Save while this one was writing) keep the
                     // viewer's newer value for that write to read (#401).
+                    // The edit is recorded: a failed projection is no failed save.
                     await restoreEffectiveViewerAnnotations({
                         holdIds: newerEditIds(intent.id),
-                    });
+                    }).catch(function () { return false; });
                     syncState.localMutationSeen = true;
                     // A write that recorded nothing only shows the viewer
                     // already matches stored state — e.g. the commit echo of a

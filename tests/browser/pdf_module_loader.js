@@ -45,6 +45,11 @@ function loadManagedWrite() {
     return loadModule('pdf-managed-write.js');
 }
 
+/** The exports of frontend/js/pdf-annotation-edits.js. */
+function loadAnnotationEdits() {
+    return loadModule('pdf-annotation-edits.js');
+}
+
 /**
  * works-pdf.js as a classic script: each PDF module it imports reads its
  * names from a global (`globalThis.__prksManagedWrite`, which the caller
@@ -114,4 +119,4 @@ function exportHarness(options) {
     return { coordinator, runtime, viewer, syncState, requests, calls, managed };
 }
 
-module.exports = { exportHarness, loadManagedWrite, worksPdfScriptSource };
+module.exports = { exportHarness, loadAnnotationEdits, loadManagedWrite, worksPdfScriptSource };
