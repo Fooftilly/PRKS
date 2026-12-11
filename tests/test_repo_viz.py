@@ -14,6 +14,15 @@ from unittest.mock import patch
 from scripts import repo_viz
 
 
+def report_fixture(root, target):
+    directory = root / "reports" / target
+    revision = "a" * 12 + "-20261211T120000000000Z"
+    report = directory / "revisions" / revision
+    report.mkdir(parents=True)
+    (directory / "latest.txt").write_text(revision + "\n", encoding="utf-8")
+    return report
+
+
 class RepoVizTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -80,8 +89,10 @@ class RepoVizTests(unittest.TestCase):
 
     def test_snapshot_refuses_committed_symlinks(self):
         self.init_source()
-        (self.source / "link").symlink_to("backend/db/schema/001.sql")
-        self.git("add", "link")
+        # Create a symlink entry directly in Git, without OS symlink privileges.
+        self.put("link", "backend/db/schema/001.sql")
+        blob = self.git("hash-object", "-w", "link").decode().strip()
+        self.git("update-index", "--add", "--cacheinfo", f"120000,{blob},link")
         self.git("commit", "-m", "invalid fixture")
         with self.assertRaisesRegex(repo_viz.VizError, "ordinary tracked files"):
             with repo_viz.source_snapshot(self.source, self.env):
@@ -122,13 +133,14 @@ class RepoVizTests(unittest.TestCase):
             (stage / "revision.txt").write_text(sha)
         with patch.object(repo_viz, "generate", side_effect=generate):
             repo_viz.update(self.source, self.root, self.env, "codecharta")
-            previous = (self.root / "reports/codecharta/latest").resolve()
+            previous = repo_viz.latest_report(self.root / "reports", "codecharta")
+            assert previous is not None
             repo_viz.update(self.source, self.root, self.env, "structurizr")
-            self.assertEqual((self.root / "reports/codecharta/latest").resolve(), previous)
+            self.assertEqual(repo_viz.latest_report(self.root / "reports", "codecharta"), previous)
         with patch.object(repo_viz, "generate", side_effect=repo_viz.VizError("fixture failure")):
             with self.assertRaises(repo_viz.VizError):
                 repo_viz.update(self.source, self.root, self.env, "codecharta")
-        self.assertEqual((self.root / "reports/codecharta/latest").resolve(), previous)
+        self.assertEqual(repo_viz.latest_report(self.root / "reports", "codecharta"), previous)
         self.assertTrue((previous / "revision.txt").is_file())
 
     def test_all_skips_missing_optional_tools_and_publishes_available_reports(self):
@@ -143,8 +155,10 @@ class RepoVizTests(unittest.TestCase):
         ):
             repo_viz.update(self.source, self.root, self.env, "all")
         self.assertIn("Skipped uml", errors.getvalue())
-        self.assertTrue((self.root / "reports/schema/latest/revision.txt").is_file())
-        self.assertFalse((self.root / "reports/uml/latest").exists())
+        schema = repo_viz.latest_report(self.root / "reports", "schema")
+        assert schema is not None
+        self.assertTrue((schema / "revision.txt").is_file())
+        self.assertIsNone(repo_viz.latest_report(self.root / "reports", "uml"))
         with patch.object(repo_viz, "generate", side_effect=repo_viz.MissingTool("fixture")):
             with self.assertRaises(repo_viz.MissingTool):
                 repo_viz.update(self.source, self.root, self.env, "uml")
@@ -258,8 +272,7 @@ class RepoVizAdditionalReportsTests(unittest.TestCase):
 
     def test_swagger_viewer_serves_only_generated_directory_on_loopback(self):
         root = self.repo / ".repo-viz"
-        directory = root / "reports/swagger/latest"
-        directory.mkdir(parents=True)
+        directory = report_fixture(root, "swagger")
         (directory / "index.html").write_text("fixture")
         with patch.object(repo_viz, "run") as run:
             repo_viz.launch_swagger(root, self.env)
@@ -272,7 +285,10 @@ class RepoVizAdditionalReportsTests(unittest.TestCase):
 
     def test_static_viewer_rejects_linked_files(self):
         (self.stage / "index.html").write_text("fixture")
-        (self.stage / "external").symlink_to(self.source, target_is_directory=True)
+        try:
+            (self.stage / "external").symlink_to(self.source, target_is_directory=True)
+        except OSError:
+            self.skipTest("This system does not grant symlink creation privileges.")
         with (
             patch.object(repo_viz, "run") as run,
             self.assertRaisesRegex(repo_viz.VizError, "symlink"),
@@ -287,8 +303,8 @@ class RepoVizAdditionalReportsTests(unittest.TestCase):
         existing = self.repo / "frontend-app"
         front.mkdir()
         modules = existing / "node_modules"
-        (modules / ".bin").mkdir(parents=True)
-        (modules / ".bin/storybook").write_text("fixture")
+        (modules / "storybook").mkdir(parents=True)
+        (modules / "storybook/package.json").write_text("{}")
         for path in (front, existing):
             (path / "package-lock.json").write_text("{}")
         output = front / "storybook-static"
@@ -296,7 +312,6 @@ class RepoVizAdditionalReportsTests(unittest.TestCase):
         def build(args, env, **kwargs):
             self.assertEqual(args, ["npm", "run", "build-storybook"])
             self.assertEqual(kwargs["cwd"], front)
-            self.assertEqual((front / "node_modules").resolve(), modules.resolve())
             output.mkdir()
             (output / "index.html").write_text("fixture")
             (output / "iframe.html").write_text("fixture")
@@ -306,11 +321,145 @@ class RepoVizAdditionalReportsTests(unittest.TestCase):
                          return_value=nullcontext((self.source, "a" * 40, set()))),
             patch.object(repo_viz, "executable", return_value="npm"),
             patch.object(repo_viz, "run", side_effect=build),
+            patch.object(repo_viz, "storybook_modules", return_value=nullcontext()) as link,
             patch.object(repo_viz, "serve_static") as serve,
         ):
             repo_viz.launch_source_viewer(self.repo, "storybook", self.env)
+        link.assert_called_once_with(modules, front / "node_modules", self.env)
         serve.assert_called_once_with(output, 6006, "Storybook", self.env)
         self.assertFalse((existing / "storybook-static").exists())
+
+
+class RepoVizPortabilityTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.env = repo_viz.tool_env(self.root)
+
+    def test_report_pointer_is_an_ordinary_file_and_refuses_traversal(self):
+        directory = report_fixture(self.root, "schema")
+        reports = self.root / "reports"
+        self.assertEqual(repo_viz.latest_report(reports, "schema"), directory)
+        pointer = reports / "schema/latest.txt"
+        self.assertFalse(repo_viz.linked_path(pointer))
+        pointer.write_text("../../outside")
+        with self.assertRaisesRegex(repo_viz.VizError, "Invalid report pointer"):
+            repo_viz.latest_report(reports, "schema")
+
+    def test_index_uses_platform_independent_revision_urls(self):
+        directory = report_fixture(self.root, "schema")
+        (directory / "revision.txt").write_text("a" * 40)
+        (directory / "overview.svg").write_text("<svg/>")
+        reports = self.root / "reports"
+        repo_viz.write_index(reports)
+        index = (reports / "index.html").read_text()
+        self.assertIn('href="schema/revisions/' + directory.name + '/overview.svg"', index)
+
+    def test_update_lock_rejects_competition_and_is_reusable_after_failure(self):
+        with self.assertRaisesRegex(RuntimeError, "fixture"):
+            with repo_viz.update_lock(self.root):
+                with self.assertRaisesRegex(repo_viz.VizError, "update lock"):
+                    with repo_viz.update_lock(self.root):
+                        self.fail("Two updaters acquired the same lock")
+                raise RuntimeError("fixture")
+        with repo_viz.update_lock(self.root):
+            pass
+
+    def test_native_tools_search_path_and_platform_environment(self):
+        with patch.dict(os.environ, {
+            "PATH": os.defpath, "SYSTEMROOT": "fixture-system-root",
+            "USERPROFILE": "fixture-profile", "PRKS_DATABASE_URL": "synthetic",
+        }):
+            env = repo_viz.tool_env(self.root)
+        paths = env["PATH"].split(os.pathsep)
+        self.assertEqual(paths[0], str(self.root / "tools/bin"))
+        self.assertIn(str(Path(repo_viz.sys.executable).parent), paths)
+        self.assertEqual(env["SYSTEMROOT"], "fixture-system-root")
+        self.assertEqual(env["USERPROFILE"], "fixture-profile")
+        self.assertNotIn("PRKS_DATABASE_URL", env)
+
+    def test_npm_tool_uses_node_entry_without_shell_shim(self):
+        package = self.root / "tools/node_modules/dependency-cruiser"
+        package.mkdir(parents=True)
+        (package / "package.json").write_text(json.dumps({
+            "bin": {"dependency-cruiser": "cli.mjs"}
+        }))
+        (package / "cli.mjs").write_text("// fixture")
+        with patch.object(repo_viz, "executable", return_value="node") as executable:
+            result = repo_viz.npm_tool(self.root, "dependency-cruiser", "dependency-cruiser", self.env)
+        executable.assert_called_once_with("node", self.env)
+        self.assertEqual(result, ["node", str(package / "cli.mjs")])
+
+    def test_browser_uses_file_uri_without_linux_specific_launcher(self):
+        index = self.root / "report with spaces.html"
+        with patch.object(repo_viz, "run") as run:
+            repo_viz.open_dashboard(index, self.env)
+        args, env = run.call_args.args
+        self.assertEqual(args[:3], [repo_viz.sys.executable, "-I", "-c"])
+        self.assertIn("webbrowser.open", args[3])
+        self.assertEqual(args[4], index.as_uri())
+        self.assertEqual(env, self.env)
+
+    def test_java_home_is_selected_on_the_current_platform(self):
+        home = self.root / "java home"
+        java_bin = home / "bin"
+        java_bin.mkdir(parents=True)
+        java = java_bin / ("java.exe" if repo_viz.sys.platform == "win32" else "java")
+        java.write_text("fixture")
+        with patch.dict(os.environ, {"JAVA_HOME": str(home), "PATH": os.defpath}):
+            env = repo_viz.tool_env(self.root)
+        self.assertEqual(env["JAVA_HOME"], str(home))
+        self.assertIn(str(java_bin), env["PATH"].split(os.pathsep))
+
+    def test_static_viewer_refuses_junctions_as_well_as_symlinks(self):
+        (self.root / "index.html").write_text("fixture")
+        linked = self.root / "linked"
+        linked.mkdir()
+        with (
+            patch.object(Path, "is_junction", autospec=True,
+                         side_effect=lambda path: path == linked),
+            patch.object(repo_viz, "run") as run,
+            self.assertRaisesRegex(repo_viz.VizError, "symlink"),
+        ):
+            repo_viz.serve_static(self.root, 6006, "Storybook", self.env)
+        run.assert_not_called()
+
+    @unittest.skipIf(os.name == "nt", "POSIX symlink fixture")
+    def test_posix_storybook_link_cleanup_does_not_touch_installed_files(self):
+        modules = self.root / "installed"
+        modules.mkdir()
+        marker = modules / "keep.txt"
+        marker.write_text("keep")
+        link = self.root / "node_modules"
+        with self.assertRaisesRegex(RuntimeError, "fixture"):
+            with repo_viz.storybook_modules(modules, link, self.env):
+                self.assertEqual(link.resolve(), modules)
+                raise RuntimeError("fixture")
+        self.assertFalse(repo_viz.linked_path(link))
+        self.assertEqual(marker.read_text(), "keep")
+
+    def test_windows_storybook_uses_node_junction_and_never_deletes_target(self):
+        modules = self.root / "installed"
+        modules.mkdir()
+        marker = modules / "keep.txt"
+        marker.write_text("keep")
+        link = self.root / "node_modules"
+        with (
+            patch.object(repo_viz.sys, "platform", "win32"),
+            patch.object(repo_viz, "executable", return_value="node"),
+            patch.object(repo_viz, "run") as run,
+            patch.object(Path, "is_junction", return_value=True),
+            patch.object(Path, "rmdir") as remove,
+        ):
+            with repo_viz.storybook_modules(modules, link, self.env):
+                pass
+        args, _ = run.call_args.args
+        self.assertEqual(args[:2], ["node", "-e"])
+        self.assertIn("'junction'", args[2])
+        self.assertEqual(args[3:], [modules.resolve(), link])
+        remove.assert_called_once_with()
+        self.assertEqual(marker.read_text(), "keep")
 
 
 class RepoVizMenuTests(unittest.TestCase):
@@ -342,8 +491,7 @@ class RepoVizMenuTests(unittest.TestCase):
 
     def test_menu_opens_dashboard_or_starts_viewer(self):
         index = self.root / "reports/index.html"
-        workspace = self.root / "reports/structurizr/latest"
-        workspace.mkdir(parents=True)
+        workspace = report_fixture(self.root, "structurizr")
         index.write_text("fixture", encoding="utf-8")
         (workspace / "workspace.dsl").write_text("fixture", encoding="utf-8")
         war = self.root / "tools/structurizr.war"
@@ -354,14 +502,15 @@ class RepoVizMenuTests(unittest.TestCase):
                 patch.object(repo_viz.sys.stdin, "isatty", return_value=True),
                 patch("builtins.input", return_value=choice),
                 patch.object(repo_viz, "tool_env", return_value=self.env),
-                patch.object(repo_viz, "executable", return_value="xdg-open"),
+                patch.object(repo_viz, "open_dashboard") as open_dashboard,
                 patch.object(repo_viz, "java_command", return_value=["java", "-jar", war]),
                 patch.object(repo_viz, "run") as run,
                 redirect_stdout(io.StringIO()),
             ):
                 repo_viz.main([])
                 if choice == "9":
-                    run.assert_called_once_with(["xdg-open", index], self.env)
+                    open_dashboard.assert_called_once_with(index, self.env)
+                    run.assert_not_called()
                 else:
                     run.assert_called_once_with(
                         ["java", "-Dserver.address=127.0.0.1", "-Dserver.port=8092",

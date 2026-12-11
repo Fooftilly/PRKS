@@ -6,7 +6,6 @@ import argparse
 from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime, timezone
-import fcntl
 import gzip
 import hashlib
 import html
@@ -27,6 +26,7 @@ SOURCE_LINK = re.compile(
     r"https://github\.com/Fooftilly/PRKS/(blob|tree)/@REVISION@/([^\s\"()#]+)"
 )
 TIMEOUT = 1200
+RUN_ID = re.compile(r"[a-f0-9]{12}-[0-9]{8}T[0-9]{12}Z")
 
 
 class VizError(Exception):
@@ -38,18 +38,28 @@ class MissingTool(VizError):
 
 
 def tool_env(root: Path) -> dict[str, str]:
-    # Analysis tools do not need PRKS credentials or CI tokens.
-    env = {k: v for k, v in os.environ.items() if k in {
+    # Analysis tools do not need PRKS credentials or CI tokens. Keep the
+    # OS variables required for Windows processes, desktop viewers and Java.
+    allowed = {
         "HOME", "PATH", "LANG", "LANGUAGE", "LC_ALL", "TERM", "TMPDIR",
         "JAVA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
         "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS",
-        "XDG_RUNTIME_DIR",
-    }}
-    java_home = Path(env.get("JAVA_HOME", "/usr/lib/jvm/java-25-openjdk"))
-    paths = [str(root / "tools/node_modules/.bin"), str(Path(sys.executable).parent)]
-    if (java_home / "bin/java").is_file():
-        env["JAVA_HOME"] = str(java_home)
-        paths.append(str(java_home / "bin"))
+        "XDG_RUNTIME_DIR", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT",
+        "TEMP", "TMP", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA",
+        "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)",
+    }
+    env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
+    paths = [
+        str(root / "tools/bin"), str(root / "tools/node_modules/.bin"),
+        str(Path(sys.executable).parent),
+    ]
+    if env.get("JAVA_HOME"):
+        java_bin = Path(env["JAVA_HOME"]) / "bin"
+        if (java_bin / ("java.exe" if sys.platform == "win32" else "java")).is_file():
+            paths.append(str(java_bin))
+        else:
+            # An invalid JAVA_HOME must not break a valid PATH installation.
+            del env["JAVA_HOME"]
     env["PATH"] = os.pathsep.join([*paths, env.get("PATH", os.defpath)])
     return env
 
@@ -74,10 +84,70 @@ def executable(name, env):
     return path
 
 
+def linked_path(path: Path) -> bool:
+    return path.is_symlink() or path.is_junction()
+
+
+@contextmanager
+def update_lock(root: Path):
+    """One updater per checkout, released by the OS when its process exits."""
+    path = root / ".repo-viz.lock"
+    if linked_path(path):
+        raise VizError("The local update lock must not be a link.")
+    with path.open("a+b") as lock:
+        lock.seek(0)
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+
+                # Locking beyond EOF is allowed; no write or stale PID file.
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise VizError("Cannot acquire the visualization update lock; another update may be running.") from exc
+        # Closing the file releases either kind of lock, including on failure.
+        yield
+
+
+def npm_tool(root: Path, package: str, command: str, env) -> list[str]:
+    """Use a Node entry directly when installed in the optional npm island.
+
+    In particular, avoid passing regexes or paths through Windows .cmd shims.
+    The package's published bin entry remains the source of truth.
+    """
+    directory = root / "tools/node_modules" / package
+    manifest = directory / "package.json"
+    if manifest.is_file():
+        entry = json.loads(manifest.read_text(encoding="utf-8")).get("bin")
+        if isinstance(entry, dict):
+            entry = entry.get(command)
+        if isinstance(entry, str):
+            script = (directory / entry).resolve()
+            if not script.is_relative_to(directory.resolve()) or not script.is_file():
+                raise VizError(f"Invalid npm entry point for {command}")
+            with script.open("rb") as stream:
+                node_entry = stream.readline(256).startswith(b"#!/usr/bin/env node")
+            if script.suffix in {".js", ".mjs", ".cjs"} or node_entry:
+                return [executable("node", env), str(script)]
+    return [executable(command, env)]
+
+
+def open_dashboard(index: Path, env):
+    # Python selects the desktop browser on Linux, macOS or Windows.
+    # Keep the same filtered subprocess environment as the other viewers.
+    run([sys.executable, "-I", "-c",
+         "import sys, webbrowser; sys.exit(0 if webbrowser.open(sys.argv[1]) else 1)",
+         index.resolve().as_uri()], env)
+
+
 def git(source, env, *args, capture=True) -> bytes:
     # No global filters, Git hooks, remote helpers or inherited Git configuration.
     git_env = {**env, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-    return run(["git", "-c", "core.hooksPath=/dev/null", "-C", source, *args],
+    return run([executable("git", env), "-c", "core.hooksPath=/dev/null",
+                "-c", "core.autocrlf=false", "-c", "core.longpaths=true", "-C", source, *args],
                git_env, capture=capture)
 
 
@@ -131,8 +201,9 @@ def source_snapshot(repo, env):
     with tempfile.TemporaryDirectory(prefix="prks-viz-") as temporary:
         source = Path(temporary).resolve() / "source"
         git_env = {**env, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-        run(["git", "-c", "core.hooksPath=/dev/null", "clone", "--shared",
-             "--no-checkout", "--single-branch", "--no-tags", "--",
+        run([executable("git", env), "-c", "core.hooksPath=/dev/null",
+             "-c", "core.autocrlf=false", "-c", "core.longpaths=true",
+             "clone", "--shared", "--no-checkout", "--single-branch", "--no-tags", "--",
              repo, source], git_env)
         git(source, env, "checkout", "--detach", sha, capture=False)
         check_snapshot(source, sha, env, tracked)
@@ -401,6 +472,25 @@ def render_swagger(repo, source, stage):
     )
 
 
+@contextmanager
+def storybook_modules(modules: Path, link: Path, env):
+    # Windows NTFS directory junctions do not need symbolic-link privileges.
+    # Node is already required for Storybook. Remove the link, never its target.
+    if sys.platform == "win32":
+        run([executable("node", env), "-e",
+             "require('node:fs').symlinkSync(process.argv[1], process.argv[2], 'junction')",
+             modules.resolve(), link], env)
+    else:
+        link.symlink_to(modules.resolve(), target_is_directory=True)
+    try:
+        yield
+    finally:
+        if link.is_junction():
+            link.rmdir()
+        elif link.is_symlink():
+            link.unlink()
+
+
 def launch_source_viewer(repo, command, env):
     # These viewers remain in the foreground; closing the command cleans up
     # the disposable source snapshot. They do not run the PRKS server.
@@ -424,15 +514,15 @@ def launch_source_viewer(repo, command, env):
             front = source / "frontend-app"
             existing = repo / "frontend-app"
             modules = existing / "node_modules"
-            if not (modules / ".bin/storybook").is_file():
+            if not (modules / "storybook/package.json").is_file():
                 raise MissingTool("Run npm ci in frontend-app to install the existing Storybook dependencies.")
             if (front / "package-lock.json").read_bytes() != (existing / "package-lock.json").read_bytes():
                 raise VizError("Frontend lockfile differs from committed HEAD. Select the matching revision first.")
             # Use the existing installed dependency island, not working-tree
             # frontend sources. Vite may write its normal dependency caches.
-            (front / "node_modules").symlink_to(modules.resolve(), target_is_directory=True)
-            print("Building the existing Storybook catalogue from the snapshot...", flush=True)
-            run([tool, "run", "build-storybook"], env, cwd=front)
+            with storybook_modules(modules, front / "node_modules", env):
+                print("Building the existing Storybook catalogue from the snapshot...", flush=True)
+                run([tool, "run", "build-storybook"], env, cwd=front)
             output = front / "storybook-static"
             if not (output / "iframe.html").is_file():
                 raise VizError("Storybook did not produce its static catalogue.")
@@ -440,11 +530,12 @@ def launch_source_viewer(repo, command, env):
 
 
 def serve_static(directory, port, label, env):
-    directory = directory.resolve()
+    if linked_path(directory) or directory.resolve() != directory:
+        raise VizError(f"{label} directory is linked; refusing to serve it.")
     if not (directory / "index.html").is_file():
         raise VizError(f"{label} has no generated index.")
     # Serve generated assets only, not source files or linked local directories.
-    if any(path.is_symlink() for path in directory.rglob("*")):
+    if any(linked_path(path) for path in directory.rglob("*")):
         raise VizError(f"{label} output contains a symlink; refusing to serve it.")
     print(f"{label}: http://localhost:{port}", flush=True)
     run([sys.executable, "-I", "-m", "http.server", str(port),
@@ -453,8 +544,8 @@ def serve_static(directory, port, label, env):
 
 
 def launch_swagger(root, env):
-    directory = root / "reports/swagger/latest"
-    if not (directory / "index.html").is_file():
+    directory = latest_report(root / "reports", "swagger")
+    if directory is None or not (directory / "index.html").is_file():
         raise VizError("Generate the Swagger report first (update swagger).")
     serve_static(directory, 8093, "Read-only Swagger UI", env)
 
@@ -469,17 +560,18 @@ def generate(root, source, stage, sha, tracked, target, env):
             env, cwd=stage)
     elif target == "codecharta":
         output = stage / "prks.cc.json.gz"
-        run([executable("ccsh", env), "analyse", source, "-o", output], env, cwd=root)
+        run([*npm_tool(root, "codecharta-analysis", "ccsh", env),
+             "analyse", source, "-o", output], env, cwd=root)
         with gzip.open(output, "rt", encoding="utf-8") as stream:
             if not json.load(stream):
                 raise VizError("CodeCharta produced an empty map")
     elif target == "dependencies":
         front = source / "frontend-app"
-        cruise = executable("dependency-cruiser", env)
-        fmt = executable("depcruise-fmt", env)
+        cruise = npm_tool(root, "dependency-cruiser", "dependency-cruiser", env)
+        fmt = npm_tool(root, "dependency-cruiser", "depcruise-fmt", env)
         dot = executable("dot", env)
         graph = stage / "vue-dependencies.json"
-        args = [cruise, "src", "--no-config", "--no-cache", "--ts-config",
+        args = [*cruise, "src", "--no-config", "--no-cache", "--ts-config",
                 "tsconfig.json", "--ts-pre-compilation-deps", "--include-only",
                 "^src/", "--exclude", r"\.(test|spec|stories)\.[^.]+$"]
         run([*args, "--output-type", "json"], env, cwd=front, output=graph)
@@ -493,7 +585,7 @@ def generate(root, source, stage, sha, tracked, target, env):
             ("vue-api", ["--focus", "^src/api/"]),
         ):
             dot_file = stage / (name + ".dot")
-            run([fmt, *options, "--output-type", "dot", graph], env, cwd=front, output=dot_file)
+            run([*fmt, *options, "--output-type", "dot", graph], env, cwd=front, output=dot_file)
             run([dot, "-Tsvg", dot_file, "-o", stage / (name + ".svg")], env)
             dot_file.unlink()
         run([*args, "--collapse", "2", "--output-type", "dot-webpage"], env,
@@ -544,23 +636,50 @@ REPORT_LINKS = {
 }
 
 
+def latest_report(reports: Path, target: str) -> Path | None:
+    """Read an ordinary pointer file rather than requiring symlink support."""
+    directory = reports / target
+    pointer = directory / "latest.txt"
+    if linked_path(pointer) or pointer.resolve() != pointer:
+        raise VizError(f"Linked report pointer: {pointer}")
+    if not pointer.exists():
+        return None
+    name = pointer.read_text(encoding="utf-8").strip()
+    if not RUN_ID.fullmatch(name):
+        raise VizError(f"Invalid report pointer: {pointer}")
+    report = directory / "revisions" / name
+    if report.resolve() != report or not report.is_dir():
+        raise VizError(f"Missing or linked report revision: {report}")
+    return report
+
+
+def write_atomic(path: Path, content: str):
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                     prefix=".publish-", delete=False) as stream:
+        temp = Path(stream.name)
+        stream.write(content)
+    try:
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 def write_index(reports):
     parts = ['<!doctype html><html lang="en"><meta charset="utf-8">',
              '<title>PRKS source visualization</title><h1>PRKS source visualization</h1>',
              '<p>Each report has its own analyzed revision. Reports may differ when updated separately.</p>']
     for target in TOOLS:
-        latest = reports / target / "latest"
-        revision = latest / "revision.txt"
+        latest = latest_report(reports, target)
         parts.append(f"<h2>{target}</h2>")
-        if not revision.is_file():
+        if latest is None or not (latest / "revision.txt").is_file():
             parts.append("<p>Not generated yet.</p>")
             continue
-        sha = revision.read_text(encoding="utf-8").strip()
+        sha = (latest / "revision.txt").read_text(encoding="utf-8").strip()
         parts.append(f'<p>Revision <a href="{REPO}/commit/{html.escape(sha, quote=True)}">'
                      f'{html.escape(sha)}</a></p><ul>')
         for name, label in REPORT_LINKS[target]:
             if (latest / name).is_file():
-                parts.append(f'<li><a href="{target}/latest/{name}">{html.escape(label)}</a></li>')
+                parts.append(f'<li><a href="{latest.relative_to(reports).as_posix()}/{name}">{html.escape(label)}</a></li>')
         if target == "structurizr":
             parts.append('<li>Run the serve command; open <a href="http://localhost:8092">Structurizr</a>.</li>')
         if target == "swagger":
@@ -569,14 +688,7 @@ def write_index(reports):
     parts.append("<h2>Interactive viewers</h2><p>Use explore for Import Linter Explorer, "
                  "storybook for the existing component catalog, and gource for Git history.</p>")
     parts.append("<p>Import graphs omit runtime globals and dynamic calls. C4 diagrams are maintained views, not an inferred call graph.</p></html>")
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=reports,
-                                     prefix=".index-", delete=False) as stream:
-        temp = Path(stream.name)
-        stream.write("\n".join(parts))
-    try:
-        os.replace(temp, reports / "index.html")
-    finally:
-        temp.unlink(missing_ok=True)
+    write_atomic(reports / "index.html", "\n".join(parts))
 
 
 def update(repo, root, env, target):
@@ -594,9 +706,11 @@ def publish_reports(root, source, sha, tracked, env, target):
         for name in selected:
             directory = reports / name
             revisions = directory / "revisions"
+            if revisions.resolve() != revisions:
+                raise VizError(f"Linked report directory: {revisions}")
             revisions.mkdir(parents=True, exist_ok=True)
-            latest = directory / "latest"
-            if latest.exists() and not latest.is_symlink():
+            latest = directory / "latest.txt"
+            if linked_path(latest) or (latest.exists() and not latest.is_file()):
                 raise VizError(f"Refusing to overwrite {latest}")
             stage = Path(tempfile.mkdtemp(prefix=".build-", dir=revisions))
             stages.append((stage, revisions / run_id, latest))
@@ -614,12 +728,7 @@ def publish_reports(root, source, sha, tracked, env, target):
         check_snapshot(source, sha, env, tracked)
         for stage, dest, latest in stages:
             stage.rename(dest)
-            temp = latest.with_name(".latest-" + run_id)
-            try:
-                temp.symlink_to(Path("revisions") / run_id, target_is_directory=True)
-                os.replace(temp, latest)
-            finally:
-                temp.unlink(missing_ok=True)
+            write_atomic(latest, run_id + "\n")
         write_index(reports)
         print(f"Reports: {reports / 'index.html'}")
     finally:
@@ -684,20 +793,16 @@ def main(argv=None):
         argv = selected
     args = parser.parse_args(argv)
     root = REPO_ROOT / ".repo-viz"
-    if root.is_symlink():
-        raise VizError("The local visualization directory must not be a symlink.")
+    if linked_path(root):
+        raise VizError("The local visualization directory must not be a link.")
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     env = tool_env(root)
     if args.command == "update":
-        with (root / ".repo-viz.lock").open("w") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as exc:
-                raise VizError("Another visualization update is running.") from exc
+        with update_lock(root):
             update(REPO_ROOT, root, env, args.target)
     elif args.command == "serve":
-        workspace = root / "reports/structurizr/latest"
-        if not (workspace / "workspace.dsl").is_file():
+        workspace = latest_report(root / "reports", "structurizr")
+        if workspace is None or not (workspace / "workspace.dsl").is_file():
             raise VizError("Generate the Structurizr report first.")
         java, _, war = java_command(root, env)
         print("Structurizr: http://localhost:8092 (restart after regenerating the model)")
@@ -711,7 +816,7 @@ def main(argv=None):
         index = root / "reports/index.html"
         if not index.is_file():
             raise VizError("Generate at least one report first.")
-        run([executable("xdg-open", env), index], env)
+        open_dashboard(index, env)
 
 
 if __name__ == "__main__":
