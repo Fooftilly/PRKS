@@ -14,9 +14,10 @@ const path = require('path');
 const vm = require('vm');
 const { createHash } = require('crypto');
 require('../../frontend/js/pdf-annotation-state.js');
-const { exportHarness, loadManagedWrite } = require('./pdf_module_loader.js');
+const { exportHarness, loadManagedWrite, loadViewerReplacement } = require('./pdf_module_loader.js');
 
 const managedWrite = loadManagedWrite();
+const { createPdfViewerReplacement } = loadViewerReplacement();
 
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); }, {
@@ -29,12 +30,6 @@ function topLevel(name) {
     const at = source.indexOf('\nfunction ' + name + '(');
     assert.ok(at >= 0, name + ' is shipped');
     return source.slice(at, source.indexOf('\n}\n', at) + 3);
-}
-
-function inPersistence(name) {
-    const at = source.indexOf('\n    ' + name + '(');
-    assert.ok(at >= 0 && source.indexOf('\n    ' + name + '(', at + 1) < 0, name + ' is shipped once');
-    return source.slice(at, source.indexOf('\n    }\n', at) + 7);
 }
 
 const OLD = '/api/assets/AS-W1/content?v=aaaa';
@@ -53,12 +48,8 @@ function harness(options) {
     const ctx = {
         Number, JSON, Error, Object, Promise, String, Array,
         runtime,
-        stillLive: () => true,
-        liveAnnotationViewer: () => runtime.viewer || viewer,
         prksManagedPdfApiPath: managedWrite.prksManagedPdfApiPath,
-        managedPdfApiPath: managedWrite.prksManagedPdfApiPath,
         prksViewerBoundToManagedPath: managedWrite.prksViewerBoundToManagedPath,
-        prksCacheManagedPdfBytes: async () => true,
     };
     ctx.window = ctx;
     ctx.prksReadAssetPages = (assetId) => new Promise((resolve, reject) => {
@@ -68,8 +59,13 @@ function harness(options) {
     vm.runInContext([
         topLevel('prksPdfAssetId'),
         topLevel('prksReadPdfPassageSource'),
-        inPersistence('async function rebindViewerToStoredExport'),
     ].join('\n'), ctx);
+    global.window = global;
+    const replacement = createPdfViewerReplacement({
+        runtime,
+        stillLive: () => true,
+        liveViewer: () => runtime.viewer || viewer,
+    });
     const body = { file_path: options.servedPath, pdf_missing_annotation_ids: options.missing };
     if (options.sameDocument !== false) body.export_sha256 = COPY_SHA;
     const { coordinator, syncState } = exportHarness({
@@ -79,7 +75,7 @@ function harness(options) {
         respond: async () => ({ ok: true, json: async () => body }),
         deps: {
             readPassageSource: () => ctx.prksReadPdfPassageSource(runtime.filePath, runtime, true),
-            rebindToStoredExport: ctx.rebindViewerToStoredExport,
+            rebindToStoredExport: replacement.rebindToStoredExport,
             // A replacement remounts: the new viewer reads its own source there.
             replaceViewer: async (newPath) => {
                 runtime.viewer = { saveCopy: viewer.saveCopy, setMutationEnabled() {} };

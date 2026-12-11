@@ -226,6 +226,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         """Static contracts for local-first PDF annotation review blockers."""
         works_pdf = (FRONTEND / "components" / "works-pdf.js").read_text(encoding="utf-8")
         edits = (FRONTEND / "pdf-annotation-edits.js").read_text(encoding="utf-8")
+        catch_up = (FRONTEND / "pdf-annotation-catch-up.js").read_text(encoding="utf-8")
         state = (FRONTEND / "pdf-annotation-state.js").read_text(encoding="utf-8")
         store = (FRONTEND / "local-store.js").read_text(encoding="utf-8")
         runtime = (FRONTEND / "sync-runtime.js").read_text(encoding="utf-8")
@@ -233,31 +234,31 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertIn("prksRefreshPendingPdfAnnotations", works_pdf)
         # 2. Live ACK applies revision to runtimes
         self.assertIn("prksApplyPdfAnnotationAckToLiveRuntimes", state)
-        self.assertIn("prksApplyPdfAnnotationAckToLiveRuntimes", works_pdf)
+        self.assertIn("prksApplyPdfAnnotationAckToLiveRuntimes", catch_up)
         # 3. Coherent snapshot (items + revisions together)
         self.assertIn("work-annotations-snapshot", state)
-        self.assertIn("annotations-snapshot", works_pdf)
-        self.assertIn("prksIsPdfAnnotationsSnapshotShape", works_pdf)
+        self.assertIn("annotations-snapshot", catch_up)
+        self.assertIn("prksIsPdfAnnotationsSnapshotShape", catch_up)
         # 4. Mutation gated until durable bridge ready
         self.assertIn("annotationDurableBridgeReady", works_pdf)
         self.assertIn("online_awaiting_base", state)
         self.assertIn("online_awaiting_bridge", state)
         self.assertIn("mode: 'preview', durable: false, reason: 'online_awaiting_base'", state)
         # 5. Materialize only after ACK + clean queue (the runtime's export claim)
-        self.assertIn("window.prksClaimPdfAnnotationExport(runtime)", works_pdf)
+        self.assertIn("window.prksClaimPdfAnnotationExport(runtime)", catch_up)
         managed = (FRONTEND / "pdf-managed-write.js").read_text(encoding="utf-8")
         self.assertIn("materialized_annotation_set_revision", managed)
-        self.assertIn("prksWorkHasUnresolvedPdfAnnotationOps", works_pdf)
+        self.assertIn("prksWorkHasUnresolvedPdfAnnotationOps", catch_up)
         self.assertIn("Do NOT materialize PDF bytes here", edits)
-        self.assertIn("maybeCatchUpMaterialization", works_pdf)
+        self.assertIn("maybeCatchUpMaterialization", catch_up)
         # Catch-up always fetches/applies coherent /annotations-snapshot
         # (bodies + gens together; never gens-only /pdf-materialization).
-        catch_up_at = works_pdf.index("async function maybeCatchUpMaterialization")
-        catch_up_end = works_pdf.index("function scheduleStaleSnapshotCatchUp", catch_up_at)
-        catch_up_body = works_pdf[catch_up_at:catch_up_end]
-        snapshot_at = works_pdf.index("async function prksRequestAnnotationSnapshot")
-        snapshot_end = works_pdf.index("\n}\n", snapshot_at)
-        self.assertIn("/annotations-snapshot", works_pdf[snapshot_at:snapshot_end])
+        catch_up_at = catch_up.index("async function maybeCatchUpMaterialization")
+        catch_up_end = catch_up.index("function scheduleStaleSnapshotCatchUp", catch_up_at)
+        catch_up_body = catch_up[catch_up_at:catch_up_end]
+        snapshot_at = catch_up.index("async function prksRequestAnnotationSnapshot")
+        snapshot_end = catch_up.index("\n}\n", snapshot_at)
+        self.assertIn("/annotations-snapshot", catch_up[snapshot_at:snapshot_end])
         self.assertIn("prksRequestAnnotationSnapshot(workId, runtime)", catch_up_body)
         self.assertIn("applyAnnotationSnapshotToRuntime", catch_up_body)
         self.assertNotIn("/pdf-materialization", catch_up_body)
@@ -310,7 +311,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertIn("prksBeginMaterializationHandoff", handoff_branch)
         self.assertIn("setMutationEnabled(false)", handoff_branch)
         self.assertNotIn("setMutationEnabled(runtime.mode === 'work')", handoff_branch)
-        self.assertNotIn("prksApplyPdfAnnotationCapability", handoff_branch)
+        self.assertNotIn("applyCapability", handoff_branch)
         try_end = catch_up_body.index("} catch (_eCatchUp)")
         try_body = catch_up_body[:try_end]
         self.assertNotIn("void requestFlush('materialize')", try_body)
@@ -325,16 +326,17 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         # an export claim from an incremental ACK alone.
         # The PDF-op predicate lives in pdfAnnotationAckForWork; the sync
         # subscriber that consumes that ACK is what may catch up.
-        ack_fn_at = works_pdf.index("function pdfAnnotationAckForWork")
-        ack_fn_end = works_pdf.index("function applyLivePdfAnnotationAck", ack_fn_at)
-        ack_fn = works_pdf[ack_fn_at:ack_fn_end]
-        self.assertIn("const isPdfAck = ack && op && (", ack_fn)
-        self.assertIn("CREATE_PDF_ANNOTATION", ack_fn)
-        self.assertIn("SET_PDF_ANNOTATION", ack_fn)
-        self.assertIn("DELETE_PDF_ANNOTATION", ack_fn)
-        ack_sub_at = works_pdf.index("const ack = pdfAnnotationAckForWork(event);", ack_fn_at)
-        ack_sub_end = works_pdf.index("renderSyncIndicator();", ack_sub_at)
-        ack_sub = works_pdf[ack_sub_at:ack_sub_end]
+        ack_fn_at = catch_up.index("function pdfAnnotationAckForWork")
+        ack_fn_end = catch_up.index("async function unresolvedPdfAnnotationOps", ack_fn_at)
+        ack_fn = catch_up[ack_fn_at:ack_fn_end]
+        self.assertIn("PDF_ANNOTATION_OPERATIONS.indexOf(op.operation) !== -1", ack_fn)
+        self.assertIn(
+            "['CREATE_PDF_ANNOTATION', 'SET_PDF_ANNOTATION', 'DELETE_PDF_ANNOTATION']",
+            catch_up[: catch_up.index("async function prksRequestAnnotationSnapshot")],
+        )
+        ack_sub_at = catch_up.index("const ack = pdfAnnotationAckForWork(event);", ack_fn_at)
+        ack_sub_end = catch_up.index("renderSyncIndicator();", ack_sub_at)
+        ack_sub = catch_up[ack_sub_at:ack_sub_end]
         self.assertIn("maybeCatchUpMaterialization", ack_sub)
         self.assertEqual(ack_sub.count("maybeCatchUpMaterialization"), 2)
         self.assertNotIn("prksClaimPdfAnnotationExport", ack_sub)
@@ -349,8 +351,8 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertIn("held.coherent = reconcileCore.annotationSetAfterAck(held.coherent, data);", state_js)
         # User sidebar/editor waits out materialization; programmatic = reconcile only.
         self.assertIn("prksWaitOutAnnotationMaterialization", works_pdf)
-        self.assertIn("prksBeginAnnotationMaterializationGate", works_pdf)
-        self.assertIn("prksEndAnnotationMaterializationGate", works_pdf)
+        self.assertIn("prksBeginAnnotationMaterializationGate", catch_up)
+        self.assertIn("prksEndAnnotationMaterializationGate", catch_up)
         self.assertIn("_annotationMaterializationGate", managed)
         wait_fn_at = managed.index("async function prksWaitOutAnnotationMaterialization")
         wait_fn_end = managed.index("\nfunction pdfCacheController", wait_fn_at)
@@ -420,7 +422,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertIn("materialization_handoff", works_pdf)
         self.assertIn("_annotationCatchUpBlocksMutation", works_pdf)
         self.assertIn("_annotationMaterializationHandoff", works_pdf)
-        self.assertIn("prksBeginMaterializationHandoff", works_pdf)
+        self.assertIn("prksBeginMaterializationHandoff", catch_up)
         self.assertIn("prksClearMaterializationHandoff", managed)
         # Real write-chain serializer: enqueue write fn, do not start early.
         self.assertIn("function enqueueDurableAnnotationWrite", edits)
@@ -433,11 +435,11 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertIn("maybeCatchUpMaterialization", stale_handler)
         self.assertNotIn("scheduleRetry", stale_handler)
         # Snapshot hydration retries after transient non-OK.
-        self.assertIn("scheduleAnnotationBaseHydrationRetry", works_pdf)
+        self.assertIn("scheduleAnnotationBaseHydrationRetry", catch_up)
         self.assertIn("_annotationBaseHydrationNeedsRetry", works_pdf)
-        self.assertIn("hydrateAnnotationBaseFromServer", works_pdf)
+        self.assertIn("hydrateAnnotationBaseFromServer", catch_up)
         # Adoption skips known-stale bytes / unresolved ops.
-        self.assertIn("adoptBlocked", works_pdf)
+        self.assertIn("adoptBlocked", catch_up)
         adopt_py = (ROOT / "backend" / "domain" / "annotations" / "operations.py").read_text(encoding="utf-8")
         self.assertIn("known-stale PDF bytes", adopt_py)
         self.assertIn("STALE_CODE", adopt_py)
@@ -451,8 +453,10 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         # handoff-retry flush if gate acquire fails — same string), and the
         # release of a claim held while an unsaved annotation was on the page
         # (#401), which only re-runs an already-claimed generation.
-        only_flush = works_pdf.count("void requestFlush('materialize')") + managed.count(
-            "void requestFlush('materialize')"
+        only_flush = (
+            works_pdf.count("void requestFlush('materialize')")
+            + managed.count("void requestFlush('materialize')")
+            + catch_up.count("void requestFlush('materialize')")
         )
         self.assertGreaterEqual(only_flush, 1)
         self.assertLessEqual(only_flush, 3)
@@ -485,6 +489,21 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         works_pdf = (js / "components" / "works-pdf.js").read_text(encoding="utf-8")
         self.assertEqual(works_pdf.count("createPdfExportCoordinator({"), 1)
 
+    def test_every_viewer_gets_the_handler_teardown_removes(self):
+        """A remounted viewer must stop reporting once the setup ends.
+
+        offAnnotationEvent removes only the function onAnnotationEvent added,
+        so the setup gives every viewer one stable handler.
+        """
+        works_pdf = (FRONTEND / "components" / "works-pdf.js").read_text(encoding="utf-8")
+        setup = works_pdf[works_pdf.index("const replacement = createPdfViewerReplacement({"):]
+        replacement = setup[:setup.index("\n    });\n")]
+        self.assertRegex(replacement, r"\n\s+onAnnotationEvent,\n")
+        self.assertIn("function onAnnotationEvent(event) {", works_pdf)
+        self.assertNotRegex(works_pdf, r"(const|let) onAnnotationEvent\b")
+        self.assertIn("live.offAnnotationEvent(onAnnotationEvent)", works_pdf)
+        self.assertIn("bridgeViewer.onAnnotationEvent(onAnnotationEvent)", works_pdf)
+
     def test_export_applies_cow_file_path_retarget(self):
         """After shared-PDF COW, client must adopt returned file_path.
 
@@ -499,9 +518,9 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         managed = (ROOT / "frontend" / "js" / "pdf-managed-write.js").read_text(encoding="utf-8")
         export_at = managed.index("async function exportAndPersistPdfCopy(")
         export_end = managed.index("\n    // A durable pass that kept its claim", export_at)
-        # Viewer replacement stays with the viewer lifecycle in works-pdf.js.
-        helpers_at = works_pdf.index("function liveAnnotationViewer()")
-        cow_region = works_pdf[helpers_at:works_pdf.index("\n    async function restoreEffectiveViewerAnnotations(", helpers_at)]
+        cow_region = (ROOT / "frontend" / "js" / "pdf-viewer-replacement.js").read_text(encoding="utf-8")
+        replacement_viewer = works_pdf[works_pdf.index("async function createReplacementViewer(") :]
+        replacement_viewer = replacement_viewer[: replacement_viewer.index("\n    }\n")]
         cache_at = managed.index("export async function prksCacheManagedPdfBytes(")
         cache_fn = managed[cache_at:managed.index("export function createPdfExportCoordinator(", cache_at)]
         self.assertIn("okBody.file_path", managed[export_at:export_end])
@@ -512,23 +531,24 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertIn("caches.open", cache_fn)
         self.assertIn("cache.put(path, response)", cache_fn)
         self.assertIn("remountPdfViewerAfterCowRetarget", cow_region)
-        self.assertIn("createPrksPdfViewer", cow_region)
+        self.assertIn("await createPrksPdfViewer(", replacement_viewer)
         self.assertIn("detachAnnotationViewer", cow_region)
         # Persistence identity must survive remount: rebind viewer, do not bump token.
         remount_at = cow_region.index("async function remountPdfViewerAfterCowRetarget")
         remount_end = cow_region.index("\n    async function applyCowPdfRetarget", remount_at)
         remount = cow_region[remount_at:remount_end]
         self.assertIn("runtime.viewer = newViewer", remount)
-        self.assertIn("viewer = newViewer", remount)
+        self.assertIn("deps.viewerMounted(newViewer)", remount)
+        self.assertIn("viewer = next;", works_pdf)
         self.assertNotIn("viewerSetupToken =", remount)
         self.assertNotIn("viewerSetupToken || 0) + 1", remount)
         self.assertIn("leave viewerSetupToken", remount)
-        self.assertIn("onAnnotationEvent(onAnnotationEvent)", remount)
+        self.assertIn("newViewer.onAnnotationEvent(deps.onAnnotationEvent)", remount)
         # P2: staging-first remount — never destroy old viewer before new succeeds.
         self.assertIn("pdf-viewer-cow-staging", remount)
         self.assertIn("keepOldViewerMutationDisabled", remount)
         detach_at = remount.index("detachAnnotationViewer(oldViewer)")
-        create_at = remount.index("await createPrksPdfViewer(")
+        create_at = remount.index("await deps.createViewer(")
         self.assertLess(create_at, detach_at)
         apply_at = cow_region.index("async function applyCowPdfRetarget")
         apply_fn = cow_region[apply_at:]

@@ -552,7 +552,10 @@
         }
 
         function runProbe() {
-            probeTimer = null;
+            // A browser hint can start a probe while a backoff probe is still
+            // scheduled; that one would move a confirmed online state back to
+            // reconnecting.
+            clearProbeTimer();
             if (probeInFlight || !requestImpl) return;
             // A newer confirmed response must supersede this older probe,
             // whether it settles normally or reaches its deadline.
