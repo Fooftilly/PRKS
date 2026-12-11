@@ -452,6 +452,9 @@ export function createPdfExportCoordinator(deps) {
             }
             throw new Error(`PDF save failed (${pdfRes.status})`);
         }
+        // The server stored these bytes, so they passed any scan. A failure
+        // below (the local cache) retries without the old refusal.
+        forgetScanRefusal();
         // Every successful replacement names the canonical managed path.
         // Retarget when it differs from this tab (another tab may already
         // have moved the Work off a shared key). Refresh the scoped PDF cache in
@@ -837,7 +840,6 @@ export function createPdfExportCoordinator(deps) {
                 if (persisted === true) {
                     syncState.lastConfirmedToken = saveToken;
                     syncState.lastSuccessAt = Date.now();
-                    forgetScanRefusal();
                 }
                 syncState.pendingChanges = queueRequested || persisted === PDF_PASS_NOT_WRITTEN;
                 clearFlushError();
@@ -863,9 +865,8 @@ export function createPdfExportCoordinator(deps) {
                             worker.scheduleRetry(retryInMs);
                         }
                     } else {
-                        // This POST was not refused by the scan: the older
-                        // refusal no longer describes the file.
-                        forgetScanRefusal();
+                        // Proves nothing about the scan: a refusal keeps its
+                        // attempts and due time for this export.
                         syncState.pendingChanges = true;
                         setFlushError(msg);
                         if (worker && typeof worker.scheduleRetry === 'function') {

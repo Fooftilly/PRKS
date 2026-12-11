@@ -60,6 +60,8 @@ function page(answer) {
             }
             posts.push({ url, at: clock.now });
             const code = server.answer;
+            // Stored, but the answer names no file: the page's own install fails after the write.
+            if (code === 'STORED') return { ok: true, status: 200, json: async () => ({}) };
             return { ok: false, status: code === 'MALWARE_DETECTED' ? 422 : 503, json: async () => ({ error: code, code }) };
         },
     });
@@ -220,10 +222,49 @@ async function anotherPageExportEndsTheRefusal() {
     p.editable();
 }
 
+async function otherFailuresKeepTheScanRetryBudget() {
+    const p = page('MALWARE_SCAN_INCOMPLETE');
+    await p.syncNotice();
+    await p.advanceTo(150000);
+    assert.deepEqual(p.posts.map((post) => post.at), [0, 30000, 150000]);
+    p.server.answer = 'SERVICE_UNAVAILABLE';
+    await p.advanceTo(750000);
+    assert.equal(p.syncState.lastError, 'PDF save failed (503)');
+    p.server.answer = 'MALWARE_SCAN_INCOMPLETE';
+    await p.advanceTo(752200);
+    assert.deepEqual(p.posts.map((post) => post.at), [0, 30000, 150000, 750000, 752200],
+        'a failure that proves nothing about the scan sends the next attempt at once');
+    await p.advanceTo(10000000);
+    await p.syncNotice();
+    assert.equal(p.posts.length, 5, 'and the ladder does not start again');
+    assert.equal(p.syncState.pdfScanRefused, 'MALWARE_SCAN_INCOMPLETE');
+    p.editable();
+}
+
+async function aStoredExportEndsTheRefusalEvenWhenItsInstallFails() {
+    const p = page('MALWARE_SCAN_INCOMPLETE');
+    await p.syncNotice();
+    p.server.answer = 'STORED';
+    await p.advanceTo(30000);
+    assert.equal(p.posts.length, 2);
+    assert.equal(p.syncState.pdfScanRefused, '', 'the scan passed');
+    assert.equal(p.syncState.lastError, 'PDF save missing file path');
+    await p.advanceTo(32200);
+    assert.deepEqual(p.posts.map((post) => post.at), [0, 30000, 32200], 'the install retry runs as before');
+    p.server.answer = 'MALWARE_SCAN_INCOMPLETE';
+    await p.advanceTo(34400);
+    await p.advanceTo(64400);
+    assert.deepEqual(p.posts.map((post) => post.at), [0, 30000, 32200, 34400, 64400],
+        'after a stored export a new refusal starts a new ladder');
+    p.editable();
+}
+
 (async function main() {
     await aDetectionIsNotSentAgainAndNeverLocksEditing();
     await anIncompleteScanRetriesOnlyWhenDue();
     await anotherPageExportEndsTheRefusal();
+    await otherFailuresKeepTheScanRetryBudget();
+    await aStoredExportEndsTheRefusalEvenWhenItsInstallFails();
     console.log('All ' + checks + ' scan refusal checks passed');
 })().catch((err) => {
     console.error(err);
