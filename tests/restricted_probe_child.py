@@ -46,6 +46,8 @@ def _probes(inputs: list[str]) -> dict[str, str]:
         "symlink": lambda: os.symlink("/etc/hostname", "link"),
         "fifo": lambda: os.mkfifo("fifo"),
         "directory": lambda: os.mkdir("folder"),
+        "remove": lambda: (open("gone.txt", "w").close(), os.unlink("gone.txt")),
+        "unnamed_file": lambda: os.close(os.open(".", os.O_TMPFILE | os.O_WRONLY)),
         "thread": lambda: (lambda t: (t.start(), t.join()))(threading.Thread(target=lambda: None)),
     }
     return {name: _try(action) for name, action in probes.items()}

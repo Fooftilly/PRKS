@@ -27,11 +27,9 @@ from tests.test_advisory_checks import same_for_every_event
 ROOT = Path(__file__).resolve().parents[1]
 BOT = {"login": "github-actions[bot]", "type": "Bot"}
 # Scheduled workflows that are not test runs. CodeQL and zizmor findings go to
-# code scanning alerts; the Project #3 jobs sync the board.
+# code scanning alerts.
 NOT_TEST_RUNS = (
     "codeql.yml", "zizmor.yml",
-    "project3-agent-queue.yml", "project3-planning.yml", "project3-readiness.yml",
-    "project3-view-sync.yml",
     # Its own schedule is the weekly CI report, not a test run.
     "scheduled-report.yml",
     # Its hourly schedule sets pull request statuses; it runs no tests.

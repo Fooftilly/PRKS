@@ -323,9 +323,10 @@ def _landlock(reads: Sequence[str], scratch: str, program: Optional[str]) -> Non
         raise ConfinementUnavailable("landlock")
     try:
         # No symlink, device, FIFO or socket: the parent opens what the child leaves here.
-        # No directory either: the parent measures the scratch with one flat listing.
-        scratch_rights = fs & (_FS_READ_FILE | _FS_WRITE_FILE | _FS_READ_DIR | _FS_REMOVE_FILE
-                               | _FS_MAKE_REG | _FS_REFER | _FS_TRUNCATE)
+        # No folder and no removal either: one flat listing of names then measures every
+        # byte, since a removed file that is still open would hold disk the listing cannot see.
+        scratch_rights = fs & (_FS_READ_FILE | _FS_WRITE_FILE | _FS_READ_DIR | _FS_MAKE_REG | _FS_REFER
+                               | _FS_TRUNCATE)
         code = [(p, _FS_READ_FILE | _FS_READ_DIR) for p in _code_dirs()]
         if program is not None:
             code += [(p, _FS_READ_FILE | (_FS_READ_DIR if os.path.isdir(p) else 0)) for p in _program_dirs()]
@@ -400,6 +401,12 @@ def _seccomp_filter(may_exec: bool) -> Callable[[], None]:
         rule("clone", deny, _ArgCmp(0, _SCMP_CMP_MASKED_EQ, _CLONE_THREAD, 0))
         # clone3 passes its flags in memory a filter cannot read; glibc falls back to clone.
         rule("clone3", _SCMP_ACT_ERRNO | errno.ENOSYS)
+        # An O_TMPFILE file has no name, so the parent's listing of the scratch cannot measure it.
+        tmpfile = os.O_TMPFILE & ~os.O_DIRECTORY
+        rule("open", deny, _ArgCmp(1, _SCMP_CMP_MASKED_EQ, tmpfile, tmpfile))
+        rule("openat", deny, _ArgCmp(2, _SCMP_CMP_MASKED_EQ, tmpfile, tmpfile))
+        # openat2 passes its flags in memory a filter cannot read; libc falls back to openat.
+        rule("openat2", _SCMP_ACT_ERRNO | errno.ENOSYS)
         own = os.getpid()
         rule("kill", deny, _ArgCmp(0, _SCMP_CMP_NE, own, 0))
         rule("tgkill", deny, _ArgCmp(0, _SCMP_CMP_NE, own, 0))
