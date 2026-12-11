@@ -28,7 +28,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   toggle: [folderId: string]
   create: [query: string]
-  newFile: []
+  newFile: [opener: HTMLElement]
 }>()
 
 const iconRoot = ref<HTMLElement | null>(null)
@@ -49,6 +49,11 @@ const tree = computed(() =>
 const filtering = computed(() => props.filterQuery.trim() !== '')
 const createQuery = computed(() => props.filterQuery.trim())
 
+function onNewFile(event: MouseEvent): void {
+  // A pointer click does not focus buttons in WebKit.
+  if (event.currentTarget instanceof HTMLElement) emit('newFile', event.currentTarget)
+}
+
 function onCreate(): void {
   emit('create', createQuery.value)
 }
@@ -62,7 +67,7 @@ function onCreate(): void {
   >
     <PrksInlineMessage class="prks-folder-tree__empty">{{ t('folders.tree.empty') }}</PrksInlineMessage>
     <p class="prks-folder-tree__empty-hint">{{ t('folders.tree.firstFile') }}</p>
-    <PrksButton variant="primary" @click="emit('newFile')">{{ t('folders.recent.newFile') }}</PrksButton>
+    <PrksButton variant="primary" @click="onNewFile">{{ t('folders.recent.newFile') }}</PrksButton>
   </div>
   <div v-else-if="tree.empty" class="prks-folder-tree__empty-state">
     <PrksInlineMessage class="prks-folder-tree__empty">{{ t('folders.tree.empty') }}</PrksInlineMessage>

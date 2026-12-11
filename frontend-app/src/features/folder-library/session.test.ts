@@ -59,8 +59,11 @@ describe('Folder Library route bridge', () => {
     const emptyState = el.querySelector('.prks-folder-tree__empty-state')
     const newFile = emptyState?.querySelector<HTMLButtonElement>('button')
     expect(newFile?.textContent?.trim()).toBe('New File')
+    const search = toolbar?.querySelector<HTMLInputElement>('input')
+    search?.focus()
+    expect(document.activeElement).toBe(search)
     newFile?.click()
-    expect(openFile).toHaveBeenCalledWith('work-modal')
+    expect(openFile).toHaveBeenCalledWith('work-modal', { returnFocus: newFile })
   })
 
   it('renders independent Main and Secondary owners', () => {
