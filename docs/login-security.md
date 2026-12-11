@@ -1,10 +1,105 @@
-# Sign-in: attempt limits, login devices and sessions
+# Sign-in: passwords, attempt limits, login devices and sessions
 
 L-ID-1 (#626); design in `docs/postgresql-architecture.md` §9.3. Every web
 process signs requests in (PG-C2 #641): `PRKS_AUTH` chooses how (see
 "Sign-in modes" below). Code: `backend/domain/identity/login.py`, `login_limiter.py`,
-`sessions.py`, `secret_tokens.py` and `web_start.py`, and the HTTP boundary
+`password_policy.py`, `credentials.py`, `sessions.py`, `secret_tokens.py` and `web_start.py`, and the HTTP boundary
 `backend/api/session.py`.
+
+## Password policy
+
+One policy applies to every new password: browser setup, `admin bootstrap
+complete`, a password change and `admin reset-password`
+(`backend/domain/identity/password_policy.py`). A password set before this
+policy still signs in; the policy applies only when a password is set.
+
+A new password MUST:
+
+- have at least 15 characters (Unicode code points) and at most 1024 bytes
+  of UTF-8. Long passphrases are welcome. Any characters are allowed except
+  control characters (such as a tab, a newline or NUL). There are no rules
+  about upper case, digits or symbols, and no forced periodic change;
+- not be on the bundled list of breached passwords;
+- not be made only of context words. PRKS removes the spaces, punctuation
+  and other separators. When the rest is a context word, the password is
+  refused, so a numeric login is never its own password. Then PRKS also
+  removes the digits at the start and the end. When the rest is one or
+  more context words in a row, the password is refused. So
+  `Alice Example 2026` and `prks-prks-prks!` are refused for the account
+  `alice` (display name `Alice Example`); `alice keeps a long passphrase`
+  is accepted.
+
+Each comparison is of the whole password, never of a part of it, as NIST
+SP 800-63B-4 requires. A context word inside a longer password does not
+refuse it, so the minimum is always 15 characters. PRKS checks the password
+exactly as typed, and stores the Argon2id hash of it exactly as typed. The
+comparisons use its NFKC, case-folded form, so `PASSWORD` and `password`
+match the same entry. Nothing is sent to an outside service.
+
+### Context words
+
+- the product names `prks` and `personal research knowledge system`;
+- the account's login name, its display name and the name of each of its
+  Libraries, each as a whole;
+- each word of 4 or more letters or digits in those names.
+
+### Breached password list
+
+`backend/domain/identity/common_passwords.txt.gz` holds the entries of the
+xato.net 10 million password list (SecLists, MIT) that this policy would
+otherwise accept: about 141 000 passwords of 15 or more characters, in
+their comparison form. `scripts/build_common_passwords.py` rebuilds it from
+a pinned SecLists commit and checks the source's SHA-256; update the pin to
+refresh it.
+
+### Browser and CLI answers
+
+The browser shows the reason with the password field. The HTTP answers are
+`400` with `reason` `password_too_short`, `password_too_long`,
+`password_common`, `password_context`, `password_invalid`,
+`password_empty` or, for a change, `password_unchanged` (setup uses `too_short`, `too_long`, `common`, `context`,
+`invalid` and `required` on its `password` field). The admin CLI prints the
+same reason as a sentence and exits with status 1.
+
+## Changing and resetting a password
+
+**Change (signed in).** Settings > Account > Change password sends
+`POST /api/account/password` `{"current_password", "new_password"}`. The
+attempt is counted under the user's `reauth:` key of the login limiter
+before the current password is checked. That key has the account limit and
+counts the attempts of every session of the user, so a stolen session cannot
+guess the password faster than a login could. Sign-in attempts never count
+under it, so a sign-in lockout does not stop a signed-in owner from changing
+the password. A correct current password clears the `reauth:` count. The
+new password MUST differ from the current one (400 `password_refused`,
+`password_unchanged`). The write transaction locks the user row and then
+checks that the session is still live; a session that ended in the meantime
+gets 401 and nothing is written. A correct current password and an accepted
+new one commit in one transaction: the new hash, every session of the user
+revoked, every login device forgotten and the `acct:` and `reauth:` counts
+cleared. The browser that made the change gets a new session cookie and
+stays signed in; every other browser must sign in again with the new
+password. A wrong current password (403 `current_password_invalid`) or a
+refused new one (400 `password_refused`) changes nothing. When two changes
+race, the first to commit wins and the other gets 409 `password_changed`
+without any write.
+
+**Reset (forgotten password).** PRKS sends no e-mail. The host operator
+resets a password on the host:
+
+```bash
+python -m backend.domain.identity.admin reset-password <login> --root /path/to/data-root
+```
+
+It asks for the new password twice on a terminal, or reads it from an
+owner-only file (`--password-file`). It refuses a password the policy
+refuses, the account's current password, an unknown login and a disabled
+account. A stored hash that is not usable never blocks a reset. Like `unlock-login`, it
+first checks that the database is the one paired with that data root. On
+success it ends every session and login device of the account and clears
+its `acct:` and `reauth:` counts, then prints how many sessions it ended. Access to the
+host is the proof of identity; once MFA exists (#1782) a reset MUST NOT
+remove an enrolled factor.
 
 ## Attempt limits
 
@@ -18,6 +113,7 @@ lasts 15 minutes by default.
 | the account (`acct:`) | a browser that is not a known login device for that account, from any address | 5 per window |
 | the client address (`ip:`) | the same logins, by address; an IPv6 address counts by its `/64` | 20 per window |
 | the login device (`dev:`) | a browser presenting a valid login-device cookie for the account it names | 5 per window |
+| the signed-in user (`reauth:`) | a current-password check of a password change, from every session of the user | the account limit |
 
 A successful login clears the account or device count that gated it, never
 the address count. A browser the owner has signed in from before is counted
@@ -127,14 +223,15 @@ root's lease shared for its whole run, beside `worker`, `migrate` and any
 other web process (`docs/storage-architecture.md`). Login attempt counts live
 in PostgreSQL, so the limits hold across processes.
 
-**`session`.** Every `/api/` route except the three below needs a
-`prks_session` cookie.
+**`session`.** Every `/api/` route except `POST /api/login` needs a
+`prks_session` cookie. The server itself answers these identity routes:
 
 | Route | Answer |
 | --- | --- |
 | `POST /api/login` `{"login", "password"}` | 200 with both cookies and the session (as below); 401 `invalid_credentials`; 429 `too_many_attempts` with `Retry-After`; 503 `unavailable` |
 | `GET /api/session` | 200 `{auth_mode, instance_id, user: {id, display_name}, library: {id, name, role, epoch}, expires_at}`, or 401 `not_authenticated` |
 | `POST /api/logout` | 200; the session is revoked and its cookie cleared |
+| `POST /api/account/password` `{"current_password", "new_password"}` | 200 with a new session cookie (see "Changing and resetting a password"); 400 `password_refused` with `reason`; 403 `current_password_invalid`; 409 `password_changed`; 429 `too_many_attempts` |
 
 **The browser's sign-in page.** A page whose first `GET /api/session`
 answers 401 shows one sign-in dialog over the application

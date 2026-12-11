@@ -70,7 +70,7 @@ function harness(options) {
         topLevel('prksReadPdfPassageSource'),
         inPersistence('async function rebindViewerToStoredExport'),
     ].join('\n'), ctx);
-    const body = { file_path: options.servedPath };
+    const body = { file_path: options.servedPath, pdf_missing_annotation_ids: options.missing };
     if (options.sameDocument !== false) body.export_sha256 = COPY_SHA;
     const { coordinator, syncState } = exportHarness({
         managedWrite,
@@ -148,7 +148,14 @@ async function aRemountHoldsNoSourceUntilItsRead() {
     assert.equal(runtime.passageSource, null);
 }
 
+async function theStoredCopyReportsWhatTheServerFoundMissing() {
+    const { exported, runtime } = harness({ servedPath: NEW, missing: ['stamp-1', 7] });
+    assert.equal(await exported(), true);
+    assert.equal(JSON.stringify(global.prksPdfAnnotationsMissingFromPdf(runtime)), '["stamp-1","7"]');
+}
+
 (async function main() {
+    await theStoredCopyReportsWhatTheServerFoundMissing();
     await aRebindKeepsTheSourceWhenTheReadFails();
     await aRebindTakesTheLaterAnswer();
     await anExportUnderTheSameKeyKeepsTheSource();

@@ -21,7 +21,7 @@ _CATEGORIES = os.path.join(_SETTINGS, "categories.ts")
 _SURFACE = os.path.join(_SETTINGS, "SettingsSurface.vue")
 _PANEL = os.path.join(_SETTINGS, "SettingsPanel.vue")
 
-_CATEGORY_IDS = ["general", "reading", "export", "backup", "storage", "maintenance", "diagnostics", "deployment"]
+_CATEGORY_IDS = ["general", "account", "reading", "export", "backup", "storage", "maintenance", "diagnostics", "deployment"]
 
 
 def _read(path: str) -> str:
@@ -79,7 +79,7 @@ class SettingsCategoryStructureTests(unittest.TestCase):
 
     def test_category_labels(self):
         categories = with_english(_read(_CATEGORIES))
-        for label in ("General", "Reading & layout", "Export", "Backup", "Maintenance", "Diagnostics", "Storage", "Deployment"):
+        for label in ("General", "Account", "Reading & layout", "Export", "Backup", "Maintenance", "Diagnostics", "Storage", "Deployment"):
             self.assertIn(f"labelKey: '{label}'", categories)
 
     def test_inactive_panels_stay_hidden_and_inert(self):

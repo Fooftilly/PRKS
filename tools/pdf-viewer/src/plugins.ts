@@ -12,6 +12,7 @@ import { linkPlugin } from '@embedpdf/react/link';
 import type { ViewerSrc } from './types';
 import { PRKS_TOOL_DEFAULTS } from './markup';
 import { prksTextPlugin } from './text-plugin';
+import { prksSyncPlugin } from './sync-plugin';
 
 /**
  * Every engine file comes from the viewer's own asset folder. Explicit
@@ -62,5 +63,6 @@ export function buildPlugins(initialZoom: 'fit-width' | 'fit-page') {
         outlinePlugin(),
         linkPlugin(),
         prksTextPlugin,
+        prksSyncPlugin,
     ];
 }

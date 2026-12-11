@@ -51,11 +51,12 @@ CREATE INDEX sessions_user_id ON prks.sessions (user_id);
 CREATE INDEX sessions_expires_at ON prks.sessions (expires_at);
 
 -- Login attempt limiter (§9.3). One row per key: `acct:<login_key>`,
--- `ip:<address or IPv6 /64>` or `dev:<login-device token hash, hex>`. Each
+-- `ip:<address or IPv6 /64>`, `dev:<login-device token hash, hex>` or
+-- `reauth:<user id>` (current-password checks of a signed-in user). Each
 -- attempt is counted by one upsert committed on its own, before any password
 -- check; a window older than the configured length starts over at 1.
 CREATE TABLE prks.login_attempts (
-  key          text PRIMARY KEY CHECK (key ~ '^(acct|ip|dev):.+$'),
+  key          text PRIMARY KEY CHECK (key ~ '^(acct|ip|dev|reauth):.+$'),
   attempts     integer NOT NULL CHECK (attempts >= 1),
   window_start timestamptz NOT NULL
 );

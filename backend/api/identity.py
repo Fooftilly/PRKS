@@ -1,6 +1,6 @@
 """The contracts of the paths admission answers itself (#1431).
 
-``POST /api/login``, ``POST /api/logout`` and ``GET /api/session``
+``POST /api/login``, ``POST /api/logout``, ``POST /api/account/password`` and ``GET /api/session``
 (:mod:`backend.api.session`) and ``/api/setup`` (:mod:`backend.api.setup`)
 are answered before the route table is consulted, so they are not in
 ``backend.api.ROUTES``. Their contracts live here, on routes that are never
@@ -11,6 +11,9 @@ from __future__ import annotations
 
 from backend.api_contract.identity import (
     LoginRequest,
+    PasswordChanged,
+    PasswordChangeRequest,
+    PasswordRefusal,
     SessionState,
     SetupDone,
     SetupRefusal,
@@ -88,6 +91,21 @@ IDENTITY_ROUTES = (
          404: error("The server acts as its owner without sign-in (loopback-owner mode)."),
          503: _SIGN_IN_UNAVAILABLE},
         session="optional")),
+    route("POST", "/api/account/password", _answered_by_admission, outcome=Outcome.IDEMPOTENT,
+          contract=Operation(
+        "changePassword", "Change the signed-in user's password", _TAG,
+        {200: ok(PasswordChanged, "Changed: every session of the user ended; a new session cookie is set "
+                                  "for this browser.", headers={"Set-Cookie": _SET_COOKIE}),
+         400: error("The body is not an object (invalid_request), or the policy refused the new password "
+                    "(password_refused, with reason).", PasswordRefusal),
+         401: error("No live session (not_authenticated)."),
+         403: error("The current password is wrong (current_password_invalid), the session's user is not "
+                    "a member, or the Origin is not allowed (origin_not_allowed)."),
+         404: error("The server acts as its owner without sign-in (loopback-owner mode)."),
+         409: error("Another password change committed first (password_changed); nothing was changed."),
+         429: _throttled("Too many attempts (too_many_attempts)."),
+         503: _UNAVAILABLE},
+        request=body(PasswordChangeRequest), session="required")),
     route("GET", "/api/session", _answered_by_admission, contract=_SESSION_READ),
     route("HEAD", "/api/session", _answered_by_admission, contract=_SESSION_READ.head()),
     route("GET", "/api/setup", _answered_by_admission, contract=_SETUP_READ),

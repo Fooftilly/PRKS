@@ -129,6 +129,8 @@ class EveryTableRoundTripTests(RestoreTestCase):
         base = argument_commands.create(lib.database, current_context(), name="Base", kind="argument", sources=[{"work_id": first, "manifestation_id": revision, "pages": "1"}], targets=[{"type": "position", "id": claim, "verdict_id": "supports"}])["id"]
         argument_commands.create(lib.database, current_context(), name="Reply", kind="argument", targets=[{"type": "argument", "id": base, "verdict_id": "opposes"}])
         annotation_commands.save(lib.database, current_context(), first, json.dumps([HIGHLIGHT]), base_set_revision=0)
+        self.sql("UPDATE prks.assets SET pdf_missing_annotation_ids = %s::jsonb WHERE work_id = %s",
+                 (json.dumps([HIGHLIGHT["id"]]), first))
         # Research Projects: a question under a question, and a link to a Work.
         project = project_commands.create(lib.database, current_context(), {"title": "Inquiry"},
                                           test_key("POST /api/projects"))["id"]

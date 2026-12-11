@@ -15,7 +15,7 @@ The threats, trust boundaries and inventories are in
 | Item | Value |
 | --- | --- |
 | Standard | OWASP ASVS 5.0.0 (`OWASP_Application_Security_Verification_Standard_5.0.0_en.json`, release `v5.0.0_release`). Cite a row as `v5.0.0-<id>`, for example `v5.0.0-6.2.1`. |
-| Target | Level 2, the maintainer's decision of 2026-12-10 for PRKS 1.0. The exceptions in §4 are proposals. |
+| Target | Level 2, approved by the maintainer on 2026-12-10 as the PRKS 1.0 target. The exceptions E1 to E12 in §4 are proposals until the maintainer accepts each one. |
 | Supporting guidance | OWASP Cheat Sheet Series; NIST SP 800-218 (SSDF 1.1); NIST SP 800-63B-4 (identity and sessions); IBM Security and Privacy by Design (lifecycle) |
 | Assessed commit | `c52979e3d9692fdd8525cc6cb019be13829a90b6` (master, 2026-12-10, after #1790) |
 | Deployments | D1 to D5 in `threat-model.md` §2. The rows below assume D4 (behind an HTTPS reverse proxy) unless a row says otherwise. |
@@ -90,15 +90,17 @@ first needs SQL execution as `prks`. Owner: #1789 (T-AUTHZ-5).
 
 | Status | L1 | L2 | Total |
 | --- | --- | --- | --- |
-| Verified | 35 | 54 | 89 |
-| Partial | 15 | 40 | 55 |
-| Missing | 5 | 19 | 24 |
+| Verified | 39 | 56 | 95 |
+| Partial | 15 | 43 | 58 |
+| Missing | 1 | 14 | 15 |
 | N/A | 13 | 63 | 76 |
 | Not verified | 2 | 1 | 3 |
 | Planned | 0 | 6 | 6 |
 | **Total** | **70** | **183** | **253** |
 
-Of the 177 applicable rows, 89 are verified (50%). No suspected
+Of the 177 applicable rows, 95 are verified (54%). The counts include the
+rows that later changes closed or reopened (§7); the evidence runs in §2.1
+to §2.3 are from the assessed commit. No suspected
 vulnerability was found that needs a private advisory. The gaps are missing
 hardening and missing features, all in public issues.
 
@@ -213,27 +215,27 @@ work, owner issue. "TM" points to `threat-model.md`.
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
 | 6.1.1 | 1 | Verified | `docs/login-security.md` "Attempt limits", lockout avoidance by login device | | |
-| 6.1.2 | 2 | Missing | No context-specific word list | | #1781 |
+| 6.1.2 | 2 | Verified | Context words documented in `docs/login-security.md` "Context words" (product names, login, display name, Library names and their parts). `tests/test_password_policy.py` checks the document names the product words | | |
 | 6.1.3 | 2 | Verified | All pathways in TM §5.1 with their strength | | |
-| 6.2.1 | 1 | Missing | Any non-empty password is accepted (`passwords._check_password`) | Minimum 15 characters for password-only accounts | #1781 |
-| 6.2.2 | 1 | Missing | No password change path | | #1781 |
-| 6.2.3 | 1 | Missing | No password change path | Change needs current and new password | #1781 |
-| 6.2.4 | 1 | Missing | No common-password check | Local list of at least the top 3000 | #1781 |
+| 6.2.1 | 1 | Verified | 15 code points minimum for every new password (`password_policy.check_new_password`). `tests/test_password_policy.py`, `tests/pg/test_web_setup.py`, `tests/pg/test_password_change.py`, `tests/pg/test_admin_reset_password.py` | | |
+| 6.2.2 | 1 | Verified | Settings > Account > Change password; `POST /api/account/password` (`credentials.change_password`). `tests/pg/test_password_change.py`, `SettingsAccount.test.ts` | | |
+| 6.2.3 | 1 | Verified | The change verifies the current password before the new one is checked or stored; a wrong one is 403 with no write; the current password as the new one is refused (`password_unchanged`); the write transaction rechecks the session. `tests/pg/test_password_change.py` | | |
+| 6.2.4 | 1 | Verified | Bundled list of about 141 000 breached passwords of 15 or more characters, compared NFKC case-folded, on setup, change and reset (`common_passwords.txt.gz`). `tests/test_password_policy.py` | | |
 | 6.2.5 | 1 | Verified | No composition rules (`passwords.py`). `tests/pg/test_identity_passwords.py` | | |
-| 6.2.6 | 1 | Verified (review) | `type=password` in `sign-in.js` and the setup page | | |
+| 6.2.6 | 1 | Verified (review) | `type=password` in `sign-in.js`, the setup page and Settings > Account (`SettingsAccount.test.ts` checks the account fields) | | |
 | 6.2.7 | 1 | Verified (review) | `autocomplete` set; no paste blocking | | |
 | 6.2.8 | 1 | Verified | Bytes hashed as received; longer than 1024 bytes refused, not truncated. `tests/pg/test_identity_passwords.py` | | |
-| 6.2.9 | 2 | Verified | Up to 1024 UTF-8 bytes | | |
+| 6.2.9 | 2 | Verified | Up to 1024 UTF-8 bytes. `tests/test_password_policy.py` | | |
 | 6.2.10 | 2 | Verified | No expiry or forced rotation | | |
-| 6.2.11 | 2 | Missing | | | #1781 |
-| 6.2.12 | 2 | Missing | No breached-password check | Local list, no external service | #1781 |
+| 6.2.11 | 2 | Verified | A whole password that is a context word after separators are removed, or only context words after separators and end digits are removed, is refused; a context word inside a longer password is not (NIST SP 800-63B-4 whole-password comparison). `tests/test_password_policy.py`, `tests/pg/test_web_setup.py`, `tests/pg/test_password_change.py` | | |
+| 6.2.12 | 2 | Verified | Same bundled breached list (xato.net 10 million, SecLists, pinned commit and SHA-256); no outside service. `tests/test_password_policy.py` | List is a snapshot; refresh by updating the pin in `scripts/build_common_passwords.py` | |
 | 6.3.1 | 1 | Verified | `login_limiter.py`. `tests/pg/test_login_limiter.py` | | |
 | 6.3.2 | 1 | Verified | No default account: the owner is created with a one-time setup token; `loopback-owner` is testing only with a random unused password (`web_start.py`). `tests/pg/test_web_setup.py`, `test_web_start.py` | | |
 | 6.3.3 | 2 | Missing | Password only | MFA, or a documented exception for D1 to D3 | #1782 |
 | 6.3.4 | 2 | Verified | Every `/api/` request through `session.handle`; route families registered in the authorization matrix. `tests/pg/test_http_authorization_matrix.py` | | |
 | 6.4.1 | 1 | Verified | Setup and bootstrap tokens: 256-bit, expiring, single use, never a password. `tests/pg/test_web_setup.py` | | |
 | 6.4.2 | 1 | Verified | No hints or secret questions | | |
-| 6.4.3 | 2 | Missing | Operator `unlock-login` only; no reset | Owner and operator reset that keeps MFA | #1781 |
+| 6.4.3 | 2 | Verified | Operator reset on the host (`admin reset-password`): policy check, all sessions and login devices ended, account limit cleared. No MFA exists to bypass. `tests/pg/test_admin_reset_password.py`, `tests/pg/test_password_change.py` | #1782 MUST keep reset from removing an enrolled factor | |
 | 6.4.4 | 2 | Planned | No MFA | | #1782 |
 | 6.5.1 | 2 | Planned | No MFA | | #1782 |
 | 6.5.2 | 2 | Planned | No MFA | | #1782 |
@@ -263,7 +265,7 @@ work, owner issue. "TM" points to `threat-model.md`.
 | 7.3.2 | 2 | Missing | Renewal has no cap | Absolute lifetime that renewal cannot extend | #1783 |
 | 7.4.1 | 1 | Verified | `revoked_at` and expiry checked on every request; renewal locks and re-checks. `tests/pg/test_sessions.py` | | |
 | 7.4.2 | 1 | Partial | A disabled user's sessions are refused; membership removal deletes sessions | Nothing in PRKS can disable or remove an account (T-AUTHZ-4) | #1791 |
-| 7.4.3 | 2 | Missing | No factor change exists | Offer "end other sessions" on change | #1781, #1783 |
+| 7.4.3 | 2 | Verified | A password change or reset ends every session and login device of the user in the same transaction; the changing browser gets a new session. Password is the only factor today. `tests/pg/test_password_change.py` | #1782 MUST do the same on an MFA change | |
 | 7.4.4 | 2 | Missing | Server route exists; no UI calls `signOut()` (§2.2) | Visible sign-out on every authenticated page | #1783 |
 | 7.4.5 | 2 | Missing | | Owner ends one user's or all sessions | #1783, #1791 |
 | 7.5.1 | 2 | Planned | No sensitive account attribute can change yet | Re-authentication for password, MFA and recovery changes | #1781, #1782 |
@@ -281,7 +283,7 @@ work, owner issue. "TM" points to `threat-model.md`.
 | 8.2.2 | 1 | Verified | Forced RLS and `library_id` predicates. `tests/pg/test_library_isolation.py`, `INV-RLS-001`, cross-Library tests per command | | |
 | 8.2.3 | 2 | Verified (review) | Typed response DTOs; no password hash or token in any response | | |
 | 8.3.1 | 1 | Verified | Server decides from `RequestContext` in the transaction | | |
-| 8.4.1 | 2 | Verified | Library = tenant: forced RLS, `refuse_privileged_role`, one served Library per process. `tests/pg/test_library_isolation.py` | Runtime role can remove RLS (§2.3) | #1789 |
+| 8.4.1 | 2 | Partial | Library = tenant: forced RLS, `refuse_privileged_role`, one served Library per process. `tests/pg/test_library_isolation.py` | Runtime role can remove RLS (§2.3) | #1789 |
 
 ### V9 Self-contained Tokens
 
@@ -310,7 +312,7 @@ identity provider is added: 10.1.1, 10.1.2, 10.2.1, 10.2.2, 10.3.1 to
 | 11.1.1 | 2 | Partial | Key handling in TM §5.3 | Formal lifecycle for the TLS key and database credentials (rotation, scope) | #1789 |
 | 11.1.2 | 2 | Verified | Inventory in TM §5.3 | | |
 | 11.2.1 | 2 | Verified | `argon2-cffi`, `hashlib`, `secrets`, `hmac`, OpenSSL through `ssl` | | |
-| 11.2.2 | 2 | Partial | Argon2id parameters in each hash; rehash on login. Changing them needs the timing review (`docs/login-security.md`) | Plan the parameter-change review; token digest algorithm is fixed | #1781 |
+| 11.2.2 | 2 | Partial | Argon2id parameters in each hash; rehash on login. A parameter change needs the timing review in `docs/login-security.md` "Before changing the Argon2id parameters" | Token digests (SHA-256) carry no algorithm tag, so changing the digest needs a migration | #1780 |
 | 11.2.3 | 2 | Partial | 256-bit tokens, SHA-256, AEAD-only TLS suites in the build container (§2.2) | The certificate key is the operator's: a PEM for D5, the proxy's for D4. PRKS does not check its strength, and RSA 2048 gives 112 bits. Require at least 128-bit keys (RSA 3072, P-256), refuse a weaker D5 key at start, and check the D4 chain on a disposable deployment | #1789 |
 | 11.3.1 | 1 | N/A | No application-level encryption; TLS is OpenSSL's | | |
 | 11.3.2 | 1 | N/A | Same | | |
@@ -373,7 +375,7 @@ identity provider is added: 10.1.1, 10.1.2, 10.2.1, 10.2.2, 10.3.1 to
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
 | 15.1.1 | 1 | Partial | `SECURITY.md` "Vulnerability Triage": decisions, 90-day exemptions, report response times | No fix time frames by severity for vulnerable components or for routine updates | #861 |
-| 15.1.2 | 2 | Verified | Hashed lockfiles, `dependency-inventory.json`, SPDX SBOM per release; coverage table in `SECURITY.md` | npm code not in the image SBOM (documented) | #77 |
+| 15.1.2 | 2 | Partial | Hashed lockfiles, `dependency-inventory.json`, SPDX SBOM per release; coverage table in `SECURITY.md` | npm code not in the image SBOM | #77 |
 | 15.1.3 | 2 | Verified | TM §5.4 | | |
 | 15.2.1 | 1 | Not verified | Depends on 15.1.1 time frames | | #861 |
 | 15.2.2 | 2 | Partial | Wait queue, body limits, job queue, extraction timeout | Thumbnail render in the request thread; no per-user quotas | #1785, #1780 |
@@ -405,7 +407,7 @@ identity provider is added: 10.1.1, 10.1.2, 10.2.1, 10.2.2, 10.3.1 to
 | 16.4.3 | 2 | Missing | No forwarding | Operator-configured forwarding | #1787 |
 | 16.5.1 | 2 | Verified | Fixed error bodies with request id. `tests/pg/test_http_route_failures.py` | | |
 | 16.5.2 | 2 | Verified | Provider and image fetch failures answer 404 or an empty lookup; the database being down answers 503 | | |
-| 16.5.3 | 2 | Verified | Fail-closed admission (503 without identity), refusal on parse errors; keyed routes refuse an unclaimed success | One config parse falls back instead of refusing (T-BAK-3) | #1780 |
+| 16.5.3 | 2 | Partial | Fail-closed admission (503 without identity), refusal on parse errors; keyed routes refuse an unclaimed success | One config parse falls back instead of refusing (T-BAK-3) | #1780 |
 
 ### V17 WebRTC
 
@@ -446,7 +448,7 @@ implementation work.
 
 | Rank | Work | ASVS rows | Threats | Owner | Priority |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Password policy: 15-character minimum, local common and breached list, context words; change with current password; reset | 6.1.2, 6.2.1 to 6.2.4, 6.2.11, 6.2.12, 6.4.3, 7.4.3 | T-AUTH-3, T-AUTH-7 | #1781 | P1 |
+| 1 | Done: password policy (15 characters, bundled breached list, context words), change with the current password, operator reset, sessions ended on change | 6.1.2, 6.2.1 to 6.2.4, 6.2.11, 6.2.12, 6.4.3, 7.4.3 | T-AUTH-3, T-AUTH-7 | #1781 | P1 |
 | 2 | Session lifecycle: absolute lifetime, visible sign-out, session list and revocation, owner revocation, `__Host-` prefix, concurrency policy | 3.3.1, 3.3.3, 7.1.1, 7.1.2, 7.3.1, 7.3.2, 7.4.4, 7.4.5, 7.5.2 | T-SES-2 to T-SES-4 | #1783 | P1 |
 | 3 | Restricted processor for MuPDF, qpdf and image decoding: thumbnail render out of the web process, no secrets in child environments, memory and time limits; then OCR and LaTeX on it | 1.4.1, 5.2.1, 13.3.1, 13.3.2, 15.2.2, 5.4.3 (evaluation) | T-DOC-1, T-DOC-2, T-OCR-1, T-TEX-* | #1785 | P1 |
 | 4 | Database role separation (migration owner vs runtime), explicit TLS pins, certificate key strength, verifying database TLS, Compose hardening, credential scope | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.2, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-SUP-3 | #1789 | P1 |
@@ -495,8 +497,8 @@ parallel; none of them waits for this whole list.
 8. **#1786, #1784, #1788, #1780** in any order. #1788 goes before
    Web ingestion (#1705, #1706).
 
-**Next task:** #1781 (password policy). It closes the most L1 rows (6.2.1 to
-6.2.4) and is a prerequisite for #1791 and #1782.
+**Next task:** #1783 (session lifecycle). #1781 (password policy) is done;
+#1791 and #1782 reuse its policy.
 
 ## 6. Not tested, and limits of this assessment
 

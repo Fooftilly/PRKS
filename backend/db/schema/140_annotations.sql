@@ -14,8 +14,10 @@
 -- sent, as one JSON object. The Asset's
 -- `canonical_annotation_set_revision` counts changes to the set and its
 -- `materialized_pdf_annotation_revision` says which one the stored bytes
--- embed. Each annotation's revision scope is `asset-annotation/[asset, id]`
--- in `entity_revisions`, so a deleted annotation leaves its scope behind.
+-- embed; `pdf_missing_annotation_ids` names the annotations of that set the
+-- bytes lack, because the viewer could not draw them. Each annotation's
+-- revision scope is `asset-annotation/[asset, id]` in `entity_revisions`, so
+-- a deleted annotation leaves its scope behind.
 --
 -- An annotation owns a revision scope, so it never cascades away (§5.2): the
 -- Asset key is NO ACTION, and a Work delete removes the Work's annotations

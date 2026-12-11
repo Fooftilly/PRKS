@@ -389,6 +389,7 @@ export function createPdfExportCoordinator(deps) {
         return Object.assign(new Error('ANNOTATION_MATERIALIZATION_STALE'), { claimed: claimed });
     }
 
+    /** `{ missing }` once the bytes are stored: the annotations of the set the server found absent from them. */
     async function exportAndPersistPdfCopy(materializeRevision) {
         if (!stillLive()) return;
         const activeViewer = liveAnnotationViewer();
@@ -446,8 +447,12 @@ export function createPdfExportCoordinator(deps) {
         // Range loads do not replace that whole-file entry. A failed cache
         // write throws before the export claim is settled.
         let cowRemountFailed = null;
+        let missing = [];
         try {
             const okBody = await pdfRes.json();
+            if (okBody && Array.isArray(okBody.pdf_missing_annotation_ids)) {
+                missing = okBody.pdf_missing_annotation_ids.map(String);
+            }
             const canonical = okBody && typeof okBody.file_path === 'string'
                 ? prksManagedPdfApiPath(okBody.file_path)
                 : '';
@@ -518,7 +523,7 @@ export function createPdfExportCoordinator(deps) {
             // deliberately stays out of it.
             prksMarkFoldersDomainChanged();
         }
-        return true;
+        return { missing: missing };
     }
 
     // A durable pass that kept its claim because no PDF bytes were written.
@@ -630,7 +635,7 @@ export function createPdfExportCoordinator(deps) {
                 }
                 const persisted = await exportAndPersistPdfCopy(claimed);
                 if (!stillLive()) return;
-                if (persisted !== true) {
+                if (!persisted) {
                     // No bytes were written (viewer detached / empty copy):
                     // keep the claim and retry it; nothing else may come
                     // along to (no later ACK, reconnect or reload). The flush
@@ -641,7 +646,7 @@ export function createPdfExportCoordinator(deps) {
                     }
                     return PDF_PASS_NOT_WRITTEN;
                 }
-                window.prksSettlePdfAnnotationExport(runtime, claimed);
+                window.prksSettlePdfAnnotationExport(runtime, claimed, persisted.missing);
                 // Do not paint ACK-only items into the sidebar here — finally
                 // restores effective ack+pending (and skips identical DOM).
                 return true;

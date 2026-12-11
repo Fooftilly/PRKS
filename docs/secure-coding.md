@@ -70,7 +70,7 @@ its own tests, and names it in this table.
 | Sign-in, sessions, setup tokens | `backend/domain/identity/` (`login.py`, `sessions.py`, `login_limiter.py`, `web_setup.py`) | `tests/pg/test_login.py`, `tests/pg/test_login_limiter.py`, `tests/pg/test_sessions.py`, `tests/pg/test_http_session.py` |
 | Actor, capability, epoch | `authorize()`, `library_command`, `library_query`, `instance_command` | `tests/pg/test_authorization.py`, `tests/pg/test_http_authorization_matrix.py` |
 | Library row scope | `LibraryScope.execute`, `backend/db/library_isolation.py` (forced RLS) | `INV-RLS-001`, `tests/pg/test_library_isolation.py`, `.agents/checks/library-row-scope.md` |
-| Passwords | `backend/domain/identity/passwords.py` (Argon2id) | `tests/pg/test_identity_passwords.py` |
+| Passwords | `backend/domain/identity/passwords.py` (Argon2id), `password_policy.py` (every new password), `credentials.py` (change and reset) | `tests/pg/test_identity_passwords.py`, `tests/test_password_policy.py`, `tests/pg/test_password_change.py` |
 | Secret tokens and comparison | `backend/domain/identity/secret_tokens.py` (`secrets`, `hmac.compare_digest`) | `tests/pg/test_sessions.py`, `tests/pg/test_login.py` |
 | Managed files and storage keys | `StorageBackend` (`backend/storage/objects.py`), `resolved_child_path` (`backend/storage/paths.py`) | `INV-STORAGE-*`, `INV-DURABILITY-*` |
 | Upload bodies | `backend/web/upload_body.py` | `tests/pg/test_http_processing.py` |

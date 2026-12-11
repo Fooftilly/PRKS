@@ -9,6 +9,7 @@ import {
   settingsActiveCategory,
   settingsNavOrientation,
 } from './navigation'
+import SettingsAccount from './SettingsAccount.vue'
 import SettingsBackup from './SettingsBackup.vue'
 import SettingsDeployment from './SettingsDeployment.vue'
 import SettingsDiagnostics from './SettingsDiagnostics.vue'
@@ -72,6 +73,9 @@ onMounted(() => {
     <div id="prks-settings-content" class="prks-settings-content">
       <SettingsPanel category="general" :active="settingsActiveCategory === 'general'">
         <SettingsGeneral />
+      </SettingsPanel>
+      <SettingsPanel category="account" :active="settingsActiveCategory === 'account'">
+        <SettingsAccount />
       </SettingsPanel>
       <SettingsPanel category="reading" :active="settingsActiveCategory === 'reading'">
         <SettingsReading />

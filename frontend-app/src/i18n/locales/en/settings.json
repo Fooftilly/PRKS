@@ -206,6 +206,7 @@
   },
   "category": {
     "general": "General",
+    "account": "Account",
     "reading": "Reading & layout",
     "export": "Export",
     "backup": "Backup",
@@ -309,5 +310,26 @@
     "unsynchronized": "Unsynchronized changes: {{total}} (waiting: {{pending}}, syncing: {{syncing}}, conflicts: {{conflicts}}). Clearing the cache preserves these changes.",
     "dropped": "Open events dropped this session: {{count}}.",
     "loadFailed": "Could not load offline cache status."
+  },
+  "account": {
+    "title": "Account",
+    "passwordHeading": "Change password",
+    "passwordHint": "Changing your password signs out every other browser and device. This browser stays signed in.",
+    "current": "Current password",
+    "new": "New password",
+    "again": "New password again",
+    "change": "Change password",
+    "changing": "Changing password…",
+    "changed": "Password changed. Other browsers and devices are signed out.",
+    "enterCurrent": "Enter your current password.",
+    "differ": "The two new passwords differ.",
+    "currentWrong": "The current password is wrong.",
+    "tooMany": "Too many attempts. Wait a few minutes, then try again.",
+    "changedElsewhere": "The password was changed in another browser. Sign in again with the new password.",
+    "signedOut": "You are signed out. Sign in again, then change the password.",
+    "failed": "PRKS could not change the password. Try again.",
+    "loading": "Checking how you are signed in…",
+    "loadFailed": "PRKS could not read how you are signed in.",
+    "loopback": "This testing server signs every request in as the owner, so there is no password to change here."
   }
 }

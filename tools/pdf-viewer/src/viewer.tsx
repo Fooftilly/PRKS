@@ -44,6 +44,7 @@ import {
     type Written,
 } from './annotation-model';
 import { PrksTextToken } from './text-plugin';
+import { PrksSyncToken } from './sync-plugin';
 import type { PrksAnnotation, PrksPdfViewerHandle, PrksPdfViewerOptions, ViewerMode } from './types';
 import './styles.css';
 
@@ -115,6 +116,7 @@ function ApiBinder({
     const documents = useDocuments();
     const kernel = useKernel();
     const text = useCapability(PrksTextToken);
+    const sync = useCapability(PrksSyncToken);
     const annotationStatus = useAnnotationState((state) => state.status);
     const annotationsReady = annotationStatus === 'ready';
     const selecting = useSelectionState((state) => state.isSelecting);
@@ -271,7 +273,7 @@ function ApiBinder({
             }
         });
         // Undo of a delete and redo of a create read the page again instead of announcing a create.
-        // A restore of a delete the host never heard of (its own) stays untold: the host projects its state over it.
+        // A page read that brings back what PRKS deleted stays untold: the host projects its state over it.
         const offResynced = annotation.onResynced(({ pages }) => {
             if (pages === 'all') return;
             const read = new Set(pages.map((page) => page.objectNumber));
@@ -288,7 +290,7 @@ function ApiBinder({
                 else if (gone && id !== gone.id) {
                     // PRKS already shows another annotation under its id (a kind or page change recreated it).
                     expectEcho(id);
-                    void engineWrite(annotation.delete(record.ref as never), id, undefined, true);
+                    void engineWrite(sync.delete(record.ref as never), id, undefined, true);
                 }
             }
         });
@@ -302,7 +304,7 @@ function ApiBinder({
             offResynced();
             offSelection();
         };
-    }, [controller, stage, annotation, documents]);
+    }, [controller, stage, annotation, documents, sync]);
 
     useEffect(() => {
         const revealSearchResult = (index: number) => {
@@ -342,14 +344,18 @@ function ApiBinder({
             if (!Object.keys(enginePatch).length) return Promise.resolve();
             if (record.nm !== id) enginePatch.nm = id;
             if (caller.echo) expectEcho(id);
-            return engineWrite(annotation.update(record.ref as never, enginePatch as never), id, before, caller.echo);
+            const write = caller.echo
+                ? sync.update(record.ref as never, enginePatch as never)
+                : annotation.update(record.ref as never, enginePatch as never);
+            return engineWrite(write, id, before, caller.echo);
         };
         const remove = async (id: string, caller: Caller) => {
             if (!caller.allowed) return;
             const record = find(id);
             if (!record) return;
             if (caller.echo) expectEcho(id);
-            await engineWrite(annotation.delete(record.ref as never), id, written.get(id), caller.echo);
+            const write = caller.echo ? sync.delete(record.ref as never) : annotation.delete(record.ref as never);
+            await engineWrite(write, id, written.get(id), caller.echo);
         };
         /**
          * Loads a stored PRKS annotation. An import keeps it out of undo and
@@ -437,6 +443,7 @@ function ApiBinder({
                     const record = find(id);
                     return record ? normalizeAnnotation(toPrks(record, pageIndexOf(record), written.get(id), idOf)) : null;
                 },
+                canLoadAnnotation: (object) => toDraft(object) !== null,
                 jumpToAnnotation: (id, pageIndex) => {
                     const record = find(id);
                     if (!record) {
@@ -521,7 +528,7 @@ function ApiBinder({
             },
             () => {},
         );
-    }, [controller, stage, annotation, selection, search, history, interaction, documents, text]);
+    }, [controller, stage, annotation, selection, search, history, interaction, documents, text, sync]);
 
     return null;
 }
