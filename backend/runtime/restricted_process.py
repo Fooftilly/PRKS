@@ -73,7 +73,10 @@ _SCMP_CMP_NE = 1
 _SCMP_CMP_MASKED_EQ = 7
 _CLONE_THREAD = 0x00010000
 
+# A name this architecture lacks (fork on aarch64) is skipped. memfd files sit
+# outside every Landlock hierarchy, so they could hold a program to execute.
 _DENIED_SYSCALLS = (
+    "memfd_create", "memfd_secret",
     "socket", "socketpair", "connect", "bind", "listen", "accept", "accept4",
     "execve", "execveat", "fork", "vfork",
     "ptrace", "process_vm_readv", "process_vm_writev", "pidfd_open", "pidfd_getfd",
@@ -85,7 +88,6 @@ _DENIED_SYSCALLS = (
     "init_module", "finit_module", "delete_module", "kexec_load", "kexec_file_load",
     "name_to_handle_at", "open_by_handle_at", "personality", "quotactl", "syslog",
 )
-# A missing name on this architecture (fork on aarch64) is skipped.
 
 
 class ConfinementUnavailable(Exception):
