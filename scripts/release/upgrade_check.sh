@@ -129,8 +129,10 @@ fi
 start "$new"
 status="$(timeout 120 docker wait "$name")" || { echo "::error::$new did not refuse the changed schema."; exit 1; }
 log="$(docker logs "$name" 2>&1)"
-if [[ "$status" != "2" || "$log" != *"recreate this instance"* ]]; then
-  echo "::error::$new exited with status $status, not the recreate refusal."
+# A changed or removed schema file asks to recreate the instance; removing the
+# newest one asks for the release that migrated it.
+if [[ "$status" != "2" || ( "$log" != *"recreate this instance"* && "$log" != *"Run the PRKS release that migrated it"* ) ]]; then
+  echo "::error::$new exited with status $status, not a schema refusal."
   exit 1
 fi
 docker rm "$name" >/dev/null
