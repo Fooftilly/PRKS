@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * The shipped stale-snapshot catch-up retry (works-pdf.js) is single-flight:
+ * The shipped stale-snapshot catch-up retry (pdf-annotation-catch-up.js) is single-flight:
  * overlapping callers schedule one retry, and its settle flag stays set until
  * that retry is dispatched. E2E settle checks read the flag, so a flag cleared
  * while another retry was still queued would let them see the tools settled
@@ -20,7 +20,7 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
 
 function shippedScheduler() {
     const source = fs.readFileSync(
-        path.join(__dirname, '../../frontend/js/components/works-pdf.js'), 'utf8');
+        path.join(__dirname, '../../frontend/js/pdf-annotation-catch-up.js'), 'utf8');
     const marker = 'function scheduleStaleSnapshotCatchUp(';
     const at = source.indexOf(marker);
     assert.ok(at >= 0 && source.indexOf(marker, at + 1) < 0, 'one shipped scheduler');
@@ -34,6 +34,8 @@ function harness() {
     const catchUps = [];
     const ctx = {
         Number,
+        STALE_SNAPSHOT_RETRY_LIMIT: Number(/const STALE_SNAPSHOT_RETRY_LIMIT = (\d+);/.exec(fs.readFileSync(
+            path.join(__dirname, '../../frontend/js/pdf-annotation-catch-up.js'), 'utf8'))[1]),
         runtime: {},
         stillLive: () => true,
         maybeCatchUpMaterialization: () => { catchUps.push(ctx.runtime._annotationStaleSnapshotRetryScheduled); },

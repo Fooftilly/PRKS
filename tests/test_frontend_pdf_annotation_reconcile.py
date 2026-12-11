@@ -34,8 +34,9 @@ class PdfAnnotationReconcileContractTests(unittest.TestCase):
 
     def test_works_pdf_hears_every_viewer_event(self) -> None:
         """The viewer drops the echoes of reconcile writes; the host drops no event itself."""
-        src = (ROOT / "frontend" / "js" / "components" / "works-pdf.js").read_text(
-            encoding="utf-8"
+        src = "".join(
+            (ROOT / "frontend" / "js" / name).read_text(encoding="utf-8")
+            for name in ("components/works-pdf.js", "pdf-annotation-catch-up.js")
         )
         self.assertNotIn("ReconcilingAnnotations", src)
         self.assertIn("prksReconcileViewerAnnotations", src)
@@ -86,7 +87,7 @@ class PdfAnnotationReconcileContractTests(unittest.TestCase):
         self.assertIn("err.code !== 'ANNOTATIONS_UNREADABLE'", watch)
         self.assertIn("runtime.unreadableAnnotationViewer = target;", watch)
         self.assertIn("renderSyncIndicator();", watch)
-        rebound = works.index("        viewer = newViewer;\n        watchAnnotationRead(newViewer);")
+        rebound = works.index("        viewerMounted(next) {\n            viewer = next;\n            watchAnnotationRead(next);")
         self.assertGreater(rebound, 0)
 
 

@@ -1525,6 +1525,40 @@ async function run() {
         assert('the browser online hint also triggers a real probe rather than flipping state directly', requestCount === 1);
     }
 
+    /* ---- a browser online hint replaces the scheduled backoff probe: a confirmed online state is not probed again ---- */
+    {
+        const timers = makeFakeTimers();
+        const listeners = {};
+        const states = [];
+        let reachable = false;
+        const runtime = mod.createPrksOfflineRuntime({
+            prksRequest: function () {
+                return reachable ? Promise.resolve(okJsonResponse({})) : Promise.reject(new Error('offline'));
+            },
+            store: makeFakeStore(),
+            setTimeout: timers.setTimeout,
+            clearTimeout: timers.clearTimeout,
+            window: { addEventListener: function (name, fn) { (listeners[name] = listeners[name] || []).push(fn); } },
+            caches: null,
+            navigator: null,
+        });
+        runtime.init();
+        await Promise.resolve();
+        await Promise.resolve();
+        assertEq('an unreachable start is offline', runtime.getState(), mod.PRKS_OFFLINE_STATE_OFFLINE);
+        assert('a backoff probe is scheduled', timers.pendingCount() > 0);
+        reachable = true;
+        runtime.subscribe(function (state) { states.push(state); });
+        listeners.online.forEach(function (fn) { fn(); });
+        await Promise.resolve();
+        await Promise.resolve();
+        assertEq('the hinted probe confirms online', runtime.getState(), mod.PRKS_OFFLINE_STATE_ONLINE);
+        timers.flushAll();
+        await Promise.resolve();
+        await Promise.resolve();
+        assertEq('no stale backoff probe moves online back to reconnecting', states, ['reconnecting', 'online']);
+    }
+
     /* ---- readThroughEntity: online success renders server value + writes cache, never fails the read on cache-write failure ---- */
     {
         const store = makeFakeStore({

@@ -92,9 +92,11 @@ export default [
   {
     files: [
       "frontend/js/components/works-pdf.js",
+      "frontend/js/pdf-annotation-catch-up.js",
       "frontend/js/pdf-annotation-edits.js",
       "frontend/js/pdf-cache-install.js",
       "frontend/js/pdf-managed-write.js",
+      "frontend/js/pdf-viewer-replacement.js",
       "frontend/js/pdf-viewer-runtime.js",
     ],
     languageOptions: {

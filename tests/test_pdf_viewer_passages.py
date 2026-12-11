@@ -69,8 +69,8 @@ class PdfViewerPassageTests(unittest.TestCase):
         mount = mount[: mount.index("\n}\n")]
         self.assertIn("onPassageCaptureRequest: prksPdfPassageCaptureRequest(ctx, work, runtime, generation)", mount)
         self.assertIn("prksReadPdfPassageSource(work.file_path, runtime);", mount)
-        remount = source[source.index("async function remountPdfViewerAfterCowRetarget("):]
-        remount = remount[: remount.index("prksAttachPdfSearch(ctx, runtime, newViewer")]
+        remount = source[source.index("async function createReplacementViewer("):]
+        remount = remount[: remount.index("prksAttachPdfSearch(ctx, runtime, next")]
         self.assertIn("onPassageCaptureRequest: prksPdfPassageCaptureRequest(ctx, work, runtime, ctx.generation)", remount)
         self.assertIn("prksReadPdfPassageSource(newPath, runtime);", remount)
         for part in (mount, remount):

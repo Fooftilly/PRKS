@@ -54,9 +54,16 @@ from tests.e2e.test_app import (
     _FOCUSED_PDF,
     _FOCUSED_VIEWER,
     _FOCUSED_WORK_NOTES,
+    _PDF_ANNOTATION_OPS_JS,
     _commit_pdf_highlight,
+    _managed_pdf_annotations,
     _only_viewer_annotation_id,
+    _pdf_text_band_fractions,
+    _viewer_annotation_ids,
+    _wait_pdf_annotation_durable,
+    _wait_pdf_annotation_ops_drained,
     _wait_server_annotation,
+    _wait_server_annotation_gone,
     _continue_held_routes,
     _sync_success_at,
     _open_details_drawer_if_tiled,
@@ -1775,6 +1782,122 @@ class OfflineFoundationTests(unittest.TestCase):
                 page.unroute("**/api/sync/operations", hold_sync_operations)
             except Exception:
                 pass
+
+    def test_pending_annotation_edits_survive_a_work_switch_and_reconnect(self):
+        """#1677: offline edits on Work A stay pending while the page switches to
+        Work A's sibling and back. The deleted highlight stays deleted, the new
+        one reaches the server, and A's retired viewer cannot change either Work.
+        """
+        server, page, context, _collector = self._start()
+        work_a = server.ids["work_a"]
+        work_b = server.ids["work_b"]
+
+        _wait_sw_active(page)
+        _open_work_from_home(page, WORK_B_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_whole_file_cached(page, server.ids["pdf_b_path"])
+        _wait_entity_cached(page, "work", work_b)
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_whole_file_cached(page, server.ids["pdf_path"])
+        _wait_entity_cached(page, "work", work_a)
+        _wait_pdf_annotation_durable(page)
+
+        _commit_pdf_highlight(page)
+        deleted = _only_viewer_annotation_id(page)
+        _wait_server_annotation(page, work_a, deleted)
+        _wait_pdf_annotation_ops_drained(page, work_a)
+        _wait_pdf_materialized(page, work_a)
+        _wait_pdf_markup_tools_settled(page)
+
+        context.set_offline(True)
+        page.evaluate("() => prksOfflineNoteRequestFailure()")
+        page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'")
+        _wait_pdf_annotation_durable(page)
+        page.evaluate("(id) => %s.deleteAnnotation(id)" % _FOCUSED_VIEWER, deleted)
+        page.wait_for_function(
+            "(id) => !(%s.getAnnotations() || []).some(a => String(a.id) === id)" % _FOCUSED_VIEWER,
+            arg=deleted,
+        )
+        page.evaluate(
+            """() => {
+                window.__retiredEvents = [];
+                %s.onAnnotationEvent((event) => window.__retiredEvents.push(event));
+            }""" % _FOCUSED_VIEWER
+        )
+        _commit_pdf_highlight(page, _pdf_text_band_fractions(3, 6))
+        kept = _only_viewer_annotation_id(page)
+        wait_for_async(
+            page,
+            "(workId) => (%s)(workId).then(rows => rows.map(r => r.operation).sort().join() === "
+            "'CREATE_PDF_ANNOTATION,DELETE_PDF_ANNOTATION')" % _PDF_ANNOTATION_OPS_JS,
+            arg=work_a,
+        )
+        page.evaluate(
+            """() => {
+                const pdf = %s;
+                window.__retiredViewer = pdf.viewer;
+                window.__retiredPdf = pdf;
+                window.__retiredHandler = pdf._annotationEventHandler;
+            }""" % _FOCUSED_PDF
+        )
+
+        # Switch to the sibling Work while A's edits wait for the network.
+        page.evaluate("(id) => prksNavigate('#/works/' + id)", work_b)
+        page.wait_for_function(
+            """(id) => {
+                const pdf = %s;
+                return !!(pdf && pdf.workId === id && pdf.viewer && pdf.viewer !== window.__retiredViewer);
+            }""" % _FOCUSED_PDF,
+            arg=work_b,
+            timeout=30000,
+        )
+        _wait_pdf_viewer(page)
+        self.assertEqual(_viewer_annotation_ids(page), [])
+        # A late event from A's retired viewer deletes the kept highlight:
+        # nothing may record it.
+        self.assertTrue(page.evaluate(
+            """async (id) => {
+                const created = window.__retiredEvents.filter(
+                    (e) => e && e.committed === true && e.kind === 'create' && String(e.annotationId) === id).pop();
+                if (!created || typeof window.__retiredHandler !== 'function') return false;
+                window.__retiredHandler(Object.assign({}, created, { kind: 'delete' }));
+                await Promise.resolve(window.__retiredPdf._annotationDurableWriteChain);
+                return true;
+            }""",
+            kept,
+        ), "no committed create event to deliver late")
+        self.assertEqual(page.evaluate(_PDF_ANNOTATION_OPS_JS, work_b), [])
+        self.assertEqual(
+            sorted(r["operation"] for r in page.evaluate(_PDF_ANNOTATION_OPS_JS, work_a)),
+            ["CREATE_PDF_ANNOTATION", "DELETE_PDF_ANNOTATION"],
+        )
+
+        context.set_offline(False)
+        page.evaluate("() => window.dispatchEvent(new Event('online'))")
+        page.wait_for_function("() => prksOfflineRuntimeState() === 'online'")
+
+        _wait_pdf_annotation_ops_drained(page, work_a)
+        _wait_server_annotation(page, work_a, kept)
+        _wait_server_annotation_gone(page, work_a, deleted)
+        self.assertEqual(page.evaluate(_PDF_ANNOTATION_OPS_JS, work_b), [])
+        self.assertEqual(_viewer_annotation_ids(page), [])
+
+        page.evaluate("(id) => prksNavigate('#/works/' + id)", work_a)
+        page.wait_for_function(
+            "(id) => { const pdf = %s; return !!(pdf && pdf.workId === id && pdf.viewer); }" % _FOCUSED_PDF,
+            arg=work_a,
+            timeout=30000,
+        )
+        _wait_pdf_viewer(page)
+        _wait_pdf_materialized(page, work_a)
+        page.wait_for_function(
+            "(id) => { const ids = (%s.getAnnotations() || []).map(a => String(a.id));"
+            " return ids.length === 1 && ids[0] === id; }" % _FOCUSED_VIEWER,
+            arg=kept,
+            timeout=30000,
+        )
+        self.assertEqual([a["name"] for a in _managed_pdf_annotations(page, work_a)], [kept])
 
     def test_reconnect_probe_race_settles_pdf_to_online_work_capable_state(self):
         """Scenario 12 (V2): a PDF mounted offline in durable 'work' mode, with
