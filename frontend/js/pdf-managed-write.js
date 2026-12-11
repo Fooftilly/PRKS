@@ -694,6 +694,8 @@ export function createPdfExportCoordinator(deps) {
                         !runtime._annotationCatchUpBlocksMutation);
                     runtime.annotationMutationAllowed = allowUnlock;
                     unlockViewer.setMutationEnabled(allowUnlock);
+                    // A viewer remounted under this lock recorded preview.
+                    if (allowUnlock) runtime.mode = 'work';
                     if (!viewerBoundExclusive && prksManagedPdfApiPath(runtime.filePath)) {
                         lockViewerPendingCowRemount(runtime.filePath);
                         scheduleCowViewerRemount(runtime.filePath);

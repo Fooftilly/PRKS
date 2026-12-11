@@ -17,8 +17,11 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
     get: (_t, k) => (...args) => { checks += 1; return strict[k](...args); },
 });
 
+require('../../frontend/js/pdf-annotation-state.js');
 const { createPdfViewerReplacement } = loadViewerReplacement();
-const { prksViewerBoundToManagedPath } = require('./pdf_module_loader.js').loadManagedWrite();
+const { exportHarness } = require('./pdf_module_loader.js');
+const managedWrite = require('./pdf_module_loader.js').loadManagedWrite();
+const { prksViewerBoundToManagedPath } = managedWrite;
 const SHARED = '/api/assets/AS-shared-pdf/content';
 const EXCLUSIVE = '/api/assets/AS-exclusive-pdf/content';
 const LATER = '/api/assets/AS-later-pdf/content';
@@ -101,11 +104,15 @@ function harness(runtimeFields, createViewer, setupLive) {
     return { runtime, oldViewer, host, replacement, replacementDeps: deps, calls, onAnnotationEvent };
 }
 
-function until(ready, label) {
+// Waits for `ready`; a mount in `pending` that settles first fails the wait.
+function until(ready, label, ...pending) {
+    let settled = false;
+    for (const p of pending) p.then(() => { settled = true; }, () => { settled = true; });
     return new Promise((resolve, reject) => {
         const started = Date.now();
         (function poll() {
             if (ready()) return resolve();
+            if (settled) return reject(new Error(label + ': a mount settled first'));
             if (Date.now() - started > 3000) return reject(new Error(label));
             setTimeout(poll, 5);
         })();
@@ -187,7 +194,7 @@ async function overlappingMountsKeepOneViewer() {
     }));
     const first = h.replacement.replaceViewer(EXCLUSIVE, BYTES);
     const second = h.replacement.replaceViewer(EXCLUSIVE, BYTES);
-    await until(() => waits.length === 2, 'both mounts reach staging');
+    await until(() => waits.length === 2, 'both mounts reach staging', first, second);
     waits[0]();
     assert.equal(await first, true);
     waits[1]();
@@ -206,7 +213,7 @@ async function aFailedMountOvertakenByAnotherLeavesTheLiveViewerEditable() {
     }));
     const mounted = h.replacement.replaceViewer(EXCLUSIVE, BYTES);
     const failed = h.replacement.replaceViewer(EXCLUSIVE, BYTES);
-    await until(() => waits.length === 2, 'both mounts reach staging');
+    await until(() => waits.length === 2, 'both mounts reach staging', mounted, failed);
     waits[0]();
     assert.equal(await mounted, true);
     waits[1]();
@@ -224,7 +231,7 @@ async function aRemountOvertakenByARebindToANewerKeyKeepsTheViewer() {
     let finish = null;
     const h = harness({}, () => new Promise((resolve) => { finish = () => resolve(late); }));
     const pending = h.replacement.replaceViewer(EXCLUSIVE, BYTES);
-    await until(() => !!finish, 'the mount reaches staging');
+    await until(() => !!finish, 'the mount reaches staging', pending);
     assert.equal(await h.replacement.rebindToStoredExport(LATER, BYTES, h.oldViewer), true);
     finish();
     assert.equal(await pending, false, 'the older target reports no mount');
@@ -330,6 +337,32 @@ async function aRemountOvertakenByASameKeyRebindKeepsTheViewer() {
     assert.equal(h.oldViewer.destroyCalls, 0);
 }
 
+async function aViewerReplacedByItsExportEndsInWorkMode() {
+    const replaced = makeViewer('exclusive');
+    const h = harness({}, () => replaced);
+    h.oldViewer.saveCopy = async () => BYTES.slice(0);
+    global.prksResolvePdfAnnotationMutationCapability = async () => ({ mode: 'work', durable: true, reason: 'online_durable' });
+    try {
+        const { coordinator } = exportHarness({
+            managedWrite,
+            runtime: h.runtime,
+            revisions: { claim: 1 },
+            respond: async () => ({ ok: true, json: async () => ({ file_path: EXCLUSIVE }) }),
+            deps: {
+                rebindToStoredExport: h.replacement.rebindToStoredExport,
+                replaceViewer: h.replacement.replaceViewer,
+            },
+        });
+        await coordinator.requestFlush('materialize');
+        assert.equal(h.runtime.viewer, replaced, 'the export replaced the viewer');
+        assert.equal(replaced.enabled[0], false, 'mounted read-only while the export holds the lock');
+        assert.equal(replaced.enabled[replaced.enabled.length - 1], true, 'the export unlocks it');
+        assert.equal(h.runtime.mode, 'work', 'and the runtime records the mode the viewer has');
+    } finally {
+        delete global.prksResolvePdfAnnotationMutationCapability;
+    }
+}
+
 async function aStoredExportRebindsOnlyTheViewerThatMadeIt() {
     const h = harness({}, () => null);
     const other = makeViewer('replaced');
@@ -356,6 +389,7 @@ async function aStoredExportRebindsOnlyTheViewerThatMadeIt() {
     await aFailedSeedMountsNothing();
     await aRemountOvertakenByASameKeyRebindKeepsTheViewer();
     await aStoredExportRebindsOnlyTheViewerThatMadeIt();
+    await aViewerReplacedByItsExportEndsInWorkMode();
     console.log(`${checks} checks passed`);
 })().catch((err) => {
     console.error(err && err.stack ? err.stack : err);
