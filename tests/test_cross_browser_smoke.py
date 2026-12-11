@@ -681,7 +681,8 @@ class SessionAndOfflineContracts(unittest.TestCase):
             with self.assertRaises(SmokeFailure) as caught:
                 password_session(browser, "http://127.0.0.1:1", engine="webkit")
         self.assertSafeFailure(caught, "webkit", "sign_out", "AssertionError", "200")
-        page.evaluate.assert_any_call("() => prksBrowserScope.signOut()")
+        page.locator.assert_any_call("#prks-sign-out-btn")
+        page.locator.return_value.click.assert_called()
         page.reload.assert_not_called()
 
     def test_a_page_error_fails_the_session_check(self):
@@ -693,7 +694,8 @@ class SessionAndOfflineContracts(unittest.TestCase):
             with self.assertRaises(SmokeFailure) as caught:
                 password_session(browser, "http://127.0.0.1:1", engine="webkit")
         self.assertSafeFailure(caught, "webkit", "sign_out", "AssertionError", "private-page-error")
-        page.reload.assert_called_once()
+        page.locator.assert_any_call("#prks-sign-in")
+        page.reload.assert_not_called()
 
     def _offline(self, held_text="older", wait=None, engine="webkit", reload_error=None):
         page, context = Mock(), Mock()
