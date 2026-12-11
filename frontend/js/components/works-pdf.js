@@ -1334,6 +1334,12 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         return created;
     }
 
+    // One function for every viewer, so offAnnotationEvent removes what
+    // onAnnotationEvent added.
+    function onAnnotationEvent(event) {
+        return edits.onAnnotationEvent(event);
+    }
+
     function applyCapability() {
         return prksApplyPdfAnnotationCapability(ctx, runtime, {
             id: workId,
@@ -1345,7 +1351,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         runtime,
         stillLive,
         liveViewer: liveAnnotationViewer,
-        onAnnotationEvent: (event) => onAnnotationEvent(event),
+        onAnnotationEvent,
         restoreEffective: (opts) => catchUp.restoreEffective(opts),
         applyCapability,
         desiredMode: () => prksPdfDesiredMode(runtime),
@@ -1433,7 +1439,6 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         viewerAnnotations: prksViewerAnnotationObjects,
         commentText: prksAnnotationCommentText,
     });
-    const onAnnotationEvent = edits.onAnnotationEvent;
     const newerEditIds = edits.newerEditIds;
     runtime.unrecordedAnnotationEditIds = function () { return newerEditIds(); };
     runtime.whenAnnotationEditRecorded = edits.whenAnnotationEditRecorded;

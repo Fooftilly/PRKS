@@ -489,6 +489,21 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         works_pdf = (js / "components" / "works-pdf.js").read_text(encoding="utf-8")
         self.assertEqual(works_pdf.count("createPdfExportCoordinator({"), 1)
 
+    def test_every_viewer_gets_the_handler_teardown_removes(self):
+        """A remounted viewer must stop reporting once the setup ends.
+
+        offAnnotationEvent removes only the function onAnnotationEvent added,
+        so the setup gives every viewer one stable handler.
+        """
+        works_pdf = (FRONTEND / "components" / "works-pdf.js").read_text(encoding="utf-8")
+        setup = works_pdf[works_pdf.index("const replacement = createPdfViewerReplacement({"):]
+        replacement = setup[:setup.index("\n    });\n")]
+        self.assertRegex(replacement, r"\n\s+onAnnotationEvent,\n")
+        self.assertIn("function onAnnotationEvent(event) {", works_pdf)
+        self.assertNotRegex(works_pdf, r"(const|let) onAnnotationEvent\b")
+        self.assertIn("live.offAnnotationEvent(onAnnotationEvent)", works_pdf)
+        self.assertIn("bridgeViewer.onAnnotationEvent(onAnnotationEvent)", works_pdf)
+
     def test_export_applies_cow_file_path_retarget(self):
         """After shared-PDF COW, client must adopt returned file_path.
 
