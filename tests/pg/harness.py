@@ -148,10 +148,11 @@ class PostgresHarness:
                 for role in (self.owner, self.runtime):
                     if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone():
                         raise HarnessRefusal("refusing to use a pre-existing role")
-                try:
-                    conn.execute(compose(sql.SQL("CREATE ROLE "), sql.Identifier(RUNTIME_GROUP), sql.SQL(" NOLOGIN")))
-                except psycopg.errors.DuplicateObject:
-                    pass  # created by an earlier or parallel run
+                # Parallel runs share the group; concurrent CREATE ROLE races on pg_authid.
+                with conn.transaction():
+                    conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (RUNTIME_GROUP,))
+                    if not conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (RUNTIME_GROUP,)).fetchone():
+                        conn.execute(compose(sql.SQL("CREATE ROLE "), sql.Identifier(RUNTIME_GROUP), sql.SQL(" NOLOGIN")))
                 conn.execute(
                     compose(
                         sql.SQL("CREATE ROLE "), sql.Identifier(self.owner),
