@@ -477,6 +477,34 @@ describe('saveNewFile', () => {
     expect(tooBig.status.at(-1)).toBe('The PDF is too large. Nothing was saved.')
     expect(marked).toBe(0)
 
+    // A required scan without a clean verdict registered nothing; the same key works once the scanner is back.
+    let scannerDown = true
+    const unscanned = recorder({ markCreated: () => (marked += 1) })
+    fakeQueue(unscanned, (method, url) => (scannerDown && method === 'POST' && url === '/api/processing-items'
+      ? Promise.resolve(json(503, { error: 'MALWARE_SCAN_INCOMPLETE', code: 'MALWARE_SCAN_INCOMPLETE',
+        message: 'The file could not be scanned for malware; send it again later.' }))
+      : null))
+    await saveNewFile(unscanned.deps)
+    expect(unscanned.status.at(-1)).toBe('The file could not be scanned for malware; send it again later. Nothing was saved.')
+    expect(unscanned.requests.filter((one) => one.url.endsWith('/import'))).toEqual([])
+    expect(marked).toBe(0)
+    scannerDown = false
+    await saveNewFile(unscanned.deps)
+    const uploads = unscanned.requests.filter((one) => one.method === 'POST' && one.url === '/api/processing-items')
+    expect(uploads.map((one) => one.key)).toEqual(['key-1', 'key-1'])
+    expect(unscanned.opened).toEqual(['W-PI-1'])
+    expect(marked).toBe(1)
+
+    // Another 503 stays unconfirmed.
+    const busy = recorder({ markCreated: () => (marked += 1) })
+    fakeQueue(busy, (method, url) => (method === 'POST' && url === '/api/processing-items'
+      ? Promise.resolve(json(503, { error: 'SERVICE_UNAVAILABLE', code: 'SERVICE_UNAVAILABLE' }))
+      : null))
+    await saveNewFile(busy.deps)
+    expect(busy.status.at(-1)).toBe(PDF_UNCONFIRMED())
+    expect(marked).toBe(2)
+    marked = 0
+
     // The import may have committed: cached Work lists must read again.
     const dropped = recorder({ markCreated: () => (marked += 1) })
     fakeQueue(dropped, (_method, url) => (url.endsWith('/import') ? Promise.reject(new Error('offline')) : null))

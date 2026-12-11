@@ -353,7 +353,8 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
       if (stillOpening()) deps.setStatus(PDF_CREATED_WITH_OTHER_DETAILS())
       return
     }
-    const refused = error instanceof PrksApiError && !error.local && error.status >= 400 && error.status < 500
+    const refused = error instanceof PrksApiError && !error.local &&
+      ((error.status >= 400 && error.status < 500) || error.code === 'MALWARE_SCAN_INCOMPLETE')
     // An unconfirmed import may have committed the Work.
     if (!refused) deps.markCreated({ people: roles.length > 0 })
     if (!stillOpening()) return

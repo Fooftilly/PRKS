@@ -31,6 +31,7 @@
             pendingChanges: false,
             inFlight: false,
             lastError: '',
+            pdfScanRefused: '',
             lastSuccessAt: 0,
             lastConfirmedToken: '',
             activeToken: '',
@@ -171,7 +172,7 @@
             }
         };
 
-        worker.scheduleRetry = function () {
+        worker.scheduleRetry = function (delayMs) {
             if (isDead() || worker.paused) return;
             if (worker.retryTimer != null) return;
             const timerId = schedule(function () {
@@ -184,7 +185,7 @@
                 if (isDead()) return;
                 worker.retriesFired += 1;
                 void worker.requestFlush('retry');
-            }, retryDelayMs);
+            }, Number.isFinite(delayMs) && delayMs > 0 ? delayMs : retryDelayMs);
             worker.retryTimer = timerId;
             if (typeof opts.setTimer === 'function') {
                 try {
