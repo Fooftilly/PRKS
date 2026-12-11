@@ -39,6 +39,8 @@ function isSnapshotShape(snapBody) {
         : !!(snapBody && Array.isArray(snapBody.items) && Array.isArray(snapBody.annotations));
 }
 
+const STALE_SNAPSHOT_RETRY_LIMIT = 5;
+
 export function createPdfAnnotationCatchUp(deps) {
     const runtime = deps.runtime;
     const workId = deps.workId;
@@ -122,6 +124,7 @@ export function createPdfAnnotationCatchUp(deps) {
             if (typeof window.prksLoadAcknowledgedPdfAnnotationSnapshot === 'function') {
                 try {
                     const snapBody = await window.prksLoadAcknowledgedPdfAnnotationSnapshot(String(workId));
+                    if (!stillLive()) return false;
                     if (isSnapshotShape(snapBody)) {
                         applyAnnotationSnapshotToRuntime(snapBody, 'CACHE');
                     }
@@ -270,7 +273,8 @@ export function createPdfAnnotationCatchUp(deps) {
                                     await prksRequestAnnotationSnapshot(workId, runtime);
                                 if (setupEligible() && refreshed && refreshed.ok) {
                                     const snapBody = await refreshed.json();
-                                    if (applyAnnotationSnapshotToRuntime(snapBody, 'DB', snapFence)) {
+                                    if (setupEligible() &&
+                                        applyAnnotationSnapshotToRuntime(snapBody, 'DB', snapFence)) {
                                         await publishSnapshot(snapBody, snapMark);
                                     }
                                 }
@@ -504,6 +508,14 @@ export function createPdfAnnotationCatchUp(deps) {
                 runtime.annotationMutationAllowed = false;
                 runtime._annotationCatchUpBlocksMutation = true;
                 scheduleCatchUpProjectionRetry();
+            } else if (staleSnapshot && stillLive() &&
+                       (Number(runtime._annotationStaleSnapshotRetries) || 0) < STALE_SNAPSHOT_RETRY_LIMIT) {
+                // The retry projects the newer revision and unlocks; until
+                // then markup must not act on this older projection.
+                const staleViewer = liveAnnotationViewer();
+                if (staleViewer && typeof staleViewer.setMutationEnabled === 'function') {
+                    staleViewer.setMutationEnabled(false);
+                }
             } else if (userInputLocked && stillLive()) {
                 // Snapshot never accepted (fetch/apply failed): restore capability.
                 await unlockAfterCatchUp();
@@ -530,7 +542,7 @@ export function createPdfAnnotationCatchUp(deps) {
     function scheduleStaleSnapshotCatchUp() {
         if (runtime._annotationStaleSnapshotRetryScheduled) return;
         const attempt = Number(runtime._annotationStaleSnapshotRetries) || 0;
-        if (attempt >= 5) return;
+        if (attempt >= STALE_SNAPSHOT_RETRY_LIMIT) return;
         runtime._annotationStaleSnapshotRetries = attempt + 1;
         runtime._annotationStaleSnapshotRetryScheduled = true;
         setTimeout(function () {

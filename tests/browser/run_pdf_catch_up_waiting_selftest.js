@@ -37,6 +37,7 @@ function harness() {
     const ctx = {
         Number,
         Promise,
+        STALE_SNAPSHOT_RETRY_LIMIT: 5,
         runtime: { annotationMutationDurable: true },
         window: { prksOfflineRuntimeState: () => 'online' },
         isOnlineRuntime: () => ctx.window.prksOfflineRuntimeState() === 'online',
@@ -233,6 +234,28 @@ async function aStaleBaseFoundDuringTheDirtyCheckKeepsInputLocked() {
     assert.deepEqual(retries, [true], 'the newer snapshot is read later');
 }
 
+async function aSnapshotOlderThanAnAppliedAckKeepsInputLocked() {
+    const { ctx, viewer, reads, projected, ok } = projectingHarness();
+    const staleRetries = [];
+    ctx.scheduleStaleSnapshotCatchUp = () => { staleRetries.push(true); };
+    ctx.window.prksPdfAnnotationSnapshotPredatesRuntime = () => true;
+    const stale = ctx.maybeCatchUpMaterialization();
+    await new Promise((resolve) => setImmediate(resolve));
+    reads[0](ok(1));
+    await stale;
+    assert.deepEqual(projected, [], 'the older snapshot is not shown');
+    assert.equal(viewer.enabled.includes(true), false, 'input stays locked until the retry projects');
+    assert.deepEqual(staleRetries, [true], 'a fresh read follows');
+
+    ctx.window.prksPdfAnnotationSnapshotPredatesRuntime = () => false;
+    const fresh = ctx.maybeCatchUpMaterialization();
+    await new Promise((resolve) => setImmediate(resolve));
+    reads[1](ok(2));
+    await fresh;
+    assert.deepEqual(projected, [2]);
+    assert.equal(viewer.enabled[viewer.enabled.length - 1], true, 'the retry that projects unlocks');
+}
+
 (async function main() {
     await aQueuedCatchUpCountsUntilItsGate();
     await aCatchUpThatMissesTheGateTriesAgain();
@@ -242,6 +265,7 @@ async function aStaleBaseFoundDuringTheDirtyCheckKeepsInputLocked() {
     await anOfflineCatchUpIsNeverCounted();
     await aBlockedCatchUpThatCannotRunTriesAgain();
     await aStaleBaseFoundDuringTheDirtyCheckKeepsInputLocked();
+    await aSnapshotOlderThanAnAppliedAckKeepsInputLocked();
     console.log('All ' + checks + ' catch-up waiting checks passed');
 })().catch((err) => {
     console.error(err);

@@ -1819,6 +1819,12 @@ class OfflineFoundationTests(unittest.TestCase):
             "(id) => !(%s.getAnnotations() || []).some(a => String(a.id) === id)" % _FOCUSED_VIEWER,
             arg=deleted,
         )
+        page.evaluate(
+            """() => {
+                window.__retiredEvents = [];
+                %s.onAnnotationEvent((event) => window.__retiredEvents.push(event));
+            }""" % _FOCUSED_VIEWER
+        )
         _commit_pdf_highlight(page, _pdf_text_band_fractions(3, 6))
         kept = _only_viewer_annotation_id(page)
         wait_for_async(
@@ -1827,7 +1833,14 @@ class OfflineFoundationTests(unittest.TestCase):
             "'CREATE_PDF_ANNOTATION,DELETE_PDF_ANNOTATION')" % _PDF_ANNOTATION_OPS_JS,
             arg=work_a,
         )
-        page.evaluate("() => { window.__retiredViewer = %s; }" % _FOCUSED_VIEWER)
+        page.evaluate(
+            """() => {
+                const pdf = %s;
+                window.__retiredViewer = pdf.viewer;
+                window.__retiredPdf = pdf;
+                window.__retiredHandler = pdf._annotationEventHandler;
+            }""" % _FOCUSED_PDF
+        )
 
         # Switch to the sibling Work while A's edits wait for the network.
         page.evaluate("(id) => prksNavigate('#/works/' + id)", work_b)
@@ -1841,13 +1854,19 @@ class OfflineFoundationTests(unittest.TestCase):
         )
         _wait_pdf_viewer(page)
         self.assertEqual(_viewer_annotation_ids(page), [])
-        # A's retired viewer takes back the kept highlight: nothing may record it.
-        page.evaluate(
+        # A late event from A's retired viewer deletes the kept highlight:
+        # nothing may record it.
+        self.assertTrue(page.evaluate(
             """async (id) => {
-                try { await window.__retiredViewer.deleteAnnotation(id); } catch (_e) {}
+                const created = window.__retiredEvents.filter(
+                    (e) => e && e.committed === true && e.kind === 'create' && String(e.annotationId) === id).pop();
+                if (!created || typeof window.__retiredHandler !== 'function') return false;
+                window.__retiredHandler(Object.assign({}, created, { kind: 'delete' }));
+                await Promise.resolve(window.__retiredPdf._annotationDurableWriteChain);
+                return true;
             }""",
             kept,
-        )
+        ), "no committed create event to deliver late")
         self.assertEqual(page.evaluate(_PDF_ANNOTATION_OPS_JS, work_b), [])
         self.assertEqual(
             sorted(r["operation"] for r in page.evaluate(_PDF_ANNOTATION_OPS_JS, work_a)),

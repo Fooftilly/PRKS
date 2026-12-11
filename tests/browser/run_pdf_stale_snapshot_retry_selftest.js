@@ -34,6 +34,8 @@ function harness() {
     const catchUps = [];
     const ctx = {
         Number,
+        STALE_SNAPSHOT_RETRY_LIMIT: Number(/const STALE_SNAPSHOT_RETRY_LIMIT = (\d+);/.exec(fs.readFileSync(
+            path.join(__dirname, '../../frontend/js/pdf-annotation-catch-up.js'), 'utf8'))[1]),
         runtime: {},
         stillLive: () => true,
         maybeCatchUpMaterialization: () => { catchUps.push(ctx.runtime._annotationStaleSnapshotRetryScheduled); },

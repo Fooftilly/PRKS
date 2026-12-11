@@ -236,6 +236,33 @@ async function aFailedAnnotationListAdoptsNothing() {
     strict.deepEqual(calls, [], 'unresolved durable ops must still block adoption');
     checks += 1;
 
+    // A cached base that arrives after the user left the Work is not applied.
+    let live = true;
+    let answerCache = null;
+    const adopted = [];
+    global.window = {
+        prksPdfAnnotationExportFence: () => 0,
+        prksLoadAcknowledgedPdfAnnotationSnapshot: () => new Promise((resolve) => { answerCache = resolve; }),
+        prksAdoptPdfAnnotationSnapshot: () => { adopted.push(true); return true; },
+    };
+    global.prksRequest = () => Promise.reject(new Error('offline'));
+    const retiredRuntime = {};
+    const retired = createPdfAnnotationCatchUp({
+        runtime: retiredRuntime,
+        workId: 'W-1',
+        stillLive: () => live,
+        setupEligible: () => live,
+        paintList: () => { adopted.push('painted'); },
+    });
+    const baseRead = retired.readInitialBase();
+    while (!answerCache) await new Promise((resolve) => setImmediate(resolve));
+    live = false;
+    answerCache({ items: [], annotations: [] });
+    strict.equal(await baseRead, false);
+    strict.deepEqual(adopted, [], 'a retired setup applies and paints nothing');
+    strict.notEqual(retiredRuntime.annotationBaseReady, true);
+    checks += 3;
+
     process.stdout.write(`${checks} checks passed (PDF adoption offline race)\n`);
 })().catch((err) => {
     process.stderr.write(String(err.stack || err) + '\n');
