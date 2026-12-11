@@ -329,6 +329,21 @@ class PasswordChangeDomainTests(IdentityTestCase):
         self.assertIs(result.outcome, credentials.ChangeOutcome.NOT_AUTHENTICATED)
         self.assertTrue(passwords.verify_password(self.stored_hash(), PASSWORD))
 
+    def test_a_session_past_its_idle_limit_before_the_write_changes_nothing(self) -> None:
+        session = self.session()
+        real = passwords.hash_password
+
+        def idle_meanwhile(password: str, **kwargs: Any) -> str:
+            # The stored expiry stays ahead, as after a renewal by a process with a longer idle limit.
+            self.run_sql("UPDATE prks.sessions SET last_used_at = now() - interval '8 days', "
+                         "expires_at = now() + interval '1 day' WHERE id = %s", (session.session_id,))
+            return real(password, **kwargs)
+
+        with mock.patch.object(passwords, "hash_password", side_effect=idle_meanwhile):
+            result = self.change(session)
+        self.assertIs(result.outcome, credentials.ChangeOutcome.NOT_AUTHENTICATED)
+        self.assertTrue(passwords.verify_password(self.stored_hash(), PASSWORD))
+
     def test_reset_refuses_the_current_password_but_recovers_an_unusable_hash(self) -> None:
         self.session()
         before = self.everything_stored()
