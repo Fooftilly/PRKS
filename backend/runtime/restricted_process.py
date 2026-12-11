@@ -108,6 +108,10 @@ class ConfinementUnavailable(Exception):
     """The kernel or the system libraries cannot confine this child."""
 
 
+class ProcessingUnavailable(Exception):
+    """This host cannot read documents: it cannot confine a child, or the parser is missing."""
+
+
 class ChildBusy(Exception):
     """No memory budget or child slot was free in time, so no child ran.
 
@@ -125,6 +129,12 @@ class Limits:
     output_bytes: int = 256 * 1024 * 1024
     open_files: int = 64
     result_bytes: int = 32 * 1024 * 1024
+    scratch_entries: int = 16
+
+    @property
+    def scratch_bytes(self) -> int:
+        """Disk space the child may add to its scratch: room for its output and its result."""
+        return self.output_bytes + self.result_bytes
 
     @classmethod
     def rewrite(cls, seconds: float, source: str) -> "Limits":
@@ -167,16 +177,36 @@ class MemoryBudget:
             self._changed.notify_all()
 
 
-def memory_limit_of_this_host() -> int:
-    """The memory this process may use: its cgroup limit, else the machine's memory."""
-    try:
-        with open("/sys/fs/cgroup/memory.max", encoding="ascii") as handle:
-            text = handle.read().strip()
-        if text != "max":
-            return int(text)
-    except (OSError, ValueError):
-        pass
+def memory_limit_of_this_host(cgroup_root: str = "/sys/fs/cgroup", self_cgroup: str = "/proc/self/cgroup") -> int:
+    """The memory this process may use: the lowest ``memory.max`` on its cgroup v2 path, else the machine's memory."""
+    limits = [limit for limit in (_memory_max(directory) for directory in _cgroup_dirs(cgroup_root, self_cgroup))
+              if limit is not None]
+    if limits:
+        return min(limits)
     return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+
+
+def _cgroup_dirs(cgroup_root: str, self_cgroup: str) -> list[str]:
+    """This process's cgroup v2 directory and every ancestor up to the mount root."""
+    relative = ""
+    try:
+        with open(self_cgroup, encoding="ascii") as handle:
+            for line in handle:
+                if line.startswith("0::"):
+                    relative = line[3:].strip().strip("/")
+    except OSError:
+        pass
+    parts = [part for part in relative.split("/") if part and part not in (".", "..")]
+    return [os.path.join(cgroup_root, *parts[:depth]) for depth in range(len(parts), -1, -1)]
+
+
+def _memory_max(directory: str) -> Optional[int]:
+    try:
+        with open(os.path.join(directory, "memory.max"), encoding="ascii") as handle:
+            text = handle.read().strip()
+        return None if text == "max" else int(text)
+    except (OSError, ValueError):
+        return None
 
 
 def budget_from_env(environ: Optional[dict[str, str]] = None) -> int:
@@ -201,7 +231,7 @@ def _memory_budget() -> MemoryBudget:
 
 @dataclass
 class Outcome:
-    """``status`` is ``ok``, ``timeout``, ``crashed`` or ``unconfined``.
+    """``status`` is ``ok``, ``timeout``, ``crashed``, ``scratch_exceeded`` or ``unconfined``.
 
     ``output`` is where the child's output file was moved, when the call asked
     for one and the child wrote it.
@@ -293,8 +323,9 @@ def _landlock(reads: Sequence[str], scratch: str, program: Optional[str]) -> Non
         raise ConfinementUnavailable("landlock")
     try:
         # No symlink, device, FIFO or socket: the parent opens what the child leaves here.
-        scratch_rights = fs & (_FS_READ_FILE | _FS_WRITE_FILE | _FS_READ_DIR | _FS_REMOVE_DIR | _FS_REMOVE_FILE
-                               | _FS_MAKE_DIR | _FS_MAKE_REG | _FS_REFER | _FS_TRUNCATE)
+        # No directory either: the parent measures the scratch with one flat listing.
+        scratch_rights = fs & (_FS_READ_FILE | _FS_WRITE_FILE | _FS_READ_DIR | _FS_REMOVE_FILE
+                               | _FS_MAKE_REG | _FS_REFER | _FS_TRUNCATE)
         code = [(p, _FS_READ_FILE | _FS_READ_DIR) for p in _code_dirs()]
         if program is not None:
             code += [(p, _FS_READ_FILE | (_FS_READ_DIR if os.path.isdir(p) else 0)) for p in _program_dirs()]
@@ -465,23 +496,23 @@ def _run_reserved(argv: Sequence[str], reads: Sequence[str], limits: Limits, fil
                        "files": limits.open_files, "program": program, "args": list(args)}, handle)
         env = child_environment()
         env["TMPDIR"] = scratch
+        allowed = _ScratchBudget(_scratch_usage(scratch)[0] + limits.scratch_bytes,
+                                 len(os.listdir(scratch)) + limits.scratch_entries)
         proc = subprocess.Popen(  # nosec B603 - fixed argv, no shell
             [sys.executable, *argv],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             cwd=scratch, env=env, start_new_session=True,
         )
         try:
-            proc.wait(timeout=limits.seconds)
-        except BaseException as exc:
-            # The group is killed while its leader is unreaped, so its id cannot name another group.
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            proc.wait()
-            if isinstance(exc, subprocess.TimeoutExpired):
-                return Outcome("timeout")
+            ended = _watch(proc, scratch, limits.seconds, allowed)
+        except BaseException:
+            _kill_group(proc)
             raise
+        if ended != "exited":
+            _kill_group(proc)
+            return Outcome(ended, returncode=proc.returncode)
+        if not allowed.holds(scratch):
+            return Outcome("scratch_exceeded", returncode=proc.returncode)
         result = _read_result(scratch, limits.result_bytes)
         if result is not None and result.get("unconfined"):
             return Outcome("unconfined")
@@ -492,6 +523,64 @@ def _run_reserved(argv: Sequence[str], reads: Sequence[str], limits: Limits, fil
                                                       limits.output_bytes):
             output = output_to
         return Outcome("ok", result or {}, output, proc.returncode)
+
+
+_SCRATCH_POLL_SECONDS = 0.05
+
+
+@dataclass(frozen=True)
+class _ScratchBudget:
+    """Bytes on disk and entries the whole scratch may hold, the parent's own files included.
+
+    ``RLIMIT_FSIZE`` bounds one file. The parent checks the sum while the child
+    runs, so a child can pass the budget by at most what it writes in one poll
+    interval before it is killed.
+    """
+
+    disk: int
+    entries: int
+
+    def holds(self, scratch: str) -> bool:
+        used, entries = _scratch_usage(scratch, self.entries)
+        return used <= self.disk and entries <= self.entries
+
+
+def _scratch_usage(scratch: str, stop_after: Optional[int] = None) -> tuple[int, int]:
+    used = entries = 0
+    with os.scandir(scratch) as listing:
+        for entry in listing:
+            entries += 1
+            if stop_after is not None and entries > stop_after:
+                break
+            try:
+                used += entry.stat(follow_symlinks=False).st_blocks * 512
+            except FileNotFoundError:
+                continue
+    return used, entries
+
+
+def _watch(proc: "subprocess.Popen[bytes]", scratch: str, seconds: float, allowed: _ScratchBudget) -> str:
+    """``exited``, or ``timeout`` / ``scratch_exceeded`` for a child the caller must kill."""
+    deadline = time.monotonic() + seconds
+    while True:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return "timeout"
+        try:
+            proc.wait(timeout=min(_SCRATCH_POLL_SECONDS, left))
+            return "exited"
+        except subprocess.TimeoutExpired:
+            if not allowed.holds(scratch):
+                return "scratch_exceeded"
+
+
+def _kill_group(proc: "subprocess.Popen[bytes]") -> None:
+    # The group is killed while its leader is unreaped, so its id cannot name another group.
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    proc.wait()
 
 
 def _open_child_file(path: str, limit: int) -> Optional[int]:

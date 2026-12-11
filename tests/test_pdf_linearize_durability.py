@@ -173,6 +173,16 @@ class TestLinearizeToACopy(_LinearizeCase):
         self.assertEqual(self.source_bytes(), ORIGINAL)
         self.assertIn("pdf_linearize_busy", "\n".join(logs.output))
 
+    def test_qpdf_past_its_scratch_budget_keeps_the_source(self):
+        with self.assertLogs("prks.pdf", level=logging.WARNING) as logs:
+            written, reason = self.run_linearize(
+                qpdf=lambda program, args, **kwargs: restricted_process.Outcome("scratch_exceeded", returncode=-9))
+
+        self.assertEqual((written, reason), (False, "qpdf-failed"))
+        self.assertEqual(self.source_bytes(), ORIGINAL)
+        self.assertFalse(os.path.exists(self.out_path))
+        self.assertIn("pdf_linearize_scratch_exceeded", "\n".join(logs.output))
+
     def test_a_qpdf_that_cannot_run_is_reported_as_error_without_a_path(self):
         def boom(program, args, **kwargs):
             raise OSError(errno.ENOEXEC, "Exec format error", program)

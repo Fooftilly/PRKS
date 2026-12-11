@@ -91,6 +91,9 @@ def _run_qpdf(qpdf: str, src_path: str, dst_path: str, ctx: str) -> str:
     if proc.status == "unconfined":
         LOGGER.warning("pdf_linearize_unconfined context=%s", ctx)
         return "unconfined"
+    if proc.status == "scratch_exceeded":
+        LOGGER.warning("pdf_linearize_scratch_exceeded context=%s", ctx)
+        return "qpdf-failed"
     if proc.returncode == QPDF_WARNINGS_EXIT:
         LOGGER.info("pdf_linearize_warnings context=%s", ctx)
         return "qpdf-warnings"
