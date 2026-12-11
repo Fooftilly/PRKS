@@ -245,11 +245,11 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         snapshot_at = works_pdf.index("async function prksRequestAnnotationSnapshot")
         snapshot_end = works_pdf.index("\n}\n", snapshot_at)
         self.assertIn("/annotations-snapshot", works_pdf[snapshot_at:snapshot_end])
-        self.assertIn("prksRequestAnnotationSnapshot(workId)", catch_up_body)
+        self.assertIn("prksRequestAnnotationSnapshot(workId, runtime)", catch_up_body)
         self.assertIn("applyAnnotationSnapshotToRuntime", catch_up_body)
         self.assertNotIn("/pdf-materialization", catch_up_body)
         self.assertLess(
-            catch_up_body.index("prksRequestAnnotationSnapshot(workId)"),
+            catch_up_body.index("prksRequestAnnotationSnapshot(workId, runtime)"),
             catch_up_body.index("if (!window.prksPdfAnnotationBytesBehind(runtime)) return;"),
         )
         # Fresh snapshot must project into live viewer+sidebar before unlock /

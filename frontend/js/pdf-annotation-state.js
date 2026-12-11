@@ -520,6 +520,7 @@
         if (!runtime.annotationRevisions) {
             runtime.annotationRevisions = {
                 snapshot: null, ack: null, coherent: null, materialized: null, claim: null, missing: [],
+                exports: 0,
             };
         }
         return runtime.annotationRevisions;
@@ -539,7 +540,12 @@
         return above(held.ack, setRevision) || above(held.snapshot, setRevision);
     }
 
-    function noteSnapshot(runtime, snap) {
+    /** Taken before a snapshot request and passed to noteSnapshot with its answer. */
+    function exportFence(runtime) {
+        return revisionsOf(runtime).exports;
+    }
+
+    function noteSnapshot(runtime, snap, fence) {
         const held = revisionsOf(runtime);
         const canonical = snap && snap.canonical_annotation_set_revision;
         const materialized = snap && snap.materialized_pdf_annotation_revision;
@@ -552,7 +558,11 @@
         // A late answer must not replace the list a newer export recorded;
         // a replacement lowers the revision but raises the set past it.
         const older = above(held.materialized, materialized) && !above(canonical, held.materialized);
-        if (isSetRevision(materialized) && !older) {
+        // Several files can hold one revision. An export settled while this
+        // answer was read can be newer than the file the answer names; only
+        // a later set proves the answer newer.
+        const overtaken = isSetRevision(fence) && fence !== held.exports && !above(canonical, held.materialized);
+        if (isSetRevision(materialized) && !older && !overtaken) {
             held.materialized = materialized;
             held.missing = missingIds(snap.pdf_missing_annotation_ids);
         }
@@ -623,6 +633,7 @@
         if (!above(held.materialized, claimed)) {
             held.materialized = claimed;
             held.missing = missingIds(missing);
+            held.exports += 1;
         }
     }
 
@@ -770,12 +781,12 @@
 
     /** The confirmed set of a runtime becomes `snap`, unless the runtime
      * already holds a later set change than the snapshot was read at. */
-    function adoptSnapshot(runtime, snap, docId, workId) {
+    function adoptSnapshot(runtime, snap, docId, workId, fence) {
         if (!isAnnotationsSnapshotShape(snap)) return false;
         if (snapshotPredatesRuntime(runtime, snap.canonical_annotation_set_revision)) return false;
         runtime.annotationCache = { items: snap.items, docId: docId, workId: String(workId) };
         runtime.annotationState = snapshotToState(snap);
-        noteSnapshot(runtime, snap);
+        noteSnapshot(runtime, snap, fence);
         return true;
     }
 
@@ -980,6 +991,7 @@
         prksBindPdfAnnotationDocument: bindAnnotationDocument,
         prksPdfAnnotationSnapshotPredatesRuntime: snapshotPredatesRuntime,
         prksNotePdfAnnotationSnapshot: noteSnapshot,
+        prksPdfAnnotationExportFence: exportFence,
         prksNotePdfAnnotationSetReplaced: noteSetReplaced,
         prksPdfAnnotationBytesBehind: pdfBytesBehind,
         prksClaimPdfAnnotationExport: claimExport,

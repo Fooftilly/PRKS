@@ -4190,6 +4190,59 @@ class PdfUnshowableAnnotationTests(_BrowserE2E):
             timeout=15000,
         )
 
+    def test_a_reader_without_browser_storage_still_says_what_the_pdf_lacks(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        stamp_id = page.evaluate(
+            """async (workId) => {
+                const id = crypto.randomUUID();
+                const rect = { origin: { x: 300, y: 300 }, size: { width: 120, height: 40 } };
+                const annotation = { id, type: 13, pageIndex: 0, rect, contents: 'Approved elsewhere' };
+                await window.prksSavePdfAnnotationDurably(
+                    workId,
+                    { annotation_id: id, annotation },
+                    { annotation_id: id, present: false, revision: 0, annotation: null },
+                );
+                return id;
+            }""",
+            work_id,
+        )
+        _wait_server_annotation(page, work_id, stamp_id)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        before = set(_viewer_annotation_ids(page))
+        _commit_pdf_highlight(page)
+        (own_id,) = sorted(set(_viewer_annotation_ids(page)) - before)
+        _wait_server_annotation(page, work_id, own_id)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        self._wait_missing(page, work_id, [stamp_id])
+
+        page.add_init_script("""(() => {
+            let sync;
+            Object.defineProperty(window, 'prksSync', {
+                configurable: true,
+                get() { return sync; },
+                set(value) {
+                    if (value && value.store) value.store.isAvailable = async () => false;
+                    sync = value;
+                },
+            });
+        })();""")
+        page.reload(wait_until="domcontentloaded")
+        _wait_pdf_viewer(page)
+        page.wait_for_function(
+            """() => {
+                const pdf = window.prksGetFocusedTabContext().getResource('pdf');
+                return !!(pdf && pdf.annotationMutationReason === 'online_read_only' && pdf.annotationBaseReady);
+            }""",
+            timeout=30000,
+        )
+        self._wait_warning(page, "Read-only · browser storage unavailable · the PDF file lacks 1 annotation")
+
     def test_an_annotation_turned_into_a_kind_the_reader_cannot_draw_leaves_the_pdf(self):
         server, page, collector = self._start_app()
         self.collector = collector

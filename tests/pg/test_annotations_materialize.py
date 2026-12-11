@@ -251,6 +251,18 @@ class MissingAnnotationTests(MaterializeTestCase):
         self.assertEqual(done["pdf_missing_annotation_ids"], [])
         self.assertEqual(self.missing(other), [])
 
+    def test_the_list_describes_the_stored_working_copy_not_the_upload(self) -> None:
+        work_id = self.add_pdf_work()
+        self.edited(work_id)
+        self.create(work_id, annotation(id="ann-2"))
+        canonical = self.asset(work_id)["canonical"]
+        working = rendered(HIGHLIGHT["id"])
+        with mock.patch("backend.domain.objects.ingest._linearized",
+                        lambda storage, source, name, context: (self.put(working), "ok")):
+            done = self.materialize(work_id, canonical, rendered(HIGHLIGHT["id"], "ann-2"))
+        self.assertEqual(self.read(self.asset(work_id)["storage_locator"]), working)
+        self.assertEqual(done["pdf_missing_annotation_ids"], ["ann-2"])
+
     def test_bytes_that_cannot_be_read_lack_the_whole_set(self) -> None:
         work_id = self.add_pdf_work()
         self.edited(work_id)

@@ -180,11 +180,11 @@ def _labels(storage: StorageBackend, written: ingest.IngestedPdf) -> list[str]:
 
 
 def _annotation_names(storage: StorageBackend, written: ingest.IngestedPdf) -> Optional[frozenset[str]]:
-    """The annotation names the raw bytes hold; None when they cannot be read."""
+    """The annotation names the stored working file holds; None when it cannot be read."""
     from backend.pdf.pdf_text import annotation_names_bounded
 
     try:
-        with readable_path(storage, written.source.key) as path:
+        with readable_path(storage, written.working.key) as path:
             return annotation_names_bounded(path, ANNOTATION_NAMES_TIMEOUT_SECONDS)
     except (OSError, StorageObjectError) as exc:
         LOGGER.warning("pdf_annotation_names_read_failed error_type=%s", safe_error_type(exc))
