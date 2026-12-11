@@ -153,7 +153,7 @@ def json_holds_lone_surrogate(value: Any) -> bool:
     return False
 
 
-def decode_json(payload: bytes) -> Any:
+def decode_json(payload: bytes | bytearray) -> Any:
     """``payload`` as JSON; ``ValueError`` for anything a route could not store.
 
     Refused: text that is not UTF-8 JSON, nesting past the decoder's
@@ -208,7 +208,7 @@ def read_json_body(request: Request) -> tuple[Any, bool]:
     if not payload:
         return {}, True
     try:
-        return decode_json(bytes(payload)), False
+        return decode_json(payload), False
     except ValueError:
         _invalid_request("invalid_json")
 
