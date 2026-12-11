@@ -6,6 +6,7 @@ import RoleLinkForm from './RoleLinkForm.vue'
 type Form = InstanceType<typeof RoleLinkForm>
 
 interface StubWindow {
+  __prksRoleModalOrigin?: { personId?: string }
   allPersons?: unknown[]
   prksSetPersonCatalogue?: (rows: unknown[]) => void
   prksOfflinePeopleFetch?: () => Promise<{ value: unknown[] | null } | null>
@@ -24,6 +25,7 @@ interface StubWindow {
 }
 
 const KEYS: Array<keyof StubWindow> = [
+  '__prksRoleModalOrigin',
   'allPersons',
   'prksSetPersonCatalogue',
   'prksOfflinePeopleFetch',
@@ -146,6 +148,17 @@ describe('Link Person to Work form', () => {
 
   it('names the Person route without inventing a File', async () => {
     window.location.hash = '#/people/P2'
+    await form().prepare(() => true)
+    expect(value('role-person-id')).toBe('P2')
+    expect(value('role-person-search')).toBe('Grace Hopper')
+    expect(pickerCalls.at(-1)).toEqual(['role-link', GRACE])
+    expect(value('role-work-id')).toBe('')
+  })
+
+  it.each(['#/people/P1', '#/works/W1'])('uses the initiating profile instead of Main at %s', async (hash) => {
+    window.location.hash = hash
+    stubs().prksFocusedEntity = () => WORK_A
+    stubs().__prksRoleModalOrigin = { personId: 'P2' }
     await form().prepare(() => true)
     expect(value('role-person-id')).toBe('P2')
     expect(value('role-person-search')).toBe('Grace Hopper')

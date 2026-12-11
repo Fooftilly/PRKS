@@ -23,7 +23,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  save: [edit: ProcessingItemEdit]
+  save: [edit: ProcessingItemEdit, thenImport: boolean]
   import: []
   remove: []
   select: [on: boolean]
@@ -152,10 +152,10 @@ function applyLookup(values: Partial<Record<LookupField, string>>): void {
   }
 }
 
-function save(): void {
+function save(thenImport = false): void {
   saveStatus.value = 'saving'
   submitted = { ...draft }
-  emit('save', { ...draft })
+  emit('save', { ...draft }, thenImport)
 }
 
 watch(draft, () => {
@@ -179,7 +179,7 @@ watch(draft, () => {
       <div class="card-title prks-processing-card__title">{{ item.original_filename }}</div>
       <p class="meta-row prks-processing-card__meta">{{ t('processing.card.meta', { size, date: uploaded }) }}</p>
     </header>
-    <form class="form-pane form-pane--tight prks-processing-card__core" @submit.prevent="save">
+    <form class="form-pane form-pane--tight prks-processing-card__core" @submit.prevent="save()">
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.title')" :for-id="`${domId}-title`">
         <input :id="`${domId}-title`" v-model="draft.title" type="text" :disabled="importing" data-field="title" :placeholder="t('processing.card.titlePlaceholder')" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
       </PrksField>
@@ -195,6 +195,12 @@ watch(draft, () => {
           <option v-for="option in docTypeChoices" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
       </PrksField>
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('processing.card.folder')" :for-id="`${domId}-folder`">
+        <select :id="`${domId}-folder`" v-model="draft.target_folder_id" :disabled="importing" data-field="target_folder_id" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
+          <option value="">{{ t('processing.card.noFolder') }}</option>
+          <option v-for="option in folderChoices" :key="option.value" :value="option.value">{{ option.label }}</option>
+        </select>
+      </PrksField>
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.doi')" :for-id="`${domId}-doi`">
         <input :id="`${domId}-doi`" v-model="draft.doi" type="text" autocomplete="off" :disabled="importing" data-field="doi" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
       </PrksField>
@@ -203,16 +209,12 @@ watch(draft, () => {
         <input :id="`${domId}-isbn`" v-model="draft.isbn" type="text" autocomplete="off" :disabled="importing" data-field="isbn" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
       </PrksField>
       <MetadataLookup kind="isbn" :value="draft.isbn" :current="draft" :accepts="LOOKUP_ACCEPTS" :disabled="importing" :id-prefix="domId" @apply="applyLookup" />
-      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('processing.card.folder')" :for-id="`${domId}-folder`">
-        <select :id="`${domId}-folder`" v-model="draft.target_folder_id" :disabled="importing" data-field="target_folder_id" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
-          <option value="">{{ t('processing.card.noFolder') }}</option>
-          <option v-for="option in folderChoices" :key="option.value" :value="option.value">{{ option.label }}</option>
-        </select>
-      </PrksField>
       <PrksInlineMessage v-if="error" tone="error" status data-processing-error>{{ error }}</PrksInlineMessage>
       <div class="prks-processing-card__actions">
         <PrksButton type="submit" variant="secondary" :disabled="!dirty" :busy="busy" :busy-label="t('common.status.working')" data-processing-save>{{ t('processing.card.saveDraft') }}</PrksButton>
-        <PrksButton variant="primary" :disabled="dirty" :busy="busy" :busy-label="t('common.status.working')" data-processing-import @click="emit('import')">{{ t('common.action.import') }}</PrksButton>
+        <PrksButton variant="primary" :busy="busy" :busy-label="t('common.status.working')" data-processing-import @click="dirty ? save(true) : emit('import')">
+          {{ dirty ? t('processing.saveAndImport') : t('common.action.import') }}
+        </PrksButton>
         <PrksButton variant="secondary" :aria-expanded="previewing" data-processing-preview @click="togglePreview">
           {{ previewing ? t('processing.card.hidePreview') : t('processing.card.preview') }}
         </PrksButton>
@@ -236,17 +238,45 @@ watch(draft, () => {
 </template>
 
 <style scoped>
+.prks-processing-card {
+  container: review-card / inline-size;
+  min-width: 0;
+  padding: var(--space-md);
+}
+.prks-processing-card__core {
+  width: 100%;
+  max-width: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.prks-processing-card__core > * {
+  min-width: 0;
+}
+.prks-processing-card__core :deep(:is(input[type="text"], select)) {
+  width: 100%;
+  max-width: none;
+}
+@container review-card (min-width: 440px) {
+  .prks-processing-card__core { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .prks-processing-card__core > * { grid-column: 1 / -1; }
+  .prks-processing-card__core > .prks-field:has([data-field="author_text"]),
+  .prks-processing-card__core > .prks-field:has([data-field="doc_type"]) { grid-column: 1; }
+  .prks-processing-card__core > .prks-field:has([data-field="year"]),
+  .prks-processing-card__core > .prks-field:has([data-field="target_folder_id"]) { grid-column: 2; }
+}
+
 .prks-processing-card__header {
   display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-sm);
   flex-wrap: wrap;
 }
 
 .prks-processing-card__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--space-sm);
 }
 
 .prks-processing-card__preview {

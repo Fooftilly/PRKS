@@ -797,11 +797,19 @@ function abortError(): DOMException {
  *
  * Two panes can share the request, so `signal` ends only this caller's wait.
  */
-export function readProjectTitle(
+export async function readProjectTitle(
   projectId: string,
   signal?: AbortSignal,
   queryClient: QueryClient = prksQueryClient(),
 ): Promise<string | null> {
+  return (await readEffectiveProject(projectId, signal, queryClient))?.title ?? null
+}
+
+export function readEffectiveProject(
+  projectId: string,
+  signal?: AbortSignal,
+  queryClient: QueryClient = prksQueryClient(),
+): Promise<ProjectDetail | null> {
   if (signal?.aborted) return Promise.reject(abortError())
   // A route that opens a Project reads its title before the page mounts: a change in that gap must still refresh it.
   watchProjects(queryClient)
@@ -818,7 +826,7 @@ export function readProjectTitle(
         if (isCancelledError(err) && !signal?.aborted) return fetchDetail()
         throw err
       })
-  const title = async (): Promise<string | null> => {
+  const detail = async (): Promise<ProjectDetail | null> => {
     await refreshProjectOperations()
     let read: ProjectDetail | null
     try {
@@ -827,11 +835,11 @@ export function readProjectTitle(
       // A Project made on this device has a title before the server has the Project.
       const pending = effectiveProjectDetail(null, projectId, operations.value)
       if (!pending || isAbortError(err)) throw err
-      return pending.title
+      return pending
     }
-    return effectiveProjectDetail(read, projectId, operations.value)?.title ?? null
+    return effectiveProjectDetail(read, projectId, operations.value)
   }
-  const read = title()
+  const read = detail()
   if (!signal) return read
   return new Promise((resolve, reject) => {
     const onAbort = () => reject(abortError())

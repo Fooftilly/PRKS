@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { onMounted } from 'vue'
+import PrksButton from '../../components/PrksButton.vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { SETTINGS_CATEGORIES } from './categories'
 import {
   activateSettingsCategory,
@@ -8,6 +9,7 @@ import {
   openSettingsToLastCategory,
   settingsActiveCategory,
   settingsNavOrientation,
+  settingsOpenCount,
 } from './navigation'
 import SettingsAccount from './SettingsAccount.vue'
 import SettingsBackup from './SettingsBackup.vue'
@@ -19,6 +21,85 @@ import SettingsMaintenance from './SettingsMaintenance.vue'
 import SettingsPanel from './SettingsPanel.vue'
 import SettingsReading from './SettingsReading.vue'
 import SettingsStorage from './SettingsStorage.vue'
+
+const search = ref('')
+watch(settingsOpenCount, () => { search.value = ''; pendingControl = '' })
+watch(settingsActiveCategory, () => { pendingControl = '' })
+
+// Account fields are mounted only after the first visit and auth-mode read.
+// Index their labels without starting a request or reading any field values.
+const accountFields = [
+  ['prks-account-current', 'settings.account.current'],
+  ['prks-account-new', 'settings.account.new'],
+  ['prks-account-again', 'settings.account.again'],
+  ['prks-account-sessions-current', 'settings.account.sessionsPassword'],
+] as const
+const sessionsPasswordAvailable = ref<boolean | null>(null)
+let pendingControl = ''
+function focusAccountField(): void {
+  if (!pendingControl) return
+  const control = document.getElementById(pendingControl)
+  const panel = document.getElementById('prks-settings-panel-account')
+  if (control && panel && document.activeElement === panel && settingsActiveCategory.value === 'account') {
+    control.focus()
+    pendingControl = ''
+  }
+}
+
+const matches = computed(() => {
+  const query = search.value.trim().toLocaleLowerCase()
+  if (!query) return []
+  return SETTINGS_CATEGORIES.flatMap(({ id, labelKey }) => {
+    const panel = document.getElementById('prks-settings-panel-' + id)
+    const section = t(labelKey)
+    const entries = [{ id, section, label: section, target: panel, field: '' }]
+    if (id === 'account' && !panel?.querySelector('#prks-account-loopback')) {
+      for (const [field, key] of accountFields) {
+        if (field === 'prks-account-sessions-current' && sessionsPasswordAvailable.value === false) continue
+        const context = field === 'prks-account-sessions-current' ? t('settings.account.sessionsHeading') : section
+        entries.push({ id, section: context, label: t(key), target: panel, field })
+      }
+    }
+    for (const node of panel?.querySelectorAll<HTMLElement>(
+      '.prks-setting-row__label, label[for], [id^="prks-settings-"][id$="-heading"]',
+    ) ?? []) {
+      const label = node.textContent?.trim()
+      if (!label || label === section) continue
+      const control = node.getAttribute('for')
+      if (control && entries.some((entry) => entry.field === control)) continue
+      entries.push({ id, section, label, target: control ? document.getElementById(control) : node, field: '' })
+    }
+    const results = entries.filter(({ label }) => label.toLocaleLowerCase().includes(query))
+    if (id === 'general') {
+      const label = t('settings.general.appearance')
+      const target = panel?.querySelector<HTMLElement>('.prks-theme-picker [aria-pressed="true"]')
+      if (target && [label, t('settings.general.chooseTheme')].some((text) => text.toLocaleLowerCase().includes(query))) {
+        results.push({ id, section, label, target, field: '' })
+      }
+    }
+    return results
+  })
+})
+
+async function goTo(result: typeof matches.value[number]): Promise<void> {
+  search.value = ''
+  activateSettingsCategory(result.id)
+  await nextTick()
+  pendingControl = result.field
+  const node = result.target
+  if (!node?.isConnected) return
+  const target = node.closest('.prks-setting-row')?.querySelector<HTMLElement>('button') ?? node
+  if (target.tabIndex < 0) target.tabIndex = -1
+  target.focus({ preventScroll: true })
+  target.scrollIntoView?.({ block: 'nearest' })
+  focusAccountField()
+}
+
+function clearSearch(event: KeyboardEvent): void {
+  if (!search.value) return
+  event.stopPropagation()
+  search.value = ''
+}
 
 function onNavKeydown(event: KeyboardEvent): void {
   const nav = event.currentTarget
@@ -44,6 +125,18 @@ onMounted(() => {
 </script>
 
 <template>
+  <div class="prks-settings-search">
+    <input v-model="search" class="prks-input" type="search" autocomplete="off"
+      :aria-label="t('settings.findSetting')" :placeholder="t('settings.findSetting')"
+      @keydown.enter.prevent="matches[0] && goTo(matches[0])"
+      @keydown.esc="clearSearch">
+    <div v-if="search.trim()" class="prks-settings-results">
+      <p v-if="!matches.length" role="status">{{ t('settings.noMatches') }}</p>
+      <PrksButton v-for="(result, i) in matches" :key="i" variant="ghost" @click="goTo(result)">
+        {{ result.label }} <span v-if="result.section !== result.label" class="meta-row">{{ result.section }}</span>
+      </PrksButton>
+    </div>
+  </div>
   <div class="prks-settings-workspace">
     <nav
       id="prks-settings-nav"
@@ -75,7 +168,11 @@ onMounted(() => {
         <SettingsGeneral />
       </SettingsPanel>
       <SettingsPanel category="account" :active="settingsActiveCategory === 'account'">
-        <SettingsAccount />
+        <SettingsAccount
+          @vue:updated="focusAccountField"
+          @password-ready="focusAccountField"
+          @sessions-password-available="sessionsPasswordAvailable = $event"
+        />
       </SettingsPanel>
       <SettingsPanel category="reading" :active="settingsActiveCategory === 'reading'">
         <SettingsReading />

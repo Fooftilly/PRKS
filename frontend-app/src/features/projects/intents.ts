@@ -35,6 +35,22 @@ function owns(owner: ProjectIntentOwner | null | undefined, generation: number, 
   return !!route && route.name === routeName
 }
 
+export async function promptProject(still: () => boolean, navigate: (hash: string) => void): Promise<void> {
+  const title = await window.prksPromptTextDialog?.({
+    title: t('projects.index.new'),
+    message: t('projects.index.titlePrompt'),
+    okLabel: t('projects.index.create'),
+  })
+  if (!title?.trim() || !still()) return
+  try {
+    const created = await projectWrite((store) => store.createProject({ title: title.trim() }))
+    if (still()) navigate(projectHref(created.entity_id))
+  } catch (err) {
+    const message = t('projects.error.create')
+    if (still()) await window.prksAlertDialog?.({ title: message, message: projectActionMessage(err, message) })
+  }
+}
+
 /**
  * Project intents for one owner and generation. A dialog that outlives the
  * owner does nothing, and a write that finishes late does not navigate a
@@ -54,20 +70,7 @@ export function browserProjectIntents(owner: ProjectIntentOwner | null, generati
 
     async create() {
       const still = () => owns(owner, generation, 'projects')
-      const title = await window.prksPromptTextDialog?.({
-        title: t('projects.index.new'),
-        message: t('projects.index.titlePrompt'),
-        okLabel: t('projects.index.create'),
-      })
-      if (!title || !title.trim() || !still()) return
-      let created
-      try {
-        created = await projectWrite((store) => store.createProject({ title: title.trim() }))
-      } catch (err) {
-        if (still()) await alert(t('projects.error.create'), err, t('projects.error.create'))
-        return
-      }
-      if (still()) navigate(projectHref(created.entity_id))
+      await promptProject(still, navigate)
     },
 
     async remove(projectId, title) {

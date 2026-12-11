@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksDisclosureButton from '../../components/PrksDisclosureButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -8,11 +8,35 @@ import type { ResearchGraphChromeIds } from './session'
 
 const props = defineProps<{
   owner: object
+  focus?: string
   includePeople?: boolean
   chrome?: ResearchGraphChromeIds
 }>()
 
 const rootEl = ref<HTMLElement | null>(null)
+type NodeLabel = { id: string; label: string }
+interface Connections {
+  nodes: NodeLabel[]
+  edges: { id: string; source: string; target: string; label: string }[]
+}
+const projection = shallowRef<Connections | null>(null)
+// Focused routes center their destination on the map, even on a phone.
+const list = ref(!props.focus && !!window.matchMedia?.('(max-width: 640px)').matches)
+const term = ref('')
+const limit = ref(40)
+const labels = computed(() => new Map(projection.value?.nodes.map((node) => [node.id, node.label])))
+const links = computed(() => {
+  const query = term.value.trim().toLocaleLowerCase()
+  return projection.value?.edges.filter((edge) => !query ||
+    [edge.label, labels.value.get(edge.source), labels.value.get(edge.target)]
+      .some((value) => value?.toLocaleLowerCase().includes(query))) ?? []
+})
+
+function updateConnections(event: Event): void {
+  projection.value = (event as CustomEvent<Connections | null>).detail
+  limit.value = 40
+}
+
 const graphUnavailable = ref(false)
 const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('share-2') ?? '')
 
@@ -31,7 +55,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="rootEl" class="research-graph" data-prks-research-graph data-prks-research-graph-page>
+  <div ref="rootEl" class="research-graph" @prks-connections="updateConnections" data-prks-research-graph data-prks-research-graph-page>
     <div class="prks-page-header page-header">
       <div class="page-header__title-row">
         <h2 class="prks-page-title">
@@ -41,11 +65,18 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <div class="prks-toolbar research-graph__toolbar">
+      <div class="prks-segmented prks-segmented--normal">
+        <button type="button" class="prks-segmented__btn" :aria-pressed="!list" @click="list = false">{{ t('graph.mapView') }}</button>
+        <button type="button" class="prks-segmented__btn" :aria-pressed="list" @click="list = true">{{ t('graph.connections') }}</button>
+      </div>
+      <input v-if="list" v-model="term" class="prks-input" type="search" :placeholder="t('graph.searchLinks')" :aria-label="t('graph.searchLinks')" @input="limit = 40">
       <label
+        v-show="!list"
         class="research-graph__find-label"
         :for="chrome?.findId || undefined"
       >{{ t('graph.find') }}</label>
       <input
+        v-show="!list"
         :id="chrome?.findId || undefined"
         class="prks-input"
         type="search"
@@ -57,8 +88,10 @@ onBeforeUnmount(() => {
         aria-expanded="false"
         :aria-controls="chrome?.resultsId || undefined"
       >
-      <PrksButton data-prks-role="graph-fit">{{ t('graph.fit') }}</PrksButton>
-      <PrksButton data-prks-role="graph-reset">{{ t('graph.reset') }}</PrksButton>
+      <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="people" :checked="includePeople"> <span>{{ t('graph.filter.people') }}</span></label>
+      <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="projects" disabled> <span>{{ t('graph.filter.projects') }}</span></label>
+      <PrksButton v-show="!list" data-prks-role="graph-fit">{{ t('graph.fit') }}</PrksButton>
+      <PrksButton v-show="!list" data-prks-role="graph-reset">{{ t('graph.reset') }}</PrksButton>
       <PrksDisclosureButton
         :expanded="false"
         :controls="chrome?.filtersPanelId"
@@ -72,6 +105,7 @@ onBeforeUnmount(() => {
     </div>
     <div
       :id="chrome?.resultsId || undefined"
+      v-show="!list"
       class="research-graph__find-results"
       role="listbox"
       hidden
@@ -95,8 +129,6 @@ onBeforeUnmount(() => {
         <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="positions" checked> <span>{{ t('graph.filter.positions') }}</span></label>
         <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="arguments" checked> <span>{{ t('graph.filter.arguments') }}</span></label>
         <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="works" checked> <span>{{ t('graph.filter.works') }}</span></label>
-        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="people" :checked="includePeople"> <span>{{ t('graph.filter.people') }}</span></label>
-        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="projects" disabled> <span>{{ t('graph.filter.projects') }}</span></label>
       </div>
       <div class="research-graph__filters">
         <span class="research-graph__filter-group">{{ t('graph.relations') }}</span>
@@ -141,7 +173,16 @@ onBeforeUnmount(() => {
       {{ t('graph.emptyHelp') }} <a href="#/concepts">{{ t('graph.openConcepts') }}</a>
     </div>
     <p data-prks-role="graph-summary" class="meta-row" role="status" hidden></p>
-    <div data-prks-role="graph-body">
+    <div v-if="list && projection?.nodes.length" class="graph-links">
+      <p v-if="!links.length" role="status">{{ t('graph.emptyLinks') }}</p>
+      <div v-for="edge in links.slice(0, limit)" :key="edge.id" class="graph-links__row">
+        <PrksButton variant="ghost" :data-graph-open="edge.source">{{ labels.get(edge.source) }}</PrksButton>
+        <span class="meta-row">{{ edge.label }}</span>
+        <PrksButton variant="ghost" :data-graph-open="edge.target">{{ labels.get(edge.target) }}</PrksButton>
+      </div>
+      <PrksButton v-if="links.length > limit" @click="limit += 40">{{ t('common.action.loadMore') }}</PrksButton>
+    </div>
+    <div data-prks-role="graph-body" :class="{ 'graph-list-active': list && projection }">
       <PrksInlineMessage v-if="graphUnavailable" status>{{ t('graph.unavailable') }}</PrksInlineMessage>
       <template v-else>
         <div class="research-graph__stage" data-prks-role="graph-stage">
@@ -161,3 +202,43 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.graph-links {
+  min-height: 0;
+  overflow: auto;
+}
+.research-graph__toolbar .prks-input { min-width: min(100%, 9rem); }
+@media (max-width: 900px) {
+  .research-graph__toolbar .prks-segmented,
+  .research-graph__toolbar .prks-segmented__btn { min-height: 44px; }
+}
+
+.research-graph > .graph-list-active[data-prks-role="graph-body"] {
+  flex: 0 0 auto;
+}
+/* The classic runtime recreates the stage without Vue scope attributes after a failed load. */
+.graph-list-active :deep(.research-graph__stage) {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  width: 100%;
+  height: 0;
+  overflow: hidden;
+}
+.graph-links__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(5rem, 20%) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-sm);
+  border-bottom: 1px solid var(--border);
+  padding-block: var(--space-sm);
+  text-align: center;
+}
+.graph-links__row :deep(.prks-btn) {
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--accent-strong-hover);
+}
+</style>

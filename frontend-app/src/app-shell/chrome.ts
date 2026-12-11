@@ -45,7 +45,7 @@ export interface CreateAction {
   id: string
   labelKey: PlainMessageKey
   icon: string
-  modalId: string
+  modalId?: string
 }
 
 export const CREATE_ACTIONS: readonly CreateAction[] = [
@@ -53,6 +53,8 @@ export const CREATE_ACTIONS: readonly CreateAction[] = [
   { id: 'new-folder', labelKey: 'shell.create.newFolder', icon: 'folder', modalId: 'folder-modal' },
   { id: 'new-person', labelKey: 'shell.create.newPerson', icon: 'user', modalId: 'person-modal' },
   { id: 'new-group', labelKey: 'shell.create.newGroup', icon: 'users', modalId: 'group-modal' },
+  { id: 'new-project', labelKey: 'projects.index.new', icon: 'telescope' },
+  { id: 'import', labelKey: 'shell.imports', icon: 'inbox' },
 ]
 
 export const chromeKey: InjectionKey<Ref<ShellChromeSnapshot>> = Symbol('prks-app-chrome')

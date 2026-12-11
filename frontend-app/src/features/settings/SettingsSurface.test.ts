@@ -102,6 +102,113 @@ describe('Settings navigation', () => {
 })
 
 describe('Settings surface', () => {
+  it('focuses the signed-in sessions field after its own delayed query', async () => {
+    installMatchMedia(false)
+    let finish!: (response: Response) => void
+    const sessions = new Promise<Response>((resolve) => { finish = resolve })
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).endsWith('/api/session')) return Response.json({ auth_mode: 'session' })
+      if (String(url).endsWith('/api/account/sessions')) return sessions
+      throw new Error('Unexpected request')
+    }))
+    mountSurface()
+    await nextTick()
+    const search = document.querySelector<HTMLInputElement>('.prks-settings-search input')!
+    search.value = 'current password'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    const results = Array.from(document.querySelectorAll<HTMLButtonElement>('.prks-settings-results button'))
+    results.find((el) => el.textContent?.includes('Signed-in sessions'))!.click()
+    await vi.waitFor(() => expect(document.getElementById('prks-account-sign-out')).not.toBeNull())
+    expect(document.activeElement?.id).toBe('prks-settings-panel-account')
+    const time = '2026-12-01T10:00:00+00:00'
+    finish(Response.json({ sessions: [{ id: 'bbbb', created_at: time, last_used_at: time, expires_at: time, current: false }] }))
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe('prks-account-sessions-current'))
+  })
+
+  it('keeps the sessions heading but drops its password result when only this browser is signed in', async () => {
+    installMatchMedia(false)
+    const time = '2026-12-01T10:00:00+00:00'
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).endsWith('/api/session')) return Response.json({ auth_mode: 'session' })
+      if (String(url).endsWith('/api/account/sessions')) return Response.json({
+        sessions: [{ id: 'aaaa', created_at: time, last_used_at: time, expires_at: time, current: true }],
+      })
+      throw new Error('Unexpected request')
+    }))
+    mountSurface()
+    await nextTick()
+    activateSettingsCategory('account')
+    await vi.waitFor(() => expect(document.querySelector('[data-session-current="true"]')).not.toBeNull())
+    const search = document.querySelector<HTMLInputElement>('.prks-settings-search input')!
+    search.value = 'current password'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(document.querySelector('.prks-settings-results')?.textContent).not.toContain('Signed-in sessions')
+    search.value = 'signed-in sessions'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(document.querySelector('.prks-settings-results button')?.textContent).toContain('Signed-in sessions')
+  })
+
+  it('finds lazy password fields before the first Account visit', async () => {
+    installMatchMedia(false)
+    mountSurface()
+    await nextTick()
+    expect(document.getElementById('prks-account-new')).toBeNull()
+    const search = document.querySelector<HTMLInputElement>('.prks-settings-search input')!
+    search.value = 'new password'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    const match = document.querySelector<HTMLButtonElement>('.prks-settings-results button')!
+    expect(match.textContent).toContain('New password')
+    expect(settingsActiveCategory.value).toBe('general')
+    match.click()
+    await nextTick()
+    expect(settingsActiveCategory.value).toBe('account')
+  })
+
+  it.each(['Appearance', 'theme'])('finds %s and focuses the active theme without applying it', async (query) => {
+    installMatchMedia(true)
+    vi.stubGlobal('prksReadStoredTheme', () => 'dark')
+    const commit = vi.fn()
+    vi.stubGlobal('prksCommitTheme', commit)
+    mountSurface()
+    activateSettingsCategory('reading')
+    await nextTick()
+    const search = document.querySelector<HTMLInputElement>('.prks-settings-search input')!
+    search.value = query
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    const match = document.querySelector<HTMLButtonElement>('.prks-settings-results button')!
+    expect(match.textContent).toContain('Appearance')
+    match.click()
+    await nextTick()
+    expect(settingsActiveCategory.value).toBe('general')
+    expect(document.activeElement).toBe(document.querySelector('[data-prks-theme="dark"]'))
+    expect(document.activeElement?.getAttribute('aria-pressed')).toBe('true')
+    expect(commit).not.toHaveBeenCalled()
+  })
+
+  it('finds an inactive preference without changing it or remounting the backup panel', async () => {
+    installMatchMedia(true)
+    mountSurface()
+    await nextTick()
+    const backup = document.getElementById('prks-backup-download-btn')
+    const search = document.querySelector<HTMLInputElement>('.prks-settings-search input')!
+    const toggle = document.getElementById('prks-setting-pdf-remember-page')!
+    const before = toggle.getAttribute('aria-checked')
+    search.value = 'remember'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    document.querySelector<HTMLButtonElement>('.prks-settings-results button')!.click()
+    await nextTick()
+    expect(settingsActiveCategory.value).toBe('reading')
+    expect(document.activeElement).toBe(toggle)
+    expect(toggle.getAttribute('aria-checked')).toBe(before)
+    expect(document.getElementById('prks-backup-download-btn')).toBe(backup)
+  })
+
   it('switches categories from the keyboard without removing inactive panels', async () => {
     installMatchMedia(false)
     window.prksLoadAppSettings = vi.fn(async () => ({}))

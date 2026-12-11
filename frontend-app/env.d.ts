@@ -145,6 +145,7 @@ interface PrksClassicGlobals {
   prksResetRequestCoordinatorDiagnostics?: () => void
   PRKS_REQUEST_MAX_READS?: number
   prksAbstractExcerpt?: (value: unknown) => string
+  prksDocTypeMeta?: (docType: unknown) => { label: string }
   prksDocTypeBadgeHtml?: (docType: string) => string
   prksWorkBrowseModeToggleHtml?: (hiddenId?: string) => string
   prksWorkBrowseCollectionClass?: (extraClass?: string) => string
@@ -395,7 +396,7 @@ interface PrksClassicGlobals {
   prksReleaseWorkThumbPreview?: (root: ParentNode | null) => void
   prksReleaseLazyWorkThumbs?: (root: ParentNode | null) => void
   /** `returnFocus` names the opener when it no longer holds focus (a busy button). */
-  openModal?: (id: string, options?: { returnFocus?: HTMLElement | null }) => void
+  openModal?: (id: string, options?: { returnFocus?: HTMLElement | null; personId?: string }) => void
   __prksFolderDashboardState?: {
     vueOwned?: boolean
     container?: HTMLElement | null
@@ -596,6 +597,8 @@ interface PrksClassicGlobals {
   prksOpenResearchPicker?: (opts: {
     title: string
     items: () => Array<{ id: string; label: string; kind: string; pickType: string; haystack: string }>
+    mountChoices?: (host: HTMLElement, id: string, type: string, close: () => void) => (() => void) | undefined
+    context?: string
     onPick: (id: string, pickType?: string) => void
     /** Called once when the picker closes without a pick. */
     onClose?: () => void
@@ -713,6 +716,8 @@ interface PrksClassicGlobals {
   prksIsSmallScreen?: unknown
   prksLayoutAnnotationDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksLibraryEpochHeaders?: () => Promise<Record<string, string>>
+  /** Captured when opening Link file, before the role form reads its catalogues. */
+  __prksRoleModalOrigin?: { personId?: string } | null
   prksLinkPersonFromRoleModal?: (input: {
     person_id: string
     work_id: string

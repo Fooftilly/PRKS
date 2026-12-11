@@ -277,7 +277,9 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   resetFields()
   dialogShown = stillOpening
   const mine = opening
+  const route = parseRoute(window.location.hash || '')
   const w = runtime()
+  const profileId = window.__prksRoleModalOrigin?.personId
   const [peopleList, workList] = await Promise.all([
     listOf<PersonRow>(w.prksOfflinePeopleFetch, w.fetchPersons),
     listOf<WorkRow>(w.prksOfflineWorksBrowseFetch, w.fetchWorks),
@@ -287,9 +289,9 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   else w.allPersons = peopleList
   works.value = workList
 
-  const route = parseRoute(window.location.hash || '')
-  if (route.name === 'person') {
-    const personId = String((route.params as { personId?: string }).personId || '')
+  // The URL describes Main, even when a different profile opened this dialog.
+  if (profileId || route.name === 'person') {
+    const personId = profileId ?? String((route.params as { personId?: string }).personId || '')
     const person = peopleList.find((row) => String(row.id) === personId)
     if (person) {
       setFieldValue('role-person-id', String(person.id))
@@ -300,7 +302,7 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   let workId = route.name === 'work' ? String((route.params as { workId?: string }).workId || '') : ''
   const focused = typeof w.prksFocusedEntity === 'function' ? w.prksFocusedEntity('work') : null
   if (!workId && focused && focused.id != null) workId = String(focused.id)
-  if (workId) {
+  if (!profileId && workId) {
     // The focused Work is the fallback, not only the catalogue: the dialog was
     // opened from that file, so a list that could not be read must not hide it.
     const work =

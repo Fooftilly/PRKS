@@ -1319,6 +1319,8 @@
                 subtitle: row.subtitle ? String(row.subtitle) : '',
                 icon: row.icon ? String(row.icon) : 'search',
                 section: sec,
+                canSplit: state.navigationTarget === 'current' &&
+                    ['navigate', 'open', 'search'].includes(row.kind) && routeSupportsTile(row.hash),
                 heading: sec && sec !== lastSection ? sectionLabel(sec) : '',
             });
             if (sec) lastSection = sec;

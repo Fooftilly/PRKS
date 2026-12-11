@@ -285,18 +285,25 @@ function byline(entry: ImportEntry): string {
 
 <style scoped>
 .prks-citation-import {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm) var(--space-md);
+  align-items: center;
   margin-bottom: var(--space-md);
 }
+.prks-citation-import > .meta-row { flex: 1 1 18rem; margin: 0; }
+.prks-citation-import > :not(.prks-citation-import__head, .meta-row) { flex-basis: 100%; }
 
 .prks-citation-import__head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--space-sm);
 }
 
 .prks-citation-import__title {
   margin: 0;
+  font-size: var(--text-md);
 }
 
 .prks-citation-import__review {

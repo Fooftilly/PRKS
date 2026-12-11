@@ -14207,7 +14207,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.locator("#prks-ribbon-new-more").click()
         page.wait_for_selector("#prks-create-menu:not([hidden])")
         labels = [t.strip() for t in page.locator("#prks-create-menu [role='menuitem']").all_text_contents()]
-        self.assertEqual(labels, ["New File", "New Folder", "New Person", "New Group"])
+        self.assertEqual(labels, ["New File", "New Folder", "New Person", "New Group", "New Project", "Import PDFs or citations"])
         page.keyboard.press("ArrowDown")
         page.keyboard.press("Enter")
         page.wait_for_selector("#folder-modal:not(.hidden)")

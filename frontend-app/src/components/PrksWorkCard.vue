@@ -78,6 +78,7 @@ watch(
         :key="thumbSrc"
         class="work-card__thumb work-card__thumb--loading"
         :class="thumbKindClass"
+        :data-cover-title="title"
         data-prks-thumb-state="loading"
         :data-prks-thumb-preview-kind="isVideoKind ? 'video' : 'pdf'"
         :data-prks-thumb-page="thumbPage || undefined"
@@ -88,6 +89,7 @@ watch(
         v-else
         class="work-card__thumb work-card__thumb--empty"
         :class="thumbKindClass"
+        :data-cover-title="title"
         data-prks-thumb-state="empty"
         :title="emptyTitle"
         aria-hidden="true"

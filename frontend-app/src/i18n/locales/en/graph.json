@@ -1,4 +1,8 @@
 {
+  "connections": "Connections",
+  "mapView": "Map",
+  "searchLinks": "Find a connection",
+  "emptyLinks": "No matching connections.",
   "title": "Research Graph",
   "find": "Find node",
   "findPlaceholder": "Find node…",

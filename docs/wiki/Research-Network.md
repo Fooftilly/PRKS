@@ -33,6 +33,10 @@ Arguments/Stances connect sources and targets in the research model and support 
 
 ## Research Projects
 
+To link evidence, choose a whole file directly or use **Passages** beside it to expand the saved quotes in place. In the reader, **Add to Project** offers a whole-project link as Related. Use **Choose question** to see the questions and open problems, then select the role to save the passage and its link together.
+
+In Research Graph, **Connections** lists the relationships that match the graph filters. Search either end of a relationship and choose a name to open that record. **Map** returns to the diagram.
+
 A Research Project holds one inquiry: its purpose and scope, its questions and
 subquestions, its open problems, and the records it uses. A link attaches a
 Work, Person, Concept, Position, Argument or question to the Project or to one

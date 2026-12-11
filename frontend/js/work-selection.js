@@ -110,12 +110,11 @@
         bar.setAttribute('aria-label', T('bulk.toolbar'));
         bar.innerHTML =
             '<span class="prks-bulk-toolbar__count" data-bulk-count>' + esc(T('bulk.selected', { count: 0 })) + '</span>' +
-            '<div class="prks-bulk-toolbar__actions prks-bulk-toolbar__actions--desktop">' +
+            '<div class="prks-bulk-toolbar__actions">' +
             '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-open="status">' + esc(T('bulk.status')) + '</button>' +
             '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-open="folder">' + esc(T('bulk.folder')) + '</button>' +
             '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-open="tags">' + esc(T('bulk.tags')) + '</button>' +
             '</div>' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm prks-bulk-toolbar__organize" data-bulk-open="organize">' + esc(T('bulk.organizeMenu')) + '</button>' +
             '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-open="cite">' + esc(T('bulk.citeMenu')) + '</button>' +
             '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-select-all>' + esc(T('bulk.selectAll')) + '</button>' +
             '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-clear>' + esc(T('bulk.clear')) + '</button>' +
@@ -191,7 +190,7 @@
             if (clear) clear.disabled = n === 0 || state.submitting;
         }
         const apply = document.querySelector('#prks-bulk-sheet [data-bulk-apply]');
-        if (apply && state.sheetKind && state.sheetKind !== 'organize' && state.sheetKind !== 'cite') {
+        if (apply && state.sheetKind && state.sheetKind !== 'cite') {
             apply.disabled = !canApplySheet() || state.submitting;
         }
     }
@@ -610,11 +609,7 @@
         }
         parts.confirm.textContent = text;
         if (parts.apply) {
-            const applyLabel =
-                state.sheetKind === 'status'
-                    ? T('bulk.setStatusFor', { files: filesText(n) })
-                    : T('bulk.apply');
-            if (!state.submitting) parts.apply.textContent = applyLabel;
+            if (!state.submitting) parts.apply.textContent = applyIdleLabel();
             parts.apply.disabled = !canApplySheet() || state.submitting;
         }
     }
@@ -700,16 +695,6 @@
         return html;
     }
 
-    function renderOrganizeBody() {
-        return (
-            '<div class="prks-bulk-organize-actions">' +
-            '<button type="button" class="prks-btn prks-btn--primary" data-bulk-open="status">' + esc(T('bulk.status')) + '</button>' +
-            '<button type="button" class="prks-btn prks-btn--primary" data-bulk-open="folder">' + esc(T('bulk.folder')) + '</button>' +
-            '<button type="button" class="prks-btn prks-btn--primary" data-bulk-open="tags">' + esc(T('bulk.tags')) + '</button>' +
-            '</div>'
-        );
-    }
-
     /* Citation export (#41). The Vue citations module owns the request, the
      * formatting and the clipboard or download (`window.prksCitations`); this
      * sheet only offers the four actions for the current selection. */
@@ -776,22 +761,15 @@
 
     async function openSheet(kind) {
         if (!state.active) return;
-        if (kind !== 'organize' && state.ids.size === 0) return;
+        if (state.ids.size === 0) return;
         const parts = sheetParts();
         if (!parts.body) return;
         const loadId = ++state.catalogueLoadId;
         state.sheetKind = kind;
-        state.catalogueReady = kind === 'status' || kind === 'organize';
+        state.catalogueReady = kind === 'status';
         setSheetError('');
         parts.sheet.classList.remove('hidden');
         parts.sheet.setAttribute('aria-hidden', 'false');
-        if (kind === 'organize') {
-            parts.title.textContent = T('bulk.organize');
-            parts.body.innerHTML = renderOrganizeBody();
-            if (parts.apply) parts.apply.hidden = true;
-            parts.confirm.textContent = '';
-            return;
-        }
         if (kind === 'cite') {
             const n = state.ids.size;
             parts.title.textContent = T('bulk.cite.title', { files: filesText(n) });
@@ -919,7 +897,10 @@
     function applyIdleLabel() {
         if (state.sheetKind === 'status') {
             const n = state.ids.size;
-            return T('bulk.setStatusFor', { files: filesText(n) });
+            const status = selectedStatus();
+            return status
+                ? T('bulk.markStatus', { files: filesText(n), status: statusLabel(status) })
+                : T('bulk.setStatusFor', { files: filesText(n) });
         }
         return T('bulk.apply');
     }

@@ -8,6 +8,7 @@ export interface PaletteRowView {
   section: string
   /** Section heading rendered before this row, or empty when the section continues. */
   heading: string
+  canSplit?: boolean
 }
 
 export type PaletteScope = 'all' | 'create'

@@ -1,4 +1,6 @@
 {
+  "findSetting": "Find a setting",
+  "noMatches": "No matching settings",
   "language": {
     "legend": "Language",
     "label": "Display language",

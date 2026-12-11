@@ -2,7 +2,7 @@
 import { t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { roleLabel } from '../../domain/labels'
-import { computed, inject, onUpdated, ref, watch } from 'vue'
+import { computed, inject, onUpdated, ref, useId, watch } from 'vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -42,6 +42,14 @@ const intents = inject(peopleIntentsKey)
 const { actionBusy, actionBlocked, resetPending, withBusy } = usePeoplePendingAction()
 const rootEl = ref<HTMLElement | null>(null)
 const editorEl = ref<HTMLElement | null>(null)
+const modeHost = ref<HTMLElement | null>(null)
+const modeId = useId()
+watch(modeHost, (host) => {
+  if (!host) return
+  host.innerHTML = window.prksWorkBrowseModeToggleHtml?.('prks-person-mode-' + modeId) ?? ''
+  window.prksBindWorkBrowseMode?.(host)
+}, { flush: 'post' })
+
 const worksHost = ref<HTMLElement | null>(null)
 const draft = ref<PersonFieldDraft>(emptyFields())
 const fieldBaseline = ref<PersonFieldDraft>(emptyFields())
@@ -197,6 +205,14 @@ async function onSave(): Promise<void> {
     if (!result.ok) status.value = result.message
     else status.value = ''
   })
+}
+
+function worksLayout(): string {
+  return window.prksWorkBrowseCollectionClass?.() ?? 'card-grid'
+}
+
+function linkFile(event: MouseEvent): void {
+  window.openModal?.('role-modal', { returnFocus: event.currentTarget as HTMLElement, personId: props.projection.personId })
 }
 
 function onToggleWorks(): void {
@@ -409,6 +425,12 @@ useWorkCardCollection(worksHost, {
               <h2 id="person-profile-works-heading" class="person-profile__works-title">{{ t('people.detail.linkedFiles') }}</h2>
               <span class="person-profile__works-count">{{ person.works.length }}</span>
               <PrksButton
+                v-if="!projection.worksEditing"
+                size="sm"
+                data-prks-role="person-mutation-control"
+                @click="linkFile"
+              >{{ t('people.linkFile') }}</PrksButton>
+              <PrksButton
                 v-if="person.works.length || projection.worksEditing"
                 size="sm"
                 class="person-profile__works-action"
@@ -417,12 +439,14 @@ useWorkCardCollection(worksHost, {
               >
                 {{ projection.worksEditing ? t('common.action.done') : t('people.detail.editRelationships') }}
               </PrksButton>
+              <div v-if="person.works.length" ref="modeHost"></div>
             </div>
             <PrksInlineMessage v-if="!person.works.length">{{ t('people.detail.noWorks') }}</PrksInlineMessage>
             <div
               v-if="person.works.length"
               ref="worksHost"
               class="person-profile__works-list"
+              :class="worksLayout()"
             >
               <div
                 v-for="work in person.works"

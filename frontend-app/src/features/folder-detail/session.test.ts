@@ -113,6 +113,39 @@ describe('Folder detail route bridge', () => {
     expect(calls).toEqual([])
   })
 
+  it('filters by displayed card fields while preserving selection and card identity', async () => {
+    const mainHost = host()
+    vi.stubGlobal('prksDocTypeMeta', (type: unknown) => ({ label: type === 'phdthesis' ? 'PhD thesis' : 'Book' }))
+    const files = [
+      { id: 'one', title: 'Faust', author_text: 'Goethe', year: '', published_date: '2022-04-05', doc_type: 'phdthesis' },
+      { id: 'two', title: 'The Tempest', doc_type: 'book' },
+    ]
+    window.prksEffectiveFolderDetailWorks = () => files
+    presentFolderDetail({
+      owner: owner(), host: mainHost, folder: { id: 'f', title: 'Plays', works: files, children: [] },
+      preserveWorkspace: false, generation: 1, shell: true,
+    })
+    const field = mainHost.querySelector<HTMLInputElement>('.folder-file-search')!
+    const selected = mainHost.querySelector<HTMLElement>('[data-work-id="one"]')!
+    const selectionControl = document.createElement('input')
+    selectionControl.type = 'checkbox'
+    selectionControl.checked = true
+    selected.append(selectionControl)
+    selected.classList.add('is-selected')
+    for (const [query, expected] of [
+      ['goethe', 'one'], ['tempest', 'two'], ['2022', 'one'], ['PhD thesis', 'one'],
+      ['phdthesis', 'one'], ['missing', ''], ['', 'one,two'],
+    ]) {
+      field.value = query
+      field.dispatchEvent(new Event('input'))
+      await nextTick()
+      const shown = Array.from(mainHost.querySelectorAll<HTMLElement>('[data-work-id]')).filter((el) => el.style.display !== 'none')
+      expect(shown.map((el) => el.dataset.workId).join(',')).toBe(expected)
+    }
+    expect(mainHost.querySelector('[data-work-id="one"].is-selected input')).toBe(selectionControl)
+    expect(selectionControl.checked).toBe(true)
+  })
+
   it('keeps a retained hierarchy shell and drops a stale generation', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)

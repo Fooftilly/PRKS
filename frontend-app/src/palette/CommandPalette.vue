@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import PrksButton from '../components/PrksButton.vue'
 import type { PaletteView } from './types'
 import { t } from '../i18n'
 
@@ -21,6 +22,7 @@ const CLOSED: PaletteView = {
 }
 
 const view = ref<PaletteView>(CLOSED)
+const narrow = ref(true)
 const rootEl = ref<HTMLElement | null>(null)
 const inputEl = ref<HTMLInputElement | null>(null)
 let stopSubscribe: (() => void) | null = null
@@ -70,6 +72,11 @@ function onScrimClick(): void {
   window.prksCloseCommandPalette?.()
 }
 
+function openBeside(): void {
+  const row = view.value.rows[view.value.activeIndex]
+  if (row?.canSplit) window.prksCommandPaletteActivateFromPointer?.(row.index, narrow.value ? { ctrlKey: true } : { altKey: true })
+}
+
 function onOptionClick(index: number, event: MouseEvent): void {
   window.prksCommandPaletteActivateFromPointer?.(index, event)
 }
@@ -93,8 +100,14 @@ onBeforeUnmount(() => {
 
 watch(
   () => view.value.open,
-  (open, was) => {
-    if (open && !was) focusInput()
+  (open, was, onCleanup) => {
+    if (!open) return
+    // The workspace publishes its current canvas state immediately and on each transition.
+    const stop = window.prksWorkspaceSubscribe?.((projection) => {
+      narrow.value = projection.narrowFallback
+    })
+    if (stop) onCleanup(stop)
+    if (!was) focusInput()
   },
 )
 
@@ -168,11 +181,15 @@ watch(
             >
               <span class="prks-command-palette__option-icon" v-html="iconHtml(row.icon)"></span>
               <span class="prks-command-palette__option-text">
-                <span class="prks-command-palette__option-label" v-text="row.label"></span>
+                <span class="prks-command-palette__option-label" :title="row.label" v-text="row.label"></span>
                 <span v-if="row.subtitle" class="prks-command-palette__sub" v-text="row.subtitle"></span>
               </span>
             </div>
           </template>
+        </div>
+        <div v-if="view.rows[view.activeIndex]?.canSplit" class="palette-target">
+          <span>{{ view.rows[view.activeIndex]?.label }}</span>
+          <PrksButton @click="openBeside">{{ narrow ? t('palette.tabAction') : t('palette.splitAction') }}</PrksButton>
         </div>
         <p
           id="prks-command-palette-status"
@@ -191,3 +208,16 @@ watch(
     </div>
   </Teleport>
 </template>
+
+<style scoped>
+.palette-target {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: var(--space-sm) var(--space-lg);
+  background: var(--surface-selected);
+  overflow-wrap: anywhere;
+}
+.palette-target > span { max-height: 4.5em; overflow: auto; }
+</style>

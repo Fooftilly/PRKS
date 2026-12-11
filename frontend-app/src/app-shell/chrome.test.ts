@@ -1,9 +1,10 @@
 import { nextTick } from 'vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import routeSource from '../../../frontend/js/route-model.js?raw'
 import navSource from '../../../frontend/js/navigation.js?raw'
 import AppChrome from './AppChrome.vue'
+import * as projectRecords from '../features/projects/records'
 import { activeNavHref, emptyShellChrome } from './chrome'
 
 /** Classic navigation globals that only this test calls; Vue reads none of them. */
@@ -271,6 +272,35 @@ describe('app chrome presentation', () => {
     return chevron
   }
 
+  it('switches between the full desktop tree and compact destinations', async () => {
+    await click('.ribbon-rail-toggle')
+    expect(document.querySelector('.prks-quick-nav--compact a[href="#/graph"]')).not.toBeNull()
+    expect(document.querySelector('.ribbon-rail-toggle')?.getAttribute('aria-expanded')).toBe('false')
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    await click('.prks-quick-nav--compact button[aria-controls="sidebar"]')
+    expect(document.querySelector('.prks-quick-nav--compact')).toBeNull()
+    expect(document.activeElement).toBe(document.querySelector('.ribbon-rail-toggle'))
+  })
+
+  it('does not redirect a pane that navigated while project creation was pending', async () => {
+    const owner = { generation: 8 }
+    const navigate = vi.fn()
+    let finish!: (value: { entity_id: string }) => void
+    const result = new Promise<{ entity_id: string }>((resolve) => { finish = resolve })
+    const write = vi.spyOn(projectRecords, 'projectWrite').mockReturnValue(result)
+    vi.stubGlobal('prksGetFocusedTabContext', () => owner)
+    vi.stubGlobal('prksPromptTextDialog', async () => 'Another project')
+    vi.stubGlobal('prksNavigate', navigate)
+    onTestFinished(() => { write.mockRestore(); vi.unstubAllGlobals() })
+    await click('button.ribbon-shortcut')
+    expect(write).toHaveBeenCalledOnce()
+    owner.generation++
+    finish({ entity_id: 'RP-3' })
+    await flushPromises()
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
   it('runs create actions from the ribbon and restores focus when the menu closes', async () => {
     const modals: string[] = []
     let focusAtOpen: Element | null = null
@@ -290,7 +320,7 @@ describe('app chrome presentation', () => {
     await pressOn(chevron, 'ArrowDown')
     const menu = createMenu()
     expect(menu?.getAttribute('role')).toBe('menu')
-    expect(menu?.querySelectorAll('[role="menuitem"]')).toHaveLength(4)
+    expect(menu?.querySelectorAll('[role="menuitem"]')).toHaveLength(6)
     expect(chevron.getAttribute('aria-expanded')).toBe('true')
     expect(chevron.getAttribute('aria-controls')).toBe('prks-create-menu')
     expect(menu?.getAttribute('aria-labelledby')).toBe('prks-ribbon-new-more')
@@ -298,7 +328,7 @@ describe('app chrome presentation', () => {
     expect(document.activeElement?.getAttribute('data-create-id')).toBe('new-file')
 
     await pressOn(document.activeElement, 'ArrowUp')
-    expect(document.activeElement?.getAttribute('data-create-id')).toBe('new-group')
+    expect(document.activeElement?.getAttribute('data-create-id')).toBe('import')
     await pressOn(document.activeElement, 'ArrowDown')
     expect(document.activeElement?.getAttribute('data-create-id')).toBe('new-file')
     await pressOn(document.activeElement, 'ArrowDown')

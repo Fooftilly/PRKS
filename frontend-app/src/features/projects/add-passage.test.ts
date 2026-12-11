@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resetPrksQueryClientForTests } from '../../query/client'
 import { addPassageToProject } from './add-passage'
 import { ProjectCatalogUnavailable, type ProjectRecords } from './records'
-import { NOW } from './test-support/page'
+import { NOW, detail, fakeServer, flush } from './test-support/page'
 import { fakeQueue } from './test-support/queue'
 
 const CAPTURE = {
@@ -20,6 +20,7 @@ function records(list: () => Promise<unknown[]>): ProjectRecords {
 }
 
 afterEach(() => {
+  vi.unstubAllGlobals()
   resetPrksQueryClientForTests()
   delete window.prksOpenResearchPicker
   delete window.prksSync
@@ -51,6 +52,27 @@ describe('Add to Project from the reader', () => {
         page_label_start: '3', page_label_end: '3',
       },
     })
+  })
+
+  it('offers questions inline and queues the chosen role with the capture', async () => {
+    const queue = fakeQueue()
+    fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail(4) }) })
+    const host = document.createElement('div')
+    let dispose: (() => void) | undefined
+    window.prksOpenResearchPicker = vi.fn((options) => {
+      dispose = options.mountChoices?.(host, 'RP-1', 'project', () => options.onClose?.())
+    })
+    const pending = addPassageToProject(CAPTURE, 'Prisms', records(async () => [summary('RP-1', 'Late style')]))
+    await flush()
+    host.querySelector('button')!.click()
+    await flush()
+    expect(queue.rows).toHaveLength(0)
+    const first = host.querySelector('.choice-row')!
+    expect(first.textContent).toContain('What is late style?')
+    first.querySelectorAll('button')[1].click()
+    dispose?.()
+    await expect(pending).resolves.toBe('linked')
+    expect(queue.last('CREATE_PROJECT_LINK').payload).toMatchObject({ project_id: 'RP-1', question_id: 'RQ-1', role: 'supports' })
   })
 
   it('saves nothing when no Project is chosen', async () => {

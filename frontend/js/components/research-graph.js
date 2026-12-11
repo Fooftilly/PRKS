@@ -1519,6 +1519,17 @@
         }
 
         function updateGraphSummary(visible) {
+            // One filtered projection for both presentations, scoped to this pane.
+            if (liveDom && liveDom.dispatchEvent && typeof CustomEvent === 'function') {
+                liveDom.dispatchEvent(new CustomEvent('prks-connections', {
+                    detail: visible && {
+                        nodes: visible.nodes,
+                        edges: visible.edges.map(function (edge) {
+                            return { id: edge.id, source: edge.source, target: edge.target, label: canvasLabelForEdge(edge) };
+                        }),
+                    },
+                }));
+            }
             const empty = queryRole('graph-empty');
             const summary = queryRole('graph-summary');
             if (!empty || !summary) return;

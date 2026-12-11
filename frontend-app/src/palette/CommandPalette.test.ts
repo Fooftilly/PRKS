@@ -59,6 +59,7 @@ describe('command palette dialog', () => {
     pointers.length = 0
     closes = 0
     current = view()
+    delete window.prksWorkspaceSubscribe
     delete window.prksCommandPaletteView
     delete window.prksCommandPaletteSubscribe
     delete window.prksCommandPaletteSetQuery
@@ -98,6 +99,35 @@ describe('command palette dialog', () => {
     }
     mounted.push(mount(CommandPalette, { attachTo: document.body }))
   }
+
+  it('uses the workspace canvas for both the label and action when side panels change', async () => {
+    expect(window.innerWidth).toBeGreaterThan(900)
+    let publishWidth!: (narrowFallback: boolean) => void
+    let stopped = false
+    window.prksWorkspaceSubscribe = (notify) => {
+      publishWidth = (narrowFallback) => notify({ narrowFallback } as Parameters<typeof notify>[0])
+      publishWidth(true)
+      return () => { stopped = true }
+    }
+    install()
+    publish(view({ open: true, rows: [row({ index: 0, label: 'Source', canSplit: true })] }))
+    await settleFocus()
+    const button = document.querySelector<HTMLButtonElement>('.palette-target button')!
+    expect(button.textContent?.trim()).toBe('New tab')
+    button.click()
+    expect(pointers.at(-1)).toMatchObject({ index: 0, ctrlKey: true, altKey: undefined })
+    publishWidth(false)
+    await nextTick()
+    expect(button.textContent?.trim()).toBe('Split')
+    button.click()
+    expect(pointers.at(-1)).toMatchObject({ index: 0, ctrlKey: undefined, altKey: true })
+    publishWidth(true)
+    await nextTick()
+    expect(button.textContent?.trim()).toBe('New tab')
+    publish(view())
+    await nextTick()
+    expect(stopped).toBe(true)
+  })
 
   it('keeps the dialog hidden until the engine opens it', async () => {
     install()

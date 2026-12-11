@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { PrksApiError } from '../../api/http'
 import { processingItemRow } from '../../api/processing-items.fixtures'
 import type { ProcessingItemImported } from '../../api/processing-items'
 import ProcessingQueueRoute from './ProcessingQueueRoute.vue'
@@ -34,6 +35,63 @@ function fields(wrapper: ReturnType<typeof mount>) {
 }
 
 describe('Processing queue page', () => {
+  for (const outcome of ['saved', 'failed', 'edited'] as const) {
+    it('imports only a successfully saved, unchanged draft (' + outcome + ')', async () => {
+      const { api } = deferredImports()
+      let complete!: (item: ReturnType<typeof processingItemRow>) => void
+      const update = new Promise<ReturnType<typeof processingItemRow>>((resolve) => { complete = resolve })
+      vi.mocked(api.update).mockImplementation(async () => {
+        if (outcome === 'failed') throw new Error('Update refused')
+        return update
+      })
+      const wrapper = mount(ProcessingQueueRoute, {
+        props: { queue: new ProcessingQueue(api), folders: [], docTypes: [] },
+      })
+      await flushPromises()
+      const title = wrapper.get('[data-field="title"]')
+      await title.setValue('Revised')
+      const button = wrapper.get('[data-processing-import]')
+      expect(button.text()).toBe('Save and import')
+      await button.trigger('click')
+      expect(api.importOne).not.toHaveBeenCalled()
+      if (outcome === 'edited') await title.setValue('More recent')
+      complete(processingItemRow({ id: 'a', revision: 2, draft: { ...processingItemRow().draft!, title: 'Revised' } }))
+      await flushPromises()
+      expect(api.update).toHaveBeenCalledOnce()
+      expect(api.importOne).toHaveBeenCalledTimes(outcome === 'saved' ? 1 : 0)
+      expect((title.element as HTMLInputElement).value).toBe(outcome === 'edited' ? 'More recent' : 'Revised')
+      wrapper.unmount()
+    })
+  }
+
+  it('keeps a newer draft for review when another tab saves before Save and import completes', async () => {
+    const { api } = deferredImports()
+    const mine = processingItemRow({ id: 'a', revision: 2, draft: { ...processingItemRow().draft!, title: 'Mine' } })
+    const theirs = processingItemRow({ id: 'a', revision: 3, draft: { ...mine.draft!, title: 'Theirs' } })
+    vi.mocked(api.update).mockResolvedValue(mine)
+    vi.mocked(api.importOne).mockImplementation(async (id, choice) => {
+      // The second tab saved while the response to our write was in flight.
+      if (choice && choice.revision !== theirs.revision) {
+        throw new PrksApiError('REVISION_CONFLICT', 409, 'REVISION_CONFLICT', {
+          message: 'The item changed since that revision.', item: theirs,
+        })
+      }
+      return { itemId: id, workId: 'W-other', created: true }
+    })
+    const queue = new ProcessingQueue(api)
+    const wrapper = mount(ProcessingQueueRoute, { props: { queue, folders: [], docTypes: [] } })
+    await flushPromises()
+    await wrapper.get('[data-field="title"]').setValue('Mine')
+    await wrapper.get('[data-processing-import]').trigger('click')
+    await flushPromises()
+    expect(api.importOne).toHaveBeenCalledExactlyOnceWith('a', { revision: 2 })
+    expect(queue.state.imported).toHaveLength(0)
+    expect(queue.state.items[0].revision).toBe(3)
+    expect(wrapper.text()).toContain('The item changed since that revision.')
+    expect((wrapper.get('[data-field="title"]').element as HTMLInputElement).value).toBe('Theirs')
+    wrapper.unmount()
+  })
+
   for (const mode of ['single', 'batch'] as const) {
     it(`locks a draft's fields while its ${mode} import is in flight`, async () => {
       const { api, finish } = deferredImports()

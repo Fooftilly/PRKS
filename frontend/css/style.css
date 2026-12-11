@@ -57,8 +57,9 @@
 
 /* 01 Tokens */
 :root {
-    --bg-color: #eef2f6;
-    --surface: #f8fafc;
+    --bg-color: #ffffff;
+    --surface: #ffffff;
+    --cover-mat: #f4f2eb;
     --surface-muted: #f1f5f9;
     --surface-inset: #eef2f6;
     --surface-selected: color-mix(in srgb, var(--accent) 12%, var(--surface));
@@ -165,6 +166,7 @@
 
 @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
+        --cover-mat: var(--surface-muted);
         --bg-color: #101827;
         --surface: #1f2937;
         --surface-muted: #131d2b;
@@ -192,6 +194,7 @@
 }
 
 :root[data-theme="dark"] {
+    --cover-mat: var(--surface-muted);
     --bg-color: #101827;
     --surface: #1f2937;
     --surface-muted: #131d2b;
@@ -1667,7 +1670,7 @@ body.prks-workspace-dragging * {
     flex-wrap: wrap;
     min-width: 0;
     overflow-wrap: anywhere;
-    font-size: var(--text-xl);
+    font-size: clamp(var(--text-xl), 2vw, var(--text-2xl));
     font-weight: var(--weight-bold);
     line-height: var(--line-compact);
     color: var(--text-primary);
@@ -2491,6 +2494,179 @@ body.prks-workspace-dragging * {
 }
 
 /* 11 Application shell */
+/* Quick destinations share the sidebar route catalog. The full tree remains in the drawer. */
+.prks-quick-nav,
+.ribbon-shortcut.prks-btn {
+    display: none;
+}
+
+@container prks-main (min-width: 940px) {
+    .ribbon-shortcut.prks-btn {
+        display: inline-flex;
+    }
+}
+
+.ribbon-brand,
+#app-container .ribbon-rail-toggle {
+    display: none;
+}
+
+/* A desktop reader can trade the full tree for the same rail used on tablets. */
+@media (min-width: 901px) {
+    html:not(.prks-force-mobile) #app-container:not(.app-container--tiled) .ribbon-rail-toggle {
+        display: inline-flex;
+    }
+    html:not(.prks-force-mobile) #app-container:not(.app-container--tiled):has(> .prks-quick-nav--compact) #sidebar {
+        display: none;
+    }
+    html:not(.prks-force-mobile) #app-container:not(.app-container--tiled) > .prks-quick-nav--compact {
+        display: flex;
+    }
+    .top-ribbon__center .prks-palette-launch {
+        margin-inline-end: auto;
+    }
+}
+
+@media (max-width: 900px) {
+    /* Navigation and search already live in the rail or bottom bar. Keep
+       one-tap New File, connection status and Details in the top row. */
+    #prks-top-ribbon .ribbon-brand {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-sm);
+        font-weight: var(--weight-bold);
+        color: var(--text-primary);
+        text-decoration: none;
+    }
+    #prks-top-ribbon :is(#prks-mobile-nav-btn, #prks-command-palette-launch, #prks-ribbon-new-more) {
+        display: none;
+    }
+    #prks-top-ribbon #prks-ribbon-new-file .ribbon-btn__label {
+        display: inline;
+    }
+    #prks-top-ribbon .top-ribbon__center {
+        justify-content: flex-end;
+        flex: 1 1 auto;
+    }
+    #prks-top-ribbon :is(.top-ribbon__left, .top-ribbon__right) {
+        flex: 0 0 auto;
+    }
+    #prks-top-ribbon #prks-ribbon-new-file {
+        min-height: 44px;
+    }
+    #prks-top-ribbon { padding-block: 2px; }
+    #prks-top-ribbon + .prks-workspace-tabs-shell { top: 49px; }
+    #app-container > .prks-quick-nav { display: flex; }
+}
+
+.prks-quick-nav {
+    order: -1;
+    flex: 0 0 80px;
+    flex-direction: column;
+    overflow-y: auto;
+    background: var(--text-primary);
+    color: var(--surface);
+    padding-block: var(--space-sm);
+}
+
+.prks-quick-nav > :is(a, .prks-btn) {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: inherit;
+    gap: var(--space-xs);
+    min-height: 64px;
+    height: auto;
+    padding: var(--space-xs);
+    font-size: var(--text-xs);
+    text-decoration: none;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    border: 0;
+}
+
+.prks-quick-nav > :is([aria-current], :hover, :focus-visible) {
+    background: color-mix(in srgb, currentColor 15%, transparent);
+    color: inherit;
+}
+
+.prks-quick-nav .quick-new {
+    background: var(--accent-strong);
+    color: var(--text-inverse);
+}
+
+.prks-quick-nav :focus-visible {
+    outline-offset: -3px;
+}
+
+.prks-quick-nav .rail-settings {
+    margin-top: auto;
+}
+
+@media (max-width: 640px) {
+    #app-container:has(> .prks-quick-nav) {
+        padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    }
+
+    #app-container .prks-quick-nav {
+        position: fixed;
+        inset: auto 0 0;
+        z-index: var(--z-toolbar);
+        flex-direction: row;
+        padding: 0 0 env(safe-area-inset-bottom, 0px);
+        background: var(--surface);
+        color: var(--text-secondary);
+        border-top: 1px solid var(--border);
+    }
+
+    .prks-quick-nav > :is(a, .prks-btn) {
+        flex: 1;
+        min-width: 0;
+    }
+
+    #prks-create-menu {
+        width: calc(100vw - 16px);
+        max-width: none;
+        max-height: min(64dvh, 28rem);
+        overflow-y: auto;
+        background: var(--surface);
+        border-top: 2px solid var(--accent-strong);
+    }
+
+    #prks-create-menu .prks-workspace-menu__item {
+        min-height: 52px;
+        font-size: var(--text-md);
+    }
+
+    .prks-quick-nav > a[aria-current] {
+        color: var(--accent-strong-hover);
+        background: var(--surface-selected);
+    }
+
+    .prks-quick-nav > .rail-only.prks-btn,
+    .prks-quick-nav > a.rail-only,
+    body.prks-bulk-selection-active #app-container .prks-quick-nav {
+        display: none;
+    }
+
+    body.prks-bulk-selection-active #app-container:has(> .prks-quick-nav) {
+        padding-bottom: 0;
+    }
+}
+
+@media (pointer: coarse), (max-width: 900px) {
+    :is(.prks-page-header, .prks-toolbar, .prks-dialog, .prks-settings-workspace, .prks-processing-page,
+        .prks-bulk-toolbar, .prks-bulk-sheet, .person-profile__works-head, .prks-command-palette__panel, .prks-settings-search)
+        :is(.prks-btn, .prks-input, .prks-filter-toggle, .prks-settings-nav__item, .prks-segmented__btn),
+    #prks-create-menu .prks-workspace-menu__item,
+    .work-browse-mode .prks-segmented--normal,
+    .work-browse-mode .prks-segmented--normal .prks-segmented__btn {
+        min-height: 44px;
+    }
+}
+
 /* Sidebar */
 #sidebar {
     width: 250px;
@@ -2693,7 +2869,7 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     color: var(--text-tertiary);
     font-weight: 600;
     letter-spacing: 0.06em;
-    margin: var(--space-md) 0 6px 2px;
+    margin: var(--space-md) 0 6px var(--space-md);
 }
 
 /* Horizontal rules between sidebar category blocks (skip Library) */
@@ -2866,9 +3042,8 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 /* Sidebar category separators — applied directly to the top-level disclosure
    row now that the redundant standalone section headings are gone. */
 .nav-menu > li.nav-disclosure--section-break {
-    border-top: 1px solid var(--border);
-    margin-top: var(--space-lg);
-    padding-top: var(--space-md);
+    margin-top: var(--space-xs);
+    padding-top: var(--space-xs);
 }
 
 /* Files for Processing — separate from My Progress status filters */
@@ -4461,11 +4636,79 @@ a.tag {
 
 /* Work browse collections: cards (default grid) or compact list. Mode is a
    parent class so switching density never re-fetches or rebuilds card HTML. */
+.work-browse-collection {
+    container: collection / inline-size;
+}
+
+.work-browse-collection--cards.card-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 212px), 1fr));
+    gap: var(--space-lg);
+}
+
+.work-browse-collection--cards .project-card--work-card:hover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+}
+.work-browse-collection--cards .project-card--work-card {
+    padding: 0;
+    gap: 0;
+}
+
+.work-browse-collection--cards .work-card__body {
+    padding: var(--space-md);
+    flex: 1;
+}
+
+.work-browse-collection--cards .work-card__thumb--pdf {
+    aspect-ratio: 5 / 4;
+    background: var(--cover-mat, var(--surface-muted));
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    padding: var(--space-md);
+}
+
+.work-browse-collection--cards .work-card__thumb--pdf img {
+    background: transparent;
+    border: 0;
+}
+
 .work-browse-collection--list {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 0;
+    border-top: 1px solid var(--border);
 }
+
+.work-browse-collection--list .project-card.project-card--work-card {
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    padding: var(--space-sm);
+    gap: var(--space-lg);
+}
+
+@container collection (min-width: 580px) {
+    .work-browse-collection--list .work-card__link .work-card__body {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(12rem, 34%);
+        align-content: center;
+        column-gap: var(--space-lg);
+    }
+
+    .work-browse-collection--list .work-card__body > :not(.work-card__badges) {
+        grid-column: 1;
+    }
+
+    .work-browse-collection--list .work-card__badges {
+        grid-column: 2;
+        grid-row: 1 / span 3;
+        align-self: center;
+        margin: 0;
+    }
+}
+
+.person-profile__work-card-wrap { position: relative; min-width: 0; }
+.person-profile__work-card-wrap .project-card { height: 100%; }
+.person-profile__card-unlink { position: absolute; top: var(--space-xs); right: var(--space-xs); background: var(--surface); }
 
 .work-browse-mode {
     flex-shrink: 0;
@@ -4641,11 +4884,56 @@ a.tag {
     content: "Unavailable";
 }
 
+/* A missing scan still has a title. Keep the failure label distinct from
+   a record without a file in the compact list. */
 .work-browse-collection--list .work-card__thumb--empty::before,
 .work-browse-collection--list .work-card__thumb--error::before {
-    margin: 2px;
+    margin: 1px;
     font-size: var(--text-2xs);
-    letter-spacing: 0.04em;
+    letter-spacing: -0.02em;
+    text-align: center;
+    overflow-wrap: anywhere;
+    line-height: var(--line-compact);
+}
+.work-browse-collection--cards .work-card__thumb--pdf[data-cover-title]:is(.work-card__thumb--empty, .work-card__thumb--error)::after {
+    content: attr(data-cover-title);
+    position: absolute;
+    inset: 7% 26% 20%;
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    padding: 12% 5% 0;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-inline-start: 4px solid var(--accent);
+    color: var(--text-primary);
+    text-align: center;
+    font: 500 var(--text-md)/1.25 Georgia, serif;
+    overflow-wrap: anywhere;
+}
+.work-browse-collection--cards .work-card__thumb--pdf[data-cover-title]:is(.work-card__thumb--empty, .work-card__thumb--error)::before {
+    inset: 80% 0 0;
+    margin: 0;
+    border: none;
+    background: none;
+    font-size: var(--text-2xs);
+}
+.prks-folder-detail__files-header .page-header__title-row {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    gap: var(--space-sm);
+}
+.prks-folder-detail__files-header .folder-file-search {
+    flex: 1 1 12rem;
+    min-width: 0;
+    max-width: 30rem;
+    margin-inline-end: auto;
+}
+.prks-folder-detail__main:has(.work-browse-collection--cards) .prks-folder-detail__header h2 {
+    font-family: Georgia, serif;
+    font-size: clamp(1.6rem, 2.2vw, 2.15rem);
+    font-weight: 500;
 }
 
 /* Hover/focus quick preview — larger copy of the same thumb asset. */
@@ -4830,8 +5118,10 @@ a.tag {
     right: 16px;
 }
 
+.status-badge.Not\.Started,
 .status-badge.Not.Started { background-color: var(--status-not-started); color: var(--status-not-started-text); }
 .status-badge.Planned { background-color: var(--status-planned); color: var(--status-planned-text); }
+.status-badge.In\.Progress,
 .status-badge.In.Progress { background-color: var(--status-progress); color: var(--status-progress-text); }
 .status-badge.Completed { background-color: var(--status-completed); color: var(--status-completed-text); }
 .status-badge.Paused { background-color: var(--status-paused); color: var(--status-paused-text); }
@@ -5592,9 +5882,17 @@ a.tag {
     white-space: nowrap;
 }
 
+.prks-folder-library__tabs .prks-tab {
+    flex: 0 1 auto;
+    font-size: var(--text-sm);
+    padding-inline: var(--space-md);
+}
+.prks-folder-library__tabs .prks-tab.is-active {
+    background: var(--surface-selected);
+}
 .prks-folder-library__tabs {
-    margin-bottom: var(--space-sm);
-    padding: 0 4px;
+    margin-bottom: var(--space-md);
+    padding: 0;
     flex-shrink: 0;
 }
 
@@ -5643,6 +5941,19 @@ a.tag {
     scrollbar-color: var(--border) transparent;
 }
 
+.prks-folder-library .prks-folder-library__scroll {
+    border: none;
+    border-top: 1px solid var(--border);
+}
+.prks-folder-library .prks-folder-tree__row {
+    min-height: 54px;
+}
+.prks-folder-library .prks-folder-tree__icon {
+    color: var(--accent-strong);
+}
+.prks-folder-library .prks-folder-tree__meta {
+    font-size: var(--text-sm);
+}
 .prks-folder-library__scroll::-webkit-scrollbar {
     width: 6px;
 }
@@ -7277,9 +7588,28 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
    Without min-height: 0 the root stays content-sized and the modal clips it. */
 #prks-settings-root {
     display: flex;
+    flex-direction: column;
     flex: 1 1 auto;
     min-height: 0;
 }
+.prks-settings-search {
+    padding: var(--space-sm) var(--space-md);
+    border-bottom: 1px solid var(--border);
+}
+
+.prks-settings-results {
+    display: grid;
+    overflow: auto;
+    max-height: 30dvh;
+}
+
+.prks-settings-results .prks-btn {
+    justify-content: flex-start;
+    white-space: normal;
+    text-align: start;
+    height: auto;
+}
+
 .prks-settings-workspace {
     display: flex;
     flex: 1 1 auto;
@@ -7426,6 +7756,18 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .prks-bibtex-export-toggles > .prks-setting-row .prks-setting-row__text {
     min-width: 0;
 }
+
+#prks-settings-panel-reading .prks-setting-row {
+    align-items: center;
+    padding-block: var(--space-md);
+    border-bottom: 1px solid var(--border);
+}
+
+#prks-settings-panel-reading .prks-setting-row__label {
+    font-size: var(--text-md);
+    font-weight: var(--weight-semibold);
+}
+
 @media (max-width: 520px) {
     .prks-bibtex-export-toggles {
         grid-template-columns: 1fr;
@@ -7814,6 +8156,15 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     padding: 0;
     color: var(--text-tertiary);
 }
+.work-browse-mode .prks-segmented--normal.prks-segmented--icons .prks-segmented__btn {
+    width: auto;
+    padding-inline: var(--space-sm);
+    gap: var(--space-xs);
+}
+@container prks-main (max-width: 480px) {
+    .work-browse-mode .prks-segmented__btn-label { display: none; }
+    .work-browse-mode .prks-segmented__btn { min-width: 44px; }
+}
 .prks-segmented--icons .prks-segmented__btn-icon {
     display: inline-flex;
 }
@@ -7822,6 +8173,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     background: var(--hover-overlay);
     color: var(--text-primary);
 }
+.prks-segmented--normal .prks-segmented__btn[aria-pressed="true"],
 .prks-segmented--normal .prks-segmented__btn--active,
 .prks-segmented--normal .prks-segmented__btn--active:hover,
 .prks-segmented--normal.prks-segmented--icons .prks-segmented__btn--active,
@@ -10985,7 +11337,7 @@ button.tag-add-shell__icon:focus-visible {
 .prks-research-picker {
     position: fixed;
     inset: 0;
-    z-index: 80;
+    z-index: var(--z-modal-backdrop);
     background: rgba(15, 15, 18, 0.45);
     display: flex;
     align-items: flex-start;
@@ -11011,6 +11363,25 @@ button.tag-add-shell__icon:focus-visible {
 
 .prks-research-picker__q {
     width: 100%;
+}
+
+.prks-picker-choice {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-sm);
+    padding-block: var(--space-xs);
+}
+
+.prks-picker-choice > div { display: contents; }
+
+.prks-picker-context {
+    max-height: 6em;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    background: var(--surface-muted);
+    padding: var(--space-md);
+    margin: 0;
 }
 
 .prks-research-picker__list {
@@ -11870,7 +12241,8 @@ a.prks-project-link__title:focus-visible {
 
 .person-profile__works-head {
     display: flex;
-    align-items: baseline;
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: space-between;
     gap: var(--space-sm);
     margin: 0 0 var(--space-sm);
@@ -12626,6 +12998,19 @@ html.prks-force-mobile .top-ribbon__center::-webkit-scrollbar {
     }
 }
 
+@media (min-width: 720px) and (max-width: 900px) {
+    .top-ribbon .prks-palette-launch {
+        width: min(35vw, 320px);
+        justify-content: flex-start;
+        padding-inline: var(--space-md);
+    }
+
+    .top-ribbon .prks-palette-launch__label,
+    .top-ribbon .ribbon-btn__label {
+        display: inline;
+    }
+}
+
 @media (min-width: 901px) and (max-width: 1180px) {
     html.prks-force-mobile .top-ribbon {
         margin-left: -18px;
@@ -12639,6 +13024,10 @@ html.prks-force-mobile .top-ribbon .ribbon-btn {
 }
 
 @media (max-width: 600px) {
+    .prks-workspace-tabs-shell {
+        margin-inline: -10px;
+    }
+
     #main-content {
         padding: 0 10px 18px 10px;
     }
@@ -12775,6 +13164,36 @@ html.prks-force-mobile .top-ribbon .ribbon-btn {
     padding: 2px 6px;
 }
 
+.work-browse-collection .work-card__badges .doc-type-badge {
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 0;
+    border: none;
+    font-weight: var(--weight-medium);
+}
+.work-browse-collection .work-card__badges :is(.status-badge, .doc-type-badge) {
+    font-size: var(--text-xs);
+    letter-spacing: normal;
+    text-transform: none;
+}
+.work-browse-collection--cards .work-card__badges {
+    margin-top: auto;
+    padding-top: var(--space-sm);
+}
+.work-browse-collection--cards .work-card__badges-left {
+    flex: 1;
+    justify-content: space-between;
+}
+@container collection (min-width: 760px) {
+    .work-browse-collection--list .work-card__badges-left {
+        display: grid;
+        grid-template-columns: 8rem minmax(4rem, 1fr);
+        justify-items: start;
+    }
+    .work-browse-collection--list .work-card__link .work-card__body {
+        grid-template-columns: minmax(0, 1fr) minmax(19rem, 38%);
+    }
+}
 .page-header--work .doc-type-badge {
     font-size: 0.62rem;
     padding: 2px 6px;
@@ -13178,10 +13597,6 @@ body.prks-bulk-selection-active #main-content {
     gap: var(--space-sm);
 }
 
-.prks-bulk-toolbar__organize {
-    display: none;
-}
-
 .prks-bulk-sheet {
     position: fixed;
     inset: 0;
@@ -13265,7 +13680,6 @@ body.prks-bulk-selection-active #main-content {
     flex-shrink: 0;
 }
 
-.prks-bulk-organize-actions,
 .prks-bulk-cite-actions {
     display: flex;
     flex-direction: column;
@@ -13281,12 +13695,50 @@ body.prks-bulk-selection-active #main-content {
         max-width: none;
     }
 
-    .prks-bulk-toolbar__actions--desktop {
-        display: none;
+    .prks-bulk-toolbar__actions {
+        display: contents;
     }
 
-    .prks-bulk-toolbar__organize {
-        display: inline-flex;
+    .prks-bulk-toolbar {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: var(--space-xs);
+        padding: var(--space-sm);
+    }
+
+    .prks-bulk-toolbar__count,
+    .prks-bulk-toolbar [data-bulk-select-all],
+    .prks-bulk-toolbar [data-bulk-clear],
+    .prks-bulk-toolbar [data-bulk-exit] {
+        grid-row: 1;
+    }
+
+    .prks-bulk-toolbar .prks-btn,
+    .prks-bulk-toolbar__count {
+        font-size: var(--text-sm);
+        min-width: 0;
+        padding-inline: 2px;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .prks-bulk-sheet__panel {
+        padding: var(--space-lg);
+    }
+
+    .prks-bulk-sheet .prks-segmented--status {
+        flex-wrap: wrap;
+        width: 100%;
+    }
+
+    .prks-bulk-sheet .prks-segmented--status .prks-segmented__btn {
+        flex: 1 0 30%;
+        min-height: 44px;
+        white-space: normal;
+    }
+
+    body.prks-bulk-selection-active #main-content {
+        padding-bottom: calc(9rem + env(safe-area-inset-bottom, 0px));
     }
 
     .work-card__checkbox {

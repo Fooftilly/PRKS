@@ -248,10 +248,10 @@ export interface ProcessingImportChoice {
   tagIds: readonly string[]
 }
 
-export async function importProcessingItem(id: string, chosen?: ProcessingImportChoice): Promise<ProcessingItemImported> {
-  const body = JSON.stringify(chosen
+export async function importProcessingItem(id: string, chosen?: ProcessingImportChoice | { revision: number }): Promise<ProcessingItemImported> {
+  const body = JSON.stringify(chosen && 'targetFolderId' in chosen
     ? { revision: chosen.revision, target_folder_id: chosen.targetFolderId, person_ids: chosen.personIds, tag_ids: chosen.tagIds }
-    : {})
+    : { revision: chosen?.revision })
   const payload = record(await prksApiRequest(itemPath(id, '/import'), { method: 'POST', body, readError: readRefusal }))
   if (!payload || !text(payload.item_id) || !text(payload.work_id) || typeof payload.created !== 'boolean') {
     throw new ProcessingItemsResponseError('import answer')

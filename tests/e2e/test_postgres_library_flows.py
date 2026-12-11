@@ -212,6 +212,14 @@ class ProcessingQueueTests(unittest.TestCase):
     def card(self, page, filename):
         return page.locator("[data-processing-item-id]", has_text=filename)
 
+    def review(self, page, filename):
+        card = self.card(page, filename).first
+        card.wait_for(state="attached")
+        if not card.is_visible():
+            page.locator(".processing-review__row button", has_text=filename).first.click()
+        card.wait_for()
+        return card
+
     def drop(self, page, filename, data):
         page.evaluate(
             """({ name, bytes }) => {
@@ -239,18 +247,18 @@ class ProcessingQueueTests(unittest.TestCase):
             {"name": "queue-one.pdf", "mimeType": "application/pdf", "buffer": first},
             {"name": "queue-two.pdf", "mimeType": "application/pdf", "buffer": second},
         ])
-        self.card(page, "queue-one.pdf").wait_for()
-        self.card(page, "queue-two.pdf").wait_for()
+        self.review(page, "queue-one.pdf")
+        self.review(page, "queue-two.pdf")
         uploads = page.locator("[data-processing-uploads]")
         self.assertEqual(uploads.locator("li", has_text="Added to the queue.").count(), 2)
 
         # Upload by drop: the same bytes as queue-one.pdf are warned about, not refused.
         self.drop(page, "queue-three.pdf", third)
-        self.card(page, "queue-three.pdf").wait_for()
+        self.review(page, "queue-three.pdf")
         self.drop(page, "queue-one-again.pdf", first)
         uploads.locator('li[data-processing-upload-state="done"]', has_text="queue-one-again.pdf").wait_for()
         self.assertIn("queue-one.pdf", uploads.inner_text())
-        self.card(page, "queue-one-again.pdf").wait_for()
+        self.review(page, "queue-one-again.pdf")
 
         # A failed upload shows its message and never an item.
         page.route("**/api/processing-items", lambda route: route.fulfill(
@@ -279,12 +287,12 @@ class ProcessingQueueTests(unittest.TestCase):
         self.assertEqual(len(release), 1, "the upload never reached the held route")
         release[0].continue_()
         page.unroute("**/api/processing-items")
-        self.card(page, "queue-progress.pdf").wait_for()
+        self.review(page, "queue-progress.pdf")
         self.card(page, "queue-progress.pdf").locator("[data-processing-remove]").click()
         self.card(page, "queue-progress.pdf").wait_for(state="detached")
 
         # Preview: read-only, in the PRKS PDF viewer, from the uploaded bytes.
-        one = self.card(page, "queue-one.pdf").first
+        one = self.review(page, "queue-one.pdf")
         with page.expect_response(lambda r: "/api/processing-items/" in r.url and "/pdf" in r.url) as preview:
             one.locator("[data-processing-preview]").click()
         self.assertIn(preview.value.status, (200, 206))
@@ -309,7 +317,7 @@ class ProcessingQueueTests(unittest.TestCase):
         self.assertEqual(saved.value.json()["draft"]["target_folder_id"], server.ids["folder"])
         page.reload()
         self.open_queue(page)
-        one = self.card(page, "queue-one.pdf").first
+        one = self.review(page, "queue-one.pdf")
         one.wait_for()
         self.assertEqual(one.locator('[data-field="title"]').input_value(), "Queue One Title")
 
@@ -324,7 +332,7 @@ class ProcessingQueueTests(unittest.TestCase):
 
         # Batch import: two selected items, a result each.
         for name in ("queue-two.pdf", "queue-three.pdf"):
-            self.card(page, name).locator("[data-processing-select]").check()
+            self.review(page, name).locator("[data-processing-select]").check()
         page.locator("[data-processing-import-selected]").click()
         page.locator("[data-processing-imported] a", has_text="queue-three.pdf").wait_for()
         page.locator("[data-processing-imported] a", has_text="queue-two.pdf").wait_for()

@@ -1,3 +1,5 @@
+import { h, render } from 'vue'
+import PickerChoices, { type ChoiceList } from './PickerChoices.vue'
 import { t } from '../../i18n'
 import type { LinkTarget, LinkTargetType, ProjectDetail } from '../../api/projects'
 import { excerpt, pageReference, type PassageRow } from '../passages/model'
@@ -96,16 +98,12 @@ export function passageLabel(row: Pick<PassageRow, 'title' | 'quote'>): string {
   return row.title || excerpt(row.quote, 80)
 }
 
-/** The Work itself first, then each of its Passages. */
-export function workPassageItems(workId: string, workTitle: string, passages: readonly PassageRow[]): PickerItem[] {
-  return [
-    { ...item('work', workId, workTitle), kind: t('projects.link.wholeWork') },
-    ...passages.map((row) => ({
-      ...item('passage', row.id, passageLabel(row), `${row.quote} ${row.page_label_start}`),
-      kind: pageReference(row),
-      passage: passagePlace(row, workTitle),
-    })),
-  ]
+export function workPassageItems(workTitle: string, passages: readonly PassageRow[]): PickerItem[] {
+  return passages.map((row) => ({
+    ...item('passage', row.id, passageLabel(row), `${row.quote} ${row.page_label_start}`),
+    kind: pageReference(row),
+    passage: passagePlace(row, workTitle),
+  }))
 }
 
 async function settled(read: (() => Promise<unknown>) | undefined): Promise<unknown> {
@@ -140,6 +138,12 @@ export async function loadPickerCatalogs(): Promise<PickerCatalogs> {
 export function pickRecord<T extends { id: string; label: string; kind: string; pickType: string; haystack: string }>(
   title: string,
   items: readonly T[],
+  choices?: {
+    type: string
+    label: string
+    context?: string
+    load: (parent: T, select: (item: T) => void) => Promise<ChoiceList>
+  },
 ): Promise<T | null> {
   const open = window.prksOpenResearchPicker
   if (typeof open !== 'function') return Promise.resolve(null)
@@ -147,6 +151,21 @@ export function pickRecord<T extends { id: string; label: string; kind: string; 
     open({
       title,
       items: () => [...items],
+      context: choices?.context,
+      mountChoices(host, id, type, close) {
+        if (!choices || choices.type !== type) return
+        const parent = items.find((entry) => entry.id === id && entry.pickType === type)
+        if (!parent) return
+        render(h(PickerChoices, {
+          label: choices.label,
+          parent: parent.label,
+          load: () => choices.load(parent, (choice) => {
+            resolve(choice)
+            close()
+          }),
+        }), host)
+        return () => render(null, host)
+      },
       onPick: (id, pickType) => {
         const chosen = items.find((entry) => entry.id === id && (!pickType || entry.pickType === pickType))
         resolve(chosen ?? null)
