@@ -395,7 +395,7 @@ interface PrksClassicGlobals {
   prksReleaseWorkThumbPreview?: (root: ParentNode | null) => void
   prksReleaseLazyWorkThumbs?: (root: ParentNode | null) => void
   /** `returnFocus` names the opener when it no longer holds focus (a busy button). */
-  openModal?: (id: string, options?: { returnFocus?: HTMLElement | null }) => void
+  openModal?: (id: string, options?: { returnFocus?: HTMLElement | null; personId?: string }) => void
   __prksFolderDashboardState?: {
     vueOwned?: boolean
     container?: HTMLElement | null
@@ -715,6 +715,8 @@ interface PrksClassicGlobals {
   prksIsSmallScreen?: unknown
   prksLayoutAnnotationDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksLibraryEpochHeaders?: () => Promise<Record<string, string>>
+  /** Captured when opening Link file, before the role form reads its catalogues. */
+  __prksRoleModalOrigin?: { personId?: string } | null
   prksLinkPersonFromRoleModal?: (input: {
     person_id: string
     work_id: string

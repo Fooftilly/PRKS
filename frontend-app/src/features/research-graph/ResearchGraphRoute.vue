@@ -103,6 +103,7 @@ onBeforeUnmount(() => {
     </div>
     <div
       :id="chrome?.resultsId || undefined"
+      v-show="!list"
       class="research-graph__find-results"
       role="listbox"
       hidden
@@ -179,7 +180,7 @@ onBeforeUnmount(() => {
       </div>
       <PrksButton v-if="links.length > limit" @click="limit += 40">{{ t('common.action.loadMore') }}</PrksButton>
     </div>
-    <div data-prks-role="graph-body" :class="{ 'graph-map-hidden': list && projection }">
+    <div data-prks-role="graph-body" :class="{ 'graph-list-active': list && projection }">
       <PrksInlineMessage v-if="graphUnavailable" status>{{ t('graph.unavailable') }}</PrksInlineMessage>
       <template v-else>
         <div class="research-graph__stage" data-prks-role="graph-stage">
@@ -211,7 +212,10 @@ onBeforeUnmount(() => {
   .research-graph__toolbar .prks-segmented__btn { min-height: 44px; }
 }
 
-.graph-map-hidden {
+.research-graph > .graph-list-active[data-prks-role="graph-body"] {
+  flex: 0 0 auto;
+}
+.graph-list-active .research-graph__stage {
   position: absolute;
   visibility: hidden;
   pointer-events: none;

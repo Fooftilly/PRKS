@@ -113,6 +113,23 @@ describe('Folder detail route bridge', () => {
     expect(calls).toEqual([])
   })
 
+  it('filters files by author or title without changing the folder', async () => {
+    const mainHost = host()
+    const files = [{ id: 'one', title: 'Faust', author_text: 'Goethe' }, { id: 'two', title: 'The Tempest' }]
+    window.prksEffectiveFolderDetailWorks = () => files
+    presentFolderDetail({
+      owner: owner(), host: mainHost, folder: { id: 'f', title: 'Plays', works: files, children: [] },
+      preserveWorkspace: false, generation: 1, shell: true,
+    })
+    const field = mainHost.querySelector<HTMLInputElement>('.folder-file-search')!
+    for (const [query, expected] of [['goethe', 'one'], ['tempest', 'two'], ['missing', ''], ['', 'one,two']]) {
+      field.value = query
+      field.dispatchEvent(new Event('input'))
+      await nextTick()
+      expect(Array.from(mainHost.querySelectorAll<HTMLElement>('[data-work-id]'), (el) => el.dataset.workId).join(',')).toBe(expected)
+    }
+  })
+
   it('keeps a retained hierarchy shell and drops a stale generation', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)

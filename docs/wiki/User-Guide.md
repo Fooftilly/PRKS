@@ -31,6 +31,8 @@ PRKS keeps source identity separate from descriptive metadata. Video identity in
 
 **Cards** shows covers and **List** lines up file details for comparison. Switching views preserves the selection and filters. The layout is shared with linked files on a person’s profile.
 
+On desktop, use **Collapse navigation** beside the search box to give the library more room. Use **Expand navigation** or **More** to bring back the full sidebar. Inside a folder, **Search files** filters the current folder by title, author, year or type. Clear the search to see all its files again.
+
 On a phone, use the bottom buttons for Library, Search, New, Projects and More. On a tablet, the same destinations sit on the left. More opens the full navigation drawer. Search in Settings jumps to a category or control without changing its value.
 
 Folders provide the main hierarchical organization for the library. Browse surfaces also include Progress, File types, Recently opened, Recently added, search results, and Saved Views.

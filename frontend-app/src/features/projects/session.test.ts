@@ -1413,7 +1413,7 @@ describe('Research Projects session', () => {
     window.prksOfflineWorksBrowseFetch = vi.fn(async () => ({ value: [{ id: 'W-2', title: 'Doktor Faustus' }] }))
     const passage = {
       id: 'PS-1', work_id: 'W-2', asset_id: 'AS-1', source_state: 'current', page_index_start: 4, page_index_end: 4,
-      page_label_start: '3', page_label_end: '3', quote: 'the devil speaks', capture_method: 'pdf_text', title: '',
+      page_label_start: '3', page_label_end: '3', quote: 'the devil speaks', capture_method: 'pdf_text', title: 'Coda',
       revision: 0,
     }
     window.prksReadWorkPassages = vi.fn(async () => ({ value: [passage] }))
@@ -1429,6 +1429,7 @@ describe('Research Projects session', () => {
     expect(window.prksReadWorkPassages).not.toHaveBeenCalled()
     host.querySelector('button')!.click()
     await flush()
+    expect(host.textContent).toContain('Coda')
     expect(host.textContent).toContain('the devil speaks')
     host.querySelector<HTMLButtonElement>('.choice-row button')!.click()
     dispose?.()
@@ -1436,9 +1437,9 @@ describe('Research Projects session', () => {
     const link = queue.last('CREATE_PROJECT_LINK')
     expect(link.payload).toMatchObject({ role: 'supports', target: { type: 'passage', id: 'PS-1' } })
     expect(link.local_context).toEqual({
-      label: 'the devil speaks',
+      label: 'Coda',
       passage: {
-        title: '', quote: 'the devil speaks', work_id: 'W-2', work_title: 'Doktor Faustus', asset_id: 'AS-1', asset_primary: false,
+        title: 'Coda', quote: 'the devil speaks', work_id: 'W-2', work_title: 'Doktor Faustus', asset_id: 'AS-1', asset_primary: false,
         asset_state: 'active', source_sha256: null, source_state: 'current',
         page_index_start: 4, page_index_end: 4, page_label_start: '3', page_label_end: '3',
       },

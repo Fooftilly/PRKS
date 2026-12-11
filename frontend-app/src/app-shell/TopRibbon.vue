@@ -6,7 +6,7 @@ import PrksIconButton from '../components/PrksIconButton.vue'
 import { CREATE_ACTIONS, paletteShortcutHint, syncQueueLabel, useAppChrome } from './chrome'
 import { t } from '../i18n'
 import { promptProject } from '../features/projects/intents'
-import { LIBRARY_LINKS, PROJECTS_LINK, PEOPLE_INDEX, PROCESSING_LINK, navLinkLabel } from './catalog'
+import { LIBRARY_LINKS, PROJECTS_LINK, PEOPLE_INDEX, PROCESSING_LINK, RESEARCH_LINKS, ORGANIZE_LINKS, navLinkLabel } from './catalog'
 import type { CreateAction } from './chrome'
 import ShellIcon from './ShellIcon.vue'
 
@@ -41,7 +41,16 @@ function newFile(event: MouseEvent): void {
   window.openModal?.('work-modal', { returnFocus: event.currentTarget as HTMLElement })
 }
 
-const shortcuts = [LIBRARY_LINKS[1], LIBRARY_LINKS[2], PEOPLE_INDEX, PROCESSING_LINK]
+const shortcuts = [LIBRARY_LINKS[1], LIBRARY_LINKS[2], PEOPLE_INDEX, RESEARCH_LINKS[3], ORGANIZE_LINKS[0], PROCESSING_LINK]
+const compact = ref(false)
+const railLabel = computed(() => compact.value ? t('shell.nav.expand') : t('shell.nav.collapse'))
+function moreNavigation(): void {
+  if (compact.value && window.matchMedia('(min-width: 901px)').matches) compact.value = false
+  else toggleSidebar()
+}
+function settings(): void {
+  window.openModal?.('settings-modal')
+}
 const mobileTrigger = ref<HTMLElement | null>(null)
 let pending: CreateAction | null = null
 
@@ -55,8 +64,9 @@ function onSelect(action: CreateAction): void {
 }
 
 function createProject(): void {
-  const owner = window.prksGetFocusedTabContext?.()
-  const still = () => window.prksGetFocusedTabContext?.() === owner
+  const owner = window.prksGetFocusedTabContext?.() as { generation?: number; destroyed?: boolean } | null | undefined
+  const generation = owner?.generation
+  const still = () => window.prksGetFocusedTabContext?.() === owner && !owner?.destroyed && owner?.generation === generation
   void promptProject(still, (hash) => window.prksNavigate?.(hash))
 }
 
@@ -120,6 +130,11 @@ function openSyncDiagnostics(): void {
 
 <template>
   <div class="top-ribbon__left">
+    <PrksIconButton class="ribbon-rail-toggle" variant="ghost" :label="railLabel" :title="railLabel"
+      aria-controls="sidebar" :aria-expanded="!compact" @click="compact = !compact">
+      <ShellIcon :name="compact ? 'panel-left-open' : 'panel-left-close'" size="ribbon" />
+    </PrksIconButton>
+    <a href="#/folders" class="ribbon-brand"><img :src="'/logo.svg'" alt="" width="26" height="26">PRKS</a>
     <PrksIconButton
       id="prks-mobile-nav-btn"
       variant="ghost"
@@ -255,7 +270,7 @@ function openSyncDiagnostics(): void {
     </PrksIconButton>
   </div>
   <Teleport v-if="hasShell" to="#app-container">
-    <nav class="prks-quick-nav" :aria-label="t('shell.navigation')">
+    <nav class="prks-quick-nav" :class="{ 'prks-quick-nav--compact': compact }" :aria-label="t('shell.navigation')">
       <a href="#/folders" :aria-current="chrome.activeHref === '#/folders' ? 'page' : undefined">
         <ShellIcon name="folder" size="nav" />{{ t('shell.nav.library') }}
       </a>
@@ -270,7 +285,10 @@ function openSyncDiagnostics(): void {
         :aria-current="chrome.activeHref === link.href ? 'page' : undefined">
         <ShellIcon :name="link.icon" size="nav" />{{ navLinkLabel(link) }}
       </a>
-      <PrksButton variant="ghost" aria-controls="sidebar" :aria-expanded="chrome.sidebarOpen" @click="toggleSidebar">
+      <PrksButton variant="ghost" class="rail-only rail-settings" @click="settings">
+        <ShellIcon name="settings" size="nav" />{{ t('shell.nav.settings') }}
+      </PrksButton>
+      <PrksButton variant="ghost" aria-controls="sidebar" :aria-expanded="chrome.sidebarOpen" @click="moreNavigation">
         <ShellIcon name="menu" size="nav" />{{ t('shell.ribbon.more') }}
       </PrksButton>
     </nav>

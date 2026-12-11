@@ -169,6 +169,7 @@ onMounted(() => {
     </ul>
     <PrksInlineMessage v-if="state.loadError()" tone="error" status data-processing-load-error>{{ state.loadError() }}</PrksInlineMessage>
     <div v-if="state.items.length" class="prks-processing-batch">
+      <strong>{{ t('processing.queueLabel') }} · {{ state.items.length }}</strong>
       <label class="meta-row">
         <input type="checkbox" :checked="allSelected" data-processing-select-all @change="selectAll(($event.target as HTMLInputElement).checked)">
         {{ t('processing.queue.selectAll') }}
@@ -296,7 +297,9 @@ onMounted(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-md);
-  margin-block: var(--space-md);
+  margin-block: var(--space-sm);
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-sm);
 }
 
 .prks-processing-uploads,

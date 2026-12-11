@@ -5,7 +5,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import { t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
-import { workCardCollectionFingerprint, workCardThumbOptions, type PrksWorkCardWork } from '../../components/work-card'
+import { workCardCollectionFingerprint, workCardThumbOptions, workCardTitle, workCardCreditText, type PrksWorkCardWork } from '../../components/work-card'
 import FolderTree from '../folder-library/FolderTree.vue'
 import { acceptFolderRows } from '../folder-library/projection'
 import { folderDetailExpandIds, readFolderDetailTreeSnapshot } from '../folder-library/tree'
@@ -90,7 +90,15 @@ const collectionClass = computed(() => {
   return typeof fn === 'function' ? fn() : 'card-grid'
 })
 
-const works = computed(() => props.projection.effectiveWorks as readonly PrksWorkCardWork[])
+const fileQuery = ref('')
+watch(() => folder.value?.id, () => { fileQuery.value = '' })
+const works = computed(() => {
+  const rows = props.projection.effectiveWorks as readonly PrksWorkCardWork[]
+  const query = fileQuery.value.trim().toLocaleLowerCase()
+  if (!query) return rows
+  return rows.filter((work) => [workCardTitle(work), workCardCreditText(work), work.year, work.doc_type]
+    .some((part) => String(part ?? '').toLocaleLowerCase().includes(query)))
+})
 
 function paintMode(): void {
   const host = modeHost.value
@@ -320,9 +328,13 @@ watch(
       <div class="prks-page-header page-header page-header--split prks-folder-detail__files-header">
         <div class="page-header__title-row">
           <h3>{{ t('folders.detail.files') }}</h3>
+          <input v-if="projection.effectiveWorks.length" v-model="fileQuery" type="search"
+            class="prks-input folder-file-search" :aria-label="t('folders.library.searchFiles')"
+            :placeholder="t('folders.library.searchFiles')">
           <div ref="modeHost" data-prks-folder-detail-mode-host style="display: contents"></div>
         </div>
       </div>
+      <PrksInlineMessage v-if="fileQuery.trim() && !works.length" status>{{ t('folders.recent.noMatch') }}</PrksInlineMessage>
       <div :class="collectionClass">
         <PrksWorkCard
           v-for="work in works"

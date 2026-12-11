@@ -208,11 +208,11 @@ async function onSave(): Promise<void> {
 }
 
 function worksLayout(): string {
-  return window.prksWorkBrowseCollectionClass?.('person-profile__works-list') ?? 'person-profile__works-list card-grid'
+  return window.prksWorkBrowseCollectionClass?.() ?? 'card-grid'
 }
 
 function linkFile(event: MouseEvent): void {
-  window.openModal?.('role-modal', { returnFocus: event.currentTarget as HTMLElement })
+  window.openModal?.('role-modal', { returnFocus: event.currentTarget as HTMLElement, personId: props.projection.personId })
 }
 
 function onToggleWorks(): void {
@@ -445,6 +445,7 @@ useWorkCardCollection(worksHost, {
             <div
               v-if="person.works.length"
               ref="worksHost"
+              class="person-profile__works-list"
               :class="worksLayout()"
             >
               <div

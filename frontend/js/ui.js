@@ -559,6 +559,7 @@ function openModal(id, options) {
     // prepares (the role linker's Person or File, an index's create origin).
     if (id === 'role-modal') {
         prksCaptureRoleModalOrigin(openGeneration);
+        if (options?.personId) window.__prksRoleModalOrigin.personId = String(options.personId);
     } else if (id === 'person-modal') {
         if (window.__prksPersonIndexCreateArmed) {
             window.__prksPersonIndexCreateArmed = false;
@@ -5706,7 +5707,7 @@ function prksSegmentedControlHtml(hiddenId, ariaLabel, labels, selectedValue, va
                 return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio" aria-label="${prksEscapeAttr(l)}"${titleAttr}>${iconWrap}<span class="prks-segmented__btn-label">${escapeHtml(l)}</span></button>`;
             }
             if (icons && icons[l] && typeof prksIcon === 'function') {
-                return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio" aria-label="${prksEscapeAttr(shown(l))}" title="${prksEscapeAttr(shown(l))}"><span class="prks-segmented__btn-icon">${prksIcon(icons[l], { size: 'sm' })}</span></button>`;
+                return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio" aria-label="${prksEscapeAttr(shown(l))}" title="${prksEscapeAttr(shown(l))}"><span class="prks-segmented__btn-icon">${prksIcon(icons[l], { size: 'sm' })}</span>${opts.showLabels ? '<span class="prks-segmented__btn-label">' + escapeHtml(shown(l)) + '</span>' : ''}</button>`;
             }
             return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio"${titleAttr}>${escapeHtml(shown(l))}</button>`;
         })

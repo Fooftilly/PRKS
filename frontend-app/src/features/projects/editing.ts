@@ -406,8 +406,8 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
           const passages = await readWorkPassages(work.id)
           if (passages.unread || !stillThere()) throw new Error('Passages unavailable')
           return workPassageItems(work.label, passages.rows).map((item) => ({
-            label: item.kind,
-            detail: item.passage?.quote || item.label,
+            label: [item.label, item.kind].filter(Boolean).join(' · '),
+            detail: item.passage?.quote === item.label ? undefined : item.passage?.quote,
             actions: [{ label: t('projects.linkPassage'), select: () => select(item) }],
           }))
         },

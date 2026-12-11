@@ -689,7 +689,7 @@ body {
 .tab-btn.active,
 .tab-link.active {
     color: var(--text-primary);
-    border-bottom-color: var(--border-strong);
+    border-bottom-color: var(--accent-strong);
     font-weight: var(--weight-semibold);
 }
 
@@ -2506,62 +2506,103 @@ body.prks-workspace-dragging * {
     }
 }
 
-@media (max-width: 900px) {
-    /* The rail or bottom bar already provides navigation, search and creation.
-       Keep the ribbon when it also provides details or a live status cue. */
-    #app-container.app-container--hide-right-panel:has(> .prks-quick-nav)
-        #prks-top-ribbon:not(:has(#prks-connectivity-indicator:not([hidden]), #prks-sync-queue-cue:not([hidden]))) {
+.ribbon-brand,
+#app-container .ribbon-rail-toggle {
+    display: none;
+}
+
+/* A desktop reader can trade the full tree for the same rail used on tablets. */
+@media (min-width: 901px) {
+    html:not(.prks-force-mobile) #app-container:not(.app-container--tiled) .ribbon-rail-toggle {
+        display: inline-flex;
+    }
+    html:not(.prks-force-mobile) #app-container:not(.app-container--tiled):has(> .prks-quick-nav--compact) #sidebar {
         display: none;
     }
-
-    #app-container.app-container--hide-right-panel:has(> .prks-quick-nav)
-        #prks-top-ribbon:not(:has(#prks-connectivity-indicator:not([hidden]), #prks-sync-queue-cue:not([hidden])))
-        + .prks-workspace-tabs-shell {
-        top: 0;
-    }
-
-    .prks-quick-nav {
+    html:not(.prks-force-mobile) #app-container:not(.app-container--tiled) > .prks-quick-nav--compact {
         display: flex;
-        order: -1;
-        flex: 0 0 80px;
-        flex-direction: column;
-        overflow-y: auto;
-        background: var(--text-primary);
-        color: var(--surface);
-        padding-block: var(--space-sm);
     }
+    .top-ribbon__center .prks-palette-launch {
+        margin-inline-end: auto;
+    }
+}
 
-    .prks-quick-nav > :is(a, .prks-btn) {
-        display: flex;
-        flex-direction: column;
+@media (max-width: 900px) {
+    /* Navigation and search already live in the rail or bottom bar. Keep
+       one-tap New File, connection status and Details in the top row. */
+    #prks-top-ribbon .ribbon-brand {
+        display: inline-flex;
         align-items: center;
-        justify-content: center;
-        color: inherit;
-        gap: var(--space-xs);
-        min-height: 64px;
-        height: auto;
-        padding: var(--space-xs);
-        font-size: var(--text-xs);
+        gap: var(--space-sm);
+        font-weight: var(--weight-bold);
+        color: var(--text-primary);
         text-decoration: none;
-        text-align: center;
-        white-space: normal;
-        overflow-wrap: anywhere;
-        border: 0;
     }
+    #prks-top-ribbon :is(#prks-mobile-nav-btn, #prks-command-palette-launch, #prks-ribbon-new-more) {
+        display: none;
+    }
+    #prks-top-ribbon #prks-ribbon-new-file .ribbon-btn__label {
+        display: inline;
+    }
+    #prks-top-ribbon .top-ribbon__center {
+        justify-content: flex-end;
+        flex: 1 1 auto;
+    }
+    #prks-top-ribbon :is(.top-ribbon__left, .top-ribbon__right) {
+        flex: 0 0 auto;
+    }
+    #prks-top-ribbon #prks-ribbon-new-file {
+        min-height: 44px;
+    }
+    #prks-top-ribbon { padding-block: 2px; }
+    #prks-top-ribbon + .prks-workspace-tabs-shell { top: 49px; }
+    #app-container > .prks-quick-nav { display: flex; }
+}
 
-    .prks-quick-nav > :is([aria-current], :hover, :focus-visible) {
-        background: color-mix(in srgb, currentColor 15%, transparent);
-        color: inherit;
-    }
+.prks-quick-nav {
+    order: -1;
+    flex: 0 0 80px;
+    flex-direction: column;
+    overflow-y: auto;
+    background: var(--text-primary);
+    color: var(--surface);
+    padding-block: var(--space-sm);
+}
 
-    .prks-quick-nav .quick-new {
-        background: var(--accent-strong);
-        color: var(--text-inverse);
-    }
+.prks-quick-nav > :is(a, .prks-btn) {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: inherit;
+    gap: var(--space-xs);
+    min-height: 64px;
+    height: auto;
+    padding: var(--space-xs);
+    font-size: var(--text-xs);
+    text-decoration: none;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    border: 0;
+}
 
-    .prks-quick-nav :focus-visible {
-        outline-offset: -3px;
-    }
+.prks-quick-nav > :is([aria-current], :hover, :focus-visible) {
+    background: color-mix(in srgb, currentColor 15%, transparent);
+    color: inherit;
+}
+
+.prks-quick-nav .quick-new {
+    background: var(--accent-strong);
+    color: var(--text-inverse);
+}
+
+.prks-quick-nav :focus-visible {
+    outline-offset: -3px;
+}
+
+.prks-quick-nav .rail-settings {
+    margin-top: auto;
 }
 
 @media (max-width: 640px) {
@@ -2604,6 +2645,7 @@ body.prks-workspace-dragging * {
         background: var(--surface-selected);
     }
 
+    .prks-quick-nav > .rail-only.prks-btn,
     .prks-quick-nav > a.rail-only,
     body.prks-bulk-selection-active #app-container .prks-quick-nav {
         display: none;
@@ -2627,7 +2669,7 @@ body.prks-workspace-dragging * {
 
 /* Sidebar */
 #sidebar {
-    width: 232px;
+    width: 250px;
     background-color: var(--sidebar-bg);
     border-right: 1px solid var(--border);
     display: flex;
@@ -2827,7 +2869,7 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     color: var(--text-tertiary);
     font-weight: 600;
     letter-spacing: 0.06em;
-    margin: var(--space-md) 0 6px 2px;
+    margin: var(--space-md) 0 6px var(--space-md);
 }
 
 /* Horizontal rules between sidebar category blocks (skip Library) */
@@ -2871,7 +2913,8 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 .nav-link.active,
 .nav-link[aria-current="page"] {
     background-color: var(--surface-selected);
-    color: var(--text-primary);
+    box-shadow: inset 3px 0 var(--accent-strong);
+    color: var(--accent-strong-hover);
     font-weight: 600;
 }
 
@@ -4599,10 +4642,14 @@ a.tag {
 }
 
 .work-browse-collection--cards.card-grid {
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 212px), 1fr));
     gap: var(--space-lg);
 }
 
+.work-browse-collection--cards .project-card--work-card:hover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+}
 .work-browse-collection--cards .project-card--work-card {
     padding: 0;
     gap: 0;
@@ -4614,6 +4661,7 @@ a.tag {
 }
 
 .work-browse-collection--cards .work-card__thumb--pdf {
+    aspect-ratio: 5 / 4;
     background: var(--cover-mat, var(--surface-muted));
     border: 0;
     border-bottom: 1px solid var(--border);
@@ -4843,11 +4891,61 @@ a.tag {
     content: "Unavailable";
 }
 
+/* A missing scan still has a title. Keep the failure label distinct from
+   a record without a file, including when the thumbnail is only 48px wide. */
 .work-browse-collection--list .work-card__thumb--empty::before,
 .work-browse-collection--list .work-card__thumb--error::before {
     margin: 2px;
     font-size: var(--text-2xs);
-    letter-spacing: 0.04em;
+    letter-spacing: normal;
+    text-align: center;
+    overflow-wrap: anywhere;
+    line-height: var(--line-compact);
+}
+.work-browse-collection--list .work-card__thumb--error::before {
+    content: "—";
+    font-size: var(--text-lg);
+    border-inline-start: 3px solid var(--border-strong);
+}
+.work-browse-collection--cards .work-card__thumb--pdf[data-cover-title]:is(.work-card__thumb--empty, .work-card__thumb--error)::after {
+    content: attr(data-cover-title);
+    position: absolute;
+    inset: 7% 26% 20%;
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    padding: 12% 5% 0;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-inline-start: 4px solid var(--accent);
+    color: var(--text-primary);
+    text-align: center;
+    font: 500 var(--text-md)/1.25 Georgia, serif;
+    overflow-wrap: anywhere;
+}
+.work-browse-collection--cards .work-card__thumb--pdf[data-cover-title]:is(.work-card__thumb--empty, .work-card__thumb--error)::before {
+    inset: 80% 0 0;
+    margin: 0;
+    border: none;
+    background: none;
+    font-size: var(--text-2xs);
+}
+.prks-folder-detail__files-header .page-header__title-row {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    gap: var(--space-sm);
+}
+.prks-folder-detail__files-header .folder-file-search {
+    flex: 1 1 12rem;
+    min-width: 0;
+    max-width: 30rem;
+    margin-inline-end: auto;
+}
+.prks-folder-detail__main:has(.work-browse-collection--cards) .prks-folder-detail__header h2 {
+    font-family: Georgia, serif;
+    font-size: clamp(1.6rem, 2.2vw, 2.15rem);
+    font-weight: 500;
 }
 
 /* Hover/focus quick preview — larger copy of the same thumb asset. */
@@ -5032,8 +5130,10 @@ a.tag {
     right: 16px;
 }
 
+.status-badge.Not\.Started,
 .status-badge.Not.Started { background-color: var(--status-not-started); color: var(--status-not-started-text); }
 .status-badge.Planned { background-color: var(--status-planned); color: var(--status-planned-text); }
+.status-badge.In\.Progress,
 .status-badge.In.Progress { background-color: var(--status-progress); color: var(--status-progress-text); }
 .status-badge.Completed { background-color: var(--status-completed); color: var(--status-completed-text); }
 .status-badge.Paused { background-color: var(--status-paused); color: var(--status-paused-text); }
@@ -5794,9 +5894,17 @@ a.tag {
     white-space: nowrap;
 }
 
+.prks-folder-library__tabs .prks-tab {
+    flex: 0 1 auto;
+    font-size: var(--text-sm);
+    padding-inline: var(--space-md);
+}
+.prks-folder-library__tabs .prks-tab.is-active {
+    color: var(--accent-strong-hover);
+}
 .prks-folder-library__tabs {
-    margin-bottom: var(--space-sm);
-    padding: 0 4px;
+    margin-bottom: var(--space-md);
+    padding: 0;
     flex-shrink: 0;
 }
 
@@ -5845,6 +5953,19 @@ a.tag {
     scrollbar-color: var(--border) transparent;
 }
 
+.prks-folder-library .prks-folder-library__scroll {
+    border: none;
+    border-top: 1px solid var(--border);
+}
+.prks-folder-library .prks-folder-tree__row {
+    min-height: 54px;
+}
+.prks-folder-library .prks-folder-tree__icon {
+    color: var(--accent-strong);
+}
+.prks-folder-library .prks-folder-tree__meta {
+    font-size: var(--text-sm);
+}
 .prks-folder-library__scroll::-webkit-scrollbar {
     width: 6px;
 }
@@ -8046,6 +8167,15 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     width: var(--control-height-sm);
     padding: 0;
     color: var(--text-tertiary);
+}
+.work-browse-mode .prks-segmented--normal.prks-segmented--icons .prks-segmented__btn {
+    width: auto;
+    padding-inline: var(--space-sm);
+    gap: var(--space-xs);
+}
+@container prks-main (max-width: 480px) {
+    .work-browse-mode .prks-segmented__btn-label { display: none; }
+    .work-browse-mode .prks-segmented__btn { min-width: 44px; }
 }
 .prks-segmented--icons .prks-segmented__btn-icon {
     display: inline-flex;
@@ -11219,7 +11349,7 @@ button.tag-add-shell__icon:focus-visible {
 .prks-research-picker {
     position: fixed;
     inset: 0;
-    z-index: 80;
+    z-index: var(--z-modal-backdrop);
     background: rgba(15, 15, 18, 0.45);
     display: flex;
     align-items: flex-start;
@@ -13046,6 +13176,36 @@ html.prks-force-mobile .top-ribbon .ribbon-btn {
     padding: 2px 6px;
 }
 
+.work-browse-collection .work-card__badges .doc-type-badge {
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 0;
+    border: none;
+    font-weight: var(--weight-medium);
+}
+.work-browse-collection .work-card__badges :is(.status-badge, .doc-type-badge) {
+    font-size: var(--text-xs);
+    letter-spacing: normal;
+    text-transform: none;
+}
+.work-browse-collection--cards .work-card__badges {
+    margin-top: auto;
+    padding-top: var(--space-sm);
+}
+.work-browse-collection--cards .work-card__badges-left {
+    flex: 1;
+    justify-content: space-between;
+}
+@container collection (min-width: 760px) {
+    .work-browse-collection--list .work-card__badges-left {
+        display: grid;
+        grid-template-columns: 8rem minmax(4rem, 1fr);
+        justify-items: start;
+    }
+    .work-browse-collection--list .work-card__link .work-card__body {
+        grid-template-columns: minmax(0, 1fr) minmax(19rem, 38%);
+    }
+}
 .page-header--work .doc-type-badge {
     font-size: 0.62rem;
     padding: 2px 6px;

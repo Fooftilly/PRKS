@@ -102,6 +102,23 @@ describe('Settings navigation', () => {
 })
 
 describe('Settings surface', () => {
+  it('finds lazy password fields before the first Account visit', async () => {
+    installMatchMedia(false)
+    mountSurface()
+    await nextTick()
+    expect(document.getElementById('prks-account-new')).toBeNull()
+    const search = document.querySelector<HTMLInputElement>('.prks-settings-search input')!
+    search.value = 'new password'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    const match = document.querySelector<HTMLButtonElement>('.prks-settings-results button')!
+    expect(match.textContent).toContain('New password')
+    expect(settingsActiveCategory.value).toBe('general')
+    match.click()
+    await nextTick()
+    expect(settingsActiveCategory.value).toBe('account')
+  })
+
   it('finds an inactive preference without changing it or remounting the backup panel', async () => {
     installMatchMedia(true)
     mountSurface()
