@@ -19,6 +19,7 @@ from run_tests import apply_isolated_test_env  # noqa: E402
 apply_isolated_test_env(_PROJECT_DIR)
 
 from backend.web.app import App, served_routes  # noqa: E402
+from backend.web import upload_body  # noqa: E402
 from backend.web.dispatch import BodyRefused, decode_json, read_json_object  # noqa: E402
 from backend.web.http import Headers, Request, Response, accepts_gzip, json_response  # noqa: E402
 from backend.web.routing import Body, Match, NoRoute, Outcome, RouteTable, route  # noqa: E402
@@ -208,6 +209,28 @@ class _Body:
         return None
 
 
+class _FragmentedBody(_Body):
+    def __init__(self, chunks: list[bytes]) -> None:
+        super().__init__(b"".join(chunks))
+        self.chunks = chunks
+        self.reads = 0
+        self.timeouts: list[float] = []
+
+    def read1(self, size: int = -1) -> bytes:
+        self.reads += 1
+        if not self.chunks:
+            return b""
+        chunk = self.chunks.pop(0)
+        if size >= 0 and len(chunk) > size:
+            self.chunks.insert(0, chunk[size:])
+            chunk = chunk[:size]
+        return chunk
+
+    def settimeout(self, value: object) -> None:
+        assert isinstance(value, float)
+        self.timeouts.append(value)
+
+
 def _request(payload: bytes, content_type: str = "application/json") -> Request:
     headers = [("Content-Type", content_type), ("Content-Length", str(len(payload)))]
     return Request("POST", "/api/x", "", Headers(headers), App(), body=_Body(payload))
@@ -224,6 +247,30 @@ class JsonBodyTests(unittest.TestCase):
         read_json_object(request)
         self.assertEqual(request.data, {"a": [1, 2.5, "\U0001f600"]})
         self.assertFalse(request.json_absent)
+
+    def test_fragmented_json_arriving_before_the_deadline_is_read(self) -> None:
+        request = _request(b'{"a": 1}')
+        body = _FragmentedBody([b'{"', b'a":', b" 1}"])
+        request.body = body
+        with mock.patch.multiple(upload_body, UPLOAD_IDLE_SECONDS=5.0, UPLOAD_GRACE_SECONDS=1.0,
+                                 UPLOAD_MIN_BYTES_PER_SECOND=10**12), \
+                mock.patch.object(upload_body.time, "monotonic", side_effect=[10.0, 10.1, 10.2, 10.3]):
+            read_json_object(request)
+        self.assertEqual(request.data, {"a": 1})
+        self.assertEqual(body.reads, 3)
+
+    def test_timely_fragments_cannot_extend_the_json_deadline(self) -> None:
+        request = _request(b"{}")
+        body = _FragmentedBody([b"{", b"}"])
+        request.body = body
+        with mock.patch.multiple(upload_body, UPLOAD_IDLE_SECONDS=5.0, UPLOAD_GRACE_SECONDS=1.0,
+                                 UPLOAD_MIN_BYTES_PER_SECOND=10**12), \
+                mock.patch.object(upload_body.time, "monotonic", side_effect=[10.0, 10.5, 11.1]):
+            self.assertEqual(self.refusal(request),
+                             (400, b'{"error": "request_read_failed", "code": "invalid_request"}'))
+        self.assertEqual(body.reads, 1)
+        self.assertEqual(len(body.timeouts), 1)
+        self.assertLess(body.timeouts[0], 1.0)
 
     def test_no_body_is_an_empty_object(self) -> None:
         request = _request(b"")

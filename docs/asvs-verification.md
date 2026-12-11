@@ -155,7 +155,7 @@ work, owner issue. "TM" points to `threat-model.md`.
 | 2.3.2 | 2 | Verified | Limits enforced (field limits, 50 styles, upload sizes). `tests/pg/test_http_processing.py` | | |
 | 2.3.3 | 2 | Verified | One transaction per command (`library_command`); keyed outcomes; `INV-DURABILITY-*` | | |
 | 2.3.4 | 2 | Verified | Advisory and row locks, epoch fence. `tests/pg/test_http_concurrency.py` | | |
-| 2.4.1 | 2 | Partial | Login and setup limits; bounded wait queue; body limits | No per-user limit for search, thumbnails, image fills, client error reports (TM T-API-4) | #1780 |
+| 2.4.1 | 2 | Partial | Login and setup limits; bounded wait queue; body size limits; idle timeouts and absolute rate deadlines for JSON and upload bodies (`dispatch.read_json_body`, `TimedBody`, `tests/test_web_routing.py`) | No per-user limit for search, thumbnails, image fills, client error reports (TM T-API-4) | #1780 |
 
 ### V3 Web Frontend Security
 

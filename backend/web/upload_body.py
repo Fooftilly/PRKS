@@ -1,8 +1,8 @@
-"""A streamed request body read with an idle timeout and an overall deadline.
+"""A request body read with an idle timeout and an overall deadline.
 
-The PDF uploads (Processing queue, a Work's PDF) and the backup stage read
-their bodies through :class:`TimedBody`, so a stalled or trickling client
-cannot hold a request thread: each read waits at most
+JSON bodies, PDF uploads (Processing queue, a Work's PDF) and the backup stage
+read through :class:`TimedBody`, so a stalled or trickling client cannot hold
+a request thread indefinitely: each read waits at most
 ``UPLOAD_IDLE_SECONDS``, and the whole body must arrive by a deadline set
 from its declared length.
 """

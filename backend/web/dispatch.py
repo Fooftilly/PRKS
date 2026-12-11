@@ -47,6 +47,7 @@ from backend.web.hosts import is_trusted_request_host, json_content_type_allowed
 from backend.web.http import Request, Response, error_response, json_response, reply_response
 from backend.web.routing import REQUEST_KEY_HEADER, Body, Match, Outcome
 from backend.web.static import serve_frontend
+from backend.web.upload_body import TimedBody
 
 if TYPE_CHECKING:
     from backend.domain.request_outcomes import RequestKey
@@ -174,8 +175,9 @@ def read_json_body(request: Request) -> tuple[Any, bool]:
 
     ``absent`` when no ``Content-Length`` or an empty body was sent. Raises
     :class:`BodyRefused` for a missing or other media type (415), a bad or
-    too large ``Content-Length`` (400/413), a failed read or a body that is
-    not JSON (400).
+    too large ``Content-Length`` (400/413), a failed or timed-out read, or a
+    body that is not JSON (400). The whole read has an absolute deadline, so
+    individually timely fragments cannot retain a request worker forever.
     """
     types = request.headers.get_all("Content-Type")
     if len(types) != 1 or not json_content_type_allowed(types[0]):
@@ -194,13 +196,19 @@ def read_json_body(request: Request) -> tuple[Any, bool]:
     if content_length > MAX_JSON_BODY_BYTES:
         raise BodyRefused(_bare_json(413, {"error": "request_too_large"}))
     try:
-        payload = request.body.read(content_length) if content_length else b""
+        timed = TimedBody(request.body, content_length)
+        payload = bytearray()
+        while len(payload) < content_length:
+            chunk = timed.read(content_length - len(payload))
+            if not chunk:
+                break
+            payload.extend(chunk)
     except Exception:
         _invalid_request("request_read_failed")
     if not payload:
         return {}, True
     try:
-        return decode_json(payload), False
+        return decode_json(bytes(payload)), False
     except ValueError:
         _invalid_request("invalid_json")
 

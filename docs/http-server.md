@@ -68,7 +68,10 @@ Uvicorn and with no framework. The `http.server`-shaped handler, its fake
   and starts or stops the server (`run_server`, `start_setup_server`).
 
 **JSON bodies.** The dispatcher reads a JSON route's body once, before the
-route runs. A body that is not a JSON object answers
+route runs. Each chunk has a 30 s idle timeout, and the whole body has an
+absolute monotonic deadline of 60 s grace plus its declared length at 256
+KiB/s; another arriving fragment cannot renew that deadline. A body that is
+not a JSON object answers
 `400 {"error": "JSON object body required", "code": "invalid_request"}`;
 text that is not JSON (including `NaN`, `Infinity`, numbers past the float
 range and lone surrogates) answers `400 {"error": "invalid_json", "code":
