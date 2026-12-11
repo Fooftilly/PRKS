@@ -324,6 +324,33 @@ def publish_reports(root, source, sha, tracked, env, target):
                 shutil.rmtree(stage)
 
 
+def interactive_command() -> list[str] | None:
+    choices = {
+        "1": ("Generate or update all reports", ["update"]),
+        "2": ("Generate or update CodeCharta", ["update", "codecharta"]),
+        "3": ("Generate or update dependency graphs", ["update", "dependencies"]),
+        "4": ("Generate or update Structurizr", ["update", "structurizr"]),
+        "5": ("Open report dashboard", ["open"]),
+        "6": ("Start Structurizr viewer", ["serve"]),
+        "7": ("Show command help", ["--help"]),
+    }
+    print("\nPRKS repository visualization\n")
+    for number, (label, _) in choices.items():
+        print(f"  {number}. {label}")
+    print("  0. Exit\n")
+    while True:
+        try:
+            choice = input("Select an option: ").strip()
+        except EOFError:
+            print()
+            return None
+        if choice == "0":
+            return None
+        if choice in choices:
+            return choices[choice][1]
+        print("Invalid selection. Enter a number from 0 to 7.")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -331,6 +358,14 @@ def main(argv=None):
     refresh.add_argument("target", nargs="?", choices=("all", *TOOLS), default="all")
     commands.add_parser("serve", help="view the latest validated Structurizr model on localhost:8092")
     commands.add_parser("open", help="open the report index")
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv:
+        if not sys.stdin.isatty():
+            parser.error("a command is required without an interactive terminal; see --help")
+        selected = interactive_command()
+        if selected is None:
+            return
+        argv = selected
     args = parser.parse_args(argv)
     root = REPO_ROOT / ".repo-viz"
     if root.is_symlink():

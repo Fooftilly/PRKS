@@ -20,6 +20,16 @@ The download URL follows upstream releases; confirm the installed version. See [
 
 If no virtual environment is present, use python3 instead; no extra Python packages are needed.
 
+Run the launcher with no arguments for an interactive numbered menu:
+
+~~~sh
+./.venv/bin/python scripts/repo_viz.py
+~~~
+
+Choose all reports, one of the three report generators, the report dashboard, the Structurizr viewer, command help, or exit. Each selection runs one action. Invalid selections are prompted again. Exit and end-of-input do not create reports. Without an interactive terminal, specify a command instead of prompting.
+
+Use the explicit commands for direct access or automation:
+
 ~~~sh
 ./.venv/bin/python scripts/repo_viz.py --help
 ./.venv/bin/python scripts/repo_viz.py update --help

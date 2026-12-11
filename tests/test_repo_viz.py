@@ -1,6 +1,8 @@
 """Source-only checks for the optional visualization tool (no external analyzers)."""
 from __future__ import annotations
 
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import os
 from pathlib import Path
 import subprocess
@@ -86,11 +88,14 @@ class RepoVizTests(unittest.TestCase):
 
     def test_snapshot_refuses_analyzer_changes_and_cleans_up(self):
         self.init_source()
+        snapshot: Path | None = None
         with self.assertRaisesRegex(repo_viz.VizError, "changed the source snapshot"):
             with repo_viz.source_snapshot(self.source, self.env) as (source, sha, tracked):
+                snapshot = source
                 (source / "backend/db/schema/001.sql").write_text("unexpected change")
                 repo_viz.check_snapshot(source, sha, self.env, tracked)
-        self.assertFalse(source.exists())
+        assert snapshot is not None
+        self.assertFalse(snapshot.exists())
         self.assertEqual((self.source / "backend/db/schema/001.sql").read_text(), "-- fixture\n")
 
     def test_model_uses_source_revision_and_refuses_missing_links(self):
@@ -130,6 +135,130 @@ class RepoVizTests(unittest.TestCase):
             env = repo_viz.tool_env(self.root)
         self.assertNotIn("PRKS_DATABASE_URL", env)
         self.assertNotIn("GH_TOKEN", env)
+
+
+class RepoVizMenuTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.repo = Path(temp.name).resolve()
+        self.root = self.repo / ".repo-viz"
+        self.env = repo_viz.tool_env(self.root)
+
+    def test_menu_update_choices_use_the_same_update_command(self):
+        for choice, target in (
+            ("1", "all"), ("2", "codecharta"),
+            ("3", "dependencies"), ("4", "structurizr"),
+        ):
+            with (
+                self.subTest(choice=choice),
+                patch.object(repo_viz, "REPO_ROOT", self.repo),
+                patch.object(repo_viz.sys.stdin, "isatty", return_value=True),
+                patch("builtins.input", return_value=choice),
+                patch.object(repo_viz, "tool_env", return_value=self.env),
+                patch.object(repo_viz, "update") as update,
+                redirect_stdout(io.StringIO()),
+            ):
+                repo_viz.main([])
+                update.assert_called_once_with(self.repo, self.root, self.env, target)
+
+    def test_menu_opens_dashboard_or_starts_viewer(self):
+        index = self.root / "reports/index.html"
+        workspace = self.root / "reports/structurizr/latest"
+        workspace.mkdir(parents=True)
+        index.write_text("fixture", encoding="utf-8")
+        (workspace / "workspace.dsl").write_text("fixture", encoding="utf-8")
+        war = self.root / "tools/structurizr.war"
+        for choice in ("5", "6"):
+            with (
+                self.subTest(choice=choice),
+                patch.object(repo_viz, "REPO_ROOT", self.repo),
+                patch.object(repo_viz.sys.stdin, "isatty", return_value=True),
+                patch("builtins.input", return_value=choice),
+                patch.object(repo_viz, "tool_env", return_value=self.env),
+                patch.object(repo_viz, "executable", return_value="xdg-open"),
+                patch.object(repo_viz, "java_command", return_value=["java", "-jar", war]),
+                patch.object(repo_viz, "run") as run,
+                redirect_stdout(io.StringIO()),
+            ):
+                repo_viz.main([])
+                if choice == "5":
+                    run.assert_called_once_with(["xdg-open", index], self.env)
+                else:
+                    run.assert_called_once_with(
+                        ["java", "-Dserver.address=127.0.0.1", "-Dserver.port=8092",
+                         "-jar", war, "local", workspace.resolve()],
+                        self.env, timeout=None,
+                    )
+
+    def test_invalid_choices_are_reprompted_before_dispatch(self):
+        with (
+            patch.object(repo_viz, "REPO_ROOT", self.repo),
+            patch.object(repo_viz.sys.stdin, "isatty", return_value=True),
+            patch("builtins.input", side_effect=["", "8", "invalid", " 2 "]) as prompt,
+            patch.object(repo_viz, "tool_env", return_value=self.env),
+            patch.object(repo_viz, "update") as update,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            repo_viz.main([])
+        self.assertEqual(prompt.call_count, 4)
+        self.assertEqual(output.getvalue().count("Invalid selection"), 3)
+        update.assert_called_once_with(self.repo, self.root, self.env, "codecharta")
+
+    def test_exit_and_eof_do_not_create_local_directory(self):
+        for responses in (["0"], [EOFError()]):
+            with (
+                self.subTest(responses=responses),
+                patch.object(repo_viz, "REPO_ROOT", self.repo),
+                patch.object(repo_viz.sys.stdin, "isatty", return_value=True),
+                patch("builtins.input", side_effect=responses),
+                redirect_stdout(io.StringIO()),
+            ):
+                repo_viz.main([])
+            self.assertFalse(self.root.exists())
+
+    def test_help_from_menu_or_explicit_option_needs_no_tools(self):
+        for args in ([], ["--help"]):
+            with (
+                self.subTest(args=args),
+                patch.object(repo_viz, "REPO_ROOT", self.repo),
+                patch.object(repo_viz.sys.stdin, "isatty", return_value=True),
+                patch("builtins.input", return_value="7") as prompt,
+                redirect_stdout(io.StringIO()) as output,
+                self.assertRaises(SystemExit) as exc,
+            ):
+                repo_viz.main(args)
+            self.assertEqual(exc.exception.code, 0)
+            self.assertIn("usage:", output.getvalue())
+            self.assertIn("update", output.getvalue())
+            self.assertEqual(prompt.call_count, 0 if args else 1)
+            self.assertFalse(self.root.exists())
+
+    def test_noninteractive_no_arguments_fails_without_prompting(self):
+        with (
+            patch.object(repo_viz, "REPO_ROOT", self.repo),
+            patch.object(repo_viz.sys.stdin, "isatty", return_value=False),
+            patch("builtins.input") as prompt,
+            redirect_stderr(io.StringIO()) as output,
+            self.assertRaises(SystemExit) as exc,
+        ):
+            repo_viz.main([])
+        self.assertEqual(exc.exception.code, 2)
+        self.assertIn("interactive terminal", output.getvalue())
+        prompt.assert_not_called()
+        self.assertFalse(self.root.exists())
+
+    def test_explicit_command_does_not_prompt(self):
+        with (
+            patch.object(repo_viz, "REPO_ROOT", self.repo),
+            patch.object(repo_viz.sys.stdin, "isatty", return_value=False),
+            patch("builtins.input") as prompt,
+            patch.object(repo_viz, "tool_env", return_value=self.env),
+            patch.object(repo_viz, "update") as update,
+        ):
+            repo_viz.main(["update", "structurizr"])
+        prompt.assert_not_called()
+        update.assert_called_once_with(self.repo, self.root, self.env, "structurizr")
 
 
 if __name__ == "__main__":
