@@ -1,41 +1,41 @@
 # Optional repository visualizations
 
-This maintainer-only tool does not run PRKS or connect to a Library. It does not install packages, add CI jobs, or change the product's dependencies. All analysis uses a separate clean public PRKS checkout; never point analysis tools at private research data or an ordinary working copy.
+This maintainer-only tool does not run PRKS or connect to a Library. It does not install packages, add CI jobs, or change the product's dependencies. Run the launcher from your existing PRKS checkout, using its Python virtual environment if available. It analyzes a temporary snapshot of the committed Git revision, never the working tree or the private Library.
 
 ## Setup (Linux)
 
-Reuse the existing visualization installation, if present. The default working directory is ~/.local/share/prks-viz (override it with the VIZ environment variable or --root before the command). Install Git, Python, Node.js, npm, Graphviz and a compatible Java runtime through your distribution. The tools used for the initial setup were CodeCharta 2.4.0, dependency-cruiser 18.9.1, TypeScript 5.9.3, Vue compiler 3.5.46 and Structurizr local v2026.10.26. Java 25 works with this setup.
+Use the existing Python virtual environment. The launcher needs only the standard library. Git, Java, npm and Graphviz are independent of the Python environment. Optional tools and reports live in the Git-ignored .repo-viz/ directory in this checkout. Install Git, Python, Node.js, npm, Graphviz and a compatible Java runtime through your distribution. The tools used for the initial setup were CodeCharta 2.4.0, dependency-cruiser 18.9.1, TypeScript 5.9.3, Vue compiler 3.5.46 and Structurizr local v2026.10.26. Java 25 works with this setup.
 
-For a fresh install, create the directory and install the optional tools there, not in the PRKS frontend. Review package installation scripts before approving them. Use the official Structurizr download and verify the distribution before running it.
+For an existing installation, move or copy its tools/ directory into .repo-viz/tools/; do not move the old analysis checkout or reports. For a fresh install, create the directory and install the optional tools there, not in the PRKS frontend. Review package installation scripts before approving them. Use the official Structurizr download and verify the distribution before running it.
 
 ~~~sh
-export VIZ="$HOME/.local/share/prks-viz"
-mkdir -p "$VIZ/tools"
-npm install --prefix "$VIZ/tools" --save-exact codecharta-analysis@2.4.0 dependency-cruiser@18.9.1 typescript@5.9.3 @vue/compiler-sfc@3.5.46
-curl -fL https://download.structurizr.com/structurizr.war -o "$VIZ/tools/structurizr.war"
+mkdir -p .repo-viz/tools
+npm install --prefix .repo-viz/tools --save-exact codecharta-analysis@2.4.0 dependency-cruiser@18.9.1 typescript@5.9.3 @vue/compiler-sfc@3.5.46
+curl -fL https://download.structurizr.com/structurizr.war -o .repo-viz/tools/structurizr.war
 ~~~
 
 The download URL follows upstream releases; confirm the installed version. See [Structurizr](https://docs.structurizr.com/local), [CodeCharta](https://codecharta.com/) and [dependency-cruiser](https://github.com/sverweij/dependency-cruiser).
 
-## Commands (from a PRKS checkout)
+## Commands (from your PRKS checkout)
+
+If no virtual environment is present, use python3 instead; no extra Python packages are needed.
 
 ~~~sh
-python scripts/repo_viz.py --help
-python scripts/repo_viz.py update --help
-python scripts/repo_viz.py update
-python scripts/repo_viz.py update structurizr
-python scripts/repo_viz.py update codecharta
-python scripts/repo_viz.py update dependencies
-python scripts/repo_viz.py update --no-pull
-python scripts/repo_viz.py open
-python scripts/repo_viz.py serve
+./.venv/bin/python scripts/repo_viz.py --help
+./.venv/bin/python scripts/repo_viz.py update --help
+./.venv/bin/python scripts/repo_viz.py update
+./.venv/bin/python scripts/repo_viz.py update structurizr
+./.venv/bin/python scripts/repo_viz.py update codecharta
+./.venv/bin/python scripts/repo_viz.py update dependencies
+./.venv/bin/python scripts/repo_viz.py open
+./.venv/bin/python scripts/repo_viz.py serve
 ~~~
 
-Update fetches master into the separate source checkout and advances it only by fast-forward. With --no-pull it analyzes the current clean revision, including a manually checked-out preview branch. The Structurizr template, documentation and decision summaries are read from that analyzed revision. A revision before this feature was introduced cannot generate the model. Other reports can still be generated independently. The updater refuses untracked/ignored files, tracked symlinks and submodules. It does not delete them.
+Update analyzes the current committed HEAD, including on a feature branch or detached HEAD. It does not fetch, pull, merge, or modify your working files. Pull the repository normally when you want newer source. A short-lived local Git clone shares the existing object store and checks out only committed files; it is removed when generation ends. This retains Git history for CodeCharta without a persistent second clone. A shallow checkout has incomplete history. Dirty edits, ignored and untracked files are excluded. Tracked symlinks, submodules and known local data paths are refused. The model and documentation come from the analyzed revision. This does not sandbox the installed analyzers; use trusted tools and committed source.
 
-Reports live in reports/<tool>/revisions/ under the working directory. Each tool's latest symlink selects its newest successful report. An update of only one tool does not relabel the others. The index records each report's own source revision. A failed generation or model inspection does not replace a successful report. Keep or delete old report directories manually. Existing maps/ and structurizr/ directories created by the earlier standalone script remain untouched.
+Reports live in .repo-viz/reports/<tool>/revisions/. Each tool's latest symlink selects its newest successful report. An update of only one tool does not relabel the others. The index records each report's own source revision. A failed generation or model inspection does not replace a successful report. Keep or delete old report directories manually. Existing reports created by the earlier standalone script remain untouched.
 
-Open the CodeCharta map (reports/codecharta/latest/prks.cc.json.gz) in [Web Studio](https://codecharta.com/visualization/app/index.html), and use the report index for dependency graphs. Start serve to see the latest validated model at http://localhost:8092. It binds to localhost; it is not a public server. Restart serve after updating the model; saved layouts belong to the individual generated workspace. Stop the earlier standalone viewer if port 8092 is occupied.
+Open the CodeCharta map (.repo-viz/reports/codecharta/latest/prks.cc.json.gz) in [Web Studio](https://codecharta.com/visualization/app/index.html), and use the report index for dependency graphs. Start serve to see the latest validated model at http://localhost:8092. It binds to localhost; it is not a public server. Restart serve after updating the model; saved layouts belong to the individual generated workspace. Stop the earlier standalone viewer if port 8092 is occupied.
 
 ## Maintaining the model
 

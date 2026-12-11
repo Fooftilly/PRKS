@@ -13,6 +13,7 @@ __pycache__
 tests/
 run_tests.py
 **/node_modules
+.repo-viz/
 frontend-app/storybook-static/
 frontend-app/coverage/
 test_*.py

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import fcntl
 import gzip
@@ -18,6 +19,7 @@ import sys
 import tempfile
 
 REPO = "https://github.com/Fooftilly/PRKS"
+REPO_ROOT = Path(__file__).resolve().parents[1]
 MODEL = Path("docs/architecture/structurizr")
 TOOLS = ("codecharta", "dependencies", "structurizr")
 SOURCE_LINK = re.compile(
@@ -47,16 +49,17 @@ def tool_env(root: Path) -> dict[str, str]:
     return env
 
 
-def run(args, env, *, cwd=None, capture=False, output=None, timeout=TIMEOUT):
+def run(args, env, *, cwd=None, capture=False, output=None,
+        timeout: int | None = TIMEOUT) -> bytes:
     argv = [str(a) for a in args]
     if output is not None:
         with output.open("wb") as stream:
             subprocess.run(argv, env=env, cwd=cwd, stdout=stream,
                            check=True, timeout=timeout)
-        return None
+        return b""
     result = subprocess.run(argv, env=env, cwd=cwd, capture_output=capture,
                             check=True, timeout=timeout)
-    return result.stdout if capture else None
+    return result.stdout or b""
 
 
 def executable(name, env):
@@ -66,62 +69,69 @@ def executable(name, env):
     return path
 
 
-def git(source, env, *args, capture=True):
-    # This analysis checkout must not run local checkout/merge hooks.
+def git(source, env, *args, capture=True) -> bytes:
+    # No global filters, Git hooks, remote helpers or inherited Git configuration.
+    git_env = {**env, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
     return run(["git", "-c", "core.hooksPath=/dev/null", "-C", source, *args],
-               env, capture=capture)
+               git_env, capture=capture)
 
 
-def git_text(source, env, *args):
+def git_text(source, env, *args) -> str:
     return git(source, env, *args).decode("utf-8").strip()
 
 
-def clean_source(source, env):
-    # Refuse an ordinary development checkout containing any ignored build,
-    # credentials, personal data, or untracked files. Do not clean/delete it.
-    if git(source, env, "status", "--porcelain=v1", "--untracked-files=all",
-           "--ignored=matching", "--ignore-submodules=none"):
-        raise VizError(f"Analysis checkout is not clean: {source}. Nothing was deleted.")
-    tracked = {}
-    for item in git(source, env, "ls-files", "--stage", "-z").split(b"\0"):
+def tracked_files(repo, sha, env):
+    tracked = set()
+    for item in git(repo, env, "ls-tree", "-r", "-z", "--full-tree", sha).split(b"\0"):
         if not item:
             continue
         metadata, name = item.split(b"\t", 1)
-        mode, _, stage = metadata.split()
-        if mode not in (b"100644", b"100755") or stage != b"0":
+        mode, kind, _ = metadata.split()
+        if mode not in (b"100644", b"100755") or kind != b"blob":
             raise VizError("Analysis requires ordinary tracked files (no symlinks or submodules).")
         path = os.fsdecode(name)
+        if path.split("/", 1)[0] in {
+            "data", "data_testing", "data_screenshots", "secrets", ".env",
+            ".venv", ".repo-viz",
+        }:
+            raise VizError(f"Refusing to analyze committed local data or tooling: {path}")
+        tracked.add(path)
+    if not tracked:
+        raise VizError("Empty source revision")
+    return tracked
+
+
+def check_snapshot(source, sha, env, tracked):
+    if git_text(source, env, "rev-parse", "HEAD") != sha:
+        raise VizError("Analysis snapshot changed revision.")
+    if git(source, env, "status", "--porcelain=v1", "--untracked-files=all",
+           "--ignored=matching", "--ignore-submodules=none"):
+        raise VizError("An analyzer changed the source snapshot; no report was published.")
+    for path in tracked:
         file = source / path
         if not file.is_file() or file.resolve() != file:
             raise VizError(f"Not an ordinary source file: {path}")
-        tracked[path] = mode
-    if not tracked:
-        raise VizError("Empty source checkout")
-    return set(tracked)
 
 
-def ensure_source(root, env, no_pull):
-    source = root / "source"
-    if not source.exists():
-        if no_pull:
-            raise VizError("No analysis checkout; run update without --no-pull.")
-        run(["git", "-c", "core.hooksPath=/dev/null", "clone", "--single-branch",
-             "--branch", "master", REPO + ".git", source], env)
-    if source.is_symlink() or Path(git_text(source, env, "rev-parse", "--show-toplevel")).resolve() != source:
-        raise VizError("Expected a separate analysis checkout at the source directory.")
-    origin = git_text(source, env, "remote", "get-url", "origin").removesuffix(".git")
-    if origin != REPO:
-        raise VizError("Analysis checkout must have the public PRKS HTTPS origin.")
-    clean_source(source, env)
-    if not no_pull:
-        if git_text(source, env, "branch", "--show-current") != "master":
-            raise VizError("Select master in the analysis checkout, or use --no-pull.")
-        git(source, env, "fetch", "--no-tags", "origin", "refs/heads/master", capture=False)
-        git(source, env, "merge-base", "--is-ancestor", "HEAD", "FETCH_HEAD")
-        git(source, env, "merge", "--ff-only", "FETCH_HEAD", capture=False)
-        if git_text(source, env, "rev-parse", "HEAD") != git_text(source, env, "rev-parse", "FETCH_HEAD"):
-            raise VizError("Analysis checkout did not reach fetched master.")
-    return source, git_text(source, env, "rev-parse", "HEAD"), clean_source(source, env)
+@contextmanager
+def source_snapshot(repo, env):
+    """Use committed files and history from the current checkout, not its working tree."""
+    if Path(git_text(repo, env, "rev-parse", "--show-toplevel")).resolve() != repo:
+        raise VizError("Run the repository-owned launcher from a PRKS Git checkout.")
+    sha = git_text(repo, env, "rev-parse", "HEAD")
+    tracked = tracked_files(repo, sha, env)
+    # A short-lived local clone shares Git objects. It has normal .git metadata
+    # for CodeCharta's history analysis, but no ignored/untracked working files.
+    # No fetch, pull, checkout, or merge is performed in the user's checkout.
+    with tempfile.TemporaryDirectory(prefix="prks-viz-") as temporary:
+        source = Path(temporary).resolve() / "source"
+        git_env = {**env, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        run(["git", "-c", "core.hooksPath=/dev/null", "clone", "--shared",
+             "--no-checkout", "--single-branch", "--no-tags", "--",
+             repo, source], git_env)
+        git(source, env, "checkout", "--detach", sha, capture=False)
+        check_snapshot(source, sha, env, tracked)
+        yield source, sha, tracked
 
 
 def source_link(sha, path, kind):
@@ -274,8 +284,12 @@ def write_index(reports):
         temp.unlink(missing_ok=True)
 
 
-def update(root, env, target, no_pull):
-    source, sha, tracked = ensure_source(root, env, no_pull)
+def update(repo, root, env, target):
+    with source_snapshot(repo, env) as (source, sha, tracked):
+        publish_reports(root, source, sha, tracked, env, target)
+
+
+def publish_reports(root, source, sha, tracked, env, target):
     reports = root / "reports"
     selected = TOOLS if target == "all" else (target,)
     run_id = sha[:12] + "-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
@@ -293,8 +307,7 @@ def update(root, env, target, no_pull):
             stages.append((stage, revisions / run_id, latest))
             print(f"Generating {name} at {sha[:12]}...", flush=True)
             generate(root, source, stage, sha, tracked, name, env)
-        if git_text(source, env, "rev-parse", "HEAD") != sha or clean_source(source, env) != tracked:
-            raise VizError("Source changed during analysis; no report was published.")
+        check_snapshot(source, sha, env, tracked)
         for stage, dest, latest in stages:
             stage.rename(dest)
             temp = latest.with_name(".latest-" + run_id)
@@ -313,18 +326,16 @@ def update(root, env, target, no_pull):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path,
-                        default=Path(os.environ.get("VIZ", "~/.local/share/prks-viz")),
-                        help="separate analysis, tools and reports directory (default: %(default)s)")
     commands = parser.add_subparsers(dest="command", required=True)
     refresh = commands.add_parser("update", help="generate all or one report")
     refresh.add_argument("target", nargs="?", choices=("all", *TOOLS), default="all")
-    refresh.add_argument("--no-pull", action="store_true", help="analyze the clean current checkout, including a preview branch")
     commands.add_parser("serve", help="view the latest validated Structurizr model on localhost:8092")
     commands.add_parser("open", help="open the report index")
     args = parser.parse_args(argv)
-    root = args.root.expanduser().resolve()
-    root.mkdir(parents=True, exist_ok=True)
+    root = REPO_ROOT / ".repo-viz"
+    if root.is_symlink():
+        raise VizError("The local visualization directory must not be a symlink.")
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
     env = tool_env(root)
     if args.command == "update":
         with (root / ".repo-viz.lock").open("w") as lock:
@@ -332,7 +343,7 @@ def main(argv=None):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:
                 raise VizError("Another visualization update is running.") from exc
-            update(root, env, args.target, args.no_pull)
+            update(REPO_ROOT, root, env, args.target)
     elif args.command == "serve":
         workspace = root / "reports/structurizr/latest"
         if not (workspace / "workspace.dsl").is_file():
