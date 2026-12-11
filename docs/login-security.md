@@ -225,9 +225,12 @@ A session ends at the first of:
 - sign-out, a password change or reset, or `prks admin end-sessions`;
 - its user is disabled, or its Library membership is removed.
 
-The server enforces these limits. Each web process stores both limits in
-every live session's expiry when it starts, so a lower value ends older
-sessions at once, and a later higher value never brings them back.
+The server enforces these limits. Each session lookup applies the
+process's configured limits to the stored expiry, and stores an ended
+deadline. Each web process also stores both limits in every live session's
+expiry when it starts. So a lower value ends older sessions at once, also
+sessions that another process made under a higher value during a rolling
+restart, and a later higher value never brings them back.
 
 The session cookie is set once, at sign-in (or at a password change or
 setup), with `Max-Age` equal to the maximum lifetime. Renewal moves only the server-side expiry and never sets the

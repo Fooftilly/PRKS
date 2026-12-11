@@ -120,26 +120,32 @@ def create_session(
 # Expiry is compared with ``clock_timestamp()`` (the time of the check), not
 # the transaction-start ``now()``: see ``authorization`` for why it matters
 # after a lock wait.
+# The configured limits apply on every lookup: another web process may have
+# created or renewed the session under other limits.
 _LOOKUP_SQL = """
-SELECT s.id, s.user_id, s.library_id,
-       least(s.expires_at, s.created_at + make_interval(secs => %(maximum)s)) AS expires_at,
-       s.last_used_at <= clock_timestamp() - %(renew_after)s
-         OR s.expires_at > s.created_at + make_interval(secs => %(maximum)s) AS renew
-  FROM prks.sessions s
-  JOIN prks.users u ON u.id = s.user_id
- WHERE s.token_sha256 = %(digest)s
-   AND s.revoked_at IS NULL
-   AND s.expires_at > clock_timestamp()
-   AND u.disabled_at IS NULL
+SELECT id, user_id, library_id, deadline AS expires_at,
+       last_used_at <= clock_timestamp() - %(renew_after)s OR expires_at > deadline AS renew
+  FROM (SELECT s.id, s.user_id, s.library_id, s.expires_at, s.last_used_at,
+               least(s.expires_at,
+                     s.last_used_at + make_interval(secs => %(idle)s),
+                     s.created_at + make_interval(secs => %(maximum)s)) AS deadline
+          FROM prks.sessions s
+          JOIN prks.users u ON u.id = s.user_id
+         WHERE s.token_sha256 = %(digest)s
+           AND s.revoked_at IS NULL
+           AND s.expires_at > clock_timestamp()
+           AND u.disabled_at IS NULL) AS found
 """
 
-# Renewal also stores a lowered maximum: authorization checks only the stored expiry.
+# Renewal also stores a lowered deadline: authorization checks only the stored expiry.
 # Renewal locks the row first and only then re-checks it, so a session that
 # expired or was revoked while the renewal waited for the lock is never
 # extended (a row that was only locked, not changed, is not re-read by an
 # UPDATE that waited for it).
 _LOCK_FOR_RENEWAL_SQL = """
-SELECT least(expires_at, created_at + make_interval(secs => %(maximum)s)) AS expires_at
+SELECT least(expires_at,
+             last_used_at + make_interval(secs => %(idle)s),
+             created_at + make_interval(secs => %(maximum)s)) AS expires_at
   FROM prks.sessions
  WHERE id = %(id)s AND revoked_at IS NULL
    FOR NO KEY UPDATE
@@ -182,22 +188,24 @@ def resolve_session(
     def _resolve(tx: Transaction) -> Optional[ValidSession]:
         row = tx.execute(
             _LOOKUP_SQL,
-            {"digest": token.digest, "renew_after": RENEW_AFTER, "maximum": lifetime.maximum.total_seconds()},
+            {"digest": token.digest, "renew_after": RENEW_AFTER,
+             "idle": lifetime.idle.total_seconds(), "maximum": lifetime.maximum.total_seconds()},
         ).fetchone()
         if row is None or (library_id is not None and row["library_id"] != library_id):
             return None
         expires_at = row["expires_at"]
         if row["renew"]:
             locked = tx.execute(
-                _LOCK_FOR_RENEWAL_SQL, {"id": row["id"], "maximum": lifetime.maximum.total_seconds()}
+                _LOCK_FOR_RENEWAL_SQL,
+                {"id": row["id"], "idle": lifetime.idle.total_seconds(), "maximum": lifetime.maximum.total_seconds()},
             ).fetchone()
             # A separate statement, so the clock is read after the lock wait.
             live = locked is not None and tx.execute(
                 "SELECT %s > clock_timestamp() AS live", (locked["expires_at"],)
             ).fetchone()
-            if not live or not live["live"]:  # revoked, expired or past the maximum
+            if not live or not live["live"]:  # revoked, or past a configured limit
                 if locked is not None:
-                    # Stored, so a later higher maximum cannot bring the session back.
+                    # Stored, so a later, longer limit cannot bring the session back.
                     tx.execute(
                         "UPDATE prks.sessions SET expires_at = %(cap)s WHERE id = %(id)s AND expires_at > %(cap)s",
                         {"cap": locked["expires_at"], "id": row["id"]},

@@ -281,6 +281,22 @@ class SessionTests(IdentityTestCase):
         self.assertIsNone(sessions.resolve_session(self.db, created.token.reveal(), lifetime=shorter))
         self.assertIsNone(sessions.resolve_session(self.db, created.token.reveal()), "a higher maximum revived it")
 
+    def test_a_shorter_idle_limit_ends_a_session_made_under_a_longer_one(self) -> None:
+        shorter = sessions.SessionLifetime(idle=timedelta(days=1), maximum=timedelta(days=30))
+        sessions.apply_lifetime(self.db, shorter)
+        created = self.new()  # by a process that still has the longer idle limit
+        self.run_sql(
+            "UPDATE prks.sessions SET last_used_at = now() - interval '2 days' WHERE id = %s",
+            (created.session_id,),
+        )
+        self.assertIsNone(sessions.resolve_session(self.db, created.token.reveal(), lifetime=shorter))
+        stored = self.run_sql(
+            "SELECT expires_at <= last_used_at + interval '1 day' AS capped FROM prks.sessions WHERE id = %s",
+            (created.session_id,),
+        )[0]["capped"]
+        self.assertTrue(stored)
+        self.assertIsNone(sessions.resolve_session(self.db, created.token.reveal()), "a longer idle limit revived it")
+
     def test_a_start_stores_the_configured_limits_in_every_session(self) -> None:
         old, idle, fresh = self.new(), self.new(), self.new()
         self.run_sql("UPDATE prks.sessions SET created_at = now() - interval '3 days' WHERE id = %s",

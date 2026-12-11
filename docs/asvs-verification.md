@@ -261,7 +261,7 @@ work, owner issue. "TM" points to `threat-model.md`.
 | 7.2.2 | 1 | Verified | Dynamic reference tokens | | |
 | 7.2.3 | 1 | Verified | 256-bit `secrets` tokens (`secret_tokens.py`) | | |
 | 7.2.4 | 1 | Verified | New token at login; earlier browser session revoked (`session._signed_in`). `tests/pg/test_http_session.py` | | |
-| 7.3.1 | 2 | Verified | Sliding idle timeout, default 7 days, 1 to 30 (`PRKS_SESSION_IDLE_DAYS`). `tests/pg/test_sessions.py` | | |
+| 7.3.1 | 2 | Verified | Sliding idle timeout, default 7 days, 1 to 30 (`PRKS_SESSION_IDLE_DAYS`); every lookup applies the process's idle limit to the stored last use, so a session made under a longer limit ends and is not revived. `tests/pg/test_sessions.py` | | |
 | 7.3.2 | 2 | Verified | Maximum lifetime from sign-in, default 30 days (`PRKS_SESSION_MAX_DAYS`); renewal never passes it; a web start stores both limits in every live session, so a lower value ends older sessions and a later higher value does not revive them. `tests/pg/test_sessions.py`, `tests/pg/test_web_start.py` | | |
 | 7.4.1 | 1 | Verified | `revoked_at` and expiry checked on every request; renewal locks and re-checks. `tests/pg/test_sessions.py` | | |
 | 7.4.2 | 1 | Partial | A disabled user's sessions are refused; membership removal deletes sessions | Nothing in PRKS can disable or remove an account (T-AUTHZ-4) | #1791 |
