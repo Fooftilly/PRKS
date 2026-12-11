@@ -43,8 +43,10 @@ function stubFolderLibraryWindow(): void {
 }
 
 describe('Folder Library route bridge', () => {
-  it('opens folder creation from the toolbar in an empty Folder Library', () => {
+  it('opens New File from the empty state and New folder from the toolbar', () => {
     stubFolderLibraryWindow()
+    const openFile = vi.fn()
+    vi.stubGlobal('openModal', openFile)
     const openFolder = vi.fn()
     window.prksOpenFolderModalFromLibrarySearch = openFolder
     const el = host()
@@ -54,7 +56,11 @@ describe('Folder Library route bridge', () => {
     expect(newFolder?.textContent?.trim()).toBe('New folder')
     newFolder?.click()
     expect(openFolder).toHaveBeenCalledWith('')
-    expect(el.querySelector('.prks-folder-tree__empty-state')?.textContent).not.toContain('New folder')
+    const emptyState = el.querySelector('.prks-folder-tree__empty-state')
+    const newFile = emptyState?.querySelector<HTMLButtonElement>('button')
+    expect(newFile?.textContent?.trim()).toBe('New File')
+    newFile?.click()
+    expect(openFile).toHaveBeenCalledWith('work-modal')
   })
 
   it('renders independent Main and Secondary owners', () => {

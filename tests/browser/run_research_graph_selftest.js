@@ -569,6 +569,13 @@ function makeGraphHost() {
         },
     };
     track(peopleBox);
+    const conceptsBox = {
+        checked: true,
+        getAttribute: function (name) {
+            return name === 'data-graph-filter' ? 'concepts' : null;
+        },
+    };
+    track(conceptsBox);
     const inspector = { innerHTML: '' };
     const status = { textContent: '', hidden: true };
     const empty = { hidden: true };
@@ -593,10 +600,11 @@ function makeGraphHost() {
             if (sel === '[data-prks-role="graph-status"]') return status;
             if (sel === '#prks-graph-canvas' || sel === '[data-prks-role="graph-canvas"]') return canvas;
             if (sel === '[data-graph-filter="people"]') return peopleBox;
+            if (sel === '[data-graph-filter="concepts"]') return conceptsBox;
             return null;
         },
         querySelectorAll: function (sel) {
-            if (sel === '[data-graph-filter]') return [peopleBox];
+            if (sel === '[data-graph-filter]') return [peopleBox, conceptsBox];
             return [];
         },
         parentNode: null,
@@ -698,6 +706,29 @@ function makeCtx(tabId) {
         assertEq(rows, name + ' summary visibility', message.hidden, !summary);
         g.destroyResearchGraph(host);
     }
+
+    const filterHost = makeGraphHost();
+    const concept = fixture.nodes[0];
+    const parent = { ...concept, id: 'concept:C-2', record_id: 'C-2', label: 'Parent concept' };
+    const snapshot = {
+        nodes: [concept, parent],
+        edges: [{ id: 'parent-link', type: 'concept_parent', source: concept.id, target: parent.id }],
+    };
+    await g.renderResearchGraph(filterHost, { loadSnapshot: async () => ({ snapshot }) });
+    const conceptsFilter = filterHost.querySelector('[data-graph-filter="concepts"]');
+    const filterSummary = filterHost.querySelector('[data-prks-role="graph-summary"]');
+    assertEq(rows, 'connected sparse counts', filterSummary.textContent, 'Visible records: 2. Relationships: 1.');
+    assertEq(rows, 'connected sparse summary is visible', filterSummary.hidden, false);
+    conceptsFilter.checked = false;
+    conceptsFilter._on.change();
+    assertEq(rows, 'filtering all nodes updates summary', filterSummary.textContent, 'No records match the current graph filters.');
+    assertEq(rows, 'filtered-empty summary is visible', filterSummary.hidden, false);
+    assertEq(rows, 'filtered-empty hides first-concept guidance', filterHost.querySelector('[data-prks-role="graph-empty"]').hidden, true);
+    conceptsFilter.checked = true;
+    conceptsFilter._on.change();
+    assertEq(rows, 'restoring concepts restores counts', filterSummary.textContent, 'Visible records: 2. Relationships: 1.');
+    assertEq(rows, 'restored sparse summary is visible', filterSummary.hidden, false);
+    g.destroyResearchGraph(filterHost);
 
     const findHost = makeGraphHost();
     await g.renderResearchGraph(findHost, {});
