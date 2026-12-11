@@ -4180,7 +4180,15 @@ class PdfUnshowableAnnotationTests(_BrowserE2E):
         _wait_pdf_materialized(page, work_id)
         self._wait_missing(page, work_id, [])
         self._wait_export_settled(page)
-        self.assertNotIn("lacks", _sync_status_label(page))
+        page.wait_for_function(
+            """() => {
+                const ctx = window.prksGetFocusedTabContext && window.prksGetFocusedTabContext();
+                const el = ctx && ctx.root && ctx.root.querySelector('.work-annotation-sync-status');
+                return !!el && el.classList.contains('work-annotation-sync-status--saved')
+                    && !el.textContent.includes('lacks');
+            }""",
+            timeout=15000,
+        )
 
     def test_an_annotation_turned_into_a_kind_the_reader_cannot_draw_leaves_the_pdf(self):
         server, page, collector = self._start_app()

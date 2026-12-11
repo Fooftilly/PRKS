@@ -31,6 +31,9 @@ _MAX_EXTRACTED_CHARS = 2_000_000
 EXTRACT_TIMEOUT_SECONDS = 300
 _PACKAGE_ROOT = str(Path(__file__).resolve().parents[2])
 _RESULT_NAME = "result.json"
+# Bounds the names result: at most about 20 MB of JSON.
+MAX_ANNOTATION_NAMES = 100_000
+MAX_ANNOTATION_NAME_CHARS = 200  # keep equal to annotations.rules.MAX_ANNOTATION_ID_CHARS
 
 
 class PDFTextExtractorUnavailable(Exception):
@@ -173,8 +176,18 @@ def annotation_names_bounded(pdf_path: str, timeout: float) -> Optional[frozense
 def _annotation_names(pdf_path: str) -> List[str]:
     import pymupdf
 
+    names: List[str] = []
     with pymupdf.open(pdf_path) as doc:
-        return [str(annot.info["id"]) for page in doc for annot in page.annots() if annot.info.get("id")]
+        for page in doc:
+            for annot in page.annots():
+                name = str(annot.info.get("id") or "")
+                # Longer names cannot be annotation ids, so they cannot match.
+                if not name or len(name) > MAX_ANNOTATION_NAME_CHARS:
+                    continue
+                if len(names) >= MAX_ANNOTATION_NAMES:
+                    raise ValueError("too many annotation names")
+                names.append(name)
+    return names
 
 
 # The semantic properties of a form field (PyMuPDF Widget), not its object number.

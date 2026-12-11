@@ -549,7 +549,10 @@
         }
         // The claim stays: this page's export can be committed on the server
         // and still owe the local cache and path install.
-        if (isSetRevision(materialized)) {
+        // A late answer must not replace the list a newer export recorded;
+        // a replacement lowers the revision but raises the set past it.
+        const older = above(held.materialized, materialized) && !above(canonical, held.materialized);
+        if (isSetRevision(materialized) && !older) {
             held.materialized = materialized;
             held.missing = missingIds(snap.pdf_missing_annotation_ids);
         }

@@ -244,6 +244,23 @@ class BoundedExtractionRoundTripTests(unittest.TestCase):
         doc.close()
         self.assertEqual(pdf_text.annotation_names_bounded(path, 60), frozenset({"first", "second"}))
 
+    def test_the_annotation_names_result_is_bounded(self) -> None:
+        import pymupdf
+
+        from backend.domain.annotations.rules import MAX_ANNOTATION_ID_CHARS
+
+        self.assertEqual(pdf_text.MAX_ANNOTATION_NAME_CHARS, MAX_ANNOTATION_ID_CHARS)
+        doc = pymupdf.open()
+        page = doc.new_page()
+        for index, name in enumerate(("a", "b", "x" * (MAX_ANNOTATION_ID_CHARS + 1))):
+            annot = page.add_highlight_annot(pymupdf.Rect(10, 10 + 20 * index, 90, 25 + 20 * index))
+            doc.xref_set_key(annot.xref, "NM", pymupdf.get_pdf_str(name))
+        path = self.write("many.pdf", doc.tobytes())
+        doc.close()
+        self.assertEqual(pdf_text._annotation_names(path), ["a", "b"])
+        with mock.patch.object(pdf_text, "MAX_ANNOTATION_NAMES", 1), self.assertRaises(ValueError):
+            pdf_text._annotation_names(path)
+
     def test_annotation_names_of_an_unreadable_or_slow_pdf_are_unknown(self) -> None:
         self.assertIsNone(pdf_text.annotation_names_bounded(self.write("bad.pdf", b"%PDF-1.4 not a pdf"), 60))
         self.assertIsNone(pdf_text.annotation_names_bounded(self.pdf("slow.pdf", ["one"]), 0.001))

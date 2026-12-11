@@ -127,8 +127,20 @@ function thePdfLacksOnlyWhatItsOwnExportOrSnapshotNamed() {
     });
     assert.deepEqual(global.prksPdfAnnotationsMissingFromPdf(runtime), ['other']);
     global.prksNotePdfAnnotationSnapshot(runtime, {
+        canonical_annotation_set_revision: 6, materialized_pdf_annotation_revision: 4,
+        pdf_missing_annotation_ids: [],
+    });
+    runtime.annotationRevisions.coherent = 7;
+    assert.deepEqual(global.prksPdfAnnotationsMissingFromPdf(runtime), ['other'], 'a late snapshot keeps the newer list');
+    global.prksNotePdfAnnotationSnapshot(runtime, {
         canonical_annotation_set_revision: 8, materialized_pdf_annotation_revision: 8,
     });
+    assert.deepEqual(global.prksPdfAnnotationsMissingFromPdf(runtime), []);
+    global.prksSettlePdfAnnotationExport(runtime, 8, ['stamp']);
+    global.prksNotePdfAnnotationSnapshot(runtime, {
+        canonical_annotation_set_revision: 9, materialized_pdf_annotation_revision: 0,
+    });
+    assert.equal(runtime.annotationRevisions.materialized, 0, 'a replacement lowers the revision');
     assert.deepEqual(global.prksPdfAnnotationsMissingFromPdf(runtime), []);
 }
 
