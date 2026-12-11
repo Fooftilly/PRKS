@@ -192,6 +192,7 @@ def pdf(req: Request) -> Response:
 
 def upload(req: Request) -> Response:
     """``POST /api/processing-items``: one PDF into the queue (§11.5 "Upload")."""
+    from backend.domain.objects import malware_scan
     from backend.domain.objects.lifecycle import ObjectMissing
     from backend.domain.processing import commands, items, uploads
 
@@ -223,6 +224,8 @@ def upload(req: Request) -> Response:
         return _error(req, 408, "PROCESSING_UPLOAD_TIMEOUT")
     except uploads.UploadRefused as exc:
         return _error(req, _UPLOAD_STATUS[exc.code], exc.code)
+    except malware_scan.MalwareRefused as exc:
+        return _error(req, exc.status, exc.code, exc.message)
     except items.Refused as exc:
         return _refused(req, exc)
     except ObjectMissing:
@@ -352,7 +355,10 @@ ROUTES = (
          411: _refusal("No Content-Length (PROCESSING_LENGTH_REQUIRED)."),
          413: _refusal("Larger than the upload limit (PROCESSING_UPLOAD_TOO_LARGE)."),
          415: _refusal("Not sent as application/pdf (unsupported_media_type), or the body does not start "
-                       "with %PDF- (PROCESSING_NOT_A_PDF).")},
+                       "with %PDF- (PROCESSING_NOT_A_PDF)."),
+         422: _refusal("The malware scanner detected the file; no item was registered (MALWARE_DETECTED)."),
+         503: _refusal("Scanning is required and the file got no clean verdict; no item was registered "
+                       "(MALWARE_SCAN_INCOMPLETE).")},
         request=body(BINARY, media_type=PDF),
         params=(Param("Idempotency-Key", "header", {"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,128}$"},
                       required=True,

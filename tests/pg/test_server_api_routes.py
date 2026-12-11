@@ -17,7 +17,9 @@ from unittest import mock
 from urllib.parse import parse_qsl, quote, urlsplit
 
 from backend.api import annotations as annotations_api
+from backend.domain.objects import malware_scan
 from tests.pg.server_api_fixtures import ServerApiTestCase
+from tests.test_malware_scan import StubScanner
 
 
 class RouteTests(ServerApiTestCase):
@@ -38,6 +40,18 @@ class RouteTests(ServerApiTestCase):
         with mock.patch.object(annotations_api, "MAX_PDF_BYTES", 10):
             self.assertEqual(self.refused(self.send("POST", path, b"%PDF-" + b"x" * 20), 413).get("code"),
                              "PDF_UPLOAD_TOO_LARGE")
+
+    def test_a_pdf_the_malware_scan_refuses_leaves_the_work_as_it_was(self) -> None:
+        work_id = self.create_pdf_work("scanned", "scanned", "scanned.pdf")["id"]
+        before = self.ok(self.get(f"/api/works/{work_id}/pdf-materialization"))
+        path = f"/api/works/{work_id}/pdf"
+        for verdict, status, code in ((malware_scan.Verdict.DETECTED, 422, malware_scan.DETECTED_CODE),
+                                      (malware_scan.Verdict.FAILED, 503, malware_scan.INCOMPLETE_CODE)):
+            settings = malware_scan.Settings(malware_scan.Mode.REQUIRED, StubScanner(verdict))
+            with self.subTest(verdict=verdict), mock.patch.object(malware_scan, "_settings", settings):
+                body = self.refused(self.send("POST", path, b"%PDF-1.4\n% replacement\n%%EOF\n"), status)
+                self.assertEqual(body.get("code"), code)
+        self.assertEqual(self.ok(self.get(f"/api/works/{work_id}/pdf-materialization")), before)
 
     def test_a_work_is_filed_in_uncategorized_by_default(self) -> None:
         work = self.ok(self.get(f"/api/works/{quote(self.create_work('Default Folder Work')['id'])}"))

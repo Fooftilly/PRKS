@@ -121,11 +121,15 @@ _TEST_GATE_DOCS_RUNS = {
     ),
 }
 # The sharded PostgreSQL helper job installs the distro qpdf that production
-# images ship, so the real linearization paths run in CI. Exact body only.
-_TEST_GATE_QPDF_STEP = "Install qpdf for real linearization tests"
+# images ship, so the real linearization paths run in CI, and clamd for the
+# disposable malware-scan check; policy-rc.d keeps its services stopped.
+# Exact body only.
+_TEST_GATE_QPDF_STEP = "Install qpdf and clamd for real linearization and malware-scan tests"
 _TEST_GATE_QPDF_BODY = (
     "sudo apt-get update\n"
-    "sudo apt-get install --yes --no-install-recommends qpdf"
+    "echo 'exit 101' | sudo tee /usr/sbin/policy-rc.d\n"
+    "sudo apt-get install --yes --no-install-recommends qpdf clamav-daemon\n"
+    "sudo rm /usr/sbin/policy-rc.d"
 )
 # The advisory OpenAPI breaking-change report (#1519): stdlib only, exact
 # body, so the step cannot install anything.

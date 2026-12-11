@@ -13011,7 +13011,24 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            503: components["responses"]["UnavailableOrMaintenance"];
+            /** @description The malware scanner detected the file; no item was registered (MALWARE_DETECTED). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"];
+                };
+            };
+            /** @description Scanning is required and the file got no clean verdict; no item was registered (MALWARE_SCAN_INCOMPLETE). Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
         };
     };
     getProcessingItem: {
@@ -16706,7 +16723,24 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            503: components["responses"]["UnavailableOrMaintenance"];
+            /** @description The malware scanner detected the file; the Work keeps its PDF (MALWARE_DETECTED). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Scanning is required and the file got no clean verdict; the Work keeps its PDF (MALWARE_SCAN_INCOMPLETE). Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
         };
     };
     getPdfMaterialization: {

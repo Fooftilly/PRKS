@@ -22,10 +22,12 @@ from unittest import mock
 from urllib.parse import quote
 
 from backend.api import processing as processing_api
+from backend.domain.objects import malware_scan
 from backend.web import upload_body
 from backend.api_contract import processing_items as contract
 from backend.library import PostgresLibrary
 from tests.pg.http_fixtures import HttpAuthTestCase, Response
+from tests.test_malware_scan import StubScanner
 
 _MISSING = "PI-" + "0" * 32
 
@@ -185,6 +187,28 @@ class UploadTests(ProcessingHttpTestCase):
             self.assertEqual(json.loads(reply.read())["code"], "VALIDATION_ERROR")
         finally:
             conn.close()
+
+    def test_the_malware_scan_policy_decides_what_is_kept(self) -> None:
+        Mode, Verdict = malware_scan.Mode, malware_scan.Verdict
+        cases = [
+            (Mode.REQUIRED, Verdict.DETECTED, 422, malware_scan.DETECTED_CODE),
+            (Mode.ON, Verdict.DETECTED, 422, malware_scan.DETECTED_CODE),
+            (Mode.REQUIRED, Verdict.UNAVAILABLE, 503, malware_scan.INCOMPLETE_CODE),
+            (Mode.REQUIRED, Verdict.FAILED, 503, malware_scan.INCOMPLETE_CODE),
+            (Mode.REQUIRED, Verdict.UNKNOWN, 503, malware_scan.INCOMPLETE_CODE),
+        ]
+        for mode, verdict, status, code in cases:
+            with self.subTest(mode=mode, verdict=verdict):
+                scanner = StubScanner(verdict)
+                data = pdf(uuid.uuid4().hex)
+                with mock.patch.object(malware_scan, "_settings", malware_scan.Settings(mode, scanner)):
+                    self.refused(self.raw_upload(data), status, code)
+                self.assertEqual(scanner.scanned, [data])
+        self.assertEqual(self.ok(self.get("/api/processing-items"))["items"], [])
+        for mode, verdict in ((Mode.REQUIRED, Verdict.CLEAN), (Mode.ON, Verdict.UNAVAILABLE)):
+            with self.subTest(mode=mode, verdict=verdict), \
+                    mock.patch.object(malware_scan, "_settings", malware_scan.Settings(mode, StubScanner(verdict))):
+                self.upload()
 
     def test_no_filename_uses_the_fallback(self) -> None:
         item = self.upload(filename=None)

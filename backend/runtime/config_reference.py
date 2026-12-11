@@ -196,6 +196,15 @@ SETTINGS: tuple[Setting, ...] = (
             "68719476736 (64 GiB)", ("serve",), check=integer(1), owner="backend.domain.maintenance.upload"),
     Setting("PRKS_PDF_LINEARIZE", _D, "Linearize PDFs on import. Unset: on when qpdf is installed.",
             "auto", ("serve", "worker"), check=boolean, owner="backend.pdf.pdf_linearize"),
+    Setting("PRKS_MALWARE_SCAN", _D, "off, on (a detection refuses the file) or required (only a clean scan "
+            "keeps it). Uploaded PDFs are scanned by clamd.", "off", ("serve", "worker"),
+            owner="backend.domain.objects.malware_scan"),
+    Setting("PRKS_CLAMD_ADDRESS", _D, "clamd to scan with: unix:/PATH, tcp://LOOPBACK:PORT or tls://HOST:PORT.",
+            "unset", ("serve", "worker"), owner="backend.domain.objects.malware_scan"),
+    Setting("PRKS_CLAMD_CA_FILE", _D, "PEM CA bundle that signs the tls:// clamd endpoint. Unset: system CAs.",
+            "unset", ("serve", "worker"), owner="backend.domain.objects.malware_scan", host_path=True),
+    Setting("PRKS_CLAMD_TIMEOUT_SECONDS", _D, "Longest one scan may take, 1 to 3600; a longer one has failed.",
+            "120", ("serve", "worker"), owner="backend.domain.objects.malware_scan"),
     Setting("PRKS_THUMB_LOSSLESS", _D, "Lossless thumbnail cache encoding (debugging).", "off", ("serve",),
             check=boolean, owner="backend.api.thumbnails"),
     # --- compose (.env) ---------------------------------------------------------------

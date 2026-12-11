@@ -270,7 +270,10 @@ ROUTES = (
          411: error("No Content-Length (PDF_LENGTH_REQUIRED)."),
          413: error("Larger than the upload limit (PDF_UPLOAD_TOO_LARGE)."),
          415: error("Not sent as application/pdf (unsupported_media_type), or the body does not start with "
-                    "%PDF- (PDF_NOT_A_PDF).")},
+                    "%PDF- (PDF_NOT_A_PDF)."),
+         422: error("The malware scanner detected the file; the Work keeps its PDF (MALWARE_DETECTED)."),
+         503: error("Scanning is required and the file got no clean verdict; the Work keeps its PDF "
+                    "(MALWARE_SCAN_INCOMPLETE).")},
         request=body(BINARY, media_type=PDF),
         params=(Param("materialized_annotation_set_revision", schema={"type": "integer", "minimum": 0},
                       description="The set revision the bytes render: they are the viewer's annotated PDF. "

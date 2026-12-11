@@ -106,6 +106,18 @@ class PostgresComposeFileTests(unittest.TestCase):
             with self.subTest(variable=name):
                 self.assertIn(f'{name}: "${{{name}:-}}"', web)
 
+    def test_worker_passes_every_worker_setting_that_env_example_offers(self) -> None:
+        from backend.runtime.config_reference import BY_KEY, Scope
+
+        worker = _service(self.text, "worker")
+        offered = re.findall(r"(?m)^(PRKS_[A-Z0-9_]+)=", _read(".env.example"))
+        used = [name for name in offered
+                if BY_KEY[name].scope is Scope.DEPLOYMENT and "worker" in BY_KEY[name].roles]
+        self.assertIn("PRKS_MALWARE_SCAN", used)
+        for name in used:
+            with self.subTest(variable=name):
+                self.assertIn(f'{name}: "${{{name}:-}}"', worker)
+
     def test_roles_run_through_prks_app(self) -> None:
         self.assertIn('entrypoint: ["python", "/app/prks_app.py"]', self.text)
         self.assertIn('command: ["serve", "--host", "0.0.0.0"]', _service(self.text, "web"))

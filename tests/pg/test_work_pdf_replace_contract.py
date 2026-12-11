@@ -30,7 +30,7 @@ from typing import Any
 from unittest import mock
 
 from backend.domain.annotations import annotation_commands
-from backend.domain.objects import replace
+from backend.domain.objects import malware_scan, replace
 from backend.domain.works import work_commands
 from backend.pdf import pdf_linearize
 from backend.runtime import restricted_process
@@ -41,6 +41,7 @@ from tests.pg import sync_ledger_cases
 from tests.pg.test_annotations_materialize import writing
 from tests.pg.test_search_text import pdf_bytes
 from tests.pg.test_work_delete_contract import Connected, DeleteContractTestCase, Rows
+from tests.test_malware_scan import StubScanner
 
 NEW_TEXT = "Replacement quokka text"
 OLD_TEXT = "First numbat text"
@@ -183,6 +184,17 @@ class ReplaceContractTests(ReplaceContractTestCase):
         self.assertEqual(self.stored_now(connected), [True] * len(connected.stored))
         self.replace(connected.work)
         self.assert_contract_of_replace(connected, before, self.rows(), old, self.file_of(connected))
+
+    def test_a_replacement_the_malware_scan_refuses_changes_no_row(self) -> None:
+        connected = self.connected()
+        before = self.rows()
+        scanner = StubScanner(malware_scan.Verdict.DETECTED)
+        with mock.patch.object(malware_scan, "_settings", malware_scan.Settings(malware_scan.Mode.REQUIRED, scanner)), \
+                self.assertRaises(malware_scan.MalwareRefused):
+            self.replace(connected.work)
+        self.assertEqual(len(scanner.scanned), 1)
+        self.assertEqual(self.rows(), before)
+        self.assertEqual(self.stored_now(connected), [True] * len(connected.stored))
 
     def assert_a_refused_replacement_claims_its_new_bytes(self, *, linearized: bool, written_keys: int) -> None:
         with self.linearizing(linearized):

@@ -42,7 +42,7 @@ class RealClamdTests(unittest.TestCase):
             handle.write(f"Foreground yes\nLocalSocket {cls.socket}\nDatabaseDirectory {database}\n"
                          f"StreamMaxLength {STREAM_LIMIT}\nLogFile {os.path.join(cls.dir, 'clamd.log')}\n"
                          f"PidFile {os.path.join(cls.dir, 'clamd.pid')}\nTemporaryDirectory {cls.dir}\n")
-        cls.process = subprocess.Popen([CLAMD, "--config-file", config],  # nosec B603 - test-only fixed argv
+        cls.process = subprocess.Popen([CLAMD or "clamd", "--config-file", config],  # nosec B603 - test-only fixed argv
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         deadline = time.monotonic() + 60
         while not os.path.exists(cls.socket):
