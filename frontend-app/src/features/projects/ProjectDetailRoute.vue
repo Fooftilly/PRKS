@@ -33,6 +33,21 @@ useConnected(retry)
 
 const rootEl = ref<HTMLElement | null>(null)
 
+const sections = [
+  ['overview', 'projects.detail.overview'],
+  ['questions', 'projects.detail.questions'],
+  ['problems', 'projects.detail.openProblems'],
+  ['links', 'projects.detail.links'],
+] as const
+
+function jumpTo(section: typeof sections[number][0]): void {
+  const target = rootEl.value?.querySelector<HTMLElement>('[aria-labelledby="prks-project-' + section + '-h"]')
+  if (!target) return
+  target.tabIndex = -1
+  target.focus({ preventScroll: true })
+  target.scrollIntoView?.({ block: 'start' })
+}
+
 function onViewGraph(): void {
   const hash = window.prksGraphFocusHash?.('project', props.projectId)
   if (hash) window.prksNavigate?.(hash)
@@ -170,6 +185,11 @@ watch(project, refreshIcons, { flush: 'post' })
         </PrksButton>
       </PrksInlineMessage>
 
+      <nav class="prks-toolbar project-sections" :aria-label="project.title">
+        <PrksButton v-for="[section, label] in sections" :key="section" @click="jumpTo(section)">
+          {{ t(label) }}
+        </PrksButton>
+      </nav>
       <div class="research-entity prks-project">
         <ProjectRefusedChanges :project-id="projectId" :intents="intents" />
         <ProjectRecoveredDrafts v-if="!deleting" :intents="intents" />
@@ -267,3 +287,9 @@ watch(project, refreshIcons, { flush: 'post' })
     </template>
   </div>
 </template>
+
+<style scoped>
+.project-sections { gap: 0; }
+.project-sections :deep(.prks-btn) { flex: 1 1 8rem; }
+.prks-project > section { scroll-margin-top: 7rem; }
+</style>

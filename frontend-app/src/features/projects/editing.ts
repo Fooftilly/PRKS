@@ -395,13 +395,23 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
       const project = stillThere()
       if (!project) return null
       const items = projectPickerItems(catalogs, project, question ? question.id : null)
-      let picked = await pickRecord(pickerTitle(role), items)
-      if (picked?.pickType === 'work') {
-        const work = picked
-        const passages = (await readWorkPassages(work.id)).rows
-        if (!stillThere()) return null
-        if (passages.length) picked = await pickRecord(t('projects.link.pickPassage', { work: work.label }), workPassageItems(work.id, work.label, passages))
+      for (const item of items) {
+        if (item.pickType === 'work') item.kind = t('projects.link.wholeWork')
       }
+      const picked = await pickRecord(pickerTitle(role), items, {
+        type: 'work',
+        label: t('projects.choosePassage'),
+        context: question?.statement,
+        async load(work, select) {
+          const passages = await readWorkPassages(work.id)
+          if (passages.unread || !stillThere()) throw new Error('Passages unavailable')
+          return workPassageItems(work.label, passages.rows).map((item) => ({
+            label: item.kind,
+            detail: item.passage?.quote || item.label,
+            actions: [{ label: t('projects.linkPassage'), select: () => select(item) }],
+          }))
+        },
+      })
       const shown = picked && stillThere()
       if (!picked || !shown) return null
       // The Project keeps one link per question, role and record.

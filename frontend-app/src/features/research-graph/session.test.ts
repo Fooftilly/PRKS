@@ -77,6 +77,20 @@ describe('Research Graph route bridge', () => {
     expect(secondaryHost.querySelector<HTMLInputElement>('[data-graph-filter="people"]')?.checked).toBe(true)
     expect(secondaryHost.querySelector('#find-main')).toBeNull()
     expect(mounts).toEqual([main, secondary])
+    const graph = mainHost.querySelector('.research-graph')!
+    graph.dispatchEvent(new CustomEvent('prks-connections', { detail: {
+      nodes: [{ id: 'work:1', label: 'A book' }, { id: 'person:1', label: 'An author' }],
+      edges: [{ id: 'author', source: 'work:1', target: 'person:1', label: 'Author' }],
+    } }))
+    graph.querySelectorAll<HTMLButtonElement>('.prks-segmented__btn')[1].click()
+    await nextTick()
+    expect(graph.querySelector('[data-graph-open="work:1"]')?.textContent).toBe('A book')
+    expect(secondaryHost.querySelector('.graph-links')).toBeNull()
+    const search = graph.querySelector<HTMLInputElement>('input[type="search"]:not([data-prks-role])')!
+    search.value = 'unrelated'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(graph.querySelector('[data-graph-open]')).toBeNull()
     expect(readRouteSurface(main)).toMatchObject({
       name: 'research-graph',
       ownsMainShell: true,

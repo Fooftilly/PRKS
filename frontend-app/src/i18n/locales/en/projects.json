@@ -1,4 +1,10 @@
 {
+  "choosePassage": "Passages",
+  "chooseQuestion": "Choose question",
+  "linkPassage": "Link passage",
+  "wholeProject": "Whole project · Related",
+  "readFailed": "Could not load choices. Close and try again.",
+  "noChoices": "No choices available.",
   "index": {
     "title": "Research Projects",
     "new": "New Project",
@@ -116,7 +122,6 @@
     "pickContrary": "Add contrary evidence",
     "pickAnswer": "Add an answer",
     "pickRelated": "Link a record",
-    "pickPassage": "Link {{work}} or one of its Passages",
     "wholeWork": "The whole Work",
     "addSupporting": "Add supporting",
     "addContrary": "Add contrary",

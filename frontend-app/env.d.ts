@@ -596,6 +596,8 @@ interface PrksClassicGlobals {
   prksOpenResearchPicker?: (opts: {
     title: string
     items: () => Array<{ id: string; label: string; kind: string; pickType: string; haystack: string }>
+    mountChoices?: (host: HTMLElement, id: string, type: string, close: () => void) => (() => void) | undefined
+    context?: string
     onPick: (id: string, pickType?: string) => void
     /** Called once when the picker closes without a pick. */
     onClose?: () => void

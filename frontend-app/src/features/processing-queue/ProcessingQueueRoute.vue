@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import type { ProcessingQueue, ProcessingQueueOption } from './queue'
@@ -22,9 +22,23 @@ const picker = ref<HTMLInputElement | null>(null)
 const dragging = ref(false)
 let dragDepth = 0
 
+// Keep every card mounted when changing files so local edits and lookups survive.
+const currentId = ref('')
+const active = computed(() => state.items.find((item) => item.id === currentId.value) ?? state.items[0])
+
 const selectedCount = computed(() => state.items.filter((one) => state.selected.has(one.id)).length)
 const selectedUnsaved = computed(() => state.items.some((one) => state.selected.has(one.id) && state.dirty.has(one.id)))
 const allSelected = computed(() => state.items.length > 0 && selectedCount.value === state.items.length)
+
+let mounted = true
+onBeforeUnmount(() => { mounted = false })
+
+async function save(id: string, edit: Parameters<ProcessingQueue['save']>[1], thenImport: boolean): Promise<void> {
+  if (!await props.queue.save(id, edit) || !thenImport) return
+  // Let the card reconcile its revision first. importOne refuses newer, unsaved edits.
+  await nextTick()
+  if (mounted && state.items.some((item) => item.id === id)) await props.queue.importOne(id)
+}
 
 function pick(): void {
   picker.value?.click()
@@ -164,53 +178,133 @@ onMounted(() => {
       </PrksButton>
       <span v-if="selectedUnsaved" class="meta-row" data-processing-batch-unsaved>{{ t('processing.queue.unsavedSelected') }}</span>
     </div>
-    <div class="list-view" data-processing-list>
-      <p v-if="state.loaded && !state.items.length" class="meta-row" data-processing-empty>{{ t('processing.queue.empty') }}</p>
-      <ProcessingQueueCard
-        v-for="item in state.items"
-        :key="item.id"
-        :item="item"
-        :folders="folders"
-        :doc-types="docTypes"
-        :selected="state.selected.has(item.id)"
-        :busy="state.busy.has(item.id)"
-        :importing="state.importing.has(item.id)"
-        :error="state.errors[item.id]?.() ?? ''"
-        @save="(edit) => queue.save(item.id, edit)"
-        @import="queue.importOne(item.id)"
-        @remove="queue.remove(item.id)"
-        @dirty="(on) => queue.setDirty(item.id, on)"
-        @select="(on) => queue.toggle(item.id, on)"
-      />
-      <div v-if="state.nextCursor" class="prks-processing-load-more-row">
-        <PrksButton variant="secondary" :busy="state.loading" :busy-label="t('common.status.loading')" data-processing-more @click="queue.load(true)">{{ t('common.action.loadMore') }}</PrksButton>
+    <div class="processing-review">
+      <nav v-if="state.items.length > 1" :aria-label="t('processing.queueLabel')" class="processing-review__queue">
+        <div v-for="item in state.items" :key="item.id" class="processing-review__row"
+          :class="{ 'is-current': item === active }">
+          <input type="checkbox" :checked="state.selected.has(item.id)" :disabled="state.busy.has(item.id)"
+            :aria-label="t('processing.card.select', { file: item.original_filename })"
+            @change="queue.toggle(item.id, ($event.target as HTMLInputElement).checked)">
+          <PrksButton variant="ghost" :aria-current="item === active ? 'true' : undefined" @click="currentId = item.id">
+            <span>{{ item.original_filename }}</span>
+            <small v-if="state.errors[item.id]">{{ state.errors[item.id]?.() }}</small>
+            <small v-else-if="state.dirty.has(item.id)">{{ t('processing.card.unsaved') }}</small>
+          </PrksButton>
+        </div>
+      </nav>
+      <div class="list-view" data-processing-list>
+        <p v-if="state.loaded && !state.items.length" class="meta-row" data-processing-empty>{{ t('processing.queue.empty') }}</p>
+        <ProcessingQueueCard
+          v-for="item in state.items"
+          :key="item.id"
+          v-show="item === active"
+          :item="item"
+          :folders="folders"
+          :doc-types="docTypes"
+          :selected="state.selected.has(item.id)"
+          :busy="state.busy.has(item.id)"
+          :importing="state.importing.has(item.id)"
+          :error="state.errors[item.id]?.() ?? ''"
+          @save="(edit, thenImport) => save(item.id, edit, thenImport)"
+          @import="queue.importOne(item.id)"
+          @remove="queue.remove(item.id)"
+          @dirty="(on) => queue.setDirty(item.id, on)"
+          @select="(on) => queue.toggle(item.id, on)"
+        />
+        <div v-if="state.nextCursor" class="prks-processing-load-more-row">
+          <PrksButton variant="secondary" :busy="state.loading" :busy-label="t('common.status.loading')" data-processing-more @click="queue.load(true)">{{ t('common.action.loadMore') }}</PrksButton>
+        </div>
       </div>
     </div>
   </div>
 </template>
 
 <style scoped>
+.prks-processing-page { container: processing / inline-size; }
+@container processing (max-width: 540px) {
+  .prks-page-title { flex-basis: 100%; }
+  .prks-processing-page .prks-spacer { display: none; }
+  .prks-processing-page .prks-processing-drop:not(.prks-processing-drop--active) {
+    padding: var(--space-sm);
+    margin-bottom: var(--space-sm);
+  }
+  .prks-processing-page .prks-page-header :deep(.prks-btn) { flex: 1; }
+}
+
+.processing-review {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: var(--space-lg);
+  container-type: inline-size;
+}
+.processing-review > .list-view {
+  flex: 1;
+  min-width: 0;
+}
+.processing-review__queue {
+  flex: 0 0 27%;
+  max-height: 65dvh;
+  overflow: auto;
+}
+.processing-review__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding-inline: var(--space-sm);
+  border-bottom: 1px solid var(--border);
+}
+.processing-review__row.is-current {
+  background: var(--surface-selected);
+}
+.processing-review__row :deep(.prks-btn) {
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  white-space: normal;
+  height: auto;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+@container (max-width: 720px) {
+  .processing-review__queue {
+    display: flex;
+    flex: 1 0 100%;
+    max-height: 8rem;
+    scroll-snap-type: x proximity;
+  }
+  .processing-review__row { flex: 0 0 min(80%, 16rem); scroll-snap-align: start; }
+  .processing-review > .list-view { flex-basis: 100%; }
+}
+
 .prks-processing-drop {
-  border: 2px dashed var(--border-color, currentColor);
-  border-radius: 0.5rem;
+  border: 1px dashed var(--border-strong);
+  background: var(--surface-muted);
+  border-radius: var(--radius-md);
   padding: 0.75rem 1rem;
   margin-bottom: 1rem;
 }
 
 .prks-processing-drop--active {
-  border-style: solid;
+  border: 1px solid var(--accent-strong);
+  background: var(--surface-selected);
 }
 
 .prks-processing-batch {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 1rem;
-  margin-bottom: 0.75rem;
+  gap: var(--space-md);
+  margin-block: var(--space-md);
 }
 
 .prks-processing-uploads,
 .prks-processing-imported {
   list-style: none;
   padding: 0;
+  max-height: 8rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
 }
 </style>

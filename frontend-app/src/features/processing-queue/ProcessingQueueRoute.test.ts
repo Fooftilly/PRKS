@@ -34,6 +34,35 @@ function fields(wrapper: ReturnType<typeof mount>) {
 }
 
 describe('Processing queue page', () => {
+  for (const outcome of ['saved', 'failed', 'edited'] as const) {
+    it('imports only a successfully saved, unchanged draft (' + outcome + ')', async () => {
+      const { api } = deferredImports()
+      let complete!: (item: ReturnType<typeof processingItemRow>) => void
+      const update = new Promise<ReturnType<typeof processingItemRow>>((resolve) => { complete = resolve })
+      vi.mocked(api.update).mockImplementation(async () => {
+        if (outcome === 'failed') throw new Error('Update refused')
+        return update
+      })
+      const wrapper = mount(ProcessingQueueRoute, {
+        props: { queue: new ProcessingQueue(api), folders: [], docTypes: [] },
+      })
+      await flushPromises()
+      const title = wrapper.get('[data-field="title"]')
+      await title.setValue('Revised')
+      const button = wrapper.get('[data-processing-import]')
+      expect(button.text()).toBe('Save and import')
+      await button.trigger('click')
+      expect(api.importOne).not.toHaveBeenCalled()
+      if (outcome === 'edited') await title.setValue('More recent')
+      complete(processingItemRow({ id: 'a', revision: 2, draft: { ...processingItemRow().draft!, title: 'Revised' } }))
+      await flushPromises()
+      expect(api.update).toHaveBeenCalledOnce()
+      expect(api.importOne).toHaveBeenCalledTimes(outcome === 'saved' ? 1 : 0)
+      expect((title.element as HTMLInputElement).value).toBe(outcome === 'edited' ? 'More recent' : 'Revised')
+      wrapper.unmount()
+    })
+  }
+
   for (const mode of ['single', 'batch'] as const) {
     it(`locks a draft's fields while its ${mode} import is in flight`, async () => {
       const { api, finish } = deferredImports()

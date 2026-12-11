@@ -1,4 +1,6 @@
 {
+  "splitAction": "Split",
+  "tabAction": "New tab",
   "command": {
     "folders": "Folders",
     "recent": "Recent",

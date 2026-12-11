@@ -5,9 +5,13 @@ import PrksButton from '../components/PrksButton.vue'
 import PrksIconButton from '../components/PrksIconButton.vue'
 import { CREATE_ACTIONS, paletteShortcutHint, syncQueueLabel, useAppChrome } from './chrome'
 import { t } from '../i18n'
+import { promptProject } from '../features/projects/intents'
+import { LIBRARY_LINKS, PROJECTS_LINK, PEOPLE_INDEX, PROCESSING_LINK, navLinkLabel } from './catalog'
+import type { CreateAction } from './chrome'
 import ShellIcon from './ShellIcon.vue'
 
 const chrome = useAppChrome()
+const hasShell = !!document.getElementById('app-container')
 
 const menuOpen = ref(false)
 const chevron = ref<HTMLButtonElement | null>(null)
@@ -37,10 +41,23 @@ function newFile(event: MouseEvent): void {
   window.openModal?.('work-modal', { returnFocus: event.currentTarget as HTMLElement })
 }
 
-let pendingModal: string | null = null
+const shortcuts = [LIBRARY_LINKS[1], LIBRARY_LINKS[2], PEOPLE_INDEX, PROCESSING_LINK]
+const mobileTrigger = ref<HTMLElement | null>(null)
+let pending: CreateAction | null = null
 
-function onSelect(modalId: string): void {
-  pendingModal = modalId
+function showCreate(event: MouseEvent): void {
+  mobileTrigger.value = event.currentTarget as HTMLElement
+  menuOpen.value = true
+}
+
+function onSelect(action: CreateAction): void {
+  pending = action
+}
+
+function createProject(): void {
+  const owner = window.prksGetFocusedTabContext?.()
+  const still = () => window.prksGetFocusedTabContext?.() === owner
+  void promptProject(still, (hash) => window.prksNavigate?.(hash))
 }
 
 /** APG menu button: every opening, pointer included, lands on the first item. */
@@ -50,26 +67,34 @@ function onOpenAutoFocus(event: Event): void {
   content?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true })
 }
 
-/** The dialog records the chevron as its focus return target, so focus it before opening. */
+/** Focus the initiating button before the dialog records its return target. */
 function onCloseAutoFocus(event: Event): void {
-  const modalId = pendingModal
-  pendingModal = null
-  if (modalId == null) return
+  const action = pending
+  pending = null
+  const trigger = mobileTrigger.value
+  mobileTrigger.value = null
+  if (!action && !trigger) return
   event.preventDefault()
-  chevron.value?.focus({ preventScroll: true })
-  window.openModal?.(modalId)
+  ;(trigger ?? chevron.value)?.focus({ preventScroll: true })
+  if (action?.modalId) window.openModal?.(action.modalId)
+  else if (action?.id === 'new-project') createProject()
+  else if (action?.id === 'import') window.prksNavigate?.(PROCESSING_LINK.href)
 }
 
 /**
- * The menu is portaled to the body, so Tab acts as if it sat right after the
- * chevron (APG menu): Shift+Tab lands on the chevron, Tab moves on from it.
+ * The menu is portaled to the body, so Tab acts as if it sat right after
+ * the initiating button. Let forward Tab keep the next control focused.
  */
 function onMenuKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return
   // Reka keeps Tab inside an open menu.
   event.stopPropagation()
-  chevron.value?.focus({ preventScroll: true })
-  if (!event.shiftKey) return
+  const trigger = mobileTrigger.value ?? chevron.value
+  trigger?.focus({ preventScroll: true })
+  if (!event.shiftKey) {
+    mobileTrigger.value = null
+    return
+  }
   event.preventDefault()
   menuOpen.value = false
 }
@@ -125,11 +150,13 @@ function openSyncDiagnostics(): void {
       <span class="prks-palette-launch__label">{{ t('shell.ribbon.searchOrJump') }}</span>
       <kbd class="prks-palette-launch__hint" data-palette-shortcut-hint>{{ shortcutHint }}</kbd>
     </button>
+    <PrksButton class="ribbon-shortcut" @click="createProject">{{ t('projects.index.new') }}</PrksButton>
+    <a class="prks-btn prks-btn--secondary ribbon-shortcut" :href="PROCESSING_LINK.href">{{ t('shell.imports') }}</a>
     <div ref="split" class="prks-split-btn" id="prks-ribbon-create">
       <PrksButton
         id="prks-ribbon-new-file"
         class="ribbon-btn prks-split-btn__main"
-        variant="secondary"
+        variant="primary"
         :title="t('shell.ribbon.newFile')"
         @click="newFile"
       >
@@ -142,7 +169,7 @@ function openSyncDiagnostics(): void {
             ref="chevron"
             type="button"
             id="prks-ribbon-new-more"
-            class="prks-btn prks-btn--secondary ribbon-btn prks-split-btn__chevron"
+            class="prks-btn prks-btn--primary ribbon-btn prks-split-btn__chevron"
             :title="t('shell.ribbon.more')"
             :aria-label="t('shell.ribbon.moreCreate')"
           >
@@ -153,8 +180,8 @@ function openSyncDiagnostics(): void {
           <DropdownMenuContent
             id="prks-create-menu"
             class="prks-workspace-menu"
-            :reference="split ?? undefined"
-            side="bottom"
+            :reference="mobileTrigger ?? split ?? undefined"
+            :side="mobileTrigger ? 'top' : 'bottom'"
             align="start"
             :side-offset="0"
             :collision-padding="8"
@@ -170,7 +197,7 @@ function openSyncDiagnostics(): void {
               type="button"
               class="prks-workspace-menu__item"
               :data-create-id="action.id"
-              @select="onSelect(action.modalId)"
+              @select="onSelect(action)"
             >
               <span class="prks-workspace-menu__icon" aria-hidden="true">
                 <ShellIcon :name="action.icon" size="sm" extra-class="prks-workspace-menu__icon-svg" />
@@ -227,4 +254,25 @@ function openSyncDiagnostics(): void {
       <span class="prks-sr-only">{{ t('shell.ribbon.details') }}</span>
     </PrksIconButton>
   </div>
+  <Teleport v-if="hasShell" to="#app-container">
+    <nav class="prks-quick-nav" :aria-label="t('shell.navigation')">
+      <a href="#/folders" :aria-current="chrome.activeHref === '#/folders' ? 'page' : undefined">
+        <ShellIcon name="folder" size="nav" />{{ t('shell.nav.library') }}
+      </a>
+      <PrksButton variant="ghost" @click="openPalette"><ShellIcon name="search" size="nav" />{{ t('shell.searchAction') }}</PrksButton>
+      <PrksButton variant="ghost" class="quick-new" aria-haspopup="menu" :aria-expanded="menuOpen" @click="showCreate">
+        <ShellIcon name="plus" size="nav" />{{ t('shell.newAction') }}
+      </PrksButton>
+      <a :href="PROJECTS_LINK.href" :aria-current="chrome.activeHref === PROJECTS_LINK.href ? 'page' : undefined">
+        <ShellIcon name="telescope" size="nav" />{{ t('shell.nav.projects') }}
+      </a>
+      <a v-for="link in shortcuts" :key="link.href" class="rail-only" :href="link.href"
+        :aria-current="chrome.activeHref === link.href ? 'page' : undefined">
+        <ShellIcon :name="link.icon" size="nav" />{{ navLinkLabel(link) }}
+      </a>
+      <PrksButton variant="ghost" aria-controls="sidebar" :aria-expanded="chrome.sidebarOpen" @click="toggleSidebar">
+        <ShellIcon name="menu" size="nav" />{{ t('shell.ribbon.more') }}
+      </PrksButton>
+    </nav>
+  </Teleport>
 </template>

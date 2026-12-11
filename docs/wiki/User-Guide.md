@@ -29,6 +29,10 @@ PRKS keeps source identity separate from descriptive metadata. Video identity in
 
 ## Folders and browse views
 
+**Cards** shows covers and **List** lines up file details for comparison. Switching views preserves the selection and filters. The layout is shared with linked files on a person’s profile.
+
+On a phone, use the bottom buttons for Library, Search, New, Projects and More. On a tablet, the same destinations sit on the left. More opens the full navigation drawer. Search in Settings jumps to a category or control without changing its value.
+
 Folders provide the main hierarchical organization for the library. Browse surfaces also include Progress, File types, Recently opened, Recently added, search results, and Saved Views.
 
 On a Folder detail page at a normal desktop width, a persistent **hierarchy tree** sits beside the current Folder’s contents so you can jump elsewhere in the library without leaving the page. On a narrow pane, tile, or small viewport, that tree yields to a compact **folder navigation** band (Library path crumbs, nearby Folders, and **Browse hierarchy**). Choosing a Folder uses the same Folder routes as the Folder library (including the current workspace tab or split pane).
@@ -40,6 +44,8 @@ Supported work-list pages provide bulk selection for operations such as progress
 Tags are reusable vocabulary. They can be attached to Works and Folders. Tag creation/deletion/merge and several tag-assignment paths are part of the local-first system; use the rollout-status document for the exact current coverage.
 
 ## People, roles, and groups
+
+Use **Link file** on a person’s profile to choose a file and role for that person. Use **Edit relationships** to remove a link.
 
 People are first-class records rather than free-text author strings. A Work can link to People through Roles/credits. Person Groups organize related people separately from Work Folders.
 
@@ -53,7 +59,7 @@ Playlists organize Works in an explicit order and can be useful for video/resear
 
 Open the command palette with Ctrl+K (Cmd+K on macOS), or use **Search or jump**.
 
-It can navigate to major entities and sections, search the library, create common records, and open Settings/actions. Type part of a Research Project title to open that Project. This also works offline for Projects that this device listed in Projects or made. Alt+Enter can route supported destinations into split view.
+It can navigate to major entities and sections, search the library, create common records, and open Settings/actions. Type part of a Research Project title to open that Project. This also works offline for Projects that this device listed in Projects or made. Alt+Enter can route supported destinations into split view. The highlighted result also offers **Split** on wide screens or **New tab** on narrow ones when eligible.
 
 **Open in split view** (from the workspace Split control or pane menu) opens the same palette in a restricted mode: only tile-capable detail pages appear (Works, People, Playlists, Concepts, Positions, Arguments, Folders). Library index destinations such as the Folder library, Recent, Saved Views, and Progress stay main-only; the empty state explains that when a query matches one of them.
 
@@ -62,6 +68,8 @@ It can navigate to major entities and sections, search the library, create commo
 Research Notes live with a Work and use durable local-first operations. An image in Markdown (`![caption](https://…)`) and a video's thumbnail are shown from a copy PRKS saves the first time an editor views them, so the other site never sees who reads the note and the image survives if the site goes away. Only static JPEG, PNG, WebP or GIF images are saved (an animated GIF or an SVG is not), up to 1600 pixels on the longer edge. PRKS also supports structured research entities—Concepts, Positions, Arguments and Stances—described in [Research Network](Research-Network.md).
 
 ## Processing queue
+
+Choose a filename to review it. Moving between drafts keeps your edits. **Save draft** leaves a PDF in the queue. **Save and import** saves edits first and stops if saving fails or you make another edit while it saves. For a batch, save each edited draft before using **Import selected**.
 
 The Processing Files surface is for files that still need to be imported/organized. It also imports a BibTeX (`.bib`) or RIS (`.ris`) file saved as UTF-8 text. **Import .bib or .ris** shows every entry first, with any entry PRKS cannot read and any entry that matches a Work by DOI or ISBN. You choose the entries, and **Import** creates them as Works without a PDF, in Uncategorized. Nothing is created if any chosen entry is refused. If PRKS does not confirm an import, for example because the connection dropped, use **Try the import again**: PRKS creates each entry only once. It is operational UI rather than a normal research document surface, so not every workspace behavior necessarily applies to it.
 
@@ -73,6 +81,8 @@ See [Offline and Sync](Offline-and-Sync.md) for the model.
 
 
 ## Bulk organization
+
+After selecting files you can reach **Status**, **Folder**, **Tags** and **Cite** directly, including on a phone. Check the file count and change before applying.
 
 On supported work-list pages (folder, recent, search, file type, progress, and Saved View results), choose **Select**, pick files, and use the bulk toolbar to change progress, move or clear folders, or add and remove tags.
 

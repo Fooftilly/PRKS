@@ -121,9 +121,8 @@ export interface MessageParams {
   'bulk.load.retryTags': never
   'bulk.load.tags': never
   'bulk.load.tagsFailed': never
+  'bulk.markStatus': { files: string | number; status: string | number }
   'bulk.moveToFolder': never
-  'bulk.organize': never
-  'bulk.organizeMenu': never
   'bulk.select': never
   'bulk.selectAll': never
   'bulk.selectCard': { title: string | number }
@@ -928,6 +927,7 @@ export interface MessageParams {
   'folders.tree.noMatch': never
   'folders.tree.subfolders': { count: number }
   'graph.canvas': never
+  'graph.connections': never
   'graph.derivedOff': never
   'graph.edge.linkedInProject': never
   'graph.edge.madeIn': never
@@ -937,6 +937,7 @@ export interface MessageParams {
   'graph.edge.subconcept': never
   'graph.edge.subconceptOf': never
   'graph.emptyHelp': never
+  'graph.emptyLinks': never
   'graph.failure.load': never
   'graph.failure.offline': never
   'graph.failure.offlineHint': never
@@ -988,6 +989,7 @@ export interface MessageParams {
   'graph.kind.work': never
   'graph.legend': never
   'graph.legendLabel': never
+  'graph.mapView': never
   'graph.noMatches': never
   'graph.nodes': never
   'graph.open': { kind: string | number }
@@ -1001,6 +1003,7 @@ export interface MessageParams {
   'graph.relation.source': never
   'graph.relations': never
   'graph.reset': never
+  'graph.searchLinks': never
   'graph.sparseSummary': { edges: string | number; nodes: string | number }
   'graph.title': never
   'graph.unavailable': never
@@ -1181,11 +1184,13 @@ export interface MessageParams {
   'palette.split.blocked': { label: string | number }
   'palette.split.empty': never
   'palette.split.noMatch': never
+  'palette.splitAction': never
   'palette.splitPlaceholder': never
   'palette.splitTitle': never
   'palette.status.fetchFailed': never
   'palette.status.noCreate': never
   'palette.status.searching': never
+  'palette.tabAction': never
   'palette.untitledPage': never
   'panel.folderAbove': never
   'panel.groupUnavailable': never
@@ -1373,6 +1378,7 @@ export interface MessageParams {
   'people.index.titleRole': { role: string | number }
   'people.index.unavailable': never
   'people.index.unknownRole': never
+  'people.linkFile': never
   'people.requiresConnection': never
   'people.save.changedElsewhere': never
   'people.save.dependencyFailed': never
@@ -1713,10 +1719,14 @@ export interface MessageParams {
   'processing.queue.upload': never
   'processing.queue.uploadFailed': never
   'processing.queue.uploadingFile': { file: string | number }
+  'processing.queueLabel': never
+  'processing.saveAndImport': never
   'progress.empty': never
   'progress.files': { count: number }
   'progress.pageTitle': { status: string | number }
   'projects.addPassage.pick': never
+  'projects.choosePassage': never
+  'projects.chooseQuestion': never
   'projects.detail.addOpenProblem': never
   'projects.detail.addQuestion': never
   'projects.detail.back': never
@@ -1778,12 +1788,13 @@ export interface MessageParams {
   'projects.link.noteHelp': never
   'projects.link.pickAnswer': never
   'projects.link.pickContrary': never
-  'projects.link.pickPassage': { work: string | number }
   'projects.link.pickRelated': never
   'projects.link.pickSupporting': never
   'projects.link.remove': never
   'projects.link.role': never
   'projects.link.wholeWork': never
+  'projects.linkPassage': never
+  'projects.noChoices': never
   'projects.question.addSubquestion': never
   'projects.question.answers': never
   'projects.question.claim': never
@@ -1810,6 +1821,7 @@ export interface MessageParams {
   'projects.questionState.open': never
   'projects.questionState.partlyAnswered': never
   'projects.questionState.resolved': never
+  'projects.readFailed': never
   'projects.recovered.cleared': never
   'projects.recovered.earlierLibrary': never
   'projects.recovered.noEditor': never
@@ -1846,6 +1858,7 @@ export interface MessageParams {
   'projects.target.position': never
   'projects.target.question': never
   'projects.target.work': never
+  'projects.wholeProject': never
   'publishers.add': never
   'publishers.aliasCount': { count: number }
   'publishers.aliasHelp': never
@@ -2158,6 +2171,7 @@ export interface MessageParams {
   'settings.export.style.label': never
   'settings.export.style.saveFailed': never
   'settings.export.title': never
+  'settings.findSetting': never
   'settings.general.appearance': never
   'settings.general.author.heading': never
   'settings.general.author.hint': never
@@ -2199,6 +2213,7 @@ export interface MessageParams {
   'settings.maintenance.textIndex.rebuilt': { count: string | number }
   'settings.maintenance.textIndex.unavailable': never
   'settings.maintenance.title': never
+  'settings.noMatches': never
   'settings.offlineCache.dropped': { count: string | number }
   'settings.offlineCache.loadFailed': never
   'settings.offlineCache.summary': { items: string | number; pdfs: string | number; storage: string | number }
@@ -2355,6 +2370,7 @@ export interface MessageParams {
   'shell.create.newGroup': never
   'shell.create.newPerson': never
   'shell.documentTitle': never
+  'shell.imports': never
   'shell.nav.arguments': never
   'shell.nav.collapse': never
   'shell.nav.concepts': never
@@ -2387,6 +2403,8 @@ export interface MessageParams {
   'shell.nav.settings': never
   'shell.nav.showPeople': never
   'shell.nav.tags': never
+  'shell.navigation': never
+  'shell.newAction': never
   'shell.offlineBanner.cachedAt': { at: string | number }
   'shell.offlineBanner.offline': never
   'shell.panel.closeDetails': never
@@ -2410,6 +2428,7 @@ export interface MessageParams {
   'shell.ribbon.searchOrJump': never
   'shell.ribbon.searchOrJumpLabel': { shortcut: string | number }
   'shell.ribbon.searchOrJumpTitle': never
+  'shell.searchAction': never
   'shell.settingsTitle': never
   'shell.setupTitle': never
   'shell.signOut.failed': never

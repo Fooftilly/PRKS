@@ -345,7 +345,7 @@ export class ProcessingQueue {
 
   async importOne(id: string): Promise<void> {
     const filename = this.state.items.find((one) => one.id === id)?.original_filename ?? ''
-    // The server imports the saved draft; the card disables Import while it has unsaved edits.
+    // The server imports the saved draft; never discard edits typed while saving.
     if (this.state.dirty.has(id)) return
     // The server imports the saved draft and the card leaves on success, so
     // the draft is locked from the moment the import is sent.

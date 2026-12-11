@@ -1,8 +1,9 @@
 import { t } from '../../i18n'
-import type { ProjectSummary } from '../../api/projects'
+import { linkRoleLabel } from './view'
+import { LINK_ROLES, type LinkRole, type ProjectSummary } from '../../api/projects'
 import type { PassageRow } from '../passages/model'
 import { passageLabel, passagePlace, pickRecord } from './picker'
-import { ProjectCatalogUnavailable, projectRecords, projectWrite, type ProjectRecords } from './records'
+import { readEffectiveProject, ProjectCatalogUnavailable, projectRecords, projectWrite, type ProjectRecords } from './records'
 
 /** A capture of the reader, as `prksPassageCaptureFromSelection` gives it. */
 export interface ReaderCapture {
@@ -41,9 +42,25 @@ export async function addPassageToProject(
   if (!shown()) return 'cancelled'
   if (!projects.length) return 'none'
   const items = projects.map((project) => ({
-    id: project.id, label: project.title, kind: '', pickType: 'project', haystack: project.title,
+    id: project.id, label: project.title, kind: t('projects.wholeProject'), pickType: 'project', haystack: project.title,
+    questionId: null as string | null, role: 'related' as LinkRole,
   }))
-  const picked = await pickRecord(t('projects.addPassage.pick'), items)
+  const picked = await pickRecord(t('projects.addPassage.pick'), items, {
+    type: 'project',
+    label: t('projects.chooseQuestion'),
+    context: capture.quote,
+    async load(parent, select) {
+      const detail = await readEffectiveProject(parent.id)
+      if (!detail || !shown()) throw new Error('Project unavailable')
+      return detail.questions.map((question) => ({
+        label: question.statement,
+        actions: LINK_ROLES.map((role) => ({
+          label: linkRoleLabel(role),
+          select: () => select({ ...parent, questionId: question.id, role }),
+        })),
+      }))
+    },
+  })
   if (!picked || !shown()) return 'cancelled'
   const row: PassageRow = {
     id: '', work_id: capture.work_id, asset_id: capture.asset_id, source_sha256: null, source_state: 'current',
@@ -56,7 +73,7 @@ export async function addPassageToProject(
     store.createPassageWithProjectLink(
       capture,
       picked.id,
-      { question_id: null, role: 'related' },
+      { question_id: picked.questionId, role: picked.role },
       { label: passageLabel(row), passage: passagePlace(row, workTitle) },
     ),
   )

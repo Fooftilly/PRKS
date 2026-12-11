@@ -1418,16 +1418,21 @@ describe('Research Projects session', () => {
     }
     window.prksReadWorkPassages = vi.fn(async () => ({ value: [passage] }))
     window.prksEffectiveWorkPassages = (rows) => rows
-    const pickers: { title: string; items: () => { id: string; pickType: string; label: string }[] }[] = []
+    const host = document.createElement('div')
+    let dispose: (() => void) | undefined
     window.prksOpenResearchPicker = vi.fn((options) => {
-      pickers.push(options)
-      if (pickers.length === 1) options.onPick('W-2', 'work')
-      else options.onPick('PS-1', 'passage')
+      dispose = options.mountChoices?.(host, 'W-2', 'work', () => options.onClose?.())
     })
     ;(el.querySelector('[data-prks-project-question="RQ-2"] [data-prks-role="project-add-supporting"]') as HTMLButtonElement).click()
     await flush()
-    expect(pickers).toHaveLength(2)
-    expect(pickers[1].items().map((item) => [item.pickType, item.id])).toEqual([['work', 'W-2'], ['passage', 'PS-1']])
+    expect(window.prksOpenResearchPicker).toHaveBeenCalledTimes(1)
+    expect(window.prksReadWorkPassages).not.toHaveBeenCalled()
+    host.querySelector('button')!.click()
+    await flush()
+    expect(host.textContent).toContain('the devil speaks')
+    host.querySelector<HTMLButtonElement>('.choice-row button')!.click()
+    dispose?.()
+    await flush()
     const link = queue.last('CREATE_PROJECT_LINK')
     expect(link.payload).toMatchObject({ role: 'supports', target: { type: 'passage', id: 'PS-1' } })
     expect(link.local_context).toEqual({

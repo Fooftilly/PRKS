@@ -1,4 +1,6 @@
 {
+  "queueLabel": "Review queue",
+  "saveAndImport": "Save and import",
   "citation": {
     "title": "Citation files",
     "reading": "Reading…",
@@ -46,7 +48,7 @@
     "preview": "Preview",
     "hidePreview": "Hide preview",
     "saving": "Saving…",
-    "unsaved": "Unsaved changes. Save the draft before importing.",
+    "unsaved": "Unsaved changes.",
     "saved": "Draft saved.",
     "previewOf": "Preview of {{file}}",
     "viewerMissing": "The PDF viewer is not available.",

@@ -1,4 +1,5 @@
 {
+  "markStatus": "Mark {{files}} {{status}}",
   "selected_one": "{{count}} selected",
   "selected_other": "{{count}} selected",
   "files_one": "{{count}} file",
@@ -10,7 +11,6 @@
   "folder": "Folder",
   "tags": "Tags",
   "tag": "Tag",
-  "organizeMenu": "Organize…",
   "citeMenu": "Cite…",
   "selectAll": "Select all visible",
   "clear": "Clear",
@@ -19,7 +19,6 @@
   "selectCard": "Select {{title}}",
   "select": "Select",
   "fileStatus": "File status",
-  "organize": "Organize",
   "setProgress": "Set progress",
   "moveToFolder": "Move to folder",
   "setStatusFor": "Set status for {{files}}",

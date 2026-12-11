@@ -102,6 +102,25 @@ describe('Settings navigation', () => {
 })
 
 describe('Settings surface', () => {
+  it('finds an inactive preference without changing it or remounting the backup panel', async () => {
+    installMatchMedia(true)
+    mountSurface()
+    await nextTick()
+    const backup = document.getElementById('prks-backup-download-btn')
+    const search = document.querySelector<HTMLInputElement>('.prks-settings-search input')!
+    const toggle = document.getElementById('prks-setting-pdf-remember-page')!
+    const before = toggle.getAttribute('aria-checked')
+    search.value = 'remember'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    document.querySelector<HTMLButtonElement>('.prks-settings-results button')!.click()
+    await nextTick()
+    expect(settingsActiveCategory.value).toBe('reading')
+    expect(document.activeElement).toBe(toggle)
+    expect(toggle.getAttribute('aria-checked')).toBe(before)
+    expect(document.getElementById('prks-backup-download-btn')).toBe(backup)
+  })
+
   it('switches categories from the keyboard without removing inactive panels', async () => {
     installMatchMedia(false)
     window.prksLoadAppSettings = vi.fn(async () => ({}))
