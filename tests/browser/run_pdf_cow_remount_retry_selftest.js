@@ -173,6 +173,25 @@ async function overlappingMountsKeepOneViewer() {
     assert.equal(viewers[0].destroyCalls, 0);
 }
 
+async function aFailedMountOvertakenByAnotherLeavesTheLiveViewerEditable() {
+    const first = makeViewer('first');
+    const waits = [];
+    const h = harness({ filePath: EXCLUSIVE }, (attempt) => new Promise((resolve, reject) => {
+        waits.push(attempt === 1 ? () => resolve(first) : () => reject(new Error('mount failed')));
+    }));
+    const mounted = h.replacement.replaceViewer(EXCLUSIVE, BYTES);
+    const failed = h.replacement.replaceViewer(EXCLUSIVE, BYTES);
+    while (waits.length < 2) await new Promise((resolve) => setImmediate(resolve));
+    waits[0]();
+    assert.equal(await mounted, true);
+    waits[1]();
+    assert.equal(await failed, true, 'the path is bound by the other mount');
+    assert.equal(h.runtime.viewer, first);
+    assert.equal(first.enabled.at(-1), true, 'the failed mount does not lock the live viewer');
+    assert.equal(h.runtime._cowRemountPendingPath, '', 'no remount stays pending');
+    assert.equal(!!h.runtime._cowRemountRetryScheduled, false, 'no retry is scheduled');
+}
+
 async function aRetryOfAReplacedSetupMountsNothing() {
     let live = true;
     const h = harness({}, () => makeViewer('late'), () => live);
@@ -198,6 +217,7 @@ async function aStoredExportRebindsOnlyTheViewerThatMadeIt() {
     await aMountDuringMaterializationStaysLocked();
     await aRuntimeDestroyedDuringTheMountKeepsNothing();
     await overlappingMountsKeepOneViewer();
+    await aFailedMountOvertakenByAnotherLeavesTheLiveViewerEditable();
     await aRetryOfAReplacedSetupMountsNothing();
     await aStoredExportRebindsOnlyTheViewerThatMadeIt();
     console.log(`${checks} checks passed`);

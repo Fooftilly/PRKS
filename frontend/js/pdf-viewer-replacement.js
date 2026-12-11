@@ -61,7 +61,7 @@ export function createPdfViewerReplacement(deps) {
     }
 
     function scheduleCowViewerRemount(path) {
-        if (!runtime || runtime._destroyed) return;
+        if (!runtime || runtime._destroyed || !stillLive()) return;
         const want = prksManagedPdfApiPath(path);
         if (!want) return;
         lockViewerPendingCowRemount(want);
@@ -83,10 +83,12 @@ export function createPdfViewerReplacement(deps) {
             if (viewerBoundToManagedPath(want)) {
                 runtime._cowRemountRetryAttempt = 0;
                 runtime._cowRemountPendingPath = '';
+                void Promise.resolve(deps.applyCapability()).catch(function () {});
                 return;
             }
             void (async function () {
                 const ok = await remountPdfViewerAfterCowRetarget(want);
+                if (!stillLive()) return;
                 if (ok) {
                     runtime._cowRemountRetryAttempt = 0;
                     runtime._cowRemountPendingPath = '';
@@ -150,9 +152,12 @@ export function createPdfViewerReplacement(deps) {
             return false;
         }
         // Another remount or a newer setup changed the viewer while this one
-        // was created: the live viewer stays, and this one goes.
-        if (newViewer && (!stillLive() || liveAnnotationViewer() !== oldViewer)) {
-            try { newViewer.destroy(); } catch (_eLate) {}
+        // was created, whether or not the creation failed: the live viewer
+        // stays unlocked, and this one goes.
+        if (!stillLive() || liveAnnotationViewer() !== oldViewer) {
+            if (newViewer) {
+                try { newViewer.destroy(); } catch (_eLate) {}
+            }
             try { staging.remove(); } catch (_eStLate) {}
             return stillLive() && viewerBoundToManagedPath(newPath);
         }
