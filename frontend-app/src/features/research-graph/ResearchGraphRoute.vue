@@ -215,7 +215,8 @@ onBeforeUnmount(() => {
 .research-graph > .graph-list-active[data-prks-role="graph-body"] {
   flex: 0 0 auto;
 }
-.graph-list-active .research-graph__stage {
+/* The classic runtime recreates the stage without Vue scope attributes after a failed load. */
+.graph-list-active :deep(.research-graph__stage) {
   position: absolute;
   visibility: hidden;
   pointer-events: none;

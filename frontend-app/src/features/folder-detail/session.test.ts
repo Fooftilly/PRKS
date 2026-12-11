@@ -113,9 +113,13 @@ describe('Folder detail route bridge', () => {
     expect(calls).toEqual([])
   })
 
-  it('filters files by author or title without changing the folder', async () => {
+  it('filters by displayed card fields while preserving selection and card identity', async () => {
     const mainHost = host()
-    const files = [{ id: 'one', title: 'Faust', author_text: 'Goethe' }, { id: 'two', title: 'The Tempest' }]
+    vi.stubGlobal('prksDocTypeMeta', (type: unknown) => ({ label: type === 'phdthesis' ? 'PhD thesis' : 'Book' }))
+    const files = [
+      { id: 'one', title: 'Faust', author_text: 'Goethe', year: '', published_date: '2022-04-05', doc_type: 'phdthesis' },
+      { id: 'two', title: 'The Tempest', doc_type: 'book' },
+    ]
     window.prksEffectiveFolderDetailWorks = () => files
     presentFolderDetail({
       owner: owner(), host: mainHost, folder: { id: 'f', title: 'Plays', works: files, children: [] },
@@ -128,7 +132,10 @@ describe('Folder detail route bridge', () => {
     selectionControl.checked = true
     selected.append(selectionControl)
     selected.classList.add('is-selected')
-    for (const [query, expected] of [['goethe', 'one'], ['tempest', 'two'], ['missing', ''], ['', 'one,two']]) {
+    for (const [query, expected] of [
+      ['goethe', 'one'], ['tempest', 'two'], ['2022', 'one'], ['PhD thesis', 'one'],
+      ['phdthesis', 'one'], ['missing', ''], ['', 'one,two'],
+    ]) {
       field.value = query
       field.dispatchEvent(new Event('input'))
       await nextTick()

@@ -5,7 +5,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import { t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
-import { workCardCollectionFingerprint, workCardThumbOptions, workCardTitle, workCardCreditText, type PrksWorkCardWork } from '../../components/work-card'
+import { workCardCollectionFingerprint, workCardThumbOptions, workCardTitle, workCardCreditText, workCardYearPlain, type PrksWorkCardWork } from '../../components/work-card'
 import FolderTree from '../folder-library/FolderTree.vue'
 import { acceptFolderRows } from '../folder-library/projection'
 import { folderDetailExpandIds, readFolderDetailTreeSnapshot } from '../folder-library/tree'
@@ -98,8 +98,10 @@ const works = computed(() => props.projection.effectiveWorks as readonly PrksWor
 const matching = computed(() => {
   const query = fileQuery.value.trim().toLocaleLowerCase()
   if (!query) return null
-  return new Set(works.value.filter((work) => [workCardTitle(work), workCardCreditText(work), work.year, work.doc_type]
-    .some((part) => String(part ?? '').toLocaleLowerCase().includes(query))))
+  return new Set(works.value.filter((work) => [
+    workCardTitle(work), workCardCreditText(work), workCardYearPlain(work),
+    work.doc_type, window.prksDocTypeMeta?.(work.doc_type).label,
+  ].some((part) => String(part ?? '').toLocaleLowerCase().includes(query))))
 })
 
 function paintMode(): void {
