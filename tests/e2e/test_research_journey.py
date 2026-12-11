@@ -33,6 +33,7 @@ from tests.e2e.test_app import (
     _only_viewer_annotation_id,
     _wait_pdf_annotation_durable,
     _wait_pdf_annotation_ops_drained,
+    _wait_pdf_materialized,
     _wait_server_comment,
 )
 from tests.narrowing import require
@@ -467,6 +468,18 @@ class ResearchJourneyFailureTests(_JourneyPage):
         server, page, context, work_id, ann_id = self.start_on_work(service_workers="allow")
         o._wait_sw_active(page)
         o._wait_entity_cached(page, "work", work_id)
+        # Offline markup needs the PDF bytes in the page's cache; the
+        # highlight's export seeds them under the Work's new path.
+        _wait_pdf_materialized(page, work_id)
+        wait_for_async(page,
+            """() => {
+                const pdf = prksGetFocusedTabContext().getResource('pdf');
+                if (!pdf || !pdf.filePath || pdf._annotationMaterializing) return false;
+                return prksOfflinePdfCacheName()
+                    .then(name => name ? caches.open(name) : null)
+                    .then(cache => cache ? cache.match(pdf.filePath) : null)
+                    .then(match => !!match);
+            }""")
         before = self.server_note(server, work_id)
         context.set_offline(True)
         page.evaluate("() => prksOfflineNoteRequestFailure()")
