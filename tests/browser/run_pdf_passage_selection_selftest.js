@@ -9,7 +9,7 @@ const modulePath = path.join(rootDir, 'tools/pdf-viewer/src/passage-selection.ts
 const controllerPath = path.join(rootDir, 'tools/pdf-viewer/src/controller.ts');
 
 const runner = `
-import { captureSelection, markerBoxes, oneCaptureAtATime, passageSelection, regionDrag, regionRect, sameSelection, textSlicesUnder } from ${JSON.stringify(modulePath)};
+import { captureSelection, charRangesUnder, markerBoxes, oneCaptureAtATime, passageSelection, regionRect, sameSelection } from ${JSON.stringify(modulePath)};
 import { ViewerController } from ${JSON.stringify(controllerPath)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
@@ -35,23 +35,26 @@ check('no place is no selection', passageSelection([], ['words']), null);
 check('text that is not a list is no selection',
     passageSelection([{ pageIndex: 0, rect: rect(1, 2, 3, 4), segmentRects: [] }], null), null);
 
-const glyph = (x, y, width = 5, height = 10) => ({ x, y, width, height, flags: 0 });
-// Two lines of five characters; a line break between them has no box.
-const geometry = { runs: [
-    { charStart: 0, glyphs: [glyph(10, 100), glyph(15, 100), glyph(20, 100), glyph(25, 100), glyph(30, 100)] },
-    { charStart: 5, glyphs: [glyph(0, 0, 0, 0)] },
-    { charStart: 6, glyphs: [glyph(10, 112), glyph(15, 112), glyph(20, 112), glyph(25, 112), glyph(30, 112)] },
-] };
-check('the characters whose centre is in a rectangle are one slice',
-    textSlicesUnder(4, geometry, [[14, 99, 31, 111]]), [{ pageIndex: 4, charIndex: 1, charCount: 3 }]);
-check('each line under the rectangles is a slice, in text order',
-    textSlicesUnder(4, geometry, [[10, 112, 26, 122], [19, 100, 35, 110]]),
-    [{ pageIndex: 4, charIndex: 2, charCount: 3 }, { pageIndex: 4, charIndex: 6, charCount: 3 }]);
+const quad = (x, y, width = 5, height = 10) => ({
+    upperLeft: { x, y }, upperRight: { x: x + width, y },
+    lowerLeft: { x, y: y + height }, lowerRight: { x: x + width, y: y + height },
+});
+// Two lines of five characters; the line break between them has no box.
+const chars = [
+    quad(10, 100), quad(15, 100), quad(20, 100), quad(25, 100), quad(30, 100),
+    null,
+    quad(10, 112), quad(15, 112), quad(20, 112), quad(25, 112), quad(30, 112),
+];
+const under = (rects) => charRangesUnder(chars.length, (index) => chars[index], rects);
+check('the characters whose centre is in a rectangle are one range',
+    under([[14, 99, 31, 111]]), [{ start: 1, count: 3 }]);
+check('each line under the rectangles is a range, in text order',
+    under([[10, 112, 26, 122], [19, 100, 35, 110]]), [{ start: 2, count: 3 }, { start: 6, count: 3 }]);
 check('a character under two rectangles is read once',
-    textSlicesUnder(4, geometry, [[10, 100, 22, 110], [14, 100, 35, 110]]), [{ pageIndex: 4, charIndex: 0, charCount: 5 }]);
-check('a rectangle over no text gives no slice', textSlicesUnder(4, geometry, [[200, 200, 300, 300]]), []);
-check('a rectangle that is not four numbers is left out', textSlicesUnder(4, geometry, [[1, 2, 3], null]), []);
-check('a page without geometry gives no slice', textSlicesUnder(4, null, [[0, 0, 500, 500]]), []);
+    under([[10, 100, 22, 110], [14, 100, 35, 110]]), [{ start: 0, count: 5 }]);
+check('a rectangle over no text gives no range', under([[200, 200, 300, 300]]), []);
+check('a rectangle that is not four numbers is left out', under([[1, 2, 3], null]), []);
+check('a page without characters gives no range', charRangesUnder(0, () => null, [[0, 0, 500, 500]]), []);
 
 const markers = [
     { id: 'PS-1', pageIndex: 2, rects: [[50, 100, 150, 120], [50, 120, 90, 140]] },
@@ -80,42 +83,6 @@ check('a click or a sliver is no region',
 check('a page without a size gives no region', regionRect({ x: 0, y: 0 }, { x: 50, y: 50 }, shown, null), null);
 
 {
-    const drag = regionDrag();
-    check('a pointer starts a drag', drag.down(1, { x: 1, y: 2 }), true);
-    check('a second pointer during the drag starts nothing', drag.down(2, { x: 50, y: 60 }), false);
-    check('a move of another pointer draws nothing', drag.move(2, { x: 70, y: 80 }), null);
-    check('a move of the pointer draws from its start', drag.move(1, { x: 9, y: 9 }), { from: { x: 1, y: 2 }, to: { x: 9, y: 9 } });
-    check('another pointer lifted ends nothing', drag.up(2, { x: 70, y: 80 }), null);
-    check('another pointer cancelled ends nothing', drag.cancel(2), false);
-    check('the pointer lifted gives its corners', drag.up(1, { x: 20, y: 30 }), { from: { x: 1, y: 2 }, to: { x: 20, y: 30 } });
-    check('after the drag no move draws', drag.move(1, { x: 5, y: 5 }), null);
-    drag.down(2, { x: 3, y: 3 });
-    check('a cancel of the pointer ends its drag', drag.cancel(2), true);
-    check('after a cancel the pointer gives no corners', drag.up(2, { x: 9, y: 9 }), null);
-    drag.down(1, { x: 1, y: 1 });
-    drag.reset();
-    check('a reset ends the drag of any pointer', drag.up(1, { x: 9, y: 9 }), null);
-    check('after a reset a new drag starts', drag.down(1, { x: 4, y: 4 }), true);
-    check('the new drag starts where it began', drag.up(1, { x: 8, y: 8 }), { from: { x: 4, y: 4 }, to: { x: 8, y: 8 } });
-}
-
-{
-    const drag = regionDrag();
-    check('one pointer starts the drag of the pick on its page', drag.down(1, { x: 1, y: 1 }, 0), true);
-    check('a second pointer on another page starts nothing', drag.down(2, { x: 5, y: 5 }, 1), false);
-    check('the pointer over another page draws nothing there', drag.move(1, { x: 5, y: 5 }, 1), null);
-    check('the pointer lifted over another page ends nothing there', drag.up(1, { x: 5, y: 5 }, 1), null);
-    check('the pointer lifted on its page gives its corners', drag.up(1, { x: 9, y: 9 }, 0), { from: { x: 1, y: 1 }, to: { x: 9, y: 9 } });
-    drag.down(1, { x: 1, y: 1 }, 0);
-    check('another page that leaves keeps the drag', drag.release(1), false);
-    check('the page of the drag that leaves ends it', drag.release(0), true);
-    check('after its page left a drag starts on another page', drag.down(2, { x: 3, y: 3 }, 1), true);
-    drag.reset();
-    check('the page back starts a drag of its own', drag.down(1, { x: 7, y: 7 }, 0), true);
-    check('that drag does not start where the lost one began', drag.up(1, { x: 20, y: 20 }, 0), { from: { x: 7, y: 7 }, to: { x: 20, y: 20 } });
-}
-
-{
     const controller = new ViewerController();
     const handle = controller.asHandle();
     const pick = handle.pickPassageRegion();
@@ -127,12 +94,9 @@ check('a page without a size gives no region', regionRect({ x: 0, y: 0 }, { x: 5
     const controller = new ViewerController();
     const handle = controller.asHandle();
     const went = [];
-    let restoring = true;
-    controller.bindInitialPageRestore(() => { restoring = false; });
     controller.attach({ goToPage: (page) => went.push(page) }, () => {});
     handle.goToPage(7);
     check('a jump goes to its page', went, [7]);
-    check('a jump ends the restore of the last page read', restoring, false);
 }
 
 const settled = (promise) => Promise.race([promise, new Promise((done) => setTimeout(() => done('never'), 50))]);

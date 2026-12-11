@@ -8,24 +8,28 @@ Rebuild:
 python scripts/build_frontend.py --island pdf-viewer
 ```
 
-Pins EmbedPDF **2.15.1** and React **19.3.1** / React DOM **19.3.1**. React exists only inside the generated bundle.
+Pins EmbedPDF **3.6.0** (`@embedpdf/react` and `@embedpdf/engine`, one exact version) and React **19.3.1** / React DOM **19.3.1**. React exists only inside the generated bundle.
 
-Open documents through DocumentManager (`initialDocuments`, `openDocumentUrl`, `openDocumentBuffer`). `engine.saveAsCopy()` is for export only.
+The build copies the engine files from `node_modules` into the output folder: `embedpdf.wasm`, `embedpdf-worker.js` and `encoder-worker.js`. `src/plugins.ts` names each of them, so the engine never falls back to a CDN. `defaultFallbackFonts` is `false`: no CDN latin/CJK font packs. esbuild splits the code the engine loads on demand into `chunks/`. `BUILD-MANIFEST.json` lists every chunk with its SHA-256. The service worker reads that list when it caches `prks-pdf-viewer.js` and caches every engine file and chunk, so a document opened offline later finds the parts it needs. A part that fails does not stop the fill. Each viewer opened online in a page that a service worker controls asks the worker to fill again, until one pass caches every part. Until such a pass, a document opened offline can miss a part.
 
-`fontFallback` is `null` — no CDN latin/CJK font packs. Pan is included (`defaultMode: 'never'`). Tiling stays off until a fixture shows RenderLayer failing on a large or highly zoomed PDF.
+The viewer applies no patches to EmbedPDF and runs no install scripts. Do not add `@embedpdf/snippet`. Do not fork the EmbedPDF repository.
 
-Do not add `@embedpdf/snippet` or `@embedpdf/react-pdf-viewer`. Do not fork the EmbedPDF repository. Reviewed 2.15.1 plugin patches in `patches/` are allowed and applied by `postinstall` / `npm run build` (see `patches/README.md`). Whole-repo forks are not.
+PRKS stores annotations in its own object shape. `src/annotation-model.ts` maps that shape to and from the engine records. It holds no state. The server, the sync rules and the adoption classifier read only the PRKS shape.
 
-Viewer-shell KEEP / INTENTIONALLY_REMOVED / PRKS_REPLACEMENT lives in `tests/PDF_VIEWER_PARITY.md`. Manual UX checks live in `tests/PDF_VIEWER_MANUAL.md`. Highlight and underline colors come from `src/markup.ts` via `AnnotationPluginConfig.tools` and the selection popup. Application JS talks only through `PrksPdfViewerHandle`.
+`createAnnotation` loads a stored annotation with `annotation.import(bundle, { history: false })`. Undo MUST NOT take back what PRKS loaded: an undone load reaches the host as a user delete. The import also writes the stored author, dates and `/NM`; a missing author or date stays missing. A later write for the same id waits for its import. Text markup, notes, free text, squares, circles, lines, polygons, polylines, ink and carets load. A stamp does not: EmbedPDF needs its drawing, and PRKS stores none, so `createAnnotation` rejects it. `canLoadAnnotation` tells the host so before it writes. A reconcile leaves such an annotation stored and listed, counts it in `stats.unshowable`, and goes on: it does not lock markup or keep other annotations out of the managed PDF. A stamp that is already in the PDF bytes, such as one PRKS adopted, keeps its drawing: the reader loads it with the PDF and exports it unchanged. PRKS's own updates and deletes (inside a programmatic bracket) go through `src/sync-plugin.ts`: it stages them on the document's change queue with `history: false`, the option EmbedPDF documents for changes that are not the reader's action. Undo therefore takes back only the reader's own steps, and the engine skips the part of a step that PRKS changed since. The reader's own edits through the handle, such as a comment save, use the annotation plugin's `update` and `delete` and are undo steps. `saveCopy` writes each PRKS id as `/NM` into a copy of the document, not into the open one, so the names never become an undo step. EmbedPDF reports an annotation that undo or redo brings back only as a page read (`onResynced`). The viewer reports it as a user create under a new id, because PRKS never takes a deleted id again.
 
-The outline panel reads bookmarks with `engine.getBookmarks`. It needs no bookmark plugin. It ignores the destination zoom so the reader keeps theirs.
+The viewer reports every annotation change the engine commits to the host, except the writes of a reconcile (between `beginProgrammaticAnnotationMutation` and `endProgrammaticAnnotationMutation`). A handle write reads that state when it is called, not when the engine runs it. A user change during a reconcile is reported. An update that changes only fields the engine does not hold, such as `custom`, commits nothing and reports nothing. An update that changes the kind or the page replaces the annotation. A replacement that cannot load fails before the delete, or puts the original back.
+
+`getAnnotations()` misses the PDF's own annotations until the engine lists them. `whenAnnotationsLoaded()` resolves then, and rejects while the engine cannot list them (`error` or `forbidden`), when the document fails to open, and after `destroy()`. A reconcile or an adoption MUST wait for it and MUST NOT treat a rejection as an empty list.
+
+Viewer-shell KEEP / INTENTIONALLY_REMOVED / PRKS_REPLACEMENT lives in `tests/PDF_VIEWER_PARITY.md`. Manual UX checks live in `tests/PDF_VIEWER_MANUAL.md`. Highlight and underline colors come from `src/markup.ts` through the tool defaults of the annotation plugin. The toolbar tools and the selection menu use the same tools. Application JS talks only through `PrksPdfViewerHandle`.
+
+The outline panel reads bookmarks from the outline plugin. It ignores the destination zoom so the reader keeps theirs.
 
 Page labels come from the application through `setPageLabels`. The viewer does not read `/PageLabels` from the document. `src/page-labels.ts` holds the page-box rules and has no imports, so Node can test it alone.
 
-The zoom percentage is a PRKS menu (presets plus Fit width/page). Narrow panes hide Highlight/Underline/Undo/Redo behind More tools using a container query at 640px. Word snapping and selection handles are not restored. Documented SelectionScope cannot replace the active range.
+The zoom percentage is a PRKS menu (presets plus Fit width/page). Narrow panes hide Highlight/Underline/Undo/Redo behind More tools using a container query at 640px.
 
-Zoom presets and Fit width/page live in the viewer toolbar. `PrksPdfViewerHandle` keeps `zoomIn`, `zoomOut`, `fitWidth`, and `fitPage`. It does not expose `requestZoom`.
-
-Ctrl/Cmd+wheel is a PRKS adapter (`WheelZoom` in `src/gestures.tsx`), not a zoom-plugin patch. EmbedPDF still owns `requestZoomBy` and layout; `enableWheel={false}` stays.
+The stage owns scrolling, Ctrl/Cmd+wheel zoom, pinch zoom, pan, word snapping and selection handles. The page area is a camera, not a scroll element: move it with the handle (`goToPage`) or with wheel events on `.prks-pdf-stage-view`, never with `scrollTop`.
 
 Real-mouse leave-page / leave-viewport checks live in `tests/browser/pointer_capture.py` (Playwright, not a runtime dependency, not collected by `python run_tests.py`). Synthetic events in `tests/browser/pdf_viewer.html` do not prove pointer capture.

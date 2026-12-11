@@ -196,12 +196,12 @@ class FrontendOfflinePdfViewerTests(unittest.TestCase):
         """#401: a detached viewer / empty copy keeps the claim and is not success."""
         src = _read(_WORKS_PDF)
         export = src[src.index("async function exportAndPersistPdfCopy"):src.index("async function restoreEffectiveViewerAnnotations")]
-        self.assertTrue(export.rstrip().endswith("return true;\n    }"))
-        self.assertEqual(export.count("return true;"), 1)
+        self.assertTrue(export.rstrip().endswith("return { missing: missing };\n    }"))
+        self.assertEqual(export.count("return { missing"), 1)
         pass_src = src[src.index("async function runWorkAnnotationAndPdfPersistencePass"):src.index("async function drainFlushQueue")]
         durable = pass_src.index("const persisted = await exportAndPersistPdfCopy(claimed);")
-        no_bytes = pass_src.index("if (persisted !== true) {", durable)
-        self.assertLess(no_bytes, pass_src.index("window.prksSettlePdfAnnotationExport(runtime, claimed);"))
+        no_bytes = pass_src.index("if (!persisted) {", durable)
+        self.assertLess(no_bytes, pass_src.index("window.prksSettlePdfAnnotationExport(runtime, claimed, persisted.missing);"))
         # Nothing else is guaranteed to come back for a retained claim.
         no_bytes_branch = pass_src[no_bytes:pass_src.index("return PDF_PASS_NOT_WRITTEN;", no_bytes)]
         self.assertIn("worker.scheduleRetry();", no_bytes_branch)
@@ -247,6 +247,8 @@ class FrontendOfflinePdfViewerTests(unittest.TestCase):
             body.index("pdf.noteAnnotationEditAttempt(ticket.annId, val)"),
             body.index("viewer.updateAnnotation(ticket.annId, patch)"),
         )
+        # A refused engine write reaches the not-saved path, not the console.
+        self.assertIn("await viewer.updateAnnotation(ticket.annId, patch);", body)
         # Every failure is tracked by its own id with the comment it has to
         # save; one whose annotation is gone from the viewer is dropped.
         self.assertIn("await rollbackFailedDurableAnnotation(\n                        intent.id,", src)
@@ -265,8 +267,12 @@ class FrontendOfflinePdfViewerTests(unittest.TestCase):
         # Held rows reach the viewer only; the list sets the acknowledged
         # cache and stays on stored state.
         restore = src[src.index("async function restoreEffectiveViewerAnnotations("):src.index("const PDF_PASS_NOT_WRITTEN")]
-        self.assertIn("const holdIds = (opts && opts.holdIds) || newerEditIds();", restore)
-        self.assertIn("window.prksReconcileViewerAnnotations(activeViewer, projected, {", restore)
+        self.assertIn("window.prksReconcileViewerAnnotations(activeViewer, effectiveNow, {", restore)
+        self.assertIn("holdIds: (opts && opts.holdIds) || newerEditIds,", restore)
+        # Every other projection, the ACK one included, holds the same edits.
+        self.assertIn("runtime.unrecordedAnnotationEditIds = function () { return newerEditIds(); };", src)
+        state = _read(os.path.join(_FRONTEND, "js", "pdf-annotation-state.js"))
+        self.assertIn("runtime.unrecordedAnnotationEditIds()", state)
         self.assertIn("renderAnnotationFallbackList(\n            effectiveNow(),", restore)
         # An edit whose commit never comes (a failed engine write) is
         # reported after a bound, not left pending for the session.

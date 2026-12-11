@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PrksApiError } from './http'
-import { deleteImportedStyle, importStyle, listImportedStyles, readImportedStyle } from './citation-styles'
+import { closeStyleImport, deleteImportedStyle, importStyle, listImportedStyles, readImportedStyle } from './citation-styles'
 
 const ID = `custom-${'a'.repeat(32)}`
 
@@ -29,8 +29,9 @@ describe('imported citation styles client', () => {
     expect(call(fetchMock)[0]).toBe(`/api/citation-styles/${ID}`)
 
     fetchMock = answering({ id: ID, title: 'House', created_at: 'now' }, 201)
-    await expect(importStyle('<style/>')).resolves.toMatchObject({ id: ID, title: 'House' })
+    await expect(importStyle('<style/>', 'key-1')).resolves.toMatchObject({ id: ID, title: 'House' })
     expect(call(fetchMock)[1].method).toBe('POST')
+    expect(new Headers(call(fetchMock)[1].headers).get('PRKS-Request-Key')).toBe('key-1')
     expect(JSON.parse(String(call(fetchMock)[1].body))).toEqual({ csl: '<style/>' })
 
     fetchMock = answering({ deleted: ID })
@@ -40,7 +41,7 @@ describe('imported citation styles client', () => {
 
   it('carries the server reason for a refused file and refuses a malformed answer', async () => {
     answering({ error: 'This is a dependent style: it only points to another style. Import that style instead.' }, 400)
-    await expect(importStyle('<style/>')).rejects.toMatchObject({
+    await expect(importStyle('<style/>', 'key-2')).rejects.toMatchObject({
       status: 400, message: 'This is a dependent style: it only points to another style. Import that style instead.',
     })
     answering({ styles: [{ id: 'apa', title: 'APA', created_at: 'x' }] })
@@ -48,5 +49,16 @@ describe('imported citation styles client', () => {
     const fetchMock = answering({})
     await expect(readImportedStyle('../settings')).rejects.toMatchObject({ status: 404 })
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('reads the style a closed import stored, or null when it stored none', async () => {
+    const style = { id: ID, title: 'House', created_at: 'now' }
+    let fetchMock = answering({ request_key: 'key-1', outcome: 'committed', route: 'POST /api/citation-styles', response: style })
+    await expect(closeStyleImport('key-1')).resolves.toEqual(style)
+    expect(call(fetchMock)).toEqual(['/api/request-outcomes/key-1/close', expect.objectContaining({ method: 'POST' })])
+    fetchMock = answering({ request_key: 'key-2', outcome: 'closed' })
+    await expect(closeStyleImport('key-2')).resolves.toBeNull()
+    answering({ request_key: 'key-3', outcome: 'committed', response: { id: 'apa' } })
+    await expect(closeStyleImport('key-3')).rejects.toBeInstanceOf(PrksApiError)
   })
 })

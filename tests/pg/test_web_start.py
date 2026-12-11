@@ -17,12 +17,13 @@ import signal
 import unittest
 from datetime import timedelta
 from typing import Any, Iterator
+from unittest import mock
 
 import psycopg
 from psycopg import sql
 
 import prks_app
-from backend.domain.identity import root_pairing
+from backend.domain.identity import root_pairing, sessions
 from backend.domain.identity.login_limiter import LimiterConfigError
 from backend.domain.identity.sessions import SessionConfigError, SessionLifetime
 from backend.domain.identity.web_start import (
@@ -163,6 +164,12 @@ class StartTests(WebStartTestCase):
         self.assert_paired(name, root, before.generation + 1)
         # The caller's shared lease stays held for the process's whole run.
         self.assertTrue(lease.held)
+
+    def test_a_start_stores_its_session_limits(self) -> None:
+        name, root = self.ready()
+        with mock.patch.object(sessions, "apply_lifetime", wraps=sessions.apply_lifetime) as applied:
+            auth = self.web_start(name, root)
+        applied.assert_called_once_with(auth.db, auth.settings.lifetime)
 
     def test_a_first_run_waits_for_setup_then_bumps_once(self) -> None:
         name = self.database()

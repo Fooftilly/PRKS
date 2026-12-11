@@ -104,14 +104,20 @@ export interface PrksPdfViewerHandle {
     undo(): void;
     redo(): void;
     getAnnotations(): PrksAnnotation[];
+    /** One annotation as getAnnotations() lists it, without converting the others; null when the viewer does not hold it. */
+    getAnnotation(annotationId: string): PrksAnnotation | null;
+    /** Whether this reader can draw a stored annotation of this kind and shape. One it cannot draw is never loaded, and stays stored. */
+    canLoadAnnotation(annotation: Record<string, unknown>): boolean;
     /**
-     * Resolves once the viewer holds the PDF's own annotations. It replaces its whole set then: a projection made before is lost.
-     * Rejects when the viewer is destroyed or fails to open first, and with code ANNOTATIONS_UNREADABLE when the PDF's annotations cannot be read.
+     * Resolves once the viewer lists the PDF's own annotations. Before that, getAnnotations() misses them.
+     * Rejects with code ANNOTATIONS_UNREADABLE while the viewer could not list them (the list is then not the PDF's), and when it failed to open or is destroyed.
      */
     whenAnnotationsLoaded(): Promise<void>;
     jumpToAnnotation(annotationId: string, pageIndex?: number): void;
-    updateAnnotation(annotationId: string, patch: Record<string, unknown>): void;
-    createAnnotation(pageIndex: number, annotation: Record<string, unknown>): void;
+    /** Settles once the engine holds the change; rejects when the engine refuses it. */
+    updateAnnotation(annotationId: string, patch: Record<string, unknown>): Promise<void>;
+    /** Settles once the engine holds the annotation; rejects when the engine refuses it. */
+    createAnnotation(pageIndex: number, annotation: Record<string, unknown>): Promise<void>;
     deleteAnnotation(annotationId: string): Promise<void>;
     selectAnnotation(annotationId: string): void;
     deselectAnnotation(): void;

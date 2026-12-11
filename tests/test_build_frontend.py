@@ -409,7 +409,7 @@ class ServiceWorkerRenderTests(unittest.TestCase):
 
 
 class NpmStepTests(unittest.TestCase):
-    def test_npm_ci_runs_lifecycle_scripts_only_where_declared(self) -> None:
+    def test_npm_ci_never_runs_lifecycle_scripts(self) -> None:
         calls: list[list[str]] = []
         with (
             mock.patch.object(build_frontend.subprocess, "run", side_effect=lambda argv, **_: calls.append(argv)),
@@ -419,7 +419,7 @@ class NpmStepTests(unittest.TestCase):
                 calls.clear()
                 build_frontend.run_island_build(ROOT, island, "npm")
                 self.assertEqual(calls[0][:2], ["npm", "ci"])
-                self.assertEqual("--ignore-scripts" not in calls[0], island.name == "pdf-viewer")
+                self.assertIn("--ignore-scripts", calls[0])
                 self.assertEqual(any("guard" in argv for argv in calls), island.name == "pdf-viewer")
 
     def test_pinned_node_is_the_dockerfile_toolchain(self) -> None:
@@ -484,8 +484,6 @@ class SourceControlBoundaryTests(unittest.TestCase):
             "frontend-app/src/api/generated/openapi.ts",
         ):
             self.assertIn(rel, tracked)
-        patches = [rel for rel in tracked if rel.startswith("tools/pdf-viewer/patches/")]
-        self.assertTrue(patches)
         vendor = {rel.split("/")[2] for rel in tracked if rel.startswith("frontend/vendor/")}
         self.assertEqual(vendor, {"csl", "inter"})
 

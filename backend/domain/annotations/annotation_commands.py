@@ -39,12 +39,14 @@ from backend.domain.page_labels.rules import UNREADABLE as LABELS_UNREADABLE, Pa
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 from backend.pdf.pdf_annotations import parse_annotations_json
 from backend.pdf.pdf_page_labels import PageLabelsUnreadable
-from backend.storage.objects import StorageBackend, StorageObjectError, Writer
+from backend.storage.objects import StorageBackend, StorageObjectError, Writer, readable_path
 
 T = TypeVar("T")
 LOGGER = logging.getLogger("prks.objects")
 
 STATE_KEYS = ("work_id", "annotations", "known_absent")
+# A slower read records every annotation as missing rather than hold the export.
+ANNOTATION_NAMES_TIMEOUT_SECONDS = 60
 
 
 def _command(db: Database, ctx: RequestContext, fn: Callable[[LibraryScope], T], *,
@@ -106,6 +108,8 @@ def materialize_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, 
                     write: Writer, claimed_revision: Any) -> dict[str, Any]:
     """Store the viewer's rendered PDF and make it the Work's bytes at ``claimed_revision``.
 
+    Records the annotations of that set whose name the bytes do not hold.
+
     One command rechecks the claim under the Work and Asset locks and adopts
     the bytes (:func:`backend.domain.annotations.materialize.commit`).
     """
@@ -115,7 +119,9 @@ def materialize_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, 
         _raise_refused(checked)
     written = ingest.store_pdf(storage, "annotated.pdf", write, context="work-pdf-materialize")
     labels = _labels(storage, written)
-    done = _command(db, ctx, lambda scope: materialize.commit(scope, storage, work_id, written, claimed_revision))
+    names = _annotation_names(storage, written)
+    done = _command(db, ctx, lambda scope: materialize.commit(scope, storage, work_id, written, claimed_revision,
+                                                                       names))
     if isinstance(done, str):
         _raise_refused(done)
     _mention(db, ctx, work_id, labels)
@@ -126,7 +132,8 @@ def materialize_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, 
             "content_sha256": done.sha256, "byte_size": done.size,
             "export_sha256": written.source.sha256, "export_byte_size": written.source.size,
             "materialized_pdf_annotation_revision": done.revision,
-            "canonical_annotation_set_revision": done.revision, "stale": False}
+            "canonical_annotation_set_revision": done.revision, "stale": False,
+            "pdf_missing_annotation_ids": list(done.missing)}
 
 
 def replace_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str,
@@ -170,6 +177,18 @@ def _labels(storage: StorageBackend, written: ingest.IngestedPdf) -> list[str]:
     except (OSError, StorageObjectError) as exc:
         LOGGER.warning("pdf_mentions_read_failed error_type=%s", safe_error_type(exc))
         return []
+
+
+def _annotation_names(storage: StorageBackend, written: ingest.IngestedPdf) -> Optional[frozenset[str]]:
+    """The annotation names the stored working file holds; None when it cannot be read."""
+    from backend.pdf.pdf_text import annotation_names_bounded
+
+    try:
+        with readable_path(storage, written.working.key) as path:
+            return annotation_names_bounded(path, ANNOTATION_NAMES_TIMEOUT_SECONDS)
+    except (OSError, StorageObjectError) as exc:
+        LOGGER.warning("pdf_annotation_names_read_failed error_type=%s", safe_error_type(exc))
+        return None
 
 
 def _mention(db: Database, ctx: RequestContext, work_id: str, labels: List[str]) -> None:

@@ -3232,6 +3232,14 @@ on a multi-MB PDF upload. Per-Work
 tracks lag (`ANNOTATION_MATERIALIZATION_STALE`); rebuild the PDF, never raise a
 user-facing binary conflict.
 
+The viewer cannot draw every annotation kind (a stamp needs its image). Such
+an annotation stays stored and listed, and it does not block the export of the
+others. The server reads the `/NM` names in the exported bytes and keeps each
+annotation of the set without one as `pdf_missing_annotation_ids`, with the
+materialized revision. Bytes it cannot read in time list the whole set. The
+PDF is then current but incomplete, and the online sync status MUST say so.
+Offline, the status says Offline first; the next server read brings the list.
+
 A PDF or annotation-set save changes the Work the page shows, so it calls
 `markEntityChanged('work', id, { refill: true })`. The cached Work is dropped
 and fenced like any canonical change, then re-read from the server the way a

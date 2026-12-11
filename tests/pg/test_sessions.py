@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import pickle
 import threading
+import time
 import unittest
-from datetime import timedelta
-from typing import Any
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable
+
+import psycopg
 
 from backend.domain.identity import sessions
 from backend.domain.identity.secret_tokens import LoginDeviceToken, SessionToken
@@ -106,11 +109,7 @@ class SessionTests(IdentityTestCase):
             )
         self.assertIsNotNone(renewed)
         row = self.row(created)
-        self.assertAlmostEqual(
-            (row["expires_at"] - row["last_used_at"]).total_seconds(),
-            idle.total_seconds(),
-            delta=1.0,  # separate clock_timestamp() calls in the UPDATE
-        )
+        self.assertEqual(row["expires_at"] - row["last_used_at"], idle)
 
     def test_create_and_resolve(self) -> None:
         created = self.new()
@@ -129,6 +128,21 @@ class SessionTests(IdentityTestCase):
         for cookie in (None, "", "garbage", SessionToken.new().reveal()):
             with self.subTest(cookie=cookie):
                 self.assertIsNone(sessions.resolve_session(self.db, cookie))
+
+    def test_a_renewed_session_is_not_renewed_again_within_a_minute(self) -> None:
+        # Two clock readings in one renewal differ only sometimes: repeat to catch it.
+        for attempt in range(50):
+            with self.subTest(attempt=attempt):
+                created = self.new()
+                self.run_sql(
+                    "UPDATE prks.sessions SET last_used_at = now() - interval '2 minutes' WHERE id = %s",
+                    (created.session_id,),
+                )
+                self.assertIsNotNone(sessions.resolve_session(self.db, created.token.reveal()))
+                renewed = self.row(created)
+                self.assertEqual(renewed["expires_at"] - renewed["last_used_at"], timedelta(days=7))
+                self.assertIsNotNone(sessions.resolve_session(self.db, created.token.reveal()))
+                self.assertEqual(self.row(created), renewed)
 
     def test_use_slides_the_expiry_at_most_once_a_minute(self) -> None:
         created = self.new()
@@ -279,7 +293,38 @@ class SessionTests(IdentityTestCase):
         )
         shorter = sessions.SessionLifetime(idle=timedelta(days=1), maximum=timedelta(days=2))
         self.assertIsNone(sessions.resolve_session(self.db, created.token.reveal(), lifetime=shorter))
-        self.assertIsNotNone(sessions.resolve_session(self.db, created.token.reveal()))
+        self.assertIsNone(sessions.resolve_session(self.db, created.token.reveal()), "a higher maximum revived it")
+
+    def test_a_shorter_idle_limit_ends_a_session_made_under_a_longer_one(self) -> None:
+        shorter = sessions.SessionLifetime(idle=timedelta(days=1), maximum=timedelta(days=30))
+        sessions.apply_lifetime(self.db, shorter)
+        created = self.new()  # by a process that still has the longer idle limit
+        self.run_sql(
+            "UPDATE prks.sessions SET last_used_at = now() - interval '2 days' WHERE id = %s",
+            (created.session_id,),
+        )
+        self.assertIsNone(sessions.resolve_session(self.db, created.token.reveal(), lifetime=shorter))
+        stored = self.run_sql(
+            "SELECT expires_at <= last_used_at + interval '1 day' AS capped FROM prks.sessions WHERE id = %s",
+            (created.session_id,),
+        )[0]["capped"]
+        self.assertTrue(stored)
+        self.assertIsNone(sessions.resolve_session(self.db, created.token.reveal()), "a longer idle limit revived it")
+
+    def test_a_start_stores_the_configured_limits_in_every_session(self) -> None:
+        old, idle, fresh = self.new(), self.new(), self.new()
+        self.run_sql("UPDATE prks.sessions SET created_at = now() - interval '3 days' WHERE id = %s",
+                     (old.session_id,))
+        self.run_sql("UPDATE prks.sessions SET last_used_at = now() - interval '2 days' WHERE id = %s",
+                     (idle.session_id,))
+        shorter = sessions.SessionLifetime(idle=timedelta(days=1), maximum=timedelta(days=2))
+        self.assertEqual(sessions.apply_lifetime(self.db, shorter), 3)
+        self.assertEqual(sessions.apply_lifetime(self.db, sessions.DEFAULT_LIFETIME), 0)
+        for ended in (old, idle):
+            self.assertIsNone(sessions.resolve_session(self.db, ended.token.reveal()))
+        resolved = sessions.resolve_session(self.db, fresh.token.reveal())
+        assert resolved is not None
+        self.assertLessEqual(resolved.expires_at - datetime.now(timezone.utc), timedelta(days=1))
 
     def test_the_reported_expiry_honours_a_lower_maximum(self) -> None:
         created = self.new()
@@ -311,6 +356,41 @@ class SessionTests(IdentityTestCase):
         )[0]["capped"]
         self.assertTrue(stored)
 
+    def assert_locks_sessions_in_id_order(self, operation: Callable[[], object], expire: bool) -> None:
+        first, second = self.new(), self.new()  # ids follow creation order
+        # A new row version for the first session puts the second one first in a heap scan.
+        self.run_sql("UPDATE prks.sessions SET last_used_at = last_used_at WHERE id = %s", (first.session_id,))
+        if expire:
+            self.run_sql("UPDATE prks.sessions SET expires_at = now() - interval '1 second'")
+        waiting = ("SELECT count(*) AS n FROM pg_locks WHERE NOT granted"
+                   " AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())")
+        conninfo = self.harness.fixture_conninfo(self.name)
+        with psycopg.connect(conninfo, autocommit=True) as blocker, psycopg.connect(conninfo) as probe:
+            blocker.execute("BEGIN")
+            blocker.execute("SELECT 1 FROM prks.sessions WHERE id = %s FOR NO KEY UPDATE", (first.session_id,))
+            worker = threading.Thread(target=operation)
+            worker.start()
+            deadline = time.monotonic() + 30
+            while self.run_sql(waiting)[0]["n"] == 0:
+                self.assertLess(time.monotonic(), deadline, "the operation never waited for the first session")
+                time.sleep(0.01)
+            try:
+                probe.execute("SELECT 1 FROM prks.sessions WHERE id = %s FOR NO KEY UPDATE NOWAIT",
+                              (second.session_id,))
+            except psycopg.errors.LockNotAvailable:
+                self.fail("the operation locked a later session before the first one")
+            finally:
+                probe.rollback()
+                blocker.execute("ROLLBACK")
+                worker.join(30)
+
+    def test_a_start_locks_sessions_in_id_order(self) -> None:
+        shorter = sessions.SessionLifetime(idle=timedelta(hours=1), maximum=timedelta(hours=2))
+        self.assert_locks_sessions_in_id_order(lambda: sessions.apply_lifetime(self.db, shorter), expire=False)
+
+    def test_pruning_locks_sessions_in_id_order(self) -> None:
+        self.assert_locks_sessions_in_id_order(lambda: self.db.command(sessions.prune_sessions), expire=True)
+
     def test_end_sessions_of_one_account_or_all(self) -> None:
         other_user = self.user("Reader", library=self.library_id)
         mine = self.new()
@@ -324,3 +404,11 @@ class SessionTests(IdentityTestCase):
         self.assertEqual(sessions.end_sessions(self.db, "owner"), 0)
         self.assertEqual(sessions.end_sessions(self.db, None), 1)
         self.assertIsNone(sessions.resolve_session(self.db, theirs.token.reveal()))
+
+    def test_end_sessions_counts_only_live_sessions(self) -> None:
+        expired, live = self.new(), self.new()
+        self.run_sql("UPDATE prks.sessions SET expires_at = now() - interval '1 day' WHERE id = %s",
+                     (expired.session_id,))
+        self.assertEqual(sessions.end_sessions(self.db, "owner"), 1)
+        self.assertIsNone(sessions.resolve_session(self.db, live.token.reveal()))
+        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.sessions WHERE revoked_at IS NULL"), [{"n": 0}])

@@ -1112,6 +1112,74 @@ class OfflineFoundationTests(unittest.TestCase):
             1,
         )
 
+    _VIEWER_PARTS_JS = """async (skip) => {
+        const base = '/vendor/prks-pdf-viewer/';
+        const manifest = await fetch(base + 'BUILD-MANIFEST.json', { cache: 'no-store' }).then(r => r.json());
+        const parts = Object.values(manifest.engineFiles)
+            .concat(Object.keys(manifest.chunks).map(name => 'chunks/' + name));
+        const name = (await caches.keys()).find(n => /^prks-static-/.test(n) && !/-staging$/.test(n));
+        if (!name || !parts.length) return null;
+        const cache = await caches.open(name);
+        const missing = [];
+        for (const part of parts) if (!(await cache.match(base + part))) missing.push(part);
+        return missing.filter(part => !skip || part.indexOf(skip) < 0).length === 0
+            ? missing.filter(part => skip && part.indexOf(skip) >= 0) : null;
+    }"""
+
+    def test_the_first_pdf_open_caches_every_part_of_the_viewer(self):
+        """The viewer loads fonts and workers only when a document needs them.
+        A later document opened offline must find every part."""
+        server, page, _context, _collector = self._start()
+        _wait_sw_active(page)
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        wait_for_async(
+            page,
+            "() => (%s)('').then(missing => Array.isArray(missing))" % self._VIEWER_PARTS_JS,
+            timeout=30000,
+            message="the service worker did not cache every part of the PDF viewer",
+        )
+
+    def test_a_viewer_part_that_failed_to_cache_is_cached_by_the_next_viewer_opened_online(self):
+        server, page, context, _collector = self._start()
+        font = "chunks/courier.generated-"
+
+        def refuse(route):
+            route.abort()
+
+        context.route("**/vendor/prks-pdf-viewer/" + font + "*", refuse)
+        _wait_sw_active(page)
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        wait_for_async(
+            page,
+            "() => (%s)(%s).then(missing => Array.isArray(missing) && missing.length === 1)"
+            % (self._VIEWER_PARTS_JS, json.dumps(font)),
+            timeout=30000,
+            message="the first fill did not cache every other part while one part was refused",
+        )
+        context.unroute("**/vendor/prks-pdf-viewer/" + font + "*", refuse)
+
+        _open_work_from_home(page, WORK_B_TITLE)
+        _wait_pdf_viewer(page)
+        wait_for_async(
+            page,
+            "() => (%s)('').then(missing => Array.isArray(missing))" % self._VIEWER_PARTS_JS,
+            timeout=30000,
+            message="the next viewer opened online did not cache the part the first fill missed",
+        )
+        context.set_offline(True)
+        served = page.evaluate(
+            """async (font) => {
+                const manifest = await caches.match('/vendor/prks-pdf-viewer/BUILD-MANIFEST.json').then(r => r.json());
+                const name = Object.keys(manifest.chunks).find(n => ('chunks/' + n).indexOf(font) === 0);
+                const res = await fetch('/vendor/prks-pdf-viewer/chunks/' + name);
+                return res.ok && (await res.text()).length > 0;
+            }""",
+            font,
+        )
+        self.assertTrue(served)
+
     def test_offline_mutation_is_blocked_not_faked(self):
         """Scenario 4: an offline mutation attempt never reaches the network and is
         never silently accepted -- the user sees an explicit requires-connection message.

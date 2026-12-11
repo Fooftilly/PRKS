@@ -20,7 +20,7 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from backend.runtime.log_safety import safe_error_type
 
@@ -31,6 +31,11 @@ _MAX_EXTRACTED_CHARS = 2_000_000
 EXTRACT_TIMEOUT_SECONDS = 300
 _PACKAGE_ROOT = str(Path(__file__).resolve().parents[2])
 _RESULT_NAME = "result.json"
+# Above the largest result a valid child writes: json escapes one character
+# to at most 12 bytes, and extraction keeps at most 2M characters.
+_MAX_RESULT_BYTES = 32 * 1024 * 1024
+MAX_ANNOTATION_NAMES_BYTES = 16 * 1024 * 1024
+MAX_ANNOTATION_NAME_CHARS = 200  # keep equal to annotations.rules.MAX_ANNOTATION_ID_CHARS
 
 
 class PDFTextExtractorUnavailable(Exception):
@@ -112,8 +117,11 @@ def _run_child(args: List[str], timeout: float) -> tuple[str, Dict[str, Any]]:
             )
         except subprocess.TimeoutExpired:
             return "timeout", {}
+        path = os.path.join(scratch, _RESULT_NAME)
         try:
-            with open(os.path.join(scratch, _RESULT_NAME), encoding="utf-8") as handle:
+            if os.path.getsize(path) > _MAX_RESULT_BYTES:
+                return "crashed", {}
+            with open(path, encoding="utf-8") as handle:
                 result = json.load(handle)
         except (OSError, ValueError):
             return "crashed", {}
@@ -155,6 +163,38 @@ def same_pages_bounded(first_path: str, second_path: str, timeout: float) -> boo
     outcome, result = _run_child(
         ["compare", os.path.abspath(first_path), os.path.abspath(second_path)], timeout)
     return outcome == "ok" and result.get("same") is True
+
+
+def annotation_names_bounded(pdf_path: str, timeout: float) -> Optional[frozenset[str]]:
+    """The ``/NM`` names of the PDF's annotations, or None when it cannot be read.
+
+    Runs in a child process killed after ``timeout`` seconds; a timeout, a
+    crash, a missing PyMuPDF or an unreadable file all answer None.
+    """
+    outcome, result = _run_child(["names", os.path.abspath(pdf_path)], timeout)
+    names = result.get("names")
+    if outcome != "ok" or not isinstance(names, list):
+        return None
+    return frozenset(str(name) for name in names)
+
+
+def _annotation_names(pdf_path: str) -> List[str]:
+    import pymupdf
+
+    names: List[str] = []
+    size = 0
+    with pymupdf.open(pdf_path) as doc:
+        for page in doc:
+            for annot in page.annots():
+                name = str(annot.info.get("id") or "")
+                # Longer names cannot be annotation ids, so they cannot match.
+                if not name or len(name) > MAX_ANNOTATION_NAME_CHARS:
+                    continue
+                size += len(json.dumps(name)) + 1
+                if size > MAX_ANNOTATION_NAMES_BYTES:
+                    raise ValueError("too many annotation names")
+                names.append(name)
+    return names
 
 
 # The semantic properties of a form field (PyMuPDF Widget), not its object number.
@@ -204,13 +244,18 @@ def _pdf_fingerprint(pdf_path: str) -> Dict[str, Any]:
 
 
 def _child_main(argv: List[str]) -> int:
-    """``python -m backend.pdf.pdf_text extract PDF MAX_CHARS`` or ``... compare PDF PDF``.
+    """``python -m backend.pdf.pdf_text extract PDF MAX_CHARS``, ``... compare PDF PDF`` or ``... names PDF``.
 
     Writes its JSON result as ``_RESULT_NAME`` in the working directory (the
     parent's scratch), never to a path from argv.
     """
     result: Dict[str, Any]
-    if argv[0] == "compare":
+    if argv[0] == "names":
+        try:
+            result = {"names": _annotation_names(argv[1])}
+        except Exception as exc:
+            result = {"error": safe_error_type(exc)}
+    elif argv[0] == "compare":
         try:
             result = {"same": _pdf_fingerprint(argv[1]) == _pdf_fingerprint(argv[2])}
         except Exception as exc:

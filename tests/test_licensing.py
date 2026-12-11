@@ -271,9 +271,13 @@ assert.throws(() => renderLicenseInventory(source, pkg, future), /Unreviewed SPD
                 self.assertTrue((ROOT / "frontend" / "vendor" / name / "LICENSE").is_file())
         viewer = ROOT / "frontend" / "vendor" / "prks-pdf-viewer"
         self.assertTrue((viewer / "THIRD_PARTY.md").is_file())
-        self.assertTrue((viewer / "LICENSES" / "pdfium-LICENSE").is_file())
-        # The NPM pdfium-LICENSE is only the EmbedPDF JS wrapper MIT grant.
-        # The WASM engine separately requires the original PDFium notices.
+        self.assertTrue((viewer / "LICENSES" / "embedpdf-engine-runtime-wasm32-LICENSE").is_file())
+        self.assertIn(
+            "Derived from PDFium",
+            (viewer / "LICENSES" / "embedpdf-engine-runtime-wasm32-NOTICE.md").read_text(encoding="utf-8"),
+        )
+        # The package notice names the PDFium origin only. The WASM engine
+        # separately requires the original PDFium notices.
         upstream = (
             ROOT / "tools" / "pdf-viewer" / "licenses" / "pdfium-runtime-LICENSE"
         ).read_text(encoding="utf-8")

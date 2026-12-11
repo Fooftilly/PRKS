@@ -1,96 +1,55 @@
-import { useAnnotation } from '@embedpdf/plugin-annotation/react';
-import { useSelectionCapability } from '@embedpdf/plugin-selection/react';
-import type { SelectionSelectionMenuProps } from '@embedpdf/plugin-selection/react';
-import { useCallback, useRef, useState } from 'react';
-import { PRKS_MARKUP } from './markup';
-import { FloatingMenu, MenuButton } from './floating-menu';
+import { useRef, useState } from 'react';
+import { useDocuments } from '@embedpdf/react/runtime';
+import { useAnnotation } from '@embedpdf/react/annotation';
+import { copySelection, useSelection } from '@embedpdf/react/selection';
+import type { PageRef } from '@embedpdf/react/runtime';
+import { MenuBar, MenuButton } from './floating-menu';
 import { Icon, ICONS } from './icons';
 import { captureSelection, oneCaptureAtATime, type CaptureStart } from './passage-selection';
+import { selectionScope, type SelectionSource } from './selection-model';
+import type { ViewerController } from './controller';
 
-export function SelectionMenu({
-    documentId,
-    selected,
-    menuWrapperProps,
-    rect,
-    placement,
+export function SelectionActions({
+    controller,
     onPassageCaptureRequest,
     passageCaptureLabel,
     passageCaptureBusyLabel,
     onPassageProjectRequest,
     passageProjectLabel,
-}: SelectionSelectionMenuProps & {
-    documentId: string;
+}: {
+    controller: ViewerController;
     onPassageCaptureRequest?: CaptureStart;
     passageCaptureLabel?: string;
     passageCaptureBusyLabel?: string;
     onPassageProjectRequest?: CaptureStart;
     passageProjectLabel?: string;
 }) {
-    const { provides: annotation } = useAnnotation(documentId);
-    const { provides: selectionCap } = useSelectionCapability();
-    const formattedRef = useRef(selectionCap?.forDocument(documentId)?.getFormattedSelection() || []);
+    const annotation = useAnnotation();
+    const selection = useSelection();
+    const documents = useDocuments();
     const [capturing, setCapturing] = useState(false);
     const captureOnce = useRef(oneCaptureAtATime(setCapturing)).current;
-    formattedRef.current = selectionCap?.forDocument(documentId)?.getFormattedSelection() || [];
-
-    const dismiss = useCallback(() => {
-        selectionCap?.forDocument(documentId)?.clear();
-        annotation?.setActiveTool(null);
-    }, [annotation, documentId, selectionCap]);
-
-    if (!selected || !annotation) return null;
 
     const apply = (tool: 'highlight' | 'underline') => {
-        const scope = selectionCap?.forDocument(documentId);
-        const live = scope?.getFormattedSelection() || [];
-        const formatted = live.length ? live : formattedRef.current;
-        const markup = PRKS_MARKUP[tool];
-        let lastId: string | null = null;
-        let lastPage = 0;
-        for (const item of formatted) {
-            const rects = item.segmentRects && item.segmentRects.length ? item.segmentRects : [item.rect];
-            const id = crypto.randomUUID();
-            lastId = id;
-            lastPage = item.pageIndex;
-            annotation.createAnnotation(item.pageIndex, {
-                id,
-                ...markup,
-                pageIndex: item.pageIndex,
-                rect: item.rect,
-                segmentRects: rects,
-                created: new Date(),
-            } as never);
-        }
-        annotation.setActiveTool(null);
-        if (lastId) annotation.selectAnnotation(lastPage, lastId);
-        scope?.clear();
-    };
-
-    const selectionNow = () => {
-        const scope = selectionCap?.forDocument(documentId);
-        if (!scope) return null;
-        const live = scope.getFormattedSelection() || [];
-        return { scope, formatted: live.length ? live : formattedRef.current };
+        if (!controller.allowsUserAnnotationMutation()) return;
+        void annotation.createFromSelection(tool, { clear: true }).then(({ annotations }) => {
+            const last = annotations[annotations.length - 1];
+            if (last) annotation.selection.select([last.ref]);
+        }, controller.reportError);
     };
 
     const handOver = (start: CaptureStart | undefined) => {
-        const at = selectionNow();
-        if (!at || !start) return;
-        captureSelection(captureOnce, at.scope, at.formatted, start);
+        if (!start) return;
+        const scope = selectionScope(selection as unknown as SelectionSource, (page) =>
+            documents.getPageIndex(page as PageRef),
+        );
+        captureSelection(captureOnce, scope, scope.getFormattedSelection() || [], start);
     };
-    const capture = () => handOver(onPassageCaptureRequest);
-    const addToProject = () => handOver(onPassageProjectRequest);
 
     const captureLabel = (capturing && passageCaptureBusyLabel) || passageCaptureLabel;
 
     return (
-        <FloatingMenu
-            menuWrapperProps={menuWrapperProps}
-            rect={rect}
-            preferAbove={placement?.suggestTop !== false}
-            className="prks-pdf-selection-popup"
-            onEscape={dismiss}
-        >
+        <MenuBar className="prks-pdf-selection-popup" onEscape={() => selection.clear()}>
             <MenuButton title="Highlight" aria-label="Highlight" onActivate={() => apply('highlight')}>
                 <Icon d={ICONS.highlight} size={18} />
             </MenuButton>
@@ -102,7 +61,7 @@ export function SelectionMenu({
                     title={captureLabel || ''}
                     aria-label={captureLabel || ''}
                     busy={capturing}
-                    onActivate={capture}
+                    onActivate={() => handOver(onPassageCaptureRequest)}
                 >
                     <Icon d={ICONS.passage} size={18} />
                 </MenuButton>
@@ -112,7 +71,7 @@ export function SelectionMenu({
                     title={passageProjectLabel}
                     aria-label={passageProjectLabel}
                     busy={capturing}
-                    onActivate={addToProject}
+                    onActivate={() => handOver(onPassageProjectRequest)}
                 >
                     <Icon d={ICONS.project} size={18} />
                 </MenuButton>
@@ -120,10 +79,10 @@ export function SelectionMenu({
             <MenuButton
                 title="Copy"
                 aria-label="Copy"
-                onActivate={() => selectionCap?.forDocument(documentId)?.copyToClipboard()}
+                onActivate={() => void copySelection(selection).catch(controller.reportError)}
             >
                 <Icon d={ICONS.copy} size={18} />
             </MenuButton>
-        </FloatingMenu>
+        </MenuBar>
     );
 }

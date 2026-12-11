@@ -65,7 +65,8 @@ JOIN prks.assets a
 WHERE w.library_id = %(library_id)s AND w.id = %(work_id)s AND a.kind = 'managed_file'
 """
 _ASSET_REVISIONS: LiteralString = """
-SELECT canonical_annotation_set_revision AS canonical, materialized_pdf_annotation_revision AS materialized
+SELECT canonical_annotation_set_revision AS canonical, materialized_pdf_annotation_revision AS materialized,
+       pdf_missing_annotation_ids AS missing
 FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s
 """
 _COLUMNS: LiteralString = """
@@ -139,6 +140,7 @@ class Target:
     asset_id: Optional[str]  # None: the Work has no managed PDF
     canonical: int = 0
     materialized: int = 0
+    missing: tuple[str, ...] = ()  # annotations of the materialized set the bytes lack
 
     def params(self, **more: Any) -> dict[str, Any]:
         return {"work_id": self.work_id, "asset_id": self.asset_id, **more}
@@ -153,7 +155,8 @@ def _resolve(scope: LibraryScope, work_id: str, *, lock: bool) -> Target:
     found = scope.execute(query, {"asset_id": asset_id}).fetchone()
     if found is None:  # pragma: no cover - the Work row is held and the Asset is its primary
         raise RuntimeError("the primary Asset vanished under its Work's lock")
-    return Target(work_id, asset_id, int(found["canonical"]), int(found["materialized"]))
+    return Target(work_id, asset_id, int(found["canonical"]), int(found["materialized"]),
+                  tuple(found["missing"] or ()))
 
 
 def read_target(scope: LibraryScope, work_id: str) -> Optional[Target]:
@@ -312,7 +315,8 @@ def snapshot(scope: LibraryScope, work_id: str) -> Optional[dict[str, Any]]:
                 known_absent[annotation_id] = int(row["revision"])
     return {"work_id": work_id, "items": items, "annotations": present, "known_absent": known_absent,
             "canonical_annotation_set_revision": target.canonical,
-            "materialized_pdf_annotation_revision": target.materialized}
+            "materialized_pdf_annotation_revision": target.materialized,
+            "pdf_missing_annotation_ids": list(target.missing)}
 
 
 def materialization(scope: LibraryScope, work_id: str) -> Optional[dict[str, Any]]:
@@ -323,7 +327,7 @@ def materialization(scope: LibraryScope, work_id: str) -> Optional[dict[str, Any
     stale = target.canonical > target.materialized
     return {"work_id": work_id, "canonical_annotation_set_revision": target.canonical,
             "materialized_pdf_annotation_revision": target.materialized, "stale": stale,
-            "code": STALE_CODE if stale else None}
+            "pdf_missing_annotation_ids": list(target.missing), "code": STALE_CODE if stale else None}
 
 
 def release_work(scope: LibraryScope, work_id: str) -> None:

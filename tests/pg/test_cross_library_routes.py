@@ -1131,6 +1131,31 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
                         self.assertEqual(whole(self.send(A, found.method, *nowhere)), whole(res))
                         self.assert_control(self.send(A, found.method, *control), case, mine)
 
+    def keyed(self, side: str, method: str, path: str, key: str, body: Any = None) -> Response:
+        with self.on(side) as one:
+            return self.call(method, path, body=body, cookies=one.cookies, epoch=self.library_epoch(one.library),
+                             headers=[("PRKS-Request-Key", key)])
+
+    def test_one_request_key_keeps_each_librarys_own_outcome(self) -> None:
+        csl = {"csl": _CSL.format(title=f"Xlib keyed {uuid.uuid4().hex[:12]}")}
+        key = str(uuid.uuid4())
+        ours = self.keyed(A, "POST", "/api/citation-styles", key, csl)
+        theirs = self.keyed(B, "POST", "/api/citation-styles", key, csl)
+        self.assertEqual((ours.status, theirs.status), (201, 201), (ours.raw[:300], theirs.raw[:300]))
+        self.assertNotEqual(theirs.body["id"], ours.body["id"])
+        self.assertEqual(self.ok(B, "POST", f"/api/request-outcomes/{key}/close")["response"], theirs.body)
+        self.assertEqual(self.ok(A, "POST", f"/api/request-outcomes/{key}/close")["response"], ours.body)
+
+        kept = str(uuid.uuid4())
+        made = self.keyed(A, "POST", "/api/citation-styles", kept, {"csl": _CSL.format(title="Xlib kept")})
+        self.assertEqual(made.status, 201, made.raw[:300])
+        self.assertEqual(self.ok(B, "POST", f"/api/request-outcomes/{kept}/close"),
+                         {"request_key": kept, "outcome": "closed"})
+        self.assertEqual(self.ok(A, "POST", f"/api/request-outcomes/{kept}/close")["response"], made.body)
+        for side, ids in ((A, {ours.body["id"], made.body["id"]}), (B, {theirs.body["id"]})):
+            listed = {style["id"] for style in self.ok(side, "GET", "/api/citation-styles")["styles"]}
+            self.assertEqual(listed, ids)
+
     def test_lists_omit_the_other_librarys_rows(self) -> None:
         worlds = {}
         for side in (A, B):

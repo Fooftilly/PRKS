@@ -48,6 +48,7 @@
         <span data-parity="zoom-menu"></span>
         <span data-parity="responsive-toolbar"></span>
         <span data-parity="no-native-drag"></span>
+        <span data-parity="wheel-zoom"></span>
     </div>
 
     <script type="module">
@@ -452,7 +453,7 @@ try {
     assert('pages painted', painted(host));
 
     const renderImage = await waitFor(
-        () => host.querySelector('.prks-pdf-render-image'),
+        () => host.querySelector('.prks-pdf-page img'),
         20000,
         'render image',
     );
@@ -462,30 +463,6 @@ try {
         renderImage && renderImage.draggable === false,
         renderImage && String(renderImage.draggable),
     );
-    const pageEl = host.querySelector('.prks-pdf-page');
-    let dragStarts = 0;
-    const onPageDragStart = (evt) => {
-        dragStarts += 1;
-        assert(
-            'dispatched dragstart prevented',
-            evt.defaultPrevented === true,
-            String(evt.defaultPrevented),
-        );
-    };
-    if (pageEl && renderImage) {
-        pageEl.addEventListener('dragstart', onPageDragStart);
-        const dragEvt = new Event('dragstart', { bubbles: true, cancelable: true });
-        renderImage.dispatchEvent(dragEvt);
-        pageEl.removeEventListener('dragstart', onPageDragStart);
-        assert('page saw one dragstart', dragStarts === 1, String(dragStarts));
-        assert(
-            'image dragstart defaultPrevented',
-            dragEvt.defaultPrevented === true,
-            String(dragEvt.defaultPrevented),
-        );
-    } else {
-        assert('page for dragstart contract', false);
-    }
 
     viewer.goToPage(2);
     await waitFor(() => viewer.getCurrentPage() === 2, 8000, 'goToPage 2');
@@ -670,9 +647,11 @@ try {
         assert('page host for selection events', false);
     }
 
-    const vp = host.querySelector('.prks-pdf-viewport');
+    const vp = host.querySelector('.prks-pdf-stage-view');
     if (vp) {
         const vr = vp.getBoundingClientRect();
+        const pct = () => (host.querySelector('.prks-pdf-toolbar__zoom-pct') || {}).textContent;
+        const zoomBefore = pct();
         vp.dispatchEvent(new WheelEvent('wheel', {
             bubbles: true,
             cancelable: true,
@@ -682,6 +661,7 @@ try {
             clientY: vr.top + vr.height / 2,
         }));
         await sleep(400);
+        assert('ctrl+wheel zooms', pct() !== zoomBefore, `${zoomBefore} -> ${pct()}`);
         assert('ctrl+wheel leaves no CSS scale transform', leftoverZoomScale(host) === false);
     } else {
         assert('viewport for ctrl+wheel', false);
@@ -966,11 +946,23 @@ try {
     largeViewer.zoomIn();
     largeViewer.zoomIn();
     await sleep(500);
-    const stage = hostLarge.querySelector('.prks-pdf-viewport, .ep-viewport, .prks-pdf-stage');
+    const stage = hostLarge.querySelector('.prks-pdf-stage-view');
     if (stage) {
-        stage.scrollTop = 800;
+        const box = stage.getBoundingClientRect();
+        const wheel = (deltaY) =>
+            stage.dispatchEvent(new WheelEvent('wheel', {
+                bubbles: true,
+                cancelable: true,
+                deltaY,
+                clientX: box.left + box.width / 2,
+                clientY: box.top + box.height / 2,
+            }));
+        const top = () => hostLarge.querySelector('.prks-pdf-page').getBoundingClientRect().top;
+        const before = top();
+        wheel(800);
         await sleep(300);
-        stage.scrollTop = 0;
+        assert('large pdf wheel scrolls', top() !== before);
+        wheel(-800);
     }
     assert('large pdf scroll/zoom without crash', painted(hostLarge));
     largeViewer.destroy();
@@ -979,13 +971,13 @@ try {
     document.getElementById('cdn-log').textContent = resourceUrls.slice(0, 40).join('\n');
     assert('no font/wasm CDN', bad.length === 0, bad.slice(0, 4).join(', '));
     const wasmLocal =
-        resourceUrls.some((u) => u.includes('/prks-pdf-viewer/pdfium.wasm')) ||
-        (wasmAttr.includes('/prks-pdf-viewer/pdfium.wasm') &&
+        resourceUrls.some((u) => u.includes('/prks-pdf-viewer/embedpdf.wasm')) ||
+        (wasmAttr.includes('/prks-pdf-viewer/embedpdf.wasm') &&
             wasmAttr.startsWith(location.origin));
     assert(
         'wasm is local',
         wasmLocal && !CDN_NEEDLES.some((n) => wasmAttr.includes(n)),
-        wasmAttr || 'no pdfium.wasm fetch recorded',
+        wasmAttr || 'no embedpdf.wasm fetch recorded',
     );
     }
 } catch (err) {

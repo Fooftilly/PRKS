@@ -33,11 +33,11 @@ class PdfViewerPassageTests(unittest.TestCase):
         menu = (SRC / "selection-menu.tsx").read_text(encoding="utf-8")
         self.assertIn("{onPassageCaptureRequest && passageCaptureLabel ? (", menu)
         # The host gives the words from the message catalog.
-        self.assertIn("onActivate={capture}", menu)
+        self.assertIn("onActivate={() => handOver(onPassageCaptureRequest)}", menu)
         self.assertIn("const captureLabel = (capturing && passageCaptureBusyLabel) || passageCaptureLabel;", menu)
         self.assertIn("{onPassageProjectRequest && passageProjectLabel ? (", menu)
         self.assertIn("title={passageProjectLabel}\n                    aria-label={passageProjectLabel}", menu)
-        self.assertIn("onActivate={addToProject}", menu)
+        self.assertIn("onActivate={() => handOver(onPassageProjectRequest)}", menu)
         self.assertNotIn("Save as Passage", menu)
         self.assertNotIn("Add to Project", menu)
         # The viewer hands over the selection; it never writes a Passage.
@@ -56,7 +56,7 @@ class PdfViewerPassageTests(unittest.TestCase):
 
     def test_the_selection_stays_until_the_host_saved_that_capture(self):
         menu = (SRC / "selection-menu.tsx").read_text(encoding="utf-8")
-        self.assertIn("captureSelection(captureOnce, at.scope, at.formatted, start);", menu)
+        self.assertIn("captureSelection(captureOnce, scope, scope.getFormattedSelection() || [], start);", menu)
         self.assertNotIn("scope.clear();", menu.split("const handOver", 1)[1])
         gate = (SRC / "passage-selection.ts").read_text(encoding="utf-8")
         self.assertIn("if (saved && sameSelection(scope.getFormattedSelection() || [], formatted)) scope.clear();", gate)
@@ -143,21 +143,15 @@ class PdfViewerPassageTests(unittest.TestCase):
         self.assertNotIn("prksRequest(", region)
 
 
-    def test_every_page_of_a_region_pick_shares_one_drag(self):
+    def test_the_interaction_plugin_owns_the_region_drag(self):
+        # One tool owns the gesture on every page, also when the pointer
+        # leaves the page or the page leaves the stage.
         picker = (SRC / "passage-region.tsx").read_text(encoding="utf-8")
-        self.assertEqual(picker.count("regionDrag()"), 1)
-        hook = picker[picker.index("export function useControllerPassageRegion"):picker.index("export function PassageRegionPicker")]
-        self.assertIn("useRef(regionDrag())", hook)
-        for call in ("drag.down(", "drag.move(", "drag.up(", "drag.cancel("):
-            self.assertIn(call, picker)
-            self.assertIn(", pageIndex)", picker[picker.index(call):picker.index("\n", picker.index(call))])
-
-    def test_a_page_that_leaves_ends_only_its_own_drag(self):
-        picker = (SRC / "passage-region.tsx").read_text(encoding="utf-8")
-        page = picker[picker.index("export function PassageRegionPicker"):]
-        self.assertIn("return () => {\n            drag.release(pageIndex);", page)
-        self.assertIn("onLostPointerCapture", page)
-        self.assertLess(page.index("drag.release(pageIndex)"), page.index("if (!pick) return null;"))
+        self.assertIn("interaction.registerTool({", picker)
+        self.assertIn("interaction.pushTool(TOOL);", picker)
+        for gone in ("regionDrag", "onLostPointerCapture", "setPointerCapture"):
+            self.assertNotIn(gone, picker)
+        self.assertNotIn("regionDrag", (SRC / "passage-selection.ts").read_text(encoding="utf-8"))
 
     def test_the_runtime_names_a_highlight_whose_create_failed(self):
         source = WORKS_PDF.read_text(encoding="utf-8")

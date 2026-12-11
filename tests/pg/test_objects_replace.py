@@ -129,7 +129,8 @@ class SuccessTests(ReplaceTestCase):
                                 "file_path": works_fixtures.content_url(after["id"], NEW),
                                 "content_sha256": sha(NEW), "ingest_sha256": sha(NEW), "byte_size": len(NEW),
                                 "canonical_annotation_set_revision": 1,
-                                "materialized_pdf_annotation_revision": 1, "stale": False})
+                                "materialized_pdf_annotation_revision": 1, "stale": False,
+                                "pdf_missing_annotation_ids": []})
         self.assertEqual(require(work_commands.detail(self.db, self.ctx, work_id))["file_path"], done["file_path"])
         # Nothing was modified in place; the old object is claimed and kept until settled.
         self.assertEqual(self.read(before["storage_locator"]), old_bytes)
@@ -397,7 +398,7 @@ class ConcurrencyTests(ReplaceTestCase):
         canonical = self.edited(work_id)
         rendered, written = self.written(RENDERED), self.written(NEW)
         done, replaced = self.hold_work_then(
-            lambda scope: materialize.commit(scope, self.objects, work_id, rendered, canonical),
+            lambda scope: materialize.commit(scope, self.objects, work_id, rendered, canonical, frozenset()),
             lambda scope: self.replace_in(scope, work_id, written))
         self.assertIsInstance(done, materialize.Materialized)
         self.assertEqual((replaced.canonical, replaced.materialized), (canonical + 1, 0))

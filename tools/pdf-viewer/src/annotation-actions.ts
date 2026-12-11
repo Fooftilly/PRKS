@@ -1,7 +1,7 @@
-import { PdfAnnotationSubtype } from '@embedpdf/models';
+import { HIGHLIGHT, UNDERLINE } from './annotation-model';
 
 export function isPrksMarkupType(type: unknown): boolean {
-    return type === PdfAnnotationSubtype.HIGHLIGHT || type === PdfAnnotationSubtype.UNDERLINE;
+    return type === HIGHLIGHT || type === UNDERLINE;
 }
 
 export function prksAnnotationActions(input: {

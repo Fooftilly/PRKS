@@ -830,8 +830,8 @@ class SharedAndEvidenceTests(unittest.TestCase):
                 self.assertEqual(decision.state, "failure")
                 self.assertIn("evidence", {reason.rule for reason in decision.reasons}, decision.reasons)
 
-    def test_an_install_script_that_the_frontend_build_runs_is_evidence(self):
-        island = next(island for island in fp.build_frontend.ISLANDS if island.lifecycle_scripts)
+    def test_an_install_script_that_the_frontend_build_skips_is_not_evidence(self):
+        island = next(island for island in fp.build_frontend.ISLANDS if island.guard)
         manifest = f"{island.directory}/package.json"
         step = "      - run: python scripts/build_frontend.py\n"
         old = json.dumps({"scripts": {"postinstall": "node scripts/setup.mjs", "dev": "node x.mjs"}})
@@ -839,9 +839,9 @@ class SharedAndEvidenceTests(unittest.TestCase):
                                                                       step + "      - name: Report timing"),
                  "scripts/build_frontend.py": "import subprocess\n", manifest: old,
                  f"{island.directory}/scripts/setup.mjs": "x = 1\n"}
-        self.assertIn(f"{island.directory}/scripts/setup.mjs", universe(extra).harness(".github/workflows/test-gate.yml"))
+        self.assertNotIn(f"{island.directory}/scripts/setup.mjs", universe(extra).harness(".github/workflows/test-gate.yml"))
         worker = mod("backend/jobs/worker.py", PULL)
-        for key, related in (("postinstall", True), ("prepublish", True), ("dev", False)):
+        for key, related in (("postinstall", False), ("prepublish", False), ("dev", False)):
             new = json.dumps({"scripts": {**json.loads(old)["scripts"], key: "exit 1"}})
             with self.subTest(key=key):
                 decision = decide(Changed(manifest, MASTER, old, new), worker, extra=extra)
@@ -854,7 +854,6 @@ class SharedAndEvidenceTests(unittest.TestCase):
             for island in fp.build_frontend.ISLANDS:
                 fp.build_frontend.run_island_build(Path("/r"), island, "npm")
         self.assertEqual([command.replace(" /r/", " ") for command in run], list(fp.WRAPPER_COMMANDS))
-        self.assertTrue(any(island.lifecycle_scripts for island in fp.build_frontend.ISLANDS))
 
     def test_npm_commands_name_the_package_scripts_they_run(self):
         texts = {"app/package.json": json.dumps({"scripts": {"test": "vitest run", "pretest": "node a.mjs"}}),

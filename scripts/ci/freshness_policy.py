@@ -1362,7 +1362,7 @@ BUILD_WRAPPER = "scripts/build_frontend.py"
 CI_SCRIPTS = ("preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare")
 # Keep in step with build_frontend.run_island_build.
 WRAPPER_COMMANDS = tuple(command for island in build_frontend.ISLANDS for command in (
-    f"npm ci {'' if island.lifecycle_scripts else '--ignore-scripts '}--no-audit --no-fund --prefix {island.directory}",
+    f"npm ci --ignore-scripts --no-audit --no-fund --prefix {island.directory}",
     f"npm run build --prefix {island.directory}",
     *([f"npm run guard --prefix {island.directory}"] if island.guard else [])))
 _TOOL_CONFIG = re.compile(r"[\w-]+\.config\.(?:js|mjs|cjs|ts|mts|cts)|tsconfig\.json")

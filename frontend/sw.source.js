@@ -85,10 +85,10 @@
     // <script src> / <link href> that is not listed here).
     //
     // Deliberately excluded: the PDF-viewer-specific bundle
-    // (`/vendor/prks-pdf-viewer/*`, including pdfium.wasm) is not needed to
+    // (`/vendor/prks-pdf-viewer/*`, including the engine wasm and workers) is not needed to
     // launch the ordinary shell -- `pdf-viewer-runtime.js` only `import()`s it
-    // lazily the first time a PDF viewer is actually created. It stays
-    // cache-on-first-PDF-use via the static-path rule below.
+    // lazily the first time a PDF viewer is actually created. The first fetch
+    // of its entry caches the whole viewer build (handleStatic).
     // Decorative subset of STATIC_PRECACHE_PATHS (manifest/icons): the shell
     // boots and works fully offline without any of these, so they stay
     // best-effort during install and must never fail/block it. Every other
@@ -217,6 +217,7 @@
     ];
 
     const STATIC_PATH_PREFIXES = ['/js/', '/vendor/', '/css/', '/icons/', '/vue/'];
+    const PDF_VIEWER_ENTRY = '/vendor/prks-pdf-viewer/prks-pdf-viewer.js';
     const STATIC_EXTRA_PATHS = ['/manifest.webmanifest', '/favicon.svg', '/logo.svg'];
 
     function isGetRequest(request) {
@@ -381,6 +382,7 @@
     // account's install never cancels another account's write at the same
     // path.
     const PDF_CACHE_INSTALL_MESSAGE = 'prks-pdf-cache-install';
+    const VIEWER_BUILD_MESSAGE = 'prks-pdf-viewer-build';
     const pdfWholeFileGeneration = Object.create(null);
     const pdfWholeFileWriteChain = Object.create(null);
 
@@ -755,12 +757,65 @@
             }
         }
 
-        async function handleStatic(request) {
+        /**
+         * The PDF viewer loads its engine files and code chunks only when a
+         * document needs them (a font, a worker). Its build manifest names
+         * them all, so a document opened offline later finds every part.
+         * Resolves true only when every part is cached.
+         */
+        async function cacheViewerBuild(entryUrl, cache) {
+            // The static server sends no Cache-Control for JSON: an HTTP-cached manifest would name the previous build's parts.
+            const manifestRes = await fetchImpl(new Request(new URL('BUILD-MANIFEST.json', entryUrl).href, { cache: 'no-cache' }));
+            if (!isCacheableStaticResponse(manifestRes)) return false;
+            const manifest = await manifestRes.json();
+            const names = Object.values(manifest.engineFiles || {})
+                .concat(Object.keys(manifest.chunks || {}).map(function (name) { return 'chunks/' + name; }));
+            let complete = true;
+            for (const name of names) {
+                const url = new URL(name, entryUrl).href;
+                if (await cache.match(url)) continue;
+                try {
+                    const res = await fetchImpl(url);
+                    if (isCacheableStaticResponse(res)) await cache.put(url, res);
+                    else complete = false;
+                } catch (_err) {
+                    complete = false;
+                }
+            }
+            return complete;
+        }
+
+        // One fill at a time. A worker that restarts fills again: a pass over a complete cache fetches only the manifest.
+        let viewerBuildFill = null;
+        let viewerBuildComplete = false;
+
+        /** Fills the viewer build until one pass completes; a viewer opened online asks again. */
+        function fillViewerBuild(entryUrl) {
+            if (viewerBuildComplete) return Promise.resolve(true);
+            if (!viewerBuildFill) {
+                const url = entryUrl || new URL(PDF_VIEWER_ENTRY, env.origin || 'http://localhost/').href;
+                viewerBuildFill = cachesApi.open(STATIC_CACHE)
+                    .then(function (cache) { return cacheViewerBuild(url, cache); })
+                    .catch(function () { return false; })
+                    .then(function (complete) {
+                        viewerBuildComplete = complete;
+                        viewerBuildFill = null;
+                        return complete;
+                    });
+            }
+            return viewerBuildFill;
+        }
+
+        async function handleStatic(request, waitUntil) {
             const cache = await cachesApi.open(STATIC_CACHE);
             try {
                 const res = await fetchImpl(request);
                 if (isCacheableStaticResponse(res)) {
                     cache.put(request, res.clone()).catch(function () {});
+                    if (typeof waitUntil === 'function' &&
+                            pathnameOf(request.url, env.origin || 'http://localhost/') === PDF_VIEWER_ENTRY) {
+                        waitUntil(fillViewerBuild(request.url));
+                    }
                 }
                 return res;
             } catch (err) {
@@ -962,6 +1017,7 @@
         return {
             handleNavigation: handleNavigation,
             handleStatic: handleStatic,
+            fillViewerBuild: fillViewerBuild,
             handlePdfRequest: handlePdfRequest,
             handleRemoteFigureRequest: handleRemoteFigureRequest,
         };
@@ -1179,6 +1235,7 @@
             },
             pdfCacheName: pdfCacheName,
             confirmScope: confirmScope,
+            origin: scope.location ? scope.location.origin : undefined,
         });
 
         scope.addEventListener('install', function (event) {
@@ -1227,7 +1284,8 @@
                 return;
             }
             if (isStaticEligiblePath(pathname)) {
-                event.respondWith(handlers.handleStatic(request));
+                const keepAlive = typeof event.waitUntil === 'function' ? event.waitUntil.bind(event) : null;
+                event.respondWith(handlers.handleStatic(request, keepAlive));
             }
             // Everything else -- notably /api/... JSON -- passes straight through.
         });
@@ -1241,6 +1299,11 @@
                 // during the hand-over stops it. A new request starts it again.
                 const skipped = typeof scope.skipWaiting === 'function' ? scope.skipWaiting() : null;
                 if (skipped && typeof event.waitUntil === 'function') event.waitUntil(skipped);
+                return;
+            }
+            if (data && data.type === VIEWER_BUILD_MESSAGE) {
+                const fill = handlers.fillViewerBuild();
+                if (typeof event.waitUntil === 'function') event.waitUntil(fill);
                 return;
             }
             if (data && data.type === SCOPE_BIND_MESSAGE) {
@@ -1302,6 +1365,7 @@
         PDF_CACHE_INSTALL_MESSAGE: PDF_CACHE_INSTALL_MESSAGE,
         PRKS_SW_SHELL_CACHE: SHELL_CACHE,
         PRKS_SW_STATIC_CACHE: STATIC_CACHE,
+        PRKS_SW_VIEWER_BUILD_MESSAGE: VIEWER_BUILD_MESSAGE,
         PRKS_SW_PDF_CACHE_BASE: PDF_CACHE_BASE,
         PRKS_SW_RETIRED_PDF_CACHE: RETIRED_PDF_CACHE,
         PRKS_SW_SCOPE_POINTER_DB: SCOPE_POINTER_DB,
