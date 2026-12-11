@@ -34,7 +34,9 @@ env:
   # fragment (or an explicit bot marker). A rule's optional "excluded" list
   # names substantive-review markers (matched case-insensitively) that veto
   # the match, for bots that can put a status banner and real review content
-  # in the same comment. Never add a rule that matches only
+  # in the same comment. For fixed-format notices, whole_body_pattern also
+  # requires the entire body to match, so appended findings stay visible.
+  # Never add a rule that matches only
   # generic words such as "trial", "upgrade", "budget", "quota" or
   # "no issues": review findings, summaries and walkthroughs must stay visible.
   NOISE_CLASSIFIER_JQ: |
@@ -93,7 +95,25 @@ env:
         ],
         excluded: $coderabbit_review_markers
       },
+      {
+        rule: "sourcery-monthly-lines",
+        login: "sourcery-ai[bot]",
+        fragments: ["this pull request wasn't reviewed: you've used your","reviewed lines for this month.","Reviews resume on"],
+        whole_body_pattern: "\\ASorry @[A-Za-z0-9-]+, this pull request wasn't reviewed: you've used your [0-9][0-9,]* reviewed lines for this month\\.\\r?\\n\\r?\\nReviews resume on [0-9]{1,2} [A-Za-z]+ [0-9]{4}\\.\\s*\\z"
+      },
+      {
+        rule: "sourcery-pr-size-limit",
+        login: "sourcery-ai[bot]",
+        fragments: ["your pull request is larger than the review limit of","diff characters"],
+        whole_body_pattern: "\\ASorry @[A-Za-z0-9-]+, your pull request is larger than the review limit of [0-9][0-9,]* diff characters\\s*\\z"
+      },
       # Subscription / trial / billing
+      {
+        rule: "heydeer-out-of-credits",
+        login: "heydeer[bot]",
+        fragments: ["<!-- heydeer-billing:","HeyDeer didn’t review this PR. The workspace is out of credits.","Choose a plan or add credits"],
+        whole_body_pattern: "\\A<!-- heydeer-billing:[a-f0-9-]+ -->\\r?\\n\\r?\\nHeyDeer didn’t review this PR\\. The workspace is out of credits\\. \\[Choose a plan or add credits\\]\\(https://heydeer\\.ai/app/resume-review\\?workspace=[a-f0-9-]+&repo=[0-9]+&pr=[0-9]+\\), or share the link with a workspace admin\\.\\s*\\z"
+      },
       {
         rule: "greptile-trial-ended",
         login: "greptile-apps[bot]",
@@ -135,6 +155,22 @@ env:
         # shares it with review output, the comment must stay visible.
         excluded: $coderabbit_review_markers
       },
+      {
+        rule: "coderabbit-nondefault-base-skipped",
+        login: "coderabbitai[bot]",
+        fragments: [
+          "<!-- This is an auto-generated comment: skip review by coderabbit.ai -->",
+          "## Review skipped",
+          "Auto reviews are disabled on base/target branches other than the default branch."
+        ],
+        excluded: $coderabbit_review_markers
+      },
+      {
+        rule: "pr-lens-undrawn-notice",
+        login: "coldtea-pr-lens[bot]",
+        fragments: ["<!-- pr-lens:sticky -->","Nothing here is code, only docs, data or images, so PR Lens left this pull request undrawn."],
+        whole_body_pattern: "\\A<!-- pr-lens:sticky -->\\r?\\n\\r?\\n> \\[!NOTE\\]\\r?\\n> Nothing here is code, only docs, data or images, so PR Lens left this pull request undrawn\\. Comment `@pr-lens draw` to draw it\\r?\\n\\r?\\n<sub>`github\\.comment\\.notice: false` in `\\.github/pr-lens\\.yml` turns this note off</sub>\\s*\\z"
+      },
       # Benign no-findings messages explicitly selected as noise
       {
         rule: "qodo-no-findings",
@@ -151,6 +187,7 @@ env:
         $rules[]
         | select(.login == $login)
         | select(all(.fragments[]; . as $fragment | $body | contains($fragment)))
+        | select(if .whole_body_pattern then .whole_body_pattern as $pattern | $body | test($pattern) else true end)
         | select(
             all(
               (.excluded // [])[];
@@ -205,7 +242,7 @@ jobs:
         (github.event_name == 'issue_comment' && github.event.issue.pull_request)
       ) &&
       contains(
-        fromJSON('["chatgpt-codex-connector[bot]","qodo-code-review[bot]","greptile-apps[bot]","sourcery-ai[bot]","coderabbitai[bot]"]'),
+        fromJSON('["chatgpt-codex-connector[bot]","qodo-code-review[bot]","greptile-apps[bot]","sourcery-ai[bot]","coderabbitai[bot]","heydeer[bot]","coldtea-pr-lens[bot]"]'),
         github.event.comment.user.login
       )
 
