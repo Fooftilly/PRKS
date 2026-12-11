@@ -430,7 +430,8 @@ def _exec_main() -> None:
     except ConfinementUnavailable:
         write_result({"unconfined": True})
         return
-    os.execv(program, [program, *map(str, spec["args"])])  # nosec B606 - the one program Landlock lets this child run
+    # The parent wrote the spec into its own 0700 scratch after run_program checked PROGRAMS.
+    os.execv(program, [program, *map(str, spec["args"])])  # nosec B606  # NOSONAR pythonsecurity:S2076,pythonsecurity:S6350
 
 
 if __name__ == "__main__" and sys.argv[1:2] == ["exec"]:
