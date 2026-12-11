@@ -1057,6 +1057,9 @@ def generate(root, source, stage, sha, tracked, target, env, *, yes=False):
         fmt = npm_tool(root, "dependency-cruiser", "depcruise-fmt", env)
         dot = executable("dot", env)
         graph = stage / "vue-dependencies.json"
+        # Reports live outside the temporary frontend snapshot. Resolve links
+        # against the analyzed commit, not the report directory or moving HEAD.
+        prefix = f"{REPO}/tree/{sha}/frontend-app/"
         args = [*cruise, "src", "--no-config", "--no-cache", "--ts-config",
                 "tsconfig.json", "--ts-pre-compilation-deps", "--include-only",
                 "^src/", "--exclude", r"\.(test|spec|stories)\.[^.]+$"]
@@ -1071,10 +1074,11 @@ def generate(root, source, stage, sha, tracked, target, env, *, yes=False):
             ("vue-api", ["--focus", "^src/api/"]),
         ):
             dot_file = stage / (name + ".dot")
-            run([*fmt, *options, "--output-type", "dot", graph], env, cwd=front, output=dot_file)
+            run([*fmt, *options, "--prefix", prefix, "--output-type", "dot", graph],
+                env, cwd=front, output=dot_file)
             run([dot, "-Tsvg", dot_file, "-o", stage / (name + ".svg")], env)
             dot_file.unlink()
-        run([*args, "--collapse", "2", "--output-type", "dot-webpage"], env,
+        run([*args, "--collapse", "2", "--prefix", prefix, "--output-type", "dot-webpage"], env,
             cwd=front, output=stage / "vue-interactive.html")
         for path in stage.iterdir():
             if path.is_file() and not path.stat().st_size:
