@@ -21,7 +21,7 @@ import { settingsActiveCategory, settingsOpenCount } from './navigation'
  * every other one after the current password, and signing out this browser.
  * The password lives only in its field and is cleared after each answer.
  */
-const emit = defineEmits<{ passwordReady: [] }>()
+const emit = defineEmits<{ passwordReady: []; passwordAvailable: [available: boolean | null] }>()
 const queryClient = useQueryClient()
 const list = useQuery({
   queryKey: prksQueryKeys.account.sessions(),
@@ -45,6 +45,11 @@ watch(settingsOpenCount, () => {
 
 const sessions = computed<AccountSession[]>(() => list.data.value ?? [])
 const others = computed(() => sessions.value.filter((row) => !row.current))
+watch(
+  () => list.isPending.value ? null : !list.isError.value && others.value.length > 0,
+  (available) => emit('passwordAvailable', available),
+  { immediate: true },
+)
 const password = ref('')
 const passwordError = ref('')
 const formError = ref('')

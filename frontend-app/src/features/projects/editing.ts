@@ -404,12 +404,16 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
         context: question?.statement,
         async load(work, select) {
           const passages = await readWorkPassages(work.id)
-          if (passages.unread || !stillThere()) throw new Error('Passages unavailable')
-          return workPassageItems(work.label, passages.rows).map((item) => ({
+          if (!stillThere() || !passages.queueRead || (passages.unread && !passages.rows.length)) {
+            throw new Error('Passages unavailable')
+          }
+          // A pending capture can be linked even when its server list is unavailable.
+          const rows = workPassageItems(work.label, passages.rows).map((item) => ({
             label: [item.label, item.kind].filter(Boolean).join(' · '),
             detail: item.passage?.quote === item.label ? undefined : item.passage?.quote,
             actions: [{ label: t('projects.linkPassage'), select: () => select(item) }],
           }))
+          return { rows, notice: passages.unread ? t('passages.unread') : undefined }
         },
       })
       const shown = picked && stillThere()

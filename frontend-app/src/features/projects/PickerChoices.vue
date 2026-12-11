@@ -9,7 +9,13 @@ export interface Choice {
   actions: { label: string; select: () => void }[]
 }
 
-const props = defineProps<{ label: string; parent: string; load: () => Promise<Choice[]> }>()
+export interface ChoiceList {
+  rows: Choice[]
+  notice?: string
+}
+
+const props = defineProps<{ label: string; parent: string; load: () => Promise<ChoiceList> }>()
+const notice = ref('')
 const expanded = ref(false)
 const loading = ref(false)
 const failed = ref(false)
@@ -26,7 +32,9 @@ async function toggle(): Promise<void> {
   loading.value = true
   failed.value = false
   try {
-    rows.value = await props.load()
+    const result = await props.load()
+    rows.value = result.rows
+    notice.value = result.notice ?? ''
   } catch {
     failed.value = true
   } finally {
@@ -41,6 +49,7 @@ async function toggle(): Promise<void> {
     <p v-if="loading" role="status">{{ t('common.status.loading') }}</p>
     <p v-else-if="failed" role="alert">{{ t('projects.readFailed') }}</p>
     <template v-else>
+      <p v-if="notice" role="status">{{ notice }}</p>
       <input v-if="rows.length > 4" v-model="term" type="search" class="prks-input" :aria-label="label" :placeholder="t('work.notes.pickerSearch')">
       <p v-if="!results.length" role="status">{{ t('projects.noChoices') }}</p>
       <div v-for="(row, i) in results.slice(0, limit)" :key="i" class="choice-row">

@@ -34,6 +34,7 @@ const accountFields = [
   ['prks-account-again', 'settings.account.again'],
   ['prks-account-sessions-current', 'settings.account.sessionsPassword'],
 ] as const
+const sessionsPasswordAvailable = ref<boolean | null>(null)
 let pendingControl = ''
 function focusAccountField(): void {
   if (!pendingControl) return
@@ -54,6 +55,7 @@ const matches = computed(() => {
     const entries = [{ id, section, label: section, target: panel, field: '' }]
     if (id === 'account' && !panel?.querySelector('#prks-account-loopback')) {
       for (const [field, key] of accountFields) {
+        if (field === 'prks-account-sessions-current' && sessionsPasswordAvailable.value === false) continue
         const context = field === 'prks-account-sessions-current' ? t('settings.account.sessionsHeading') : section
         entries.push({ id, section: context, label: t(key), target: panel, field })
       }
@@ -166,7 +168,11 @@ onMounted(() => {
         <SettingsGeneral />
       </SettingsPanel>
       <SettingsPanel category="account" :active="settingsActiveCategory === 'account'">
-        <SettingsAccount @vue:updated="focusAccountField" @password-ready="focusAccountField" />
+        <SettingsAccount
+          @vue:updated="focusAccountField"
+          @password-ready="focusAccountField"
+          @sessions-password-available="sessionsPasswordAvailable = $event"
+        />
       </SettingsPanel>
       <SettingsPanel category="reading" :active="settingsActiveCategory === 'reading'">
         <SettingsReading />

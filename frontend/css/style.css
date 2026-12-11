@@ -4686,12 +4686,6 @@ a.tag {
     gap: var(--space-lg);
 }
 
-.work-browse-collection--list .work-card__link .work-card__thumb {
-    width: 48px;
-    min-width: 48px;
-    aspect-ratio: 3 / 4;
-}
-
 @container collection (min-width: 580px) {
     .work-browse-collection--list .work-card__link .work-card__body {
         display: grid;
@@ -4891,20 +4885,15 @@ a.tag {
 }
 
 /* A missing scan still has a title. Keep the failure label distinct from
-   a record without a file, including when the thumbnail is only 48px wide. */
+   a record without a file in the compact list. */
 .work-browse-collection--list .work-card__thumb--empty::before,
 .work-browse-collection--list .work-card__thumb--error::before {
-    margin: 2px;
+    margin: 1px;
     font-size: var(--text-2xs);
-    letter-spacing: normal;
+    letter-spacing: -0.02em;
     text-align: center;
     overflow-wrap: anywhere;
     line-height: var(--line-compact);
-}
-.work-browse-collection--list .work-card__thumb--error::before {
-    content: "—";
-    font-size: var(--text-lg);
-    border-inline-start: 3px solid var(--border-strong);
 }
 .work-browse-collection--cards .work-card__thumb--pdf[data-cover-title]:is(.work-card__thumb--empty, .work-card__thumb--error)::after {
     content: attr(data-cover-title);

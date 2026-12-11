@@ -52,13 +52,14 @@ export async function addPassageToProject(
     async load(parent, select) {
       const detail = await readEffectiveProject(parent.id)
       if (!detail || !shown()) throw new Error('Project unavailable')
-      return detail.questions.map((question) => ({
+      const rows = detail.questions.map((question) => ({
         label: question.statement,
         actions: LINK_ROLES.map((role) => ({
           label: linkRoleLabel(role),
           select: () => select({ ...parent, questionId: question.id, role }),
         })),
       }))
+      return { rows }
     },
   })
   if (!picked || !shown()) return 'cancelled'

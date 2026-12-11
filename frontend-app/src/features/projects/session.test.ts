@@ -1408,7 +1408,7 @@ describe('Research Projects session', () => {
     expect(queue.rows).toEqual([])
   })
 
-  it('offers the Passages of a picked Work and links one with its quote and page', async () => {
+  it.each([false, true])('links a passage with its quote and page (only pending captures available: %s)', async (pending) => {
     const { queue, el } = await openDetail()
     window.prksOfflineWorksBrowseFetch = vi.fn(async () => ({ value: [{ id: 'W-2', title: 'Doktor Faustus' }] }))
     const passage = {
@@ -1416,8 +1416,8 @@ describe('Research Projects session', () => {
       page_label_start: '3', page_label_end: '3', quote: 'the devil speaks', capture_method: 'pdf_text', title: 'Coda',
       revision: 0,
     }
-    window.prksReadWorkPassages = vi.fn(async () => ({ value: [passage] }))
-    window.prksEffectiveWorkPassages = (rows) => rows
+    window.prksReadWorkPassages = vi.fn(async () => pending ? null : { value: [passage] })
+    window.prksEffectiveWorkPassages = (rows) => pending ? [{ ...passage, pending: true }] : rows
     const host = document.createElement('div')
     let dispose: (() => void) | undefined
     window.prksOpenResearchPicker = vi.fn((options) => {
@@ -1429,6 +1429,8 @@ describe('Research Projects session', () => {
     expect(window.prksReadWorkPassages).not.toHaveBeenCalled()
     host.querySelector('button')!.click()
     await flush()
+    expect(!!host.querySelector('[role="status"]')).toBe(pending)
+    if (pending) expect(host.textContent).toContain('PRKS could not read the saved Passages.')
     expect(host.textContent).toContain('Coda')
     expect(host.textContent).toContain('the devil speaks')
     host.querySelector<HTMLButtonElement>('.choice-row button')!.click()

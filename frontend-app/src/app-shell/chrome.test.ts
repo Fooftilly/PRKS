@@ -276,8 +276,11 @@ describe('app chrome presentation', () => {
     await click('.ribbon-rail-toggle')
     expect(document.querySelector('.prks-quick-nav--compact a[href="#/graph"]')).not.toBeNull()
     expect(document.querySelector('.ribbon-rail-toggle')?.getAttribute('aria-expanded')).toBe('false')
-    await click('.ribbon-rail-toggle')
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    await click('.prks-quick-nav--compact button[aria-controls="sidebar"]')
     expect(document.querySelector('.prks-quick-nav--compact')).toBeNull()
+    expect(document.activeElement).toBe(document.querySelector('.ribbon-rail-toggle'))
   })
 
   it('does not redirect a pane that navigated while project creation was pending', async () => {

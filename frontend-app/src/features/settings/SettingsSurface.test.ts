@@ -126,6 +126,31 @@ describe('Settings surface', () => {
     await vi.waitFor(() => expect(document.activeElement?.id).toBe('prks-account-sessions-current'))
   })
 
+  it('keeps the sessions heading but drops its password result when only this browser is signed in', async () => {
+    installMatchMedia(false)
+    const time = '2026-12-01T10:00:00+00:00'
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).endsWith('/api/session')) return Response.json({ auth_mode: 'session' })
+      if (String(url).endsWith('/api/account/sessions')) return Response.json({
+        sessions: [{ id: 'aaaa', created_at: time, last_used_at: time, expires_at: time, current: true }],
+      })
+      throw new Error('Unexpected request')
+    }))
+    mountSurface()
+    await nextTick()
+    activateSettingsCategory('account')
+    await vi.waitFor(() => expect(document.querySelector('[data-session-current="true"]')).not.toBeNull())
+    const search = document.querySelector<HTMLInputElement>('.prks-settings-search input')!
+    search.value = 'current password'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(document.querySelector('.prks-settings-results')?.textContent).not.toContain('Signed-in sessions')
+    search.value = 'signed-in sessions'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(document.querySelector('.prks-settings-results button')?.textContent).toContain('Signed-in sessions')
+  })
+
   it('finds lazy password fields before the first Account visit', async () => {
     installMatchMedia(false)
     mountSurface()

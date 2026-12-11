@@ -1,5 +1,5 @@
 import { h, render } from 'vue'
-import PickerChoices, { type Choice } from './PickerChoices.vue'
+import PickerChoices, { type ChoiceList } from './PickerChoices.vue'
 import { t } from '../../i18n'
 import type { LinkTarget, LinkTargetType, ProjectDetail } from '../../api/projects'
 import { excerpt, pageReference, type PassageRow } from '../passages/model'
@@ -142,7 +142,7 @@ export function pickRecord<T extends { id: string; label: string; kind: string; 
     type: string
     label: string
     context?: string
-    load: (parent: T, select: (item: T) => void) => Promise<Choice[]>
+    load: (parent: T, select: (item: T) => void) => Promise<ChoiceList>
   },
 ): Promise<T | null> {
   const open = window.prksOpenResearchPicker

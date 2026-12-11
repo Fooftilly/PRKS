@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import PrksButton from '../components/PrksButton.vue'
 import PrksIconButton from '../components/PrksIconButton.vue'
@@ -45,8 +45,10 @@ const shortcuts = [LIBRARY_LINKS[1], LIBRARY_LINKS[2], PEOPLE_INDEX, RESEARCH_LI
 const compact = ref(false)
 const railLabel = computed(() => compact.value ? t('shell.nav.expand') : t('shell.nav.collapse'))
 function moreNavigation(): void {
-  if (compact.value && window.matchMedia('(min-width: 901px)').matches) compact.value = false
-  else toggleSidebar()
+  if (compact.value && window.matchMedia('(min-width: 901px)').matches) {
+    compact.value = false
+    void nextTick(() => document.querySelector<HTMLButtonElement>('.ribbon-rail-toggle')?.focus())
+  } else toggleSidebar()
 }
 function settings(): void {
   window.openModal?.('settings-modal')

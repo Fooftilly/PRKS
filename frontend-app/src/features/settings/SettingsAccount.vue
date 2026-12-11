@@ -17,7 +17,7 @@ import { settingsActiveCategory } from './navigation'
  * other session; this browser gets a new session cookie from the answer.
  * Passwords live only in these fields and are cleared after each answer.
  */
-const emit = defineEmits<{ passwordReady: [] }>()
+const emit = defineEmits<{ passwordReady: []; sessionsPasswordAvailable: [available: boolean | null] }>()
 const mode = useQuery({
   queryKey: prksQueryKeys.account.authMode(),
   enabled: computed(() => settingsActiveCategory.value === 'account'),
@@ -159,5 +159,9 @@ async function submit(): Promise<void> {
       </div>
     </form>
   </section>
-  <SettingsAccountSessions v-if="mode.data.value === 'session'" @password-ready="emit('passwordReady')" />
+  <SettingsAccountSessions
+    v-if="mode.data.value === 'session'"
+    @password-ready="emit('passwordReady')"
+    @password-available="emit('sessionsPasswordAvailable', $event)"
+  />
 </template>
