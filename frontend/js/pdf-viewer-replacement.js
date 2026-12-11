@@ -22,6 +22,16 @@ export function createPdfViewerReplacement(deps) {
         return prksViewerBoundToManagedPath(runtime, path);
     }
 
+    // A remount or retry serves the Work's current managed path only. A newer
+    // export may move that path while it waits; the newer target owns the
+    // lock, the pending path and the retries from then on.
+    const SUPERSEDED = 'superseded';
+
+    function isCurrentTarget(path) {
+        const want = prksManagedPdfApiPath(path);
+        return !!want && !!runtime && want === prksManagedPdfApiPath(runtime.filePath);
+    }
+
     function detachAnnotationViewer(oldViewer) {
         if (!oldViewer) return;
         try {
@@ -62,7 +72,7 @@ export function createPdfViewerReplacement(deps) {
 
     function scheduleCowViewerRemount(path) {
         if (!runtime || runtime._destroyed || !stillLive()) return;
-        const want = prksManagedPdfApiPath(path);
+        let want = prksManagedPdfApiPath(path);
         if (!want) return;
         lockViewerPendingCowRemount(want);
         if (runtime._cowRemountRetryScheduled) return;
@@ -77,6 +87,10 @@ export function createPdfViewerReplacement(deps) {
         setTimeout(function () {
             runtime._cowRemountRetryScheduled = false;
             if (!runtime || runtime._destroyed || !stillLive()) return;
+            // A later lock may name a newer path than the one that scheduled
+            // this timer; an export that rebound the viewer clears it.
+            want = prksManagedPdfApiPath(runtime._cowRemountPendingPath);
+            if (!want || !isCurrentTarget(want)) return;
             // Do NOT bail merely because a viewer exists — staging-first failure
             // keeps the old shared-URL viewer. Retry until the live viewer is
             // bound to the exclusive path.
@@ -88,7 +102,7 @@ export function createPdfViewerReplacement(deps) {
             }
             void (async function () {
                 const ok = await remountPdfViewerAfterCowRetarget(want);
-                if (!stillLive()) return;
+                if (!stillLive() || ok === SUPERSEDED) return;
                 if (ok) {
                     runtime._cowRemountRetryAttempt = 0;
                     runtime._cowRemountPendingPath = '';
@@ -150,6 +164,13 @@ export function createPdfViewerReplacement(deps) {
             }
             try { staging.remove(); } catch (_eSt) {}
             return false;
+        }
+        if (!isCurrentTarget(newPath)) {
+            if (newViewer) {
+                try { newViewer.destroy(); } catch (_eOld) {}
+            }
+            try { staging.remove(); } catch (_eStOld) {}
+            return SUPERSEDED;
         }
         // Another remount or a newer setup changed the viewer while this one
         // was created, whether or not the creation failed: the live viewer
@@ -262,7 +283,9 @@ export function createPdfViewerReplacement(deps) {
         lockViewerPendingCowRemount(path);
         const seeded = await prksCacheManagedPdfBytes(path, buffer);
         if (!seeded) throw new Error('PDF cache update failed');
+        if (!stillLive() || !isCurrentTarget(path)) return false;
         const remounted = await remountPdfViewerAfterCowRetarget(path);
+        if (remounted === SUPERSEDED) return false;
         if (!remounted) {
             scheduleCowViewerRemount(path);
             throw new Error('PDF_COW_REMOUNT_FAILED');

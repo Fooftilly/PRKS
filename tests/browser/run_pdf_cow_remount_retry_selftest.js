@@ -20,6 +20,7 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
 const { createPdfViewerReplacement } = loadViewerReplacement();
 const SHARED = '/api/assets/AS-shared-pdf/content';
 const EXCLUSIVE = '/api/assets/AS-exclusive-pdf/content';
+const LATER = '/api/assets/AS-later-pdf/content';
 const BYTES = new Uint8Array([37, 80, 68, 70]).buffer;
 
 global.window = global;
@@ -192,6 +193,34 @@ async function aFailedMountOvertakenByAnotherLeavesTheLiveViewerEditable() {
     assert.equal(!!h.runtime._cowRemountRetryScheduled, false, 'no retry is scheduled');
 }
 
+async function aRemountOvertakenByARebindToANewerKeyKeepsTheViewer() {
+    const late = makeViewer('late');
+    let finish = null;
+    const h = harness({}, () => new Promise((resolve) => { finish = () => resolve(late); }));
+    const pending = h.replacement.replaceViewer(EXCLUSIVE, BYTES);
+    while (!finish) await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(await h.replacement.rebindToStoredExport(LATER, BYTES, h.oldViewer), true);
+    finish();
+    assert.equal(await pending, false, 'the older target reports no mount');
+    assert.equal(h.runtime.viewer, h.oldViewer, 'the rebound viewer stays live');
+    assert.equal(h.oldViewer.destroyCalls, 0);
+    assert.equal(late.destroyCalls, 1, 'the viewer for the older key is destroyed');
+    assert.equal(h.runtime.filePath, LATER);
+    assert.deepEqual(h.runtime.viewerStoredExport, { viewer: h.oldViewer, path: LATER });
+    assert.equal(h.runtime._cowRemountPendingPath, '', 'nothing stays pending');
+    assert.equal(!!h.runtime._cowRemountRetryScheduled, false, 'no retry is scheduled');
+}
+
+async function aRetryScheduledForAnOlderKeyMountsNothing() {
+    const h = harness({ filePath: EXCLUSIVE }, () => makeViewer('late'));
+    h.replacement.scheduleRemount(EXCLUSIVE);
+    assert.equal(await h.replacement.rebindToStoredExport(LATER, BYTES, h.oldViewer), true);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(h.calls.created.length, 0, 'the obsolete retry does not remount');
+    assert.equal(h.runtime.viewer, h.oldViewer);
+    assert.equal(h.runtime.filePath, LATER);
+}
+
 async function aRetryOfAReplacedSetupMountsNothing() {
     let live = true;
     const h = harness({}, () => makeViewer('late'), () => live);
@@ -218,6 +247,8 @@ async function aStoredExportRebindsOnlyTheViewerThatMadeIt() {
     await aRuntimeDestroyedDuringTheMountKeepsNothing();
     await overlappingMountsKeepOneViewer();
     await aFailedMountOvertakenByAnotherLeavesTheLiveViewerEditable();
+    await aRemountOvertakenByARebindToANewerKeyKeepsTheViewer();
+    await aRetryScheduledForAnOlderKeyMountsNothing();
     await aRetryOfAReplacedSetupMountsNothing();
     await aStoredExportRebindsOnlyTheViewerThatMadeIt();
     console.log(`${checks} checks passed`);
