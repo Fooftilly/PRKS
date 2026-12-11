@@ -45,6 +45,7 @@ def _probes(inputs: list[str]) -> dict[str, str]:
         "memfd": lambda: os.close(os.memfd_create("probe")),
         "symlink": lambda: os.symlink("/etc/hostname", "link"),
         "fifo": lambda: os.mkfifo("fifo"),
+        "directory": lambda: os.mkdir("folder"),
         "thread": lambda: (lambda t: (t.start(), t.join()))(threading.Thread(target=lambda: None)),
     }
     return {name: _try(action) for name, action in probes.items()}
@@ -68,6 +69,15 @@ def main(mode: str) -> int:
             with open(restricted_process.OUTPUT_NAME, "wb") as handle:
                 handle.write(b"x" * (limits.output_bytes + 1))
         restricted_process.write_result({"write": _try(write)})
+    elif mode == "fill":
+        for index in range(64):
+            with open(f"fill-{index}", "wb") as handle:
+                handle.write(b"x" * limits.output_bytes)
+        time.sleep(3600)
+    elif mode == "entries":
+        for index in range(1000):
+            open(f"empty-{index}", "wb").close()
+        restricted_process.write_result({})
     elif mode == "hang":
         time.sleep(3600)
     elif mode == "big":

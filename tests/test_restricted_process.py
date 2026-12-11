@@ -113,6 +113,41 @@ class ConfinementTests(unittest.TestCase):
         with self.assertRaises(ProcessLookupError):
             os.killpg(started[0].pid, 0)
 
+    def run_watched(self, mode: str, **limits: int) -> tuple[restricted_process.Outcome, str, str]:
+        started = []
+        real = subprocess.Popen
+
+        def popen(*args, **kwargs):
+            started.append((real(*args, **kwargs), kwargs["cwd"]))
+            return started[-1][0]
+
+        published = os.path.join(self.dir.name, "published.pdf")
+        with mock.patch.object(restricted_process.subprocess, "Popen", side_effect=popen):
+            outcome = restricted_process.run(PROBE, [mode], reads=[self.input], output_to=published,
+                                             limits=Limits(seconds=30, **limits))
+        proc, scratch = started[0]
+        self.assertIsNotNone(proc.returncode)
+        return outcome, scratch, published
+
+    def test_a_child_past_its_scratch_bytes_is_killed_and_publishes_nothing(self) -> None:
+        mib = 1024 * 1024
+        outcome, scratch, published = self.run_watched("fill", output_bytes=mib, result_bytes=mib)
+        self.assertEqual(outcome.status, "scratch_exceeded")
+        self.assertIsNone(outcome.output)
+        self.assertFalse(os.path.exists(published))
+        self.assertFalse(os.path.exists(scratch))
+
+    def test_a_child_that_leaves_too_many_files_is_refused(self) -> None:
+        outcome, scratch, published = self.run_watched("entries")
+        self.assertEqual(outcome.status, "scratch_exceeded")
+        self.assertEqual(outcome.result, {})
+        self.assertFalse(os.path.exists(published))
+        self.assertFalse(os.path.exists(scratch))
+
+    def test_the_scratch_budget_keeps_room_for_the_output_and_the_result(self) -> None:
+        limits = Limits.rewrite(10, self.input)
+        self.assertEqual(limits.scratch_bytes, limits.output_bytes + limits.result_bytes)
+
     def test_a_result_past_its_bound_is_not_read(self) -> None:
         self.assertEqual(self.run_probe("big", result_bytes=1024).status, "crashed")
 
@@ -201,6 +236,22 @@ class MemoryBudgetTests(unittest.TestCase):
                                        limits=Limits(seconds=0.3, memory_bytes=100 * self.MIB))
         self.assertLess(time.monotonic() - started, 5)
         self.assertEqual(budget.reserve(512 * self.MIB, 0), 512 * self.MIB)
+
+    def test_the_host_limit_is_the_lowest_on_this_process_cgroup_path(self) -> None:
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        limits = {"": "max", "system.slice": str(4096 * self.MIB), "system.slice/prks.service": str(1024 * self.MIB)}
+        for relative, value in limits.items():
+            os.makedirs(os.path.join(root.name, relative), exist_ok=True)
+            with open(os.path.join(root.name, relative, "memory.max"), "w", encoding="ascii") as handle:
+                handle.write(value + "\n")
+        own = os.path.join(root.name, "self-cgroup")
+        with open(own, "w", encoding="ascii") as handle:
+            handle.write("0::/system.slice/prks.service\n")
+        self.assertEqual(restricted_process.memory_limit_of_this_host(root.name, own), 1024 * self.MIB)
+        with open(os.path.join(root.name, "system.slice", "prks.service", "memory.max"), "w", encoding="ascii") as handle:
+            handle.write("max\n")
+        self.assertEqual(restricted_process.memory_limit_of_this_host(root.name, own), 4096 * self.MIB)
 
     def test_the_budget_is_the_setting_or_half_the_memory_limit(self) -> None:
         self.assertEqual(restricted_process.budget_from_env({"PRKS_DOCUMENT_MEMORY_BYTES": "1073741824"}),
