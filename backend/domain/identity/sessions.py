@@ -235,6 +235,7 @@ def apply_lifetime(db: Database, lifetime: SessionLifetime) -> int:
     """
 
     def run(tx: Transaction) -> int:
+        lock_unrevoked_sessions(tx, None)
         with enter_instance_scope(tx, InstanceScope.SESSION):
             return tx.execute(
                 """
@@ -328,6 +329,10 @@ def end_sessions(db: Database, login_name: Optional[str]) -> Optional[int]:
 def prune_sessions(tx: Transaction) -> int:
     """Delete expired and revoked sessions (the ``sessions.prune`` job)."""
     with enter_instance_scope(tx, InstanceScope.SESSION):
+        # In id order, like ``lock_unrevoked_sessions``, so it cannot deadlock with a session writer.
+        tx.execute(
+            "SELECT 1 FROM prks.sessions WHERE expires_at <= now() OR revoked_at IS NOT NULL ORDER BY id FOR UPDATE"
+        )
         cursor = tx.execute(
             "DELETE FROM prks.sessions WHERE expires_at <= now() OR revoked_at IS NOT NULL"
         )

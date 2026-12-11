@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import pickle
 import threading
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Callable
+
+import psycopg
 
 from backend.domain.identity import sessions
 from backend.domain.identity.secret_tokens import LoginDeviceToken, SessionToken
@@ -352,6 +355,41 @@ class SessionTests(IdentityTestCase):
             (created.session_id,),
         )[0]["capped"]
         self.assertTrue(stored)
+
+    def assert_locks_sessions_in_id_order(self, operation: Callable[[], object], expire: bool) -> None:
+        first, second = self.new(), self.new()  # ids follow creation order
+        # A new row version for the first session puts the second one first in a heap scan.
+        self.run_sql("UPDATE prks.sessions SET last_used_at = last_used_at WHERE id = %s", (first.session_id,))
+        if expire:
+            self.run_sql("UPDATE prks.sessions SET expires_at = now() - interval '1 second'")
+        waiting = ("SELECT count(*) AS n FROM pg_locks WHERE NOT granted"
+                   " AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())")
+        conninfo = self.harness.fixture_conninfo(self.name)
+        with psycopg.connect(conninfo, autocommit=True) as blocker, psycopg.connect(conninfo) as probe:
+            blocker.execute("BEGIN")
+            blocker.execute("SELECT 1 FROM prks.sessions WHERE id = %s FOR NO KEY UPDATE", (first.session_id,))
+            worker = threading.Thread(target=operation)
+            worker.start()
+            deadline = time.monotonic() + 30
+            while self.run_sql(waiting)[0]["n"] == 0:
+                self.assertLess(time.monotonic(), deadline, "the operation never waited for the first session")
+                time.sleep(0.01)
+            try:
+                probe.execute("SELECT 1 FROM prks.sessions WHERE id = %s FOR NO KEY UPDATE NOWAIT",
+                              (second.session_id,))
+            except psycopg.errors.LockNotAvailable:
+                self.fail("the operation locked a later session before the first one")
+            finally:
+                probe.rollback()
+                blocker.execute("ROLLBACK")
+                worker.join(30)
+
+    def test_a_start_locks_sessions_in_id_order(self) -> None:
+        shorter = sessions.SessionLifetime(idle=timedelta(hours=1), maximum=timedelta(hours=2))
+        self.assert_locks_sessions_in_id_order(lambda: sessions.apply_lifetime(self.db, shorter), expire=False)
+
+    def test_pruning_locks_sessions_in_id_order(self) -> None:
+        self.assert_locks_sessions_in_id_order(lambda: self.db.command(sessions.prune_sessions), expire=True)
 
     def test_end_sessions_of_one_account_or_all(self) -> None:
         other_user = self.user("Reader", library=self.library_id)
