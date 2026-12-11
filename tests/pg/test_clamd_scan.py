@@ -25,6 +25,7 @@ CLAMD = shutil.which("clamd") or ("/usr/sbin/clamd" if os.path.exists("/usr/sbin
 SIGNATURE = "Prks.Test.Synthetic"
 FLAGGED = b"%PDF-1.7\n% PRKS synthetic malware test file, harmless\n%%EOF\n"
 STREAM_LIMIT = 1024 * 1024
+FILE_LIMIT = 256 * 1024
 
 
 @unittest.skipUnless(CLAMD, "clamd is not installed")
@@ -40,7 +41,7 @@ class RealClamdTests(unittest.TestCase):
         config = os.path.join(cls.dir, "clamd.conf")
         with open(config, "w", encoding="ascii") as handle:
             handle.write(f"Foreground yes\nLocalSocket {cls.socket}\nDatabaseDirectory {database}\n"
-                         f"StreamMaxLength {STREAM_LIMIT}\nLogFile {os.path.join(cls.dir, 'clamd.log')}\n"
+                         f"StreamMaxLength {STREAM_LIMIT}\nMaxFileSize {FILE_LIMIT}\nAlertExceedsMax yes\nLogFile {os.path.join(cls.dir, 'clamd.log')}\n"
                          f"PidFile {os.path.join(cls.dir, 'clamd.pid')}\nTemporaryDirectory {cls.dir}\n")
         cls.process = subprocess.Popen([CLAMD or "clamd", "--config-file", config],  # nosec B603 - test-only fixed argv
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -73,6 +74,11 @@ class RealClamdTests(unittest.TestCase):
     def test_a_file_past_the_stream_limit_is_a_failed_scan(self) -> None:
         self.assertEqual(self.scanner().scan(io.BytesIO(b"%PDF-1.7\n" + b"0" * (2 * STREAM_LIMIT))).verdict,
                          Verdict.FAILED)
+
+    def test_a_file_past_an_internal_scan_limit_is_a_failed_scan(self) -> None:
+        result = self.scanner().scan(io.BytesIO(b"%PDF-1.7\n" + b"0" * (2 * FILE_LIMIT)))
+        self.assertEqual(result.verdict, Verdict.FAILED)
+        self.assertTrue((result.signature or "").startswith("Heuristics.Limits.Exceeded"), result)
 
     def test_a_required_scan_refuses_the_stored_file(self) -> None:
         tmp = tempfile.TemporaryDirectory()

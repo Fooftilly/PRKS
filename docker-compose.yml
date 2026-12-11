@@ -90,6 +90,7 @@ services:
       # Optional malware scan by an operator's clamd (docs/malware-scanning.md).
       PRKS_MALWARE_SCAN: "${PRKS_MALWARE_SCAN:-}"
       PRKS_CLAMD_ADDRESS: "${PRKS_CLAMD_ADDRESS:-}"
+      PRKS_CLAMD_CA_FILE: "${PRKS_CLAMD_CA_FILE:-}"
       PRKS_CLAMD_TIMEOUT_SECONDS: "${PRKS_CLAMD_TIMEOUT_SECONDS:-}"
       # Password sign-in needs HTTPS here: web binds every container
       # interface, so it is never loopback-only. By default PRKS serves TLS
@@ -129,6 +130,7 @@ services:
       # The page-label job stores PDFs too: it scans as web does.
       PRKS_MALWARE_SCAN: "${PRKS_MALWARE_SCAN:-}"
       PRKS_CLAMD_ADDRESS: "${PRKS_CLAMD_ADDRESS:-}"
+      PRKS_CLAMD_CA_FILE: "${PRKS_CLAMD_CA_FILE:-}"
       PRKS_CLAMD_TIMEOUT_SECONDS: "${PRKS_CLAMD_TIMEOUT_SECONDS:-}"
     depends_on:
       migrate:
