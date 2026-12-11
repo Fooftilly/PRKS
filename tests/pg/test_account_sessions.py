@@ -41,6 +41,11 @@ class AccountSessionsTests(HttpAuthTestCase):
         mine, other = self.session_cookie(), self.session_cookie()
         ended = self.session_cookie()
         self.call("POST", "/api/logout", cookies=ended)
+        idle = self.session_cookie()
+        # Past the 7-day idle limit, though a longer-idle process stored a later expiry.
+        self.run_sql("UPDATE prks.sessions SET last_used_at = now() - interval '8 days', "
+                     "expires_at = now() + interval '1 day' WHERE id = (SELECT id FROM prks.sessions "
+                     "ORDER BY created_at DESC, id DESC LIMIT 1)")
         self.user("Reader", library=self.lib, role="reader")
         self.session_cookie("Reader")
         rows = self.listed(mine)
@@ -48,6 +53,7 @@ class AccountSessionsTests(HttpAuthTestCase):
         self.assertEqual(sorted(r["current"] for r in rows), [False, True])
         self.assertEqual(set(rows[0]), {"id", "created_at", "last_used_at", "expires_at", "current"})
         self.assertNotIn(other["prks_session"], str(rows))
+        self.assertFalse(self.alive(idle))
 
     def test_ending_one_other_session(self) -> None:
         mine, other = self.session_cookie(), self.session_cookie()

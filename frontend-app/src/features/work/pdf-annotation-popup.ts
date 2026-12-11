@@ -36,6 +36,8 @@ interface PopupSession {
   host: HTMLElement
   state: AnnotationPopupView
   draft: string
+  /** A save still running: leaving waits for its outcome. */
+  saving: Promise<void> | null
 }
 
 const sessions = new Map<string, PopupSession>()
@@ -105,7 +107,8 @@ function commentDirty(tabId: string): boolean {
   const owner = owners.get(tabId)
   if (!session || !owner || owner.destroyed || !session.state.open) return false
   // Save trims the comment, so whitespace alone is not a change.
-  return session.draft.trim() !== session.state.comment.trim()
+  const draft = session.draft.trim()
+  return draft !== session.state.comment.trim()
 }
 
 function syncLeaveGuard(tabId: string): void {
@@ -158,7 +161,7 @@ export function syncWorkPdfAnnotationPopup(ctx: AnnotationPopupOwner | null | un
   if (!session || session.host !== host) {
     unmount(session)
     const state = reactive(emptyView())
-    const created: PopupSession = { host, state, draft: '' }
+    const created: PopupSession = { host, state, draft: '', saving: null }
     session = created
     sessions.set(tabId, session)
     render(
@@ -179,7 +182,13 @@ export function syncWorkPdfAnnotationPopup(ctx: AnnotationPopupOwner | null | un
         },
         onSave: (text: string, ticket: WorkPdfAnnotationPopupCapture) => {
           const owner = owners.get(tabId)
-          if (owner) intentSaveWorkPdfAnnotationComment(owner, text, ticket)
+          if (!owner) return
+          const save = intentSaveWorkPdfAnnotationComment(owner, text, ticket)
+          if (!save) return
+          const saving: Promise<void> = save.finally(() => {
+            if (created.saving === saving) created.saving = null
+          })
+          created.saving = saving
         },
         onClose: (ticket: WorkPdfAnnotationPopupCapture) => {
           const owner = owners.get(tabId)
@@ -206,7 +215,12 @@ export function syncWorkPdfAnnotationPopup(ctx: AnnotationPopupOwner | null | un
 export async function assessAnnotationCommentLeave(ctx: unknown): Promise<LeaveAssessResult> {
   if (!ctx || typeof ctx !== 'object') return null
   const tabId = tabIdOf(ctx as { tabId?: unknown })
-  if (!tabId || !commentDirty(tabId)) return null
+  if (!tabId) return null
+  // A comment counts as saved only once the durable queue holds it, and the
+  // save in flight decides that.
+  let saving: Promise<void> | null | undefined
+  while (commentDirty(tabId) && (saving = sessions.get(tabId)?.saving)) await saving
+  if (!commentDirty(tabId)) return null
   const blocked = { status: 'rejected-unsaved-edit', feature: ANNOTATION_COMMENT_FEATURE } as const
   const confirm = window.prksConfirmUnsavedRouteLeave
   if (typeof confirm !== 'function') return blocked

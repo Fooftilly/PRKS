@@ -76,20 +76,23 @@ class OpenApiDocumentTests(unittest.TestCase):
             build_document((route("GET", "/api/a", handler),))
 
     def test_an_api_operation_needs_the_session_cookie_and_a_probe_none(self) -> None:
-        scheme = self.document["components"]["securitySchemes"]["session"]
-        self.assertEqual(scheme, {"type": "apiKey", "in": "cookie", "name": "prks_session",
-                                  "description": scheme["description"]})
+        schemes = self.document["components"]["securitySchemes"]
+        self.assertEqual({name: (s["type"], s["in"], s["name"]) for name, s in schemes.items()}, {
+            "session": ("apiKey", "cookie", "prks_session"),
+            "httpsSession": ("apiKey", "cookie", "__Host-prks_session"),
+        })
+        either = [{"session": []}, {"httpsSession": []}]
         optional = {("POST", "/api/logout"), ("GET", "/api/session"), ("HEAD", "/api/session")}
         for (method, path), op in _operations(self.document).items():
             with self.subTest(method=method, path=path):
                 if (method, path) in optional:
-                    self.assertEqual(op["security"], [{"session": []}, {}])
+                    self.assertEqual(op["security"], [*either, {}])
                 elif (method, path) in _ACCOUNT:
-                    self.assertEqual(op["security"], [{"session": []}])
+                    self.assertEqual(op["security"], either)
                 elif (method, path) in _ADMISSION or not path.startswith("/api/"):
                     self.assertEqual(op["security"], [])
                 else:
-                    self.assertEqual(op["security"], [{"session": []}])
+                    self.assertEqual(op["security"], either)
 
     def test_each_operation_names_a_success_and_its_path_parameters(self) -> None:
         for (method, path), op in _operations(self.document).items():

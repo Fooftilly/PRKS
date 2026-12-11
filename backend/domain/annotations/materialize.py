@@ -15,9 +15,11 @@ on SQLite's ``POST /pdf``). The server never rewrites an object in place:
    the size and version the write reported), switches ``storage_locator``,
    ``content_sha256`` and ``byte_size``, records the cleanup claim for the
    old key when nothing else in the Library names it, and sets
-   ``materialized_pdf_annotation_revision`` to the claim. The viewer rendered
-   from bytes it loaded earlier, so the Asset's page labels are checked
-   against the new bytes afterwards (``page_labels.materialize``).
+   ``materialized_pdf_annotation_revision`` to the claim and
+   ``pdf_missing_annotation_ids`` to the annotations of the set whose name
+   the bytes do not hold. The viewer rendered from bytes it
+   loaded earlier, so the Asset's page labels are checked against the new
+   bytes afterwards (``page_labels.materialize``).
 
 The pristine upload is never claimed: it stays as ``source_locator``, and
 an upload that was itself the working object becomes ``source_locator``
@@ -45,6 +47,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, LiteralString, Optional, Union
 
+from psycopg.types.json import Jsonb
+
 from backend.domain.annotations import store
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import lifecycle
@@ -60,6 +64,15 @@ Refused = str  # NOT_FOUND or STALE_CODE
 _MARK: LiteralString = """
 UPDATE prks.assets SET materialized_pdf_annotation_revision = %(revision)s, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(asset_id)s
+"""
+_COMMIT_MARK: LiteralString = """
+UPDATE prks.assets
+SET materialized_pdf_annotation_revision = %(revision)s, pdf_missing_annotation_ids = %(missing)s,
+    updated_at = now()
+WHERE library_id = %(library_id)s AND id = %(asset_id)s
+"""
+_IDS: LiteralString = """
+SELECT id FROM prks.annotations WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s ORDER BY id
 """
 _STORED: LiteralString = """
 SELECT storage_locator, byte_size FROM prks.assets
@@ -78,6 +91,7 @@ class Materialized:
     sha256: str
     size: int
     replaced: str  # the key the Asset named before
+    missing: tuple[str, ...] = ()
 
 
 def _claimed(value: Any) -> Optional[int]:
@@ -101,12 +115,14 @@ def check_claim(scope: LibraryScope, work_id: str, claimed: Any) -> Union[int, R
 
 
 def commit(scope: LibraryScope, storage: StorageBackend, work_id: str, written: IngestedPdf,
-           claimed: Any) -> Union[Materialized, Refused]:
+           claimed: Any, names: Optional[frozenset[str]]) -> Union[Materialized, Refused]:
     """Point the Work's PDF Asset at ``written`` if ``claimed`` is still the canonical revision.
 
-    Runs in the caller's Library command. Raises ``lifecycle.ObjectMissing``
-    (the command rolls back) when the working bytes are gone or not the ones
-    written.
+    ``names`` are the annotation names the bytes hold, None when they could
+    not be read; each annotation of the set without one is recorded as
+    missing. Runs in the caller's Library command.
+    Raises ``lifecycle.ObjectMissing`` (the command rolls back) when the
+    working bytes are gone or not the ones written.
     """
     decided = _decide(store.lock_for_rewrite(scope, work_id), claimed)
     if isinstance(decided, str):
@@ -119,11 +135,14 @@ def commit(scope: LibraryScope, storage: StorageBackend, work_id: str, written: 
         raise RuntimeError("the Work's managed-PDF Asset vanished under its lock")
     if written.source.key != written.working.key:
         lifecycle.release(scope, written.source.key)
-    scope.execute(_MARK, decided.params(revision=decided.canonical))
+    held = names or frozenset()
+    missing = tuple(str(row["id"]) for row in scope.execute(_IDS, decided.params()).fetchall()
+                    if str(row["id"]) not in held)
+    scope.execute(_COMMIT_MARK, decided.params(revision=decided.canonical, missing=Jsonb(list(missing))))
     revisions.touch_works(scope, [decided.work_id])
     page_labels.bytes_rewritten(scope, asset_id)
     return Materialized(work_id, asset_id, decided.canonical, written.working.key.name,
-                        written.working.sha256, written.working.size, old)
+                        written.working.sha256, written.working.size, old, missing)
 
 
 def confirm(scope: LibraryScope, storage: StorageBackend, work_id: str, claimed: Any) -> Union[int, Refused]:

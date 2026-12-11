@@ -221,6 +221,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -287,6 +290,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -408,6 +414,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -446,6 +455,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -505,6 +517,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -598,6 +613,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -680,6 +698,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -723,6 +744,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -816,6 +840,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -921,6 +948,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -1008,6 +1038,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -1113,6 +1146,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -1275,6 +1311,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -1402,6 +1441,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -1467,6 +1509,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -1540,6 +1585,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -1627,6 +1675,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -1747,6 +1798,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -1866,6 +1920,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -1911,6 +1968,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -1946,6 +2006,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -1956,18 +2019,28 @@
           "citations"
         ],
         "description": "Needs the Library owner.",
-        "x-prks-outcome": "unprotected",
+        "x-prks-outcome": "keyed",
         "parameters": [
           {
             "name": "PRKS-Library-Epoch",
             "in": "header",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "pattern": "^[1-9][0-9]{0,18}$",
               "description": "1 to 9223372036854775807, in decimal."
             },
-            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+            "description": "The Library epoch the client acted on. A request without it, or with another epoch, is refused unless its key has a recorded outcome, which is answered in any epoch."
+          },
+          {
+            "name": "PRKS-Request-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "A UUID the client makes for this request and keeps across retries. The same key and body answer the recorded outcome and change nothing; another body is refused REQUEST_KEY_REUSED; a closed key is refused REQUEST_CLOSED (POST /api/request-outcomes/{request_key}/close)."
           }
         ],
         "requestBody": {
@@ -1981,6 +2054,16 @@
           }
         },
         "responses": {
+          "200": {
+            "description": "The same request key and body again: the recorded style; nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitationStyleSummary"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Imported.",
             "content": {
@@ -1992,7 +2075,7 @@
             }
           },
           "400": {
-            "description": "Not a usable independent CSL style, too large, or the Library holds the most styles. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "Missing or invalid PRKS-Request-Key, not a usable independent CSL style, too large, or the Library holds the most styles. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2008,7 +2091,14 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "409": {
-            "$ref": "#/components/responses/EpochChanged"
+            "description": "Request key already used for another request (REQUEST_KEY_REUSED), or closed (REQUEST_CLOSED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -2023,6 +2113,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -2099,6 +2192,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -2142,6 +2238,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -2219,6 +2318,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -2275,6 +2377,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -2313,6 +2418,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -2396,6 +2504,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -2478,6 +2589,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -2521,6 +2635,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -2614,6 +2731,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -2719,6 +2839,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -2824,6 +2947,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -2911,6 +3037,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -2946,6 +3075,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -2998,6 +3130,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -3033,6 +3168,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -3096,6 +3234,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -3142,6 +3283,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -3212,6 +3356,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -3289,6 +3436,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -3361,6 +3511,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -3404,6 +3557,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -3481,6 +3637,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -3568,6 +3727,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -3673,6 +3835,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -3760,6 +3925,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -3851,6 +4019,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -3924,6 +4095,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -4116,6 +4290,9 @@
           {
             "session": []
           },
+          {
+            "httpsSession": []
+          },
           {}
         ]
       }
@@ -4151,6 +4328,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -4267,6 +4447,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -4343,6 +4526,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -4386,6 +4572,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -4479,6 +4668,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -4549,6 +4741,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -4625,6 +4820,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -4697,6 +4895,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -4740,6 +4941,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -4817,6 +5021,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -4905,6 +5112,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -4978,6 +5188,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -5065,6 +5278,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -5135,6 +5351,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -5212,6 +5431,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -5301,6 +5523,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -5344,6 +5569,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -5431,6 +5659,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -5518,6 +5749,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -5648,6 +5882,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -5767,6 +6004,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -5842,6 +6082,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -5912,6 +6155,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -5989,6 +6235,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -6054,6 +6303,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -6097,6 +6349,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -6184,6 +6439,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -6272,6 +6530,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -6345,6 +6606,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -6435,6 +6699,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -6522,6 +6789,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -6560,6 +6830,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -6636,6 +6909,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -6718,6 +6994,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -6761,6 +7040,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -6847,6 +7129,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -6932,6 +7217,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -6999,6 +7287,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -7170,6 +7461,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -7182,7 +7476,7 @@
           "processing-items"
         ],
         "description": "One item's failure never affects another's: each has its own result.",
-        "x-prks-outcome": "unprotected",
+        "x-prks-outcome": "idempotent",
         "parameters": [
           {
             "name": "PRKS-Library-Epoch",
@@ -7256,6 +7550,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -7345,6 +7642,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -7388,6 +7688,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -7495,6 +7798,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -7517,7 +7823,7 @@
           "processing-items"
         ],
         "description": "A retry of a finished import answers with the same Work and creates nothing.",
-        "x-prks-outcome": "unprotected",
+        "x-prks-outcome": "idempotent",
         "parameters": [
           {
             "name": "PRKS-Library-Epoch",
@@ -7651,6 +7957,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -7804,6 +8113,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -7922,6 +8234,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -7960,6 +8275,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -8056,6 +8374,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -8101,6 +8422,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -8176,6 +8500,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -8252,6 +8579,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -8295,6 +8625,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -8388,6 +8721,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -8503,6 +8839,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -8587,6 +8926,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -8680,6 +9022,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -8805,6 +9150,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -8910,6 +9258,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -8993,6 +9344,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -9086,6 +9440,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -9135,6 +9492,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -9211,6 +9571,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -9277,6 +9640,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -9367,6 +9733,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -9443,6 +9812,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -9513,6 +9885,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -9583,6 +9958,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -9681,6 +10059,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -9761,6 +10142,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -9817,6 +10201,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -9895,6 +10282,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -9933,6 +10323,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -10036,6 +10429,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -10112,6 +10508,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -10155,6 +10554,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -10248,6 +10650,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -10333,6 +10738,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -10400,6 +10808,9 @@
           {
             "session": []
           },
+          {
+            "httpsSession": []
+          },
           {}
         ]
       },
@@ -10437,6 +10848,9 @@
           {
             "session": []
           },
+          {
+            "httpsSession": []
+          },
           {}
         ]
       }
@@ -10472,6 +10886,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -10550,6 +10967,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -10868,6 +11288,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -10978,6 +11401,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -11072,6 +11498,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -11148,6 +11577,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -11226,6 +11658,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -11308,6 +11743,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -11399,6 +11837,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -11475,6 +11916,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -11567,6 +12011,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -11671,6 +12118,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -11778,6 +12228,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -11888,6 +12341,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -11974,6 +12430,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -12046,6 +12505,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -12145,6 +12607,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -12217,6 +12682,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -12304,6 +12772,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -12395,6 +12866,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -12468,6 +12942,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -12533,6 +13010,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -12576,6 +13056,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -12680,6 +13163,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -12725,6 +13211,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -12819,6 +13308,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -12906,6 +13398,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -12993,6 +13488,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -13098,6 +13596,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -13185,6 +13686,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -13315,6 +13819,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -13434,6 +13941,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -13521,6 +14031,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -13608,6 +14121,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -13707,6 +14223,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -13763,6 +14282,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -13871,6 +14393,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -13926,6 +14451,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -13984,6 +14512,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -14168,6 +14699,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -14223,6 +14757,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -14310,6 +14847,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -14397,6 +14937,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -14445,6 +14988,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -14552,6 +15098,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       },
@@ -14638,6 +15187,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -14735,6 +15287,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -14822,6 +15377,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "httpsSession": []
           }
         ]
       }
@@ -15193,6 +15751,14 @@
           "materialized_pdf_annotation_revision": {
             "title": "Materialized Pdf Annotation Revision",
             "type": "integer"
+          },
+          "pdf_missing_annotation_ids": {
+            "description": "Annotations of the materialized set whose name the PDF bytes do not hold.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Pdf Missing Annotation Ids",
+            "type": "array"
           }
         },
         "required": [
@@ -15201,7 +15767,8 @@
           "known_absent",
           "items",
           "canonical_annotation_set_revision",
-          "materialized_pdf_annotation_revision"
+          "materialized_pdf_annotation_revision",
+          "pdf_missing_annotation_ids"
         ],
         "type": "object"
       },
@@ -19284,6 +19851,14 @@
             "title": "Stale",
             "type": "boolean"
           },
+          "pdf_missing_annotation_ids": {
+            "description": "Annotations of the materialized set whose name the PDF bytes do not hold.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Pdf Missing Annotation Ids",
+            "type": "array"
+          },
           "code": {
             "anyOf": [
               {
@@ -19303,6 +19878,7 @@
           "canonical_annotation_set_revision",
           "materialized_pdf_annotation_revision",
           "stale",
+          "pdf_missing_annotation_ids",
           "code"
         ],
         "type": "object"
@@ -20752,6 +21328,14 @@
             "title": "Stale",
             "type": "boolean"
           },
+          "pdf_missing_annotation_ids": {
+            "description": "Annotations of the materialized set whose name the PDF bytes do not hold.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Pdf Missing Annotation Ids",
+            "type": "array"
+          },
           "export_sha256": {
             "description": "The bytes as uploaded.",
             "title": "Export Sha256",
@@ -20771,6 +21355,7 @@
           "canonical_annotation_set_revision",
           "materialized_pdf_annotation_revision",
           "stale",
+          "pdf_missing_annotation_ids",
           "export_sha256",
           "export_byte_size"
         ],
@@ -20815,6 +21400,14 @@
             "title": "Stale",
             "type": "boolean"
           },
+          "pdf_missing_annotation_ids": {
+            "description": "Annotations of the materialized set whose name the PDF bytes do not hold.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Pdf Missing Annotation Ids",
+            "type": "array"
+          },
           "ingest_sha256": {
             "description": "The bytes as uploaded.",
             "title": "Ingest Sha256",
@@ -20830,6 +21423,7 @@
           "canonical_annotation_set_revision",
           "materialized_pdf_annotation_revision",
           "stale",
+          "pdf_missing_annotation_ids",
           "ingest_sha256"
         ],
         "type": "object"
@@ -30986,7 +31580,13 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "prks_session",
-        "description": "The session cookie POST /api/login sets; __Host-prks_session under HTTPS."
+        "description": "The session cookie POST /api/login sets over plain HTTP on loopback."
+      },
+      "httpsSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-prks_session",
+        "description": "The session cookie POST /api/login sets under HTTPS. An HTTPS server refuses the unprefixed name."
       }
     },
     "responses": {

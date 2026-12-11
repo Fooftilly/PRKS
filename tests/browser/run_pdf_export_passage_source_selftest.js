@@ -57,7 +57,9 @@ function harness(options) {
         prksSha256Hex: async () => 'sha',
         prksStoredPdfBytes: async (_body, _path, buffer) => buffer,
         prksStoredExportMatches: async () => options.sameDocument !== false,
-        prksRequest: async () => ({ ok: true, json: async () => ({ file_path: options.servedPath }) }),
+        prksRequest: async () => ({ ok: true, json: async () => ({
+            file_path: options.servedPath, pdf_missing_annotation_ids: options.missing,
+        }) }),
     };
     ctx.window = ctx;
     ctx.prksReadAssetPages = (assetId) => new Promise((resolve, reject) => {
@@ -94,7 +96,7 @@ function pagesAt(url) {
 
 async function aRebindKeepsTheSourceWhenTheReadFails() {
     const { ctx, runtime, reads, held } = harness({ servedPath: NEW });
-    assert.equal(await ctx.exportAndPersistPdfCopy(), true);
+    assert.equal(JSON.stringify(await ctx.exportAndPersistPdfCopy()), '{"missing":[]}');
     assert.equal(runtime.viewerStoredExport && runtime.viewerStoredExport.path, NEW, 'the viewer is rebound');
     assert.equal(runtime.passageSource, held, 'the held source stays while the read runs');
     assert.equal(reads.length, 1, 'one read decides');
@@ -113,7 +115,7 @@ async function aRebindTakesTheLaterAnswer() {
 
 async function anExportUnderTheSameKeyKeepsTheSource() {
     const { ctx, runtime, reads, held } = harness({ servedPath: OLD });
-    assert.equal(await ctx.exportAndPersistPdfCopy(), true);
+    assert.equal(JSON.stringify(await ctx.exportAndPersistPdfCopy()), '{"missing":[]}');
     assert.equal(runtime.passageSource, held);
     assert.equal(reads.length, 1);
     reads[0].reject(new TypeError('Failed to fetch'));
@@ -128,14 +130,20 @@ async function anExportUnderTheSameKeyKeepsTheSource() {
 
 async function aRemountHoldsNoSourceUntilItsRead() {
     const { ctx, runtime, reads } = harness({ servedPath: NEW, sameDocument: false });
-    assert.equal(await ctx.exportAndPersistPdfCopy(), true);
+    assert.equal(JSON.stringify(await ctx.exportAndPersistPdfCopy()), '{"missing":[]}');
     assert.equal(runtime.passageSource, null, 'another document proves nothing');
     reads[reads.length - 1].reject(new TypeError('Failed to fetch'));
     await settle();
     assert.equal(runtime.passageSource, null);
 }
 
+async function theStoredCopyReportsWhatTheServerFoundMissing() {
+    const { ctx } = harness({ servedPath: NEW, missing: ['stamp-1', 7] });
+    assert.equal(JSON.stringify(await ctx.exportAndPersistPdfCopy()), '{"missing":["stamp-1","7"]}');
+}
+
 (async function main() {
+    await theStoredCopyReportsWhatTheServerFoundMissing();
     await aRebindKeepsTheSourceWhenTheReadFails();
     await aRebindTakesTheLaterAnswer();
     await anExportUnderTheSameKeyKeepsTheSource();

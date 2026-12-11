@@ -5,6 +5,8 @@
  * answer's shape.
  */
 import { PrksApiError, prksApiRequest } from './http'
+import { closeRequestKey } from './request-outcomes'
+import { PRKS_REQUEST_KEY_HEADER } from './request-id'
 
 export interface ImportedStyleSummary {
   readonly id: string
@@ -59,9 +61,21 @@ export async function readImportedStyle(id: string, signal?: AbortSignal): Promi
   return { id: text(record, 'id'), title: text(record, 'title'), csl: text(record, 'csl') }
 }
 
-/** Store a `.csl` file's text; a refused file is a 400 whose message says why. */
-export async function importStyle(csl: string): Promise<ImportedStyleSummary> {
-  return summary(await prksApiRequest(PATH, { method: 'POST', body: JSON.stringify({ csl }) }))
+/**
+ * Store a `.csl` file's text; a refused file is a 400 whose message says why.
+ * Sent again with the same `requestKey` and text, it answers the first
+ * import and stores nothing.
+ */
+export async function importStyle(csl: string, requestKey: string): Promise<ImportedStyleSummary> {
+  return summary(await prksApiRequest(PATH, {
+    method: 'POST', body: JSON.stringify({ csl }), headers: { [PRKS_REQUEST_KEY_HEADER]: requestKey },
+  }))
+}
+
+/** Decide an import whose answer was lost: the style it stored, or null when it can no longer store one. */
+export async function closeStyleImport(requestKey: string): Promise<ImportedStyleSummary | null> {
+  const closed = await closeRequestKey(requestKey)
+  return closed.outcome === 'committed' ? summary(closed.response) : null
 }
 
 export async function deleteImportedStyle(id: string): Promise<void> {

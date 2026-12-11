@@ -519,7 +519,8 @@
     function revisionsOf(runtime) {
         if (!runtime.annotationRevisions) {
             runtime.annotationRevisions = {
-                snapshot: null, ack: null, coherent: null, materialized: null, claim: null,
+                snapshot: null, ack: null, coherent: null, materialized: null, claim: null, missing: [],
+                exports: 0,
             };
         }
         return runtime.annotationRevisions;
@@ -539,7 +540,12 @@
         return above(held.ack, setRevision) || above(held.snapshot, setRevision);
     }
 
-    function noteSnapshot(runtime, snap) {
+    /** Taken before a snapshot request and passed to noteSnapshot with its answer. */
+    function exportFence(runtime) {
+        return revisionsOf(runtime).exports;
+    }
+
+    function noteSnapshot(runtime, snap, fence) {
         const held = revisionsOf(runtime);
         const canonical = snap && snap.canonical_annotation_set_revision;
         const materialized = snap && snap.materialized_pdf_annotation_revision;
@@ -549,7 +555,28 @@
         }
         // The claim stays: this page's export can be committed on the server
         // and still owe the local cache and path install.
-        if (isSetRevision(materialized)) held.materialized = materialized;
+        // A late answer must not replace the list a newer export recorded;
+        // a replacement lowers the revision but raises the set past it.
+        const older = above(held.materialized, materialized) && !above(canonical, held.materialized);
+        // Several files can hold one revision. An export settled while this
+        // answer was read can be newer than the file the answer names; only
+        // a later set proves the answer newer.
+        const overtaken = isSetRevision(fence) && fence !== held.exports && !above(canonical, held.materialized);
+        if (isSetRevision(materialized) && !older && !overtaken) {
+            held.materialized = materialized;
+            held.missing = missingIds(snap.pdf_missing_annotation_ids);
+        }
+    }
+
+    function missingIds(value) {
+        return Array.isArray(value) ? value.filter(function (id) { return typeof id === 'string' && id; }) : [];
+    }
+
+    /** The annotations the stored PDF lacks, when it holds the runtime's whole acknowledged set. */
+    function missingFromPdf(runtime) {
+        const held = revisionsOf(runtime);
+        if (!isSetRevision(held.materialized) || above(held.coherent, held.materialized)) return [];
+        return held.missing.slice();
     }
 
     function ackPredatesRuntimeSnapshot(runtime, setRevision) {
@@ -599,10 +626,15 @@
     }
 
     /** The PDF now holds ``claimed``. A newer claim stays. */
-    function settleExport(runtime, claimed) {
+    /** The server stored the export of ``claimed``, less the annotations ``missing`` names. */
+    function settleExport(runtime, claimed, missing) {
         const held = revisionsOf(runtime);
         if (held.claim === claimed) held.claim = null;
-        if (!above(held.materialized, claimed)) held.materialized = claimed;
+        if (!above(held.materialized, claimed)) {
+            held.materialized = claimed;
+            held.missing = missingIds(missing);
+            held.exports += 1;
+        }
     }
 
     /** Forget ``claimed`` (the server refused it as stale). A newer claim stays. */
@@ -749,12 +781,12 @@
 
     /** The confirmed set of a runtime becomes `snap`, unless the runtime
      * already holds a later set change than the snapshot was read at. */
-    function adoptSnapshot(runtime, snap, docId, workId) {
+    function adoptSnapshot(runtime, snap, docId, workId, fence) {
         if (!isAnnotationsSnapshotShape(snap)) return false;
         if (snapshotPredatesRuntime(runtime, snap.canonical_annotation_set_revision)) return false;
         runtime.annotationCache = { items: snap.items, docId: docId, workId: String(workId) };
         runtime.annotationState = snapshotToState(snap);
-        noteSnapshot(runtime, snap);
+        noteSnapshot(runtime, snap, fence);
         return true;
     }
 
@@ -812,6 +844,11 @@
                         ? root.prksIsUserMarkupAnnotation
                         : undefined,
                     knownAbsent: function () { return knownAbsentAnnotations(runtime); },
+                    holdIds: function () {
+                        return typeof runtime.unrecordedAnnotationEditIds === 'function'
+                            ? runtime.unrecordedAnnotationEditIds()
+                            : null;
+                    },
                 }).catch(function () {});
             }
         }
@@ -954,12 +991,14 @@
         prksBindPdfAnnotationDocument: bindAnnotationDocument,
         prksPdfAnnotationSnapshotPredatesRuntime: snapshotPredatesRuntime,
         prksNotePdfAnnotationSnapshot: noteSnapshot,
+        prksPdfAnnotationExportFence: exportFence,
         prksNotePdfAnnotationSetReplaced: noteSetReplaced,
         prksPdfAnnotationBytesBehind: pdfBytesBehind,
         prksClaimPdfAnnotationExport: claimExport,
         prksPdfAnnotationExportClaim: exportClaim,
         prksPdfAnnotationClaimSuperseded: claimSuperseded,
         prksSettlePdfAnnotationExport: settleExport,
+        prksPdfAnnotationsMissingFromPdf: missingFromPdf,
         prksDropPdfAnnotationExportClaim: dropExportClaim,
         prksIsPdfAnnotationsStateShape: isAnnotationsStateShape,
         prksIsPdfAnnotationsSnapshotShape: isAnnotationsSnapshotShape,

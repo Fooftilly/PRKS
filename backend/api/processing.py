@@ -363,7 +363,7 @@ ROUTES = (
         description="The body is the PDF. A used `Idempotency-Key` answers with its item without reading "
                     "the body. Any answer sent before the whole body was read carries "
                     "`Connection: close`. Duplicates by content are a warning only.")),
-    route("POST", BATCH_IMPORT, import_batch, outcome=Outcome.UNPROTECTED, contract=Operation(
+    route("POST", BATCH_IMPORT, import_batch, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "importProcessingItems", "Import several items, each in its own transaction", _TAG,
         {200: ok(ProcessingImportResults, "A result per item, in order."),
          400: _refusal("item_ids missing, empty, not strings, or more than 500, or another key sent "
@@ -388,7 +388,7 @@ ROUTES = (
          409: _refusal("The item was imported (PROCESSING_ITEM_IMPORTED).")})),
     route("GET", COLLECTION + "/{item_id}/pdf", pdf, contract=_PDF),
     route("HEAD", COLLECTION + "/{item_id}/pdf", pdf, contract=_PDF.head()),
-    route("POST", COLLECTION + "/{item_id}/import", import_one, outcome=Outcome.UNPROTECTED, contract=Operation(
+    route("POST", COLLECTION + "/{item_id}/import", import_one, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "importProcessingItem", "Turn a ready item into a Work, in one transaction", _TAG,
         {200: ok(ProcessingItemImported, "Imported before: its Work."),
          201: ok(ProcessingItemImported, "Imported."),

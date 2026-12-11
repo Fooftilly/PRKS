@@ -1,14 +1,21 @@
 """Passages in a real browser: capture from a text selection, the Work panel list, offline and reload (#50)."""
 from __future__ import annotations
 
+import base64
 import os
 import unittest
 
 from tests.e2e import test_offline as o
-from tests.e2e.fixtures import WORK_A_TITLE, seed_library
+from tests.e2e.fixtures import (
+    WORK_A_TITLE,
+    WORK_B_TITLE,
+    mixed_pages_words,
+    seed_library,
+    seed_mixed_pages_library,
+)
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.pdf_readiness import _wait_pdf_viewer
-from tests.e2e.test_app import _open_details_drawer_if_tiled, _pdf_selection_geometry
+from tests.e2e.test_app import _open_details_drawer_if_tiled, _pdf_selection_geometry, _wait_pdf_materialized
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -34,13 +41,65 @@ _SERVER_ROWS = """async (id) => {
     return answer.ok ? answer.json() : null;
 }"""
 
+# Moves a point of a page, given as parts of the shown page, toward the middle of the viewport;
+# answers its viewport coordinates once it is well inside.
+_SHOW_POINT = """([index, fx, fy]) => {
+    const viewer = document.querySelector('[data-prks-role="pdf-viewer"]');
+    const pageEl = viewer.querySelector('.prks-pdf-page[data-prks-page-index="' + index + '"]');
+    const vp = viewer.querySelector('.prks-pdf-viewport');
+    if (!vp) return null;
+    const vr = vp.getBoundingClientRect();
+    let deltaY;
+    if (pageEl) {
+        const hr = pageEl.getBoundingClientRect();
+        const y = hr.top + hr.height * fy;
+        if (y > vr.top + vr.height * 0.25 && y < vr.bottom - vr.height * 0.25) {
+            return { x: hr.left + hr.width * fx, y };
+        }
+        deltaY = y - (vr.top + vr.height / 2);
+    } else {
+        const shown = [...viewer.querySelectorAll('.prks-pdf-page')].map(el => Number(el.dataset.prksPageIndex));
+        deltaY = shown.length && Math.max(...shown) < index ? vr.height : -vr.height;
+    }
+    viewer.querySelector('.prks-pdf-stage-view').dispatchEvent(new WheelEvent('wheel', {
+        deltaY, bubbles: true, cancelable: true,
+        clientX: vr.left + vr.width / 2, clientY: vr.top + vr.height / 2,
+    }));
+    return null;
+}"""
+
+# Viewport coordinates of a point of a page, given as parts of the shown page.
+_POINT = """([index, fx, fy]) => {
+    const pageEl = document.querySelector('[data-prks-role="pdf-viewer"] .prks-pdf-page[data-prks-page-index="' + index + '"]');
+    const hr = pageEl.getBoundingClientRect();
+    return { x: hr.left + hr.width * fx, y: hr.top + hr.height * fy };
+}"""
+
+_MANAGED_BYTES = """async (workId) => {
+    const work = await fetch('/api/works/' + workId, { cache: 'no-store' }).then(r => r.json());
+    const res = await fetch(work.file_path, { cache: 'no-store' });
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(text);
+}"""
+
+
+def _centre(box):
+    return ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+
+
+def _inside(point, rects):
+    return any(r[0] <= point[0] <= r[2] and r[1] <= point[1] <= r[3] for r in rects)
+
+
 _WAITING = """() => prksSync.store.listOperations().then(rows =>
     rows.filter(r => r.entity_type === 'passage' && r.status !== 'acknowledged').length)"""
 
 
 class PassageViewerTests(unittest.TestCase):
-    def start(self, before_open=None):
-        server = AppServer(seed_fn=seed_library)
+    def start(self, before_open=None, seed_fn=seed_library, title=WORK_A_TITLE):
+        server = AppServer(seed_fn=seed_fn)
         self.addCleanup(server.stop_later)
         server.start()
         page, context, collector = open_app_page(_BROWSER, server.origin, service_workers="allow")
@@ -51,10 +110,10 @@ class PassageViewerTests(unittest.TestCase):
         o._wait_sw_active(page)
         if before_open is not None:
             before_open(page)
-            o._open_work_from_home(page, WORK_A_TITLE)
+            o._open_work_from_home(page, title)
             _wait_pdf_viewer(page)
             return server, page, context
-        o._open_work_from_home(page, WORK_A_TITLE)
+        o._open_work_from_home(page, title)
         _wait_pdf_viewer(page)
         _open_details_drawer_if_tiled(page)
         page.locator(_CARD).wait_for()
@@ -74,6 +133,17 @@ class PassageViewerTests(unittest.TestCase):
         save = page.locator(".prks-pdf-selection-popup [aria-label='%s']" % action)
         save.wait_for(state="visible", timeout=8000)
         save.click()
+
+    def show_point(self, page, index, fx, fy):
+        """Bring a point of a page well inside the viewport and give its viewport coordinates."""
+        handle = page.wait_for_function(_SHOW_POINT, arg=[index, fx, fy], timeout=8000, polling=150)
+        return handle.json_value()
+
+    def drag(self, start, end):
+        self.page.mouse.move(start["x"], start["y"])
+        self.page.mouse.down()
+        self.page.mouse.move(end["x"], end["y"], steps=12)
+        self.page.mouse.up()
 
     def settled(self, page):
         wait_for_async(page, "() => (" + _WAITING + ")().then(n => n === 0)", timeout=20000,
@@ -262,6 +332,38 @@ class PassageViewerTests(unittest.TestCase):
         rect = stored[0]["geometry"][0]["rects"][0]
         self.assertGreater(rect[1], 40, "the region starts where the second drag began, not at the cancelled one")
 
+    def test_a_cancelled_region_drag_gives_no_region(self):
+        _server, page, _context = self.start()
+        page.locator('[data-prks-role="work-passage-region"]').click()
+        cover = page.locator('[data-prks-role="pdf-passage-region"]').first
+        cover.wait_for()
+        geo = _pdf_selection_geometry(page)
+        page.mouse.move(geo["sx"], geo["sy"] - 12)
+        page.mouse.down()
+        page.mouse.move(geo["ex"], geo["ey"] + 12, steps=6)
+        box = page.locator(".prks-pdf-passage-region__box")
+        box.wait_for()
+        # A touch screen cancels a drag when a second finger lands or the browser takes the gesture.
+        picking = page.evaluate(
+            """async ([x, y]) => {
+                window.dispatchEvent(new PointerEvent('pointercancel',
+                    { pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: x, clientY: y, bubbles: true }));
+                for (let i = 0; i < 2; i += 1) await new Promise(requestAnimationFrame);
+                return !!document.querySelector('[data-prks-role="pdf-passage-region"]');
+            }""",
+            [geo["ex"], geo["ey"] + 12],
+        )
+        self.assertTrue(picking, "the pick waits for a drag that ends with a release")
+        box.wait_for(state="detached")
+        page.mouse.up()
+        self.assertEqual(page.locator("textarea.prks-modal-prompt__input").count(), 0)
+
+        page.mouse.move(geo["sx"], geo["sy"] - 12)
+        page.mouse.down()
+        page.mouse.move(geo["ex"], geo["ey"] + 12, steps=6)
+        page.mouse.up()
+        page.locator("textarea.prks-modal-prompt__input").wait_for()
+
     def test_a_region_drag_starts_over_the_selection_menu(self):
         _server, page, _context = self.start()
         page.locator('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar [aria-label="Pointer"]').click()
@@ -323,6 +425,8 @@ class PassageViewerTests(unittest.TestCase):
 
         server, page, _context = self.start(
             lambda page: page.route("**/api/assets/*/pages", other_document))
+        # A capture before the reader read its document names none, so the server never answers it.
+        page.wait_for_function(_PASSAGE_SOURCE_READ)
         self.capture(page)
         refused = page.locator('[data-prks-role="work-passage-refused"]')
         refused.wait_for()
@@ -485,6 +589,92 @@ class PassageViewerTests(unittest.TestCase):
         stored = page.evaluate(_SERVER_ROWS, work_id)
         self.assertEqual([entry["quote"] for entry in stored], [quote])
         page.wait_for_function("sel => !document.querySelector(sel).innerText.includes('Waiting to sync')", arg=_ROW)
+
+    def test_a_selection_across_pages_of_different_sizes_is_saved_on_both_pages(self):
+        server, page, _context = self.start(seed_fn=seed_mixed_pages_library, title=WORK_B_TITLE)
+        self.page = page
+        words = mixed_pages_words()
+        small, wide = words[0], words[1]
+        page.locator('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar [aria-label="Pointer"]').click()
+        # The gap between the pages lies between the two lines.
+        self.show_point(page, 1, 0.5, 0.0)
+        first = small[0]["shown"]
+        last = wide[2]["shown"]
+        start = page.evaluate(_POINT, [0, first[0] + 0.002, (first[1] + first[3]) / 2])
+        end = page.evaluate(_POINT, [1, last[2] - 0.002, (last[1] + last[3]) / 2])
+        self.drag(start, end)
+        save = page.locator(".prks-pdf-selection-popup [aria-label='Save as Passage']")
+        save.wait_for(state="visible", timeout=8000)
+        save.click()
+        page.locator(_ROW).wait_for()
+        self.settled(page)
+
+        stored = page.evaluate(_SERVER_ROWS, server.ids["work_b"])
+        self.assertEqual(len(stored), 1)
+        passage = stored[0]
+        self.assertEqual((passage["page_index_start"], passage["page_index_end"]), (0, 1))
+        self.assertEqual(" ".join(passage["quote"].split()), "Small page closing words Wide page opening")
+        geometry = {entry["page_index"]: entry["rects"] for entry in passage["geometry"]}
+        self.assertEqual(sorted(geometry), [0, 1])
+        for word in small:
+            self.assertTrue(_inside(_centre(word["box"]), geometry[0]), word)
+        for word in wide[:3]:
+            self.assertTrue(_inside(_centre(word["box"]), geometry[1]), word)
+        self.assertFalse(_inside(_centre(wide[3]["box"]), geometry[1]), "the last word was not selected")
+
+    def test_a_highlight_on_a_turned_page_marks_its_words_in_page_space(self):
+        import pymupdf
+
+        server, page, _context = self.start(seed_fn=seed_mixed_pages_library, title=WORK_B_TITLE)
+        self.page = page
+        work_id = server.ids["work_b"]
+        turned = mixed_pages_words()[2]
+        chosen = turned[1:3]
+        page.locator('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar [aria-label="Pointer"]').click()
+        top, bottom = chosen[0]["shown"], chosen[1]["shown"]
+        x = (top[0] + top[2]) / 2
+        self.show_point(page, 2, x, (top[1] + bottom[3]) / 2)
+        start = page.evaluate(_POINT, [2, x, top[1] + 0.002])
+        end = page.evaluate(_POINT, [2, x, bottom[3] - 0.002])
+        self.drag(start, end)
+        mark = page.locator(".prks-pdf-selection-popup [aria-label='Highlight']")
+        mark.wait_for(state="visible", timeout=8000)
+        mark.click()
+        popup = page.locator('[data-prks-role="pdf-annotation-popup"]')
+        popup.wait_for(state="visible", timeout=8000)
+        annotation_id = popup.get_attribute("data-prks-annotation-id")
+        popup.locator('[data-prks-role="pdf-annotation-popup-passage"]').click()
+        page.locator(_ROW).wait_for()
+        self.settled(page)
+
+        stored = page.evaluate(_SERVER_ROWS, work_id)
+        self.assertEqual(len(stored), 1)
+        passage = stored[0]
+        self.assertEqual((passage["page_index_start"], passage["page_index_end"]), (2, 2))
+        self.assertEqual(" ".join(passage["quote"].split()), "page sentence")
+        rects = passage["geometry"][0]["rects"]
+        for word in chosen:
+            self.assertTrue(_inside(_centre(word["box"]), rects), word)
+        for word in (turned[0], turned[3]):
+            self.assertFalse(_inside(_centre(word["box"]), rects), word)
+
+        _wait_pdf_materialized(page, work_id)
+        doc = pymupdf.open(stream=base64.b64decode(page.evaluate(_MANAGED_BYTES, work_id)), filetype="pdf")
+        try:
+            turned_page = doc[2]
+            self.assertEqual(turned_page.rotation, 90)
+            marks = [a for a in turned_page.annots() if a.info.get("id") == annotation_id]
+            self.assertEqual(len(marks), 1)
+            # /Rect is in PDF space: y grows upward from the bottom of the unturned page.
+            x0, y0, x1, y1 = (float(v) for v in doc.xref_get_key(marks[0].xref, "Rect")[1].strip("[]").split())
+            height = turned_page.mediabox.height
+            box = [x0, height - y1, x1, height - y0]
+            for word in chosen:
+                self.assertTrue(_inside(_centre(word["box"]), [box]), (word, box))
+            for word in (turned[0], turned[3]):
+                self.assertFalse(_inside(_centre(word["box"]), [box]), (word, box))
+        finally:
+            doc.close()
 
 
 if __name__ == "__main__":

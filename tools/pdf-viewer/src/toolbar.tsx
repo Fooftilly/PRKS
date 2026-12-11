@@ -1,12 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from 'react';
-import { useDocumentState } from '@embedpdf/core/react';
-import { ZoomMode, useZoom } from '@embedpdf/plugin-zoom/react';
-import { useScroll } from '@embedpdf/plugin-scroll/react';
-import { usePan } from '@embedpdf/plugin-pan/react';
-import { useAnnotation } from '@embedpdf/plugin-annotation/react';
-import { useHistoryCapability } from '@embedpdf/plugin-history/react';
-import { useInteractionManager } from '@embedpdf/plugin-interaction-manager/react';
+import { useStage, useStageState } from '@embedpdf/react/stage';
+import { useInteraction, useInteractionState } from '@embedpdf/react/interaction';
+import { useHistory } from '@embedpdf/react/history';
 import type { ViewerMode } from './types';
 import type { ViewerController } from './controller';
 import { Icon, ICONS } from './icons';
@@ -332,7 +328,6 @@ function PagePosition({
 }
 
 export function Toolbar({
-    documentId,
     mode,
     documentTitle,
     documentTypeLabel,
@@ -346,7 +341,6 @@ export function Toolbar({
     outlineButtonRef,
     onOutlineToggle,
 }: {
-    documentId: string;
     mode: ViewerMode;
     documentTitle?: string;
     documentTypeLabel?: string;
@@ -360,21 +354,22 @@ export function Toolbar({
     outlineButtonRef: RefObject<HTMLButtonElement | null>;
     onOutlineToggle: () => void;
 }) {
-    const { provides: zoom, state: zoomState } = useZoom(documentId);
-    const { provides: scroll, state: scrollState } = useScroll(documentId);
-    const { provides: pan, isPanning } = usePan(documentId);
-    const { provides: annotation } = useAnnotation(documentId);
-    const { provides: historyCap } = useHistoryCapability();
-    const { provides: interaction } = useInteractionManager(documentId);
-    const history = historyCap?.forDocument(documentId);
-    const outlineAvailable = useDocumentState(documentId)?.status === 'loaded';
-    const outlineShown = outlineAvailable && outlineOpen;
+    const stage = useStage();
+    const { zoomLevel, currentPageIndex, pageCount } = useStageState((state) => ({
+        zoomLevel: state.zoomLevel,
+        currentPageIndex: state.currentPageIndex,
+        pageCount: state.pageCount,
+    }));
+    const interaction = useInteraction();
+    const toolId = useInteractionState((state) => state.activeToolId);
+    const history = useHistory();
     const work = mode === 'work';
-    const pct = Math.round((zoomState?.currentZoomLevel || 1) * 100);
-    const page = (scroll && scroll.getCurrentPage()) || scrollState.currentPage || 1;
-    const total = (scroll && scroll.getTotalPages()) || scrollState.totalPages || 0;
-    const toolId = annotation?.getActiveTool()?.id || null;
-    const pointerActive = !isPanning && !toolId;
+    const pct = Math.round((zoomLevel || 1) * 100);
+    const page = currentPageIndex + 1;
+    const total = pageCount;
+    const isPanning = toolId === 'pan';
+    const markupId = toolId === 'highlight' || toolId === 'underline' ? toolId : null;
+    const pointerActive = toolId === 'pointer';
     const [zoomOpen, setZoomOpen] = useState(false);
     const [moreOpen, setMoreOpen] = useState(false);
     const zoomWrap = useRef<HTMLDivElement | null>(null);
@@ -386,7 +381,7 @@ export function Toolbar({
     const go = (n: number) => {
         if (!total) return;
         const next = Math.min(total, Math.max(1, n));
-        scroll?.scrollToPage({ pageNumber: next, behavior: 'auto' });
+        stage.goToPage(next - 1);
     };
 
     useEffect(() => {
@@ -419,21 +414,19 @@ export function Toolbar({
 
     const markup = {
         onHighlight: () => {
-            pan?.disablePan();
-            annotation?.setActiveTool('highlight');
+            if (controller.allowsUserAnnotationMutation()) interaction.activateTool('highlight');
             closeMenus();
         },
         onUnderline: () => {
-            pan?.disablePan();
-            annotation?.setActiveTool('underline');
+            if (controller.allowsUserAnnotationMutation()) interaction.activateTool('underline');
             closeMenus();
         },
         onUndo: () => {
-            history?.undo();
+            if (controller.allowsUserAnnotationMutation()) void history.undo();
             closeMenus();
         },
         onRedo: () => {
-            history?.redo();
+            if (controller.allowsUserAnnotationMutation()) void history.redo();
             closeMenus();
         },
     };
@@ -469,12 +462,11 @@ export function Toolbar({
                 <button
                     ref={outlineButtonRef}
                     type="button"
-                    className={outlineShown ? 'is-active' : ''}
+                    className={outlineOpen ? 'is-active' : ''}
                     title="Outline"
                     aria-label="Outline"
-                    disabled={!outlineAvailable}
-                    aria-expanded={outlineShown}
-                    aria-controls={outlineShown ? outlinePanelId : undefined}
+                    aria-expanded={outlineOpen}
+                    aria-controls={outlineOpen ? outlinePanelId : undefined}
                     onClick={() => {
                         closeMenus();
                         onOutlineToggle();
@@ -487,7 +479,6 @@ export function Toolbar({
                     title="Find in document (Ctrl+F)"
                     aria-label="Find in document"
                     aria-keyshortcuts="Control+F Meta+F"
-                    disabled={!outlineAvailable}
                     onClick={() => {
                         closeMenus();
                         controller.requestSearchOpen();
@@ -504,11 +495,7 @@ export function Toolbar({
                     title="Pointer"
                     aria-label="Pointer"
                     aria-pressed={pointerActive}
-                    onClick={() => {
-                        annotation?.setActiveTool(null);
-                        pan?.disablePan();
-                        interaction?.activate('pointerMode');
-                    }}
+                    onClick={() => interaction.activateTool('pointer')}
                 >
                     <Icon d={ICONS.pointer} />
                 </button>
@@ -518,10 +505,7 @@ export function Toolbar({
                     title="Pan"
                     aria-label="Pan"
                     aria-pressed={!!isPanning}
-                    onClick={() => {
-                        annotation?.setActiveTool(null);
-                        pan?.enablePan();
-                    }}
+                    onClick={() => interaction.activateTool('pan')}
                 >
                     <Icon d={ICONS.pan} />
                 </button>
@@ -559,7 +543,7 @@ export function Toolbar({
             </div>
             <span className="prks-pdf-toolbar__sep" />
             <div className="prks-pdf-toolbar__group">
-                <button type="button" title="Zoom out" aria-label="Zoom out" onClick={() => zoom?.zoomOut()}>
+                <button type="button" title="Zoom out" aria-label="Zoom out" onClick={() => stage.zoomOut()}>
                     <Icon d={ICONS.minus} />
                 </button>
                 <div className="prks-pdf-toolbar__cluster" ref={zoomWrap}>
@@ -586,7 +570,7 @@ export function Toolbar({
                                     type="button"
                                     role="menuitem"
                                     onClick={() => {
-                                        zoom?.requestZoom(level);
+                                        stage.zoomTo(level);
                                         setZoomOpen(false);
                                     }}
                                 >
@@ -598,7 +582,7 @@ export function Toolbar({
                                 type="button"
                                 role="menuitem"
                                 onClick={() => {
-                                    zoom?.requestZoom(ZoomMode.FitWidth);
+                                    stage.fitWidth();
                                     setZoomOpen(false);
                                 }}
                             >
@@ -608,7 +592,7 @@ export function Toolbar({
                                 type="button"
                                 role="menuitem"
                                 onClick={() => {
-                                    zoom?.requestZoom(ZoomMode.FitPage);
+                                    stage.fitPage();
                                     setZoomOpen(false);
                                 }}
                             >
@@ -617,7 +601,7 @@ export function Toolbar({
                         </div>
                     ) : null}
                 </div>
-                <button type="button" title="Zoom in" aria-label="Zoom in" onClick={() => zoom?.zoomIn()}>
+                <button type="button" title="Zoom in" aria-label="Zoom in" onClick={() => stage.zoomIn()}>
                     <Icon d={ICONS.plus} />
                 </button>
             </div>
@@ -634,7 +618,7 @@ export function Toolbar({
                     <span className="prks-pdf-toolbar__sep prks-pdf-toolbar__sep--secondary" />
                     <div className="prks-pdf-toolbar__secondary">
                         <div className="prks-pdf-toolbar__group">
-                            <MarkupTools toolId={toolId} onHighlight={markup.onHighlight} onUnderline={markup.onUnderline} />
+                            <MarkupTools toolId={markupId} onHighlight={markup.onHighlight} onUnderline={markup.onUnderline} />
                         </div>
                         <span className="prks-pdf-toolbar__sep" />
                         <div className="prks-pdf-toolbar__group">
@@ -657,7 +641,7 @@ export function Toolbar({
                         </button>
                         {moreOpen ? (
                             <div className="prks-pdf-toolbar__menu prks-pdf-toolbar__menu--end" role="menu">
-                                <MarkupTools toolId={toolId} onHighlight={markup.onHighlight} onUnderline={markup.onUnderline} />
+                                <MarkupTools toolId={markupId} onHighlight={markup.onHighlight} onUnderline={markup.onUnderline} />
                                 <HistoryTools onUndo={markup.onUndo} onRedo={markup.onRedo} />
                             </div>
                         ) : null}

@@ -30,7 +30,7 @@ from pydantic import BaseModel, TypeAdapter
 
 from backend.api_contract.errors import ApiErrorEnvelope
 from backend.api_contract.operation import EPOCH_SCHEMA, JSON, Operation, Param, Reply, RequestBody, Schema
-from backend.domain.identity.secret_tokens import SESSION_COOKIE
+from backend.domain.identity.secret_tokens import HOST_PREFIX, SESSION_COOKIE
 from backend.web.routing import REQUEST_KEY_HEADER, Outcome, compile_pattern
 
 CONTRACT_VERSION = "0.2.0"
@@ -38,6 +38,7 @@ REF = "#/components/schemas/{model}"
 
 EPOCH_HEADER = "PRKS-Library-Epoch"
 SESSION_SCHEME = "session"
+HTTPS_SESSION_SCHEME = "httpsSession"
 
 # The answers every route of a kind can send: components.responses.
 _SHARED: dict[str, str] = {
@@ -193,9 +194,8 @@ def _request_key_params(route: Any) -> list[Param]:
 def _security(route: Any, contract: Operation) -> list[dict[str, list[str]]]:
     if not _is_api(route) or contract.session == "none":  # the health probes, sign-in and setup
         return []
-    if contract.session == "optional":
-        return [{SESSION_SCHEME: []}, {}]
-    return [{SESSION_SCHEME: []}]
+    either = [{SESSION_SCHEME: []}, {HTTPS_SESSION_SCHEME: []}]
+    return [*either, {}] if contract.session == "optional" else either
 
 
 def _operation(components: _Components, route: Any, contract: Operation, shared: set[str],
@@ -286,10 +286,17 @@ def build_document(routes: Iterable[Any], admission: Iterable[Any] = ()) -> dict
         "paths": paths,
         "components": {
             "schemas": dict(sorted(components.schemas.items())),
-            "securitySchemes": {SESSION_SCHEME: {
-                "type": "apiKey", "in": "cookie", "name": SESSION_COOKIE,
-                "description": "The session cookie POST /api/login sets; __Host-prks_session under HTTPS.",
-            }},
+            "securitySchemes": {
+                SESSION_SCHEME: {
+                    "type": "apiKey", "in": "cookie", "name": SESSION_COOKIE,
+                    "description": "The session cookie POST /api/login sets over plain HTTP on loopback.",
+                },
+                HTTPS_SESSION_SCHEME: {
+                    "type": "apiKey", "in": "cookie", "name": HOST_PREFIX + SESSION_COOKIE,
+                    "description": "The session cookie POST /api/login sets under HTTPS. "
+                                   "An HTTPS server refuses the unprefixed name.",
+                },
+            },
             "responses": {
                 name: {"description": text,
                        "content": {"application/json": {"schema": dict(_ENVELOPE)}}}

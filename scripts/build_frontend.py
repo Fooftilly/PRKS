@@ -77,7 +77,6 @@ class Island:
     name: str
     directory: str
     outputs: tuple[str, ...]
-    lifecycle_scripts: bool = False
     guard: bool = False
 
 
@@ -91,14 +90,7 @@ ISLANDS = (
         ),
     ),
     Island("research-graph", "tools/research-graph", ("frontend/vendor/cytoscape",)),
-    # EmbedPDF applies the reviewed patches in its postinstall script.
-    Island(
-        "pdf-viewer",
-        "tools/pdf-viewer",
-        ("frontend/vendor/prks-pdf-viewer",),
-        lifecycle_scripts=True,
-        guard=True,
-    ),
+    Island("pdf-viewer", "tools/pdf-viewer", ("frontend/vendor/prks-pdf-viewer",), guard=True),
     Island("frontend-app", "frontend-app", ("frontend/vue", *FRONTEND_APP_JS)),
 )
 
@@ -253,9 +245,7 @@ def remove_outputs(root: Path, rels: tuple[str, ...]) -> None:
 
 def run_island_build(root: Path, island: Island, npm: str) -> None:
     prefix = str(root / island.directory)
-    install = [npm, "ci", "--no-audit", "--no-fund", "--prefix", prefix]
-    if not island.lifecycle_scripts:
-        install.insert(2, "--ignore-scripts")
+    install = [npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--prefix", prefix]
     steps = [install, [npm, "run", "build", "--prefix", prefix]]
     if island.guard:
         steps.append([npm, "run", "guard", "--prefix", prefix])

@@ -112,6 +112,60 @@ async function aCurrentClaimIsSent() {
     assert.deepEqual(new Uint8Array(requests[0].init.body), new Uint8Array([37, 80, 68, 70]));
 }
 
+function thePdfLacksOnlyWhatItsOwnExportOrSnapshotNamed() {
+    const runtime = runtimeWith({ coherent: 6, materialized: 4, claim: 6 });
+    assert.deepEqual(global.prksPdfAnnotationsMissingFromPdf(runtime), []);
+    global.prksSettlePdfAnnotationExport(runtime, 6, ['stamp']);
+    assert.deepEqual(global.prksPdfAnnotationsMissingFromPdf(runtime), ['stamp']);
+    global.prksSettlePdfAnnotationExport(runtime, 5, []);
+    assert.deepEqual(global.prksPdfAnnotationsMissingFromPdf(runtime), ['stamp'], 'a late settle keeps the newer list');
+    runtime.annotationRevisions.coherent = 7;
+    assert.deepEqual(global.prksPdfAnnotationsMissingFromPdf(runtime), [], 'a PDF behind the set is not reported incomplete');
+    global.prksNotePdfAnnotationSnapshot(runtime, {
+        canonical_annotation_set_revision: 7, materialized_pdf_annotation_revision: 7,
+        pdf_missing_annotation_ids: ['other'],
+    });
+    assert.deepEqual(global.prksPdfAnnotationsMissingFromPdf(runtime), ['other']);
+    global.prksNotePdfAnnotationSnapshot(runtime, {
+        canonical_annotation_set_revision: 6, materialized_pdf_annotation_revision: 4,
+        pdf_missing_annotation_ids: [],
+    });
+    runtime.annotationRevisions.coherent = 7;
+    assert.deepEqual(global.prksPdfAnnotationsMissingFromPdf(runtime), ['other'], 'a late snapshot keeps the newer list');
+    global.prksNotePdfAnnotationSnapshot(runtime, {
+        canonical_annotation_set_revision: 8, materialized_pdf_annotation_revision: 8,
+    });
+    assert.deepEqual(global.prksPdfAnnotationsMissingFromPdf(runtime), []);
+    global.prksSettlePdfAnnotationExport(runtime, 8, ['stamp']);
+    global.prksNotePdfAnnotationSnapshot(runtime, {
+        canonical_annotation_set_revision: 9, materialized_pdf_annotation_revision: 0,
+    });
+    assert.equal(runtime.annotationRevisions.materialized, 0, 'a replacement lowers the revision');
+    assert.deepEqual(global.prksPdfAnnotationsMissingFromPdf(runtime), []);
+}
+
+function aSnapshotReadAcrossASettledExportKeepsTheExportsList() {
+    const runtime = runtimeWith({ coherent: 6, materialized: 4, claim: 6 });
+    const fence = global.prksPdfAnnotationExportFence(runtime);
+    global.prksSettlePdfAnnotationExport(runtime, 6, ['stamp']);
+    global.prksNotePdfAnnotationSnapshot(runtime, {
+        canonical_annotation_set_revision: 6, materialized_pdf_annotation_revision: 6,
+        pdf_missing_annotation_ids: [],
+    }, fence);
+    assert.deepEqual(global.prksPdfAnnotationsMissingFromPdf(runtime), ['stamp'], 'the read may name an older file');
+    global.prksNotePdfAnnotationSnapshot(runtime, {
+        canonical_annotation_set_revision: 6, materialized_pdf_annotation_revision: 6,
+        pdf_missing_annotation_ids: ['other'],
+    }, global.prksPdfAnnotationExportFence(runtime));
+    assert.deepEqual(global.prksPdfAnnotationsMissingFromPdf(runtime), ['other'], 'a read after the export is newer');
+    const later = global.prksPdfAnnotationExportFence(runtime);
+    global.prksSettlePdfAnnotationExport(runtime, 6, []);
+    global.prksNotePdfAnnotationSnapshot(runtime, {
+        canonical_annotation_set_revision: 7, materialized_pdf_annotation_revision: 0,
+    }, later);
+    assert.equal(runtime.annotationRevisions.materialized, 0, 'a later set proves the read newer');
+}
+
 async function theStaleErrorNamesItsClaim() {
     const { ctx } = harness({ ack: 3 });
     try {
@@ -177,6 +231,8 @@ function droppingAStaleClaimKeepsTheNewerClaim() {
     settlingAnOlderExportKeepsTheNewerClaim();
     droppingAStaleClaimKeepsTheNewerClaim();
     aSnapshotNeverEndsTheClaim();
+    thePdfLacksOnlyWhatItsOwnExportOrSnapshotNamed();
+    aSnapshotReadAcrossASettledExportKeepsTheExportsList();
     await theStaleErrorNamesItsClaim();
     await aNewerAckSkipsThePost();
     await aNewerSnapshotSkipsThePost();

@@ -1,79 +1,46 @@
-import type { PdfBookmarkObject, PdfDestinationObject, PdfLinkTarget } from '@embedpdf/models';
-
-const ACTION_GOTO = 1;
-const ZOOM_XYZ = 1;
-const ZOOM_FIT_H = 3;
-const ZOOM_FIT_BH = 7;
-
+/** An outline entry. `page` and `top` say where it goes; an entry that goes nowhere in the document has neither. */
 export type OutlineNode = {
     id: string;
     title: string;
     level: number;
+    page: unknown;
     pageIndex: number | null;
-    /** Destination y in PDF user space (origin bottom-left); null means the page top. */
+    /** Destination y in page space (points from the page top); null means the page top. */
     top: number | null;
     children: OutlineNode[];
 };
 
-export type OutlineScrollTarget = {
-    pageNumber: number;
-    pageCoordinates?: { x: number; y: number };
-};
+type Destination = { kind: string; page: unknown; y?: number | null };
+type Item = { title?: string | null; target?: { kind: string; destination?: Destination } | null };
 
-function destinationOf(target: PdfLinkTarget | undefined): PdfDestinationObject | null {
-    if (!target) return null;
-    if (target.type === 'destination') return target.destination;
-    if (target.type === 'action' && target.action.type === ACTION_GOTO) return target.action.destination;
-    return null;
-}
-
-// The engine reports a missing coordinate as 0, so 0 cannot mean a real y.
-function coordinate(y: number | undefined): number | null {
-    return typeof y === 'number' && Number.isFinite(y) && y !== 0 ? y : null;
-}
-
-function destinationTop(dest: PdfDestinationObject): number | null {
-    const zoom = dest.zoom;
-    if (zoom.mode === ZOOM_XYZ && 'params' in zoom) return coordinate(zoom.params.y);
-    if (zoom.mode === ZOOM_FIT_H || zoom.mode === ZOOM_FIT_BH) return coordinate(dest.view[0]);
-    return null;
+function topOf(dest: Destination): number | null {
+    if (dest.kind !== 'xyz' && dest.kind !== 'fitH' && dest.kind !== 'fitBH' && dest.kind !== 'fitR') return null;
+    return typeof dest.y === 'number' && Number.isFinite(dest.y) && dest.y > 0 ? dest.y : null;
 }
 
 /** Entries without an in-document page stay, unlinked. */
-export function buildOutline(bookmarks: readonly PdfBookmarkObject[], pageCount: number): OutlineNode[] {
-    const walk = (items: readonly PdfBookmarkObject[], level: number, prefix: string): OutlineNode[] =>
+export function buildOutline<I extends Item>(
+    top: readonly I[],
+    childrenOf: (item: I) => readonly I[],
+    pageIndexOf: (page: unknown) => number,
+): OutlineNode[] {
+    const walk = (items: readonly I[], level: number, prefix: string): OutlineNode[] =>
         items.map((item, index) => {
             const id = prefix ? `${prefix}.${index}` : String(index);
-            const dest = destinationOf(item.target);
-            const inRange = !!dest && Number.isInteger(dest.pageIndex) && dest.pageIndex >= 0 && dest.pageIndex < pageCount;
+            const dest = item.target && item.target.kind === 'goto' ? item.target.destination : undefined;
+            const pageIndex = dest ? pageIndexOf(dest.page) : -1;
+            const linked = !!dest && pageIndex >= 0;
             return {
                 id,
                 title: (item.title || '').trim() || 'Untitled',
                 level,
-                pageIndex: inRange && dest ? dest.pageIndex : null,
-                top: inRange && dest ? destinationTop(dest) : null,
-                children: walk(item.children || [], level + 1, id),
+                page: linked && dest ? dest.page : null,
+                pageIndex: linked ? pageIndex : null,
+                top: linked && dest ? topOf(dest) : null,
+                children: walk(childrenOf(item), level + 1, id),
             };
         });
-    return walk(bookmarks, 1, '');
-}
-
-/**
- * Ignores the destination zoom so the reader keeps theirs, and its x so the
- * view does not shift sideways. `cropBottom` is the CropBox origin, as in the
- * engine's own page-to-device conversion.
- */
-export function outlineScrollTarget(
-    node: OutlineNode,
-    pageHeight: number,
-    cropBottom = 0,
-): OutlineScrollTarget | null {
-    if (node.pageIndex == null) return null;
-    const pageNumber = node.pageIndex + 1;
-    if (node.top == null || !(pageHeight > 0)) return { pageNumber };
-    const y = Math.min(pageHeight, Math.max(0, pageHeight - (node.top - cropBottom)));
-    if (y < 1) return { pageNumber };
-    return { pageNumber, pageCoordinates: { x: 0, y } };
+    return walk(top, 1, '');
 }
 
 type VisibleEntry = { node: OutlineNode; parentId: string | null };

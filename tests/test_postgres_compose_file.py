@@ -94,6 +94,18 @@ class PostgresComposeFileTests(unittest.TestCase):
         self.assertIn("os.environ.get('PRKS_TLS_CERT_FILE', '').strip()", web)
         self.assertIn("('https' if tls else 'http') + '://127.0.0.1:8080/readyz'", web)
 
+    def test_web_passes_every_serve_setting_that_env_example_offers(self) -> None:
+        from backend.runtime.config_reference import BY_KEY, Scope
+
+        web = _service(self.text, "web")
+        offered = re.findall(r"(?m)^(PRKS_[A-Z0-9_]+)=", _read(".env.example"))
+        served = [name for name in offered
+                  if BY_KEY[name].scope is Scope.DEPLOYMENT and "serve" in BY_KEY[name].roles]
+        self.assertIn("PRKS_SESSION_MAX_DAYS", served)
+        for name in served:
+            with self.subTest(variable=name):
+                self.assertIn(f'{name}: "${{{name}:-}}"', web)
+
     def test_roles_run_through_prks_app(self) -> None:
         self.assertIn('entrypoint: ["python", "/app/prks_app.py"]', self.text)
         self.assertIn('command: ["serve", "--host", "0.0.0.0"]', _service(self.text, "web"))

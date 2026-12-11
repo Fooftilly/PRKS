@@ -279,6 +279,40 @@ class PasswordChangeDomainTests(IdentityTestCase):
                 t.join(30)
         self.assertEqual(sorted(r.outcome.value for r in results), ["ended", "not_authenticated"])
 
+    def end_sessions_during_a_change(self, login_name: Any) -> None:
+        from backend.domain.identity import sessions
+
+        session = self.session()
+        changes: list[credentials.ChangeResult] = []
+        ended: list[Any] = []
+        waiting = ("SELECT count(*) AS n FROM pg_locks WHERE NOT granted"
+                   " AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())")
+        with psycopg.connect(self.harness.fixture_conninfo(self.name), autocommit=True) as blocker:
+            blocker.execute("BEGIN")
+            blocker.execute("SELECT 1 FROM prks.users WHERE id = %s FOR SHARE", (self.owner,))
+            change = threading.Thread(target=lambda: changes.append(self.change(session)))
+            change.start()
+            self.wait_until("the change to hold the sessions", lambda: self.run_sql(waiting)[0]["n"] == 1)
+            end = threading.Thread(target=lambda: ended.append(sessions.end_sessions(self.db, login_name)))
+            end.start()
+            self.wait_until("the operator to wait on the sessions", lambda: self.run_sql(waiting)[0]["n"] == 2)
+            blocker.execute("ROLLBACK")
+            change.join(30)
+            end.join(30)
+        self.assertEqual([r.outcome for r in changes], [credentials.ChangeOutcome.CHANGED])
+        replacement = changes[0].session
+        assert replacement is not None
+        self.assertEqual(ended, [1])
+        self.assertIsNone(sessions.resolve_session(self.db, replacement.token.reveal()))
+        self.assertEqual(
+            self.run_sql("SELECT count(*) AS n FROM prks.sessions WHERE revoked_at IS NULL")[0]["n"], 0)
+
+    def test_ending_the_account_sessions_during_a_change_ends_the_new_session(self) -> None:
+        self.end_sessions_during_a_change("Owner")
+
+    def test_ending_every_session_during_a_change_ends_the_new_session(self) -> None:
+        self.end_sessions_during_a_change(None)
+
     def test_a_concurrent_change_wins_and_the_other_writes_nothing(self) -> None:
         first, second = self.session(), self.session()
         barrier = threading.Barrier(2, timeout=30)
@@ -333,6 +367,21 @@ class PasswordChangeDomainTests(IdentityTestCase):
             return real(password, **kwargs)
 
         with mock.patch.object(passwords, "hash_password", side_effect=age_meanwhile):
+            result = self.change(session)
+        self.assertIs(result.outcome, credentials.ChangeOutcome.NOT_AUTHENTICATED)
+        self.assertTrue(passwords.verify_password(self.stored_hash(), PASSWORD))
+
+    def test_a_session_past_its_idle_limit_before_the_write_changes_nothing(self) -> None:
+        session = self.session()
+        real = passwords.hash_password
+
+        def idle_meanwhile(password: str, **kwargs: Any) -> str:
+            # The stored expiry stays ahead, as after a renewal by a process with a longer idle limit.
+            self.run_sql("UPDATE prks.sessions SET last_used_at = now() - interval '8 days', "
+                         "expires_at = now() + interval '1 day' WHERE id = %s", (session.session_id,))
+            return real(password, **kwargs)
+
+        with mock.patch.object(passwords, "hash_password", side_effect=idle_meanwhile):
             result = self.change(session)
         self.assertIs(result.outcome, credentials.ChangeOutcome.NOT_AUTHENTICATED)
         self.assertTrue(passwords.verify_password(self.stored_hash(), PASSWORD))

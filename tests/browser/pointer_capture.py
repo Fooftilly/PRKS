@@ -9,7 +9,7 @@ Starts tests/browser/serve.py, opens pdf_viewer.html?pointer=1, and uses a
 real mouse for:
 
 1. select → leave page → release → isSelecting() is false → second select ends
-2. pan → drag beyond viewport → release → further move does not keep scrolling
+2. pan → drag beyond viewport → release → further move does not keep panning
 3. real mouse selection must not fire native HTML dragstart (page thumbnail ghost)
 
 Synthetic dispatchEvent(PointerEvent) does not prove capture; this script does.
@@ -138,7 +138,7 @@ def main() -> int:
                     failed.append(name)
 
             page.wait_for_selector(".prks-pdf-page", timeout=20000)
-            page.wait_for_selector(".prks-pdf-render-image", timeout=20000)
+            page.wait_for_selector(".prks-pdf-page img", timeout=20000)
             page.evaluate(
                 """() => {
                     window.__prksNativeDragStarts = 0;
@@ -203,16 +203,16 @@ def main() -> int:
                 page.wait_for_timeout(120)
                 before = page.evaluate(
                     """() => {
-                        const el = document.querySelector('.prks-pdf-viewport');
-                        return { l: el.scrollLeft, t: el.scrollTop };
+                        const r = document.querySelector('.prks-pdf-page').getBoundingClientRect();
+                        return { l: Math.round(r.left), t: Math.round(r.top) };
                     }"""
                 )
                 page.mouse.move(vbox["x"] - 80, vbox["y"] - 80, steps=8)
                 page.wait_for_timeout(120)
                 after = page.evaluate(
                     """() => {
-                        const el = document.querySelector('.prks-pdf-viewport');
-                        return { l: el.scrollLeft, t: el.scrollTop };
+                        const r = document.querySelector('.prks-pdf-page').getBoundingClientRect();
+                        return { l: Math.round(r.left), t: Math.round(r.top) };
                     }"""
                 )
                 ok(

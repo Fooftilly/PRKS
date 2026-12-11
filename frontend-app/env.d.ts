@@ -841,7 +841,7 @@ interface PrksClassicGlobals {
     ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner,
     text: string,
     captured: import('./src/features/work/pdf-adapter').WorkPdfAnnotationPopupCapture,
-  ) => void
+  ) => Promise<void> | void
   setupWorkNotesCollapseToggle?: unknown
   setupWorkNotesSplitResize?: unknown
   syncPersonAliasesFromNames?: () => void
