@@ -3234,8 +3234,9 @@ user-facing binary conflict.
 
 The viewer cannot draw every annotation kind (a stamp needs its image). Such
 an annotation stays stored and listed, and it does not block the export of the
-others. The export names it in `missing_annotation_id`, and the server keeps
-the list as `pdf_missing_annotation_ids` with the materialized revision. The
+others. The server reads the `/NM` names in the exported bytes and keeps each
+annotation of the set without one as `pdf_missing_annotation_ids`, with the
+materialized revision. Bytes it cannot read in time list the whole set. The
 PDF is then current but incomplete, and the sync status MUST say so.
 
 A PDF or annotation-set save changes the Work the page shows, so it calls

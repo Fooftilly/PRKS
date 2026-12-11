@@ -233,6 +233,21 @@ class BoundedExtractionRoundTripTests(unittest.TestCase):
             extract_pdf_bounded(path)
         self.assertNotIn(caught.exception.reason, ("extraction_timeout", "extractor_crashed"))
 
+    def test_the_annotation_names_are_the_nm_entries_of_every_page(self) -> None:
+        import pymupdf
+
+        doc = pymupdf.open()
+        for name in ("first", "second"):
+            annot = doc.new_page().add_highlight_annot(pymupdf.Rect(10, 10, 90, 25))
+            doc.xref_set_key(annot.xref, "NM", pymupdf.get_pdf_str(name))
+        path = self.write("names.pdf", doc.tobytes())
+        doc.close()
+        self.assertEqual(pdf_text.annotation_names_bounded(path, 60), frozenset({"first", "second"}))
+
+    def test_annotation_names_of_an_unreadable_or_slow_pdf_are_unknown(self) -> None:
+        self.assertIsNone(pdf_text.annotation_names_bounded(self.write("bad.pdf", b"%PDF-1.4 not a pdf"), 60))
+        self.assertIsNone(pdf_text.annotation_names_bounded(self.pdf("slow.pdf", ["one"]), 0.001))
+
 
 if __name__ == "__main__":
     unittest.main()

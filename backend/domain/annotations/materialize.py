@@ -16,8 +16,8 @@ on SQLite's ``POST /pdf``). The server never rewrites an object in place:
    ``content_sha256`` and ``byte_size``, records the cleanup claim for the
    old key when nothing else in the Library names it, and sets
    ``materialized_pdf_annotation_revision`` to the claim and
-   ``pdf_missing_annotation_ids`` to the annotations of the set the viewer
-   could not draw, which the bytes lack. The viewer rendered from bytes it
+   ``pdf_missing_annotation_ids`` to the annotations of the set whose name
+   the bytes do not hold. The viewer rendered from bytes it
    loaded earlier, so the Asset's page labels are checked against the new
    bytes afterwards (``page_labels.materialize``).
 
@@ -59,9 +59,7 @@ from backend.pdf.pdf_materialization import STALE_CODE
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, StorageKey, StorageObjectError
 
 NOT_FOUND = "ENTITY_NOT_FOUND"
-MISSING_UNKNOWN = "PDF_MISSING_ANNOTATION_UNKNOWN"
-MAX_MISSING = 1000
-Refused = str  # NOT_FOUND, STALE_CODE or MISSING_UNKNOWN
+Refused = str  # NOT_FOUND or STALE_CODE
 
 _MARK: LiteralString = """
 UPDATE prks.assets SET materialized_pdf_annotation_revision = %(revision)s, updated_at = now()
@@ -73,9 +71,8 @@ SET materialized_pdf_annotation_revision = %(revision)s, pdf_missing_annotation_
     updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(asset_id)s
 """
-_KNOWN: LiteralString = """
-SELECT count(*) AS n FROM prks.annotations
-WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s AND id = ANY(%(ids)s)
+_IDS: LiteralString = """
+SELECT id FROM prks.annotations WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s ORDER BY id
 """
 _STORED: LiteralString = """
 SELECT storage_locator, byte_size FROM prks.assets
@@ -118,19 +115,16 @@ def check_claim(scope: LibraryScope, work_id: str, claimed: Any) -> Union[int, R
 
 
 def commit(scope: LibraryScope, storage: StorageBackend, work_id: str, written: IngestedPdf,
-           claimed: Any, missing: tuple[str, ...] = ()) -> Union[Materialized, Refused]:
+           claimed: Any, names: Optional[frozenset[str]]) -> Union[Materialized, Refused]:
     """Point the Work's PDF Asset at ``written`` if ``claimed`` is still the canonical revision.
 
-    ``missing`` names the annotations of that set the bytes lack; each must
-    be one of the Asset's annotations. Runs in the caller's Library command.
+    ``names`` are the annotation names the bytes hold, None when they could
+    not be read; each annotation of the set without one is recorded as
+    missing. Runs in the caller's Library command.
     Raises ``lifecycle.ObjectMissing`` (the command rolls back) when the
     working bytes are gone or not the ones written.
     """
     decided = _decide(store.lock_for_rewrite(scope, work_id), claimed)
-    if not isinstance(decided, str) and missing:
-        known = scope.execute(_KNOWN, decided.params(ids=list(missing))).fetchone()
-        if known is None or int(known["n"]) != len(missing):
-            decided = MISSING_UNKNOWN
     if isinstance(decided, str):
         for key in sorted({written.source.key, written.working.key}, key=str):
             lifecycle.release(scope, key)
@@ -141,6 +135,9 @@ def commit(scope: LibraryScope, storage: StorageBackend, work_id: str, written: 
         raise RuntimeError("the Work's managed-PDF Asset vanished under its lock")
     if written.source.key != written.working.key:
         lifecycle.release(scope, written.source.key)
+    held = names or frozenset()
+    missing = tuple(str(row["id"]) for row in scope.execute(_IDS, decided.params()).fetchall()
+                    if str(row["id"]) not in held)
     scope.execute(_COMMIT_MARK, decided.params(revision=decided.canonical, missing=Jsonb(list(missing))))
     revisions.touch_works(scope, [decided.work_id])
     page_labels.bytes_rewritten(scope, asset_id)

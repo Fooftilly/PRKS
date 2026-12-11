@@ -398,7 +398,7 @@ class ConcurrencyTests(ReplaceTestCase):
         canonical = self.edited(work_id)
         rendered, written = self.written(RENDERED), self.written(NEW)
         done, replaced = self.hold_work_then(
-            lambda scope: materialize.commit(scope, self.objects, work_id, rendered, canonical),
+            lambda scope: materialize.commit(scope, self.objects, work_id, rendered, canonical, frozenset()),
             lambda scope: self.replace_in(scope, work_id, written))
         self.assertIsInstance(done, materialize.Materialized)
         self.assertEqual((replaced.canonical, replaced.materialized), (canonical + 1, 0))

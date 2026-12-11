@@ -112,13 +112,6 @@ async function aCurrentClaimIsSent() {
     assert.deepEqual(new Uint8Array(requests[0].init.body), new Uint8Array([37, 80, 68, 70]));
 }
 
-async function theClaimNamesTheAnnotationsTheCopyLacks() {
-    const { ctx, requests } = harness({ ack: 2, snapshot: 1 });
-    await rejection(ctx.exportAndPersistPdfCopy(2, ['stamp 1', 'b']));
-    assert.equal(requests[0].url,
-        '/api/works/W-1/pdf?materialized_annotation_set_revision=2&missing_annotation_id=stamp%201&missing_annotation_id=b');
-}
-
 function thePdfLacksOnlyWhatItsOwnExportOrSnapshotNamed() {
     const runtime = runtimeWith({ coherent: 6, materialized: 4, claim: 6 });
     assert.deepEqual(global.prksPdfAnnotationsMissingFromPdf(runtime), []);
@@ -210,7 +203,6 @@ function droppingAStaleClaimKeepsTheNewerClaim() {
     await aNewerSnapshotSkipsThePost();
     await anAckDuringSaveCopySkipsThePost();
     await aCurrentClaimIsSent();
-    await theClaimNamesTheAnnotationsTheCopyLacks();
     console.log('All ' + checks + ' superseded claim checks passed');
 })().catch((err) => {
     console.error(err);

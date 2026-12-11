@@ -2531,8 +2531,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         return Object.assign(new Error('ANNOTATION_MATERIALIZATION_STALE'), { claimed: claimed });
     }
 
-    /** `missing`: annotations of the claimed set the viewer could not draw, so the copy lacks them. */
-    async function exportAndPersistPdfCopy(materializeRevision, missing) {
+    /** `{ missing }` once the bytes are stored: the annotations of the set the server found absent from them. */
+    async function exportAndPersistPdfCopy(materializeRevision) {
         if (!stillLive()) return;
         const activeViewer = liveAnnotationViewer();
         if (!activeViewer || typeof activeViewer.saveCopy !== 'function') return;
@@ -2547,7 +2547,6 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 throw staleClaim(materializeRevision);
             }
             url += `?materialized_annotation_set_revision=${materializeRevision}`;
-            for (const id of missing || []) url += `&missing_annotation_id=${encodeURIComponent(id)}`;
         }
         const pdfRes = await prksRequest(url, {
             method: 'POST',
@@ -2590,8 +2589,12 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         // Range loads do not replace that whole-file entry. A failed cache
         // write throws before the export claim is settled.
         let cowRemountFailed = null;
+        let missing = [];
         try {
             const okBody = await pdfRes.json();
+            if (okBody && Array.isArray(okBody.pdf_missing_annotation_ids)) {
+                missing = okBody.pdf_missing_annotation_ids.map(String);
+            }
             const canonical = okBody && typeof okBody.file_path === 'string'
                 ? managedPdfApiPath(okBody.file_path)
                 : '';
@@ -2662,7 +2665,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             // deliberately stays out of it.
             prksMarkFoldersDomainChanged();
         }
-        return true;
+        return { missing: missing };
     }
 
     async function restoreEffectiveViewerAnnotations(opts) {
@@ -2810,13 +2813,11 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                         : [];
                 };
                 const matLive = liveAnnotationViewer();
-                let missing = [];
                 if (typeof window.prksReconcileViewerAnnotations === 'function' && matLive) {
-                    const projected = await window.prksReconcileViewerAnnotations(matLive, ackOnly, {
+                    await window.prksReconcileViewerAnnotations(matLive, ackOnly, {
                         isManaged: prksIsUserMarkupAnnotation,
                         knownAbsent: () => window.prksKnownAbsentPdfAnnotations(runtime),
                     });
-                    missing = (projected && projected.unshowable) || [];
                 }
                 if (!stillLive()) return;
                 if (typeof window.prksWorkHasUnresolvedPdfAnnotationOps === 'function') {
@@ -2828,9 +2829,9 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                         return;
                     }
                 }
-                const persisted = await exportAndPersistPdfCopy(claimed, missing);
+                const persisted = await exportAndPersistPdfCopy(claimed);
                 if (!stillLive()) return;
-                if (persisted !== true) {
+                if (!persisted) {
                     // No bytes were written (viewer detached / empty copy):
                     // keep the claim and retry it; nothing else may come
                     // along to (no later ACK, reconnect or reload). The flush
@@ -2841,7 +2842,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                     }
                     return PDF_PASS_NOT_WRITTEN;
                 }
-                window.prksSettlePdfAnnotationExport(runtime, claimed, missing);
+                window.prksSettlePdfAnnotationExport(runtime, claimed, persisted.missing);
                 // Do not paint ACK-only items into the sidebar here — finally
                 // restores effective ack+pending (and skips identical DOM).
                 return true;

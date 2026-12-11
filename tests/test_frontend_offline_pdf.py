@@ -196,12 +196,12 @@ class FrontendOfflinePdfViewerTests(unittest.TestCase):
         """#401: a detached viewer / empty copy keeps the claim and is not success."""
         src = _read(_WORKS_PDF)
         export = src[src.index("async function exportAndPersistPdfCopy"):src.index("async function restoreEffectiveViewerAnnotations")]
-        self.assertTrue(export.rstrip().endswith("return true;\n    }"))
-        self.assertEqual(export.count("return true;"), 1)
+        self.assertTrue(export.rstrip().endswith("return { missing: missing };\n    }"))
+        self.assertEqual(export.count("return { missing"), 1)
         pass_src = src[src.index("async function runWorkAnnotationAndPdfPersistencePass"):src.index("async function drainFlushQueue")]
-        durable = pass_src.index("const persisted = await exportAndPersistPdfCopy(claimed, missing);")
-        no_bytes = pass_src.index("if (persisted !== true) {", durable)
-        self.assertLess(no_bytes, pass_src.index("window.prksSettlePdfAnnotationExport(runtime, claimed, missing);"))
+        durable = pass_src.index("const persisted = await exportAndPersistPdfCopy(claimed);")
+        no_bytes = pass_src.index("if (!persisted) {", durable)
+        self.assertLess(no_bytes, pass_src.index("window.prksSettlePdfAnnotationExport(runtime, claimed, persisted.missing);"))
         # Nothing else is guaranteed to come back for a retained claim.
         no_bytes_branch = pass_src[no_bytes:pass_src.index("return PDF_PASS_NOT_WRITTEN;", no_bytes)]
         self.assertIn("worker.scheduleRetry();", no_bytes_branch)
@@ -226,7 +226,7 @@ class FrontendOfflinePdfViewerTests(unittest.TestCase):
         gate = pass_src.index("prksBeginAnnotationMaterializationGate(runtime)")
         held = pass_src.index("if (viewerHoldsUnsavedAnnotation()) {")
         self.assertLess(gate, held)
-        self.assertLess(held, pass_src.index("const persisted = await exportAndPersistPdfCopy(claimed, missing);"))
+        self.assertLess(held, pass_src.index("const persisted = await exportAndPersistPdfCopy(claimed);"))
         self.assertIn("releaseHeldMaterialization();", src[src.index("function forgetLocalSaveFailureId("):src.index("function forgetLocalSaveFailure(annId)")])
         runtime_src = _read(os.path.join(_FRONTEND, "js", "pdf-work-runtime.js"))
         close = runtime_src[runtime_src.index("runtime.closeAnnotationPopup = function"):runtime_src.index("runtime.captureAnnotationPopupTicket")]
