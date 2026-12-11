@@ -546,6 +546,395 @@ class TestPinnedFetch(unittest.TestCase):
         self.assertIs(used, ctx)
         self.assertEqual(used.minimum_version, ssl.TLSVersion.TLSv1_2)
 
+    def test_httpconnection_connect_never_used(self):
+        png = _png_bytes()
+        body = _http_bytes(
+            headers=[("Content-Length", str(len(png)))],
+            body=png,
+        )
+        info = _public_addrinfo()
+        with patch.object(
+            person_image._PinnedHTTPConnection,
+            "connect",
+            side_effect=AssertionError("HTTPConnection.connect must not run"),
+        ):
+            result, _, _ = self._fetch("https://example.com/p.jpg", body, info)
+        self.assertIsNotNone(result)
+
+    def test_ipv6_full_sockaddr(self):
+        png = _png_bytes()
+        body = _http_bytes(
+            headers=[("Content-Length", str(len(png)))],
+            body=png,
+        )
+        sa = ("2001:4860:4860::8888", 443, 0, 0)
+        info = [(socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", sa)]
+        result, created, ctx = self._fetch(
+            "https://img.example.org/p.jpg", body, info
+        )
+        self.assertIsNotNone(result)
+        self.assertEqual(created[0].family, socket.AF_INET6)
+        self.assertEqual(created[0].connected_to, sa)
+        self.assertEqual(ctx.wraps[0]["server_hostname"], "img.example.org")
+        sent = bytes(created[0].sent).decode("latin1")
+        self.assertIn("Host: img.example.org\r\n", sent)
+
+    def test_empty_path_origin_form(self):
+        png = _png_bytes()
+        body = _http_bytes(headers=[("Content-Length", str(len(png)))], body=png)
+        result, created, _ = self._fetch(
+            "https://example.com?x=1", body, _public_addrinfo()
+        )
+        self.assertIsNotNone(result)
+        sent = bytes(created[0].sent).decode("latin1")
+        self.assertIn("GET /?x=1 HTTP/1.1", sent)
+
+    def test_redirect_not_followed(self):
+        body = _http_bytes(
+            status=302,
+            reason="Found",
+            headers=[("Location", "http://127.0.0.1/secret")],
+        )
+        created = []
+        ctx = FakeSSLContext()
+        patches = _install_network(
+            created, response=body, addrinfo=_public_addrinfo(), ssl_ctx=ctx
+        )
+        for p in patches:
+            p.start()
+        try:
+            self.assertIsNone(fetch_and_prepare("https://example.com/a.jpg"))
+            self.assertEqual(len(created), 1)
+        finally:
+            for p in reversed(patches):
+                p.stop()
+
+    def test_public_redirect_not_followed(self):
+        body = _http_bytes(
+            status=301,
+            reason="Moved",
+            headers=[("Location", "https://example.net/b.jpg")],
+        )
+        self.assertIsNone(
+            self._fetch("https://example.com/a.jpg", body, _public_addrinfo())[0]
+        )
+
+    def test_status_codes(self):
+        png = _png_bytes()
+        for status in (204, 206, 404, 500):
+            body = _http_bytes(
+                status=status,
+                headers=[("Content-Length", str(len(png)))],
+                body=png,
+            )
+            with self.subTest(status=status):
+                self.assertIsNone(
+                    self._fetch("https://example.com/a.jpg", body, _public_addrinfo())[0]
+                )
+
+    def test_content_type_gate(self):
+        png = _png_bytes()
+        for ctype in (
+            "text/html",
+            "text/plain",
+            "application/json",
+            "application/xml",
+            "image/svg+xml",
+        ):
+            body = _http_bytes(
+                headers=[
+                    ("Content-Type", ctype),
+                    ("Content-Length", str(len(png))),
+                ],
+                body=png,
+            )
+            with self.subTest(ctype=ctype):
+                self.assertIsNone(
+                    self._fetch("https://example.com/a.jpg", body, _public_addrinfo())[0]
+                )
+        body = _http_bytes(
+            headers=[
+                ("Content-Type", "application/octet-stream"),
+                ("Content-Length", str(len(png))),
+            ],
+            body=png,
+        )
+        self.assertIsNotNone(
+            self._fetch("https://example.com/a.jpg", body, _public_addrinfo())[0]
+        )
+        body = _http_bytes(headers=[("Content-Length", str(len(png)))], body=png)
+        self.assertIsNotNone(
+            self._fetch("https://example.com/a.jpg", body, _public_addrinfo())[0]
+        )
+
+    def test_byte_cap_content_length_and_stream(self):
+        with patch.object(person_image, "PRKS_PORTRAIT_MAX_DOWNLOAD_BYTES", 16):
+            body = _http_bytes(headers=[("Content-Length", "17")], body=b"x" * 17)
+            created = []
+            patches = _install_network(
+                created,
+                response=body,
+                addrinfo=_public_addrinfo(),
+                ssl_ctx=FakeSSLContext(),
+            )
+            for p in patches:
+                p.start()
+            try:
+                self.assertIsNone(fetch_and_prepare("https://example.com/a.jpg"))
+            finally:
+                for p in reversed(patches):
+                    p.stop()
+            lying = _http_bytes(headers=[], body=b"y" * 17)
+            self.assertIsNone(
+                self._fetch("https://example.com/a.jpg", lying, _public_addrinfo())[0]
+            )
+
+    def test_loopback_url_never_connects(self):
+        with patch("backend.media.person_image._getaddrinfo") as g:
+            with patch("backend.media.person_image._create_socket") as s:
+                self.assertIsNone(fetch_and_prepare("http://127.0.0.1/image.jpg"))
+                g.assert_not_called()
+                s.assert_not_called()
+
+    def test_deadline_after_dns(self):
+        clock = [1000.0]
+
+        def fake_mono():
+            return clock[0]
+
+        def fake_getaddrinfo(*args, **kwargs):
+            clock[0] = 1007.0
+            return _public_addrinfo()
+
+        with patch("backend.media.person_image.time.monotonic", fake_mono):
+            with patch("backend.media.person_image._getaddrinfo", fake_getaddrinfo):
+                with patch(
+                    "backend.media.person_image._create_socket",
+                    side_effect=AssertionError("socket after deadline"),
+                ):
+                    self.assertIsNone(
+                        fetch_and_prepare("https://example.com/a.jpg")
+                    )
+
+    def test_deadline_shared_across_candidates(self):
+        clock = [1000.0]
+        timeouts = []
+
+        def fake_mono():
+            return clock[0]
+
+        info = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("1.1.1.1", 443)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443)),
+        ]
+        created = []
+
+        def fake_socket(family, type=socket.SOCK_STREAM, proto=0, fileno=None):
+            sock = FakeSocket(b"", connect_error=OSError("down"))
+            orig_set = sock.settimeout
+
+            def rec(t):
+                timeouts.append(t)
+                orig_set(t)
+
+            sock.settimeout = rec
+            created.append(sock)
+            clock[0] += 2
+            return sock
+
+        with patch("backend.media.person_image.time.monotonic", fake_mono):
+            with patch("backend.media.person_image._getaddrinfo", return_value=info):
+                with patch("backend.media.person_image._create_socket", fake_socket):
+                    with patch(
+                        "backend.media.person_image.ssl.create_default_context",
+                        return_value=FakeSSLContext(),
+                    ):
+                        self.assertIsNone(
+                            fetch_and_prepare("https://example.com/a.jpg")
+                        )
+        self.assertGreaterEqual(len(created), 2)
+        later = [t for t in timeouts if t is not None]
+        self.assertTrue(any(t < 6 for t in later))
+
+    def test_slow_drip_hits_total_deadline(self):
+        clock = [1000.0]
+
+        class SlowResp:
+            def __init__(self):
+                self.n = 0
+
+            def read(self, amt):
+                clock[0] += 3
+                self.n += 1
+                if self.n > 8:
+                    return b""
+                return b"x" * min(8, amt)
+
+        class DummySock:
+            def settimeout(self, t):
+                if t is not None and t <= 0:
+                    raise TimeoutError("deadline")
+
+        with patch("backend.media.person_image.time.monotonic", lambda: clock[0]):
+            out = person_image._read_bounded_body(SlowResp(), DummySock(), 1006.0)
+        self.assertIsNone(out)
+
+    def test_trickle_headers_interrupted_at_absolute_deadline(self):
+        header = (
+            b"HTTP/1.1 200 OK\r\n"
+            b"Content-Type: image/png\r\n"
+            b"Content-Length: 0\r\n"
+            b"\r\n"
+        )
+        client, peer = socket.socketpair()
+        stop = threading.Event()
+
+        def trickle():
+            try:
+                for byte in header:
+                    if stop.is_set():
+                        return
+                    peer.sendall(bytes([byte]))
+                    time.sleep(0.025)
+            except OSError:
+                return
+
+        thread = threading.Thread(target=trickle, daemon=True)
+        thread.start()
+        deadline = time.monotonic() + 0.3
+        started = time.monotonic()
+        try:
+            result = person_image._http_exchange(
+                client, "example.com", "example.com", 80, "/", deadline
+            )
+            elapsed = time.monotonic() - started
+        finally:
+            stop.set()
+            try:
+                peer.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            try:
+                peer.close()
+            except OSError:
+                pass
+            thread.join(timeout=1.0)
+        self.assertIsNone(result)
+        self.assertLess(elapsed, 0.8)
+        self.assertGreaterEqual(elapsed, 0.2)
+
+    def test_trickle_body_interrupted_at_absolute_deadline(self):
+        header = (
+            b"HTTP/1.1 200 OK\r\n"
+            b"Content-Type: application/octet-stream\r\n"
+            b"Content-Length: 80\r\n"
+            b"\r\n"
+        )
+        payload = b"x" * 80
+        client, peer = socket.socketpair()
+        stop = threading.Event()
+
+        def trickle():
+            try:
+                peer.sendall(header)
+                for byte in payload:
+                    if stop.is_set():
+                        return
+                    peer.sendall(bytes([byte]))
+                    time.sleep(0.025)
+            except OSError:
+                return
+
+        thread = threading.Thread(target=trickle, daemon=True)
+        thread.start()
+        deadline = time.monotonic() + 0.3
+        started = time.monotonic()
+        try:
+            result = person_image._http_exchange(
+                client, "example.com", "example.com", 80, "/", deadline
+            )
+            elapsed = time.monotonic() - started
+        finally:
+            stop.set()
+            try:
+                peer.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            try:
+                peer.close()
+            except OSError:
+                pass
+            thread.join(timeout=1.0)
+        self.assertIsNone(result)
+        self.assertLess(elapsed, 0.8)
+        self.assertGreaterEqual(elapsed, 0.2)
+
+
+class TestDecodeAndTranscode(unittest.TestCase):
+    def test_raster_formats_and_output(self):
+        for raw in (_png_bytes(), _jpeg_bytes(), _webp_bytes(), _gif_bytes()):
+            encoded = decode_and_transcode(raw, None)
+            assert encoded is not None
+            out, subtype = encoded
+            self.assertIn(subtype, ("webp", "jpeg"))
+            self.assertEqual(identify_cached_portrait_subtype(out), subtype)
+            from PIL import Image
+
+            img = Image.open(BytesIO(out))
+            self.assertLessEqual(max(img.size), 512)
+
+    def test_rejects_non_images(self):
+        for raw in (
+            b"<!DOCTYPE html><html></html>",
+            b'{"a":1}',
+            os.urandom(64),
+            b"\x89PNG\r\n\x1a\ntruncated",
+            b'<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        ):
+            self.assertIsNone(decode_and_transcode(raw, None))
+
+    def test_content_type_html_rejected_even_if_png(self):
+        self.assertIsNone(decode_and_transcode(_png_bytes(), "text/html"))
+
+    def test_dimension_and_pixel_limits(self):
+        wide = _png_ihdr_only(12001, 10)
+        self.assertIsNone(decode_and_transcode(wide, None))
+        huge = _png_ihdr_only(5001, 5001)
+        self.assertIsNone(decode_and_transcode(huge, None))
+
+    def test_decompression_bomb_fail_closed(self):
+        raw = _png_ihdr_only(40000, 40000)
+        before = None
+        try:
+            from PIL import Image
+
+            before = Image.MAX_IMAGE_PIXELS
+        except Exception:
+            self.skipTest("Pillow not installed")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            self.assertIsNone(decode_and_transcode(raw, None))
+        from PIL import Image
+
+        self.assertEqual(Image.MAX_IMAGE_PIXELS, before)
+
+    def test_animated_gif_rejected(self):
+        self.assertIsNone(decode_and_transcode(_gif_bytes(frames=2), None))
+
+    def test_jpeg_fallback_converts_rgba(self):
+        from PIL import Image
+
+        img = Image.new("RGBA", (20, 10), (10, 20, 30, 40))
+        buf = BytesIO()
+        img.save(buf, format="PNG")
+        raw = buf.getvalue()
+        with patch.object(person_image, "_encode_webp", return_value=None):
+            encoded = decode_and_transcode(raw, None)
+        assert encoded is not None
+        out, subtype = encoded
+        self.assertEqual(subtype, "jpeg")
+        self.assertEqual(identify_cached_portrait_subtype(out), "jpeg")
+
     def test_both_encoders_fail_returns_none(self):
         with patch.object(person_image, "_encode_webp", return_value=None):
             with patch.object(person_image, "_encode_jpeg", return_value=None):
