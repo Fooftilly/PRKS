@@ -541,6 +541,7 @@ onBeforeUnmount(() => {
               :expanded-ids="expandedIds"
               @toggle="onToggleFolder"
               @create="onCreateFolder"
+              @new-file="intents?.openWorkModal()"
             />
           </div>
         </div>

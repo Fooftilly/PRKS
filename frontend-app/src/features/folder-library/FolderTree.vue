@@ -28,6 +28,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   toggle: [folderId: string]
   create: [query: string]
+  newFile: []
 }>()
 
 const iconRoot = ref<HTMLElement | null>(null)
@@ -60,8 +61,10 @@ function onCreate(): void {
     class="prks-folder-tree__empty-state"
   >
     <PrksInlineMessage class="prks-folder-tree__empty">{{ t('folders.tree.empty') }}</PrksInlineMessage>
+    <p class="prks-folder-tree__empty-hint">{{ t('folders.tree.firstFile') }}</p>
+    <PrksButton variant="primary" @click="emit('newFile')">{{ t('folders.recent.newFile') }}</PrksButton>
     <PrksButton
-      variant="primary"
+      variant="secondary"
       class="prks-folder-tree__create-btn"
       data-prks-create-folder-query=""
       @click="onCreate"

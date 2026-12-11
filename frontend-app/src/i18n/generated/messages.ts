@@ -880,13 +880,13 @@ export interface MessageParams {
   'folders.panel.addFailed': never
   'folders.panel.added': never
   'folders.panel.done': never
-  'folders.panel.editFolder': never
   'folders.panel.files': never
   'folders.panel.filesHelp': never
   'folders.panel.heading': never
   'folders.panel.hierarchy': never
   'folders.panel.inFolder': never
   'folders.panel.makeTopLevel': never
+  'folders.panel.manageFiles': never
   'folders.panel.moveFailed': never
   'folders.panel.moveFileFailed': never
   'folders.panel.moveFolder': never
@@ -922,6 +922,7 @@ export interface MessageParams {
   'folders.tree.expand': never
   'folders.tree.fallbackTitle': never
   'folders.tree.files': { count: number }
+  'folders.tree.firstFile': never
   'folders.tree.hierarchy': never
   'folders.tree.new': never
   'folders.tree.noMatch': never
@@ -935,6 +936,7 @@ export interface MessageParams {
   'graph.edge.respondsTo': never
   'graph.edge.subconcept': never
   'graph.edge.subconceptOf': never
+  'graph.emptyHelp': never
   'graph.failure.load': never
   'graph.failure.offline': never
   'graph.failure.offlineHint': never
@@ -951,6 +953,7 @@ export interface MessageParams {
   'graph.filter.responses': never
   'graph.filter.sources': never
   'graph.filter.works': never
+  'graph.filteredEmpty': never
   'graph.filters': never
   'graph.find': never
   'graph.findPlaceholder': never
@@ -988,6 +991,7 @@ export interface MessageParams {
   'graph.noMatches': never
   'graph.nodes': never
   'graph.open': { kind: string | number }
+  'graph.openConcepts': never
   'graph.projectsUnavailable': never
   'graph.relation.author': never
   'graph.relation.hierarchy': never
@@ -997,6 +1001,7 @@ export interface MessageParams {
   'graph.relation.source': never
   'graph.relations': never
   'graph.reset': never
+  'graph.sparseSummary': { edges: string | number; nodes: string | number }
   'graph.title': never
   'graph.unavailable': never
   'localSave.argument.cycle': never

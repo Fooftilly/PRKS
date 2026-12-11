@@ -5529,7 +5529,7 @@ function renderFolderDetailsPanel(folder) {
         window.__prksFolderDetailEditing &&
         typeof window.__prksFolderDetailEditing === 'object' &&
         window.__prksFolderDetailEditing[folder.id] === true;
-    const editLabel = escapeHtml(editing ? prksI18n.t('folders.panel.done') : prksI18n.t('folders.panel.editFolder'));
+    const editLabel = escapeHtml(editing ? prksI18n.t('folders.panel.done') : prksI18n.t('folders.panel.manageFiles'));
     const searchBlock = editing
         ? `
             <div class="tag-add-shell combobox-container">
@@ -5580,7 +5580,7 @@ function renderFolderDetailsPanel(folder) {
         <div class="doc-meta-card">
             <div class="card-heading-row">
                 <h3>${escapeHtml(prksI18n.t('folders.panel.files'))}</h3>
-                <button type="button" class="prks-btn prks-btn--secondary" id="prks-folder-library-edit-btn">${editLabel}</button>
+                <button type="button" class="prks-btn prks-btn--secondary" id="prks-folder-library-edit-btn" aria-expanded="${editing}">${editLabel}</button>
             </div>
             <p class="meta-row">${escapeHtml(prksI18n.t('folders.panel.filesHelp'))}</p>
             ${searchBlock}

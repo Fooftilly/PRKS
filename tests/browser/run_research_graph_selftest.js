@@ -571,6 +571,8 @@ function makeGraphHost() {
     track(peopleBox);
     const inspector = { innerHTML: '' };
     const status = { textContent: '', hidden: true };
+    const empty = { hidden: true };
+    const summary = { hidden: true, textContent: '' };
     const canvas = { id: 'prks-graph-canvas' };
     const findResults = { innerHTML: '', hidden: true };
     const graphRoot = {
@@ -586,6 +588,8 @@ function makeGraphHost() {
                 return findResults;
             }
             if (sel === '#prks-graph-inspector') return inspector;
+            if (sel === '[data-prks-role="graph-empty"]') return empty;
+            if (sel === '[data-prks-role="graph-summary"]') return summary;
             if (sel === '[data-prks-role="graph-status"]') return status;
             if (sel === '#prks-graph-canvas' || sel === '[data-prks-role="graph-canvas"]') return canvas;
             if (sel === '[data-graph-filter="people"]') return peopleBox;
@@ -679,6 +683,21 @@ function makeCtx(tabId) {
         g.prksResearchGraphHasInspectorSelection(),
         false
     );
+
+    for (const [name, nodes, empty, summary] of [
+        ['empty', [], true, ''],
+        ['sparse', [fixture.nodes[0]], false, 'Visible records: 1. Relationships: 0.'],
+        ['filtered', [{ ...fixture.nodes[0], via_projects: true }], false, 'No records match the current graph filters.'],
+        ['dense', Array.from({ length: 6 }, (_, i) => ({ ...fixture.nodes[0], id: 'concept:' + i })), false, ''],
+    ]) {
+        const host = makeGraphHost();
+        await g.renderResearchGraph(host, { loadSnapshot: async () => ({ snapshot: { nodes, edges: [] } }) });
+        assertEq(rows, name + ' guidance', host.querySelector('[data-prks-role="graph-empty"]').hidden, !empty);
+        const message = host.querySelector('[data-prks-role="graph-summary"]');
+        assertEq(rows, name + ' summary', message.textContent, summary);
+        assertEq(rows, name + ' summary visibility', message.hidden, !summary);
+        g.destroyResearchGraph(host);
+    }
 
     const findHost = makeGraphHost();
     await g.renderResearchGraph(findHost, {});

@@ -13,6 +13,7 @@
   },
   "tree": {
     "empty": "No folders yet.",
+    "firstFile": "Add a file to your library. You can organize it into a folder later.",
     "new": "New folder",
     "noMatch": "No folders match your search.",
     "create": "Create folder \"{{name}}\"",
@@ -58,7 +59,7 @@
     "subfolders": "Subfolders: {{folders}}",
     "noSubfolders": "No subfolders.",
     "done": "Done",
-    "editFolder": "Edit folder",
+    "manageFiles": "Manage files",
     "searchFiles": "Search library files…",
     "searchFilesLabel": "Search files to add",
     "searchHelp": "Search library files and add or move them into this folder.",

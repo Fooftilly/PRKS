@@ -46,9 +46,14 @@ describe('FolderTree presentation', () => {
       },
     })
     expect(wrapper.text()).toContain('No folders yet.')
+    await wrapper.get('.prks-btn--primary').trigger('click')
+    expect(wrapper.emitted('newFile')).toHaveLength(1)
     await wrapper.get('[data-prks-create-folder-query]').trigger('click')
     expect(created).toEqual([''])
-    await wrapper.setProps({ folders, filterQuery: 'zzz' })
+    await wrapper.setProps({ filterQuery: 'zzz' })
+    expect(wrapper.text()).not.toContain('New File')
+    expect(wrapper.text()).toContain('No folders match your search.')
+    await wrapper.setProps({ folders })
     expect(wrapper.text()).toContain('Create folder "zzz"')
   })
 
