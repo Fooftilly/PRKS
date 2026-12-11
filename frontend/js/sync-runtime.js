@@ -176,7 +176,8 @@
         if (deps.session && typeof deps.session.subscribe === 'function') {
             deps.session.subscribe(/** @param {PrksScopeEvent} event */ event => {
                 if (event && event.type === 'epoch') { void wake(); return; }
-                hold(event && event.reason === 'logged_out' ? 'logged_out' : 'changed');
+                if (!event || event.type !== 'retired') return;
+                hold(event.reason === 'logged_out' ? 'logged_out' : 'changed');
             });
         }
         /* The Library was restored (§10.4, §11.4): the server named a newer

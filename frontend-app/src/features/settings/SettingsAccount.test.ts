@@ -21,7 +21,11 @@ type Answer = { status: number; body: unknown }
 
 function answers(change: Answer, session: unknown = SESSION): ReturnType<typeof vi.fn> {
   const fetchMock = vi.fn(async (url: string) => {
-    const { status, body } = String(url).endsWith('/api/session') ? { status: 200, body: session } : change
+    const { status, body } = String(url).endsWith('/api/session')
+      ? { status: 200, body: session }
+      : String(url).endsWith('/api/account/sessions')
+        ? { status: 200, body: { sessions: [] } }
+        : change
     return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -71,6 +75,16 @@ describe('SettingsAccount', () => {
     for (const id of ['#prks-account-current', '#prks-account-new', '#prks-account-again']) {
       expect((wrapper.get(id).element as HTMLInputElement).value).toBe('')
     }
+  })
+
+  it('reloads the session list after a change', async () => {
+    const fetchMock = answers({ status: 200, body: { changed: true } })
+    const wrapper = await mountPanel()
+    const listed = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/api/account/sessions')).length
+    const before = listed()
+    expect(before).toBeGreaterThan(0)
+    await fill(wrapper)
+    expect(listed()).toBe(before + 1)
   })
 
   it('checks the fields before sending', async () => {

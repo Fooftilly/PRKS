@@ -429,13 +429,10 @@ def password_session(browser, origin: str, *, engine: str) -> None:
             raise AssertionError("page did not bind the signed-in account")
 
         stage = "sign_out"
-        # PRKS has no sign-out control yet; this is the call that control makes.
-        page.evaluate("() => prksBrowserScope.signOut()")
-        page.wait_for_function("() => prksBrowserScope.isRetired()", timeout=15000)
+        page.locator("#prks-sign-out-btn").click()
+        page.locator("#prks-sign-in").wait_for(state="visible", timeout=20000)
         if page.evaluate(_SERVER_SESSION) != 401:
             raise AssertionError("server session survived sign-out")
-        page.reload(wait_until="domcontentloaded")
-        page.locator("#prks-sign-in").wait_for(state="visible", timeout=20000)
         _assert_no_page_errors(collector)
     except Exception as exc:
         failed = True

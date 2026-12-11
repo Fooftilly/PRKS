@@ -494,6 +494,7 @@ function stubScope(key) {
         async verify() { return this.verifyAnswers.length ? this.verifyAnswers.shift() : 'same'; },
         retiredReason: () => (retired ? reason : null),
         retire(why) { retired = true; reason = why || 'changed'; listeners.forEach((fn) => fn({ type: 'retired', reason })); },
+        announce(event) { listeners.forEach((fn) => fn(event)); },
     };
 }
 
@@ -650,6 +651,21 @@ async function testHold() {
     await runtime2.wake();
     runtime2.stop();
     record('a retired scope holds for good and sends nothing', runtime2.held() === 'changed' && sent2.length === 0);
+
+    // Learning the sign-in mode is not a scope change.
+    const learning = stubScope('A');
+    const store4 = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
+    await fakeOp(store4);
+    const sent4 = [];
+    const runtime4 = createPrksSyncRuntime({
+        store: store4, handlers, online: () => true, session: learning,
+        request: async (url, init) => { sent4.push(init.body); return json({ code: 'ACKNOWLEDGED', server_revision: 1 }); },
+    });
+    learning.announce({ type: 'auth-mode', authMode: 'session' });
+    await runtime4.wake();
+    runtime4.stop();
+    record('learning the sign-in mode does not hold the queue', runtime4.held() === null && sent4.length === 1,
+        String(runtime4.held()));
 
     const unbound = createPrksSyncRuntime({
         store: { listOperations: async () => { throw new Error('must not open'); } },
@@ -907,10 +923,26 @@ async function testEpoch() {
     const lateStart = scopeApi.createPrksBrowserScope({ indexedDB: pgIdb, fetchImpl: sessionFetch([offline(), ok(pg)]) });
     const lateBound = await lateStart.resolve();
     const lateBefore = lateStart.libraryContent();
+    const lateEvents = [];
+    lateStart.subscribe(function (event) { lateEvents.push(event); });
     const verdict = await lateStart.verify();
     record('an offline start learns the content once the session answers',
         lateBound !== null && lateBefore === null && verdict === 'same' && lateStart.libraryContent() === 'postgres',
         String(lateBefore) + '/' + verdict + '/' + String(lateStart.libraryContent()));
+    record('a confirmed session names its sign-in mode; an offline reload does not',
+        a.authMode() === 'session' && offlineReload.authMode() === null);
+    const owner = Object.assign({}, SESSION_A, { auth_mode: 'loopback-owner' });
+    const ownerPage = scopeApi.createPrksBrowserScope({ indexedDB: createFakeIndexedDBFactory(), fetchImpl: sessionFetch([ok(owner)]) });
+    await ownerPage.resolve();
+    const oddMode = Object.assign({}, SESSION_A, { auth_mode: 'anonymous' });
+    const oddModePage = scopeApi.createPrksBrowserScope({ indexedDB: createFakeIndexedDBFactory(), fetchImpl: sessionFetch([ok(oddMode)]) });
+    await oddModePage.resolve();
+    record('loopback-owner is named, an unknown mode is not',
+        ownerPage.authMode() === 'loopback-owner' && oddModePage.authMode() === null);
+    record('an offline start learns the sign-in mode once the session answers, and says so',
+        lateStart.authMode() === 'session'
+        && JSON.stringify(lateEvents.filter(function (e) { return e.type === 'auth-mode'; })) === JSON.stringify([{ type: 'auth-mode', authMode: 'session' }]),
+        JSON.stringify(lateEvents));
     const noEpoch = Object.assign({}, SESSION_A, { library: Object.assign({}, SESSION_A.library, { epoch: undefined }) });
     const odd = scopeApi.createPrksBrowserScope({ indexedDB: createFakeIndexedDBFactory(), fetchImpl: sessionFetch([ok(noEpoch)]) });
     record('a session without an epoch binds no scope', (await odd.resolve()) === null && odd.pageEpoch() === null);

@@ -66,7 +66,7 @@ scripts/build_frontend.py`); without it, one static-file test fails.
 | --- | --- |
 | TLS server defaults (`uvicorn.config.create_ssl_context` with PRKS's arguments, OpenSSL 3 in the build container) | Minimum TLS 1.2; 17 suites, all TLS 1.2 AEAD or TLS 1.3; no CBC or SHA-1 suites. PRKS sets no explicit minimum or cipher list, so the result depends on the image's OpenSSL. |
 | h11 framing with both `Content-Length` and `Transfer-Encoding: chunked` | h11 frames the message by `Transfer-Encoding`. PRKS closes the connection when body bytes stay unread (`dispatch.finalize`). PDF uploads refuse `Transfer-Encoding`. |
-| Sign-out control in the browser UI | `browser-scope.js` has `signOut()`; no UI code calls it (search of `frontend/` and `frontend-app/src`). |
+| Sign-out control in the browser UI | At the assessed commit `browser-scope.js` had `signOut()` and no UI code called it. #1783 added the controls (row 7.4.4). |
 | Static search for dangerous sinks | 89 `innerHTML`/`insertAdjacentHTML` writes in `frontend/js`, 63 `v-html` slots in `frontend-app/src` (`vue/no-v-html` is off). No `eval` or `new Function` outside tests and vendored code. No `window` `message` listener. No user-built regular expression. |
 
 ### 2.3 Database privilege probe
@@ -90,15 +90,15 @@ first needs SQL execution as `prks`. Owner: #1789 (T-AUTHZ-5).
 
 | Status | L1 | L2 | Total |
 | --- | --- | --- | --- |
-| Verified | 39 | 60 | 99 |
+| Verified | 39 | 62 | 101 |
 | Partial | 15 | 44 | 59 |
-| Missing | 1 | 10 | 11 |
+| Missing | 1 | 8 | 9 |
 | N/A | 13 | 63 | 76 |
 | Not verified | 2 | 1 | 3 |
 | Planned | 0 | 5 | 5 |
 | **Total** | **70** | **183** | **253** |
 
-Of the 177 applicable rows, 99 are verified (56%). The counts include the
+Of the 177 applicable rows, 101 are verified (57%). The counts include the
 rows that later changes closed or reopened (§7); the evidence runs in §2.1
 to §2.3 are from the assessed commit. No suspected
 vulnerability was found that needs a private advisory. The gaps are missing
@@ -266,10 +266,10 @@ work, owner issue. "TM" points to `threat-model.md`.
 | 7.4.1 | 1 | Verified | `revoked_at` and expiry checked on every request; renewal locks and re-checks. `tests/pg/test_sessions.py` | | |
 | 7.4.2 | 1 | Partial | A disabled user's sessions are refused; membership removal deletes sessions | Nothing in PRKS can disable or remove an account (T-AUTHZ-4) | #1791 |
 | 7.4.3 | 2 | Verified | A password change or reset ends every session and login device of the user in the same transaction; the changing browser gets a new session. Password is the only factor today. `tests/pg/test_password_change.py` | #1782 MUST do the same on an MFA change | |
-| 7.4.4 | 2 | Missing | Server route exists; no UI calls `signOut()` (§2.2) | Visible sign-out on every authenticated page | #1783 |
+| 7.4.4 | 2 | Verified | Sign out icon button in the sidebar header on every page of a password sign-in (in the drawer on narrow screens), and Sign out of this browser in Settings > Account; both call `prksBrowserScope.signOut()`, which ends the server session and retires every page of the scope. `frontend-app/src/app-shell/chrome.test.ts`, `SettingsAccountSessions.test.ts`, `tests/browser/run_browser_scope_selftest.js` | | |
 | 7.4.5 | 2 | Partial | Host operator: `prks admin end-sessions LOGIN` or `--all` (`backend/domain/identity/admin.py`). `tests/pg/test_admin_end_sessions.py` | The Library owner cannot end another member's sessions in the application | #1791 |
 | 7.5.1 | 2 | Partial | A password change requires the current password (`credentials.change_password`). `tests/pg/test_password_change.py` | MFA and recovery changes | #1782 |
-| 7.5.2 | 2 | Missing | No session list | | #1783 |
+| 7.5.2 | 2 | Verified | Settings > Account lists the user's live sessions (`GET /api/account/sessions`) and signs out one or every other one after the current password (`POST /api/account/sessions/end`, `reauth:` limiter key, session rechecked in the write). `tests/pg/test_account_sessions.py`, `SettingsAccountSessions.test.ts` | | |
 | 7.6.1 | 2 | N/A | No federation | | |
 | 7.6.2 | 2 | N/A | No federation | | |
 
@@ -479,7 +479,7 @@ implementation work.
 | Rank | Work | ASVS rows | Threats | Owner | Priority |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Done: password policy (15 characters, bundled breached list, context words), change with the current password, operator reset, sessions ended on change | 6.1.2, 6.2.1 to 6.2.4, 6.2.11, 6.2.12, 6.4.3, 7.4.3 | T-AUTH-3, T-AUTH-7 | #1781 | P1 |
-| 2 | Session lifecycle: absolute lifetime, visible sign-out, session list and revocation, owner revocation, `__Host-` prefix, concurrency policy | 3.3.1, 3.3.3, 7.1.1, 7.1.2, 7.3.1, 7.3.2, 7.4.4, 7.4.5, 7.5.2 | T-SES-2 to T-SES-4 | #1783 | P1 |
+| 2 | Done: absolute lifetime, visible sign-out, session list and revocation, `__Host-` prefix, concurrency policy. Open: owner revocation of another member's sessions (7.4.5, #1791) | 3.3.1, 3.3.3, 7.1.1, 7.1.2, 7.3.1, 7.3.2, 7.4.4, 7.4.5, 7.5.2 | T-SES-2 to T-SES-4 | #1783 | P1 |
 | 3 | Restricted processor for MuPDF, qpdf and image decoding: thumbnail render out of the web process, no secrets in child environments, memory and time limits; then OCR and LaTeX on it | 1.4.1, 5.2.1, 13.3.1, 13.3.2, 15.2.2, 5.4.3 (evaluation) | T-DOC-1, T-DOC-2, T-OCR-1, T-TEX-* | #1785 | P1 |
 | 4 | Database role separation (migration owner vs runtime), explicit TLS pins, certificate key strength, verifying database TLS, Compose hardening, credential scope | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.2, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-SUP-3 | #1789 | P1 |
 | 5 | Account and membership administration with session revocation | 7.4.2, 7.4.5 | T-AUTHZ-4 | #1791 | P1 |
@@ -527,13 +527,14 @@ parallel; none of them waits for this whole list.
 8. **#1786, #1784, #1788, #1780** in any order. #1788 goes before
    Web ingestion (#1705, #1706).
 
-**Next task:** #1783 (session lifecycle). #1781 (password policy) is done;
-#1791 and #1782 reuse its policy.
+**Next task:** #1785 (document-processing isolation). #1781 (password
+policy) and #1783 (session lifecycle) are done; #1791 and #1782 reuse the
+policy and the re-authentication.
 
 ## 6. Not tested, and limits of this assessment
 
-- No browser was driven. Rows on the UI (6.2.6, 6.2.7, 7.4.4, 3.2.2) come
-  from code review.
+- No browser was driven. Rows on the UI (6.2.6, 6.2.7, 3.2.2) come from
+  code review; 7.4.4 has component tests, not a browser run.
 - The reverse proxy chain (D4) and the operator's certificate were not
   tested (3.4.4, 3.4.6, 3.5.4, 4.1.2, 4.2.1, 11.2.3, 12.2.2). 12.2.2 stays
   Not verified; the others stay Partial. These rows stay Partial until a disposable

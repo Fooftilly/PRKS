@@ -1065,6 +1065,34 @@
                 .then(interpretLeave);
         }
 
+        /* Every mounted tab may refuse before `commit` runs, and a refusal changes nothing.
+         * Once `commit` succeeds the page is about to go away, so every context is
+         * destroyed: an approved draft must not warn again on unload. */
+        function leaveAll(commit) {
+            const entries = [];
+            for (let i = 0; i < state.tabs.length; i++) {
+                if (contextMounted(state.tabs[i].id)) entries.push({ tabId: state.tabs[i].id, nextHash: null });
+            }
+            let failure = null;
+            return runLeaves(entries, 'close', function () {
+                return Promise.resolve()
+                    .then(commit)
+                    .then(
+                        function (done) {
+                            if (done) resetAllContexts();
+                            return !!done;
+                        },
+                        function (e) {
+                            failure = e || new Error('sign-out failed');
+                            return false;
+                        }
+                    );
+            }).then(function (left) {
+                if (failure) throw failure;
+                return left;
+            });
+        }
+
         function mainPromotionLeaveEntry(targetId) {
             const pf = workspaceModelApi.preflightMakeMain(state, targetId, {
                 narrowFallback: narrowFallback,
@@ -2392,6 +2420,7 @@
             closeOtherTabs: closeOtherTabs,
             closeTabsToTheRight: closeTabsToTheRight,
             applyLayout: applyLayout,
+            leaveAll: leaveAll,
             focusTab: focusTab,
             makeMain: makeMain,
             tileTab: tileTab,
@@ -3391,6 +3420,12 @@
         });
     }
 
+    /** Sign-out: `commit` runs once every mounted tab may be left; false when one refuses. */
+    function prksWorkspaceLeaveAll(commit) {
+        if (!productionReady || !production) return Promise.resolve().then(commit).then(Boolean);
+        return production.leaveAll(commit);
+    }
+
     /**
      * Subscribe to detached workspace projections. The listener is called
      * immediately with the current projection and again after each committed
@@ -3472,6 +3507,7 @@
         prksWorkspaceAdoptLocation: prksWorkspaceAdoptLocation,
         prksWorkspaceSnapshot: prksWorkspaceSnapshot,
         prksWorkspaceApplyLayout: prksWorkspaceApplyLayout,
+        prksWorkspaceLeaveAll: prksWorkspaceLeaveAll,
         prksWorkspaceNotice: prksWorkspaceNotice,
         prksNavigate: prksNavigate,
         /* Test seam for the production announce/status path (Node selftests stub document). */

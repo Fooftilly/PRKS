@@ -137,6 +137,9 @@ _HELD_RECOVERY_ACCESS = """
 """
 
 
+_SERVER_SESSION = "async () => (await fetch('/api/session', { cache: 'no-store' })).status"
+
+
 def _now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -297,8 +300,10 @@ class BrowserScopeTests(unittest.TestCase):
         sent = self.sends(second)
         self.release_sync(first)
 
-        first.evaluate("() => prksBrowserScope.signOut()")
-        for page in (first, second):
+        first.locator("#prks-sign-out-btn").click()
+        first.locator("#prks-sign-in").wait_for(state="visible", timeout=20000)
+        self.assertEqual(first.evaluate(_SERVER_SESSION), 401, "the sign-out left the server session")
+        for page in (second,):
             wait_for_async(
                 page,
                 "async () => prksBrowserScope.isRetired() && prksBrowserScope.retiredReason() === 'logged_out'",
@@ -326,6 +331,72 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertEqual([r["op_id"] for r in page.evaluate(_OPS)], [op_id])
         self.release_sync(page)
         self.wait_delivered(page)
+
+    def test_an_open_tab_that_refuses_to_leave_keeps_the_session(self):
+        self.sign_in(OWNER_LOGIN)
+        page = self.open_page()
+        button = page.locator("#prks-sign-out-btn")
+        button.wait_for(state="visible")
+        # Stands in for a dirty editor: the leave check every tab close also asks.
+        page.evaluate(
+            """() => {
+                window.__leaveAsked = 0;
+                window.__stay = true;
+                prksTabLeave.registerProbe({
+                    id: 'e2e-stay', order: 0,
+                    assess: () => { window.__leaveAsked += 1; return !window.__stay; },
+                });
+            }"""
+        )
+        button.click()
+        page.wait_for_function("() => window.__leaveAsked > 0")
+        page.wait_for_function("() => !document.querySelector('#prks-sign-out-btn').disabled")
+        self.assertFalse(page.evaluate("() => prksBrowserScope.isRetired()"))
+        self.assertEqual(page.evaluate(_SERVER_SESSION), 200, "a refused sign-out ended the session")
+        self.assertTrue(page.locator(".prks-folder-library").is_visible())
+
+        page.evaluate("() => { window.__stay = false; }")
+        button.click()
+        page.locator("#prks-sign-in").wait_for(state="visible", timeout=20000)
+        self.assertEqual(page.evaluate(_SERVER_SESSION), 401)
+
+    def test_settings_lists_the_sessions_and_ends_another_one(self):
+        self.sign_in(OWNER_LOGIN)
+        other = _PW.request.new_context(base_url=self.server.origin)
+        self.addCleanup(other.dispose)
+        response = other.post(
+            "/api/login",
+            data=json.dumps({"login": OWNER_LOGIN, "password": PASSWORD}),
+            headers={"Content-Type": "application/json", "Origin": self.server.origin},
+        )
+        self.assertEqual(response.status, 200, response.text())
+        self.assertEqual(other.get("/api/session").status, 200)
+
+        page = self.open_page()
+        page.locator("button.settings-btn").click()
+        page.wait_for_selector("#settings-modal:not(.hidden)")
+        page.locator("#prks-settings-tab-account").click()
+        rows = page.locator("#prks-account-sessions li")
+        rows.nth(1).wait_for(state="visible")
+        listed = rows.count()
+        self.assertGreaterEqual(listed, 2)
+        self.assertEqual(page.locator('#prks-account-sessions li[data-session-current="true"]').count(), 1)
+
+        page.locator("#prks-account-sessions-current").fill(PASSWORD)
+        page.locator('#prks-account-sessions li[data-session-current="false"] button').first.click()
+        page.wait_for_function(
+            "(n) => document.querySelectorAll('#prks-account-sessions li').length === n", arg=listed - 1
+        )
+        if listed > 2:
+            page.locator("#prks-account-sessions-current").fill(PASSWORD)
+            page.locator("#prks-account-end-others").click()
+            page.wait_for_function("() => document.querySelectorAll('#prks-account-sessions li').length === 1")
+        self.assertEqual(other.get("/api/session").status, 401, "the ended session still answers")
+        self.assertEqual(page.evaluate(_SERVER_SESSION), 200, "ending another session ended this one")
+
+        page.locator("#prks-account-sign-out").click()
+        page.locator("#prks-sign-in").wait_for(state="visible", timeout=20000)
+        self.assertEqual(page.evaluate(_SERVER_SESSION), 401)
 
     def test_a_session_answer_older_than_a_sign_out_never_restores_the_account(self):
         self.sign_in(OWNER_LOGIN)

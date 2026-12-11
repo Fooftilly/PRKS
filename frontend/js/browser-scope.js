@@ -374,6 +374,8 @@
         // The epoch this page bound with, and the highest seen since.
         let pageEpoch = null;
         let libraryContent = null;
+        // 'session' or 'loopback-owner' from a confirmed answer; null when not known.
+        let authMode = null;
         let latestEpoch = null;
         let retired = false;
         let retiredReason = null;
@@ -451,8 +453,10 @@
                         const scope = scopeFromSession(body);
                         const epoch = epochOf(body && body.library && body.library.epoch);
                         const content = contentOf(body && body.library && body.library.content);
+                        const mode = body && (body.auth_mode === 'session' || body.auth_mode === 'loopback-owner')
+                            ? body.auth_mode : null;
                         return scope && epoch
-                            ? { kind: 'session', scope: scope, epoch: epoch, content: content }
+                            ? { kind: 'session', scope: scope, epoch: epoch, content: content, authMode: mode }
                             : { kind: 'none', scope: null };
                     }, function () {
                         return { kind: 'none', scope: null };
@@ -487,6 +491,7 @@
                 pageEpoch = bound ? found.epoch : null;
                 // Only a confirmed answer names the content; a recorded scope does not.
                 libraryContent = bound && found.content ? found.content : null;
+                authMode = bound && found.authMode ? found.authMode : null;
                 if (pageEpoch && (!latestEpoch || compareEpochs(pageEpoch, latestEpoch) > 0)) latestEpoch = pageEpoch;
                 announce();
                 return bound;
@@ -544,6 +549,10 @@
                         // A page bound offline learns the content from its
                         // first confirmed answer, without a reload.
                         if (answer.content) libraryContent = answer.content;
+                        if (answer.authMode && answer.authMode !== authMode) {
+                            authMode = answer.authMode;
+                            emit({ type: 'auth-mode', authMode: authMode });
+                        }
                         return 'same';
                     }
                     retire('changed');
@@ -675,6 +684,8 @@
             current: function () { return retired ? null : bound; },
             pageEpoch: function () { return retired ? null : pageEpoch; },
             libraryContent: function () { return retired ? null : libraryContent; },
+            /** 'session' (password sign-in, so sign-out applies), 'loopback-owner', or null when not known. */
+            authMode: function () { return retired ? null : authMode; },
             latestEpoch: function () { return retired ? null : latestEpoch; },
             noteEpoch: noteEpoch,
             isRetired: function () { return retired; },

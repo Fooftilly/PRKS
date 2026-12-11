@@ -27,6 +27,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/account/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the signed-in user's live sessions */
+        get: operations["listAccountSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/sessions/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign out one of the user's sessions, or every other one */
+        post: operations["endAccountSessions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/argument-verdicts": {
         parameters: {
             query?: never;
@@ -2536,6 +2570,27 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description One live session of the signed-in user. */
+        AccountSession: {
+            /** Created At */
+            created_at: string;
+            /**
+             * Current
+             * @description True for the session that made this request.
+             */
+            current: boolean;
+            /** Expires At */
+            expires_at: string;
+            /** Id */
+            id: string;
+            /** Last Used At */
+            last_used_at: string;
+        };
+        /** @description ``GET /api/account/sessions``: the signed-in user's live sessions, most recently used first. */
+        AccountSessions: {
+            /** Sessions */
+            sessions: components["schemas"]["AccountSession"][];
+        };
         /** @description The user markup only the bytes held, now stored; the rest counted by why it was skipped. */
         Adopted: {
             /** Adopted */
@@ -3563,6 +3618,22 @@ export interface components {
              * @enum {string}
              */
             state: "starting" | "waiting" | "running" | "stopping" | "stopped" | "refused";
+        };
+        EndSessionsRequest: {
+            /** Current Password */
+            current_password: string;
+            /**
+             * Others
+             * @description True ends every session except this one.
+             * @default null
+             */
+            others?: boolean | null;
+            /**
+             * Session Id
+             * @description The session to end. Omit with others=true.
+             * @default null
+             */
+            session_id?: string | null;
         };
         FileWorkRequest: {
             /** Work Id */
@@ -7051,6 +7122,15 @@ export interface components {
              */
             role: string;
         };
+        SessionsEnded: {
+            /** Ended */
+            ended: number;
+            /**
+             * Signed Out
+             * @description True when this browser's own session was ended.
+             */
+            signed_out: boolean;
+        };
         /** @description ``GET /api/session``: who is signed in, to which Library, until when. */
         SessionState: {
             /**
@@ -8455,6 +8535,8 @@ export interface components {
     headers: never;
     pathItems: never;
 }
+export type AccountSession = components['schemas']['AccountSession'];
+export type AccountSessions = components['schemas']['AccountSessions'];
 export type Adopted = components['schemas']['Adopted'];
 export type AdoptRequest = components['schemas']['AdoptRequest'];
 export type AnnotationList = components['schemas']['AnnotationList'];
@@ -8526,6 +8608,7 @@ export type Done = components['schemas']['Done'];
 export type DuplicateItem = components['schemas']['DuplicateItem'];
 export type DuplicateWork = components['schemas']['DuplicateWork'];
 export type EmbeddedJobWorker = components['schemas']['EmbeddedJobWorker'];
+export type EndSessionsRequest = components['schemas']['EndSessionsRequest'];
 export type FileWorkRequest = components['schemas']['FileWorkRequest'];
 export type Folder = components['schemas']['Folder'];
 export type FolderCard = components['schemas']['FolderCard'];
@@ -8718,6 +8801,7 @@ export type SavedViewSearch = components['schemas']['SavedViewSearch'];
 export type SavedViewSearchInput = components['schemas']['SavedViewSearchInput'];
 export type SavedViewUpdateRequest = components['schemas']['SavedViewUpdateRequest'];
 export type SessionLibrary = components['schemas']['SessionLibrary'];
+export type SessionsEnded = components['schemas']['SessionsEnded'];
 export type SessionState = components['schemas']['SessionState'];
 export type SessionUser = components['schemas']['SessionUser'];
 export type SetupDone = components['schemas']['SetupDone'];
@@ -8850,6 +8934,146 @@ export interface operations {
             };
             /** @description Another password change committed first (password_changed); nothing was changed. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description Too many attempts (too_many_attempts). */
+            429: {
+                headers: {
+                    /** @description Seconds to wait. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listAccountSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every live session of the user, most recently used first; not cached. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountSessions"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The session's user is not a member of the Library. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    endAccountSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EndSessionsRequest"];
+            };
+        };
+        responses: {
+            /** @description Ended; clears this browser's cookie when its own session was ended. */
+            200: {
+                headers: {
+                    /** @description Clears the session cookie, only when this browser's own session was ended. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionsEnded"];
+                };
+            };
+            /** @description The body is not an object, or names neither or both of session_id and others (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The current password is wrong (current_password_invalid), the session's user is not a member, or the Origin is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No live session of the user has that id (session_not_found), or the server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

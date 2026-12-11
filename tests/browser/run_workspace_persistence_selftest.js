@@ -247,6 +247,7 @@ function makeRealPersistHarness(opts) {
         supportsTile: nav.prksRouteSupportsTile,
         loadSnapshot: opts.loadSnapshot,
         canLeave: opts.canLeave || function () { return true; },
+        onDestroyContext: opts.onDestroyContext,
         renderRoute: function () {},
         onChange: function () {},
         announce: function () {},
@@ -958,6 +959,52 @@ async function run() {
     assertEq('apply restores focus', afterApply.focusedTabId, afterApply.secondaryTree.tabId);
     assertEq('apply moves the URL to Main', applyHarness.hist.getHash(), '#/recent');
     assertEq('apply refuses nothing', await applyHarness.ws.applyLayout(null), false);
+
+    /* Sign-out asks every mounted tab first; a refusal never reaches the commit. */
+    let signOutAsked = [];
+    let signOutAllowed = false;
+    let signOutDestroyed = [];
+    const signOutHarness = makeRealPersistHarness({
+        hash: '#/works/WA',
+        loadSnapshot: function () {
+            return persist.prksValidateWorkspaceSnapshot(validSnapshot());
+        },
+        canLeave: function (tabId) {
+            signOutAsked.push(tabId);
+            return signOutAllowed;
+        },
+        onDestroyContext: function (tabId) {
+            signOutDestroyed.push(tabId);
+        },
+    });
+    const beforeSignOut = JSON.stringify(signOutHarness.ws.snapshot());
+    let committedSignOuts = 0;
+    function commitSignOut() {
+        committedSignOuts += 1;
+        return Promise.resolve(true);
+    }
+    assertEq('a refused sign-out reports false', await signOutHarness.ws.leaveAll(commitSignOut), false);
+    assert('sign-out asks the mounted tabs', signOutAsked.length > 0);
+    assertEq('a refused sign-out never commits', committedSignOuts, 0);
+    assertEq('a refused sign-out destroys nothing', signOutDestroyed.length, 0);
+    assertEq('a refused sign-out keeps the layout', JSON.stringify(signOutHarness.ws.snapshot()), beforeSignOut);
+    signOutAllowed = true;
+    assertEq('an approved sign-out reports true', await signOutHarness.ws.leaveAll(commitSignOut), true);
+    assertEq('an approved sign-out commits once', committedSignOuts, 1);
+    assert('an approved sign-out destroys the mounted contexts', signOutDestroyed.length > 0);
+    signOutDestroyed = [];
+    const failedHarness = makeRealPersistHarness({
+        hash: '#/works/WA',
+        onDestroyContext: function (tabId) {
+            signOutDestroyed.push(tabId);
+        },
+    });
+    let failedSignOut = null;
+    await failedHarness.ws.leaveAll(function () {
+        return Promise.reject(new Error('offline'));
+    }).catch(function (e) { failedSignOut = e; });
+    assert('a failed sign-out reports its error', failedSignOut && failedSignOut.message === 'offline');
+    assertEq('a failed sign-out destroys nothing', signOutDestroyed.length, 0);
 
     /* A request withdrawn while its tabs are still deciding to leave commits nothing. */
     let releaseLeave = null;

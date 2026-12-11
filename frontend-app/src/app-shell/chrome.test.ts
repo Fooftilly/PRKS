@@ -1,5 +1,5 @@
 import { nextTick } from 'vue'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import routeSource from '../../../frontend/js/route-model.js?raw'
 import navSource from '../../../frontend/js/navigation.js?raw'
@@ -102,6 +102,64 @@ describe('app chrome presentation', () => {
     el.click()
     await nextTick()
   }
+
+  async function remountWithScope(authMode: string | null, signOut = async () => undefined): Promise<void> {
+    wrapper?.unmount()
+    hosts()
+    const scope = { resolve: async () => ({}), authMode: () => authMode, signOut }
+    ;(window as Window & { prksBrowserScope?: unknown }).prksBrowserScope = scope
+    onTestFinished(() => {
+      delete (window as Window & { prksBrowserScope?: unknown }).prksBrowserScope
+    })
+    wrapper = mount(AppChrome, { attachTo: document.body })
+    await flushPromises()
+  }
+
+  it('shows Sign out only for a password sign-in', async () => {
+    expect(document.querySelector('#prks-sign-out-btn')).toBeNull()
+    await remountWithScope('loopback-owner')
+    expect(document.querySelector('#prks-sign-out-btn')).toBeNull()
+    await remountWithScope('session')
+    expect(document.querySelector('#prks-sign-out-btn')?.getAttribute('aria-label')).toBe('Sign out')
+  })
+
+  it('shows Sign out once an offline start learns the sign-in mode', async () => {
+    let mode: string | null = null
+    const listeners: ((event: { type?: string }) => void)[] = []
+    wrapper?.unmount()
+    hosts()
+    ;(window as Window & { prksBrowserScope?: unknown }).prksBrowserScope = {
+      resolve: async () => ({}),
+      authMode: () => mode,
+      signOut: async () => undefined,
+      subscribe: (listener: (event: { type?: string }) => void) => {
+        listeners.push(listener)
+        return () => listeners.splice(listeners.indexOf(listener), 1)
+      },
+    }
+    onTestFinished(() => {
+      delete (window as Window & { prksBrowserScope?: unknown }).prksBrowserScope
+    })
+    wrapper = mount(AppChrome, { attachTo: document.body })
+    await flushPromises()
+    expect(document.querySelector('#prks-sign-out-btn')).toBeNull()
+    mode = 'session'
+    for (const listener of listeners) listener({ type: 'auth-mode' })
+    await flushPromises()
+    expect(document.querySelector('#prks-sign-out-btn')).not.toBeNull()
+  })
+
+  it('signs out through the browser scope and reports a failure', async () => {
+    let calls = 0
+    await remountWithScope('session', async () => {
+      calls += 1
+      throw new Error('sign_out_failed')
+    })
+    await click('#prks-sign-out-btn')
+    await flushPromises()
+    expect(calls).toBe(1)
+    expect(document.querySelector('#sidebar [role="alert"]')?.textContent).toBe('PRKS could not sign you out. Try again.')
+  })
 
   it('marks one sidebar destination from the published Main route', async () => {
     publish('#/folders/F-1')

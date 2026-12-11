@@ -103,5 +103,9 @@
   "offlineBanner": {
     "offline": "Offline",
     "cachedAt": "Offline · cached {{at}}"
+  },
+  "signOut": {
+    "label": "Sign out",
+    "failed": "PRKS could not sign you out. Try again."
   }
 }

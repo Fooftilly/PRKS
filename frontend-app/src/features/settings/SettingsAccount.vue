@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { computed, ref } from 'vue'
-import { useQuery } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { changePassword, getAuthMode, passwordChangeError } from '../../api/account'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -9,6 +9,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { prksQueryKeys } from '../../query/keys'
 import { newPasswordProblem } from '../account/password-policy'
+import SettingsAccountSessions from './SettingsAccountSessions.vue'
 import { settingsActiveCategory } from './navigation'
 
 /**
@@ -25,6 +26,7 @@ const mode = useQuery({
   queryFn: ({ signal }) => getAuthMode(signal),
 })
 
+const queryClient = useQueryClient()
 const current = ref('')
 const next = ref('')
 const again = ref('')
@@ -58,6 +60,8 @@ async function submit(): Promise<void> {
   try {
     await changePassword(current.value, next.value)
     done.value = true
+    // The change ended every listed session and gave this browser a new one.
+    void queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.sessions() })
   } catch (error) {
     const refused = passwordChangeError(error)
     if (refused.field === 'current') currentError.value = refused.message
@@ -154,4 +158,5 @@ async function submit(): Promise<void> {
       </div>
     </form>
   </section>
+  <SettingsAccountSessions v-if="mode.data.value === 'session'" />
 </template>
