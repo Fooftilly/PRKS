@@ -129,7 +129,7 @@ class RepoVizTests(unittest.TestCase):
 
     def test_failed_update_preserves_previous_report_and_other_tools(self):
         self.init_source()
-        def generate(root, source, stage, sha, tracked, target, env):
+        def generate(root, source, stage, sha, tracked, target, env, *, yes=False):
             (stage / "revision.txt").write_text(sha)
         with patch.object(repo_viz, "generate", side_effect=generate):
             repo_viz.update(self.source, self.root, self.env, "codecharta")
@@ -145,7 +145,7 @@ class RepoVizTests(unittest.TestCase):
 
     def test_all_skips_missing_optional_tools_and_publishes_available_reports(self):
         self.init_source()
-        def generate(root, source, stage, sha, tracked, target, env):
+        def generate(root, source, stage, sha, tracked, target, env, *, yes=False):
             if target != "schema":
                 raise repo_viz.MissingTool("fixture")
             (stage / "revision.txt").write_text(sha)
@@ -321,6 +321,8 @@ class RepoVizAdditionalReportsTests(unittest.TestCase):
                          return_value=nullcontext((self.source, "a" * 40, set()))),
             patch.object(repo_viz, "executable", return_value="npm"),
             patch.object(repo_viz, "run", side_effect=build),
+            patch.object(repo_viz, "prepare_target"),
+            patch.object(repo_viz, "update_lock", return_value=nullcontext()),
             patch.object(repo_viz, "storybook_modules", return_value=nullcontext()) as link,
             patch.object(repo_viz, "serve_static") as serve,
         ):
@@ -487,7 +489,25 @@ class RepoVizMenuTests(unittest.TestCase):
                 redirect_stdout(io.StringIO()),
             ):
                 repo_viz.main([])
-                update.assert_called_once_with(self.repo, self.root, self.env, target)
+                update.assert_called_once_with(self.repo, self.root, self.env, target, yes=False)
+
+    def test_setup_menu_and_yes_flag_use_the_same_setup_command(self):
+        for args, expected in (([], False), (["--yes", "setup", "structurizr"], True)):
+            with (
+                self.subTest(args=args),
+                patch.object(repo_viz, "REPO_ROOT", self.repo),
+                patch.object(repo_viz.sys.stdin, "isatty", return_value=True),
+                patch("builtins.input", return_value="16") as prompt,
+                patch.object(repo_viz, "tool_env", return_value=self.env),
+                patch.object(repo_viz, "setup") as setup,
+                redirect_stdout(io.StringIO()),
+            ):
+                repo_viz.main(args)
+                setup.assert_called_once_with(
+                    self.repo, self.root, self.env,
+                    "structurizr" if expected else "all", yes=expected,
+                )
+                self.assertEqual(prompt.call_count, 0 if expected else 1)
 
     def test_menu_opens_dashboard_or_starts_viewer(self):
         index = self.root / "reports/index.html"
@@ -503,6 +523,9 @@ class RepoVizMenuTests(unittest.TestCase):
                 patch("builtins.input", return_value=choice),
                 patch.object(repo_viz, "tool_env", return_value=self.env),
                 patch.object(repo_viz, "open_dashboard") as open_dashboard,
+                patch.object(repo_viz, "git_text", return_value="a" * 40),
+                patch.object(repo_viz, "ensure_viewer_report", return_value=workspace),
+                patch.object(repo_viz, "ensure_structurizr"),
                 patch.object(repo_viz, "java_command", return_value=["java", "-jar", war]),
                 patch.object(repo_viz, "run") as run,
                 redirect_stdout(io.StringIO()),
@@ -530,12 +553,13 @@ class RepoVizMenuTests(unittest.TestCase):
                 redirect_stdout(io.StringIO()),
             ):
                 repo_viz.main([])
-                viewer.assert_called_once_with(self.repo, command, self.env)
+                viewer.assert_called_once_with(self.repo, command, self.env, yes=False)
         with (
             patch.object(repo_viz, "REPO_ROOT", self.repo),
             patch.object(repo_viz.sys.stdin, "isatty", return_value=True),
             patch("builtins.input", return_value="13"),
             patch.object(repo_viz, "tool_env", return_value=self.env),
+            patch.object(repo_viz, "ensure_viewer_report"),
             patch.object(repo_viz, "launch_swagger") as viewer,
             redirect_stdout(io.StringIO()),
         ):
@@ -546,7 +570,7 @@ class RepoVizMenuTests(unittest.TestCase):
         with (
             patch.object(repo_viz, "REPO_ROOT", self.repo),
             patch.object(repo_viz.sys.stdin, "isatty", return_value=True),
-            patch("builtins.input", side_effect=["", "16", "invalid", " 2 "]) as prompt,
+            patch("builtins.input", side_effect=["", "17", "invalid", " 2 "]) as prompt,
             patch.object(repo_viz, "tool_env", return_value=self.env),
             patch.object(repo_viz, "update") as update,
             redirect_stdout(io.StringIO()) as output,
@@ -554,7 +578,7 @@ class RepoVizMenuTests(unittest.TestCase):
             repo_viz.main([])
         self.assertEqual(prompt.call_count, 4)
         self.assertEqual(output.getvalue().count("Invalid selection"), 3)
-        update.assert_called_once_with(self.repo, self.root, self.env, "codecharta")
+        update.assert_called_once_with(self.repo, self.root, self.env, "codecharta", yes=False)
 
     def test_exit_and_eof_do_not_create_local_directory(self):
         for responses in (["0"], [EOFError()]):
@@ -609,7 +633,310 @@ class RepoVizMenuTests(unittest.TestCase):
         ):
             repo_viz.main(["update", "structurizr"])
         prompt.assert_not_called()
-        update.assert_called_once_with(self.repo, self.root, self.env, "structurizr")
+        update.assert_called_once_with(self.repo, self.root, self.env, "structurizr", yes=False)
+
+
+class RepoVizSetupTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.repo = Path(temp.name).resolve()
+        self.root = self.repo / ".repo-viz"
+        self.root.mkdir()
+        self.source = self.repo / "snapshot"
+        self.source.mkdir()
+        self.env = repo_viz.tool_env(self.root)
+
+    def test_confirm_requires_explicit_approval(self):
+        for answer, approved in (("", False), ("n", False), ("yes", True), (" Y ", True)):
+            with (
+                self.subTest(answer=answer),
+                patch.object(repo_viz.sys.stdin, "isatty", return_value=True),
+                patch("builtins.input", return_value=answer),
+            ):
+                self.assertEqual(repo_viz.confirm("Install?"), approved)
+        with (
+            patch.object(repo_viz.sys.stdin, "isatty", return_value=False),
+            patch("builtins.input") as prompt,
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertFalse(repo_viz.confirm("Install?"))
+            self.assertTrue(repo_viz.confirm("Install?", yes=True))
+            prompt.assert_not_called()
+
+    def test_existing_project_venv_is_discovered(self):
+        python = repo_viz.project_python(self.repo)
+        python.parent.mkdir(parents=True)
+        python.touch()
+        (self.repo / ".venv/pyvenv.cfg").write_text("fixture")
+        env = repo_viz.tool_env(self.root)
+        self.assertEqual(repo_viz.existing_project_python(self.repo), python)
+        self.assertIn(str(python.parent), env["PATH"].split(os.pathsep))
+
+    def test_structurizr_decline_does_not_download_or_create_tools(self):
+        with (
+            patch.object(repo_viz, "executable", side_effect=lambda name, env: name),
+            patch.object(repo_viz, "confirm", return_value=False),
+            patch.object(repo_viz, "run") as run,
+            redirect_stdout(io.StringIO()),
+            self.assertRaises(repo_viz.MissingTool),
+        ):
+            repo_viz.ensure_structurizr(self.root, self.env)
+        run.assert_not_called()
+        self.assertFalse((self.root / "tools").exists())
+
+    def test_structurizr_download_is_atomic_and_reused(self):
+        import zipfile
+
+        def download(args, env, **kwargs):
+            self.assertIn(repo_viz.STRUCTURIZR_URL, args)
+            self.assertEqual(args[-2], "--output")
+            self.assertFalse((self.root / "tools/structurizr.war").exists())
+            with zipfile.ZipFile(args[-1], "w") as archive:
+                archive.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\n")
+                archive.writestr("WEB-INF/classes/fixture", "fixture")
+
+        with (
+            patch.object(repo_viz, "executable", side_effect=lambda name, env: name),
+            patch.object(repo_viz, "confirm", return_value=True) as confirm,
+            patch.object(repo_viz, "run", side_effect=download) as run,
+            redirect_stdout(io.StringIO()),
+        ):
+            repo_viz.ensure_structurizr(self.root, self.env)
+            repo_viz.ensure_structurizr(self.root, self.env)
+        run.assert_called_once()
+        confirm.assert_called_once()
+        self.assertEqual(
+            sorted(p.name for p in (self.root / "tools").iterdir()), ["structurizr.war"]
+        )
+
+    def test_invalid_war_never_published(self):
+        def download(args, env, **kwargs):
+            Path(args[-1]).write_text("invalid archive")
+
+        with (
+            patch.object(repo_viz, "executable", side_effect=lambda name, env: name),
+            patch.object(repo_viz, "confirm", return_value=True),
+            patch.object(repo_viz, "run", side_effect=download),
+            redirect_stdout(io.StringIO()),
+            self.assertRaisesRegex(repo_viz.VizError, "not a valid WAR"),
+        ):
+            repo_viz.ensure_structurizr(self.root, self.env)
+        self.assertEqual(list((self.root / "tools").iterdir()), [])
+
+    def test_npm_setup_reuses_analyzer_and_decline_is_noop(self):
+        with (
+            patch.object(repo_viz, "executable", side_effect=lambda name, env: name),
+            patch.object(repo_viz, "npm_tool", return_value=["ccsh"]),
+            patch.object(repo_viz, "confirm") as confirm,
+            patch.object(repo_viz, "run") as run,
+        ):
+            repo_viz.ensure_npm_analyzer(self.root, self.source, "codecharta", self.env, yes=False)
+        confirm.assert_not_called()
+        run.assert_not_called()
+        with (
+            patch.object(repo_viz, "executable", side_effect=lambda name, env: name),
+            patch.object(repo_viz, "npm_tool", side_effect=repo_viz.MissingTool("fixture")),
+            patch.object(repo_viz, "confirm", return_value=False),
+            patch.object(repo_viz, "run") as run,
+            redirect_stdout(io.StringIO()),
+            self.assertRaises(repo_viz.MissingTool),
+        ):
+            repo_viz.ensure_npm_analyzer(self.root, self.source, "codecharta", self.env, yes=False)
+        run.assert_not_called()
+        self.assertFalse((self.root / "tools").exists())
+
+    def test_dependency_cruiser_requires_typescript_and_vue_parsers(self):
+        with (
+            patch.object(repo_viz, "npm_tool", return_value=["depcruise"]),
+            patch.object(repo_viz, "run", return_value="    ✔ .ts\n    ✔ .vue\n".encode()),
+        ):
+            self.assertTrue(repo_viz.dependency_cruiser_ready(self.root, self.env))
+        with (
+            patch.object(repo_viz, "npm_tool", return_value=["depcruise"]),
+            patch.object(repo_viz, "run", return_value="    ✔ .ts\n    x .vue\n".encode()),
+        ):
+            self.assertFalse(repo_viz.dependency_cruiser_ready(self.root, self.env))
+
+    def test_npm_tool_reuses_existing_frontend_island(self):
+        package = self.repo / "frontend-app/node_modules/dependency-cruiser"
+        package.mkdir(parents=True)
+        (package / "package.json").write_text(json.dumps({"bin": {"dependency-cruiser": "cli.mjs"}}))
+        (package / "cli.mjs").write_text("// fixture")
+        with patch.object(repo_viz, "executable", return_value="node"):
+            self.assertEqual(repo_viz.npm_tool(self.root, "dependency-cruiser",
+                                              "dependency-cruiser", self.env),
+                             ["node", str(package / "cli.mjs")])
+
+    def test_python_install_reuses_venv_and_committed_constraints(self):
+        python = repo_viz.project_python(self.repo)
+        python.parent.mkdir(parents=True)
+        python.touch()
+        (self.repo / ".venv/pyvenv.cfg").write_text("fixture")
+        (self.source / "requirements.txt").write_text("uvicorn==0.54.0\n")
+        (self.source / "requirements-dev.txt").write_text("import-linter==2.17\n")
+
+        with (
+            patch.object(repo_viz.shutil, "which", side_effect=lambda name, **kwargs:
+                         "uv" if name == "uv" else None),
+            patch.object(repo_viz, "python_has_modules", return_value=True),
+            patch.object(repo_viz, "executable", return_value="import-linter"),
+            patch.object(repo_viz, "run") as run,
+            redirect_stdout(io.StringIO()),
+        ):
+            repo_viz.ensure_python_analyzer(self.repo, self.source, "explore",
+                                           self.env, yes=True)
+        run.assert_called_once_with(
+            ["uv", "pip", "install", "--python", python, "-c",
+             self.source / "requirements.txt", "-c",
+             self.source / "requirements-dev.txt", "import-linter[ui]==2.17"],
+            self.env, cwd=self.repo,
+        )
+
+    def test_existing_npm_install_uses_lockfile_and_refuses_dirty_manifest(self):
+        relative = Path("frontend-app")
+        for directory in (self.repo / relative, self.source / relative):
+            directory.mkdir()
+            for filename in ("package.json", "package-lock.json"):
+                (directory / filename).write_text("{}")
+        with (
+            patch.object(repo_viz, "executable", return_value="npm"),
+            patch.object(repo_viz, "run") as run,
+            redirect_stdout(io.StringIO()),
+        ):
+            repo_viz.install_existing_npm(self.repo, self.source, relative, self.env, yes=True)
+        run.assert_called_once_with(
+            ["npm", "ci", "--include=dev", "--engine-strict", "--no-audit", "--no-fund"],
+            self.env, cwd=self.repo / relative,
+        )
+        (self.repo / relative / "package.json").write_text('{"dirty":true}')
+        with (
+            patch.object(repo_viz, "executable", return_value="npm"),
+            patch.object(repo_viz, "run") as run,
+            self.assertRaisesRegex(repo_viz.VizError, "differs"),
+        ):
+            repo_viz.install_existing_npm(self.repo, self.source, relative, self.env, yes=True)
+        run.assert_not_called()
+
+    def test_viewer_generates_missing_report_when_approved(self):
+        def update(repo, root, env, target, *, yes):
+            report = report_fixture(root, target)
+            (report / "workspace.dsl").write_text("fixture")
+            (report / "revision.txt").write_text("a" * 40)
+
+        with (
+            patch.object(repo_viz, "git_text", return_value="a" * 40),
+            patch.object(repo_viz, "confirm", return_value=True),
+            patch.object(repo_viz, "update", side_effect=update) as generate,
+        ):
+            result = repo_viz.ensure_viewer_report(
+                self.repo, self.root, self.env, "structurizr"
+            )
+        generate.assert_called_once_with(self.repo, self.root, self.env, "structurizr", yes=False)
+        self.assertEqual(result, repo_viz.latest_report(self.root / "reports", "structurizr"))
+
+    def test_viewer_refreshes_stale_report_with_yes(self):
+        report = report_fixture(self.root, "structurizr")
+        (report / "workspace.dsl").write_text("old")
+        (report / "revision.txt").write_text("a" * 40)
+        updated = report.parent / ("b" * 12 + "-20261211T120001000000Z")
+
+        def update(repo, root, env, target, *, yes):
+            self.assertTrue(yes)
+            updated.mkdir()
+            (updated / "workspace.dsl").write_text("new")
+            (updated / "revision.txt").write_text("b" * 40)
+            (report.parent.parent / "latest.txt").write_text(updated.name + "\n")
+
+        with (
+            patch.object(repo_viz, "git_text", return_value="b" * 40),
+            patch.object(repo_viz, "update", side_effect=update) as generate,
+            patch.object(repo_viz.sys.stdin, "isatty", return_value=False),
+            patch("builtins.input") as prompt,
+            redirect_stdout(io.StringIO()),
+        ):
+            result = repo_viz.ensure_viewer_report(
+                self.repo, self.root, self.env, "structurizr", yes=True
+            )
+        self.assertEqual(result, updated)
+        self.assertEqual((report / "workspace.dsl").read_text(), "old")
+        generate.assert_called_once()
+        prompt.assert_not_called()
+
+    def test_viewer_declines_refresh_but_can_open_complete_old_report(self):
+        report = report_fixture(self.root, "structurizr")
+        (report / "workspace.dsl").write_text("fixture")
+        (report / "revision.txt").write_text("a" * 40)
+        with (
+            patch.object(repo_viz, "git_text", return_value="b" * 40),
+            patch.object(repo_viz, "confirm", return_value=False) as confirm,
+            patch.object(repo_viz, "update") as generate,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            result = repo_viz.ensure_viewer_report(self.repo, self.root, self.env, "structurizr")
+        self.assertEqual(result, report)
+        self.assertIn("not current", output.getvalue())
+        confirm.assert_called_once()
+        generate.assert_not_called()
+
+    def test_viewer_does_not_prompt_for_current_report(self):
+        report = report_fixture(self.root, "structurizr")
+        (report / "workspace.dsl").write_text("fixture")
+        (report / "revision.txt").write_text("a" * 40)
+        with (
+            patch.object(repo_viz, "git_text", return_value="a" * 40),
+            patch.object(repo_viz, "confirm") as confirm,
+            patch.object(repo_viz, "update") as generate,
+        ):
+            result = repo_viz.ensure_viewer_report(self.repo, self.root, self.env, "structurizr")
+        self.assertEqual(result, report)
+        confirm.assert_not_called()
+        generate.assert_not_called()
+
+    def test_missing_viewer_declined_and_failed_refresh_do_not_launch(self):
+        with (
+            patch.object(repo_viz, "git_text", return_value="a" * 40),
+            patch.object(repo_viz, "confirm", return_value=False),
+            patch.object(repo_viz, "update") as generate,
+            self.assertRaises(repo_viz.MissingTool),
+        ):
+            repo_viz.ensure_viewer_report(self.repo, self.root, self.env, "swagger")
+        generate.assert_not_called()
+        with (
+            patch.object(repo_viz, "git_text", return_value="a" * 40),
+            patch.object(repo_viz, "confirm", return_value=True),
+            patch.object(repo_viz, "update"),
+            self.assertRaisesRegex(repo_viz.VizError, "did not publish"),
+        ):
+            repo_viz.ensure_viewer_report(self.repo, self.root, self.env, "swagger")
+
+    def test_deleted_report_directory_is_missing_not_a_bad_pointer(self):
+        report = report_fixture(self.root, "structurizr")
+        report.rmdir()
+        self.assertIsNone(repo_viz.latest_report(self.root / "reports", "structurizr"))
+
+    def test_dashboard_empty_and_mixed_revision_states(self):
+        reports = self.root / "reports"
+        repo_viz.write_index(reports, "a" * 40)
+        empty = (reports / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(empty.count('data-state="pending"'), len(repo_viz.TOOLS))
+        self.assertIn('id="generated-section" hidden', empty)
+        self.assertNotIn("@@READY", empty)
+        schema = report_fixture(self.root, "schema")
+        (schema / "revision.txt").write_text("a" * 40)
+        (schema / "overview.svg").write_text("<svg/>")
+        uml = report_fixture(self.root, "uml")
+        (uml / "revision.txt").write_text("b" * 40)
+        (uml / "classes_web.svg").write_text("<svg/>")
+        repo_viz.write_index(reports, "a" * 40)
+        page = (reports / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(page.count('data-state="ready"'), 2)
+        self.assertIn("2 revisions", page)
+        self.assertEqual(page.count('class="status stale"'), 1)
+        self.assertIn('href="uml/revisions/' + uml.name + '/classes_web.svg"', page)
+        self.assertIn('href="schema/revisions/' + schema.name + '/overview.svg"', page)
+        self.assertIn('id="theme-toggle"', page)
+        self.assertIn('id="search"', page)
 
 
 if __name__ == "__main__":

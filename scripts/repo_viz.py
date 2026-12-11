@@ -17,6 +17,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
+
+if __package__:
+    from .repo_viz_dashboard import render_dashboard
+else:
+    from repo_viz_dashboard import render_dashboard
 
 REPO = "https://github.com/Fooftilly/PRKS"
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -26,6 +32,11 @@ SOURCE_LINK = re.compile(
     r"https://github\.com/Fooftilly/PRKS/(blob|tree)/@REVISION@/([^\s\"()#]+)"
 )
 TIMEOUT = 1200
+STRUCTURIZR_URL = "https://download.structurizr.com/structurizr.war"
+CODECHARTA_PIN = "2.4.0"
+DEPENDENCY_CRUISER_PIN = "18.9.1"
+PYLINT_PIN = "4.1.3"
+SETUP_TARGETS = (*TOOLS, "explore", "storybook", "gource")
 RUN_ID = re.compile(r"[a-f0-9]{12}-[0-9]{8}T[0-9]{12}Z")
 
 
@@ -35,6 +46,18 @@ class VizError(Exception):
 
 class MissingTool(VizError):
     """An optional tool or its installed assets are unavailable."""
+
+
+def project_python(repo: Path) -> Path:
+    return repo / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+def existing_project_python(repo: Path) -> Path | None:
+    venv = repo / ".venv"
+    python = project_python(repo)
+    if (venv / "pyvenv.cfg").is_file() and python.is_file():
+        return python
+    return None
 
 
 def tool_env(root: Path) -> dict[str, str]:
@@ -51,8 +74,11 @@ def tool_env(root: Path) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
     paths = [
         str(root / "tools/bin"), str(root / "tools/node_modules/.bin"),
-        str(Path(sys.executable).parent),
     ]
+    python = existing_project_python(root.parent)
+    if python is not None:
+        paths.append(str(python.parent))
+    paths.append(str(Path(sys.executable).parent))
     if env.get("JAVA_HOME"):
         java_bin = Path(env["JAVA_HOME"]) / "bin"
         if (java_bin / ("java.exe" if sys.platform == "win32" else "java")).is_file():
@@ -113,14 +139,18 @@ def update_lock(root: Path):
 
 
 def npm_tool(root: Path, package: str, command: str, env) -> list[str]:
-    """Use a Node entry directly when installed in the optional npm island.
-
-    In particular, avoid passing regexes or paths through Windows .cmd shims.
-    The package's published bin entry remains the source of truth.
-    """
-    directory = root / "tools/node_modules" / package
-    manifest = directory / "package.json"
-    if manifest.is_file():
+    """Find existing packages in the dedicated analysis and PRKS npm islands."""
+    for modules in (
+        root / "tools/node_modules",
+        root.parent / "frontend-app/node_modules",
+        root.parent / "tools/frontend-vendor/node_modules",
+        root.parent / "tools/pdf-viewer/node_modules",
+        root.parent / "tools/research-graph/node_modules",
+    ):
+        directory = modules / package
+        manifest = directory / "package.json"
+        if not manifest.is_file():
+            continue
         entry = json.loads(manifest.read_text(encoding="utf-8")).get("bin")
         if isinstance(entry, dict):
             entry = entry.get(command)
@@ -132,6 +162,9 @@ def npm_tool(root: Path, package: str, command: str, env) -> list[str]:
                 node_entry = stream.readline(256).startswith(b"#!/usr/bin/env node")
             if script.suffix in {".js", ".mjs", ".cjs"} or node_entry:
                 return [executable("node", env), str(script)]
+            shim = shutil.which(command, path=str(modules / ".bin"))
+            if shim:
+                return [shim]
     return [executable(command, env)]
 
 
@@ -260,6 +293,276 @@ def render_model(source, stage, sha, tracked):
         lines.append(f"- [{Path(path).name}]({source_link(sha, path, 'blob')})")
     (stage / "documentation/99-source-inventory.md").write_text(
         "\n".join(lines) + "\n", encoding="utf-8")
+
+
+def confirm(question: str, *, yes: bool = False) -> bool:
+    """Never read stdin or approve changes implicitly in automation."""
+    if yes:
+        print(f"{question} [approved by --yes]")
+        return True
+    if not sys.stdin.isatty():
+        return False
+    try:
+        return input(f"{question} [y/N] ").strip().lower() in {"y", "yes"}
+    except EOFError:
+        return False
+
+
+def approve_install(description, commands, *, yes):
+    print(description)
+    for command in commands:
+        print("  " + subprocess.list2cmdline([str(part) for part in command]))
+    if not confirm("Proceed with this installation?", yes=yes):
+        raise MissingTool("Installation not approved. Run setup in a terminal or use --yes to authorize it.")
+
+
+def local_tools_directory(root):
+    tools = root / "tools"
+    if linked_path(tools) or tools.resolve() != tools:
+        raise VizError("Refusing a linked optional tools directory.")
+    tools.mkdir(parents=True, exist_ok=True)
+    return tools
+
+
+def ensure_structurizr(root, env, *, yes=False):
+    executable("java", env)
+    war = root / "tools/structurizr.war"
+    if linked_path(war) or war.resolve() != war:
+        raise VizError("Refusing a linked Structurizr distribution.")
+    if war.is_file():
+        return
+    curl = executable("curl", env)
+    command = [curl, "--fail", "--location", "--proto", "=https",
+               "--proto-redir", "=https", "--silent", "--show-error",
+               "--max-time", "300", "--max-filesize", "536870912",
+               STRUCTURIZR_URL]
+    approve_install(
+        f"Download the current official Structurizr WAR to {war}. "
+        "This upstream release URL is not checksum-pinned; the WAR will be executed by Java.",
+        [[*command, "--output", "<temporary WAR>"]], yes=yes,
+    )
+    directory = local_tools_directory(root)
+    with tempfile.NamedTemporaryFile(dir=directory, prefix=".structurizr-", suffix=".war",
+                                     delete=False) as stream:
+        temporary = Path(stream.name)
+    try:
+        run([*command, "--output", temporary], env, timeout=330)
+        # Reject truncated downloads, error pages and archives that are not WARs.
+        if not temporary.is_file() or not zipfile.is_zipfile(temporary):
+            raise VizError("Structurizr download is not a valid WAR.")
+        with zipfile.ZipFile(temporary) as archive:
+            if "META-INF/MANIFEST.MF" not in archive.namelist() or not any(
+                name.startswith("WEB-INF/") for name in archive.namelist()
+            ):
+                raise VizError("Structurizr download is not a Java web application.")
+        os.replace(temporary, war)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def require_same_manifests(repo, source, relative):
+    # npm ci runs scripts from the real checkout. Do not authorize an install
+    # using a different or dirty manifest/lockfile from the analyzed revision.
+    for filename in ("package.json", "package-lock.json"):
+        actual = repo / relative / filename
+        committed = source / relative / filename
+        if (not actual.is_file() or actual.resolve() != actual
+                or actual.read_bytes() != committed.read_bytes()):
+            raise VizError(f"{relative}/{filename} differs from the analyzed revision.")
+
+
+def install_existing_npm(repo, source, relative, env, *, yes):
+    npm = executable("npm", env)
+    directory = repo / relative
+    require_same_manifests(repo, source, relative)
+    # The current islands have no project-level install lifecycle hooks.
+    # Do not execute an arbitrary new working-tree install script.
+    package = json.loads((source / relative / "package.json").read_text(encoding="utf-8"))
+    lifecycle = {"preinstall", "install", "postinstall", "prepublish",
+                 "preprepare", "prepare", "postprepare", "dependencies"}
+    if lifecycle.intersection(package.get("scripts", {})):
+        raise VizError(f"{relative} defines project install scripts; install it manually.")
+    modules = directory / "node_modules"
+    if linked_path(modules):
+        raise VizError(f"Refusing to replace linked dependencies: {modules}")
+    command = [npm, "ci", "--include=dev", "--engine-strict", "--no-audit", "--no-fund"]
+    approve_install(
+        f"Install the existing npm lockfile in {directory}. "
+        "npm ci replaces that island's node_modules and may run package lifecycle scripts.",
+        [command], yes=yes,
+    )
+    require_same_manifests(repo, source, relative)
+    run(command, env, cwd=directory)
+
+
+def dependency_cruiser_ready(root, env):
+    # --info reports enabled transpilers/extensions. A bare installation
+    # without the optional TypeScript or Vue parser must not produce a
+    # misleading graph that silently omits Vue components.
+    command = npm_tool(root, "dependency-cruiser", "dependency-cruiser", env)
+    npm_tool(root, "dependency-cruiser", "depcruise-fmt", env)
+    info = run([*command, "--info"], env, capture=True).decode("utf-8", errors="replace")
+    info = re.sub(r"\x1b\[[0-9;]*m", "", info)
+    return all(re.search(r"(?m)^\s*[✔✓√]\s+" + re.escape(extension) + r"\s*$", info)
+               for extension in (".ts", ".vue"))
+
+
+def ensure_npm_analyzer(root, source, target, env, *, yes):
+    if target == "codecharta":
+        executable("java", env)
+        package, command = "codecharta-analysis", "ccsh"
+        packages = [f"{package}@{CODECHARTA_PIN}"]
+    else:
+        executable("dot", env)
+        package, command = "dependency-cruiser", "dependency-cruiser"
+        frontend = json.loads((source / "frontend-app/package.json").read_text(encoding="utf-8"))
+        # The analyzer resolves its optional parsers in its own npm island.
+        # Match the committed frontend's Vue and TypeScript versions.
+        packages = [f"{package}@{DEPENDENCY_CRUISER_PIN}",
+                    f"typescript@{frontend['devDependencies']['typescript']}",
+                    f"@vue/compiler-sfc@{frontend['dependencies']['vue']}"]
+    try:
+        if target == "dependencies":
+            if dependency_cruiser_ready(root, env):
+                return
+            print("Installed dependency-cruiser lacks TypeScript or Vue support.")
+        else:
+            npm_tool(root, package, command, env)
+            return
+    except MissingTool:
+        pass
+    executable("node", env)
+    npm = executable("npm", env)
+    directory = root / "tools"
+    install = [npm, "install", "--prefix", directory, "--save-exact",
+               "--no-audit", "--no-fund", *packages]
+    approve_install(
+        f"Install missing optional analyzer packages in {directory}. "
+        "npm may run package lifecycle scripts. PRKS manifests remain unchanged.",
+        [install], yes=yes,
+    )
+    local_tools_directory(root)
+    run(install, env, cwd=directory)
+    npm_tool(root, package, command, env)
+    if target == "dependencies" and not dependency_cruiser_ready(root, env):
+        raise MissingTool("The installed dependency-cruiser does not support both TypeScript and Vue.")
+
+
+def python_has_modules(python, modules, env):
+    probe = ("import importlib.util, sys; "
+             "sys.exit(0 if all(importlib.util.find_spec(m) is not None "
+             "for m in sys.argv[1:]) else 1)")
+    try:
+        run([python, "-I", "-c", probe, *modules], env, capture=True)
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode == 1:
+            return False
+        raise
+    return True
+
+
+def ensure_python_analyzer(repo, source, target, env, *, yes):
+    command = "pyreverse" if target == "uml" else "import-linter"
+    python = existing_project_python(repo)
+    modules = ["pylint"] if target == "uml" else ["importlinter"]
+    if target == "explore":
+        modules += ["fastapi", "uvicorn"]
+    # Reuse a callable tool in the existing project environment or on PATH.
+    # Explorer also needs its extra web dependencies in the interpreter.
+    installed = shutil.which(command, path=env["PATH"])
+    if installed and target != "explore":
+        return
+    if installed and target == "explore":
+        interpreter = python or Path(sys.executable)
+        if (Path(installed).parent.resolve() == interpreter.parent.resolve()
+                and python_has_modules(interpreter, modules, env)):
+            return
+    venv = repo / ".venv"
+    if linked_path(venv):
+        raise MissingTool(f"Refusing to install into linked virtual environment {venv}.")
+    if python is None and venv.exists():
+        raise MissingTool(f"Existing {venv} is not a usable virtual environment; repair it first.")
+    destination = python or project_python(repo)
+    if target == "uml":
+        requirement = f"pylint=={PYLINT_PIN}"
+    else:
+        constraints = (source / "requirements-dev.txt").read_text(encoding="utf-8")
+        match = re.search(r"(?m)^import-linter==([0-9.]+)$", constraints)
+        if not match:
+            raise VizError("No exact Import Linter pin in committed requirements-dev.txt.")
+        requirement = f"import-linter{'[ui]' if target == 'explore' else ''}=={match[1]}"
+    uv = shutil.which("uv", path=env["PATH"])
+    create = []
+    if python is None:
+        create = ([uv, "venv", "--python", sys.executable, venv] if uv else
+                  [sys.executable, "-m", "venv", venv])
+    if uv:
+        install = [uv, "pip", "install", "--python", destination]
+    else:
+        if python is not None and not python_has_modules(python, ["pip"], env):
+            raise MissingTool("The project virtual environment has no pip. Install uv or enable pip first.")
+        install = [destination, "-m", "pip", "install"]
+    install += ["-c", source / "requirements.txt", "-c", source / "requirements-dev.txt",
+                requirement]
+    approve_install(
+        f"Install {requirement} into {venv}, constrained by the committed PRKS requirements. "
+        "This may change installed dependencies inside that virtual environment only.",
+        ([create] if create else []) + [install], yes=yes,
+    )
+    if create:
+        run(create, env, cwd=repo)
+    run(install, env, cwd=repo)
+    # A newly created .venv must also be visible to the current launcher.
+    env["PATH"] = os.pathsep.join([str(destination.parent), env["PATH"]])
+    executable(command, env)
+    if not python_has_modules(destination, modules, env):
+        raise MissingTool(f"The installation did not provide {', '.join(modules)}.")
+
+
+def prepare_target(repo, root, source, target, env, *, yes=False):
+    """Resolve only the prerequisites for the requested action."""
+    if target in {"schema", "backend-dependencies", "uml"}:
+        executable("dot", env)
+    if target == "structurizr":
+        ensure_structurizr(root, env, yes=yes)
+    elif target in {"codecharta", "dependencies"}:
+        ensure_npm_analyzer(root, source, target, env, yes=yes)
+    elif target in {"backend-dependencies", "uml", "explore"}:
+        ensure_python_analyzer(repo, source, target, env, yes=yes)
+    elif target == "swagger":
+        try:
+            swagger_assets(repo, source)
+        except MissingTool:
+            install_existing_npm(repo, source, Path("tools/frontend-vendor"), env, yes=yes)
+            swagger_assets(repo, source)
+    elif target == "storybook":
+        executable("node", env)
+        executable("npm", env)
+        require_same_manifests(repo, source, Path("frontend-app"))
+        manifest = json.loads((source / "frontend-app/package.json").read_text(encoding="utf-8"))
+        storybook = repo / "frontend-app/node_modules/storybook/package.json"
+        if not storybook.is_file() or json.loads(storybook.read_text(
+            encoding="utf-8"
+        )).get("version") != manifest["devDependencies"]["storybook"]:
+            install_existing_npm(repo, source, Path("frontend-app"), env, yes=yes)
+    elif target == "gource":
+        executable("gource", env)
+
+
+def setup(repo, root, env, target, *, yes=False):
+    selected = SETUP_TARGETS if target == "all" else (target,)
+    unavailable = []
+    with source_snapshot(repo, env) as (source, _, _):
+        for name in selected:
+            try:
+                prepare_target(repo, root, source, name, env, yes=yes)
+            except MissingTool as exc:
+                unavailable.append(name)
+                print(f"{name}: {exc}", file=sys.stderr)
+            else:
+                print(f"{name}: prerequisites available")
+    if unavailable:
+        raise MissingTool("Unavailable optional tools: " + ", ".join(unavailable))
 
 
 def java_command(root, env):
@@ -491,18 +794,14 @@ def storybook_modules(modules: Path, link: Path, env):
             link.unlink()
 
 
-def launch_source_viewer(repo, command, env):
+def launch_source_viewer(repo, command, env, *, yes=False):
     # These viewers remain in the foreground; closing the command cleans up
     # the disposable source snapshot. They do not run the PRKS server.
-    if command == "explore":
-        tool = executable("import-linter", env)
-    elif command == "gource":
-        tool = executable("gource", env)
-    elif command == "storybook":
-        tool = executable("npm", env)
-    else:
-        raise VizError(f"Unknown source viewer: {command}")
     with source_snapshot(repo, env) as (source, sha, tracked):
+        with update_lock(repo / ".repo-viz"):
+            prepare_target(repo, repo / ".repo-viz", source, command, env, yes=yes)
+        tool = executable({"explore": "import-linter", "gource": "gource",
+                           "storybook": "npm"}[command], env)
         print(f"{command}: source revision {sha[:12]}", flush=True)
         if command == "explore":
             with tempfile.TemporaryDirectory(prefix="prks-import-explorer-") as scratch:
@@ -550,7 +849,8 @@ def launch_swagger(root, env):
     serve_static(directory, 8093, "Read-only Swagger UI", env)
 
 
-def generate(root, source, stage, sha, tracked, target, env):
+def generate(root, source, stage, sha, tracked, target, env, *, yes=False):
+    prepare_target(root.parent, root, source, target, env, yes=yes)
     if target == "structurizr":
         command = java_command(root, env)
         render_model(source, stage, sha, tracked)
@@ -648,8 +948,12 @@ def latest_report(reports: Path, target: str) -> Path | None:
     if not RUN_ID.fullmatch(name):
         raise VizError(f"Invalid report pointer: {pointer}")
     report = directory / "revisions" / name
-    if report.resolve() != report or not report.is_dir():
-        raise VizError(f"Missing or linked report revision: {report}")
+    if report.resolve() != report or linked_path(report):
+        raise VizError(f"Linked report revision: {report}")
+    if not report.exists():
+        return None
+    if not report.is_dir():
+        raise VizError(f"Not a report directory: {report}")
     return report
 
 
@@ -664,39 +968,30 @@ def write_atomic(path: Path, content: str):
         temp.unlink(missing_ok=True)
 
 
-def write_index(reports):
-    parts = ['<!doctype html><html lang="en"><meta charset="utf-8">',
-             '<title>PRKS source visualization</title><h1>PRKS source visualization</h1>',
-             '<p>Each report has its own analyzed revision. Reports may differ when updated separately.</p>']
+def write_index(reports, head=None):
+    reports.mkdir(parents=True, exist_ok=True)
+    groups = {}
     for target in TOOLS:
         latest = latest_report(reports, target)
-        parts.append(f"<h2>{target}</h2>")
         if latest is None or not (latest / "revision.txt").is_file():
-            parts.append("<p>Not generated yet.</p>")
             continue
         sha = (latest / "revision.txt").read_text(encoding="utf-8").strip()
-        parts.append(f'<p>Revision <a href="{REPO}/commit/{html.escape(sha, quote=True)}">'
-                     f'{html.escape(sha)}</a></p><ul>')
-        for name, label in REPORT_LINKS[target]:
-            if (latest / name).is_file():
-                parts.append(f'<li><a href="{latest.relative_to(reports).as_posix()}/{name}">{html.escape(label)}</a></li>')
-        if target == "structurizr":
-            parts.append('<li>Run the serve command; open <a href="http://localhost:8092">Structurizr</a>.</li>')
-        if target == "swagger":
-            parts.append('<li>Run the swagger command; open <a href="http://localhost:8093">read-only Swagger UI</a>.</li>')
-        parts.append("</ul>")
-    parts.append("<h2>Interactive viewers</h2><p>Use explore for Import Linter Explorer, "
-                 "storybook for the existing component catalog, and gource for Git history.</p>")
-    parts.append("<p>Import graphs omit runtime globals and dynamic calls. C4 diagrams are maintained views, not an inferred call graph.</p></html>")
-    write_atomic(reports / "index.html", "\n".join(parts))
+        generated = datetime.strptime(latest.name.split("-", 1)[1], "%Y%m%dT%H%M%S%fZ")
+        groups[target] = {
+            "revision": sha,
+            "generated": generated.strftime("%d %b %Y, %H:%M UTC"),
+            "files": [(f"{latest.relative_to(reports).as_posix()}/{name}", label)
+                      for name, label in REPORT_LINKS[target] if (latest / name).is_file()],
+        }
+    write_atomic(reports / "index.html", render_dashboard(groups, head))
 
 
-def update(repo, root, env, target):
+def update(repo, root, env, target, *, yes=False):
     with source_snapshot(repo, env) as (source, sha, tracked):
-        publish_reports(root, source, sha, tracked, env, target)
+        publish_reports(root, source, sha, tracked, env, target, yes=yes)
 
 
-def publish_reports(root, source, sha, tracked, env, target):
+def publish_reports(root, source, sha, tracked, env, target, *, yes=False):
     reports = root / "reports"
     selected = TOOLS if target == "all" else (target,)
     run_id = sha[:12] + "-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
@@ -716,7 +1011,7 @@ def publish_reports(root, source, sha, tracked, env, target):
             stages.append((stage, revisions / run_id, latest))
             print(f"Generating {name} at {sha[:12]}...", flush=True)
             try:
-                generate(root, source, stage, sha, tracked, name, env)
+                generate(root, source, stage, sha, tracked, name, env, yes=yes)
             except MissingTool as exc:
                 if target != "all":
                     raise
@@ -729,12 +1024,42 @@ def publish_reports(root, source, sha, tracked, env, target):
         for stage, dest, latest in stages:
             stage.rename(dest)
             write_atomic(latest, run_id + "\n")
-        write_index(reports)
+        write_index(reports, sha)
         print(f"Reports: {reports / 'index.html'}")
     finally:
         for stage, _, _ in stages:
             if stage.exists():
                 shutil.rmtree(stage)
+
+
+def ensure_viewer_report(repo, root, env, target, *, yes=False):
+    """Offer generation or refresh, then use only a complete published report."""
+    reports = root / "reports"
+    required = {"structurizr": ("workspace.dsl", "revision.txt"),
+                "swagger": ("index.html", "openapi.json", "revision.txt", *SWAGGER_ASSETS,
+                            "swagger-init.js")}[target]
+    latest = latest_report(reports, target)
+    complete = latest is not None and all((latest / name).is_file() for name in required)
+    head = git_text(repo, env, "rev-parse", "HEAD")
+    revision = ((latest / "revision.txt").read_text(encoding="utf-8").strip()
+                if latest is not None and complete else "")
+    if not complete or revision != head:
+        reason = ("No complete report exists" if not complete else
+                  f"Report revision {revision[:12]} differs from HEAD {head[:12]}")
+        if confirm(f"{target}: {reason}. Generate at current HEAD before opening?", yes=yes):
+            with update_lock(root):
+                update(repo, root, env, target, yes=yes)
+            latest = latest_report(reports, target)
+            if latest is None or not all((latest / name).is_file() for name in required):
+                raise VizError(f"{target} generation did not publish a complete report.")
+            revision = (latest / "revision.txt").read_text(encoding="utf-8").strip()
+            if revision != git_text(repo, env, "rev-parse", "HEAD"):
+                print(f"HEAD changed during generation; opening {target} at {revision[:12]}.")
+        elif not complete:
+            raise MissingTool(f"No complete {target} report. Run update {target}, or authorize generation.")
+        else:
+            print(f"Opening the existing {target} report at {revision[:12]}; it is not current.")
+    return latest
 
 
 def interactive_command() -> list[str] | None:
@@ -754,6 +1079,7 @@ def interactive_command() -> list[str] | None:
         "13": ("Start offline Swagger UI", ["swagger"]),
         "14": ("Start Gource development history", ["gource"]),
         "15": ("Show command help", ["--help"]),
+        "16": ("Check or install optional tools", ["setup"]),
     }
     print("\nPRKS repository visualization\n")
     for number, (label, _) in choices.items():
@@ -774,7 +1100,11 @@ def interactive_command() -> list[str] | None:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--yes", action="store_true",
+                        help="authorize optional local installs and viewer report refreshes")
     commands = parser.add_subparsers(dest="command", required=True)
+    installer = commands.add_parser("setup", help="check tools and offer local installation")
+    installer.add_argument("target", nargs="?", choices=("all", *SETUP_TARGETS), default="all")
     refresh = commands.add_parser("update", help="generate all or one report")
     refresh.add_argument("target", nargs="?", choices=("all", *TOOLS), default="all")
     commands.add_parser("serve", help="view the latest validated Structurizr model on localhost:8092")
@@ -797,25 +1127,31 @@ def main(argv=None):
         raise VizError("The local visualization directory must not be a link.")
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     env = tool_env(root)
-    if args.command == "update":
+    if args.command == "setup":
         with update_lock(root):
-            update(REPO_ROOT, root, env, args.target)
+            setup(REPO_ROOT, root, env, args.target, yes=args.yes)
+    elif args.command == "update":
+        with update_lock(root):
+            update(REPO_ROOT, root, env, args.target, yes=args.yes)
     elif args.command == "serve":
-        workspace = latest_report(root / "reports", "structurizr")
-        if workspace is None or not (workspace / "workspace.dsl").is_file():
-            raise VizError("Generate the Structurizr report first.")
+        workspace = ensure_viewer_report(REPO_ROOT, root, env, "structurizr", yes=args.yes)
+        if workspace is None:
+            raise VizError("No Structurizr report selected.")
+        with update_lock(root):
+            ensure_structurizr(root, env, yes=args.yes)
         java, _, war = java_command(root, env)
         print("Structurizr: http://localhost:8092 (restart after regenerating the model)")
         run([java, "-Dserver.address=127.0.0.1", "-Dserver.port=8092",
              "-jar", war, "local", workspace.resolve()], env, timeout=None)
     elif args.command in ("explore", "storybook", "gource"):
-        launch_source_viewer(REPO_ROOT, args.command, env)
+        launch_source_viewer(REPO_ROOT, args.command, env, yes=args.yes)
     elif args.command == "swagger":
+        ensure_viewer_report(REPO_ROOT, root, env, "swagger", yes=args.yes)
         launch_swagger(root, env)
     else:
         index = root / "reports/index.html"
-        if not index.is_file():
-            raise VizError("Generate at least one report first.")
+        with update_lock(root):
+            write_index(root / "reports", git_text(REPO_ROOT, env, "rev-parse", "HEAD"))
         open_dashboard(index, env)
 
 
