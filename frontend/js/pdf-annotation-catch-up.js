@@ -437,7 +437,10 @@ export function createPdfAnnotationCatchUp(deps) {
                 window.prksPdfAnnotationSnapshotPredatesRuntime(
                     runtime, snapBody.canonical_annotation_set_revision)) {
                 // Read before an ACK this page already applied: read again.
+                // Markup stays read-only until a newer snapshot is projected,
+                // through failed reads too.
                 staleSnapshot = true;
+                runtime._annotationCatchUpBlocksMutation = true;
                 return;
             }
             if (!applyAnnotationSnapshotToRuntime(snapBody, 'DB', snapFence)) return;
@@ -508,14 +511,6 @@ export function createPdfAnnotationCatchUp(deps) {
                 runtime.annotationMutationAllowed = false;
                 runtime._annotationCatchUpBlocksMutation = true;
                 scheduleCatchUpProjectionRetry();
-            } else if (staleSnapshot && stillLive() &&
-                       (Number(runtime._annotationStaleSnapshotRetries) || 0) < STALE_SNAPSHOT_RETRY_LIMIT) {
-                // The retry projects the newer revision and unlocks; until
-                // then markup must not act on this older projection.
-                const staleViewer = liveAnnotationViewer();
-                if (staleViewer && typeof staleViewer.setMutationEnabled === 'function') {
-                    staleViewer.setMutationEnabled(false);
-                }
             } else if (userInputLocked && stillLive()) {
                 // Snapshot never accepted (fetch/apply failed): restore capability.
                 await unlockAfterCatchUp();

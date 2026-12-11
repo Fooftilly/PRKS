@@ -28,10 +28,13 @@ export function createPdfViewerReplacement(deps) {
     const SUPERSEDED = 'superseded';
 
     // The runtime outlives a setup. A retry flag set by an earlier setup's
-    // timer must not stop this setup from arming its own.
+    // timer must not stop this setup from arming its own, and that setup's
+    // spent attempts are not this one's.
     const retryOwner = {};
-    // The path whose cache seed is still in flight; its own remount follows.
-    let seedingPath = '';
+    let retryAttempts = 0;
+    // A path whose cache seed has not succeeded. Its seed's own remount
+    // follows; a failed seed fails the export, whose retry seeds again.
+    let unseededPath = '';
 
     function isCurrentTarget(path) {
         const want = prksManagedPdfApiPath(path);
@@ -83,12 +86,12 @@ export function createPdfViewerReplacement(deps) {
         lockViewerPendingCowRemount(want);
         if (runtime._cowRemountRetryScheduled === retryOwner) return;
         runtime._cowRemountRetryScheduled = retryOwner;
-        const attempt = Number(runtime._cowRemountRetryAttempt) || 0;
+        const attempt = retryAttempts;
         if (attempt >= 5) {
             runtime._cowRemountRetryScheduled = false;
             return;
         }
-        runtime._cowRemountRetryAttempt = attempt + 1;
+        retryAttempts = attempt + 1;
         const delay = Math.min(400 * Math.max(1, attempt + 1), 4000);
         setTimeout(function () {
             if (runtime._cowRemountRetryScheduled === retryOwner) runtime._cowRemountRetryScheduled = false;
@@ -97,15 +100,12 @@ export function createPdfViewerReplacement(deps) {
             // this timer; an export that rebound the viewer clears it.
             want = prksManagedPdfApiPath(runtime._cowRemountPendingPath);
             if (!want || !isCurrentTarget(want)) return;
-            if (seedingPath === want) {
-                scheduleCowViewerRemount(want);
-                return;
-            }
+            if (unseededPath === want) return;
             // Do NOT bail merely because a viewer exists — staging-first failure
             // keeps the old shared-URL viewer. Retry until the live viewer is
             // bound to the exclusive path.
             if (viewerBoundToManagedPath(want)) {
-                runtime._cowRemountRetryAttempt = 0;
+                retryAttempts = 0;
                 runtime._cowRemountPendingPath = '';
                 void Promise.resolve(deps.applyCapability()).catch(function () {});
                 return;
@@ -114,7 +114,7 @@ export function createPdfViewerReplacement(deps) {
                 const ok = await remountPdfViewerAfterCowRetarget(want);
                 if (!stillLive() || ok === SUPERSEDED) return;
                 if (ok) {
-                    runtime._cowRemountRetryAttempt = 0;
+                    retryAttempts = 0;
                     runtime._cowRemountPendingPath = '';
                     try {
                         await deps.restoreEffective({ paintList: true });
@@ -268,7 +268,8 @@ export function createPdfViewerReplacement(deps) {
         }
         runtime.viewerStoredExport = { viewer: exportViewer, path: path };
         runtime._cowRemountPendingPath = '';
-        runtime._cowRemountRetryAttempt = 0;
+        if (unseededPath === path) unseededPath = '';
+        retryAttempts = 0;
         return true;
     }
 
@@ -291,14 +292,12 @@ export function createPdfViewerReplacement(deps) {
         // may re-resolve. A failed put must stay retryable: do not remount
         // over a cache that still holds the previous generation.
         lockViewerPendingCowRemount(path);
-        seedingPath = path;
-        let seeded = false;
-        try {
-            seeded = await prksCacheManagedPdfBytes(path, buffer);
-        } finally {
-            if (seedingPath === path) seedingPath = '';
-        }
+        unseededPath = path;
+        const seeded = await prksCacheManagedPdfBytes(path, buffer);
         if (!seeded) throw new Error('PDF cache update failed');
+        if (unseededPath === path) unseededPath = '';
+        // Retries that waited for the seed are not spent on its remount.
+        retryAttempts = 0;
         if (!stillLive() || !isCurrentTarget(path)) return false;
         const remounted = await remountPdfViewerAfterCowRetarget(path);
         if (remounted === SUPERSEDED) return false;
@@ -306,7 +305,7 @@ export function createPdfViewerReplacement(deps) {
             scheduleCowViewerRemount(path);
             throw new Error('PDF_COW_REMOUNT_FAILED');
         }
-        runtime._cowRemountRetryAttempt = 0;
+        retryAttempts = 0;
         runtime._cowRemountPendingPath = '';
         return true;
     }

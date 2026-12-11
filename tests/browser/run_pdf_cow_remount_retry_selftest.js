@@ -142,7 +142,6 @@ async function aFailedMountRetriesWhileTheOldViewerLives() {
     assert.equal(h.runtime.viewer, newViewer);
     assert.equal(h.runtime.viewerFilePath, EXCLUSIVE);
     assert.equal(h.runtime._cowRemountPendingPath, '');
-    assert.equal(h.runtime._cowRemountRetryAttempt, 0);
     assert.equal(h.oldViewer.destroyCalls, 1);
     assert.deepEqual(h.oldViewer.listeners, [], 'the old viewer reports no more events');
     assert.equal(h.oldViewer.enabled.includes(true), false, 'the old viewer never unlocks');
@@ -271,6 +270,13 @@ async function aNewSetupArmsItsOwnRetry() {
     assert.equal(shared.runtime.viewerFilePath, EXCLUSIVE);
 }
 
+async function aNewSetupKeepsItsRetriesWhenAnEarlierOneSpentAll() {
+    const h = harness({ filePath: EXCLUSIVE, _cowRemountRetryAttempt: 5 }, () => makeViewer('late'));
+    h.replacement.scheduleRemount(EXCLUSIVE);
+    await untilRetried(h.calls, 1);
+    assert.equal(h.runtime.viewerFilePath, EXCLUSIVE, 'the retry runs');
+}
+
 async function aRetryWaitsForItsPathsCacheSeed() {
     let releaseSeed = null;
     const seeded = new Promise((resolve) => { releaseSeed = resolve; });
@@ -282,11 +288,32 @@ async function aRetryWaitsForItsPathsCacheSeed() {
         const replaced = h.replacement.replaceViewer(EXCLUSIVE, BYTES);
         await new Promise((resolve) => setTimeout(resolve, 600));
         assert.equal(h.calls.created.length, 0, 'no mount while the seed is in flight');
+        assert.equal(!!h.runtime._cowRemountRetryScheduled, false, 'waiting spends no further retries');
         releaseSeed();
         assert.equal(await replaced, true);
         assert.equal(h.calls.created.length, 1, 'the seed\'s own remount mounts once');
     } finally {
         delete global.prksOfflinePdfCacheName;
+    }
+}
+
+async function aFailedSeedMountsNothing() {
+    global.prksOfflinePdfCacheName = async () => 'prks-pdf';
+    global.caches = { open: async () => { throw new Error('no cache in this test'); } };
+    global.prksBrowserScope = { verify: async () => 'other' };
+    try {
+        const h = harness({ filePath: EXCLUSIVE }, () => makeViewer('exclusive'));
+        h.replacement.scheduleRemount(EXCLUSIVE);
+        await assert.rejects(h.replacement.replaceViewer(EXCLUSIVE, BYTES), /PDF cache update failed/);
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        assert.equal(h.calls.created.length, 0, 'the export retry seeds again before any mount');
+        assert.equal(h.runtime.viewer, h.oldViewer);
+        assert.equal(h.runtime.annotationMutationAllowed, false, 'markup stays locked');
+        assert.equal(h.runtime._cowRemountPendingPath, EXCLUSIVE);
+    } finally {
+        delete global.prksOfflinePdfCacheName;
+        delete global.caches;
+        delete global.prksBrowserScope;
     }
 }
 
@@ -324,7 +351,9 @@ async function aStoredExportRebindsOnlyTheViewerThatMadeIt() {
     await aRetryScheduledForAnOlderKeyMountsNothing();
     await aRetryOfAReplacedSetupMountsNothing();
     await aNewSetupArmsItsOwnRetry();
+    await aNewSetupKeepsItsRetriesWhenAnEarlierOneSpentAll();
     await aRetryWaitsForItsPathsCacheSeed();
+    await aFailedSeedMountsNothing();
     await aRemountOvertakenByASameKeyRebindKeepsTheViewer();
     await aStoredExportRebindsOnlyTheViewerThatMadeIt();
     console.log(`${checks} checks passed`);

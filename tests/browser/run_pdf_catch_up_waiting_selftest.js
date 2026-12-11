@@ -235,7 +235,7 @@ async function aStaleBaseFoundDuringTheDirtyCheckKeepsInputLocked() {
 }
 
 async function aSnapshotOlderThanAnAppliedAckKeepsInputLocked() {
-    const { ctx, viewer, reads, projected, ok } = projectingHarness();
+    const { ctx, viewer, reads, projected, retries, ok, failed } = projectingHarness();
     const staleRetries = [];
     ctx.scheduleStaleSnapshotCatchUp = () => { staleRetries.push(true); };
     ctx.window.prksPdfAnnotationSnapshotPredatesRuntime = () => true;
@@ -247,10 +247,17 @@ async function aSnapshotOlderThanAnAppliedAckKeepsInputLocked() {
     assert.equal(viewer.enabled.includes(true), false, 'input stays locked until the retry projects');
     assert.deepEqual(staleRetries, [true], 'a fresh read follows');
 
+    const failing = ctx.maybeCatchUpMaterialization();
+    await new Promise((resolve) => setImmediate(resolve));
+    reads[1](failed);
+    await failing;
+    assert.equal(viewer.enabled.includes(true), false, 'a failed read keeps input locked');
+    assert.equal(retries.length > 0, true, 'and another read is owed');
+
     ctx.window.prksPdfAnnotationSnapshotPredatesRuntime = () => false;
     const fresh = ctx.maybeCatchUpMaterialization();
     await new Promise((resolve) => setImmediate(resolve));
-    reads[1](ok(2));
+    reads[2](ok(2));
     await fresh;
     assert.deepEqual(projected, [2]);
     assert.equal(viewer.enabled[viewer.enabled.length - 1], true, 'the retry that projects unlocks');
