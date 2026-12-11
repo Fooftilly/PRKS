@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import redirect_stderr, redirect_stdout
 import io
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -130,11 +131,143 @@ class RepoVizTests(unittest.TestCase):
         self.assertEqual((self.root / "reports/codecharta/latest").resolve(), previous)
         self.assertTrue((previous / "revision.txt").is_file())
 
+    def test_all_skips_missing_optional_tools_and_publishes_available_reports(self):
+        self.init_source()
+        def generate(root, source, stage, sha, tracked, target, env):
+            if target != "schema":
+                raise repo_viz.MissingTool("fixture")
+            (stage / "revision.txt").write_text(sha)
+        with (
+            patch.object(repo_viz, "generate", side_effect=generate),
+            redirect_stderr(io.StringIO()) as errors,
+        ):
+            repo_viz.update(self.source, self.root, self.env, "all")
+        self.assertIn("Skipped uml", errors.getvalue())
+        self.assertTrue((self.root / "reports/schema/latest/revision.txt").is_file())
+        self.assertFalse((self.root / "reports/uml/latest").exists())
+        with patch.object(repo_viz, "generate", side_effect=repo_viz.MissingTool("fixture")):
+            with self.assertRaises(repo_viz.MissingTool):
+                repo_viz.update(self.source, self.root, self.env, "uml")
+
     def test_analysis_environment_does_not_forward_credentials(self):
         with patch.dict(os.environ, {"PRKS_DATABASE_URL": "synthetic", "GH_TOKEN": "synthetic"}):
             env = repo_viz.tool_env(self.root)
         self.assertNotIn("PRKS_DATABASE_URL", env)
         self.assertNotIn("GH_TOKEN", env)
+
+
+class RepoVizAdditionalReportsTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.repo = Path(temp.name).resolve()
+        self.source = self.repo / "source"
+        self.stage = self.repo / "stage"
+        self.source.mkdir()
+        self.stage.mkdir()
+        self.env = repo_viz.tool_env(self.repo / ".repo-viz")
+
+    def fixture_catalog(self):
+        return {
+            "format": 1,
+            "tables": {
+                "prks.works": {
+                    "columns": [{"name": "id", "type": "text", "not_null": True}],
+                    "constraints": {"works_pkey": "PRIMARY KEY (id)"},
+                },
+                "prks.assets": {
+                    "columns": [{"name": "work_id", "type": "text", "not_null": True}],
+                    "constraints": {
+                        "assets_work_fkey": "FOREIGN KEY (work_id) REFERENCES prks.works(id) ON DELETE CASCADE"
+                    },
+                },
+                "prks.roles_seq_seq": {"kind": "sequence"},
+            },
+        }
+
+    def test_catalog_graph_preserves_foreign_keys_and_excludes_sequences(self):
+        tables, edges = repo_viz.schema_entities(self.fixture_catalog())
+        self.assertEqual(set(tables), {"prks.works", "prks.assets"})
+        self.assertEqual(len(edges), 1)
+        self.assertEqual(edges[0][:3], ("prks.assets", "prks.works", "assets_work_fkey"))
+        graph = repo_viz.schema_dot(tables, edges, {"prks.assets"}, detail=True)
+        self.assertIn('"prks.assets" -> "prks.works"', graph)
+        self.assertIn("work_id: text NOT NULL", graph)
+        self.assertIn("assets_work_fkey", graph)
+        self.assertNotIn("roles_seq_seq", graph)
+        self.assertNotIn("work_id: text", repo_viz.schema_dot(tables, edges, set(tables), detail=False))
+
+    def test_unknown_foreign_key_target_is_not_silently_omitted(self):
+        catalog = self.fixture_catalog()
+        del catalog["tables"]["prks.works"]
+        with self.assertRaisesRegex(repo_viz.VizError, "Unsupported foreign-key"):
+            repo_viz.schema_entities(catalog)
+
+    def test_schema_report_renders_and_records_catalog_coverage(self):
+        snapshot = self.source / "backend/db/schema/snapshot.json"
+        snapshot.parent.mkdir(parents=True)
+        snapshot.write_text(json.dumps(self.fixture_catalog()), encoding="utf-8")
+        with (
+            patch.object(repo_viz, "executable", return_value="dot"),
+            patch.object(repo_viz, "run") as run,
+        ):
+            repo_viz.render_schema(self.source, self.stage, self.env)
+        overview = self.stage / "overview.dot"
+        self.assertIn('"prks.assets" -> "prks.works"', overview.read_text())
+        run.assert_any_call(["dot", "-Tsvg", overview, "-o", self.stage / "overview.svg"], self.env)
+        summary = json.loads((self.stage / "summary.json").read_text())
+        self.assertEqual((summary["tables"], summary["foreign_keys"]), (2, 1))
+        self.assertEqual(json.loads((self.stage / "schema.json").read_text()), self.fixture_catalog())
+
+    def test_swagger_reference_is_offline_and_uses_matching_existing_pin(self):
+        manifest = self.source / "tools/frontend-vendor/package.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(json.dumps({"dependencies": {"swagger-ui-dist": "1.0.0"}}))
+        assets = self.repo / "tools/frontend-vendor/node_modules/swagger-ui-dist"
+        assets.mkdir(parents=True)
+        (assets / "package.json").write_text('{"version": "1.0.0"}')
+        for name in repo_viz.SWAGGER_ASSETS:
+            (assets / name).write_text("fixture")
+        spec = self.source / "docs/api/openapi.json"
+        spec.parent.mkdir(parents=True)
+        spec.write_text(json.dumps({"openapi": "3.1.0", "paths": {"/api/fixture": {}}}))
+        repo_viz.render_swagger(self.repo, self.source, self.stage)
+        script = (self.stage / "swagger-init.js").read_text()
+        page = (self.stage / "index.html").read_text()
+        self.assertIn("supportedSubmitMethods: []", script)
+        self.assertIn("validatorUrl: null", script)
+        self.assertIn("queryConfigEnabled: false", script)
+        self.assertIn("connect-src 'none'", page)
+        self.assertIn("/api/fixture", script)
+        self.assertEqual((self.stage / "swagger-ui-bundle.js").read_text(), "fixture")
+        (assets / "package.json").write_text('{"version": "2.0.0"}')
+        with self.assertRaises(repo_viz.MissingTool):
+            repo_viz.swagger_assets(self.repo, self.source)
+
+    def test_backend_graph_commands_use_snapshot_import_path(self):
+        with (
+            patch.object(repo_viz, "executable", side_effect=lambda name, env: name),
+            patch.object(repo_viz, "run") as run,
+        ):
+            repo_viz.render_backend_dependencies(self.source, self.stage, self.env)
+        graph_calls = [call for call in run.call_args_list if call.args[0][0] == "import-linter"]
+        self.assertEqual([call.args[0][2] for call in graph_calls], ["backend", "backend.domain"])
+        for call in graph_calls:
+            self.assertEqual(call.args[1]["PYTHONPATH"], str(self.source))
+            self.assertEqual(call.args[1]["PYTHONDONTWRITEBYTECODE"], "1")
+
+    def test_swagger_viewer_serves_only_generated_directory_on_loopback(self):
+        root = self.repo / ".repo-viz"
+        directory = root / "reports/swagger/latest"
+        directory.mkdir(parents=True)
+        (directory / "index.html").write_text("fixture")
+        with patch.object(repo_viz, "run") as run:
+            repo_viz.launch_swagger(root, self.env)
+        run.assert_called_once_with(
+            [repo_viz.sys.executable, "-I", "-m", "http.server", "8093",
+             "--bind", "127.0.0.1", "--directory", directory.resolve()],
+            self.env, cwd=directory.resolve(), timeout=None,
+        )
 
 
 class RepoVizMenuTests(unittest.TestCase):
@@ -149,6 +282,8 @@ class RepoVizMenuTests(unittest.TestCase):
         for choice, target in (
             ("1", "all"), ("2", "codecharta"),
             ("3", "dependencies"), ("4", "structurizr"),
+            ("5", "backend-dependencies"), ("6", "schema"),
+            ("7", "uml"), ("8", "swagger"),
         ):
             with (
                 self.subTest(choice=choice),
@@ -169,7 +304,7 @@ class RepoVizMenuTests(unittest.TestCase):
         index.write_text("fixture", encoding="utf-8")
         (workspace / "workspace.dsl").write_text("fixture", encoding="utf-8")
         war = self.root / "tools/structurizr.war"
-        for choice in ("5", "6"):
+        for choice in ("9", "10"):
             with (
                 self.subTest(choice=choice),
                 patch.object(repo_viz, "REPO_ROOT", self.repo),
@@ -182,7 +317,7 @@ class RepoVizMenuTests(unittest.TestCase):
                 redirect_stdout(io.StringIO()),
             ):
                 repo_viz.main([])
-                if choice == "5":
+                if choice == "9":
                     run.assert_called_once_with(["xdg-open", index], self.env)
                 else:
                     run.assert_called_once_with(
@@ -191,11 +326,35 @@ class RepoVizMenuTests(unittest.TestCase):
                         self.env, timeout=None,
                     )
 
+    def test_menu_dispatches_additional_viewers(self):
+        for choice, command in (("11", "explore"), ("12", "storybook"), ("14", "gource")):
+            with (
+                self.subTest(choice=choice),
+                patch.object(repo_viz, "REPO_ROOT", self.repo),
+                patch.object(repo_viz.sys.stdin, "isatty", return_value=True),
+                patch("builtins.input", return_value=choice),
+                patch.object(repo_viz, "tool_env", return_value=self.env),
+                patch.object(repo_viz, "launch_source_viewer") as viewer,
+                redirect_stdout(io.StringIO()),
+            ):
+                repo_viz.main([])
+                viewer.assert_called_once_with(self.repo, command, self.env)
+        with (
+            patch.object(repo_viz, "REPO_ROOT", self.repo),
+            patch.object(repo_viz.sys.stdin, "isatty", return_value=True),
+            patch("builtins.input", return_value="13"),
+            patch.object(repo_viz, "tool_env", return_value=self.env),
+            patch.object(repo_viz, "launch_swagger") as viewer,
+            redirect_stdout(io.StringIO()),
+        ):
+            repo_viz.main([])
+            viewer.assert_called_once_with(self.root, self.env)
+
     def test_invalid_choices_are_reprompted_before_dispatch(self):
         with (
             patch.object(repo_viz, "REPO_ROOT", self.repo),
             patch.object(repo_viz.sys.stdin, "isatty", return_value=True),
-            patch("builtins.input", side_effect=["", "8", "invalid", " 2 "]) as prompt,
+            patch("builtins.input", side_effect=["", "16", "invalid", " 2 "]) as prompt,
             patch.object(repo_viz, "tool_env", return_value=self.env),
             patch.object(repo_viz, "update") as update,
             redirect_stdout(io.StringIO()) as output,
@@ -223,7 +382,7 @@ class RepoVizMenuTests(unittest.TestCase):
                 self.subTest(args=args),
                 patch.object(repo_viz, "REPO_ROOT", self.repo),
                 patch.object(repo_viz.sys.stdin, "isatty", return_value=True),
-                patch("builtins.input", return_value="7") as prompt,
+                patch("builtins.input", return_value="15") as prompt,
                 redirect_stdout(io.StringIO()) as output,
                 self.assertRaises(SystemExit) as exc,
             ):

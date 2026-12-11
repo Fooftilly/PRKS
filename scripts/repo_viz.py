@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import fcntl
 import gzip
+import hashlib
 import html
 import json
 import os
@@ -21,7 +22,7 @@ import tempfile
 REPO = "https://github.com/Fooftilly/PRKS"
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MODEL = Path("docs/architecture/structurizr")
-TOOLS = ("codecharta", "dependencies", "structurizr")
+TOOLS = ("codecharta", "dependencies", "structurizr", "backend-dependencies", "schema", "uml", "swagger")
 SOURCE_LINK = re.compile(
     r"https://github\.com/Fooftilly/PRKS/(blob|tree)/@REVISION@/([^\s\"()#]+)"
 )
@@ -30,6 +31,10 @@ TIMEOUT = 1200
 
 class VizError(Exception):
     pass
+
+
+class MissingTool(VizError):
+    """An optional tool or its installed assets are unavailable."""
 
 
 def tool_env(root: Path) -> dict[str, str]:
@@ -41,7 +46,7 @@ def tool_env(root: Path) -> dict[str, str]:
         "XDG_RUNTIME_DIR",
     }}
     java_home = Path(env.get("JAVA_HOME", "/usr/lib/jvm/java-25-openjdk"))
-    paths = [str(root / "tools/node_modules/.bin")]
+    paths = [str(root / "tools/node_modules/.bin"), str(Path(sys.executable).parent)]
     if (java_home / "bin/java").is_file():
         env["JAVA_HOME"] = str(java_home)
         paths.append(str(java_home / "bin"))
@@ -65,7 +70,7 @@ def run(args, env, *, cwd=None, capture=False, output=None,
 def executable(name, env):
     path = shutil.which(name, path=env["PATH"])
     if not path:
-        raise VizError(f"Missing {name}; see the optional visualization setup guide.")
+        raise MissingTool(f"Missing {name}; see the optional visualization setup guide.")
     return path
 
 
@@ -189,8 +194,256 @@ def render_model(source, stage, sha, tracked):
 def java_command(root, env):
     war = root / "tools/structurizr.war"
     if not war.is_file():
-        raise VizError(f"Missing {war}; see the setup guide.")
+        raise MissingTool(f"Missing {war}; see the setup guide.")
     return [executable("java", env), "-jar", war]
+
+
+# The catalog is the checked-in normalized PostgreSQL schema, not a live DB.
+# Sequences appear in its tables map too; they are not entities.
+SCHEMA_GROUPS = {
+    "identity": r"^(instance|users$|libraries$|library_|sessions$|devices$|login_|bootstrap_)",
+    "works-assets": r"^(works$|assets$|manifestation|duplicate_|publisher|citation_style)",
+    "people": r"^(person|roles$)",
+    "organization": r"^(folder|tag|playlist|saved_view|work_tags$)",
+    "research": r"^(argument|concept|position|research_|passage|work_notes$)",
+    "documents": r"^(annotation|asset_page_labels$|processing_|remote_images$|object_cleanup)",
+    "sync-jobs-recovery": r"^(sync_|entity_revisions$|request_outcomes$|jobs$|backup_|restore_|schema_migrations$)",
+}
+FOREIGN_KEY = re.compile(r"^FOREIGN KEY \(([^)]+)\) REFERENCES ([a-z_][a-z_0-9]*\.[a-z_][a-z_0-9]*)\(([^)]+)\)")
+UML_PACKAGES = {
+    "web": "backend.web",
+    "identity": "backend.domain.identity",
+    "storage": "backend.storage",
+    "sync": "backend.sync",
+    "pdf": "backend.pdf",
+}
+BACKEND_PACKAGES = {"backend": "backend", "domain": "backend.domain"}
+
+
+def schema_entities(catalog):
+    if catalog.get("format") != 1 or not isinstance(catalog.get("tables"), dict):
+        raise VizError("Unsupported PostgreSQL catalog snapshot format.")
+    tables = {}
+    for name, table in catalog["tables"].items():
+        if table.get("kind") == "sequence":
+            continue
+        if not isinstance(table.get("columns"), list) or not isinstance(table.get("constraints"), dict):
+            raise VizError(f"Incomplete catalog table: {name}")
+        tables[name] = table
+    if not tables:
+        raise VizError("Empty PostgreSQL catalog snapshot.")
+    edges = []
+    for name, table in sorted(tables.items()):
+        for constraint, definition in sorted(table["constraints"].items()):
+            if not definition.startswith("FOREIGN KEY"):
+                continue
+            match = FOREIGN_KEY.match(definition)
+            if match is None or match[2] not in tables:
+                raise VizError(f"Unsupported foreign-key definition: {name}.{constraint}")
+            edges.append((name, match[2], constraint, definition))
+    return tables, edges
+
+
+def schema_dot(tables, edges, seeds, *, detail):
+    # Focused views add referenced neighbors, not every table referring to a
+    # shared Library or identity table. The overview includes all constraints.
+    visible = set(seeds)
+    visible.update(dst for src, dst, _, _ in edges if src in seeds)
+    lines = [
+        "digraph schema {",
+        'graph [rankdir=LR, bgcolor="white", overlap=false, splines=polyline];',
+        'node [fontname="sans-serif", shape=plain];',
+        'edge [fontname="sans-serif", fontsize=9, color="#64748b"];',
+    ]
+    for name in sorted(visible):
+        table = tables[name]
+        columns = table["columns"]
+        color = "#dbeafe" if name.startswith("prks.") else "#dcfce7"
+        if name not in seeds:
+            color = "#e5e7eb"
+        label = [
+            '<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4">',
+            f'<TR><TD BGCOLOR="{color}"><B>{html.escape(name)}</B></TD></TR>',
+        ]
+        if detail:
+            for col in columns:
+                field = html.escape(col["name"])
+                kind = html.escape(col["type"])
+                required = " NOT NULL" if col["not_null"] else ""
+                label.append(f'<TR><TD ALIGN="LEFT">{field}: {kind}{required}</TD></TR>')
+        label.append("</TABLE>")
+        lines.append(f"{json.dumps(name)} [label=<{''.join(label)}>];")
+    for src, dst, constraint, definition in edges:
+        if src in visible and dst in visible and (src in seeds or dst in seeds):
+            tooltip = json.dumps(f"{constraint}: {definition}", ensure_ascii=False)
+            label = f", label={json.dumps(constraint)}" if detail else ""
+            lines.append(f"{json.dumps(src)} -> {json.dumps(dst)} [tooltip={tooltip}{label}];")
+    return "\n".join([*lines, "}"]) + "\n"
+
+
+def render_schema(source, stage, env):
+    dot = executable("dot", env)
+    snapshot = source / "backend/db/schema/snapshot.json"
+    catalog = json.loads(snapshot.read_text(encoding="utf-8"))
+    tables, edges = schema_entities(catalog)
+    views = {"overview": set(tables), "derived": {name for name in tables if name.startswith("derived.")}}
+    for group, pattern in SCHEMA_GROUPS.items():
+        views[group] = {name for name in tables if name.startswith("prks.")
+                        and re.match(pattern, name.split(".", 1)[1])}
+    for name, seeds in views.items():
+        if not seeds:
+            continue
+        dot_path = stage / f"{name}.dot"
+        dot_path.write_text(schema_dot(tables, edges, seeds, detail=name != "overview"), encoding="utf-8")
+        run([dot, "-Tsvg", dot_path, "-o", stage / f"{name}.svg"], env)
+    shutil.copyfile(snapshot, stage / "schema.json")
+    (stage / "summary.json").write_text(json.dumps({
+        "tables": len(tables), "foreign_keys": len(edges),
+        "views": {name: sorted(seeds) for name, seeds in views.items() if seeds},
+        "note": "Arrows are catalog foreign keys, not inferred relationships. Sequences are excluded.",
+    }, indent=2) + "\n", encoding="utf-8")
+
+
+def python_source_env(source, env):
+    # Import analysis resolves the snapshot, never a dirty backend on PYTHONPATH.
+    return {**env, "PYTHONPATH": str(source), "PYTHONDONTWRITEBYTECODE": "1"}
+
+
+def render_backend_dependencies(source, stage, env):
+    linter = executable("import-linter", env)
+    dot = executable("dot", env)
+    with tempfile.TemporaryDirectory(prefix="prks-import-graph-") as scratch:
+        for name, package in BACKEND_PACKAGES.items():
+            output = stage / f"{name}.dot"
+            run([linter, "drawgraph", package, "--show-import-totals",
+                 "--show-module-counts", "--show-cycle-breakers"],
+                python_source_env(source, env), cwd=scratch, output=output)
+            run([dot, "-Tsvg", output, "-o", stage / f"{name}.svg"], env)
+
+
+def render_uml(source, stage, env):
+    pyreverse = executable("pyreverse", env)
+    executable("dot", env)
+    with tempfile.TemporaryDirectory(prefix="prks-pyreverse-") as scratch:
+        for name, package in UML_PACKAGES.items():
+            folder = source / package.replace(".", "/")
+            if not folder.is_dir():
+                raise VizError(f"Missing UML source package: {package}")
+            run([pyreverse, "--output", "svg", "--output-directory", stage,
+                 "--project", name, "--module-names=y", "--colorized",
+                 "--source-roots", source, folder],
+                python_source_env(source, env), cwd=scratch)
+            for kind in ("classes", "packages"):
+                path = stage / f"{kind}_{name}.svg"
+                if not path.is_file() or not path.stat().st_size:
+                    raise VizError(f"Pyreverse did not produce {path.name}")
+
+
+SWAGGER_ASSETS = ("swagger-ui-bundle.js", "swagger-ui.css",
+                  "swagger-ui-bundle.js.LICENSE.txt", "NOTICE")
+
+
+def swagger_assets(repo, source):
+    pin = json.loads((source / "tools/frontend-vendor/package.json").read_text(
+        encoding="utf-8"))["dependencies"]["swagger-ui-dist"]
+    installed = repo / "tools/frontend-vendor/node_modules/swagger-ui-dist"
+    if (installed / "package.json").is_file():
+        version = json.loads((installed / "package.json").read_text(encoding="utf-8"))["version"]
+        if version == pin and all((installed / name).is_file() for name in SWAGGER_ASSETS):
+            return installed
+    # Packaged assets may exist even when npm dependencies have been removed.
+    # PRKS's existing vendor build records the exact version and both hashes.
+    built = repo / "frontend/vendor/swagger-ui"
+    if (built / "VERSION").is_file():
+        lines = (built / "VERSION").read_text(encoding="utf-8").splitlines()
+        if lines and lines[0] == pin and all((built / name).is_file() for name in SWAGGER_ASSETS):
+            for name, prefix in (("swagger-ui-bundle.js", "sha256-js: "),
+                                 ("swagger-ui.css", "sha256-css: ")):
+                digest = hashlib.sha256((built / name).read_bytes()).hexdigest()
+                if prefix + digest not in lines:
+                    break
+            else:
+                return built
+    raise MissingTool("Matching Swagger UI assets are unavailable; install the existing frontend vendor lockfile.")
+
+
+def render_swagger(repo, source, stage):
+    assets = swagger_assets(repo, source)
+    for name in SWAGGER_ASSETS:
+        shutil.copyfile(assets / name, stage / name)
+    for name in ("LICENSE", "LICENSE.md", "LICENSE.txt", "license"):
+        if (assets / name).is_file():
+            shutil.copyfile(assets / name, stage / "LICENSE")
+            break
+    spec = json.loads((source / "docs/api/openapi.json").read_text(encoding="utf-8"))
+    if not spec.get("openapi") or not isinstance(spec.get("paths"), dict):
+        raise VizError("Invalid checked-in OpenAPI document.")
+    # Keep data in an external script. Do not fetch an API, a remote
+    # validator, or a spec from the running application.
+    (stage / "openapi.json").write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
+    (stage / "swagger-init.js").write_text(
+        "window.SwaggerUIBundle({dom_id: '#swagger-ui', spec: JSON.parse("
+        + json.dumps(json.dumps(spec)) + "), deepLinking: true, validatorUrl: null, "
+        "supportedSubmitMethods: [], persistAuthorization: false, queryConfigEnabled: false});\n",
+        encoding="utf-8",
+    )
+    (stage / "index.html").write_text(
+        """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>PRKS offline API reference</title>
+<link rel="stylesheet" href="swagger-ui.css"></head><body>
+<h1>PRKS API reference (read-only snapshot)</h1>
+<p>Request execution is disabled. This viewer does not connect to a PRKS instance.</p>
+<div id="swagger-ui"></div><script src="swagger-ui-bundle.js"></script>
+<script src="swagger-init.js"></script></body></html>
+""", encoding="utf-8",
+    )
+
+
+def launch_source_viewer(repo, command, env):
+    # These viewers remain in the foreground; closing the command cleans up
+    # the disposable source snapshot. They do not run the PRKS server.
+    if command == "explore":
+        tool = executable("import-linter", env)
+    elif command == "gource":
+        tool = executable("gource", env)
+    elif command == "storybook":
+        tool = executable("npm", env)
+    else:
+        raise VizError(f"Unknown source viewer: {command}")
+    with source_snapshot(repo, env) as (source, sha, tracked):
+        print(f"{command}: source revision {sha[:12]}", flush=True)
+        if command == "explore":
+            with tempfile.TemporaryDirectory(prefix="prks-import-explorer-") as scratch:
+                run([tool, "explore", "backend"], python_source_env(source, env),
+                    cwd=scratch, timeout=None)
+        elif command == "gource":
+            run([tool, "--path", source], env, cwd=source, timeout=None)
+        else:
+            front = source / "frontend-app"
+            existing = repo / "frontend-app"
+            modules = existing / "node_modules"
+            if not (modules / ".bin/storybook").is_file():
+                raise MissingTool("Run npm ci in frontend-app to install the existing Storybook dependencies.")
+            if (front / "package-lock.json").read_bytes() != (existing / "package-lock.json").read_bytes():
+                raise VizError("Frontend lockfile differs from committed HEAD. Select the matching revision first.")
+            # Use the existing installed dependency island, not working-tree
+            # frontend sources. Vite may write its normal dependency caches.
+            (front / "node_modules").symlink_to(modules.resolve(), target_is_directory=True)
+            print("Storybook: http://localhost:6006", flush=True)
+            run([tool, "run", "storybook", "--", "--host", "127.0.0.1"], env,
+                cwd=front, timeout=None)
+
+
+def launch_swagger(root, env):
+    directory = root / "reports/swagger/latest"
+    if not (directory / "index.html").is_file():
+        raise VizError("Generate the Swagger report first (update swagger).")
+    print("Read-only Swagger UI: http://localhost:8093", flush=True)
+    run([sys.executable, "-I", "-m", "http.server", "8093",
+         "--bind", "127.0.0.1", "--directory", directory.resolve()],
+        env, cwd=directory.resolve(), timeout=None)
 
 
 def generate(root, source, stage, sha, tracked, target, env):
@@ -235,6 +488,14 @@ def generate(root, source, stage, sha, tracked, target, env):
         for path in stage.iterdir():
             if path.is_file() and not path.stat().st_size:
                 raise VizError(f"Empty dependency report: {path.name}")
+    elif target == "backend-dependencies":
+        render_backend_dependencies(source, stage, env)
+    elif target == "schema":
+        render_schema(source, stage, env)
+    elif target == "uml":
+        render_uml(source, stage, env)
+    elif target == "swagger":
+        render_swagger(root.parent, source, stage)
     else:
         raise VizError(f"Unknown report: {target}")
     (stage / "revision.txt").write_text(sha + "\n", encoding="utf-8")
@@ -251,6 +512,22 @@ REPORT_LINKS = {
         ("vue-dependencies.json", "Raw import graph"),
     ],
     "structurizr": [],
+    "backend-dependencies": [
+        ("backend.svg", "Backend package imports"),
+        ("domain.svg", "Domain package imports"),
+    ],
+    "schema": [
+        ("overview.svg", "Database foreign-key overview"),
+        *[(f"{name}.svg", name.replace("-", " ").title()) for name in SCHEMA_GROUPS],
+        ("derived.svg", "Derived tables"),
+        ("summary.json", "Schema summary and diagram coverage"),
+        ("schema.json", "Full catalog snapshot"),
+    ],
+    "uml": [
+        (f"{kind}_{name}.svg", f"{name.title()} {kind}")
+        for name in UML_PACKAGES for kind in ("classes", "packages")
+    ],
+    "swagger": [("openapi.json", "OpenAPI contract")],
 }
 
 
@@ -269,10 +546,15 @@ def write_index(reports):
         parts.append(f'<p>Revision <a href="{REPO}/commit/{html.escape(sha, quote=True)}">'
                      f'{html.escape(sha)}</a></p><ul>')
         for name, label in REPORT_LINKS[target]:
-            parts.append(f'<li><a href="{target}/latest/{name}">{html.escape(label)}</a></li>')
+            if (latest / name).is_file():
+                parts.append(f'<li><a href="{target}/latest/{name}">{html.escape(label)}</a></li>')
         if target == "structurizr":
             parts.append('<li>Run the serve command; open <a href="http://localhost:8092">Structurizr</a>.</li>')
+        if target == "swagger":
+            parts.append('<li>Run the swagger command; open <a href="http://localhost:8093">read-only Swagger UI</a>.</li>')
         parts.append("</ul>")
+    parts.append("<h2>Interactive viewers</h2><p>Use explore for Import Linter Explorer, "
+                 "storybook for the existing component catalog, and gource for Git history.</p>")
     parts.append("<p>Import graphs omit runtime globals and dynamic calls. C4 diagrams are maintained views, not an inferred call graph.</p></html>")
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=reports,
                                      prefix=".index-", delete=False) as stream:
@@ -306,7 +588,16 @@ def publish_reports(root, source, sha, tracked, env, target):
             stage = Path(tempfile.mkdtemp(prefix=".build-", dir=revisions))
             stages.append((stage, revisions / run_id, latest))
             print(f"Generating {name} at {sha[:12]}...", flush=True)
-            generate(root, source, stage, sha, tracked, name, env)
+            try:
+                generate(root, source, stage, sha, tracked, name, env)
+            except MissingTool as exc:
+                if target != "all":
+                    raise
+                print(f"Skipped {name}: {exc}", file=sys.stderr)
+                shutil.rmtree(stage)
+                stages.pop()
+        if not stages:
+            raise VizError("No report generated; install at least one optional tool.")
         check_snapshot(source, sha, env, tracked)
         for stage, dest, latest in stages:
             stage.rename(dest)
@@ -330,9 +621,17 @@ def interactive_command() -> list[str] | None:
         "2": ("Generate or update CodeCharta", ["update", "codecharta"]),
         "3": ("Generate or update dependency graphs", ["update", "dependencies"]),
         "4": ("Generate or update Structurizr", ["update", "structurizr"]),
-        "5": ("Open report dashboard", ["open"]),
-        "6": ("Start Structurizr viewer", ["serve"]),
-        "7": ("Show command help", ["--help"]),
+        "5": ("Generate backend import graphs", ["update", "backend-dependencies"]),
+        "6": ("Generate database relationship diagrams", ["update", "schema"]),
+        "7": ("Generate Python UML diagrams", ["update", "uml"]),
+        "8": ("Generate offline Swagger reference", ["update", "swagger"]),
+        "9": ("Open report dashboard", ["open"]),
+        "10": ("Start Structurizr viewer", ["serve"]),
+        "11": ("Start Import Linter Explorer", ["explore"]),
+        "12": ("Start Storybook", ["storybook"]),
+        "13": ("Start offline Swagger UI", ["swagger"]),
+        "14": ("Start Gource development history", ["gource"]),
+        "15": ("Show command help", ["--help"]),
     }
     print("\nPRKS repository visualization\n")
     for number, (label, _) in choices.items():
@@ -348,7 +647,7 @@ def interactive_command() -> list[str] | None:
             return None
         if choice in choices:
             return choices[choice][1]
-        print("Invalid selection. Enter a number from 0 to 7.")
+        print(f"Invalid selection. Enter a number from 0 to {len(choices)}.")
 
 
 def main(argv=None):
@@ -358,6 +657,10 @@ def main(argv=None):
     refresh.add_argument("target", nargs="?", choices=("all", *TOOLS), default="all")
     commands.add_parser("serve", help="view the latest validated Structurizr model on localhost:8092")
     commands.add_parser("open", help="open the report index")
+    commands.add_parser("explore", help="explore backend imports in a local browser")
+    commands.add_parser("storybook", help="start the existing component catalog on localhost:6006")
+    commands.add_parser("swagger", help="serve generated offline API reference on localhost:8093")
+    commands.add_parser("gource", help="animate the analyzed Git history")
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv:
         if not sys.stdin.isatty():
@@ -387,6 +690,10 @@ def main(argv=None):
         print("Structurizr: http://localhost:8092 (restart after regenerating the model)")
         run([java, "-Dserver.address=127.0.0.1", "-Dserver.port=8092",
              "-jar", war, "local", workspace.resolve()], env, timeout=None)
+    elif args.command in ("explore", "storybook", "gource"):
+        launch_source_viewer(REPO_ROOT, args.command, env)
+    elif args.command == "swagger":
+        launch_swagger(root, env)
     else:
         index = root / "reports/index.html"
         if not index.is_file():
