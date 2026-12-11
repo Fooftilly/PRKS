@@ -509,6 +509,40 @@ class RepoVizMenuTests(unittest.TestCase):
                 )
                 self.assertEqual(prompt.call_count, 0 if expected else 1)
 
+    def test_native_check_reports_every_missing_tool_without_writes_or_prompts(self):
+        with (
+            patch.object(repo_viz, "REPO_ROOT", self.repo),
+            patch.object(repo_viz.shutil, "which", return_value=None),
+            patch.object(repo_viz.subprocess, "run") as run,
+            patch("builtins.input") as prompt,
+            patch.object(repo_viz, "source_snapshot") as snapshot,
+            patch.object(repo_viz, "update_lock") as lock,
+            redirect_stdout(io.StringIO()) as output,
+            self.assertRaises(repo_viz.MissingTool) as error,
+        ):
+            repo_viz.main(["--yes", "check"])
+        for name in repo_viz.NATIVE_ROLES:
+            self.assertIn(f"{name}: UNAVAILABLE", output.getvalue())
+            self.assertIn(name, str(error.exception))
+        run.assert_not_called()
+        prompt.assert_not_called()
+        snapshot.assert_not_called()
+        lock.assert_not_called()
+        self.assertFalse(self.root.exists())
+
+    def test_native_check_menu_dispatches_without_creating_local_directory(self):
+        with (
+            patch.object(repo_viz, "REPO_ROOT", self.repo),
+            patch.object(repo_viz.sys.stdin, "isatty", return_value=True),
+            patch("builtins.input", return_value="17"),
+            patch.object(repo_viz, "tool_env", return_value=self.env),
+            patch.object(repo_viz, "check_native") as check,
+            redirect_stdout(io.StringIO()),
+        ):
+            repo_viz.main([])
+        check.assert_called_once_with(self.repo, self.env)
+        self.assertFalse(self.root.exists())
+
     def test_menu_opens_dashboard_or_starts_viewer(self):
         index = self.root / "reports/index.html"
         workspace = report_fixture(self.root, "structurizr")
@@ -570,7 +604,7 @@ class RepoVizMenuTests(unittest.TestCase):
         with (
             patch.object(repo_viz, "REPO_ROOT", self.repo),
             patch.object(repo_viz.sys.stdin, "isatty", return_value=True),
-            patch("builtins.input", side_effect=["", "17", "invalid", " 2 "]) as prompt,
+            patch("builtins.input", side_effect=["", "18", "invalid", " 2 "]) as prompt,
             patch.object(repo_viz, "tool_env", return_value=self.env),
             patch.object(repo_viz, "update") as update,
             redirect_stdout(io.StringIO()) as output,
@@ -647,6 +681,106 @@ class RepoVizSetupTests(unittest.TestCase):
         self.source.mkdir()
         self.env = repo_viz.tool_env(self.root)
 
+    def test_native_version_probes_parse_stdout_and_stderr_and_are_bounded(self):
+        for name, (output, expected) in {
+            "git": ("git version 2.49.1.windows.1\n", "2.49.1"),
+            "java": ('openjdk version "25.0.1" 2026-01-01\n', "25.0.1"),
+            "node": ("v24.15.0\n", "24.15.0"),
+            "npm": ("11.6.0\n", "11.6.0"),
+            "dot": ("dot - graphviz version 13.0.0 (0)\n", "13.0.0"),
+            "curl": ("curl 8.14.0 (fixture)\n", "8.14.0"),
+        }.items():
+            with (
+                self.subTest(name=name),
+                patch.object(repo_viz.subprocess, "run",
+                             return_value=subprocess.CompletedProcess([], 0, output.encode())) as run,
+            ):
+                self.assertEqual(repo_viz.native_version(name, name, self.env), expected)
+                run.assert_called_once_with(
+                    [name, repo_viz.NATIVE_VERSION_ARGS[name][0]], env=self.env,
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=True, timeout=8,
+                )
+
+    def test_native_check_continues_after_probe_failure_and_reports_old_runtimes(self):
+        manifest = self.repo / "frontend-app/package.json"
+        manifest.parent.mkdir()
+        manifest.write_text(json.dumps({"engines": {"node": ">=24.15.0 <25"}}))
+        versions = {"git": "2.49.1", "java": "21.0.1", "node": "24.14.0",
+                    "npm": "11.6.0", "curl": "8.14.0"}
+
+        def probe(name, path, env):
+            if name == "dot":
+                raise repo_viz.MissingTool("probe failed")
+            return versions[name]
+
+        with (
+            patch.object(repo_viz, "executable", side_effect=lambda name, env: name),
+            patch.object(repo_viz, "native_version", side_effect=probe),
+            redirect_stdout(io.StringIO()) as output,
+            self.assertRaises(repo_viz.MissingTool),
+        ):
+            repo_viz.check_native(self.repo, self.env)
+        self.assertIn("codecharta requires Java 22", output.getvalue())
+        self.assertIn("Storybook requires Node.js >=24.15.0 <25", output.getvalue())
+        self.assertIn("dot: UNAVAILABLE", output.getvalue())
+        self.assertIn("gource: FOUND (version not checked", output.getvalue())
+
+    def test_native_requirements_aggregate_missing_tools_before_installation(self):
+        with (
+            patch.object(repo_viz.shutil, "which", return_value=None),
+            patch.object(repo_viz, "approve_install") as approve,
+            self.assertRaises(repo_viz.MissingTool) as error,
+        ):
+            repo_viz.ensure_structurizr(self.root, self.env)
+        self.assertIn("Missing java", str(error.exception))
+        self.assertIn("Missing curl", str(error.exception))
+        approve.assert_not_called()
+
+    def test_storybook_groups_missing_node_and_npm(self):
+        with (
+            patch.object(repo_viz.shutil, "which", return_value=None),
+            patch.object(repo_viz, "approve_install") as approve,
+            self.assertRaises(repo_viz.MissingTool) as error,
+        ):
+            repo_viz.prepare_target(self.repo, self.root, self.source, "storybook", self.env)
+        self.assertIn("Missing node", str(error.exception))
+        self.assertIn("Missing npm", str(error.exception))
+        approve.assert_not_called()
+
+    def test_runtime_requirements_distinguish_compatible_versions(self):
+        self.assertIsNone(repo_viz.java_problem("21.0.9", "structurizr"))
+        self.assertIsNotNone(repo_viz.java_problem("21.0.9", "codecharta"))
+        self.assertIsNotNone(repo_viz.java_problem("1.8.0", "structurizr"))
+        requirement = ">=24.15.0 <25"
+        for version in ("24.15.0", "24.20.1"):
+            self.assertIsNone(repo_viz.node_problem(version, requirement))
+        for version in ("24.14.9", "25.0.0", "22.16.0"):
+            self.assertIsNotNone(repo_viz.node_problem(version, requirement))
+
+    def test_old_java_blocks_structurizr_before_download(self):
+        with (
+            patch.object(repo_viz, "executable", side_effect=lambda name, env: name),
+            patch.object(repo_viz, "native_version", return_value="17.0.1"),
+            patch.object(repo_viz, "approve_install") as approve,
+            self.assertRaisesRegex(repo_viz.MissingTool, "requires Java 21"),
+        ):
+            repo_viz.ensure_structurizr(self.root, self.env)
+        approve.assert_not_called()
+
+    def test_native_install_hints_are_platform_specific(self):
+        for system, release, expected in (
+            ("linux", {"ID": "arch"}, "pacman -S --needed graphviz"),
+            ("linux", {"ID": "ubuntu"}, "apt install graphviz"),
+            ("darwin", {}, "brew install graphviz"),
+            ("win32", {}, "official Windows distribution"),
+        ):
+            with (
+                self.subTest(system=system, release=release),
+                patch.object(repo_viz.sys, "platform", system),
+                patch.object(repo_viz.platform, "freedesktop_os_release", return_value=release),
+            ):
+                self.assertIn(expected, repo_viz.native_install_hint("dot"))
+
     def test_confirm_requires_explicit_approval(self):
         for answer, approved in (("", False), ("n", False), ("yes", True), (" Y ", True)):
             with (
@@ -676,6 +810,7 @@ class RepoVizSetupTests(unittest.TestCase):
     def test_structurizr_decline_does_not_download_or_create_tools(self):
         with (
             patch.object(repo_viz, "executable", side_effect=lambda name, env: name),
+            patch.object(repo_viz, "native_version", return_value="25.0.1"),
             patch.object(repo_viz, "confirm", return_value=False),
             patch.object(repo_viz, "run") as run,
             redirect_stdout(io.StringIO()),
@@ -698,6 +833,7 @@ class RepoVizSetupTests(unittest.TestCase):
 
         with (
             patch.object(repo_viz, "executable", side_effect=lambda name, env: name),
+            patch.object(repo_viz, "native_version", return_value="25.0.1"),
             patch.object(repo_viz, "confirm", return_value=True) as confirm,
             patch.object(repo_viz, "run", side_effect=download) as run,
             redirect_stdout(io.StringIO()),
@@ -716,6 +852,7 @@ class RepoVizSetupTests(unittest.TestCase):
 
         with (
             patch.object(repo_viz, "executable", side_effect=lambda name, env: name),
+            patch.object(repo_viz, "native_version", return_value="25.0.1"),
             patch.object(repo_viz, "confirm", return_value=True),
             patch.object(repo_viz, "run", side_effect=download),
             redirect_stdout(io.StringIO()),
@@ -727,6 +864,7 @@ class RepoVizSetupTests(unittest.TestCase):
     def test_npm_setup_reuses_analyzer_and_decline_is_noop(self):
         with (
             patch.object(repo_viz, "executable", side_effect=lambda name, env: name),
+            patch.object(repo_viz, "native_version", return_value="25.0.1"),
             patch.object(repo_viz, "npm_tool", return_value=["ccsh"]),
             patch.object(repo_viz, "confirm") as confirm,
             patch.object(repo_viz, "run") as run,
@@ -736,6 +874,7 @@ class RepoVizSetupTests(unittest.TestCase):
         run.assert_not_called()
         with (
             patch.object(repo_viz, "executable", side_effect=lambda name, env: name),
+            patch.object(repo_viz, "native_version", return_value="25.0.1"),
             patch.object(repo_viz, "npm_tool", side_effect=repo_viz.MissingTool("fixture")),
             patch.object(repo_viz, "confirm", return_value=False),
             patch.object(repo_viz, "run") as run,
@@ -914,6 +1053,33 @@ class RepoVizSetupTests(unittest.TestCase):
         report = report_fixture(self.root, "structurizr")
         report.rmdir()
         self.assertIsNone(repo_viz.latest_report(self.root / "reports", "structurizr"))
+
+    def test_dashboard_search_indexes_rendered_diagram_labels(self):
+        from html.parser import HTMLParser
+
+        class SearchParser(HTMLParser):
+            search = {}
+
+            def handle_starttag(self, tag, attrs):
+                attrs = dict(attrs)
+                if tag == "article" and "data-search" in attrs:
+                    self.search[attrs["id"]] = attrs["data-search"]
+
+        reports = self.root / "reports"
+        schema = report_fixture(self.root, "schema")
+        (schema / "revision.txt").write_text("a" * 40)
+        (schema / "identity.svg").write_text("<svg/>")
+        (schema / "schema.json").write_text("{}")
+        uml = report_fixture(self.root, "uml")
+        (uml / "revision.txt").write_text("a" * 40)
+        (uml / "classes_web.svg").write_text("<svg/>")
+        repo_viz.write_index(reports, "a" * 40)
+        parser = SearchParser()
+        parser.feed((reports / "index.html").read_text(encoding="utf-8"))
+        self.assertIn("Identity & access", parser.search["schema"])
+        self.assertIn("Catalog JSON", parser.search["schema"])
+        self.assertNotIn("Coverage JSON", parser.search["schema"])
+        self.assertIn("Web & HTTP", parser.search["uml"])
 
     def test_dashboard_empty_and_mixed_revision_states(self):
         reports = self.root / "reports"

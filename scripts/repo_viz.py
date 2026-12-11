@@ -12,6 +12,7 @@ import html
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import subprocess
@@ -37,6 +38,26 @@ CODECHARTA_PIN = "2.4.0"
 DEPENDENCY_CRUISER_PIN = "18.9.1"
 PYLINT_PIN = "4.1.3"
 SETUP_TARGETS = (*TOOLS, "explore", "storybook", "gource")
+NATIVE_ROLES = {
+    "git": "committed snapshots and dashboard",
+    "java": "Structurizr and CodeCharta",
+    "node": "npm-based analyzers and Storybook; Swagger if installing assets",
+    "npm": "missing npm packages and Storybook builds",
+    "dot": "frontend and backend dependencies, schema and UML",
+    "curl": "Structurizr WAR download only",
+    "gource": "development history viewer only",
+}
+# Gource does not have a documented portable version-only command. Do not
+# start a graphical process just to check its availability.
+NATIVE_VERSION_ARGS = {
+    "git": ("--version", r"git version (\d+(?:\.\d+)+)"),
+    "java": ("-version", r'(?:openjdk|java)(?: version)?\s+"?(\d+(?:\.\d+)*)'),
+    "node": ("--version", r"(?m)^v(\d+\.\d+\.\d+)\s*$"),
+    "npm": ("--version", r"(?m)^(\d+\.\d+\.\d+)\s*$"),
+    "dot": ("-V", r"graphviz version (\d+(?:\.\d+)+)"),
+    "curl": ("--version", r"(?m)^curl (\d+(?:\.\d+)+)"),
+}
+JAVA_MINIMUM = {"structurizr": 21, "codecharta": 22}
 RUN_ID = re.compile(r"[a-f0-9]{12}-[0-9]{8}T[0-9]{12}Z")
 
 
@@ -103,11 +124,148 @@ def run(args, env, *, cwd=None, capture=False, output=None,
     return result.stdout or b""
 
 
+def native_install_hint(name):
+    official = {
+        "git": "https://git-scm.com/downloads",
+        "java": "https://adoptium.net/",
+        "node": "https://nodejs.org/en/download",
+        "npm": "https://nodejs.org/en/download (npm comes with Node.js)",
+        "dot": "https://graphviz.org/download/",
+        "curl": "https://curl.se/download.html",
+        "gource": "https://gource.io/",
+    }
+    # Node/Java versions matter; distribution defaults may not meet the
+    # requirements. Use the upstream distributions for those runtimes.
+    packages = {"git": "git", "dot": "graphviz", "curl": "curl", "gource": "gource"}
+    prefix = ""
+    if sys.platform.startswith("linux"):
+        try:
+            release = platform.freedesktop_os_release()
+        except OSError:
+            release = {}
+        families = {release.get("ID", ""), *release.get("ID_LIKE", "").split()}
+        if name in packages:
+            if "arch" in families:
+                prefix = f"Arch: sudo pacman -S --needed {packages[name]}. "
+            elif families.intersection({"debian", "ubuntu"}):
+                prefix = f"Debian/Ubuntu: sudo apt install {packages[name]}. "
+        if not prefix:
+            prefix = "Linux: use a compatible distribution package or the official distribution. "
+    elif sys.platform == "darwin":
+        if name in packages:
+            prefix = f"macOS: brew install {packages[name]}. "
+        else:
+            prefix = "macOS: select a compatible runtime from the official distribution. "
+    elif sys.platform == "win32":
+        prefix = "Windows: install the official Windows distribution. "
+    return f"{prefix}Official source: {official[name]}. Make the executable available on PATH."
+
+
 def executable(name, env):
     path = shutil.which(name, path=env["PATH"])
     if not path:
+        if name in NATIVE_ROLES:
+            raise MissingTool(f"Missing {name}. {native_install_hint(name)} "
+                              "Run check for the complete native-tool inventory.")
         raise MissingTool(f"Missing {name}; see the optional visualization setup guide.")
     return path
+
+
+def require_native(env, *names):
+    """Collect all missing native tools in a prerequisite group."""
+    paths, missing = {}, []
+    for name in names:
+        try:
+            paths[name] = executable(name, env)
+        except MissingTool as exc:
+            missing.append(str(exc))
+    if missing:
+        raise MissingTool("\n  ".join(missing))
+    return paths
+
+
+def native_version(name, path, env):
+    """Read only the numeric version, with a bounded subprocess and filtered environment."""
+    flag, pattern = NATIVE_VERSION_ARGS[name]
+    try:
+        result = subprocess.run([path, flag], env=env, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, check=True, timeout=8)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise MissingTool(f"Cannot run {name} {flag}. {native_install_hint(name)}") from exc
+    match = re.search(pattern, result.stdout.decode("utf-8", errors="replace"))
+    if not match:
+        raise MissingTool(f"Cannot identify the version of {name}. {native_install_hint(name)}")
+    return match[1]
+
+
+def java_problem(version, target):
+    minimum = JAVA_MINIMUM[target]
+    major = int(version.split(".")[0])
+    if major < minimum:
+        return f"{target} requires Java {minimum} or newer; found {version}."
+    return None
+
+
+def node_problem(version, requirement):
+    # The committed frontend uses a bounded, inclusive-minimum/exclusive-major
+    # engines range. Refuse unknown formats instead of guessing compatibility.
+    bounds = re.fullmatch(r">=(\d+)\.(\d+)\.(\d+)\s+<(\d+)", requirement)
+    if not bounds:
+        return "Cannot verify the frontend Node.js engine range; see frontend-app/package.json."
+    current = tuple(map(int, version.split(".")))
+    minimum = tuple(map(int, bounds.groups()[:3]))
+    if not minimum <= current < (int(bounds[4]), 0, 0):
+        return f"Storybook requires Node.js {requirement}; found {version}."
+    return None
+
+
+def require_java(path, env, target):
+    problem = java_problem(native_version("java", path, env), target)
+    if problem:
+        raise MissingTool(f"{problem} {native_install_hint('java')}")
+
+
+def require_storybook_node(path, env, manifest):
+    problem = node_problem(native_version("node", path, env), manifest["engines"]["node"])
+    if problem:
+        raise MissingTool(f"{problem} {native_install_hint('node')}")
+
+
+def check_native(repo, env):
+    """Inventory native tools without installing, cloning, locking or generating reports."""
+    manifest = repo / "frontend-app/package.json"
+    node_requirement = None
+    if manifest.is_file():
+        node_requirement = json.loads(manifest.read_text(encoding="utf-8")).get("engines", {}).get("node")
+    print("Native visualization tools (optional by target):")
+    unavailable = []
+    for name, role in NATIVE_ROLES.items():
+        try:
+            path = executable(name, env)
+            version = native_version(name, path, env) if name in NATIVE_VERSION_ARGS else None
+        except MissingTool as exc:
+            unavailable.append(name)
+            print(f"  {name}: UNAVAILABLE — {exc} [Used by: {role}]")
+            continue
+        problems = []
+        if name == "java":
+            problems = [problem for target in JAVA_MINIMUM
+                        if (problem := java_problem(version, target))]
+        elif name == "node" and node_requirement:
+            if problem := node_problem(version, node_requirement):
+                problems.append(problem)
+        if problems:
+            unavailable.append(name)
+            print(f"  {name}: INCOMPATIBLE — {' '.join(problems)} {native_install_hint(name)}")
+        else:
+            detail = version or "version not checked (graphical tool)"
+            print(f"  {name}: FOUND ({detail}) — {path} [Used by: {role}]")
+    if node_requirement is None:
+        print("  Storybook Node.js engine range not checked: frontend manifest unavailable.")
+    print("This checks native tools, not analyzer packages, report assets or graphics support.")
+    print("No system installation is performed. Use setup to configure missing local packages.")
+    if unavailable:
+        raise MissingTool("Unavailable or incompatible native tools: " + ", ".join(unavailable))
 
 
 def linked_path(path: Path) -> bool:
@@ -325,13 +483,15 @@ def local_tools_directory(root):
 
 
 def ensure_structurizr(root, env, *, yes=False):
-    executable("java", env)
     war = root / "tools/structurizr.war"
     if linked_path(war) or war.resolve() != war:
         raise VizError("Refusing a linked Structurizr distribution.")
-    if war.is_file():
+    cached = war.is_file()
+    paths = require_native(env, "java", *(() if cached else ("curl",)))
+    require_java(paths["java"], env, "structurizr")
+    if cached:
         return
-    curl = executable("curl", env)
+    curl = paths["curl"]
     command = [curl, "--fail", "--location", "--proto", "=https",
                "--proto-redir", "=https", "--silent", "--show-error",
                "--max-time", "300", "--max-filesize", "536870912",
@@ -372,7 +532,7 @@ def require_same_manifests(repo, source, relative):
 
 
 def install_existing_npm(repo, source, relative, env, *, yes):
-    npm = executable("npm", env)
+    npm = require_native(env, "node", "npm")["npm"]
     directory = repo / relative
     require_same_manifests(repo, source, relative)
     # The current islands have no project-level install lifecycle hooks.
@@ -409,11 +569,11 @@ def dependency_cruiser_ready(root, env):
 
 def ensure_npm_analyzer(root, source, target, env, *, yes):
     if target == "codecharta":
-        executable("java", env)
+        primary = "java"
         package, command = "codecharta-analysis", "ccsh"
         packages = [f"{package}@{CODECHARTA_PIN}"]
     else:
-        executable("dot", env)
+        primary = "dot"
         package, command = "dependency-cruiser", "dependency-cruiser"
         frontend = json.loads((source / "frontend-app/package.json").read_text(encoding="utf-8"))
         # The analyzer resolves its optional parsers in its own npm island.
@@ -421,18 +581,26 @@ def ensure_npm_analyzer(root, source, target, env, *, yes):
         packages = [f"{package}@{DEPENDENCY_CRUISER_PIN}",
                     f"typescript@{frontend['devDependencies']['typescript']}",
                     f"@vue/compiler-sfc@{frontend['dependencies']['vue']}"]
+    # Resolve installed entry points without running an analyzer. If local
+    # installation is needed, report its native prerequisites together.
     try:
+        npm_tool(root, package, command, env)
         if target == "dependencies":
-            if dependency_cruiser_ready(root, env):
-                return
-            print("Installed dependency-cruiser lacks TypeScript or Vue support.")
-        else:
-            npm_tool(root, package, command, env)
-            return
+            npm_tool(root, package, "depcruise-fmt", env)
     except MissingTool:
-        pass
-    executable("node", env)
-    npm = executable("npm", env)
+        installed = False
+    else:
+        installed = True
+    paths = require_native(env, primary, *(() if installed else ("node", "npm")))
+    if target == "codecharta":
+        require_java(paths["java"], env, target)
+        if installed:
+            return
+    elif installed:
+        if dependency_cruiser_ready(root, env):
+            return
+        print("Installed dependency-cruiser lacks TypeScript or Vue support.")
+    npm = require_native(env, "node", "npm")["npm"]
     directory = root / "tools"
     install = [npm, "install", "--prefix", directory, "--save-exact",
                "--no-audit", "--no-fund", *packages]
@@ -536,10 +704,10 @@ def prepare_target(repo, root, source, target, env, *, yes=False):
             install_existing_npm(repo, source, Path("tools/frontend-vendor"), env, yes=yes)
             swagger_assets(repo, source)
     elif target == "storybook":
-        executable("node", env)
-        executable("npm", env)
+        paths = require_native(env, "node", "npm")
         require_same_manifests(repo, source, Path("frontend-app"))
         manifest = json.loads((source / "frontend-app/package.json").read_text(encoding="utf-8"))
+        require_storybook_node(paths["node"], env, manifest)
         storybook = repo / "frontend-app/node_modules/storybook/package.json"
         if not storybook.is_file() or json.loads(storybook.read_text(
             encoding="utf-8"
@@ -1080,6 +1248,7 @@ def interactive_command() -> list[str] | None:
         "14": ("Start Gource development history", ["gource"]),
         "15": ("Show command help", ["--help"]),
         "16": ("Check or install optional tools", ["setup"]),
+        "17": ("Check native tools (no installation)", ["check"]),
     }
     print("\nPRKS repository visualization\n")
     for number, (label, _) in choices.items():
@@ -1105,6 +1274,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     installer = commands.add_parser("setup", help="check tools and offer local installation")
     installer.add_argument("target", nargs="?", choices=("all", *SETUP_TARGETS), default="all")
+    commands.add_parser("check", help="read-only inventory of native tools and versions")
     refresh = commands.add_parser("update", help="generate all or one report")
     refresh.add_argument("target", nargs="?", choices=("all", *TOOLS), default="all")
     commands.add_parser("serve", help="view the latest validated Structurizr model on localhost:8092")
@@ -1125,8 +1295,11 @@ def main(argv=None):
     root = REPO_ROOT / ".repo-viz"
     if linked_path(root):
         raise VizError("The local visualization directory must not be a link.")
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
     env = tool_env(root)
+    if args.command == "check":
+        check_native(REPO_ROOT, env)
+        return
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
     if args.command == "setup":
         with update_lock(root):
             setup(REPO_ROOT, root, env, args.target, yes=args.yes)

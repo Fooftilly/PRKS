@@ -122,7 +122,7 @@ def ready_card(target, report, head):
     files = report["files"]
     # Key files by basename, never by list position; focused views may be absent.
     paths = {Path(path).name: (path, label) for path, label in files}
-    search = esc(" ".join([target, name, desc, *[label for _, label in files]]))
+    search_terms = [target, name, desc, *[label for _, label in files]]
     header = card_head(target, report, head)
     body = []
     used = set()
@@ -135,12 +135,14 @@ def ready_card(target, report, head):
                 f'<small>Complete relationship diagram · SVG</small></div>{ARROW}</a>'
             )
             used.add("overview.svg")
+            search_terms.append("Foreign-key overview Complete relationship diagram")
         body.append('<div class="mini-heading">Domain diagrams</div><div class="domain-grid">')
         for filename, label in SCHEMA_LABELS.items():
             if filename in paths:
                 path, _ = paths[filename]
                 body.append(f'<a href="{esc(path)}" class="domain-link">{esc(label)}{ARROW}</a>')
                 used.add(filename)
+                search_terms.append(label)
         body.append("</div>")
     elif target == "uml":
         body.append('<div class="mini-heading uml-title">Subsystem diagrams <span>SVG</span></div>'
@@ -159,11 +161,16 @@ def ready_card(target, report, head):
                     cells.append("<td>—</td>")
             if any(f"{kind}_{key}.svg" in paths for kind in ("classes", "packages")):
                 body.append(f'<tr><th scope="row">{esc(label)}</th>{"".join(cells)}</tr>')
+                search_terms.append(label)
         body.append("</tbody></table>")
     elif target == "swagger":
         actions = viewer_button("http://localhost:8093", "Open Swagger UI", "swagger")
+        search_terms.append("Open Swagger UI")
         for path, label in files:
-            actions += link(path, "OpenAPI JSON" if Path(path).name == "openapi.json" else label, "outline-button")
+            label = "OpenAPI JSON" if Path(path).name == "openapi.json" else label
+            actions += link(path, label, "outline-button")
+            search_terms.append(label)
+        search = esc(" ".join(search_terms))
         return (
             f'<article class="report-card api-card" id="{target}" data-state="ready" data-search="{search}">'
             f'<div class="api-left">{header}<p class="api-detail">Inspect endpoints and request/response '
@@ -171,7 +178,9 @@ def ready_card(target, report, head):
         )
     elif target == "structurizr":
         body.append(viewer_button("http://localhost:8092", "Open Structurizr", "serve"))
+        search_terms.append("Open Structurizr")
     elif target == "codecharta":
+        search_terms.append("CodeCharta Web Studio")
         body.append('<p class="mini-heading">Load the generated map in '
                     '<a href="https://codecharta.com/visualization/app/index.html">CodeCharta Web Studio</a>.</p>')
     rest = [(path, label) for path, label in files if Path(path).name not in used]
@@ -181,6 +190,7 @@ def ready_card(target, report, head):
         footer = '<div class="card-foot"><span>Source data</span>' + "".join(
             link(paths[filename][0], label) for filename, label in sources.items() if filename in paths
         ) + "</div>"
+        search_terms.extend(label for filename, label in sources.items() if filename in paths)
         rest = [(path, label) for path, label in rest if Path(path).name not in sources]
     if rest:
         body.append('<div class="mini-heading">Report files</div><div class="domain-grid">' +
@@ -188,6 +198,7 @@ def ready_card(target, report, head):
                             for path, label in rest) + "</div>")
     if target == "uml":
         footer = '<div class="card-foot"><span>Static structure, not runtime behavior</span></div>'
+    search = esc(" ".join(search_terms))
     return (
         f'<article class="report-card" id="{target}" data-state="ready" data-search="{search}">'
         f'{header}<div class="card-content">{"".join(body)}</div>{footer}</article>'
