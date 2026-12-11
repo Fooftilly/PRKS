@@ -1,5 +1,9 @@
 # 1. Use PostgreSQL as the only canonical Library database
 
+Date: 2026-12-11
+
+This date records the creation of this reference summary, not the original architecture decision date.
+
 ## Status
 
 Accepted (reference summary of an existing decision; not a new ADR).

@@ -1,5 +1,9 @@
 # 2. Use Uvicorn and the typed request layer
 
+Date: 2026-12-11
+
+This date records the creation of this reference summary, not the original architecture decision date.
+
 ## Status
 
 Accepted (reference summary of an existing decision; not a new ADR).

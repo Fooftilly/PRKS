@@ -33,6 +33,7 @@ class RepoVizTests(unittest.TestCase):
         git("config", "user.name", "Fixture")
         git("config", "user.email", "fixture@example.test")
         git("config", "core.hooksPath", "/dev/null")
+        git("config", "commit.gpgsign", "false")
         git("remote", "add", "origin", repo_viz.REPO + ".git")
         self.put(".gitignore", "/data/\n")
         self.put("backend/db/schema/001.sql", "-- fixture\n")
