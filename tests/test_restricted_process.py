@@ -49,6 +49,7 @@ class ConfinementTests(unittest.TestCase):
         self.assertEqual(found.pop("read_input"), "allowed")
         self.assertEqual(found.pop("write_scratch"), "allowed")
         self.assertEqual(found.pop("thread"), "allowed")
+        self.assertEqual(found.pop("own_limits"), "allowed")
         self.assertIs(found.pop("secret_in_env"), False)
         for probe, answer in found.items():
             with self.subTest(probe=probe):
@@ -183,6 +184,19 @@ class MemoryBudgetTests(unittest.TestCase):
         self.assertEqual([outcome.status for outcome in outcomes], ["timeout"])
         self.assertIsNotNone(budget.reserve(512 * self.MIB, 0))
 
+    def test_a_child_waits_for_a_slot_at_most_its_time_limit(self) -> None:
+        budget = restricted_process.MemoryBudget(512 * self.MIB)
+        slots = threading.BoundedSemaphore(1)
+        slots.acquire()
+        with mock.patch.object(restricted_process, "_budget", budget), \
+                mock.patch.object(restricted_process, "_SLOTS", slots):
+            started = time.monotonic()
+            outcome = restricted_process.run(PROBE, ["probe"], reads=[__file__],
+                                             limits=Limits(seconds=0.3, memory_bytes=100 * self.MIB))
+        self.assertEqual(outcome.status, "busy")
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual(budget.reserve(512 * self.MIB, 0), 512 * self.MIB)
+
     def test_the_budget_is_the_setting_or_half_the_memory_limit(self) -> None:
         self.assertEqual(restricted_process.budget_from_env({"PRKS_DOCUMENT_MEMORY_BYTES": "1073741824"}),
                          1024 * self.MIB)
@@ -197,6 +211,13 @@ class FailClosedTests(unittest.TestCase):
         with mock.patch.object(restricted_process.platform, "system", return_value="Darwin"), \
                 self.assertRaises(ConfinementUnavailable):
             restricted_process.confine([], Limits(seconds=1))
+
+    def test_off_linux_a_run_ends_unconfined_before_it_reads_host_memory(self) -> None:
+        with mock.patch.object(restricted_process.platform, "system", return_value="Windows"), \
+                mock.patch.object(restricted_process, "_budget", None), \
+                mock.patch.object(restricted_process, "memory_limit_of_this_host", side_effect=AttributeError):
+            outcome = restricted_process.run(PROBE, ["probe"], reads=[], limits=Limits(seconds=1))
+        self.assertEqual(outcome.status, "unconfined")
 
     def test_a_kernel_without_landlock_cannot_confine(self) -> None:
         with mock.patch.object(restricted_process.ctypes, "CDLL") as cdll:

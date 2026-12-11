@@ -97,6 +97,10 @@ _DENIED_SYSCALLS = (
     "io_uring_setup", "io_uring_enter", "io_uring_register",
     "init_module", "finit_module", "delete_module", "kexec_load", "kexec_file_load",
     "name_to_handle_at", "open_by_handle_at", "personality", "quotactl", "syslog",
+    "setpriority", "ioprio_set", "migrate_pages", "move_pages",
+)
+_OWN_PROCESS_SYSCALLS = (
+    "prlimit64", "sched_setaffinity", "sched_setscheduler", "sched_setparam", "sched_setattr",
 )
 
 
@@ -191,7 +195,7 @@ def _memory_budget() -> MemoryBudget:
 class Outcome:
     """``status`` is ``ok``, ``timeout``, ``crashed``, ``unconfined`` or ``busy``.
 
-    ``busy``: the memory budget had no room for the child within its time
+    ``busy``: no memory budget or child slot was free within the child's time
     limit, so it never started.
 
     ``output`` is where the child's output file was moved, when the call asked
@@ -363,6 +367,10 @@ def _seccomp_filter(may_exec: bool) -> Callable[[], None]:
         own = os.getpid()
         rule("kill", deny, _ArgCmp(0, _SCMP_CMP_NE, own, 0))
         rule("tgkill", deny, _ArgCmp(0, _SCMP_CMP_NE, own, 0))
+        # A same-UID process may change another's limits and scheduling. Pid 0 is the caller,
+        # which is what libc passes; a rule may compare an argument only once.
+        for syscall in _OWN_PROCESS_SYSCALLS:
+            rule(syscall, deny, _ArgCmp(0, _SCMP_CMP_NE, 0, 0))
     except BaseException:
         lib.seccomp_release(ctx)
         raise
@@ -394,7 +402,8 @@ def run(module: str, args: Sequence[str], *, reads: Sequence[str], limits: Limit
     and reads through :func:`child_spec`. With ``output_to`` the child's
     ``OUTPUT_NAME`` file is moved to that path, named in :attr:`Outcome.output`.
     Only the parent publishes anything. At most one child per CPU (at least
-    two) runs at a time in this process; a call waits for a free slot.
+    two) runs at a time in this process. A call waits at most its time limit
+    for memory and a slot, then ends ``busy``. Off Linux it ends ``unconfined``.
     """
     return _spawn(["-m", module, *args], reads, limits, files, output_to, OUTPUT_NAME, program=None, args=())
 
@@ -418,13 +427,21 @@ def run_program(program: str, args: Sequence[str], *, reads: Sequence[str], limi
 def _spawn(argv: Sequence[str], reads: Sequence[str], limits: Limits, files: Optional[dict[str, bytes]],
            output_to: Optional[str], output_name: str, program: Optional[str],
            args: Sequence[str]) -> Outcome:
+    if platform.system() != "Linux":
+        return Outcome("unconfined")
+    deadline = time.monotonic() + limits.seconds
     budget = _memory_budget()
     reserved = budget.reserve(limits.memory_bytes, limits.seconds)
     if reserved is None:
         return Outcome("busy")
     try:
-        return _run_reserved(argv, reads, replace(limits, memory_bytes=reserved), files,
-                             output_to, output_name, program, args)
+        if not _SLOTS.acquire(timeout=max(0.0, deadline - time.monotonic())):
+            return Outcome("busy")
+        try:
+            return _run_reserved(argv, reads, replace(limits, memory_bytes=reserved), files,
+                                 output_to, output_name, program, args)
+        finally:
+            _SLOTS.release()
     finally:
         budget.release(reserved)
 
@@ -432,7 +449,7 @@ def _spawn(argv: Sequence[str], reads: Sequence[str], limits: Limits, files: Opt
 def _run_reserved(argv: Sequence[str], reads: Sequence[str], limits: Limits, files: Optional[dict[str, bytes]],
                   output_to: Optional[str], output_name: str, program: Optional[str],
                   args: Sequence[str]) -> Outcome:
-    with _SLOTS, tempfile.TemporaryDirectory(prefix="prks-restricted-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="prks-restricted-") as scratch:
         for name, data in (files or {}).items():
             with open(os.path.join(scratch, name), "wb") as handle:
                 handle.write(data)
