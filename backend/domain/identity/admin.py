@@ -1,7 +1,7 @@
 """``prks admin`` (``docs/postgresql-architecture.md`` §9.2, §9.3, §12; L-ID-1 #626).
 
 Run as ``python -m backend.domain.identity.admin …`` until the ``prks``
-entry point exists (L-D-1). Six commands:
+entry point exists (L-D-1). Seven commands:
 
 ``unlock-login LOGIN --root ROOT`` deletes the account-wide (``acct:``) row
 of the login attempt limiter for the account named ``LOGIN`` (matched by its
@@ -16,6 +16,10 @@ operator's recovery for a forgotten password: it reads the new password
 (the file, else a hidden prompt typed twice), checks it against the password
 policy, stores it and ends every session and login device of the account
 (:func:`credentials.reset_password`). An unknown or disabled login is refused.
+
+``end-sessions (LOGIN | --all) --root ROOT`` signs out every browser of one
+account, or of every account, at once: a lost or shared device, or a
+suspected stolen session cookie. Password and login devices stay.
 
 ``rebuild-derived --root ROOT [--library ID] [--only search|text|research]``
 queues one ``derived.rebuild`` job per Library (every Library, or the one
@@ -88,6 +92,7 @@ from backend.domain.identity import (
     password_policy,
     passwords,
     root_pairing,
+    sessions,
 )
 from backend.domain.identity.bootstrap_tokens import BootstrapToken
 from backend.domain.identity.errors import RootPairingRefused
@@ -161,6 +166,13 @@ def _parser() -> argparse.ArgumentParser:
     reset.add_argument("--root", required=True, help="the bound PRKS data root")
     reset.add_argument("--password-file", help="owner-only file holding the new password")
     reset.add_argument("--testing", action="store_true", help="a disposable testing instance")
+
+    end = commands.add_parser("end-sessions", help="sign out every browser of one account, or of all")
+    who = end.add_mutually_exclusive_group(required=True)
+    who.add_argument("login", nargs="?", help="the account's login name")
+    who.add_argument("--all", action="store_true", help="every account")
+    end.add_argument("--root", required=True, help="the bound PRKS data root")
+    end.add_argument("--testing", action="store_true", help="a disposable testing instance")
 
     rebuild = commands.add_parser(
         "rebuild-derived", help="queue the rebuild of the derived search, PDF text and research rows"
@@ -626,6 +638,41 @@ def _reset_password(args: argparse.Namespace, db: Database, io: _Io) -> int:
     return EXIT_OK
 
 
+def _end_sessions(args: argparse.Namespace, db: Database, io: _Io) -> int:
+    login_name: Optional[str] = None if args.all else args.login
+    if login_name is not None:
+        try:
+            identity_key(login_name)
+        except UnsupportedTextError:  # no stored login holds such text
+            io.refuse("No account has that login.")
+            return EXIT_REFUSED
+    ended: list[Optional[int]] = []
+
+    def end() -> int:
+        try:
+            ended.append(sessions.end_sessions(db, login_name))
+        except DatabaseError:
+            io.refuse("The database could not be reached; nothing was changed.")
+            return EXIT_REFUSED
+        return EXIT_OK
+
+    try:
+        code = _started_root(args, db, end)
+    except RootPairingRefused as exc:
+        if exc.reason == "setup_pending":
+            raise RootPairingRefused(
+                "setup_pending", "Setup is not complete; there are no sessions to end."
+            ) from None
+        raise
+    if code != EXIT_OK:
+        return code
+    if ended[0] is None:
+        io.refuse("No account has that login.")
+        return EXIT_REFUSED
+    io.say(f"Signed out {_sessions(ended[0])}.")
+    return EXIT_OK
+
+
 def _sessions(n: int) -> str:
     return "1 session" if n == 1 else f"{n} sessions"
 
@@ -836,9 +883,10 @@ def main(
     except DatabaseConfigError as exc:
         io.refuse(exc.message)
         return EXIT_USAGE
-    if args.command in ("unlock-login", "reset-password", "rebuild-derived", "check-consistency", "backup",
-                        "restore"):
-        run = {"unlock-login": _unlock_login, "reset-password": _reset_password, "rebuild-derived": _rebuild_derived,
+    if args.command in ("unlock-login", "reset-password", "end-sessions", "rebuild-derived", "check-consistency",
+                        "backup", "restore"):
+        run = {"unlock-login": _unlock_login, "reset-password": _reset_password, "end-sessions": _end_sessions,
+               "rebuild-derived": _rebuild_derived,
                "check-consistency": _check_consistency, "backup": _backup, "restore": _restore}[args.command]
         try:
             with db:

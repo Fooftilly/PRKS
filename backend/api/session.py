@@ -8,7 +8,7 @@ either runs the route (:class:`Admitted`) or sends the :class:`Reply`.
 **Identity routes** (no Library epoch; they act on no Library content):
 
 - ``POST /api/login`` ``{"login", "password"}``: the PR 3/5 login service.
-  200 sets ``prks_session`` and a rotated ``prks_login_device`` and returns
+  200 sets the session cookie and a rotated login-device cookie and returns
   the session payload; 401 ``invalid_credentials`` for every refusal that
   could tell accounts apart; 429 ``too_many_attempts`` with ``Retry-After``;
   503 ``unavailable``.
@@ -16,12 +16,12 @@ either runs the route (:class:`Admitted`) or sends the :class:`Reply`.
   always 200 (signing out twice is not an error).
 - ``GET /api/session``: 401 ``not_authenticated``, or the session payload:
   instance, user, Library (id, name, role, ``epoch``) and expiry, the scope
-  key of §10.3. It also refreshes the session cookie's lifetime.
+  key of §10.3. It renews the session row; it never sets the cookie.
 
 - ``POST /api/account/password`` ``{"current_password", "new_password"}``:
   the signed-in member changes their own password
   (:func:`credentials.change_password`). 200 ends every session of the user
-  and sets a new ``prks_session`` for this browser; 403
+  and sets a new session cookie for this browser; 403
   ``current_password_invalid``; 400 ``password_refused`` with the policy
   ``reason`` (``password_unchanged`` for the current password); 401 when
   the session ended before the write; 409 ``password_changed`` when another
@@ -63,7 +63,8 @@ when it is set (and then only it: a plain-http request to the same host is
 cross-origin), otherwise the request's own origin from its validated
 ``Host``: ``https`` when PRKS served it over its own TLS
 (``PRKS_TLS_CERT_FILE``, #1339), ``http`` otherwise. Cookies are ``Secure``
-behind an ``https`` public origin and over PRKS's own TLS.
+and ``__Host-`` prefixed behind an ``https`` public origin and over PRKS's
+own TLS.
 The expected origin is never derived from ``X-Forwarded-*``. The only
 forwarded value used anywhere is ``X-Forwarded-For`` for the login limiter's
 address key, and only from a peer in ``PRKS_TRUSTED_PROXIES``.
@@ -77,7 +78,7 @@ from __future__ import annotations
 import ipaddress
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import timezone
 from backend.web.http import Headers
 from typing import Any, Optional, Union
 
@@ -90,13 +91,13 @@ from backend.domain.identity.login import DEVICE_TOKEN_LIFETIME, LoginOutcome, l
 from backend.domain.identity.login_limiter import ClientAddress
 from backend.domain.identity.request_context import RequestContext, parse_epoch
 from backend.domain.identity.secret_tokens import (
+    COOKIE_PATH,
+    HOST_PREFIX,
     LOGIN_DEVICE_COOKIE,
-    LOGIN_DEVICE_COOKIE_PATH,
     SESSION_COOKIE,
-    SESSION_COOKIE_PATH,
 )
 from backend.domain.identity.sessions import ValidSession
-from backend.domain.identity.web_start import AuthMode, Origin, OriginParser, WebAuth
+from backend.domain.identity.web_start import AuthMode, Origin, OriginParser, WebAuth, WebAuthSettings
 
 EPOCH_HEADER = "PRKS-Library-Epoch"
 LOGIN_PATH = "/api/login"
@@ -213,36 +214,45 @@ def _refused(refusal: Refusal) -> Reply:
 _UNAVAILABLE = _error(503, "unavailable")
 
 
-def _set_cookie(name: str, value: str, *, path: str, max_age: int, secure: bool) -> tuple[str, str]:
-    parts = [f"{name}={value}", f"Path={path}", f"Max-Age={max(0, max_age)}", "HttpOnly", "SameSite=Strict"]
-    if secure:
+def _secure(settings: WebAuthSettings, request: HttpRequest) -> bool:
+    """``Secure`` cookies behind an https public origin or over PRKS's own TLS."""
+    return settings.secure_cookies or request.scheme == "https"
+
+
+def cookie_name(settings: WebAuthSettings, request: HttpRequest, base: str) -> str:
+    """``__Host-`` under HTTPS: only this origin, over a secure channel, with ``Path=/``, can set it."""
+    return HOST_PREFIX + base if _secure(settings, request) else base
+
+
+def set_cookie(
+    settings: WebAuthSettings, request: HttpRequest, base: str, value: str, *, max_age: int
+) -> tuple[str, str]:
+    parts = [
+        f"{cookie_name(settings, request, base)}={value}", f"Path={COOKIE_PATH}",
+        f"Max-Age={max(0, max_age)}", "HttpOnly", "SameSite=Strict",
+    ]
+    if _secure(settings, request):
         parts.append("Secure")
     return ("Set-Cookie", "; ".join(parts))
 
 
-def _secure(auth: WebAuth, request: HttpRequest) -> bool:
-    """``Secure`` cookies behind an https public origin or over PRKS's own TLS."""
-    return auth.settings.secure_cookies or request.scheme == "https"
+def session_cookie(settings: WebAuthSettings, request: HttpRequest, token: str) -> tuple[str, str]:
+    """The cookie of a session just created. It is set once and lives to the session's maximum lifetime.
 
-
-def _session_cookie(auth: WebAuth, request: HttpRequest, token: str, expires_at: datetime) -> tuple[str, str]:
-    remaining = int((expires_at - datetime.now(timezone.utc)).total_seconds())
-    return _set_cookie(
-        SESSION_COOKIE, token, path=SESSION_COOKIE_PATH, max_age=remaining,
-        secure=_secure(auth, request),
-    )
+    The server enforces the idle period. A renewal never sets the cookie again, so a
+    late answer cannot put back a token that a password change or sign-out ended.
+    """
+    return set_cookie(settings, request, SESSION_COOKIE, token, max_age=int(settings.lifetime.maximum.total_seconds()))
 
 
 def _cleared_session_cookie(auth: WebAuth, request: HttpRequest) -> tuple[str, str]:
-    return _set_cookie(
-        SESSION_COOKIE, "", path=SESSION_COOKIE_PATH, max_age=0, secure=_secure(auth, request)
-    )
+    return set_cookie(auth.settings, request, SESSION_COOKIE, "", max_age=0)
 
 
 def _device_cookie(auth: WebAuth, request: HttpRequest, token: str) -> tuple[str, str]:
-    return _set_cookie(
-        LOGIN_DEVICE_COOKIE, token, path=LOGIN_DEVICE_COOKIE_PATH,
-        max_age=int(DEVICE_TOKEN_LIFETIME.total_seconds()), secure=_secure(auth, request),
+    return set_cookie(
+        auth.settings, request, LOGIN_DEVICE_COOKIE, token,
+        max_age=int(DEVICE_TOKEN_LIFETIME.total_seconds()),
     )
 
 
@@ -258,6 +268,12 @@ def cookie(request: HttpRequest, name: str) -> Optional[str]:
             if sep and key.strip() == name:
                 values.append(value.strip())
     return values[0] if len(values) == 1 else None
+
+
+def _read_cookie(auth: WebAuth, request: HttpRequest, base: str) -> Optional[str]:
+    # Under HTTPS only the prefixed name counts: a sibling host or a
+    # plain-HTTP response can plant the bare name, never the prefixed one.
+    return cookie(request, cookie_name(auth.settings, request, base))
 
 
 def _default_port(scheme: str) -> int:
@@ -333,7 +349,7 @@ def _principal(auth: WebAuth, request: HttpRequest) -> Optional[ValidSession]:
     else:
         # A session for another Library is nobody here, and is not renewed.
         session = sessions.resolve_session(
-            auth.db, cookie(request, SESSION_COOKIE), idle=auth.settings.idle, library_id=auth.library_id
+            auth.db, _read_cookie(auth, request, SESSION_COOKIE), lifetime=auth.settings.lifetime, library_id=auth.library_id
         )
     # Every route behind admission acts on the one served Library.
     return session if session is not None and session.library_id == auth.library_id else None
@@ -392,12 +408,7 @@ def _get_session(auth: WebAuth, request: HttpRequest) -> Reply:
         return _refused(exc.refusal)
     except DatabaseError:
         return _UNAVAILABLE
-    headers: list[tuple[str, str]] = [(EPOCH_HEADER, str(epoch))]
-    presented = cookie(request, SESSION_COOKIE)
-    if auth.mode is AuthMode.SESSION and presented is not None:
-        # Sliding expiry: the cookie lives as long as the renewed row.
-        headers.append(_session_cookie(auth, request, presented, session.expires_at))
-    return Reply(200, body, tuple(headers))
+    return Reply(200, body, ((EPOCH_HEADER, str(epoch)),))
 
 
 def _client(auth: WebAuth, request: HttpRequest) -> ClientAddress:
@@ -421,12 +432,12 @@ def _login(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
         data.get("login"),
         data.get("password"),
         client=client,
-        device_cookie=cookie(request, LOGIN_DEVICE_COOKIE),
+        device_cookie=_read_cookie(auth, request, LOGIN_DEVICE_COOKIE),
         # Only the served Library: any other answers like a wrong password,
         # with no session, device token or limiter reset.
         library_id=auth.library_id,
         limits=auth.settings.limits,
-        idle=auth.settings.idle,
+        lifetime=auth.settings.lifetime,
         hasher=auth.hasher,
     )
     if result.outcome is LoginOutcome.THROTTLED:
@@ -440,13 +451,13 @@ def _signed_in(auth: WebAuth, request: HttpRequest, token: str, device_token: st
     """Answer a successful login: replace the browser's earlier session and set both cookies."""
     headers = [_device_cookie(auth, request, device_token)]
     try:
-        session = sessions.resolve_session(auth.db, token, idle=auth.settings.idle, library_id=auth.library_id)
+        session = sessions.resolve_session(auth.db, token, lifetime=auth.settings.lifetime, library_id=auth.library_id)
         if session is None:
             # Signed out or removed in the meantime, or a Library this process
             # does not serve; the browser's earlier session is left as it was.
             sessions.revoke_session(auth.db, token)
             return _error(401, "invalid_credentials", tuple(headers))
-        previous = cookie(request, SESSION_COOKIE)
+        previous = _read_cookie(auth, request, SESSION_COOKIE)
         if previous is not None and previous != token:
             sessions.revoke_session(auth.db, previous)  # the browser's earlier session, if any
         body, epoch = _session_payload(auth, session)
@@ -454,12 +465,12 @@ def _signed_in(auth: WebAuth, request: HttpRequest, token: str, device_token: st
         return _error(401, "invalid_credentials", tuple(headers))
     except DatabaseError:
         return Reply(503, {"error": "unavailable"}, tuple(headers))
-    headers += [_session_cookie(auth, request, token, session.expires_at), (EPOCH_HEADER, str(epoch))]
+    headers += [session_cookie(auth.settings, request, token), (EPOCH_HEADER, str(epoch))]
     return Reply(200, {"signed_in": True, "session": body}, tuple(headers))
 
 
 def _logout(auth: WebAuth, request: HttpRequest) -> Reply:
-    presented = cookie(request, SESSION_COOKIE)
+    presented = _read_cookie(auth, request, SESSION_COOKIE)
     if presented is not None:
         try:
             sessions.revoke_session(auth.db, presented)
@@ -486,7 +497,7 @@ def _change_password(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answe
         return _error(400, "invalid_request")
     result = credentials.change_password(
         auth.db, session, data.get("current_password"), data.get("new_password"),
-        limits=auth.settings.limits, idle=auth.settings.idle, hasher=auth.hasher,
+        limits=auth.settings.limits, lifetime=auth.settings.lifetime, hasher=auth.hasher,
     )
     if result.outcome is ChangeOutcome.THROTTLED:
         return _error(429, result.outcome.value, (("Retry-After", str(result.retry_after_seconds or 1)),))
@@ -495,7 +506,7 @@ def _change_password(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answe
     if result.outcome is not ChangeOutcome.CHANGED or result.session is None:
         return _error(result.http_status, result.outcome.value)
     token = result.session.token.reveal()
-    return Reply(200, {"changed": True}, (_session_cookie(auth, request, token, result.session.expires_at),))
+    return Reply(200, {"changed": True}, (session_cookie(auth.settings, request, token),))
 
 
 def _identity_route(auth: WebAuth, request: HttpRequest) -> Optional[Outcome]:

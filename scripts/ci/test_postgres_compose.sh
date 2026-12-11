@@ -29,6 +29,7 @@ export PRKS_DB_PASSWORD_FILE="$temp/db_password"
 export PRKS_DB_URL_FILE="$temp/database_url"
 export PRKS_DATA_DIR="$temp/data"
 export PRKS_PUBLISH_PORT="$port"
+export PRKS_SESSION_IDLE_DAYS=2 PRKS_SESSION_MAX_DAYS=9
 export UID
 GID="$(id -g)"
 export GID
@@ -208,6 +209,12 @@ wait_settled 3
 pass "bootstrap; web ready and healthy; database and marker at generation 3"
 [[ "$(curl --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:$port/healthz")" == 200 ]] \
   || fail "/healthz"
+lifetime="$("${compose[@]}" exec -T web python -c 'import os
+from backend.domain.identity.sessions import lifetime_from_env
+lifetime = lifetime_from_env(os.environ)
+print(lifetime.idle.days, lifetime.maximum.days)')"
+[[ "$lifetime" == "2 9" ]] || fail "web reads the session limits from .env as $lifetime"
+pass "web reads the session limits that .env sets"
 
 # --- an upgrade-style migrate beside the running stack ------------------------------
 

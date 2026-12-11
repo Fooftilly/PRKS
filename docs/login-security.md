@@ -152,7 +152,8 @@ A parameter change therefore requires, before it ships:
 | `PRKS_LOGIN_ADDRESS_LIMIT` | `20` | 1 to 10000 |
 | `PRKS_LOGIN_DEVICE_LIMIT` | `5` | 1 to 10000 |
 | `PRKS_TRUSTED_PROXIES` | empty | addresses or CIDR networks, comma- or space-separated |
-| `PRKS_SESSION_IDLE_DAYS` | `30` | 1 to 365 |
+| `PRKS_SESSION_IDLE_DAYS` | `7` | 1 to 30, at most `PRKS_SESSION_MAX_DAYS` |
+| `PRKS_SESSION_MAX_DAYS` | `30` | 1 to 30 |
 
 An unusable value is refused when the settings are read, never replaced by a
 default.
@@ -184,8 +185,8 @@ An unknown login is refused with exit status 1.
 ## Login devices
 
 A successful password login sets a `prks_login_device` cookie (256-bit random
-token; `HttpOnly`, `SameSite=Strict`, `Path=/api/login`, `Secure` on HTTPS,
-one year). The database keeps only its SHA-256. Each successful login replaces
+token; `HttpOnly`, `SameSite=Strict`, `Path=/`, one year). Only the sign-in
+handler reads it. The database keeps only its SHA-256. Each successful login replaces
 it with a new one; a token is accepted only for its own account and for one
 year from when it was issued. A token is replaced only once: when two logins
 present it at the same time, only the first signs in. The other is refused
@@ -196,10 +197,73 @@ browser.
 ## Sessions
 
 A session cookie `prks_session` (256-bit random token; `HttpOnly`,
-`SameSite=Strict`, `Path=/`, `Secure` over HTTPS) names
-one row of `prks.sessions`, which keeps only the token's SHA-256. A session
-ends after `PRKS_SESSION_IDLE_DAYS` without use, at sign-out, when its user is
-disabled, or when its Library membership is removed.
+`SameSite=Strict`, `Path=/`) names one row of `prks.sessions`, which keeps
+only the token's SHA-256.
+
+### Cookie names under HTTPS
+
+When the request is HTTPS (an `https` `PRKS_PUBLIC_ORIGIN`, or PRKS's own
+TLS), both cookies are `Secure` and carry the `__Host-` prefix:
+`__Host-prks_session` and `__Host-prks_login_device`. A browser accepts a
+`__Host-` cookie only from this exact host, over HTTPS, with `Path=/` and no
+`Domain`. A sibling host or a plain-HTTP response therefore cannot plant or
+replace one. Under HTTPS the server reads only the prefixed names and
+ignores the bare ones.
+
+Plain HTTP keeps the bare names without `Secure`. Browsers do not accept a
+`__Host-` cookie over plain HTTP, `http://localhost` included in Chrome.
+This is proposed exception E1 in `docs/asvs-verification.md`.
+
+### Session lifetime
+
+A session ends at the first of:
+
+- `PRKS_SESSION_IDLE_DAYS` (default 7) without use;
+- `PRKS_SESSION_MAX_DAYS` (default 30) after sign-in, however often it is
+  used. Renewal never moves the expiry past this point. A lower value also
+  ends older sessions at once;
+- sign-out, a password change or reset, or `prks admin end-sessions`;
+- its user is disabled, or its Library membership is removed.
+
+The server enforces these limits. Each session lookup applies the
+process's configured limits to the stored expiry, and stores an ended
+deadline. Each web process also stores both limits in every live session's
+expiry when it starts. So a lower value ends older sessions at once, also
+sessions that another process made under a higher value during a rolling
+restart, and a later higher value never brings them back.
+
+The session cookie is set once, at sign-in (or at a password change or
+setup), with `Max-Age` equal to the maximum lifetime. Renewal moves only the server-side expiry and never sets the
+cookie again, so a late answer from an earlier request cannot put back a
+token that a password change or sign-out ended.
+
+The limits follow NIST SP 800-63B-4. PRKS signs in with a password only,
+which is authentication assurance level 1 (AAL1). At AAL1, reauthentication
+SHOULD happen at least once every 30 days, and there is no idle limit. So 30 days
+is the upper bound of both settings. The 7-day idle default ends a session
+on a lost, shared or forgotten browser after a week without use. A
+deployment MAY shorten both. When MFA arrives (#1782), AAL2 limits (24 hours
+overall, 1 hour idle) MUST be reviewed.
+
+### Concurrent sessions
+
+A user MAY hold any number of sessions: one for each browser or device that
+signed in. A new sign-in in the same browser revokes that browser's earlier
+session. Every session is a separate row that sign-out, a password change
+or reset, and `prks admin end-sessions` revoke on their own.
+
+### Ending sessions from the host
+
+```bash
+python -m backend.domain.identity.admin end-sessions <login> --root /path/to/data-root
+python -m backend.domain.identity.admin end-sessions --all --root /path/to/data-root
+```
+
+The first form signs out every browser of one account; the second signs out
+every account. Use it for a lost or shared device, or a suspected stolen
+session cookie. Passwords and login devices stay. Like every command that
+changes data, it first checks that the database is paired with that data
+root. Add `--testing` for a disposable testing instance.
 
 The `sessions.prune` job (when the job runtime arrives) deletes expired and
 revoked sessions, ended attempt windows and login-device tokens older than a
@@ -303,8 +367,8 @@ its own TLS (`PRKS_TLS_CERT_FILE`, [docs/https.md](https.md)) and
 `X-Forwarded-Proto` and `Forwarded` are never read. Anything else gets 403
 `origin_not_allowed` before the request is counted or authenticated.
 
-Cookies are `Secure` when `PRKS_PUBLIC_ORIGIN` is an `https` origin and when
-PRKS serves HTTPS itself; responses PRKS writes over its own TLS also send
+Cookies are `Secure` and `__Host-` prefixed when `PRKS_PUBLIC_ORIGIN` is an
+`https` origin and when PRKS serves HTTPS itself; responses PRKS writes over its own TLS also send
 `Strict-Transport-Security: max-age=31536000` (not the `400` Uvicorn
 sends itself for a request it cannot parse; see [https.md](https.md)). The public origin's host
 is accepted as a request host without listing it in `PRKS_TRUSTED_HOSTS`.

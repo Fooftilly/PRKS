@@ -17,14 +17,15 @@ import signal
 import unittest
 from datetime import timedelta
 from typing import Any, Iterator
+from unittest import mock
 
 import psycopg
 from psycopg import sql
 
 import prks_app
-from backend.domain.identity import root_pairing
+from backend.domain.identity import root_pairing, sessions
 from backend.domain.identity.login_limiter import LimiterConfigError
-from backend.domain.identity.sessions import SessionConfigError
+from backend.domain.identity.sessions import SessionConfigError, SessionLifetime
 from backend.domain.identity.web_start import (
     AuthMode,
     WebAuth,
@@ -63,7 +64,7 @@ class SettingsTests(unittest.TestCase):
     def test_session_mode(self) -> None:
         got = settings({"PRKS_AUTH": "session", "PRKS_SESSION_IDLE_DAYS": "7"}, testing=False, host=ALL_INTERFACES)
         self.assertEqual(got.mode, AuthMode.SESSION)
-        self.assertEqual(got.idle, timedelta(days=7))
+        self.assertEqual(got.lifetime, SessionLifetime(idle=timedelta(days=7), maximum=timedelta(days=30)))
         self.assertFalse(got.secure_cookies)
 
     def test_unknown_mode_is_refused(self) -> None:
@@ -136,6 +137,12 @@ class StartTests(WebStartTestCase):
         self.assert_paired(name, root, before.generation + 1)
         # The caller's shared lease stays held for the process's whole run.
         self.assertTrue(lease.held)
+
+    def test_a_start_stores_its_session_limits(self) -> None:
+        name, root = self.ready()
+        with mock.patch.object(sessions, "apply_lifetime", wraps=sessions.apply_lifetime) as applied:
+            auth = self.web_start(name, root)
+        applied.assert_called_once_with(auth.db, auth.settings.lifetime)
 
     def test_a_first_run_waits_for_setup_then_bumps_once(self) -> None:
         name = self.database()

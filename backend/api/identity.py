@@ -35,7 +35,7 @@ def _answered_by_admission(req: Request) -> Response:  # pragma: no cover - neve
 
 
 _TAG = "identity"
-_SET_COOKIE = Header("The session cookie (prks_session); on a login also the login device cookie.", required=True)
+_SET_COOKIE = Header("The session cookie (prks_session, __Host-prks_session under HTTPS); on a login also the login device cookie.", required=True)
 _EPOCH = Header("The Library's current epoch.", required=True)
 _RETRY = {"Retry-After": Header("Seconds to wait.", {"type": "string", "pattern": "^[0-9]+$"}, required=True)}
 _ORIGIN = error("The Origin or Sec-Fetch-Site is not allowed (origin_not_allowed).")
@@ -56,9 +56,8 @@ _SETUP_429 = _throttled("Too many refused tokens (too_many_attempts).", SetupRef
 
 _SESSION_READ = Operation(
     "getSession", "The signed-in session: user, Library, epoch and expiry", _TAG,
-    {200: ok(SessionState, "The session; a session cookie is sent again with the renewed expiry.",
-             headers={"PRKS-Library-Epoch": _EPOCH,
-                      "Set-Cookie": Header("The session cookie with its renewed lifetime (session mode).")}),
+    {200: ok(SessionState, "The session, renewed on the server; the cookie is not set again.",
+             headers={"PRKS-Library-Epoch": _EPOCH}),
      401: error("No live session (not_authenticated)."),
      403: error("The session's user is no longer a member of the Library."),
      503: _SIGN_IN_UNAVAILABLE},

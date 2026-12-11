@@ -38,9 +38,9 @@ class SessionFlowTests(HttpAuthTestCase):
         res = self.sign_in()
         self.assertEqual(res.status, 200, res.raw)
         session = self.assert_cookie(res, "prks_session", "/")
-        device = self.assert_cookie(res, "prks_login_device", "/api/login")
+        device = self.assert_cookie(res, "prks_login_device", "/")
         self.assertEqual(int(device["max-age"]), 365 * 24 * 3600)
-        self.assertAlmostEqual(int(session["max-age"]), 30 * 24 * 3600, delta=60)
+        self.assertEqual(int(session["max-age"]), 30 * 24 * 3600)
         self.assertEqual(res.header("Cache-Control"), ["no-store"])
         body = res.body
         self.assertTrue(body["signed_in"])
@@ -72,7 +72,7 @@ class SessionFlowTests(HttpAuthTestCase):
         self.assertEqual(res.status, 200)
         self.assertEqual(res.cookies["prks_session"]["max-age"], "0")
 
-    def test_renewal_moves_the_expiry_and_the_cookie_lifetime(self) -> None:
+    def test_renewal_moves_the_expiry_and_never_sets_the_cookie(self) -> None:
         cookies = self.session_cookie()
         self.run_sql(
             "UPDATE prks.sessions SET last_used_at = now() - interval '2 days', "
@@ -81,10 +81,8 @@ class SessionFlowTests(HttpAuthTestCase):
         res = self.call("GET", "/api/session", cookies=cookies)
         self.assertEqual(res.status, 200)
         left = self.run_sql("SELECT expires_at - now() AS left FROM prks.sessions")[0]["left"]
-        self.assertGreater(left, timedelta(days=29))
-        refreshed = res.cookies["prks_session"]
-        self.assertEqual(refreshed["value"], cookies["prks_session"])
-        self.assertAlmostEqual(int(refreshed["max-age"]), 30 * 24 * 3600, delta=60)
+        self.assertGreater(left, timedelta(days=6, hours=23))
+        self.assertNotIn("prks_session", res.cookies)  # a late answer cannot put back an ended token
 
     def test_each_login_rotates_the_device_token(self) -> None:
         first = self.sign_in().cookies["prks_login_device"]["value"]
@@ -113,14 +111,27 @@ class SessionFlowTests(HttpAuthTestCase):
         self.serve(self.settings(public_origin=("https", "prks.example", None)))
         res = self.sign_in(host="prks.example", origin="https://prks.example")
         self.assertEqual(res.status, 200, res.raw)
-        self.assert_cookie(res, "prks_session", "/", secure=True)
-        self.assert_cookie(res, "prks_login_device", "/api/login", secure=True)
-        out = self.call(
-            "POST", "/api/logout", host="prks.example", origin="https://prks.example",
-            cookies={"prks_session": res.cookies["prks_session"]["value"]},
-        )
-        self.assert_cookie(out, "prks_session", "/", secure=True)
+        self.assertNotIn("prks_session", res.cookies)
+        session = self.assert_cookie(res, "__Host-prks_session", "/", secure=True)
+        self.assert_cookie(res, "__Host-prks_login_device", "/", secure=True)
+        for header in res.header("Set-Cookie"):
+            self.assertNotIn("domain=", header.lower())
+        https = {"host": "prks.example", "origin": "https://prks.example"}
+        bare = self.call("GET", "/api/session", cookies={"prks_session": session["value"]},
+                         host=https["host"], origin=https["origin"])
+        self.assertEqual(bare.status, 401)
+        out = self.call("POST", "/api/logout", cookies={"__Host-prks_session": session["value"]},
+                        host=https["host"], origin=https["origin"])
+        self.assert_cookie(out, "__Host-prks_session", "/", secure=True)
+        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.sessions WHERE revoked_at IS NULL"), [{"n": 0}])
 
+    def test_https_ignores_a_bare_login_device_cookie(self) -> None:
+        self.serve(self.settings(public_origin=("https", "prks.example", None)))
+        https = {"host": "prks.example", "origin": "https://prks.example"}
+        device = self.sign_in(**https).cookies["__Host-prks_login_device"]["value"]
+        self.assertEqual(self.sign_in(**https, cookies={"prks_login_device": device}).status, 200)
+        stored = [bytes(r["token_sha256"]) for r in self.run_sql("SELECT token_sha256 FROM prks.login_device_tokens")]
+        self.assertIn(LoginDeviceToken(device).digest, stored)  # not presented, so not rotated
 
     def test_prks_own_tls_makes_the_site_https(self) -> None:
         # #1339: over PRKS's own TLS the cookies are Secure, responses send
@@ -129,18 +140,18 @@ class SessionFlowTests(HttpAuthTestCase):
         res = self.sign_in()
         self.assertEqual(res.status, 200, res.raw)
         self.assertEqual(res.header("Strict-Transport-Security"), ["max-age=31536000"])
-        session = self.assert_cookie(res, "prks_session", "/", secure=True)
-        self.assert_cookie(res, "prks_login_device", "/api/login", secure=True)
-        cookies = {"prks_session": session["value"]}
+        session = self.assert_cookie(res, "__Host-prks_session", "/", secure=True)
+        self.assert_cookie(res, "__Host-prks_login_device", "/", secure=True)
+        cookies = {"__Host-prks_session": session["value"]}
         renewed = self.call("GET", "/api/session", cookies=cookies)
         self.assertEqual(renewed.status, 200)
-        self.assert_cookie(renewed, "prks_session", "/", secure=True)
+        self.assertEqual(renewed.cookies, {})
         http_origin = f"http://127.0.0.1:{self.port}"
         self.assertEqual(self.sign_in(origin=http_origin).status, 403)
         self.assertEqual(self.add_tag(cookies, origin=http_origin).status, 403)
         self.assertEqual(self.add_tag(cookies).status, 200)
         out = self.call("POST", "/api/logout", cookies=cookies)
-        self.assert_cookie(out, "prks_session", "/", secure=True)
+        self.assert_cookie(out, "__Host-prks_session", "/", secure=True)
 
     def test_plain_http_keeps_an_http_origin_and_plain_cookies(self) -> None:
         cookies = self.session_cookie()

@@ -26,7 +26,8 @@ Set in the host's environment, Compose `.env` or a secret file, by whoever runs 
 | `PRKS_PUBLIC_ORIGIN` | `serve` | the request's own origin | no | The origin browsers use behind an HTTPS reverse proxy. |
 | `PRKS_TRUSTED_PROXIES` | `serve` | none | no | Proxy addresses or networks whose X-Forwarded-For is believed. |
 | `PRKS_TRUSTED_HOSTS` | `serve` | none | no | Extra Host header names the server accepts, comma-separated. |
-| `PRKS_SESSION_IDLE_DAYS` | `serve` | 30 | no | Days a session stays valid without use, 1 to 365. |
+| `PRKS_SESSION_IDLE_DAYS` | `serve` | 7 | no | Days a session stays valid without use, 1 to 30, at most PRKS_SESSION_MAX_DAYS. |
+| `PRKS_SESSION_MAX_DAYS` | `serve` | 30 | no | Days a session stays valid after sign-in, however often it is used, 1 to 30. |
 | `PRKS_LOGIN_WINDOW_SECONDS` | `serve` | 900 | no | Length of the sign-in rate-limit window. |
 | `PRKS_LOGIN_ACCOUNT_LIMIT` | `serve` | 5 | no | Sign-in attempts per account per window from an unknown device. |
 | `PRKS_LOGIN_ADDRESS_LIMIT` | `serve` | 20 | no | Sign-in attempts per client address per window. |

@@ -16,11 +16,11 @@ import tempfile
 import threading
 import uuid
 from dataclasses import dataclass, field
-from datetime import timedelta
 from typing import Any, Optional
 from urllib.parse import quote
 
 from backend.domain.identity.login_limiter import LoginLimits, TrustedProxies
+from backend.domain.identity.sessions import DEFAULT_LIFETIME
 from backend.domain.identity.web_start import AuthMode, WebAuth, WebAuthSettings
 from backend.web.routing import MUTATION_METHODS
 from tests.contract_check import ContractCheck
@@ -112,7 +112,7 @@ class HttpAuthTestCase(IdentityTestCase):
 
     def settings(self, mode: AuthMode = AuthMode.SESSION, **kwargs: Any) -> WebAuthSettings:
         kwargs.setdefault("limits", LoginLimits())
-        kwargs.setdefault("idle", timedelta(days=30))
+        kwargs.setdefault("lifetime", DEFAULT_LIFETIME)
         kwargs.setdefault("trusted_proxies", TrustedProxies())
         return WebAuthSettings(mode=mode, **kwargs)
 

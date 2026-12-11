@@ -8804,7 +8804,7 @@ export interface operations {
             /** @description Changed: every session of the user ended; a new session cookie is set for this browser. */
             200: {
                 headers: {
-                    /** @description The session cookie (prks_session); on a login also the login device cookie. */
+                    /** @description The session cookie (prks_session, __Host-prks_session under HTTPS); on a login also the login device cookie. */
                     "Set-Cookie": string;
                     [name: string]: unknown;
                 };
@@ -10948,7 +10948,7 @@ export interface operations {
                 headers: {
                     /** @description The Library's current epoch. */
                     "PRKS-Library-Epoch": string;
-                    /** @description The session cookie (prks_session); on a login also the login device cookie. */
+                    /** @description The session cookie (prks_session, __Host-prks_session under HTTPS); on a login also the login device cookie. */
                     "Set-Cookie": string;
                     [name: string]: unknown;
                 };
@@ -11028,7 +11028,7 @@ export interface operations {
             /** @description Signed out (also without a session): clears the session cookie. */
             200: {
                 headers: {
-                    /** @description The session cookie (prks_session); on a login also the login device cookie. */
+                    /** @description The session cookie (prks_session, __Host-prks_session under HTTPS); on a login also the login device cookie. */
                     "Set-Cookie": string;
                     [name: string]: unknown;
                 };
@@ -14589,13 +14589,11 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The session; a session cookie is sent again with the renewed expiry. */
+            /** @description The session, renewed on the server; the cookie is not set again. */
             200: {
                 headers: {
                     /** @description The Library's current epoch. */
                     "PRKS-Library-Epoch": string;
-                    /** @description The session cookie with its renewed lifetime (session mode). */
-                    "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -14640,13 +14638,11 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The session; a session cookie is sent again with the renewed expiry. */
+            /** @description The session, renewed on the server; the cookie is not set again. */
             200: {
                 headers: {
                     /** @description The Library's current epoch. */
                     "PRKS-Library-Epoch": string;
-                    /** @description The session cookie with its renewed lifetime (session mode). */
-                    "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;

@@ -90,15 +90,15 @@ first needs SQL execution as `prks`. Owner: #1789 (T-AUTHZ-5).
 
 | Status | L1 | L2 | Total |
 | --- | --- | --- | --- |
-| Verified | 39 | 56 | 95 |
-| Partial | 15 | 43 | 58 |
-| Missing | 1 | 14 | 15 |
+| Verified | 39 | 60 | 99 |
+| Partial | 15 | 44 | 59 |
+| Missing | 1 | 10 | 11 |
 | N/A | 13 | 63 | 76 |
 | Not verified | 2 | 1 | 3 |
-| Planned | 0 | 6 | 6 |
+| Planned | 0 | 5 | 5 |
 | **Total** | **70** | **183** | **253** |
 
-Of the 177 applicable rows, 95 are verified (54%). The counts include the
+Of the 177 applicable rows, 99 are verified (56%). The counts include the
 rows that later changes closed or reopened (§7); the evidence runs in §2.1
 to §2.3 are from the assessed commit. No suspected
 vulnerability was found that needs a private advisory. The gaps are missing
@@ -163,9 +163,9 @@ work, owner issue. "TM" points to `threat-model.md`.
 | --- | --- | --- | --- | --- | --- |
 | 3.2.1 | 1 | Partial | `nosniff` and CSP on every response; JSON typed | Raw PDF responses have no `Content-Disposition`, CSP `sandbox` or `Sec-Fetch-Dest` check (TM T-WEB-4) | #1786 |
 | 3.2.2 | 1 | Partial | Vue text interpolation; `sign-in.js` builds nodes with text | Legacy `innerHTML` writes not inventoried (see 1.1.2) | #1780 |
-| 3.3.1 | 1 | Partial | `Secure` under an `https` public origin or PRKS's own TLS (`backend/api/session.py`). `tests/pg/test_http_session.py` | No `__Host-` or `__Secure-` prefix. Plain-HTTP loopback (D1, D2) is exception E1 | #1783 |
+| 3.3.1 | 1 | Partial | Under HTTPS (an `https` public origin or PRKS's own TLS) both cookies are `Secure` with the `__Host-` prefix, and only prefixed names are read (`backend/api/session.py`). `tests/pg/test_http_session.py`, `tests/pg/test_http_admission.py` | Plain HTTP keeps bare, non-`Secure` cookies: proposed exception E1 (browsers refuse `__Host-` over plain HTTP) | #1783 |
 | 3.3.2 | 2 | Verified | `SameSite=Strict` on both cookies (`session._set_cookie`). `tests/pg/test_http_session.py` | | |
-| 3.3.3 | 2 | Missing | Cookie names `prks_session`, `prks_login_device`; neither sets `Domain`; the device cookie has `Path=/api/login` | `__Host-` for both cookies under HTTPS. `__Host-` requires `Path=/`, so the device cookie then reaches every route; only the sign-in handler may read it. A `__Secure-` name with the narrow path does not meet this row: keeping it needs an exception under §4 | #1783 |
+| 3.3.3 | 2 | Partial | Under HTTPS: `__Host-prks_session` and `__Host-prks_login_device`, both `Path=/`, no `Domain`, `Secure`; a bare name is ignored. Only the sign-in handler reads the device cookie. `tests/pg/test_http_session.py` | Plain HTTP: proposed exception E1 | #1783 |
 | 3.3.4 | 2 | Verified | `HttpOnly`; tokens only in `Set-Cookie`, never in a body. `tests/pg/test_http_session.py` | | |
 | 3.4.1 | 1 | Partial | `max-age=31536000` on every response over PRKS's own TLS (`dispatch.HSTS_VALUE`). Behind a proxy (D4) the proxy sends it | No `includeSubDomains` (exception E2); document the proxy HSTS setting in `docs/https.md` | #1786 |
 | 3.4.2 | 1 | Verified (review) | No `Access-Control-Allow-*` header anywhere; cross-origin calls are refused by Origin checks | | |
@@ -254,21 +254,21 @@ work, owner issue. "TM" points to `threat-model.md`.
 
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
-| 7.1.1 | 2 | Partial | Idle period documented (`docs/login-security.md`) | Absolute lifetime and a NIST SP 800-63B-4 justification | #1783 |
-| 7.1.2 | 2 | Missing | Concurrent sessions not documented (unlimited) | | #1783 |
+| 7.1.1 | 2 | Verified | Idle (7 days) and maximum (30 days) lifetimes and their NIST SP 800-63B-4 AAL1 justification documented (`docs/login-security.md` "Session lifetime"); settings capped at 30 days. `tests/pg/test_sessions.py` | AAL2 limits MUST be reviewed with MFA (#1782) | |
+| 7.1.2 | 2 | Verified | Concurrency policy documented: any number of sessions, one for each browser (`docs/login-security.md` "Concurrent sessions"). Listing and ending one session is 7.5.2 (#1798) | | |
 | 7.1.3 | 2 | N/A | No federation | | |
 | 7.2.1 | 1 | Verified | `sessions.resolve_session` in PostgreSQL. `tests/pg/test_sessions.py` | | |
 | 7.2.2 | 1 | Verified | Dynamic reference tokens | | |
 | 7.2.3 | 1 | Verified | 256-bit `secrets` tokens (`secret_tokens.py`) | | |
 | 7.2.4 | 1 | Verified | New token at login; earlier browser session revoked (`session._signed_in`). `tests/pg/test_http_session.py` | | |
-| 7.3.1 | 2 | Partial | 30-day sliding idle timeout (`PRKS_SESSION_IDLE_DAYS`) | Risk-based default | #1783 |
-| 7.3.2 | 2 | Missing | Renewal has no cap | Absolute lifetime that renewal cannot extend | #1783 |
+| 7.3.1 | 2 | Verified | Sliding idle timeout, default 7 days, 1 to 30 (`PRKS_SESSION_IDLE_DAYS`); every lookup applies the process's idle limit to the stored last use, so a session made under a longer limit ends and is not revived. `tests/pg/test_sessions.py` | | |
+| 7.3.2 | 2 | Verified | Maximum lifetime from sign-in, default 30 days (`PRKS_SESSION_MAX_DAYS`); renewal never passes it; a web start stores both limits in every live session, so a lower value ends older sessions and a later higher value does not revive them. `tests/pg/test_sessions.py`, `tests/pg/test_web_start.py` | | |
 | 7.4.1 | 1 | Verified | `revoked_at` and expiry checked on every request; renewal locks and re-checks. `tests/pg/test_sessions.py` | | |
 | 7.4.2 | 1 | Partial | A disabled user's sessions are refused; membership removal deletes sessions | Nothing in PRKS can disable or remove an account (T-AUTHZ-4) | #1791 |
 | 7.4.3 | 2 | Verified | A password change or reset ends every session and login device of the user in the same transaction; the changing browser gets a new session. Password is the only factor today. `tests/pg/test_password_change.py` | #1782 MUST do the same on an MFA change | |
 | 7.4.4 | 2 | Missing | Server route exists; no UI calls `signOut()` (§2.2) | Visible sign-out on every authenticated page | #1783 |
-| 7.4.5 | 2 | Missing | | Owner ends one user's or all sessions | #1783, #1791 |
-| 7.5.1 | 2 | Planned | No sensitive account attribute can change yet | Re-authentication for password, MFA and recovery changes | #1781, #1782 |
+| 7.4.5 | 2 | Partial | Host operator: `prks admin end-sessions LOGIN` or `--all` (`backend/domain/identity/admin.py`). `tests/pg/test_admin_end_sessions.py` | The Library owner cannot end another member's sessions in the application | #1791 |
+| 7.5.1 | 2 | Partial | A password change requires the current password (`credentials.change_password`). `tests/pg/test_password_change.py` | MFA and recovery changes | #1782 |
 | 7.5.2 | 2 | Missing | No session list | | #1783 |
 | 7.6.1 | 2 | N/A | No federation | | |
 | 7.6.2 | 2 | N/A | No federation | | |

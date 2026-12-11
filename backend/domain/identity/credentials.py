@@ -26,7 +26,6 @@ hash or token.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import timedelta
 from enum import Enum
 from typing import Any, Optional
 
@@ -40,10 +39,12 @@ from backend.domain.identity.login import revoke_device_tokens
 from backend.domain.identity.login_limiter import LoginLimits
 from backend.domain.identity.password_policy import PasswordRefused
 from backend.domain.identity.sessions import (
-    DEFAULT_IDLE,
+    DEFAULT_LIFETIME,
     NewSession,
+    SessionLifetime,
     ValidSession,
     create_session,
+    lock_unrevoked_sessions,
     revoke_user_sessions,
 )
 
@@ -78,18 +79,21 @@ def _account(tx: Transaction, *, user_id: Optional[str] = None, login_name: Opti
 
 
 _LOCK_SESSION_SQL = (
-    "SELECT expires_at FROM prks.sessions WHERE id = %s AND user_id = %s "
-    "AND revoked_at IS NULL FOR NO KEY UPDATE"
+    "SELECT least(expires_at, last_used_at + make_interval(secs => %(idle)s), "
+    "created_at + make_interval(secs => %(maximum)s)) AS deadline "
+    "FROM prks.sessions WHERE id = %(id)s AND user_id = %(user_id)s AND revoked_at IS NULL FOR NO KEY UPDATE"
 )
 
 
-def _session_still_live(tx: Transaction, session: ValidSession) -> bool:
-    """Lock the session row, then compare its deadline with the clock read after the lock wait."""
-    locked = tx.execute(_LOCK_SESSION_SQL, (session.session_id, session.user_id)).fetchone()
+def _session_still_live(tx: Transaction, session: ValidSession, *, lifetime: SessionLifetime) -> bool:
+    """Lock the session row, then compare its idle and maximum deadline with the clock read after the lock wait."""
+    params = {"id": session.session_id, "user_id": session.user_id,
+              "idle": lifetime.idle.total_seconds(), "maximum": lifetime.maximum.total_seconds()}
+    locked = tx.execute(_LOCK_SESSION_SQL, params).fetchone()
     if locked is None:
         return False
     # A blocker that only locked the row leaves the predicate unchecked after the wait.
-    live = tx.execute("SELECT %s > clock_timestamp() AS live", (locked["expires_at"],)).fetchone()
+    live = tx.execute("SELECT %s > clock_timestamp() AS live", (locked["deadline"],)).fetchone()
     return live is not None and bool(live["live"])
 
 
@@ -99,10 +103,7 @@ def _lock_sessions(tx: Transaction, user_id: str) -> None:
     Authorization locks a session before its user; taking the same order here
     keeps a password write from deadlocking with a concurrent request.
     """
-    tx.execute(
-        "SELECT 1 FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE",
-        (user_id,),
-    )
+    lock_unrevoked_sessions(tx, user_id)
 
 
 def _lock_account(tx: Transaction, account: _Account, *, expected_hash: Optional[str]) -> bool:
@@ -164,7 +165,7 @@ def change_password(
     new_password: object,
     *,
     limits: Optional[LoginLimits] = None,
-    idle: timedelta = DEFAULT_IDLE,
+    lifetime: SessionLifetime = DEFAULT_LIFETIME,
     hasher: Optional[PasswordHasher] = None,
 ) -> ChangeResult:
     """Change the password of ``session``'s user, who proves the current one."""
@@ -210,10 +211,10 @@ def change_password(
             _lock_sessions(tx, account.user_id)
             if not _lock_account(tx, account, expected_hash=stored):
                 return ChangeResult(ChangeOutcome.CONFLICT)
-            if not _session_still_live(tx, session):
+            if not _session_still_live(tx, session, lifetime=lifetime):
                 return ChangeResult(ChangeOutcome.NOT_AUTHENTICATED)
             _replace(tx, account, new_hash)
-            created = create_session(tx, user_id=account.user_id, library_id=session.library_id, idle=idle)
+            created = create_session(tx, user_id=account.user_id, library_id=session.library_id, lifetime=lifetime)
             return ChangeResult(ChangeOutcome.CHANGED, session=created)
 
     try:
