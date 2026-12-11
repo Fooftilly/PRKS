@@ -63,14 +63,6 @@ function onCreate(): void {
     <PrksInlineMessage class="prks-folder-tree__empty">{{ t('folders.tree.empty') }}</PrksInlineMessage>
     <p class="prks-folder-tree__empty-hint">{{ t('folders.tree.firstFile') }}</p>
     <PrksButton variant="primary" @click="emit('newFile')">{{ t('folders.recent.newFile') }}</PrksButton>
-    <PrksButton
-      variant="secondary"
-      class="prks-folder-tree__create-btn"
-      data-prks-create-folder-query=""
-      @click="onCreate"
-    >
-      {{ t('folders.tree.new') }}
-    </PrksButton>
   </div>
   <div v-else-if="tree.empty" class="prks-folder-tree__empty-state">
     <PrksInlineMessage class="prks-folder-tree__empty">{{ t('folders.tree.empty') }}</PrksInlineMessage>

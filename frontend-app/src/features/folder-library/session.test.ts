@@ -20,6 +20,7 @@ afterEach(() => {
   delete window.prksScheduleFolderLibraryGlance
   delete window.prksBindFolderOfflineState
   delete window.prksOfflineRecentlyAddedFetch
+  delete window.prksOpenFolderModalFromLibrarySearch
   delete window.prksResolveOfflineRecentlyAdded
 })
 
@@ -42,6 +43,20 @@ function stubFolderLibraryWindow(): void {
 }
 
 describe('Folder Library route bridge', () => {
+  it('opens folder creation from the toolbar in an empty Folder Library', () => {
+    stubFolderLibraryWindow()
+    const openFolder = vi.fn()
+    window.prksOpenFolderModalFromLibrarySearch = openFolder
+    const el = host()
+    presentFolderLibrary({ owner: owner(), host: el, folders: [], generation: 1 })
+    const toolbar = el.querySelector('.prks-folder-library__folders-toolbar')
+    const newFolder = toolbar?.querySelector<HTMLButtonElement>('.prks-folder-library__toolbar-actions button')
+    expect(newFolder?.textContent?.trim()).toBe('New folder')
+    newFolder?.click()
+    expect(openFolder).toHaveBeenCalledWith('')
+    expect(el.querySelector('.prks-folder-tree__empty-state')?.textContent).not.toContain('New folder')
+  })
+
   it('renders independent Main and Secondary owners', () => {
     stubFolderLibraryWindow()
     const main = owner('main')

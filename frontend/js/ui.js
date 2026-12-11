@@ -5580,7 +5580,7 @@ function renderFolderDetailsPanel(folder) {
         <div class="doc-meta-card">
             <div class="card-heading-row">
                 <h3>${escapeHtml(prksI18n.t('folders.panel.files'))}</h3>
-                <button type="button" class="prks-btn prks-btn--secondary" id="prks-folder-library-edit-btn" aria-expanded="${editing}">${editLabel}</button>
+                <button type="button" class="prks-btn prks-btn--secondary" id="prks-folder-library-edit-btn" aria-expanded="${editing ? 'true' : 'false'}">${editLabel}</button>
             </div>
             <p class="meta-row">${escapeHtml(prksI18n.t('folders.panel.filesHelp'))}</p>
             ${searchBlock}
