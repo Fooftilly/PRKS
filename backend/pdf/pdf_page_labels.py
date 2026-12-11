@@ -101,13 +101,13 @@ def _write(source: str, target: str, rules: Sequence[Rule]) -> None:
         doc.close()
 
 
-def _run_child(args: list[str], reads: list[str], timeout: float, rules: Optional[Sequence[Rule]] = None,
+def _run_child(args: list[str], reads: list[str], limits: restricted_process.Limits,
+               rules: Optional[Sequence[Rule]] = None,
                output_to: Optional[str] = None) -> tuple[dict[str, Any], Optional[str]]:
     """Run ``python -m backend.pdf.pdf_page_labels *args`` restricted to ``reads``: its result and output file."""
     files = None if rules is None else {_RULES_NAME: json.dumps([list(rule) for rule in rules]).encode()}
     outcome = restricted_process.run(
-        "backend.pdf.pdf_page_labels", args, reads=reads, files=files,
-        limits=restricted_process.Limits(seconds=timeout), output_to=output_to)
+        "backend.pdf.pdf_page_labels", args, reads=reads, files=files, limits=limits, output_to=output_to)
     if outcome.status == "unconfined":
         raise PageLabelsUnavailable()
     if outcome.status != "ok":
@@ -127,7 +127,7 @@ def read(path: str, timeout: float = TIMEOUT_SECONDS) -> tuple[int, list[Rule]]:
     the child was killed or died) and :class:`PageLabelsUnavailable`.
     """
     source = os.path.abspath(path)
-    result, _ = _run_child(["read", source], [source], timeout)
+    result, _ = _run_child(["read", source], [source], restricted_process.Limits(seconds=timeout))
     return int(result["page_count"]), [(int(i), str(style), str(prefix), int(first))
                                        for i, style, prefix, first in result["rules"]]
 
@@ -140,7 +140,11 @@ def write(source: str, target: str, rules: Sequence[Rule], timeout: float = TIME
     """
     path = os.path.abspath(source)
     try:
-        _, written = _run_child(["write", path], [path], timeout, rules, output_to=os.path.abspath(target))
+        try:
+            limits = restricted_process.Limits.rewrite(timeout, path)
+        except OSError:
+            raise PageLabelsUnreadable() from None
+        _, written = _run_child(["write", path], [path], limits, rules, output_to=os.path.abspath(target))
         if written is None:
             raise PageLabelsTimeout()
     except PageLabelsUnreadable:

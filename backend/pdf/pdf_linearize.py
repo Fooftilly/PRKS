@@ -76,7 +76,7 @@ def _run_qpdf(qpdf: str, src_path: str, dst_path: str, ctx: str) -> str:
     proc = restricted_process.run_program(
         qpdf, ["--linearize", source, restricted_process.OUTPUT_NAME], reads=[source],
         output_to=os.path.abspath(dst_path),
-        limits=restricted_process.Limits(seconds=QPDF_TIMEOUT_SECONDS))
+        limits=restricted_process.Limits.rewrite(QPDF_TIMEOUT_SECONDS, source))
     if proc.status == "timeout":
         LOGGER.warning(
             "pdf_linearize_timeout context=%s timeout_seconds=%s",

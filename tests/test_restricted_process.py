@@ -244,3 +244,21 @@ class CallerTests(unittest.TestCase):
             pdf_page_labels.read("/data/a.pdf")
         with self.outcome("timeout"), self.assertRaises(pdf_page_labels.PageLabelsTimeout):
             pdf_page_labels.read("/data/a.pdf")
+
+    def test_a_pdf_rewrite_may_write_and_hold_more_than_its_source(self) -> None:
+        from backend.pdf import pdf_linearize, pdf_page_labels
+
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, "big.pdf")
+            with open(source, "wb") as handle:
+                handle.truncate(300 * 1024 * 1024)  # sparse: past the 256 MiB default output bound
+            with self.outcome("crashed") as run, self.assertRaises(pdf_page_labels.PageLabelsTimeout):
+                pdf_page_labels.write(source, os.path.join(folder, "out.pdf"), [])
+            labels = run.call_args.kwargs["limits"]
+            with mock.patch.object(restricted_process, "run_program",
+                                   return_value=restricted_process.Outcome("timeout")) as program:
+                pdf_linearize._run_qpdf("/usr/bin/qpdf", source, os.path.join(folder, "lin.pdf"), "test")
+            qpdf = program.call_args.kwargs["limits"]
+        for limits in (labels, qpdf):
+            self.assertGreaterEqual(limits.output_bytes, 2 * 300 * 1024 * 1024)
+            self.assertGreaterEqual(limits.memory_bytes, 2 * 1024 * 1024 * 1024 + 2 * 300 * 1024 * 1024)

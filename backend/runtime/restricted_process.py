@@ -104,6 +104,13 @@ class Limits:
     open_files: int = 64
     result_bytes: int = 32 * 1024 * 1024
 
+    @classmethod
+    def rewrite(cls, seconds: float, source: str) -> "Limits":
+        """Bounds for a child that writes a whole new copy of ``source``: they grow with its size."""
+        size = os.path.getsize(source)
+        return cls(seconds=seconds, memory_bytes=2 * 1024 * 1024 * 1024 + 2 * size,
+                   output_bytes=2 * size + 64 * 1024 * 1024)
+
 
 @dataclass
 class Outcome:
