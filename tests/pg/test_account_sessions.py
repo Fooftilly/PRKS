@@ -76,6 +76,36 @@ class AccountSessionsTests(HttpAuthTestCase):
         self.assertTrue(self.alive(reader))
         self.assertEqual(self.live_count(reader_id), 1)
 
+    def ended_ids(self, cookies: dict[str, str]) -> tuple[str, str]:
+        """Two other sessions of the owner: one past its stored expiry, one past the idle limit only."""
+        self.session_cookie()
+        self.session_cookie()
+        ids = [r["id"] for r in self.listed(cookies) if not r["current"]]
+        self.run_sql("UPDATE prks.sessions SET expires_at = now() - interval '1 second' WHERE id = %s", (ids[0],))
+        # A process with a longer idle limit stored a later expiry.
+        self.run_sql("UPDATE prks.sessions SET last_used_at = now() - interval '8 days', "
+                     "expires_at = now() + interval '1 day' WHERE id = %s", (ids[1],))
+        return ids[0], ids[1]
+
+    def test_a_session_that_already_ended_is_not_found(self) -> None:
+        mine = self.session_cookie()
+        for target in self.ended_ids(mine):
+            with self.subTest(target=target):
+                res = self.end(mine, session_id=target)
+                self.assertEqual((res.status, res.body), (404, {"error": "session_not_found"}))
+                revoked = self.run_sql("SELECT revoked_at IS NOT NULL AS r FROM prks.sessions WHERE id = %s",
+                                       (target,))[0]["r"]
+                self.assertTrue(revoked, "an ended session stays revivable under a longer limit")
+
+    def test_ending_every_other_session_counts_only_live_ones(self) -> None:
+        mine = self.session_cookie()
+        self.ended_ids(mine)
+        live = self.session_cookie()
+        res = self.end(mine, others=True)
+        self.assertEqual((res.status, res.body), (200, {"ended": 1, "signed_out": False}))
+        self.assertFalse(self.alive(live))
+        self.assertEqual(self.live_count(self.owner), 1)
+
     def test_ending_this_session_clears_its_cookie(self) -> None:
         mine = self.session_cookie()
         own = next(r["id"] for r in self.listed(mine) if r["current"])

@@ -284,13 +284,20 @@ latest, with "This browser" on the one that asks
 (`GET /api/account/sessions`). The user can sign out one session or every
 other one (`POST /api/account/sessions/end`). This needs the current
 password, counted under the user's `reauth:` key as for a password change;
-the write rechecks that the asking session is still live. Ending a session
-does not forget login devices and does not change the password.
+the write rechecks that the asking session is still live. The list, the
+lookup and the end all use one effective deadline: the stored expiry, the
+last use plus the idle limit and sign-in plus the maximum, whichever is
+first. A session past it is not listed, a request to end it answers 404,
+and the count of ended sessions holds only live ones; such a session is
+revoked all the same. Ending a session does not forget login devices and
+does not change the password.
 
 **Sign out** is an icon button in the sidebar header on every page of a
 password sign-in (in the drawer on narrow screens), and Settings > Account
-has **Sign out of this browser**. Both end the server session and retire
-every open page of this browser's sign-in, then reload to the sign-in page.
+has **Sign out of this browser**. Both first ask every open tab to leave,
+as a tab close does, so an unsaved editor can keep the user on the page with
+the session untouched. Then they end the server session and retire every
+open page of this browser's sign-in, and reload to the sign-in page.
 In `loopback-owner` mode neither is shown, because there is no session.
 
 ### Ending sessions from the host

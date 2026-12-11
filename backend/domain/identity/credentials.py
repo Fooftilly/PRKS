@@ -38,7 +38,7 @@ from argon2 import PasswordHasher
 from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
-from backend.domain.identity import login_limiter, password_policy, passwords
+from backend.domain.identity import login_limiter, password_policy, passwords, sessions
 from backend.domain.identity.login import revoke_device_tokens
 from backend.domain.identity.login_limiter import LoginLimits
 from backend.domain.identity.password_policy import PasswordRefused
@@ -83,16 +83,14 @@ def _account(tx: Transaction, *, user_id: Optional[str] = None, login_name: Opti
 
 
 _LOCK_SESSION_SQL = (
-    "SELECT least(expires_at, last_used_at + make_interval(secs => %(idle)s), "
-    "created_at + make_interval(secs => %(maximum)s)) AS deadline "
+    f"SELECT {sessions.DEADLINE_SQL} AS deadline "
     "FROM prks.sessions WHERE id = %(id)s AND user_id = %(user_id)s AND revoked_at IS NULL FOR NO KEY UPDATE"
 )
 
 
 def _session_still_live(tx: Transaction, session: ValidSession, *, lifetime: SessionLifetime) -> bool:
     """Lock the session row, then compare its idle and maximum deadline with the clock read after the lock wait."""
-    params = {"id": session.session_id, "user_id": session.user_id,
-              "idle": lifetime.idle.total_seconds(), "maximum": lifetime.maximum.total_seconds()}
+    params = {"id": session.session_id, "user_id": session.user_id, **sessions.limit_params(lifetime)}
     locked = tx.execute(_LOCK_SESSION_SQL, params).fetchone()
     if locked is None:
         return False
@@ -368,20 +366,21 @@ def end_own_sessions(
             _lock_sessions(tx, account.user_id)
             if not _session_still_live(tx, session, lifetime=lifetime):
                 return EndResult(EndOutcome.NOT_AUTHENTICATED)
-            if target is None:
-                rows = tx.execute(
-                    "UPDATE prks.sessions SET revoked_at = now() "
-                    "WHERE user_id = %s AND id <> %s AND revoked_at IS NULL RETURNING id",
-                    (account.user_id, session.session_id),
-                ).fetchall()
-                return EndResult(EndOutcome.ENDED, ended=len(rows))
+            # Ended sessions are revoked too, so a longer limit cannot revive them, but
+            # only live ones count, and a target that already ended is not found.
             row = tx.execute(
-                "UPDATE prks.sessions SET revoked_at = now() WHERE id = %(target)s AND user_id = %(user_id)s "
-                "AND revoked_at IS NULL AND expires_at > clock_timestamp() "
-                "AND created_at + make_interval(secs => %(maximum)s) > clock_timestamp() RETURNING id",
-                {"target": target, "user_id": account.user_id, "maximum": lifetime.maximum.total_seconds()},
+                "WITH ended AS (UPDATE prks.sessions SET revoked_at = now()"
+                " WHERE user_id = %(user_id)s AND revoked_at IS NULL"
+                " AND (CASE WHEN %(target)s::uuid IS NULL THEN id <> %(own)s ELSE id = %(target)s END)"
+                f" RETURNING {sessions.DEADLINE_SQL} > clock_timestamp() AS live)"
+                " SELECT count(*) FILTER (WHERE live) AS n FROM ended",
+                {"user_id": account.user_id, "target": target, "own": session.session_id,
+                 **sessions.limit_params(lifetime)},
             ).fetchone()
-            if row is None:
+            ended = int(row["n"]) if row else 0
+            if target is None:
+                return EndResult(EndOutcome.ENDED, ended=ended)
+            if not ended:
                 return EndResult(EndOutcome.NOT_FOUND)
             return EndResult(EndOutcome.ENDED, ended=1, ended_current=target == session.session_id)
 

@@ -117,24 +117,31 @@ def create_session(
     return NewSession(row["id"], token, user_id, library_id, row["expires_at"])
 
 
+# The effective deadline of a session row under this process's limits. Every
+# reader and writer uses it: another web process may have created or renewed
+# the session under other limits, so the stored expiry alone can be later.
+DEADLINE_SQL = (
+    "least(expires_at, last_used_at + make_interval(secs => %(idle)s), "
+    "created_at + make_interval(secs => %(maximum)s))"
+)
+
+
+def limit_params(lifetime: SessionLifetime) -> dict[str, float]:
+    """The ``idle`` and ``maximum`` parameters of ``DEADLINE_SQL``."""
+    return {"idle": lifetime.idle.total_seconds(), "maximum": lifetime.maximum.total_seconds()}
+
+
 # Expiry is compared with ``clock_timestamp()`` (the time of the check), not
 # the transaction-start ``now()``: see ``authorization`` for why it matters
 # after a lock wait.
-# The configured limits apply on every lookup: another web process may have
-# created or renewed the session under other limits.
-_LOOKUP_SQL = """
-SELECT id, user_id, library_id, deadline AS expires_at,
-       last_used_at <= clock_timestamp() - %(renew_after)s OR expires_at > deadline AS renew
-  FROM (SELECT s.id, s.user_id, s.library_id, s.expires_at, s.last_used_at,
-               least(s.expires_at,
-                     s.last_used_at + make_interval(secs => %(idle)s),
-                     s.created_at + make_interval(secs => %(maximum)s)) AS deadline
-          FROM prks.sessions s
-          JOIN prks.users u ON u.id = s.user_id
-         WHERE s.token_sha256 = %(digest)s
-           AND s.revoked_at IS NULL
-           AND s.expires_at > clock_timestamp()
-           AND u.disabled_at IS NULL) AS found
+_LOOKUP_SQL = f"""
+SELECT s.id, s.user_id, s.library_id, s.deadline AS expires_at,
+       s.last_used_at <= clock_timestamp() - %(renew_after)s OR s.expires_at > s.deadline AS renew
+  FROM (SELECT id, user_id, library_id, expires_at, last_used_at, {DEADLINE_SQL} AS deadline
+          FROM prks.sessions
+         WHERE token_sha256 = %(digest)s AND revoked_at IS NULL AND expires_at > clock_timestamp()) AS s
+  JOIN prks.users u ON u.id = s.user_id
+ WHERE u.disabled_at IS NULL
 """
 
 # Renewal also stores a lowered deadline: authorization checks only the stored expiry.
@@ -142,10 +149,8 @@ SELECT id, user_id, library_id, deadline AS expires_at,
 # expired or was revoked while the renewal waited for the lock is never
 # extended (a row that was only locked, not changed, is not re-read by an
 # UPDATE that waited for it).
-_LOCK_FOR_RENEWAL_SQL = """
-SELECT least(expires_at,
-             last_used_at + make_interval(secs => %(idle)s),
-             created_at + make_interval(secs => %(maximum)s)) AS expires_at
+_LOCK_FOR_RENEWAL_SQL = f"""
+SELECT {DEADLINE_SQL} AS expires_at
   FROM prks.sessions
  WHERE id = %(id)s AND revoked_at IS NULL
    FOR NO KEY UPDATE
@@ -191,8 +196,7 @@ def resolve_session(
     def _resolve(tx: Transaction) -> Optional[ValidSession]:
         row = tx.execute(
             _LOOKUP_SQL,
-            {"digest": token.digest, "renew_after": RENEW_AFTER,
-             "idle": lifetime.idle.total_seconds(), "maximum": lifetime.maximum.total_seconds()},
+            {"digest": token.digest, "renew_after": RENEW_AFTER, **limit_params(lifetime)},
         ).fetchone()
         if row is None or (library_id is not None and row["library_id"] != library_id):
             return None
@@ -200,7 +204,7 @@ def resolve_session(
         if row["renew"]:
             locked = tx.execute(
                 _LOCK_FOR_RENEWAL_SQL,
-                {"id": row["id"], "idle": lifetime.idle.total_seconds(), "maximum": lifetime.maximum.total_seconds()},
+                {"id": row["id"], **limit_params(lifetime)},
             ).fetchone()
             # A separate statement, so the clock is read after the lock wait.
             live = locked is not None and tx.execute(
@@ -216,7 +220,7 @@ def resolve_session(
                 return None
             renewed = tx.execute(
                 _RENEW_SQL,
-                {"idle": lifetime.idle.total_seconds(), "maximum": lifetime.maximum.total_seconds(), "id": row["id"]},
+                {"id": row["id"], **limit_params(lifetime)},
             ).fetchone()
             if renewed is None:  # pragma: no cover - the row is locked by this transaction
                 return None
@@ -238,15 +242,9 @@ def apply_lifetime(db: Database, lifetime: SessionLifetime) -> int:
         lock_unrevoked_sessions(tx, None)
         with enter_instance_scope(tx, InstanceScope.SESSION):
             return tx.execute(
-                """
-                UPDATE prks.sessions
-                   SET expires_at = least(created_at + make_interval(secs => %(maximum)s),
-                                          last_used_at + make_interval(secs => %(idle)s))
-                 WHERE revoked_at IS NULL
-                   AND expires_at > least(created_at + make_interval(secs => %(maximum)s),
-                                          last_used_at + make_interval(secs => %(idle)s))
-                """,
-                {"maximum": lifetime.maximum.total_seconds(), "idle": lifetime.idle.total_seconds()},
+                f"UPDATE prks.sessions SET expires_at = {DEADLINE_SQL}"
+                f" WHERE revoked_at IS NULL AND expires_at > {DEADLINE_SQL}",
+                limit_params(lifetime),
             ).rowcount
 
     return db.command(run)
@@ -288,12 +286,9 @@ class SessionInfo:
     expires_at: datetime
 
 
-_USER_SESSIONS_SQL = """
+_USER_SESSIONS_SQL = f"""
 SELECT id, created_at, last_used_at, deadline AS expires_at
-  FROM (SELECT id, created_at, last_used_at,
-               least(expires_at,
-                     last_used_at + make_interval(secs => %(idle)s),
-                     created_at + make_interval(secs => %(maximum)s)) AS deadline
+  FROM (SELECT id, created_at, last_used_at, {DEADLINE_SQL} AS deadline
           FROM prks.sessions
          WHERE user_id = %(user_id)s AND revoked_at IS NULL) AS listed
  WHERE deadline > clock_timestamp()
@@ -310,7 +305,7 @@ def list_user_sessions(
         with enter_instance_scope(tx, InstanceScope.SESSION):
             rows = tx.execute(
                 _USER_SESSIONS_SQL,
-                {"user_id": user_id, "idle": lifetime.idle.total_seconds(), "maximum": lifetime.maximum.total_seconds()},
+                {"user_id": user_id, **limit_params(lifetime)},
             ).fetchall()
         return [SessionInfo(r["id"], r["created_at"], r["last_used_at"], r["expires_at"]) for r in rows]
 
