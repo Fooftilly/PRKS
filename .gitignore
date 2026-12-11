@@ -94,7 +94,7 @@ htmlcov/
 .idea/
 
 # --- Agent local overrides ---
-# Claude Code personal project settings (MCP opt-in, experiments)
+# Claude Code personal project settings
 .claude/settings.local.json
 # Codex integrate currently writes an absolute machine path into hooks.json
 .codex/
@@ -107,6 +107,7 @@ htmlcov/
 Thumbs.db
 log.txt
 to-do.md
+# Old local archive (no longer generated; never commit leftover copies).
 /prks-latest.zip
 
 # PostgreSQL Compose secret files (never commit credentials)

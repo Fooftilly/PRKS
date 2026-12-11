@@ -27,7 +27,7 @@ Detailed rules live next to the code they govern. Load only the scopes your chan
 - `frontend-app/AGENTS.md`: Vue 3 + TypeScript source, component/service/state ownership and migration boundaries.
 - `tests/AGENTS.md`: routing for test-only changes. `tests/e2e/AGENTS.md`: browser E2E workflow and policy. `tests/ux_tour/AGENTS.md`: UX Interaction Tour.
 - `docs/agent-context/sync-map.md`: routing map for the local-first/offline specifications.
-- `docs/agent-workflows/`: GitHub process docs, loaded only for that task: `agent-queue.md` (choosing work), `github-discussions.md`, `issue-dependencies.md`, `project-3.md` (Project #3 configuration), `project3-assignment-dispatch.md`, `project3-assignment-request.md`, `project3-triage.md`.
+- `docs/agent-workflows/`: GitHub process docs, loaded only for that task: `github-discussions.md`, `issue-dependencies.md`.
 
 Nested `AGENTS.md` files refine these root rules for their directory.
 When both apply, the more-specific nested instructions take precedence.
@@ -69,9 +69,9 @@ For test-only changes, follow `tests/AGENTS.md` and also load the production sco
   or requirements passed when unverified. Do not approve, merge or queue
   a PR; report findings rather than posting clean-review or CI summaries.
 
-## Choosing work (Project #3)
+## Choosing work
 
-Before choosing new work, check the Project #3 custom **Agent** field (not issue Assignees): `bash scripts/agent-queue.sh cursor|claude|chatgpt` (see `docs/agent-workflows/agent-queue.md`, including the hosted-agent fallback). An assigned issue is not automatically actionable: verify Status/Execution, acceptance labels, open blockers, other owners, roadmap supersession and overlapping PRs first. Never change Project fields or labels to make a task look ready. If Project data cannot be read, treat readiness as unknown.
+GitHub issues, native sub-issues and dependencies, milestones, accepted roadmap decisions and pull requests are the sources of truth for development. The maintainer or designated coordinator authorizes and assigns work explicitly; a native issue assignee or label alone is not authorization. Before starting, read the current issue and roadmap, verify acceptance and scope, check live native blockers, existing owners, and open or overlapping PRs. A candidate finding, open prerequisite, missing dependency information, or uncertain ownership requires clarification from the maintainer before starting. Do not change issue metadata to make work appear ready. Coordinate overlapping tasks with the existing owner; link the PR to its issue and close a controller or roadmap only when its own acceptance criteria are met. Do not create another assignment board, queue or synchronization service.
 
 ## Pull requests
 
@@ -96,7 +96,6 @@ Distinguish **implemented constraints** from **accepted target architecture**.
 - Full E2E gate: `python tests/e2e/run.py --jobs 4` (1200 s hard limit; 7-10 min is normal).
 - **Never run browser E2E tests while iterating.** Use unit, Node, static and API tests; run the relevant E2E feature once the slice is done. Cadence and debugging policy: `tests/e2e/AGENTS.md`.
 - App: `python prks_app.py --testing`. If asked only to "run the app", use exactly that: never unflagged `prks_app.py`, Docker Compose or `./data` without run-real authorization.
-- Git hooks: `./scripts/setup-git-hooks.sh` (sets `core.hooksPath` to `.githooks`; commits refresh the gitignored `prks-latest.zip`).
 
 ## Storage
 
