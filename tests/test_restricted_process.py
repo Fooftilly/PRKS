@@ -17,7 +17,7 @@ import unittest
 from unittest import mock
 
 from backend.runtime import restricted_process
-from backend.runtime.restricted_process import ConfinementUnavailable, Limits
+from backend.runtime.restricted_process import ChildBusy, ConfinementUnavailable, Limits
 
 LINUX = platform.system() == "Linux"
 PROBE = "tests.restricted_probe_child"
@@ -177,10 +177,10 @@ class MemoryBudgetTests(unittest.TestCase):
                 budget.release(400 * self.MIB)
                 self.assertLess(time.monotonic(), deadline, "the first child never reserved its memory")
                 time.sleep(0.05)
-            second = restricted_process.run(PROBE, ["probe"], reads=[source],
-                                            limits=Limits(seconds=0.5, memory_bytes=400 * self.MIB))
+            with self.assertRaises(ChildBusy):
+                restricted_process.run(PROBE, ["probe"], reads=[source],
+                                       limits=Limits(seconds=0.5, memory_bytes=400 * self.MIB))
             first.join(10)
-        self.assertEqual(second.status, "busy")
         self.assertEqual([outcome.status for outcome in outcomes], ["timeout"])
         self.assertIsNotNone(budget.reserve(512 * self.MIB, 0))
 
@@ -191,9 +191,9 @@ class MemoryBudgetTests(unittest.TestCase):
         with mock.patch.object(restricted_process, "_budget", budget), \
                 mock.patch.object(restricted_process, "_SLOTS", slots):
             started = time.monotonic()
-            outcome = restricted_process.run(PROBE, ["probe"], reads=[__file__],
-                                             limits=Limits(seconds=0.3, memory_bytes=100 * self.MIB))
-        self.assertEqual(outcome.status, "busy")
+            with self.assertRaises(ChildBusy):
+                restricted_process.run(PROBE, ["probe"], reads=[__file__],
+                                       limits=Limits(seconds=0.3, memory_bytes=100 * self.MIB))
         self.assertLess(time.monotonic() - started, 5)
         self.assertEqual(budget.reserve(512 * self.MIB, 0), 512 * self.MIB)
 

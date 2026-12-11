@@ -108,6 +108,14 @@ class ConfinementUnavailable(Exception):
     """The kernel or the system libraries cannot confine this child."""
 
 
+class ChildBusy(Exception):
+    """No memory budget or child slot was free in time, so no child ran.
+
+    Says nothing about the document: the caller MUST retry later and MUST NOT
+    record a verdict about the file.
+    """
+
+
 @dataclass(frozen=True)
 class Limits:
     """Per-child bounds. ``seconds`` is wall time; CPU time is held a little above it."""
@@ -193,10 +201,7 @@ def _memory_budget() -> MemoryBudget:
 
 @dataclass
 class Outcome:
-    """``status`` is ``ok``, ``timeout``, ``crashed``, ``unconfined`` or ``busy``.
-
-    ``busy``: no memory budget or child slot was free within the child's time
-    limit, so it never started.
+    """``status`` is ``ok``, ``timeout``, ``crashed`` or ``unconfined``.
 
     ``output`` is where the child's output file was moved, when the call asked
     for one and the child wrote it.
@@ -403,7 +408,8 @@ def run(module: str, args: Sequence[str], *, reads: Sequence[str], limits: Limit
     ``OUTPUT_NAME`` file is moved to that path, named in :attr:`Outcome.output`.
     Only the parent publishes anything. At most one child per CPU (at least
     two) runs at a time in this process. A call waits at most its time limit
-    for memory and a slot, then ends ``busy``. Off Linux it ends ``unconfined``.
+    for memory and a slot, then raises :class:`ChildBusy`. Off Linux it ends
+    ``unconfined``.
     """
     return _spawn(["-m", module, *args], reads, limits, files, output_to, OUTPUT_NAME, program=None, args=())
 
@@ -433,10 +439,10 @@ def _spawn(argv: Sequence[str], reads: Sequence[str], limits: Limits, files: Opt
     budget = _memory_budget()
     reserved = budget.reserve(limits.memory_bytes, limits.seconds)
     if reserved is None:
-        return Outcome("busy")
+        raise ChildBusy()
     try:
         if not _SLOTS.acquire(timeout=max(0.0, deadline - time.monotonic())):
-            return Outcome("busy")
+            raise ChildBusy()
         try:
             return _run_reserved(argv, reads, replace(limits, memory_bytes=reserved), files,
                                  output_to, output_name, program, args)

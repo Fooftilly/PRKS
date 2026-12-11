@@ -16706,7 +16706,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            503: components["responses"]["UnavailableOrMaintenance"];
+            /** @description The Work is unchanged: no document child could start in time (DOCUMENT_PROCESSING_BUSY, with Retry-After), or this server cannot read PDFs to check the annotations they hold (PDF_READER_UNAVAILABLE). Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
         };
     };
     getPdfMaterialization: {

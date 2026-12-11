@@ -75,7 +75,7 @@ _OUTPUT_NAME = "linearized.pdf"
 
 def _run_qpdf(qpdf: str, src_path: str, dst_path: str, ctx: str) -> str:
     """Run ``qpdf --linearize src dst`` restricted to ``src``: ``ok``, ``qpdf-warnings``,
-    ``qpdf-failed``, ``qpdf-timeout``, ``unconfined`` or ``busy`` (logged)."""
+    ``qpdf-failed``, ``qpdf-timeout`` or ``unconfined`` (logged)."""
     source = os.path.abspath(src_path)
     proc = restricted_process.run_program(
         qpdf, ["--linearize", source, _OUTPUT_NAME], reads=[source],
@@ -91,9 +91,6 @@ def _run_qpdf(qpdf: str, src_path: str, dst_path: str, ctx: str) -> str:
     if proc.status == "unconfined":
         LOGGER.warning("pdf_linearize_unconfined context=%s", ctx)
         return "unconfined"
-    if proc.status == "busy":
-        LOGGER.warning("pdf_linearize_busy context=%s", ctx)
-        return "busy"
     if proc.returncode == QPDF_WARNINGS_EXIT:
         LOGGER.info("pdf_linearize_warnings context=%s", ctx)
         return "qpdf-warnings"
@@ -152,6 +149,9 @@ def linearize_pdf_to(src_path: str, dst_path: str, *, context: str = "") -> tupl
                 LOGGER.info("pdf_linearize_repair_refused context=%s", ctx)
             if outcome != "ok":
                 return False, outcome
+        except restricted_process.ChildBusy:
+            LOGGER.warning("pdf_linearize_busy context=%s", ctx)
+            return False, "busy"
         except Exception as e:
             LOGGER.warning(
                 "pdf_linearize_error context=%s error_type=%s",

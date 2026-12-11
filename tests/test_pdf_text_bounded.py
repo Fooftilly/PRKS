@@ -78,10 +78,24 @@ class BoundedExtractionTests(unittest.TestCase):
         with _child("ok", {"error": "FileDataError"}):
             self.assertEqual(self.reason(), "FileDataError")
 
-    def test_comparison_and_names_answer_unknown_when_the_host_cannot_confine(self) -> None:
+    def test_a_comparison_answers_false_when_the_host_cannot_confine(self) -> None:
         with _child("unconfined"):
             self.assertFalse(same_pages_bounded(self.pdf, self.pdf, 30))
-            self.assertIsNone(pdf_text.annotation_names_bounded(self.pdf, 30))
+
+    def test_names_nothing_read_are_unavailable_not_unknown(self) -> None:
+        for status, result in (("unconfined", {}), ("ok", {"unavailable": True})):
+            with self.subTest(status=status), _child(status, result), \
+                    self.assertRaises(PDFTextExtractorUnavailable):
+                pdf_text.annotation_names_bounded(self.pdf, 30)
+
+    def test_no_free_child_is_busy_for_every_caller(self) -> None:
+        busy = mock.patch.object(pdf_text.restricted_process, "run", side_effect=restricted_process.ChildBusy)
+        with busy:
+            for call in (lambda: extract_pdf_bounded(self.pdf),
+                         lambda: pdf_text.annotation_names_bounded(self.pdf, 30),
+                         lambda: same_pages_bounded(self.pdf, self.pdf, 30)):
+                with self.subTest(call=call), self.assertRaises(pdf_text.PDFTextExtractorBusy):
+                    call()
 
 
 @unittest.skipUnless(HAVE_PYMUPDF, "PyMuPDF is not installed")
