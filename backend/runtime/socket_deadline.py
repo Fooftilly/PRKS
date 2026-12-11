@@ -14,6 +14,17 @@ import threading
 import time
 
 
+def client_tls_context(cafile: str | None = None) -> ssl.SSLContext:
+    """A verifying client context that accepts nothing older than TLS 1.2."""
+    context = ssl.create_default_context(cafile=cafile)
+    stricter = context.minimum_version if context.minimum_version > ssl.TLSVersion.TLSv1_2 else None
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    # A floor, not a pin: an interpreter whose default is already stricter keeps it.
+    if stricter is not None:
+        context.minimum_version = stricter
+    return context
+
+
 def remaining(deadline: float) -> float | None:
     """Seconds left before ``deadline``, or None once it has passed."""
     left = deadline - time.monotonic()

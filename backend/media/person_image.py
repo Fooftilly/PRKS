@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 
 from backend.runtime import restricted_process
 from backend.runtime.performance import span as perf_span
-from backend.runtime.socket_deadline import SocketDeadlineWatchdog, close_socket, remaining
+from backend.runtime.socket_deadline import SocketDeadlineWatchdog, client_tls_context, close_socket, remaining
 
 PRKS_PORTRAIT_FETCH_TIMEOUT_SECONDS = 6
 PRKS_PORTRAIT_MAX_DOWNLOAD_BYTES = 8 * 1024 * 1024
@@ -488,11 +488,7 @@ def _read_bounded_body(resp, sock, deadline: float) -> bytes | None:
 
 def _wrap_tls(watchdog: SocketDeadlineWatchdog, sock, server_hostname: str):
     try:
-        context = ssl.create_default_context()
-        # A floor, not a pin: only raise a weaker interpreter default to TLS 1.2.
-        # A future interpreter whose default is stricter keeps that stricter floor.
-        if context.minimum_version < ssl.TLSVersion.TLSv1_2:
-            context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context = client_tls_context()
         context.set_alpn_protocols(["http/1.1"])
         return watchdog.start_tls(context, sock, server_hostname)
     except (ssl.SSLError, OSError, ValueError):

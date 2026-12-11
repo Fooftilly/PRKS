@@ -958,7 +958,7 @@ class TestUnverifiedContextNotUsed(unittest.TestCase):
         with open(person_image.__file__, encoding="utf-8") as fp:
             src = fp.read()
         self.assertNotIn("_create_unverified_context", src)
-        self.assertIn("ssl.create_default_context()", src)
+        self.assertIn("client_tls_context()", src)
 
 
 if __name__ == "__main__":

@@ -34,7 +34,7 @@ from typing import Any, Callable, Optional, cast
 
 from backend.domain.works import metadata_rules
 from backend.domain.works.identifiers import DOI_RE, doi_name, isbn13s, isbn_keys
-from backend.runtime.socket_deadline import SocketDeadlineWatchdog, remaining
+from backend.runtime.socket_deadline import SocketDeadlineWatchdog, client_tls_context, remaining
 
 TIMEOUT_SECONDS = 8
 MAX_ANSWER_BYTES = 2 * 1024 * 1024
@@ -75,7 +75,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def _tls_context() -> ssl.SSLContext:
-    context = ssl.create_default_context()
+    context = client_tls_context()
     context.set_alpn_protocols(["http/1.1"])
     return context
 

@@ -8,7 +8,21 @@ import threading
 import time
 import unittest
 
-from backend.runtime.socket_deadline import SocketDeadlineWatchdog
+from unittest import mock
+
+from backend.runtime.socket_deadline import SocketDeadlineWatchdog, client_tls_context
+
+
+class ClientContextTests(unittest.TestCase):
+    def test_the_floor_is_tls_1_2_and_a_stricter_default_stays(self) -> None:
+        for started_at, expected in ((ssl.TLSVersion.MINIMUM_SUPPORTED, ssl.TLSVersion.TLSv1_2),
+                                     (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_3)):
+            with self.subTest(started_at=started_at):
+                context = ssl.create_default_context()
+                context.minimum_version = started_at
+                with mock.patch("ssl.create_default_context", return_value=context):
+                    self.assertEqual(client_tls_context().minimum_version, expected)
+        self.assertEqual(client_tls_context().verify_mode, ssl.CERT_REQUIRED)
 
 
 class WatchdogTests(unittest.TestCase):
@@ -37,7 +51,7 @@ class WatchdogTests(unittest.TestCase):
         self.assertTrue(watchdog.arm(sock))
         started = time.monotonic()
         with self.assertRaises(OSError):
-            watchdog.start_tls(ssl.create_default_context(), sock, "localhost")
+            watchdog.start_tls(client_tls_context(), sock, "localhost")
         self.assertLess(time.monotonic() - started, 0.9)
 
     def test_tls_after_the_deadline_never_starts(self) -> None:
