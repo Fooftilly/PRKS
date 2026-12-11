@@ -119,9 +119,9 @@ class BrowserScopeStructure(unittest.TestCase):
         self.assertIn("handlePdfCacheMessage(data, scope.caches, pdfCacheName, sourceId, confirmScope)", sw)
 
     def test_page_cache_fallback_checks_the_session_before_storing(self) -> None:
-        src = _code(_read(_JS, "components", "works-pdf.js"))
-        start = src.index("async function cacheManagedPdfBytes")
-        body = src[start:src.index("function detachAnnotationViewer", start)]
+        src = _code(_read(_JS, "pdf-managed-write.js"))
+        start = src.index("async function prksCacheManagedPdfBytes")
+        body = src[start:src.index("function createPdfExportCoordinator", start)]
         verify_at = body.index("await scope.verify()")
         self.assertIn("if (sessionState !== 'same') return false;", body)
         self.assertLess(body.index("installPdfBytesThroughController(path, body, cacheName)"), verify_at)

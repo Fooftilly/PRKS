@@ -201,6 +201,8 @@
         // not the lazy heavy PDF-viewer bundle it in turn loads on demand.
         '/js/pdf-viewer-runtime.js',
         '/js/pdf-cache-install.js',
+        '/js/pdf-managed-write.js',
+        '/js/pdf-annotation-edits.js',
         '/js/components/playlists.js',
         '/js/components/people.js',
         '/js/components/people-groups.js',

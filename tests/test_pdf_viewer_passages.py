@@ -9,6 +9,8 @@ SRC = ROOT / "tools" / "pdf-viewer" / "src"
 BUNDLE = ROOT / "frontend" / "vendor" / "prks-pdf-viewer" / "prks-pdf-viewer.js"
 SELFTEST = ROOT / "tests" / "browser" / "run_pdf_passage_selection_selftest.js"
 WORKS_PDF = ROOT / "frontend" / "js" / "components" / "works-pdf.js"
+MANAGED_WRITE = ROOT / "frontend" / "js" / "pdf-managed-write.js"
+EDITS = ROOT / "frontend" / "js" / "pdf-annotation-edits.js"
 
 
 def _annotation_quote(source):
@@ -154,21 +156,24 @@ class PdfViewerPassageTests(unittest.TestCase):
         self.assertNotIn("regionDrag", (SRC / "passage-selection.ts").read_text(encoding="utf-8"))
 
     def test_the_runtime_names_a_highlight_whose_create_failed(self):
-        source = WORKS_PDF.read_text(encoding="utf-8")
-        hook = source[source.index("runtime.annotationUnsaved = function (annId) {"):]
-        hook = hook[: hook.index("};")]
+        self.assertIn("runtime.annotationUnsaved = edits.annotationUnsaved;", WORKS_PDF.read_text(encoding="utf-8"))
+        source = EDITS.read_text(encoding="utf-8")
+        hook = source[source.index("annotationUnsaved(annId) {"):]
+        hook = hook[: hook.index("\n        },")]
         self.assertIn("localSaveFailures.get(", hook)
         self.assertIn("failure.created", hook)
 
     def test_a_saved_export_reads_the_document_again(self):
         # The export changes the bytes and can move them to a new key: the held
         # and cached document must follow, or a capture names the old one.
-        source = WORKS_PDF.read_text(encoding="utf-8")
+        source = MANAGED_WRITE.read_text(encoding="utf-8")
         export = source[source.index("async function exportAndPersistPdfCopy("):]
-        export = export[: export.index("async function restoreEffectiveViewerAnnotations(")]
+        export = export[: export.index("// A durable pass that kept its claim")]
         done = export[export.index("if (cowRemountFailed) {"):]
-        self.assertIn("prksReadPdfPassageSource(runtime.filePath, runtime, true);", done)
-        self.assertEqual(export.count("prksReadPdfPassageSource("), 1, "one read decides after the export")
+        self.assertIn("readPassageSource();", done)
+        self.assertEqual(export.count("readPassageSource("), 1, "one read decides after the export")
+        works = WORKS_PDF.read_text(encoding="utf-8")
+        self.assertIn("readPassageSource: () => prksReadPdfPassageSource(runtime.filePath, runtime, true),", works)
 
 
 if __name__ == "__main__":
