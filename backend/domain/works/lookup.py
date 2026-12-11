@@ -19,12 +19,14 @@ from __future__ import annotations
 
 import http.client
 import json
-import socket
 import re
+import socket
+import ssl
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from html import unescape
@@ -32,7 +34,7 @@ from typing import Any, Callable, Optional, cast
 
 from backend.domain.works import metadata_rules
 from backend.domain.works.identifiers import DOI_RE, doi_name, isbn13s, isbn_keys
-from backend.runtime.socket_deadline import SocketDeadlineWatchdog, remaining
+from backend.runtime.socket_deadline import SocketDeadlineWatchdog, client_tls_context, remaining
 
 TIMEOUT_SECONDS = 8
 MAX_ANSWER_BYTES = 2 * 1024 * 1024
@@ -72,6 +74,12 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _tls_context() -> ssl.SSLContext:
+    context = client_tls_context()
+    context.set_alpn_protocols(["http/1.1"])
+    return context
+
+
 class _DeadlineHTTPSHandler(urllib.request.HTTPSHandler):
     """HTTPS whose socket ``watchdog`` shuts down at its deadline, however slowly the answer arrives."""
 
@@ -84,7 +92,9 @@ class _DeadlineHTTPSHandler(urllib.request.HTTPSHandler):
 
         class Connection(http.client.HTTPSConnection):
             def __init__(self, *args: Any, **kwargs: Any) -> None:
+                kwargs["context"] = self._tls = kwargs.get("context") or _tls_context()
                 super().__init__(*args, **kwargs)
+                self._tls_host: Optional[str] = None
                 create = self._create_connection
 
                 def watched(*args: Any, **kwargs: Any) -> socket.socket:
@@ -95,10 +105,14 @@ class _DeadlineHTTPSHandler(urllib.request.HTTPSHandler):
 
                 self._create_connection = watched
 
+            def set_tunnel(self, host: str, port: Optional[int] = None,
+                           headers: Optional[Mapping[str, str]] = None) -> None:
+                super().set_tunnel(host, port, headers)
+                self._tls_host = urllib.parse.urlsplit("//" + host).hostname
+
             def connect(self) -> None:
-                super().connect()
-                # TLS wraps the watched socket in a new one.
-                watchdog.retarget(self.sock)
+                http.client.HTTPConnection.connect(self)
+                self.sock = watchdog.start_tls(self._tls, self.sock, self._tls_host or self.host)
 
         return self.do_open(Connection, req)
 

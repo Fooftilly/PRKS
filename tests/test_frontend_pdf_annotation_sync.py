@@ -90,6 +90,17 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("checks passed", proc.stdout)
 
+    def test_an_export_the_malware_scan_refuses_is_not_sent_again(self):
+        proc = subprocess.run(
+            ["node", str(ROOT / "tests" / "browser" / "run_pdf_scan_refusal_selftest.js")],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("checks passed", proc.stdout)
+
     def test_durable_write_does_not_wait_on_materialization_handoff(self):
         proc = subprocess.run(
             ["node", str(ROOT / "tests" / "browser" / "run_pdf_annotation_write_handoff_selftest.js")],
@@ -264,7 +275,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertNotIn("/pdf-materialization", catch_up_body)
         self.assertLess(
             catch_up_body.index("prksRequestAnnotationSnapshot(workId, runtime)"),
-            catch_up_body.index("if (!window.prksPdfAnnotationBytesBehind(runtime)) return;"),
+            catch_up_body.index("if (!window.prksPdfAnnotationBytesBehind(runtime)) {"),
         )
         # Fresh snapshot must project into live viewer+sidebar before unlock /
         # materialize decision — even when the PDF is not behind.
@@ -276,7 +287,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
             catch_up_body.index(
                 "restoreEffectiveViewerAnnotations({ paintList: true, required: true })"
             ),
-            catch_up_body.index("if (!window.prksPdfAnnotationBytesBehind(runtime)) return;"),
+            catch_up_body.index("if (!window.prksPdfAnnotationBytesBehind(runtime)) {"),
         )
         self.assertIn("prksRefreshPendingPdfAnnotations", catch_up_body)
         # Pending hydrate + viewer projection are fail-closed after snapshot accept

@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import Any, LiteralString
 
 from backend.domain.identity.library_scope import LibraryScope
-from backend.domain.objects import ingest, lifecycle
+from backend.domain.objects import ingest, lifecycle, malware_scan
 from backend.domain.objects.lifecycle import StoredObject
 from backend.domain.processing import items
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, StorageKey, mint_name
@@ -116,7 +116,9 @@ def store(storage: StorageBackend, filename: str, body: ingest.PdfBody, content_
     """Stream exactly ``content_length`` bytes of ``body`` into a fresh key; what was written.
 
     Refuses (:class:`UploadRefused`, nothing published) what
-    :func:`~backend.domain.objects.ingest.pdf_body_writer` refuses.
+    :func:`~backend.domain.objects.ingest.pdf_body_writer` refuses, and
+    (``malware_scan.MalwareRefused``, nothing adopted) what the malware
+    scan policy refuses.
     """
     check_length(content_length, max_bytes)
     key = StorageKey(NAMESPACE_ASSET_OBJECTS, mint_name(NAMESPACE_ASSET_OBJECTS, filename))
@@ -126,6 +128,7 @@ def store(storage: StorageBackend, filename: str, body: ingest.PdfBody, content_
         raise UploadRefused(_REFUSALS[refused.reason]) from None
     if info.sha256 is None:  # pragma: no cover - put_new hashes by default
         raise RuntimeError("the stored upload has no hash")
+    malware_scan.screen(storage, info.key, context="processing-upload")
     return StoredObject(info.key, info.size, info.sha256, info.version)
 
 

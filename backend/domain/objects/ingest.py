@@ -27,6 +27,7 @@ import tempfile
 from dataclasses import dataclass
 from typing import Protocol
 
+from backend.domain.objects import malware_scan
 from backend.domain.objects.lifecycle import StoredObject
 from backend.runtime.log_safety import safe_error_type, safe_log_label
 from backend.pdf.pdf_linearize import is_pdf_linearized, linearize_pdf_to
@@ -135,9 +136,12 @@ def store_pdf(storage: StorageBackend, file_name: str, write: Writer, *,
     ``file_name`` is only a hint for the minted names. A failed source write
     publishes nothing and raises; a linearization that fails in any way
     leaves the source as the working file, as on SQLite (an optimization
-    never fails an upload). ``context`` labels the linearize logs.
+    never fails an upload). The source is scanned before qpdf reads it
+    (``malware_scan.screen``, which may raise ``MalwareRefused``).
+    ``context`` labels the scan and linearize logs.
     """
     source = _put(storage, mint_name(NAMESPACE_ASSET_OBJECTS, file_name), write)
+    malware_scan.screen(storage, source.key, context=context)
     working, reason = _linearized(storage, source, file_name, context)
     LOGGER.info("pdf_linearize_result context=%s changed=%s reason=%s", safe_log_label(context),
                 "true" if working is not None else "false", safe_log_label(reason))

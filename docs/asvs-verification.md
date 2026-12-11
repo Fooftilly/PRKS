@@ -91,8 +91,8 @@ first needs SQL execution as `prks`. Owner: #1789 (T-AUTHZ-5).
 | Status | L1 | L2 | Total |
 | --- | --- | --- | --- |
 | Verified | 40 | 62 | 102 |
-| Partial | 14 | 44 | 58 |
-| Missing | 1 | 8 | 9 |
+| Partial | 14 | 45 | 59 |
+| Missing | 1 | 7 | 8 |
 | N/A | 13 | 63 | 76 |
 | Not verified | 2 | 1 | 3 |
 | Planned | 0 | 5 | 5 |
@@ -208,7 +208,7 @@ work, owner issue. "TM" points to `threat-model.md`.
 | 5.3.2 | 1 | Verified | `StorageKey` and `resolved_child_path`; user file names never build a path. `INV-STORAGE-*` | | |
 | 5.4.1 | 2 | Partial | Backups: `attachment` with a server-made name. PDFs: no `Content-Disposition` | Add `Content-Disposition` with a server-made name to file responses | #1786 |
 | 5.4.2 | 2 | Verified (review) | No user-supplied name reaches a header | | |
-| 5.4.3 | 2 | Missing | No malware screening. Evaluated 2026-12-11: proposed exception E13 (§4) | Maintainer decision on E13 | #1785 |
+| 5.4.3 | 2 | Partial | Optional clamd scan of every stored PDF before adoption (`backend/domain/objects/malware_scan.py`); `PRKS_MALWARE_SCAN=required` refuses every result except clean. `tests/test_malware_scan.py`, disposable clamd in `tests/pg/test_clamd_scan.py`, HTTP refusals in `tests/pg/test_http_processing.py`, `tests/pg/test_server_api_routes.py`. Images are re-encoded, never stored as received | Off by default: a deployment without clamd and `required` does not meet it. Proposed deployment-specific exception E13 | #1785 |
 
 ### V6 Authentication
 
@@ -436,20 +436,22 @@ then, the row stays Partial or Missing. An accepted exception is recorded as
 | E10 | 6.3.3 | Password-only sign-in on D1 to D3 if the maintainer decides MFA is optional there | Decided in #1782; D4 should not rely on it |
 | E11 | 12.3.1 | Plain HTTP between the D4 proxy and PRKS on a private network | Dedicated Compose `edge` network or loopback; PRKS port not published; `PRKS_TRUSTED_PROXIES` limited to the proxy address |
 | E12 | 12.3.1 | User-named `http` image URLs are fetched | Public unicast only, pinned address, no redirects, size, type and pixel limits, re-encode; the browser never loads the remote URL |
-| E13 | 5.4.3 | No antivirus scan of uploaded PDFs and fetched images (evaluated in #1785, 2026-12-11; see below) | Every parse in a restricted child (TB10); images re-encoded; PDFs served as data with `nosniff`; members are invited, not anonymous |
+| E13 | 5.4.3 | Deployment-specific: a deployment that runs without `PRKS_MALWARE_SCAN=required` and a current clamd (D1 to D3 by default). Never covers a deployment that turns scanning on | Every parse in a restricted child (TB10); images re-encoded; PDFs served as data with `nosniff`; members are invited, not anonymous; `required` available to any operator |
 
-E13 evaluation. A local signature scanner (ClamAV) needs about 1.2 GiB of
-memory for its signatures and up to twice that while it reloads them each
-day; the project documents 3 to 4 GiB in total. It also needs a daily
-signature download, which is outbound network access that PRKS does not
-have today. Signatures find known malware; a crafted PDF that targets a
-reader is rarely known in advance, and heuristic PDF rules give false
-positives on ordinary academic PDFs with scripts or forms. The restricted
-child is the control that limits a parser exploit on the server; a member's
-own PDF reader is outside PRKS. Residual risk: a member can pass a known
-malicious PDF to another member of the same Library, who opens it in an
-outside reader. Proposal: no scanner in 1.0; reconsider if PRKS accepts
-anonymous uploads or public sharing.
+E13 evaluation. PRKS supports an operator's clamd as an optional scanner
+(`docs/malware-scanning.md`); it does not ship ClamAV. ClamAV needs about
+1.2 GiB of memory for its signatures, up to twice that while it reloads
+them, and a daily signature download, so it is not a mandatory dependency.
+Signatures find known malware; a crafted PDF that targets a reader is rarely
+known in advance. The restricted child limits a parser exploit on the
+server; a member's own PDF reader is outside PRKS. Residual risk on a
+deployment without scanning: a member can pass a known malicious PDF to
+another member of the same Library, who opens it in an outside reader.
+Proposal: accept E13 only for deployments that do not turn scanning on; 5.4.3
+stays Partial until the maintainer accepts it. A VirusTotal hash lookup was
+evaluated and not adopted (maintainer decision 2026-12-11): the public API
+terms exclude workflows that contribute no files, and each lookup discloses
+which documents a Library holds.
 
 ### 4.1 Accepted exceptions
 
@@ -494,7 +496,7 @@ implementation work.
 | --- | --- | --- | --- | --- | --- |
 | 1 | Done: password policy (15 characters, bundled breached list, context words), change with the current password, operator reset, sessions ended on change | 6.1.2, 6.2.1 to 6.2.4, 6.2.11, 6.2.12, 6.4.3, 7.4.3 | T-AUTH-3, T-AUTH-7 | #1781 | P1 |
 | 2 | Done: absolute lifetime, visible sign-out, session list and revocation, `__Host-` prefix, concurrency policy. 7.4.2 and 7.4.5 transferred to #1791 on 2026-12-11, not implemented | 3.3.1, 3.3.3, 7.1.1, 7.1.2, 7.3.1, 7.3.2, 7.4.4, 7.5.2 | T-SES-2 to T-SES-4 | #1783 | P1 |
-| 3 | Done: restricted child for MuPDF, qpdf and Pillow (thumbnails out of the web process, minimal environment, Landlock, seccomp, limits, fail closed). Open: malware screening decision (E13). OCR and LaTeX MUST use it | 1.4.1, 5.2.1, 13.3.1, 15.2.2, 5.4.3 (E13) | T-DOC-1, T-DOC-2, T-DOC-7, T-OCR-1, T-TEX-* | #1785 | P1 |
+| 3 | Done: restricted child for MuPDF, qpdf and Pillow (thumbnails out of the web process, minimal environment, Landlock, seccomp, limits, fail closed). Optional clamd scan with an `off`, `on` or `required` policy; E13 proposed for deployments without it. OCR and LaTeX MUST use the restricted child | 1.4.1, 5.2.1, 13.3.1, 15.2.2, 5.4.3 (E13) | T-DOC-1, T-DOC-2, T-DOC-7, T-OCR-1, T-TEX-* | #1785 | P1 |
 | 4 | Database role separation (migration owner vs runtime), explicit TLS pins, certificate key strength, verifying database TLS, Compose hardening, credential scope | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.2, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-SUP-3 | #1789 | P1 |
 | 5 | Account and membership administration with session revocation; owner ends another member's sessions (7.4.2 and 7.4.5, transferred from #1783) | 7.4.2, 7.4.5 | T-AUTHZ-4 | #1791 | P1 |
 | 6 | MFA (WebAuthn first) | 6.3.3, 6.4.4, 6.5.1 to 6.5.3, 7.5.1 | T-AUTH-4 | #1782 | P1 |

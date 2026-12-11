@@ -13011,7 +13011,24 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            503: components["responses"]["UnavailableOrMaintenance"];
+            /** @description The malware scanner detected the file; no item was registered (MALWARE_DETECTED). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"];
+                };
+            };
+            /** @description Scanning is required and the file got no clean verdict; no item was registered (MALWARE_SCAN_INCOMPLETE). Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
         };
     };
     getProcessingItem: {
@@ -16706,7 +16723,16 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description The Work is unchanged: no document child could start in time (DOCUMENT_PROCESSING_BUSY, with Retry-After), or this server cannot read documents (DOCUMENT_PROCESSING_UNAVAILABLE). Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
+            /** @description The malware scanner detected the file; the Work keeps its PDF (MALWARE_DETECTED). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The Work is unchanged: scanning is required and the file got no clean verdict (MALWARE_SCAN_INCOMPLETE), no document child could start in time (DOCUMENT_PROCESSING_BUSY, with Retry-After), or this server cannot read documents (DOCUMENT_PROCESSING_UNAVAILABLE). Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
             503: {
                 headers: {
                     [name: string]: unknown;

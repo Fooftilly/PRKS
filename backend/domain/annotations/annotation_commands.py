@@ -33,7 +33,7 @@ from backend.domain.annotations import materialize, operations, store
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
-from backend.domain.objects import ingest, replace
+from backend.domain.objects import ingest, lifecycle, malware_scan, replace
 from backend.domain.page_labels import materialize as page_labels
 from backend.domain.page_labels.rules import UNREADABLE as LABELS_UNREADABLE, PageLabelsRefused
 from backend.runtime.log_safety import safe_error_type, safe_log_id
@@ -117,7 +117,7 @@ def materialize_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, 
                             capability=Capability.EDIT_LIBRARY)
     if isinstance(checked, str):
         _raise_refused(checked)
-    written = ingest.store_pdf(storage, "annotated.pdf", write, context="work-pdf-materialize")
+    written = _store_pdf(db, ctx, storage, "annotated.pdf", write, "work-pdf-materialize")
     labels = _labels(storage, written)
     names = _annotation_names(storage, written)
     done = _command(db, ctx, lambda scope: materialize.commit(scope, storage, work_id, written, claimed_revision,
@@ -150,7 +150,7 @@ def replace_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work
                             capability=Capability.EDIT_LIBRARY)
     if refused is not None:
         _raise_refused(refused)
-    written = ingest.store_pdf(storage, "replaced.pdf", write, context="work-pdf-overwrite")
+    written = _store_pdf(db, ctx, storage, "replaced.pdf", write, "work-pdf-overwrite")
     labels = _labels(storage, written)
     new_labels = _page_labels(storage, written) if keep_page_labels else None
     done = _command(db, ctx, lambda scope: replace.commit(scope, storage, work_id, written,
@@ -160,6 +160,15 @@ def replace_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work
         _raise_refused(done)
     _mention(db, ctx, work_id, labels)
     return replace.result(done)
+
+
+def _store_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, file_name: str, write: Writer,
+               context: str) -> ingest.IngestedPdf:
+    try:
+        return ingest.store_pdf(storage, file_name, write, context=context)
+    except malware_scan.MalwareRefused as refused:
+        lifecycle.release_refused(lambda fn: _command(db, ctx, fn), refused.key)
+        raise
 
 
 def _page_labels(storage: StorageBackend, written: ingest.IngestedPdf) -> Optional[page_labels.Native]:

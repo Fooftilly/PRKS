@@ -321,12 +321,17 @@ jobs:
           python scripts/ci/install_pinned_python.py coverage
           python scripts/ci/sonar_coverage_hook.py install
 
-      - name: Install qpdf for real linearization tests
+      - name: Install qpdf and clamd for real linearization and malware-scan tests
         # Production images ship qpdf (Dockerfile); without it the corpus and
-        # ingest tests only cover the missing-qpdf path.
+        # ingest tests only cover the missing-qpdf path. clamd is never
+        # started as a service: tests/pg/test_clamd_scan.py runs a disposable
+        # one with a single test signature, and freshclam never downloads.
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends qpdf
+          echo 'exit 101' | sudo tee /usr/sbin/policy-rc.d
+          sudo chmod 0755 /usr/sbin/policy-rc.d
+          sudo apt-get install --yes --no-install-recommends qpdf clamav-daemon
+          sudo rm /usr/sbin/policy-rc.d
 
       - name: Run PostgreSQL helper and harness tests
         env:

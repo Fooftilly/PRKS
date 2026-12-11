@@ -568,6 +568,7 @@ def run_role(role, argv):
 
     if role == "migrate":
         return process_roles.run_migrate(root=root, testing=testing)
+    configure_malware_scan()
     import logging
 
     from backend.runtime.log_config import stderr_log_level
@@ -587,6 +588,17 @@ def enter_testing_mode(environ=None):
     env = os.environ if environ is None else environ
     env["PRKS_TESTING"] = "1"
     env.update(with_testing_default(env))
+
+
+def configure_malware_scan(environ=None):
+    """Fix this process's malware scan policy; exit with status 2 when it is invalid."""
+    from backend.domain.objects import malware_scan
+
+    try:
+        malware_scan.configure(malware_scan.settings_from_env(os.environ if environ is None else environ))
+    except malware_scan.MalwareScanConfigError as exc:
+        print(f"PRKS cannot start its malware scan: {exc}", file=sys.stderr)
+        raise SystemExit(2) from None
 
 
 def refuse_invalid_environment(environ=None):
@@ -738,6 +750,7 @@ _PARSER_OF_OWNER = {
     "backend.domain.identity.sessions": "auth",
     "backend.jobs.embedded": "worker",
     "backend.db.config": "database",
+    "backend.domain.objects.malware_scan": "malware",
 }
 # Settings that are valid or invalid only together: each group is probed as one
 # (a certificate needs its key; PRKS_STORAGE decides whether the bootstrap file
@@ -745,6 +758,7 @@ _PARSER_OF_OWNER = {
 _PROBE_GROUPS = (
     ("PRKS_TLS_CERT_FILE", "PRKS_TLS_KEY_FILE"),
     ("PRKS_STORAGE", "PRKS_CONFIG_FILE"),
+    ("PRKS_MALWARE_SCAN", "PRKS_CLAMD_ADDRESS", "PRKS_CLAMD_CA_FILE", "PRKS_CLAMD_TIMEOUT_SECONDS"),
 )
 # What a probe stands on, so a parser reaches the probed value instead of
 # stopping at a problem of its own: a loopback address, and a database URL
@@ -859,11 +873,13 @@ def _parser_problems(environ, args, *, log_file=True):
     from backend.domain.identity.login_limiter import LimiterConfigError
     from backend.domain.identity.sessions import SessionConfigError
     from backend.domain.identity.web_start import WebAuthConfigError, settings_from_env
+    from backend.domain.objects.malware_scan import MalwareScanConfigError
+    from backend.domain.objects.malware_scan import settings_from_env as malware_settings_from_env
     from backend.jobs.embedded import EmbeddedWorkerConfigError, embedded_worker_enabled
     from backend.web.settings import HttpServerSettings, HttpSettingsError, tls_configured
 
     testing = bool(args.testing)
-    found: "dict[str, str | None]" = dict.fromkeys(("storage", "http", "auth", "worker", "database"))
+    found: "dict[str, str | None]" = dict.fromkeys(("storage", "http", "auth", "worker", "database", "malware"))
     storage = None
     try:
         # A set PRKS_FOR_PROCESSING_DIR is reported once, as a retired key.
@@ -894,6 +910,10 @@ def _parser_problems(environ, args, *, log_file=True):
         load_database_config(with_testing_default(environ) if testing else environ, role="web")
     except DatabaseConfigError as exc:
         found["database"] = exc.message
+    try:
+        malware_settings_from_env(environ)
+    except MalwareScanConfigError as exc:
+        found["malware"] = str(exc)
     return found, storage
 
 
@@ -1001,6 +1021,7 @@ if __name__ == "__main__":
         except HttpSettingsError as exc:
             print(f"PRKS cannot start its HTTP server: {exc.message}", file=sys.stderr)
             raise SystemExit(2) from None
+        configure_malware_scan()
     if args.reset_db:
         # Before the schema step, which refuses a changed schema file.
         reset_testing_instance(config)

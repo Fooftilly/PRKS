@@ -360,6 +360,10 @@ export async function prksCacheManagedPdfBytes(filePath, buffer) {
     }
 }
 
+const SCAN_DETECTED = 'MALWARE_DETECTED';
+const SCAN_INCOMPLETE = 'MALWARE_SCAN_INCOMPLETE';
+const SCAN_RETRY_DELAYS_MS = [30000, 120000, 600000];
+
 /**
  * The one export coordinator of a PDF runtime. It owns the flush queue and the
  * persistence pass: it waits for an export claim (pdf-annotation-state.js),
@@ -383,10 +387,15 @@ export function createPdfExportCoordinator(deps) {
     const applyCowPdfRetarget = deps.replaceViewer;
     const lockViewerPendingCowRemount = deps.lockPendingRemount;
     const scheduleCowViewerRemount = deps.scheduleRemount;
+    const now = typeof deps.now === 'function' ? deps.now : Date.now;
     let worker = null;
 
     function staleClaim(claimed) {
         return Object.assign(new Error('ANNOTATION_MATERIALIZATION_STALE'), { claimed: claimed });
+    }
+
+    function scanRefused(code, claimed) {
+        return Object.assign(new Error(code), { scanRefused: code, claimed: claimed });
     }
 
     /** `{ missing }` once the bytes are stored: the annotations of the set the server found absent from them. */
@@ -438,8 +447,14 @@ export function createPdfExportCoordinator(deps) {
             if (code === 'ANNOTATION_MATERIALIZATION_STALE') {
                 throw staleClaim(materializeRevision);
             }
+            if (code === SCAN_DETECTED || code === SCAN_INCOMPLETE) {
+                throw scanRefused(code, materializeRevision);
+            }
             throw new Error(`PDF save failed (${pdfRes.status})`);
         }
+        // The server stored these bytes, so they passed any scan. A failure
+        // below (the local cache) retries without the old refusal.
+        forgetScanRefusal();
         // Every successful replacement names the canonical managed path.
         // Retarget when it differs from this tab (another tab may already
         // have moved the Work off a shared key). Refresh the scoped PDF cache in
@@ -528,6 +543,65 @@ export function createPdfExportCoordinator(deps) {
 
     // A durable pass that kept its claim because no PDF bytes were written.
     const PDF_PASS_NOT_WRITTEN = 'not-written';
+    // A malware scan refusal keeps the claim and the old file. Sending the
+    // same export again gets the same answer, so it waits for a new claim,
+    // another file or a reload; an incomplete scan retries with a backoff.
+    let scanRefusal = null;
+
+    /**
+     * True while the export of `claimed` waits after a scan refusal. Every
+     * automatic trigger asks; a backoff wait keeps one retry timer for its
+     * due time.
+     */
+    function exportDeferred(claimed) {
+        if (!scanRefusal || scanRefusal.claimed !== claimed || scanRefusal.filePath !== runtime.filePath) {
+            return false;
+        }
+        const wait = scanRefusal.dueAt - now();
+        if (wait <= 0) return false;
+        if (Number.isFinite(wait) && worker && typeof worker.scheduleRetry === 'function') {
+            worker.scheduleRetry(wait);
+        }
+        return true;
+    }
+
+    /**
+     * The stored PDF holds the set: no refusal stands. A refused claim that
+     * another page's export made current is never sent again, so a backoff
+     * timer still due sends nothing.
+     */
+    function exportCurrent() {
+        if (!scanRefusal && !syncState.pdfScanRefused) return;
+        scanRefusal = scanRefusal && {
+            claimed: scanRefusal.claimed,
+            filePath: scanRefusal.filePath,
+            attempts: 0,
+            dueAt: Infinity,
+        };
+        syncState.pdfScanRefused = '';
+        renderSyncIndicator();
+    }
+
+    function forgetScanRefusal() {
+        scanRefusal = null;
+        syncState.pdfScanRefused = '';
+    }
+
+    function noteScanRefusal(err) {
+        const same = scanRefusal && scanRefusal.claimed === err.claimed &&
+            scanRefusal.filePath === runtime.filePath;
+        const attempts = (same ? scanRefusal.attempts : 0) + 1;
+        const retry = err.scanRefused === SCAN_INCOMPLETE && attempts <= SCAN_RETRY_DELAYS_MS.length;
+        const delay = retry ? SCAN_RETRY_DELAYS_MS[attempts - 1] : Infinity;
+        scanRefusal = {
+            claimed: err.claimed,
+            filePath: runtime.filePath,
+            attempts: attempts,
+            dueAt: now() + delay,
+        };
+        syncState.pdfScanRefused = err.scanRefused;
+        return retry ? delay : 0;
+    }
     // A claim kept back while the viewer holds an annotation that failed to
     // save: exporting would write it into the PDF with no canonical row.
     let materializationHeldForUnsaved = false;
@@ -589,6 +663,9 @@ export function createPdfExportCoordinator(deps) {
                     lockViewer.setMutationEnabled(false);
                     userInputLocked = true;
                 }
+                // Inside the gate: the finally below ends a catch-up handoff
+                // and restores editing when nothing is sent.
+                if (exportDeferred(claimed)) return;
                 // Materialization owns the user lock (including any catch-up
                 // handoff) through ACK-only reconcile + saveCopy.
                 if (typeof window.prksRefreshPendingPdfAnnotations === 'function') {
@@ -778,7 +855,18 @@ export function createPdfExportCoordinator(deps) {
                         setFlushError(msg);
                         renderSyncIndicator();
                         void maybeCatchUpMaterialization();
+                    } else if (err && err.scanRefused) {
+                        // The annotations are saved; only the PDF file is
+                        // behind. Nothing is unsaved, so leaving is safe.
+                        const retryInMs = noteScanRefusal(err);
+                        syncState.pendingChanges = queueRequested;
+                        clearFlushError();
+                        if (retryInMs && worker && typeof worker.scheduleRetry === 'function') {
+                            worker.scheduleRetry(retryInMs);
+                        }
                     } else {
+                        // Proves nothing about the scan: a refusal keeps its
+                        // attempts and due time for this export.
                         syncState.pendingChanges = true;
                         setFlushError(msg);
                         if (worker && typeof worker.scheduleRetry === 'function') {
@@ -811,6 +899,7 @@ export function createPdfExportCoordinator(deps) {
     return {
         requestFlush,
         releaseHeldMaterialization,
+        exportCurrent,
         attachWorker(next) {
             worker = next;
         },

@@ -48,7 +48,7 @@ from typing import Callable, LiteralString, Optional, Sequence, TypeVar
 from backend.db.database import Transaction
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope
-from backend.domain.objects import ingest, lifecycle
+from backend.domain.objects import ingest, lifecycle, malware_scan
 from backend.domain.page_labels import rules, store
 from backend.domain.page_labels.rules import PdfRule, Ranges
 from backend.jobs import queue
@@ -311,7 +311,11 @@ def _one_pass(command: Command, storage: StorageBackend, asset_id: str) -> Optio
     written = None
     if not held:
         with readable_path(storage, working) as path:
-            written = _labeled(storage, path, wanted)
+            try:
+                written = _labeled(storage, path, wanted)
+            except malware_scan.MalwareRefused as refused:
+                lifecycle.release_refused(command, refused.key)
+                raise
     if not command(lambda scope: commit(scope, storage, state, written)):
         return None
     return "marked" if written is None else "written"

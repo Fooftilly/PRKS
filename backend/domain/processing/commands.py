@@ -20,7 +20,7 @@ from backend.db.errors import DatabaseError
 from backend.domain.identity.authorization import AccessRefused, Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
-from backend.domain.objects import ingest
+from backend.domain.objects import ingest, lifecycle, malware_scan
 from backend.domain.objects.lifecycle import ObjectMissing
 from backend.domain.processing import imports, items, uploads
 from backend.storage.objects import StorageBackend
@@ -88,7 +88,11 @@ def upload(db: Database, ctx: RequestContext, storage: StorageBackend, *, upload
     found = _command(db, ctx, lambda scope: uploads.existing(scope, upload_key))
     if found is not None:
         return _answer(found, False)
-    stored = uploads.store(storage, filename, body, content_length, max_bytes)
+    try:
+        stored = uploads.store(storage, filename, body, content_length, max_bytes)
+    except malware_scan.MalwareRefused as refused:
+        lifecycle.release_refused(lambda fn: _command(db, ctx, fn), refused.key)
+        raise
     new_id = item_id or generate("PI")
     registered = _command(db, ctx, lambda scope: uploads.register(
         scope, storage, stored, item_id=new_id, upload_key=upload_key, filename=filename,

@@ -179,7 +179,9 @@
     "pdfIncomplete_one": "Saved · the PDF file lacks {{count}} annotation",
     "pdfIncomplete_other": "Saved · the PDF file lacks {{count}} annotations",
     "readOnlyPdfIncomplete_one": "Read-only · browser storage unavailable · the PDF file lacks {{count}} annotation",
-    "readOnlyPdfIncomplete_other": "Read-only · browser storage unavailable · the PDF file lacks {{count}} annotations"
+    "readOnlyPdfIncomplete_other": "Read-only · browser storage unavailable · the PDF file lacks {{count}} annotations",
+    "pdfScanDetected": "Saved · the PDF file was not updated: the malware scan refused it",
+    "pdfScanIncomplete": "Saved · the PDF file was not updated: the malware scan did not finish"
   },
   "notes": {
     "drafting": "Drafting...",

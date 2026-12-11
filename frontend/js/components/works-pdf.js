@@ -1402,6 +1402,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         viewerAnnotations: prksViewerAnnotationObjects,
         newerEditIds: (exceptId) => edits.newerEditIds(exceptId),
         requestFlush: (reason) => exportCoordinator.requestFlush(reason),
+        exportCurrent: () => exportCoordinator.exportCurrent(),
         worker: () => worker,
     });
 
@@ -1551,6 +1552,11 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             } else if (pendingOps.length && !online) {
                 tone = 'local';
                 label = 'Saved locally';
+            } else if (durable && syncState.pdfScanRefused && window.prksPdfAnnotationBytesBehind(runtime)) {
+                tone = 'warning';
+                label = prksI18n.t(syncState.pdfScanRefused === 'MALWARE_DETECTED'
+                    ? 'work.annotations.pdfScanDetected'
+                    : 'work.annotations.pdfScanIncomplete');
             } else if (materializing) {
                 tone = 'materializing';
                 label = 'Materialization pending';

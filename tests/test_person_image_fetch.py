@@ -156,6 +156,9 @@ class FakeSocket:
     def shutdown(self, how):
         pass
 
+    def do_handshake(self):
+        self.handshakes = getattr(self, "handshakes", 0) + 1
+
 
 class FakeSSLContext:
     def __init__(self):
@@ -522,6 +525,7 @@ class TestPinnedFetch(unittest.TestCase):
         self.assertEqual(ctx.alpn, ["http/1.1"])
         self.assertEqual(ctx.wraps[0]["server_hostname"], "example.com")
         self.assertIs(ctx.wraps[0]["sock"], sock)
+        self.assertEqual(sock.handshakes, 1)
         sent = bytes(sock.sent).decode("latin1")
         self.assertIn("GET /a.jpg?x=1 HTTP/1.1", sent)
         self.assertIn("Host: example.com\r\n", sent)
@@ -955,7 +959,7 @@ class TestUnverifiedContextNotUsed(unittest.TestCase):
         with open(person_image.__file__, encoding="utf-8") as fp:
             src = fp.read()
         self.assertNotIn("_create_unverified_context", src)
-        self.assertIn("ssl.create_default_context()", src)
+        self.assertIn("client_tls_context()", src)
 
 
 if __name__ == "__main__":

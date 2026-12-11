@@ -271,7 +271,9 @@ ROUTES = (
          413: error("Larger than the upload limit (PDF_UPLOAD_TOO_LARGE)."),
          415: error("Not sent as application/pdf (unsupported_media_type), or the body does not start with "
                     "%PDF- (PDF_NOT_A_PDF)."),
-         503: error("The Work is unchanged: no document child could start in time (DOCUMENT_PROCESSING_BUSY, "
+         422: error("The malware scanner detected the file; the Work keeps its PDF (MALWARE_DETECTED)."),
+         503: error("The Work is unchanged: scanning is required and the file got no clean verdict "
+                    "(MALWARE_SCAN_INCOMPLETE), no document child could start in time (DOCUMENT_PROCESSING_BUSY, "
                     "with Retry-After), or this server cannot read documents (DOCUMENT_PROCESSING_UNAVAILABLE).")},
         request=body(BINARY, media_type=PDF),
         params=(Param("materialized_annotation_set_revision", schema={"type": "integer", "minimum": 0},

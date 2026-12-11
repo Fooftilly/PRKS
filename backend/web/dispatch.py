@@ -14,8 +14,9 @@ The ASGI adapter (:mod:`backend.web.asgi`) calls :func:`begin`,
    the route's body is read (:func:`read_json_body`: one JSON object, else
    one 400/413/415 envelope) and the route runs.
 6. A refusal raised in the route is answered as admission answers it, a
-   ``NotPortedError`` 501, a ``ChildBusy`` 503 with ``Retry-After``, a
-   ``ProcessingUnavailable`` 503, anything else a logged 500 that names no data.
+   ``NotPortedError`` 501, a ``MalwareRefused`` 422 or 503, a ``ChildBusy`` 503
+   with ``Retry-After``, a ``ProcessingUnavailable`` 503, anything else a logged
+   500 that names no data.
 
 :func:`finalize` then adds what every answer carries: the security headers
 (#1305), HSTS over PRKS's own TLS, ``X-Request-ID``, ``Server-Timing``, the
@@ -461,11 +462,14 @@ def internal_error(request: Request, exc: Optional[BaseException] = None) -> Res
     if exc is not None and request.context is not None:
         from backend.api import session as session_api
         from backend.domain.identity.authorization import AccessRefused
+        from backend.domain.objects.malware_scan import MalwareRefused
         from backend.library import NotPortedError
         from backend.runtime.restricted_process import ChildBusy, ProcessingUnavailable
 
         if isinstance(exc, NotPortedError):
             return not_ported(request, str(exc))
+        if isinstance(exc, MalwareRefused):
+            return json_response(request, exc.status, {"error": exc.message, "code": exc.code})
         if isinstance(exc, ChildBusy):
             return document_processing_busy(request)
         if isinstance(exc, ProcessingUnavailable):

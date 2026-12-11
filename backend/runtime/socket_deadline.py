@@ -9,8 +9,20 @@ which ends any read or write blocked on it.
 from __future__ import annotations
 
 import socket
+import ssl
 import threading
 import time
+
+
+def client_tls_context(cafile: str | None = None) -> ssl.SSLContext:
+    """A verifying client context that accepts nothing older than TLS 1.2."""
+    context = ssl.create_default_context(cafile=cafile)
+    system_minimum = context.minimum_version
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    # A floor, not a pin: a system policy of TLS 1.3 stays.
+    if system_minimum == ssl.TLSVersion.TLSv1_3:
+        context.minimum_version = ssl.TLSVersion.TLSv1_3
+    return context
 
 
 def remaining(deadline: float) -> float | None:
@@ -49,6 +61,7 @@ class SocketDeadlineWatchdog:
         self._sock = None
         self._timer = None
         self._cancelled = False
+        self._fired = False
 
     def arm(self, sock) -> bool:
         left = remaining(self._deadline)
@@ -64,9 +77,40 @@ class SocketDeadlineWatchdog:
         timer.start()
         return True
 
-    def retarget(self, sock) -> None:
+    def retarget(self, sock) -> bool:
+        """Watch ``sock`` instead; False, with ``sock`` shut, when the deadline has already fired."""
         with self._lock:
-            self._sock = sock
+            fired = self._fired
+            if not fired:
+                self._sock = sock
+        if fired:
+            interrupt_socket(sock)
+        return not fired
+
+    def start_tls(self, context: ssl.SSLContext, sock: socket.socket, server_hostname: str) -> ssl.SSLSocket:
+        """``sock`` in TLS, the handshake inside the deadline; raises ``TimeoutError`` past it.
+
+        Wrapping detaches ``sock``, so the watchdog must watch the TLS socket
+        before the handshake starts.
+        """
+        try:
+            wrapped = context.wrap_socket(sock, server_hostname=server_hostname, do_handshake_on_connect=False)
+        except BaseException:
+            close_socket(sock)
+            raise
+        if not self.retarget(wrapped):
+            raise TimeoutError("deadline passed before the TLS handshake")
+        left = remaining(self._deadline)
+        if left is None:
+            interrupt_socket(wrapped)
+            raise TimeoutError("deadline passed before the TLS handshake")
+        try:
+            wrapped.settimeout(left)
+            wrapped.do_handshake()
+        except BaseException:
+            close_socket(wrapped)
+            raise
+        return wrapped
 
     def cancel(self) -> None:
         with self._lock:
@@ -81,6 +125,7 @@ class SocketDeadlineWatchdog:
         with self._lock:
             if self._cancelled:
                 return
+            self._fired = True
             sock = self._sock
             self._sock = None
         interrupt_socket(sock)

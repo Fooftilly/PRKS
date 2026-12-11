@@ -194,6 +194,22 @@ class FetchTests(unittest.TestCase):
                 server.close()
                 listener.close()
 
+        class Cleartext:
+            """A TLS socket in name only: the handshake does nothing."""
+
+            def __init__(self, sock: socket.socket) -> None:
+                self._sock = sock
+
+            def __getattr__(self, name: str) -> Any:
+                return getattr(self._sock, name)
+
+            def do_handshake(self) -> None:
+                pass
+
+        class NoTLS:
+            def wrap_socket(self, sock: socket.socket, **kwargs: Any) -> Cleartext:
+                return Cleartext(sock)
+
         class Plain(http.client.HTTPConnection):
             """An HTTPS connection to Crossref that reaches this local server, in plain HTTP."""
 
@@ -206,11 +222,43 @@ class FetchTests(unittest.TestCase):
         started = time.monotonic()
         with mock.patch.object(lookup, "TIMEOUT_SECONDS", 0.5), \
                 mock.patch("http.client.HTTPSConnection", Plain), \
+                mock.patch.object(lookup, "_tls_context", NoTLS), \
                 mock.patch("urllib.request.getproxies", return_value={}):
             with self.assertRaises(OSError):
                 lookup.fetch("https://api.crossref.org/works/10.1%2Fx")
         self.assertLess(time.monotonic() - started, 2)
         thread.join(5)
+
+    def test_through_a_proxy_tls_checks_the_service_host(self) -> None:
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listener.close)
+        requests: list[bytes] = []
+
+        def proxy() -> None:
+            conn, _ = listener.accept()
+            with conn:
+                requests.append(conn.recv(65536))
+                conn.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                conn.recv(1)
+
+        thread = threading.Thread(target=proxy, daemon=True)
+        thread.start()
+        server_hostnames: list[str] = []
+
+        def start_tls(_watchdog: object, _context: object, sock: socket.socket, server_hostname: str) -> None:
+            server_hostnames.append(server_hostname)
+            sock.close()
+            raise OSError("no TLS in this test")
+
+        proxy_url = "http://127.0.0.1:%d" % listener.getsockname()[1]
+        with mock.patch("urllib.request.getproxies", return_value={"https": proxy_url}), \
+                mock.patch("urllib.request.proxy_bypass", return_value=False), \
+                mock.patch.object(lookup.SocketDeadlineWatchdog, "start_tls", start_tls):
+            with self.assertRaises(OSError):
+                lookup.fetch("https://api.crossref.org/works/10.1%2Fx")
+        thread.join(5)
+        self.assertTrue(requests[0].startswith(b"CONNECT api.crossref.org:443 "))
+        self.assertEqual(server_hostnames, ["api.crossref.org"])
 
     def test_redirects_are_refused(self) -> None:
         handler = lookup._NoRedirect()

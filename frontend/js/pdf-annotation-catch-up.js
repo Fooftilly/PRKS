@@ -470,7 +470,10 @@ export function createPdfAnnotationCatchUp(deps) {
             runtime._annotationCatchUpBlocksMutation = false;
             projectionReady = true;
             runtime._annotationCatchUpRetryAttempt = 0;
-            if (!window.prksPdfAnnotationBytesBehind(runtime)) return;
+            if (!window.prksPdfAnnotationBytesBehind(runtime)) {
+                if (typeof deps.exportCurrent === 'function') deps.exportCurrent();
+                return;
+            }
             if (typeof window.prksWorkHasUnresolvedPdfAnnotationOps === 'function') {
                 if (await window.prksWorkHasUnresolvedPdfAnnotationOps(String(workId))) return;
             }
