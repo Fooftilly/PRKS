@@ -252,6 +252,7 @@ class FetchTests(unittest.TestCase):
 
         proxy_url = "http://127.0.0.1:%d" % listener.getsockname()[1]
         with mock.patch("urllib.request.getproxies", return_value={"https": proxy_url}), \
+                mock.patch("urllib.request.proxy_bypass", return_value=False), \
                 mock.patch.object(lookup.SocketDeadlineWatchdog, "start_tls", start_tls):
             with self.assertRaises(OSError):
                 lookup.fetch("https://api.crossref.org/works/10.1%2Fx")
