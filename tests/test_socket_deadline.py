@@ -55,7 +55,9 @@ class WatchdogTests(unittest.TestCase):
         started = time.monotonic()
         with self.assertRaises(OSError):
             watchdog.start_tls(client_tls_context(), sock, "localhost")
-        self.assertLess(time.monotonic() - started, 0.9)
+        elapsed = time.monotonic() - started
+        self.assertGreaterEqual(elapsed, 0.45, "the handshake failed before the deadline")
+        self.assertLess(elapsed, 0.9)
 
     def trickling_tls_peer(self) -> socket.socket:
         """A TLS server that completes the handshake and then sends one byte every 50 ms."""
@@ -96,8 +98,10 @@ class WatchdogTests(unittest.TestCase):
                 if not chunk:
                     raise ConnectionResetError("the peer closed")
                 received += len(chunk)
+        elapsed = time.monotonic() - started
         self.assertGreater(received, 0)
-        self.assertLess(time.monotonic() - started, 0.9)
+        self.assertGreaterEqual(elapsed, 0.45, "the reads failed before the deadline")
+        self.assertLess(elapsed, 0.9)
 
     def test_tls_after_the_deadline_never_starts(self) -> None:
         sock = self.stalled_peer()
