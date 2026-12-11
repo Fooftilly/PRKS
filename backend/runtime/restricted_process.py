@@ -318,26 +318,28 @@ def run(module: str, args: Sequence[str], *, reads: Sequence[str], limits: Limit
     Only the parent publishes anything. At most one child per CPU (at least
     two) runs at a time in this process; a call waits for a free slot.
     """
-    return _spawn(["-m", module, *args], reads, limits, files, output_to, program=None, args=())
+    return _spawn(["-m", module, *args], reads, limits, files, output_to, OUTPUT_NAME, program=None, args=())
 
 
 def run_program(program: str, args: Sequence[str], *, reads: Sequence[str], limits: Limits,
-                output_to: Optional[str] = None) -> Outcome:
+                output_to: Optional[str] = None, output_name: str = OUTPUT_NAME) -> Outcome:
     """Run the native ``program`` (one of :data:`PROGRAMS`) with ``args`` under the same confinement.
 
     The child confines itself, then executes ``program``, the only file it
-    may execute. ``OUTPUT_NAME`` in ``args`` names the scratch output. The
+    may execute. ``output_name`` in ``args`` names the scratch output. The
     status is ``ok`` whatever the exit code, which is in
     :attr:`Outcome.returncode`.
     """
     program = os.path.realpath(program)
     if os.path.basename(program) not in PROGRAMS:
         raise ValueError(f"not a confined program: {os.path.basename(program)}")
-    return _spawn(["-m", __name__, "exec"], reads, limits, None, output_to, program=program, args=args)
+    return _spawn(["-m", __name__, "exec"], reads, limits, None, output_to, output_name, program=program,
+                  args=args)
 
 
 def _spawn(argv: Sequence[str], reads: Sequence[str], limits: Limits, files: Optional[dict[str, bytes]],
-           output_to: Optional[str], program: Optional[str], args: Sequence[str]) -> Outcome:
+           output_to: Optional[str], output_name: str, program: Optional[str],
+           args: Sequence[str]) -> Outcome:
     with _SLOTS, tempfile.TemporaryDirectory(prefix="prks-restricted-") as scratch:
         for name, data in (files or {}).items():
             with open(os.path.join(scratch, name), "wb") as handle:
@@ -371,7 +373,7 @@ def _spawn(argv: Sequence[str], reads: Sequence[str], limits: Limits, files: Opt
         if program is None and result is None:
             return Outcome("crashed", returncode=proc.returncode)
         output = None
-        produced = os.path.join(scratch, OUTPUT_NAME)
+        produced = os.path.join(scratch, output_name)
         if output_to is not None and os.path.isfile(produced):
             output = shutil.move(produced, output_to)
         return Outcome("ok", result or {}, output, proc.returncode)

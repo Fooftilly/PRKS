@@ -74,7 +74,7 @@ class TestLinearizeToACopy(_LinearizeCase):
         written, reason = self.run_linearize(qpdf=_fake_qpdf(calls=calls))
 
         self.assertEqual((written, reason), (True, "ok"))
-        self.assertEqual(calls, [(["/usr/bin/qpdf", "--linearize", self.pdf_path, restricted_process.OUTPUT_NAME],
+        self.assertEqual(calls, [(["/usr/bin/qpdf", "--linearize", self.pdf_path, "linearized.pdf"],
                                   [self.pdf_path], self.out_path)])
         self.assertEqual(self.source_bytes(), ORIGINAL)
         with open(self.out_path, "rb") as fh:

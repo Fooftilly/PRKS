@@ -37,7 +37,7 @@ class ConfinedQpdfTests(unittest.TestCase):
                 os.dup2(write_end, 2)
                 restricted_process.confine([self.source], restricted_process.Limits.rewrite(60, self.source),
                                            program=qpdf)
-                os.execve(qpdf, [qpdf, "--linearize", self.source, restricted_process.OUTPUT_NAME],
+                os.execve(qpdf, [qpdf, "--linearize", self.source, "linearized.pdf"],
                           restricted_process.child_environment())
             finally:
                 os._exit(120)
@@ -51,8 +51,9 @@ class ConfinedQpdfTests(unittest.TestCase):
         qpdf = os.path.realpath(shutil.which("qpdf") or "")
         target = os.path.join(self.tmp, "linearized.pdf")
         outcome = restricted_process.run_program(
-            qpdf, ["--linearize", self.source, restricted_process.OUTPUT_NAME], reads=[self.source],
-            limits=restricted_process.Limits.rewrite(60, self.source), output_to=target)
+            qpdf, ["--linearize", self.source, "linearized.pdf"], reads=[self.source],
+            limits=restricted_process.Limits.rewrite(60, self.source), output_to=target,
+            output_name="linearized.pdf")
         if outcome.status != "ok" or outcome.returncode != 0:
             self.fail(f"{outcome}; {self.confined_stderr(qpdf)}")
         self.assertTrue(is_pdf_linearized(target))

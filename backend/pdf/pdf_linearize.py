@@ -69,13 +69,17 @@ def _qpdf(ctx: str) -> tuple[str | None, str]:
     return qpdf, ""
 
 
+# Ubuntu's AppArmor profile for qpdf lets it write only files named like a PDF.
+_OUTPUT_NAME = "linearized.pdf"
+
+
 def _run_qpdf(qpdf: str, src_path: str, dst_path: str, ctx: str) -> str:
     """Run ``qpdf --linearize src dst`` restricted to ``src``: ``ok``, ``qpdf-warnings``,
     ``qpdf-failed``, ``qpdf-timeout`` or ``unconfined`` (logged)."""
     source = os.path.abspath(src_path)
     proc = restricted_process.run_program(
-        qpdf, ["--linearize", source, restricted_process.OUTPUT_NAME], reads=[source],
-        output_to=os.path.abspath(dst_path),
+        qpdf, ["--linearize", source, _OUTPUT_NAME], reads=[source],
+        output_to=os.path.abspath(dst_path), output_name=_OUTPUT_NAME,
         limits=restricted_process.Limits.rewrite(QPDF_TIMEOUT_SECONDS, source))
     if proc.status == "timeout":
         LOGGER.warning(
