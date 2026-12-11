@@ -215,12 +215,17 @@ def _memory_max(directory: str) -> Optional[int]:
         return None
 
 
+# Compose runs web and worker on one host, often with no memory limit: a quarter
+# each leaves half for the two parents, PostgreSQL and the system.
+DEFAULT_BUDGET_SHARE = 4
+
+
 def budget_from_env(environ: Optional[dict[str, str]] = None) -> int:
-    """``PRKS_DOCUMENT_MEMORY_BYTES``, else half of :func:`memory_limit_of_this_host`."""
+    """``PRKS_DOCUMENT_MEMORY_BYTES``, else a quarter of :func:`memory_limit_of_this_host`."""
     raw = ((os.environ if environ is None else environ).get(MEMORY_BUDGET_SETTING) or "").strip()
     if raw:
         return int(raw, 10)
-    return max(MIN_MEMORY_BUDGET, memory_limit_of_this_host() // 2)
+    return max(MIN_MEMORY_BUDGET, memory_limit_of_this_host() // DEFAULT_BUDGET_SHARE)
 
 
 _budget: Optional[MemoryBudget] = None

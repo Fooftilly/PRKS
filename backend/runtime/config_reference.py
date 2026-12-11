@@ -197,8 +197,8 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("PRKS_PDF_LINEARIZE", _D, "Linearize PDFs on import. Unset: on when qpdf is installed.",
             "auto", ("serve", "worker"), check=boolean, owner="backend.pdf.pdf_linearize"),
     Setting("PRKS_DOCUMENT_MEMORY_BYTES", _D, "Address space the document parsers of one process may hold "
-            "together; a parser waits for room. Unset: half of the process's memory limit.",
-            "half of the cgroup or machine memory", ("serve", "worker"), check=integer(256 * 1024 * 1024),
+            "together; a parser waits for room. Unset: a quarter of the process's memory limit.",
+            "a quarter of the cgroup or machine memory", ("serve", "worker"), check=integer(256 * 1024 * 1024),
             owner="backend.runtime.restricted_process"),
     Setting("PRKS_THUMB_LOSSLESS", _D, "Lossless thumbnail cache encoding (debugging).", "off", ("serve",),
             check=boolean, owner="backend.api.thumbnails"),

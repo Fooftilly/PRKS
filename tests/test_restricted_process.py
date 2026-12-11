@@ -16,6 +16,8 @@ import time
 import unittest
 from unittest import mock
 
+import yaml
+
 from backend.runtime import restricted_process
 from backend.runtime.restricted_process import ChildBusy, ConfinementUnavailable, Limits
 
@@ -253,13 +255,29 @@ class MemoryBudgetTests(unittest.TestCase):
             handle.write("max\n")
         self.assertEqual(restricted_process.memory_limit_of_this_host(root.name, own), 4096 * self.MIB)
 
-    def test_the_budget_is_the_setting_or_half_the_memory_limit(self) -> None:
+    def test_the_budget_is_the_setting_or_a_quarter_of_the_memory_limit(self) -> None:
         self.assertEqual(restricted_process.budget_from_env({"PRKS_DOCUMENT_MEMORY_BYTES": "1073741824"}),
                          1024 * self.MIB)
         with mock.patch.object(restricted_process, "memory_limit_of_this_host", return_value=8192 * self.MIB):
-            self.assertEqual(restricted_process.budget_from_env({}), 4096 * self.MIB)
+            self.assertEqual(restricted_process.budget_from_env({}), 2048 * self.MIB)
         with mock.patch.object(restricted_process, "memory_limit_of_this_host", return_value=100 * self.MIB):
             self.assertEqual(restricted_process.budget_from_env({}), restricted_process.MIN_MEMORY_BUDGET)
+
+
+    def test_compose_defaults_leave_half_of_an_unlimited_host_to_everything_else(self) -> None:
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docker-compose.yml"),
+                  encoding="utf-8") as handle:
+            compose = yaml.safe_load(handle)
+        roles = [name for name, service in compose["services"].items()
+                 if restricted_process.MEMORY_BUDGET_SETTING in (service.get("environment") or {})]
+        self.assertEqual(sorted(roles), ["web", "worker"])
+        for name in roles:
+            self.assertNotIn("mem_limit", compose["services"][name])
+        host = 8192 * self.MIB
+        environ = {restricted_process.MEMORY_BUDGET_SETTING: ""}
+        with mock.patch.object(restricted_process, "memory_limit_of_this_host", return_value=host):
+            together = sum(restricted_process.budget_from_env(environ) for _ in roles)
+        self.assertLessEqual(together, host // 2)
 
 
 class FailClosedTests(unittest.TestCase):
