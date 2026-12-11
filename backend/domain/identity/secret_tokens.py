@@ -8,10 +8,11 @@ which the HTTP layer (:mod:`backend.api.session`) calls to set the cookie.
 
 Cookie contracts the HTTP layer keeps (§9.3):
 
-- session: ``prks_session``, ``HttpOnly``, ``SameSite=Strict``, ``Path=/``,
-  ``Secure`` whenever the public origin is HTTPS;
+- session: ``prks_session``, ``HttpOnly``, ``SameSite=Strict``, ``Path=/``;
 - login device: ``prks_login_device``, ``HttpOnly``, ``SameSite=Strict``,
-  ``Path=/api/login``, ``Secure`` on HTTPS, one year.
+  ``Path=/``, one year; only the sign-in handler reads it.
+
+Under HTTPS both names carry the ``__Host-`` prefix and both are ``Secure``.
 """
 
 from __future__ import annotations
@@ -25,9 +26,10 @@ from typing import Any, Optional, TypeVar
 TOKEN_BYTES = 32
 
 SESSION_COOKIE = "prks_session"
-SESSION_COOKIE_PATH = "/"
 LOGIN_DEVICE_COOKIE = "prks_login_device"
-LOGIN_DEVICE_COOKIE_PATH = "/api/login"
+HOST_PREFIX = "__Host-"
+# ``__Host-`` requires ``Path=/``.
+COOKIE_PATH = "/"
 
 # secrets.token_urlsafe(32) is exactly 43 characters of this alphabet.
 _TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")

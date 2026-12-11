@@ -43,12 +43,10 @@ the storage choice's replies, to the token holder, name a path.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Any, Optional
 
-from backend.api.session import ANSWERED, HttpRequest, Reply, origin_matches
+from backend.api.session import ANSWERED, HttpRequest, Reply, origin_matches, session_cookie
 from backend.domain.identity.errors import RootPairingRefused
-from backend.domain.identity.secret_tokens import SESSION_COOKIE, SESSION_COOKIE_PATH
 from backend.domain.identity.web_setup import (
     STATE_READY,
     STORAGE_FIXED,
@@ -72,17 +70,6 @@ _UNAVAILABLE = Reply(503, {"error": "unavailable"})
 
 def _error(status: int, error: str, **extra: Any) -> Reply:
     return Reply(status, {"error": error, **extra})
-
-
-def _session_cookie(token: str, expires_at: datetime, *, secure: bool) -> tuple[str, str]:
-    remaining = max(0, int((expires_at - datetime.now(timezone.utc)).total_seconds()))
-    parts = [
-        f"{SESSION_COOKIE}={token}", f"Path={SESSION_COOKIE_PATH}", f"Max-Age={remaining}",
-        "HttpOnly", "SameSite=Strict",
-    ]
-    if secure:
-        parts.append("Secure")
-    return ("Set-Cookie", "; ".join(parts))
 
 
 def _state(phase: SetupPhase) -> Reply:
@@ -125,8 +112,7 @@ def _complete(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
         return _refusal(exc)
     headers: tuple[tuple[str, str], ...] = ()
     if done.session is not None:
-        secure = phase.settings.secure_cookies or request.scheme == "https"
-        headers = (_session_cookie(done.session.token.reveal(), done.session.expires_at, secure=secure),)
+        headers = (session_cookie(phase.settings, request, done.session.token.reveal()),)
     return Reply(
         200,
         {"state": STATE_READY, "created": done.created, "signed_in": done.session is not None},

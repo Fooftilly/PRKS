@@ -401,7 +401,7 @@ class CsrfTests(AdmissionTestCase):
         self.serve(self.settings(public_origin=("https", "prks.example", None)))
         login = self.sign_in(host="prks.example", origin="https://prks.example")
         self.assertEqual(login.status, 200, login.raw)
-        cookies = {"prks_session": login.cookies["prks_session"]["value"]}
+        cookies = {"__Host-prks_session": login.cookies["__Host-prks_session"]["value"]}
         ok = self.add_tag(cookies, host="prks.example", origin="https://prks.example")
         self.assertEqual(ok.status, 200, ok.raw)
         for origin in ("http://prks.example", "https://prks.example:8443", "https://evil.example"):

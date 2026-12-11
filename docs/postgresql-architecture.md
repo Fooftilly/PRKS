@@ -1364,7 +1364,8 @@ authenticated owner of a `ready` instance (§11.4).
   in from before:
   - **Known login device.** A successful password login sets a
     `prks_login_device` cookie (256-bit random token, `HttpOnly`,
-    `SameSite=Strict`, `Secure` on HTTPS, `Path=/api/login`, one year) and
+    `SameSite=Strict`, `Path=/`, one year; `__Host-` prefix and `Secure`
+    on HTTPS; only the sign-in handler reads it) and
     stores its SHA-256 in `login_device_tokens(token_sha256 bytea PRIMARY
     KEY, user_id, created_at, last_used_at)`; each success rotates it. A
     login that presents a valid token for the account it names is counted
@@ -1390,9 +1391,12 @@ authenticated owner of a `ready` instance (§11.4).
   - Window 15 minutes and all limits configurable. The `sessions.prune` job
     deletes expired windows and device tokens unused for a year.
 - Sessions: 256-bit random token in an `HttpOnly`, `SameSite=Strict`,
-  `Path=/` cookie; `Secure` whenever the public origin is HTTPS. The database
-  stores only the SHA-256 of the token. Sliding expiry (default 30 days idle,
-  configurable), explicit sign-out revokes the row.
+  `Path=/` cookie; `__Host-` prefix and `Secure` whenever the request is
+  HTTPS. The database stores only the SHA-256 of the token. Sliding idle
+  expiry (default 7 days) under a maximum lifetime from sign-in (default 30
+  days); both configurable up to 30 days. The cookie is set once, at
+  sign-in, to the maximum lifetime; renewal never sets it. Explicit sign-out and
+  `prks admin end-sessions` revoke rows.
 - **CSRF**: `SameSite=Strict` plus the existing Origin check, hardened: on
   every `/api/` mutation, require a matching `Origin` or `Sec-Fetch-Site:
   same-origin`; accept `https` origins when `PRKS_PUBLIC_ORIGIN` is set; never
