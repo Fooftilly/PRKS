@@ -275,7 +275,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertNotIn("/pdf-materialization", catch_up_body)
         self.assertLess(
             catch_up_body.index("prksRequestAnnotationSnapshot(workId, runtime)"),
-            catch_up_body.index("if (!window.prksPdfAnnotationBytesBehind(runtime)) return;"),
+            catch_up_body.index("if (!window.prksPdfAnnotationBytesBehind(runtime)) {"),
         )
         # Fresh snapshot must project into live viewer+sidebar before unlock /
         # materialize decision — even when the PDF is not behind.
@@ -287,7 +287,7 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
             catch_up_body.index(
                 "restoreEffectiveViewerAnnotations({ paintList: true, required: true })"
             ),
-            catch_up_body.index("if (!window.prksPdfAnnotationBytesBehind(runtime)) return;"),
+            catch_up_body.index("if (!window.prksPdfAnnotationBytesBehind(runtime)) {"),
         )
         self.assertIn("prksRefreshPendingPdfAnnotations", catch_up_body)
         # Pending hydrate + viewer projection are fail-closed after snapshot accept
