@@ -26,6 +26,18 @@ describe('recently added helpers', () => {
     expect(recentlyAddedMatchesQuery({ ...work, folder_id: 'gone' }, 'critical', folders)).toBe(false)
   })
 
+  it('matches displayed credits, published years, status and translated type labels', () => {
+    vi.stubGlobal('prksDocTypeMeta', () => ({ label: 'PhD thesis' }))
+    try {
+      const work = { id: 'w2', primary_editor: 'Singh', published_date: '2019-01-01', status: 'Planned', doc_type: 'phdthesis' }
+      for (const query of ['Singh', '2019', 'planned', 'PhD thesis', 'phdthesis']) {
+        expect(recentlyAddedMatchesQuery(work, query, folders)).toBe(true)
+      }
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('formats a concise date and omits invalid ones', () => {
     expect(recentlyAddedDateLabel('')).toBe('')
     expect(recentlyAddedDateLabel('not a date')).toBe('')

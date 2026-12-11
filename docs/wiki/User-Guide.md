@@ -31,7 +31,11 @@ PRKS keeps source identity separate from descriptive metadata. Video identity in
 
 **Cards** shows covers and **List** lines up file details for comparison. Switching views preserves the selection and filters. The layout is shared with linked files on a person’s profile.
 
-On desktop, use **Collapse navigation** beside the search box to give the library more room. Use **Expand navigation** or **More** to bring back the full sidebar. Inside a folder, **Search files** filters the current folder by title, author, year or type. Clear the search to see all its files again.
+On desktop, use **Collapse navigation** beside the search box to give the library more room. Use **Expand navigation** or **More** to bring back the full sidebar.
+
+Choose **New subfolder** in the folder header to start a folder with that parent already filled in. **Delete Folder** sits below the file list. It becomes available when the folder has no files or subfolders.
+
+Inside a folder or on **Recently added**, search by title, author, editor, year, publisher, file type or progress. Inside a folder, the number beside **Files** shows how many files match. Use **Select** next to Cards and List to choose files. Clearing the search restores the full list and keeps your selection.
 
 On a phone, use the bottom buttons for Library, Search, New, Projects and More. On a tablet, the same destinations sit on the left. More opens the full navigation drawer. Search in Settings jumps to a category or control without changing its value.
 

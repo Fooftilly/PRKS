@@ -517,8 +517,12 @@ class WorkMetadataSyncFrontendTests(unittest.TestCase):
         helper = (app / 'recently-added.ts').read_text()
         haystack = helper[helper.index('export function recentlyAddedMatchesQuery('):]
         haystack = haystack[: haystack.index('\n}')]
+        self.assertIn('workCardSearchFields(work)', haystack)
+        card = (app.parents[1] / 'components' / 'work-card.ts').read_text()
+        fields = card[card.index('export function workCardSearchFields('):]
+        fields = fields[: fields.index('\n}')]
         for field in ('year', 'published_date', 'publisher'):
-            self.assertIn('work.%s' % field, haystack, field)
+            self.assertIn('work.%s' % field, fields, field)
         folders = (FRONTEND / 'components' / 'folders.js').read_text()
         self.assertNotIn('prksRecentlyAddedWorkMatchesQuery', folders)
 

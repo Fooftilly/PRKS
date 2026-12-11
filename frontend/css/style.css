@@ -4919,23 +4919,6 @@ a.tag {
     background: none;
     font-size: var(--text-2xs);
 }
-.prks-folder-detail__files-header .page-header__title-row {
-    flex: 1 1 auto;
-    flex-wrap: wrap;
-    gap: var(--space-sm);
-}
-.prks-folder-detail__files-header .folder-file-search {
-    flex: 1 1 12rem;
-    min-width: 0;
-    max-width: 30rem;
-    margin-inline-end: auto;
-}
-.prks-folder-detail__main:has(.work-browse-collection--cards) .prks-folder-detail__header h2 {
-    font-family: Georgia, serif;
-    font-size: clamp(1.6rem, 2.2vw, 2.15rem);
-    font-weight: 500;
-}
-
 /* Hover/focus quick preview — larger copy of the same thumb asset. */
 .work-card-preview {
     position: fixed;
@@ -6261,16 +6244,6 @@ a.tag {
     color: var(--accent);
 }
 
-.prks-folder-detail__tree-new {
-    flex: 0 0 auto;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-}
-
 .prks-folder-detail__tree-scroll {
     flex: 1 1 auto;
     min-height: 0;
@@ -6279,9 +6252,115 @@ a.tag {
 
 .prks-folder-detail__main {
     flex: 1 1 auto;
+    container: folder-content / inline-size;
     min-width: 0;
     overflow: auto;
     padding-left: var(--space-md, 12px);
+}
+
+.prks-folder-detail[data-prks-folder-layout="narrow"] .prks-folder-detail__main {
+    padding-inline-start: 0;
+}
+
+.prks-folder-detail__header.page-header--split {
+    gap: var(--space-xs) var(--space-md);
+    justify-content: flex-start;
+    margin-bottom: var(--space-md);
+}
+
+.prks-folder-detail__header .page-header__title-row {
+    gap: var(--space-sm);
+    flex-wrap: wrap;
+}
+
+.prks-folder-detail__header h2.prks-page-title {
+    flex: 1 1 11rem;
+    flex-wrap: nowrap;
+}
+
+.prks-folder-detail__description {
+    width: 100%;
+    margin: 0;
+    overflow-wrap: anywhere;
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+}
+
+.prks-folder-detail__files-header {
+    justify-content: flex-start;
+    margin-bottom: var(--space-md);
+    padding-bottom: 0;
+    border-bottom: 0;
+}
+
+.prks-folder-detail__files-header .meta-row {
+    font-variant-numeric: tabular-nums;
+    margin: 0;
+}
+
+.prks-folder-detail__file-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-sm);
+    margin-inline-start: auto;
+}
+
+.prks-folder-detail__file-actions [data-prks-work-selection-host]:not(:has(button:not([hidden]))) {
+    display: none;
+}
+
+.prks-folder-detail__search .folder-file-search::-webkit-search-cancel-button {
+    display: none;
+}
+
+.prks-folder-detail__delete {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-sm) var(--space-md);
+    margin-top: var(--space-xl);
+    padding-block: var(--space-md);
+    border-top: 1px solid var(--border);
+}
+
+.prks-folder-detail__delete .meta-row {
+    flex: 1 1 15rem;
+    margin: 0;
+}
+
+@container folder-content (min-width: 30rem) {
+    .prks-folder-detail__files-header .prks-folder-detail__search {
+        flex: 1 1 12rem;
+        max-width: 26rem;
+        margin-inline-start: var(--space-sm);
+    }
+}
+
+@container folder-content (max-width: 36rem) {
+    /* Share the back-link row and give long folder names their own line. */
+    .prks-folder-detail__header:has(.prks-nav-back) > .prks-nav-back {
+        flex-basis: 6rem;
+    }
+
+    .prks-folder-detail__header:has(.prks-nav-back) .page-header__title-row {
+        display: contents;
+    }
+
+    .prks-folder-detail__header:has(.prks-nav-back) h2.prks-page-title {
+        flex-basis: 100%;
+        order: 1;
+    }
+
+    .prks-folder-detail__description {
+        order: 1;
+    }
+
+    .prks-folder-detail__main .prks-folder-detail__search .tag-add-shell__clear {
+        width: 40px;
+        height: 40px;
+    }
 }
 
 .prks-folder-detail[data-prks-folder-layout="narrow"] .prks-folder-detail__tree-pane {

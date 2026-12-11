@@ -127,6 +127,19 @@ class LibraryNavFolderSwitcherTests(unittest.TestCase):
         search.wait_for(state="detached")
         self.assertEqual(manage.get_attribute("aria-expanded"), "false")
 
+    def test_narrow_folder_opens_new_subfolder_with_current_parent(self):
+        _server, page, ids = self.start()
+        page.set_viewport_size({"width": 320, "height": 720})
+        self.open_folder(page, ids["philosophy"])
+        main = page.locator('.prks-tile--main [data-prks-folder-layout="narrow"]')
+        create = main.get_by_role("button", name="New subfolder", exact=True)
+        create.wait_for(state="visible")
+        self.assertFalse(main.locator('[data-prks-role="folder-detail-tree"]').is_visible())
+        create.click()
+        page.locator("#folder-title").wait_for(state="visible")
+        self.assertEqual(page.locator("#folder-parent-id").input_value(), ids["philosophy"])
+        self.assertEqual(page.locator("#folder-parent-search").input_value(), LIBRARY_NAV_PHILOSOPHY)
+
     def test_desktop_tree_selects_and_indents(self):
         """Normal-width Folder workspace: persistent tree | contents (not Location+Nearby)."""
         _server, page, ids = self.start()

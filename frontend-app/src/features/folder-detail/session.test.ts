@@ -117,7 +117,7 @@ describe('Folder detail route bridge', () => {
     const mainHost = host()
     vi.stubGlobal('prksDocTypeMeta', (type: unknown) => ({ label: type === 'phdthesis' ? 'PhD thesis' : 'Book' }))
     const files = [
-      { id: 'one', title: 'Faust', author_text: 'Goethe', year: '', published_date: '2022-04-05', doc_type: 'phdthesis' },
+      { id: 'one', title: 'Faust', author_text: 'Goethe', year: '', published_date: '2022-04-05', doc_type: 'phdthesis', status: 'In Progress', publisher: 'Meridian' },
       { id: 'two', title: 'The Tempest', doc_type: 'book' },
     ]
     window.prksEffectiveFolderDetailWorks = () => files
@@ -134,7 +134,7 @@ describe('Folder detail route bridge', () => {
     selected.classList.add('is-selected')
     for (const [query, expected] of [
       ['goethe', 'one'], ['tempest', 'two'], ['2022', 'one'], ['PhD thesis', 'one'],
-      ['phdthesis', 'one'], ['missing', ''], ['', 'one,two'],
+      ['phdthesis', 'one'], ['in progress', 'one'], ['meridian', 'one'], ['missing', ''],
     ]) {
       field.value = query
       field.dispatchEvent(new Event('input'))
@@ -142,6 +142,15 @@ describe('Folder detail route bridge', () => {
       const shown = Array.from(mainHost.querySelectorAll<HTMLElement>('[data-work-id]')).filter((el) => el.style.display !== 'none')
       expect(shown.map((el) => el.dataset.workId).join(',')).toBe(expected)
     }
+    const toolbar = mainHost.querySelector('.prks-folder-detail__files-header')!
+    expect(toolbar.querySelector('[role="status"]')?.textContent).toBe('0 of 2')
+    expect(mainHost.querySelector<HTMLButtonElement>('[data-delete-folder-id]')?.disabled).toBe(true)
+    toolbar.querySelector<HTMLButtonElement>('[aria-label="Clear search"]')!.click()
+    await nextTick()
+    expect(document.activeElement).toBe(field)
+    expect(field.value).toBe('')
+    expect(selected.style.display).not.toBe('none')
+    expect(toolbar.querySelector('[role="status"]')?.textContent).toBe('2')
     expect(mainHost.querySelector('[data-work-id="one"].is-selected input')).toBe(selectionControl)
     expect(selectionControl.checked).toBe(true)
   })
@@ -405,7 +414,10 @@ describe('Folder detail route bridge', () => {
       folder: { id: 'f1', title: 'Empty', description: '', works: [], children: [] },
       generation: 1,
     })
-    el.querySelector<HTMLButtonElement>('[data-prks-role="folder-detail-new-folder"]')?.click()
+    const create = el.querySelector<HTMLButtonElement>('.prks-folder-detail__header [data-prks-role="folder-detail-new-folder"]')!
+    expect(create.textContent).toContain('New subfolder')
+    expect(el.textContent).toContain('No files in this folder yet.')
+    create.click()
     const remove = el.querySelector<HTMLButtonElement>('[data-delete-folder-id]')
     expect(remove?.disabled).toBe(false)
     expect(remove?.hasAttribute('aria-describedby')).toBe(false)
