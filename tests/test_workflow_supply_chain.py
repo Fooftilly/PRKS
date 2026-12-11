@@ -27,7 +27,6 @@ PRIVILEGED_TRIGGERS = {
 # it reads only master runs of this repository (``on_master``, covered in
 # tests/test_scheduled_report.py).
 ACTIONS_READERS = {
-    ("project3-assignment-request-processor.yml", "assignment"): "reads the signal run and dispatches",
     ("scheduled-report.yml", "report"): "lists the failed jobs of the run",
     ("scheduled-report.yml", "ci-report"): "downloads advisory artifacts of master runs",
     ("review-aware-ci-resume.yml", "resume"): "re-runs deferred pull request runs (scripts/ci/review_gate.py)",
@@ -36,8 +35,6 @@ ARTIFACT_READERS = {("scheduled-report.yml", "ci-report")}
 # The one job that signs: it attests the tested image and files, then publishes them.
 ATTESTING_JOB = ("release.yml", "publish")
 RELEASE_SBOM = "${{ runner.temp }}/sbom/prks-runtime.spdx.json"
-# (workflow, job) pairs that push with the job-scoped GITHUB_TOKEN.
-PERSISTED_CREDENTIALS = {("project3-agent-queue.yml", "publish")}
 
 
 def _load(path: Path) -> dict:
@@ -135,7 +132,7 @@ class WorkflowSupplyChainTests(unittest.TestCase):
                     with self.subTest(workflow=name, job=job_name, uses=ref):
                         self.assertRegex(ref, PINNED_ACTION)
 
-    def test_checkout_credentials_persist_only_where_a_job_pushes(self):
+    def test_checkout_credentials_are_not_persisted(self):
         for name, workflow in self.workflows.items():
             for job_name, job in workflow["jobs"].items():
                 for step in _steps(job):
@@ -143,8 +140,7 @@ class WorkflowSupplyChainTests(unittest.TestCase):
                         continue
                     with self.subTest(workflow=name, job=job_name):
                         persist = (step.get("with") or {}).get("persist-credentials")
-                        expected = (name, job_name) in PERSISTED_CREDENTIALS
-                        self.assertIs(persist, expected)
+                        self.assertIs(persist, False)
 
     def test_privileged_triggers_never_run_untrusted_code(self):
         for name, workflow in self.workflows.items():
@@ -243,8 +239,6 @@ class WorkflowSupplyChainTests(unittest.TestCase):
                 with self.subTest(workflow=name, job=job_name):
                     self.assertNotIn("secrets.", repr(job.get("env")))
                     self.assertNotIn("secrets", job)
-                    if "PROJECT_SYNC_TOKEN" in repr(job):
-                        self.assertEqual(job.get("environment"), "project-automation")
 
     def test_container_images_are_pinned_by_digest(self):
         images = []

@@ -1,6 +1,6 @@
 # PRKS Discussions: proposal and architecture-question workflow
 
-PRKS uses GitHub **Discussions for deliberation**, Issues / GitHub Project #3 for approved work, and repository documentation for accepted technical decisions. A discussion is not an implementation ticket.
+PRKS uses GitHub **Discussions for deliberation**, GitHub Issues for approved work, and repository documentation for accepted technical decisions. A discussion is not an implementation ticket.
 
 ## One-time GitHub setup
 
@@ -38,8 +38,8 @@ The structured forms are defined under `.github/DISCUSSION_TEMPLATE/`. GitHub di
 
 - Read accepted decisions and relevant issue/PR state before proposing work. A discussion thread by itself is not permission to implement, change roadmap priorities, or launch agents.
 - Check for duplicate discussions, active research, assigned issues, and overlapping PRs before proposing an investigation; a read-only search is **not** a reservation.
-- **Serialize investigation dispatch:** only the maintainer or a single designated coordinator may start research agents for a shared topic. Other triagers submit proposals, not independent assignments. Before starting work, the coordinator rechecks current ownership/status and records the bounded scope, responsible agent, and active investigation link in its existing tracking issue or Project #3; agents must verify that record before proceeding. If another investigation already owns the scope, contribute evidence there or request explicit coordination instead of launching a duplicate.
-- **Future automated dispatch must acquire an exclusive claim before launching an agent.** Use an atomic/serialized reservation keyed by canonical issue or investigation scope (for example, a single GitHub Actions coordinator with concurrency control and an authoritative claim), then revalidate it on retry and release it on completion or cancellation. Project labels/comments alone, or two agents independently checking for duplicates, are not atomic locks. Until a reliable dispatcher exists, do not claim unattended, conflict-free automatic assignment.
+- **Serialize investigation dispatch:** only the maintainer or a single designated coordinator may start research agents for a shared topic. Other triagers submit proposals, not independent assignments. Before starting work, the coordinator rechecks current ownership/status and records the bounded scope, responsible agent, and active investigation link in its existing tracking issue; agents must verify that record before proceeding. If another investigation already owns the scope, contribute evidence there or request explicit coordination instead of launching a duplicate.
+- **Future automated dispatch must acquire an exclusive claim before launching an agent.** Use an atomic/serialized reservation keyed by canonical issue or investigation scope (for example, a single GitHub Actions coordinator with concurrency control and an authoritative claim), then revalidate it on retry and release it on completion or cancellation. Issue labels/comments alone, or two agents independently checking for duplicates, are not atomic locks. Until a reliable dispatcher exists, do not claim unattended, conflict-free automatic assignment.
 - Treat comments as opinions or hypotheses unless backed by current code/tests or approved by the maintainer.
 - For issue dependencies, distinguish **mandatory prerequisites** from "related", "overlapping code", and "prefer to do first". Never fabricate a native GitHub dependency. The triage task may suggest exact pairs while its connected GitHub tools lack a native dependency-write action.
 - Preserve PRKS governance: agents may open draft PRs, but only the maintainer expressly authorizes merging.

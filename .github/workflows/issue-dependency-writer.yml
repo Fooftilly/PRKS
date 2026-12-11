@@ -4,8 +4,8 @@ name: Issue dependency writer
 # Runs only on an explicit workflow_dispatch from the default branch by an
 # allowed actor. The plan job is read-only; only the apply job holds
 # issues: write, and only when mode is "apply". It adds a relationship and
-# nothing else: no removals, comments, labels, pull requests or Project #3
-# fields. Operating and revoking it: docs/agent-workflows/issue-dependencies.md.
+# nothing else: no removals, comments, labels, pull requests or project boards.
+# Operating and revoking it: docs/agent-workflows/issue-dependencies.md.
 
 run-name: "Issue dependency (${{ inputs.mode }})"
 

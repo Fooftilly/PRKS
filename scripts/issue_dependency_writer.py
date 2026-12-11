@@ -5,7 +5,7 @@ The only mutation this script can make is
 ``POST /repos/{repo}/issues/{blocked}/dependencies/blocked_by`` for exactly one
 pair, and only in ``--apply`` mode after every preflight check passes against
 live GitHub state. It never removes a relationship, never writes comments or
-labels, and never touches pull requests or Project #3 fields.
+labels, and never touches pull requests or project boards.
 
 Preflight (re-run immediately before the write in ``--apply`` mode):
 

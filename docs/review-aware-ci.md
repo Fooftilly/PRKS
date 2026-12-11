@@ -33,7 +33,7 @@ Each gated workflow has the same first job, **Review-aware CI**. It runs only fo
 | Unresolved threads, `observe` | Tests run. The step "Record observed deferral" records what would wait. |
 | Unresolved threads, `enforce` | Tests wait. "Defer expensive tests" fails. |
 
-The lookup reads GraphQL `PullRequest.reviewThreads` with `isResolved` and `isOutdated`, page by page. An outdated thread that is not resolved counts as open. The answer is refused when it holds errors, misses a field, ends a page without a cursor, or counts other than its `totalCount`. Comment counts, approvals, labels and Project #3 are not read.
+The lookup reads GraphQL `PullRequest.reviewThreads` with `isResolved` and `isOutdated`, page by page. An outdated thread that is not resolved counts as open. The answer is refused when it holds errors, misses a field, ends a page without a cursor, or counts other than its `totalCount`. Comment counts, approvals and labels are not read.
 
 ## Merge protection
 

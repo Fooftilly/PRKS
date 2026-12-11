@@ -10,7 +10,6 @@ Limits from GitHub's documentation ("Rate limits for the REST API", "Rate limits
 |---|---|---|
 | `GITHUB_TOKEN` of a workflow job | 1,000 requests per hour per repository, shared by every job of the repository | 1,000 points per hour per repository |
 | GitHub App installation | 5,000 per hour, plus 50 per repository or user above 20, at most 12,500 | the same |
-| `PROJECT_SYNC_TOKEN` (Project #3 jobs) | the token owner's own quota | the token owner's own quota |
 
 - Secondary limits apply to every credential: at most 100 concurrent requests, 900 REST points per minute (a read costs 1 point, a write 5), and about 80 content-creating requests per minute.
 - An exhausted REST quota answers 403 or 429 with `x-ratelimit-remaining: 0`. A secondary limit answers 403 or 429 with a message or a `retry-after` header.
@@ -31,7 +30,6 @@ Measured window: 2026-12-08 08:55 to 10:05 UTC, the 70 minutes before that failu
 | Minimize noisy review bot comments | job token | about 44 | 1 comment or review read, plus GraphQL for noise |
 | Review-aware CI gate (`review_gate.py decide`) | job token | 4 per pull request push | GraphQL only |
 | Weekly CI report, Master CI, SonarCloud coverage source | job token (report: App for reads) | nightly or weekly | hundreds per run |
-| Project #3 jobs | `PROJECT_SYNC_TOKEN` | hourly or nightly | separate quota, paced by `/rate_limit` |
 | Third-party actions: CodeQL, Dependency Review, Mergify upload, SonarCloud, Anchore | job token or their own | per pull request | not measurable from PRKS |
 
 ## Request reductions
