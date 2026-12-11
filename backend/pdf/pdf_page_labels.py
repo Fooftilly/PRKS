@@ -155,7 +155,7 @@ def write(source: str, target: str, rules: Sequence[Rule], timeout: float = TIME
         raise
 
 
-def _child_main(argv: list[str]) -> int:
+def _child_main(argv: list[str]) -> None:
     """``... read PDF`` or ``... write SOURCE``.
 
     Confines itself after its imports. ``_RULES_NAME``, the result and the
@@ -166,9 +166,9 @@ def _child_main(argv: list[str]) -> int:
         import pymupdf  # noqa: F401
     except Exception:
         restricted_process.write_result({"unavailable": True})
-        return 0
+        return
     if not restricted_process.confine_child():
-        return 0
+        return
     try:
         if argv[0] == "read":
             page_count, rules = _read(argv[1])
@@ -184,8 +184,7 @@ def _child_main(argv: list[str]) -> int:
     except PageLabelsUnreadable:
         result = {"unreadable": True}
     restricted_process.write_result(result)
-    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(_child_main(sys.argv[1:]))
+    _child_main(sys.argv[1:])

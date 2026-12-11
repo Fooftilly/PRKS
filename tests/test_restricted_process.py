@@ -98,10 +98,15 @@ class ConfinementTests(unittest.TestCase):
         self.assertEqual(refused.status, "ok")
         self.assertNotEqual(refused.returncode, 0)
 
+    def test_only_a_listed_program_runs(self) -> None:
+        with self.assertRaises(ValueError):
+            restricted_process.run_program("/bin/sh", ["-c", "true"], reads=[], limits=Limits(seconds=30))
+
     def test_a_native_program_may_not_run_another_program(self) -> None:
-        shell = shutil.which("sh") or "/bin/sh"
-        outcome = restricted_process.run_program(shell, ["-c", "exec /bin/true"], reads=[],
-                                                 limits=Limits(seconds=30))
+        shell = os.path.realpath(shutil.which("sh") or "/bin/sh")
+        with mock.patch.object(restricted_process, "PROGRAMS", frozenset({os.path.basename(shell)})):
+            outcome = restricted_process.run_program(shell, ["-c", "exec /bin/true"], reads=[],
+                                                     limits=Limits(seconds=30))
         self.assertEqual(outcome.status, "ok")
         self.assertNotEqual(outcome.returncode, 0)
 

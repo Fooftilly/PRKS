@@ -221,7 +221,7 @@ def _pdf_fingerprint(pdf_path: str) -> Dict[str, Any]:
         }
 
 
-def _child_main(argv: List[str]) -> int:
+def _child_main(argv: List[str]) -> None:
     """``python -m backend.pdf.pdf_text extract PDF MAX_CHARS``, ``... compare PDF PDF`` or ``... names PDF``.
 
     Confines itself (:func:`restricted_process.confine_child`) after its
@@ -232,9 +232,9 @@ def _child_main(argv: List[str]) -> int:
         import pymupdf  # noqa: F401
     except Exception:
         restricted_process.write_result({"unavailable": True})
-        return 0
+        return
     if not restricted_process.confine_child():
-        return 0
+        return
     if argv[0] == "names":
         try:
             result = {"names": _annotation_names(argv[1])}
@@ -255,7 +255,7 @@ def _child_main(argv: List[str]) -> int:
             result = {"error": exc.reason}
     # A write cut short is not valid JSON, which the parent reads as a crash.
     restricted_process.write_result(result)
-    return 0
+    return
 
 
 def _empty_summary(
@@ -278,4 +278,4 @@ def _empty_summary(
 
 
 if __name__ == "__main__":
-    sys.exit(_child_main(sys.argv[1:]))
+    _child_main(sys.argv[1:])

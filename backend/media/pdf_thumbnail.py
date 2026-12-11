@@ -224,7 +224,7 @@ def render_bounded(pdf_path: str, page: int, lossless: bool = False,
                      int(result.get("render_ns", 0)), int(result.get("encode_ns", 0)))
 
 
-def _child_main(argv: list[str]) -> int:
+def _child_main(argv: list[str]) -> None:
     """``python -m backend.media.pdf_thumbnail PDF PAGE LOSSLESS``; the image goes to ``OUTPUT_NAME``."""
     try:
         import pymupdf  # noqa: F401
@@ -233,9 +233,9 @@ def _child_main(argv: list[str]) -> int:
         Image.init()
     except Exception:
         restricted_process.write_result({"unavailable": True})
-        return 0
+        return
     if not restricted_process.confine_child():
-        return 0
+        return
     try:
         image, subtype, render_ns, encode_ns = render(argv[0], int(argv[1]), argv[2] == "1")
         with open(restricted_process.OUTPUT_NAME, "wb") as handle:
@@ -244,8 +244,7 @@ def _child_main(argv: list[str]) -> int:
     except Exception:
         result = {"failed": True}
     restricted_process.write_result(result)
-    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(_child_main(sys.argv[1:]))
+    _child_main(sys.argv[1:])

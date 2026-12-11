@@ -44,7 +44,9 @@ from typing import Any, Callable, Optional, Sequence
 _PACKAGE_ROOT = str(Path(__file__).resolve().parents[2])
 RESULT_NAME = "result.json"
 OUTPUT_NAME = "output"
-_SPEC_ENV = "PRKS_RESTRICTED_SPEC"
+SPEC_NAME = "spec.json"
+# Native programs a child may become; nothing else is executed confined.
+PROGRAMS = frozenset({"qpdf"})
 # Each child may hold Limits.memory_bytes; a burst of requests waits here instead of exhausting memory.
 _SLOTS = threading.BoundedSemaphore(max(2, os.cpu_count() or 2))
 
@@ -316,12 +318,12 @@ def run(module: str, args: Sequence[str], *, reads: Sequence[str], limits: Limit
     Only the parent publishes anything. At most one child per CPU (at least
     two) runs at a time in this process; a call waits for a free slot.
     """
-    return _spawn(["-m", module, *args], reads, limits, files, output_to, program=None)
+    return _spawn(["-m", module, *args], reads, limits, files, output_to, program=None, args=())
 
 
 def run_program(program: str, args: Sequence[str], *, reads: Sequence[str], limits: Limits,
                 output_to: Optional[str] = None) -> Outcome:
-    """Run the native ``program`` with ``args`` under the same confinement.
+    """Run the native ``program`` (one of :data:`PROGRAMS`) with ``args`` under the same confinement.
 
     The child confines itself, then executes ``program``, the only file it
     may execute. ``OUTPUT_NAME`` in ``args`` names the scratch output. The
@@ -329,19 +331,23 @@ def run_program(program: str, args: Sequence[str], *, reads: Sequence[str], limi
     :attr:`Outcome.returncode`.
     """
     program = os.path.realpath(program)
-    return _spawn(["-m", __name__, "exec", program, *args], reads, limits, None, output_to, program=program)
+    if os.path.basename(program) not in PROGRAMS:
+        raise ValueError(f"not a confined program: {os.path.basename(program)}")
+    return _spawn(["-m", __name__, "exec"], reads, limits, None, output_to, program=program, args=args)
 
 
 def _spawn(argv: Sequence[str], reads: Sequence[str], limits: Limits, files: Optional[dict[str, bytes]],
-           output_to: Optional[str], program: Optional[str]) -> Outcome:
+           output_to: Optional[str], program: Optional[str], args: Sequence[str]) -> Outcome:
     with _SLOTS, tempfile.TemporaryDirectory(prefix="prks-restricted-") as scratch:
         for name, data in (files or {}).items():
             with open(os.path.join(scratch, name), "wb") as handle:
                 handle.write(data)
+        with open(os.path.join(scratch, SPEC_NAME), "w", encoding="utf-8") as handle:
+            json.dump({"reads": [os.path.abspath(p) for p in reads], "seconds": limits.seconds,
+                       "memory": limits.memory_bytes, "output": limits.output_bytes,
+                       "files": limits.open_files, "program": program, "args": list(args)}, handle)
         env = child_environment()
-        env[_SPEC_ENV] = json.dumps({"reads": [os.path.abspath(p) for p in reads],
-                                     "seconds": limits.seconds, "memory": limits.memory_bytes,
-                                     "output": limits.output_bytes, "files": limits.open_files})
+        env["TMPDIR"] = scratch
         proc = subprocess.Popen(  # nosec B603 - fixed argv, no shell
             [sys.executable, *argv],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -383,9 +389,14 @@ def _read_result(scratch: str, limit: int) -> Optional[dict[str, Any]]:
     return result if isinstance(result, dict) else None
 
 
+def _read_spec() -> dict[str, Any]:
+    with open(SPEC_NAME, encoding="utf-8") as handle:
+        return json.load(handle)
+
+
 def child_spec() -> tuple[list[str], Limits]:
     """In the child: the reads and limits its parent set."""
-    spec = json.loads(os.environ[_SPEC_ENV])
+    spec = _read_spec()
     return list(spec["reads"]), Limits(seconds=float(spec["seconds"]), memory_bytes=int(spec["memory"]),
                                        output_bytes=int(spec["output"]), open_files=int(spec["files"]))
 
@@ -407,16 +418,18 @@ def confine_child() -> bool:
     return True
 
 
-def _exec_main(argv: list[str]) -> int:
-    """``python -m backend.runtime.restricted_process exec PROGRAM ARGS...``: confine, then become PROGRAM."""
+def _exec_main() -> None:
+    """``python -m backend.runtime.restricted_process exec``: confine, then become the spec's program."""
     reads, limits = child_spec()
+    spec = _read_spec()
+    program = str(spec["program"])
     try:
-        confine(reads, limits, program=argv[0])
+        confine(reads, limits, program=program)
     except ConfinementUnavailable:
         write_result({"unconfined": True})
-        return 0
-    os.execv(argv[0], argv)  # nosec B606 - the one program Landlock lets this child run
+        return
+    os.execv(program, [program, *map(str, spec["args"])])  # nosec B606 - the one program Landlock lets this child run
 
 
 if __name__ == "__main__" and sys.argv[1:2] == ["exec"]:
-    sys.exit(_exec_main(sys.argv[2:]))
+    _exec_main()

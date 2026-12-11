@@ -675,7 +675,7 @@ def _encode_jpeg(img) -> bytes | None:
         return None
 
 
-def _child_main(argv: list[str]) -> int:
+def _child_main(argv: list[str]) -> None:
     """``python -m backend.media.person_image MAX_EDGE``: ``_SOURCE_NAME`` in, ``OUTPUT_NAME`` out."""
     try:
         from PIL import Image, ImageOps  # noqa: F401
@@ -683,20 +683,19 @@ def _child_main(argv: list[str]) -> int:
         Image.init()
     except Exception:
         restricted_process.write_result({"unavailable": True})
-        return 0
+        return
     if not restricted_process.confine_child():
-        return 0
+        return
     with open(_SOURCE_NAME, "rb") as handle:
         raw = handle.read()
     encoded = decode_and_transcode(raw, None, int(argv[0]))
     if encoded is None:
         restricted_process.write_result({"failed": True})
-        return 0
+        return
     with open(restricted_process.OUTPUT_NAME, "wb") as handle:
         handle.write(encoded[0])
     restricted_process.write_result({"subtype": encoded[1]})
-    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(_child_main(sys.argv[1:]))
+    _child_main(sys.argv[1:])
