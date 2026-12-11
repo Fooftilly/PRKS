@@ -57,6 +57,7 @@ Read by `docker-compose.yml` itself; `.env.example` lists them. Never put a pass
 | `PRKS_DB_URL_FILE` | ./secrets/database_url | Owner-only file with the database URL (the prks_database_url secret). |
 | `PRKS_PUBLISH_HOST` | 127.0.0.1 | Host address the web port is published on. |
 | `PRKS_PUBLISH_PORT` | 8080 | Host port the web port is published on. |
+| `PRKS_TLS_DIR` | ./secrets/tls | Host directory with cert.pem and key.pem; web serves HTTPS from them. |
 
 ## Library (Settings)
 

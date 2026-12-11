@@ -13,7 +13,7 @@ import threading
 from datetime import timedelta
 from typing import Any
 
-from backend.domain.identity.login_limiter import LoginLimits
+from backend.domain.identity.login_limiter import LoginLimits, TrustedProxies
 from backend.domain.identity.secret_tokens import LoginDeviceToken, SessionToken
 from tests.pg.http_fixtures import HttpAuthTestCase, Response
 from tests.pg.identity_fixtures import PASSWORD
@@ -108,7 +108,7 @@ class SessionFlowTests(HttpAuthTestCase):
         self.assertEqual(self.attempts(), {})
 
     def test_secure_cookies_behind_an_https_public_origin(self) -> None:
-        self.serve(self.settings(public_origin=("https", "prks.example", None)))
+        self.serve(self.settings(public_origin=("https", "prks.example", None), trusted_proxies=TrustedProxies.parse("127.0.0.1")))
         res = self.sign_in(host="prks.example", origin="https://prks.example")
         self.assertEqual(res.status, 200, res.raw)
         self.assertNotIn("prks_session", res.cookies)
@@ -126,7 +126,7 @@ class SessionFlowTests(HttpAuthTestCase):
         self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.sessions WHERE revoked_at IS NULL"), [{"n": 0}])
 
     def test_https_ignores_a_bare_login_device_cookie(self) -> None:
-        self.serve(self.settings(public_origin=("https", "prks.example", None)))
+        self.serve(self.settings(public_origin=("https", "prks.example", None), trusted_proxies=TrustedProxies.parse("127.0.0.1")))
         https = {"host": "prks.example", "origin": "https://prks.example"}
         device = self.sign_in(**https).cookies["__Host-prks_login_device"]["value"]
         self.assertEqual(self.sign_in(**https, cookies={"prks_login_device": device}).status, 200)

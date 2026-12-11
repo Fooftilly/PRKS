@@ -163,9 +163,9 @@ work, owner issue. "TM" points to `threat-model.md`.
 | --- | --- | --- | --- | --- | --- |
 | 3.2.1 | 1 | Partial | `nosniff` and CSP on every response; JSON typed | Raw PDF responses have no `Content-Disposition`, CSP `sandbox` or `Sec-Fetch-Dest` check (TM T-WEB-4) | #1786 |
 | 3.2.2 | 1 | Partial | Vue text interpolation; `sign-in.js` builds nodes with text | Legacy `innerHTML` writes not inventoried (see 1.1.2) | #1780 |
-| 3.3.1 | 1 | Partial | Under HTTPS (an `https` public origin or PRKS's own TLS) both cookies are `Secure` with the `__Host-` prefix, and only prefixed names are read (`backend/api/session.py`). `tests/pg/test_http_session.py`, `tests/pg/test_http_admission.py` | Plain HTTP keeps bare, non-`Secure` cookies: proposed exception E1 (browsers refuse `__Host-` over plain HTTP) | #1783 |
+| 3.3.1 | 1 | Partial (accepted exception) | Under HTTPS (an `https` public origin or PRKS's own TLS) both cookies are `Secure` with the `__Host-` prefix, and only prefixed names are read (`backend/api/session.py`). `tests/pg/test_http_session.py`, `tests/pg/test_http_admission.py` | Plain HTTP on loopback keeps bare, non-`Secure` cookies: E1, accepted 2026-12-10 (§4.1) | |
 | 3.3.2 | 2 | Verified | `SameSite=Strict` on both cookies (`session._set_cookie`). `tests/pg/test_http_session.py` | | |
-| 3.3.3 | 2 | Partial | Under HTTPS: `__Host-prks_session` and `__Host-prks_login_device`, both `Path=/`, no `Domain`, `Secure`; a bare name is ignored. Only the sign-in handler reads the device cookie. `tests/pg/test_http_session.py` | Plain HTTP: proposed exception E1 | #1783 |
+| 3.3.3 | 2 | Partial (accepted exception) | Under HTTPS: `__Host-prks_session` and `__Host-prks_login_device`, both `Path=/`, no `Domain`, `Secure`; a bare name is ignored. Only the sign-in handler reads the device cookie. `tests/pg/test_http_session.py` | Plain HTTP on loopback: E1, accepted 2026-12-10 (§4.1) | |
 | 3.3.4 | 2 | Verified | `HttpOnly`; tokens only in `Set-Cookie`, never in a body. `tests/pg/test_http_session.py` | | |
 | 3.4.1 | 1 | Partial | `max-age=31536000` on every response over PRKS's own TLS (`dispatch.HSTS_VALUE`). Behind a proxy (D4) the proxy sends it | No `includeSubDomains` (exception E2); document the proxy HSTS setting in `docs/https.md` | #1786 |
 | 3.4.2 | 1 | Verified (review) | No `Access-Control-Allow-*` header anywhere; cross-origin calls are refused by Origin checks | | |
@@ -331,7 +331,7 @@ identity provider is added: 10.1.1, 10.1.2, 10.2.1, 10.2.2, 10.3.1 to
 | 12.1.1 | 1 | Partial | TLS 1.2 and 1.3 only (§2.2) | Not pinned in code: set an explicit minimum so a base-image change cannot lower it | #1789 |
 | 12.1.2 | 2 | Partial | AEAD suites only (§2.2) | Same: pin explicitly | #1789 |
 | 12.1.3 | 2 | N/A | No mTLS | | |
-| 12.2.1 | 1 | Partial | HTTPS through D4 or D5; beyond a trusted network only HTTPS is supported (`SECURITY.md`) | Not enforced: a non-loopback bind without TLS or a public origin starts. Exception E1 covers loopback | #1786 |
+| 12.2.1 | 1 | Partial | Password sign-in starts only over HTTPS (PRKS's own TLS, or an https public origin with a trusted proxy), or over plain HTTP on a loopback bind with no proxy; each request is checked again, and forwarded headers only refuse (`web_start._check_transport`, `session.transport_allowed`). `tests/pg/test_web_start.py`, `tests/pg/test_http_admission.py`, `scripts/ci/test_postgres_compose.sh` | Loopback plain HTTP: E1, accepted 2026-12-10 (§4.1). Plain HTTP from the proxy to PRKS: proposed E11 | #1786 |
 | 12.2.2 | 1 | Not verified | Operator supplies the certificate (`docs/https.md`): the D4 Caddy example obtains a public certificate; D5 takes any PEM | Applies to an Internet-facing instance; an instance reached only on a private network or VPN may use an internal CA. State this in `docs/https.md` and verify the public trust chain of the documented D4 configuration on a disposable deployment | #1789 |
 | 12.3.1 | 2 | Partial | Outbound HTTPS for lookups and oEmbed | Three plain connections: the database (E6; `sslmode` guidance for a remote database, #1789), the D4 proxy-to-PRKS hop (E11, #1789) and user image URLs with `http` (E12, #1788) | #1789, #1788 |
 | 12.3.2 | 2 | Partial | HTTP clients: `ssl.create_default_context()` and urllib defaults verify certificates and host names. `tests/test_person_image_fetch.py` | Database client: `backend/db/config.py` passes the operator's URL to libpq. The default `sslmode=prefer` may use TLS but falls back to plain; `require` guarantees encryption without verification (unless a root CA file exists); `verify-ca` checks the chain only; `verify-full` checks the chain and the host name. Document a verifying remote-database configuration (`sslmode=verify-full`, `sslrootcert`) and test it on a disposable TLS PostgreSQL | #1789 |
@@ -424,7 +424,7 @@ then, the row stays Partial or Missing. An accepted exception is recorded as
 
 | Id | Requirement | Proposal | Compensating controls |
 | --- | --- | --- | --- |
-| E1 | 3.3.1, 12.2.1 | Allow plain HTTP and non-`Secure` cookies on a loopback bind (D1, D2, D3 default) | Loopback bind by default; Compose publishes to host loopback; `SECURITY.md` excludes plain HTTP beyond a trusted network |
+| E1 | 3.3.1, 3.3.3, 12.2.1 | Allow plain HTTP and non-`Secure`, unprefixed cookies on a verified loopback-only direct run (D1, D2). **Accepted 2026-12-10 by the maintainer** (§4.1). Docker Compose (D3) is not covered: it serves HTTPS | Enforced at start and per request (§4.1) |
 | E2 | 3.4.1 (`includeSubDomains`) | Do not send `includeSubDomains`: a self-hosted instance does not own the other hosts under its name | `max-age` one year on its own host |
 | E3 | 14.3.1, 14.3.3 | On a device the user marks as trusted, keep the offline Library copy, pending operations and drafts after sign-out | Store scoping by instance, user, Library; restricted-device mode (#1784) |
 | E4 | 3.5.3 | Two GET routes may fill a derived image cache | Idempotent; `SameSite=Strict`; reader never writes; only URLs that Library content names |
@@ -436,6 +436,36 @@ then, the row stays Partial or Missing. An accepted exception is recorded as
 | E10 | 6.3.3 | Password-only sign-in on D1 to D3 if the maintainer decides MFA is optional there | Decided in #1782; D4 should not rely on it |
 | E11 | 12.3.1 | Plain HTTP between the D4 proxy and PRKS on a private network | Dedicated Compose `edge` network or loopback; PRKS port not published; `PRKS_TRUSTED_PROXIES` limited to the proxy address |
 | E12 | 12.3.1 | User-named `http` image URLs are fetched | Public unicast only, pinned address, no redirects, size, type and pixel limits, re-encode; the browser never loads the remote URL |
+
+### 4.1 Accepted exceptions
+
+**E1, rows 3.3.1, 3.3.3 and 12.2.1** (accepted by the maintainer,
+2026-12-10, #1783): plain HTTP with bare, non-`Secure` cookies, strictly on
+a verified loopback-only deployment.
+
+- Scope: a direct run bound to a loopback literal (`--host 127.0.0.1` or
+  `--host ::1`) with no `PRKS_PUBLIC_ORIGIN` and no `PRKS_TRUSTED_PROXIES`,
+  and a `--testing` instance. LAN, VPN, remote and Internet access, and
+  every Docker Compose deployment, MUST use HTTPS.
+- Justification: browsers refuse `Secure` `__Host-` cookies over plain
+  HTTP (Chrome also on `http://localhost`), so no prefix works there. A
+  loopback connection never leaves the host.
+- Verification, from facts of the process, never from `Host` or a client
+  address alone: at start, password sign-in over plain HTTP refuses any bind
+  that is not a loopback literal, any trusted proxy and any `http` public
+  origin. A container binds every interface, so Compose cannot qualify. On
+  each request, plain HTTP is answered only for a loopback TCP peer that
+  sends none of `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`,
+  `X-Forwarded-Proto` or `X-Real-IP`: forwarded headers can only take the
+  exception away (403 `https_required`).
+- Compensating controls: `Host` and `Origin` checks, authentication,
+  authorization and the Library epoch fence stay on; `HttpOnly`,
+  `SameSite=Strict`, `Path=/`, no `Domain`; server-side sessions with idle
+  and maximum lifetimes.
+- Residual risk: software on the same host can read traffic on loopback or
+  plant the bare cookie; a same-host proxy that adds no forwarded header
+  and forwards remote browsers to a loopback-bound PRKS defeats the
+  per-request check (`SECURITY.md` excludes that setup).
 
 ## 5. Remaining work, ranked
 
@@ -454,7 +484,7 @@ implementation work.
 | 4 | Database role separation (migration owner vs runtime), explicit TLS pins, certificate key strength, verifying database TLS, Compose hardening, credential scope | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.2, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-SUP-3 | #1789 | P1 |
 | 5 | Account and membership administration with session revocation | 7.4.2, 7.4.5 | T-AUTHZ-4 | #1791 | P1 |
 | 6 | MFA (WebAuthn first) | 6.3.3, 6.4.4, 6.5.1 to 6.5.3, 7.5.1 | T-AUTH-4 | #1782 | P1 |
-| 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check, non-loopback plain-HTTP start warning | 3.2.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
+| 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check | 3.2.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
 | 8 | Security events: taxonomy, sign-in and refusal events, UTC, inventory, forwarding | 16.1.1 to 16.4.3 | T-LOG-2, T-LOG-4 | #1787 | P2 |
 | 9 | Offline data protection: trusted and restricted device modes | 14.3.1, 14.3.3, 14.1.2 | T-OFF-1, T-OFF-4 | #1784 | P2 |
 | 10 | oEmbed on the shared outbound client; boundary for Web ingestion | 1.3.6, 12.3.1 (E12), 13.2.4, 15.3.2 | T-OUT-3, T-OUT-4 | #1788 | P2 |

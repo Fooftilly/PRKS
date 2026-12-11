@@ -46,15 +46,15 @@ from tests.narrowing import require
 ALL_INTERFACES = "0.0.0.0"  # nosec B104
 
 
-def settings(env: dict[str, str], *, testing: bool = True, host: str = "127.0.0.1") -> Any:
-    return settings_from_env(env, testing=testing, host=host, parse_origin=parse_request_origin)
+def settings(env: dict[str, str], *, testing: bool = True, host: str = "127.0.0.1", tls: bool = False) -> Any:
+    return settings_from_env(env, testing=testing, host=host, tls=tls, parse_origin=parse_request_origin)
 
 
 class SettingsTests(unittest.TestCase):
     def test_unset_is_password_sign_in_or_the_testing_owner(self) -> None:
         for env in ({}, {"PRKS_AUTH": "  "}):
             with self.subTest(env=env):
-                self.assertEqual(settings(env, testing=False, host=ALL_INTERFACES).mode, AuthMode.SESSION)
+                self.assertEqual(settings(env, testing=False, host=ALL_INTERFACES, tls=True).mode, AuthMode.SESSION)
                 self.assertEqual(settings(env).mode, AuthMode.LOOPBACK_OWNER)
                 # A testing server on another address must ask for password sign-in.
                 with self.assertRaises(WebAuthConfigError) as caught:
@@ -62,7 +62,7 @@ class SettingsTests(unittest.TestCase):
                 self.assertIn("PRKS_AUTH=session", str(caught.exception))
 
     def test_session_mode(self) -> None:
-        got = settings({"PRKS_AUTH": "session", "PRKS_SESSION_IDLE_DAYS": "7"}, testing=False, host=ALL_INTERFACES)
+        got = settings({"PRKS_AUTH": "session", "PRKS_SESSION_IDLE_DAYS": "7"}, testing=False, host=ALL_INTERFACES, tls=True)
         self.assertEqual(got.mode, AuthMode.SESSION)
         self.assertEqual(got.lifetime, SessionLifetime(idle=timedelta(days=7), maximum=timedelta(days=30)))
         self.assertFalse(got.secure_cookies)
@@ -84,12 +84,39 @@ class SettingsTests(unittest.TestCase):
             settings(env, testing=False)
 
     def test_public_origin(self) -> None:
-        got = settings({"PRKS_AUTH": "session", "PRKS_PUBLIC_ORIGIN": "https://PRKS.example.org/"})
+        proxied = {"PRKS_AUTH": "session", "PRKS_TRUSTED_PROXIES": "127.0.0.1"}
+        got = settings({**proxied, "PRKS_PUBLIC_ORIGIN": "https://PRKS.example.org/"})
         self.assertEqual(got.public_origin, ("https", "prks.example.org", None))
         self.assertTrue(got.secure_cookies)
         for bad in ("prks.example.org", "ftp://x.example", "https://x.example/app", "https://u@x.example", "null"):
             with self.subTest(origin=bad), self.assertRaises(WebAuthConfigError):
                 settings({"PRKS_AUTH": "session", "PRKS_PUBLIC_ORIGIN": bad})
+
+    def test_plain_http_sign_in_needs_a_loopback_bind_and_no_proxy(self) -> None:
+        env = {"PRKS_AUTH": "session"}
+        for host in ("127.0.0.1", "::1", "[::1]"):
+            with self.subTest(host=host):
+                self.assertEqual(settings(env, host=host, testing=False).mode, AuthMode.SESSION)
+        for host in (ALL_INTERFACES, "::", "192.168.1.5", "10.8.0.2", "localhost", "prks.lan"):
+            with self.subTest(host=host), self.assertRaisesRegex(WebAuthConfigError, "needs a loopback bind"):
+                settings(env, host=host, testing=False)
+        # A trusted proxy means browsers elsewhere, even on a loopback bind.
+        with self.assertRaisesRegex(WebAuthConfigError, "needs a loopback bind"):
+            settings({**env, "PRKS_TRUSTED_PROXIES": "127.0.0.1"}, testing=False)
+        # HTTPS, by PRKS's own TLS or an https public origin, serves any address.
+        self.assertEqual(settings(env, host=ALL_INTERFACES, tls=True, testing=False).mode, AuthMode.SESSION)
+        proxied = {**env, "PRKS_PUBLIC_ORIGIN": "https://prks.example", "PRKS_TRUSTED_PROXIES": "10.0.0.2"}
+        self.assertTrue(settings(proxied, host=ALL_INTERFACES, testing=False).secure_cookies)
+        # An https public origin alone does not admit plain HTTP: it needs the proxy named.
+        with self.assertRaisesRegex(WebAuthConfigError, "needs PRKS_TRUSTED_PROXIES"):
+            settings({**env, "PRKS_PUBLIC_ORIGIN": "https://prks.example"}, host=ALL_INTERFACES, testing=False)
+        self.assertTrue(settings({**env, "PRKS_PUBLIC_ORIGIN": "https://prks.example"}, tls=True).secure_cookies)
+
+    def test_a_plain_http_public_origin_is_refused(self) -> None:
+        env = {"PRKS_AUTH": "session", "PRKS_PUBLIC_ORIGIN": "http://prks.lan"}
+        for host, tls in (("127.0.0.1", False), (ALL_INTERFACES, True)):
+            with self.subTest(host=host), self.assertRaisesRegex(WebAuthConfigError, "must be an https origin"):
+                settings(env, host=host, tls=tls, testing=False)
 
     def test_unusable_limits_are_refused(self) -> None:
         with self.assertRaises(LimiterConfigError):
@@ -322,7 +349,7 @@ class AppStartTests(WebStartTestCase):
     def test_without_a_database_a_web_process_does_not_start(self) -> None:
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as caught:
-            prks_app.prepare_identity(self.args(host=ALL_INTERFACES, testing=False), self.config(self.tmp), {})
+            prks_app.prepare_identity(self.args(testing=False), self.config(self.tmp), {})
         self.assertEqual(caught.exception.code, 2)
         self.assertIn("PRKS_DATABASE_URL", stderr.getvalue())
 

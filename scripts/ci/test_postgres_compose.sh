@@ -7,13 +7,16 @@
 # stack, database copies refused after the original moved on (by migrate, web
 # and worker), a simulated migrate killed between its database bump and its
 # marker write (set with psql: no fault hooks in the image), and a recreated
-# database volume that bootstrap refuses.
+# database volume that bootstrap refuses. web serves HTTPS from a disposable
+# certificate, as Compose requires; without one it refuses to start.
 #
 # Environment: PRKS_COMPOSE_SKIP_BUILD=1 reuses an existing prks:latest;
 # PRKS_COMPOSE_EXTRA_FILE adds one more Compose file (a local image override).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=scripts/ci/disposable_tls.sh
+source "$root/scripts/ci/disposable_tls.sh"
 temp="$(mktemp -d)"
 umask 077
 project="prkspg${GITHUB_RUN_ID:-$$}${GITHUB_RUN_ATTEMPT:-1}"
@@ -29,6 +32,10 @@ export PRKS_DB_PASSWORD_FILE="$temp/db_password"
 export PRKS_DB_URL_FILE="$temp/database_url"
 export PRKS_DATA_DIR="$temp/data"
 export PRKS_PUBLISH_PORT="$port"
+# web runs as UID:GID below, the owner of the owner-only key.
+disposable_tls "$temp/tls"
+export PRKS_TLS_DIR="$temp/tls"
+https=(--cacert "$temp/tls/cert.pem")
 export PRKS_SESSION_IDLE_DAYS=2 PRKS_SESSION_MAX_DAYS=9
 export UID
 GID="$(id -g)"
@@ -86,8 +93,8 @@ print("%s:%s" % (doc.get("start_generation", 0), doc.get("start_token", "")))
 }
 
 readyz() {
-  curl --silent --output /dev/null --write-out '%{http_code}' --max-time 5 \
-    "http://127.0.0.1:$port/readyz" || true
+  curl "${https[@]}" --silent --output /dev/null --write-out '%{http_code}' --max-time 5 \
+    "https://127.0.0.1:$port/readyz" || true
 }
 
 wait_for() {
@@ -154,6 +161,19 @@ if [[ "${PRKS_COMPOSE_SKIP_BUILD:-0}" != 1 ]]; then
 fi
 "${compose[@]}" config --quiet
 
+# --- web without HTTPS refuses to start ---------------------------------------------
+
+if refusal=$(PRKS_TLS_CERT_FILE= PRKS_TLS_KEY_FILE= "${compose[@]}" run --rm --no-deps web serve --host 0.0.0.0 2>&1); then
+  fail "web started over plain HTTP on every container interface"
+fi
+grep -q "needs a loopback bind" <<<"$refusal" || fail "plain-HTTP web refused for another reason: $refusal"
+if refusal=$(PRKS_TLS_CERT_FILE= PRKS_TLS_KEY_FILE= PRKS_PUBLIC_ORIGIN=https://prks.example \
+    "${compose[@]}" run --rm --no-deps web serve --host 0.0.0.0 2>&1); then
+  fail "web started behind a public origin without a trusted proxy"
+fi
+grep -q "needs PRKS_TRUSTED_PROXIES" <<<"$refusal" || fail "proxy web refused for another reason: $refusal"
+pass "web refuses plain HTTP off loopback, and a public origin without a trusted proxy"
+
 # --- first run --------------------------------------------------------------------
 
 "${compose[@]}" up --detach
@@ -207,8 +227,11 @@ admin=("${compose[@]}" exec -T -e PRKS_BOOTSTRAP_TOKEN_FILE=/tmp/bootstrap-token
 # The claim is generation 1; web and the worker each bump once when they see setup ready.
 wait_settled 3
 pass "bootstrap; web ready and healthy; database and marker at generation 3"
-[[ "$(curl --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:$port/healthz")" == 200 ]] \
+[[ "$(curl "${https[@]}" --silent --output /dev/null --write-out '%{http_code}' "https://127.0.0.1:$port/healthz")" == 200 ]] \
   || fail "/healthz"
+[[ "$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 5 "http://127.0.0.1:$port/healthz" || true)" != 200 ]] \
+  || fail "web answered plain HTTP"
+pass "web answers HTTPS only"
 lifetime="$("${compose[@]}" exec -T web python -c 'import os
 from backend.domain.identity.sessions import lifetime_from_env
 lifetime = lifetime_from_env(os.environ)

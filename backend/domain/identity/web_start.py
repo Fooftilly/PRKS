@@ -107,14 +107,48 @@ def _public_origin(environ: Mapping[str, str], parse_origin: OriginParser) -> Op
     return origin
 
 
+_SERVE_HTTPS = (
+    "Serve HTTPS: set PRKS_TLS_CERT_FILE and PRKS_TLS_KEY_FILE (docs/https.md, "
+    f"\"PRKS's own TLS\"), or put PRKS behind an HTTPS reverse proxy with {PUBLIC_ORIGIN_ENV} "
+    "and PRKS_TRUSTED_PROXIES (docs/https.md, \"Behind Caddy\")."
+)
+
+
+def _check_transport(settings: WebAuthSettings, *, host: str, tls: bool) -> None:
+    """Password sign-in needs HTTPS, except on a loopback-only direct run (exception E1).
+
+    Only facts of this process count: the bind address, its own TLS, the
+    public origin and the trusted proxies. A container bound to every
+    interface is not loopback-only, whatever port its host publishes.
+    """
+    origin = settings.public_origin
+    if origin is not None and origin[0] != "https":
+        raise WebAuthConfigError(f"{PUBLIC_ORIGIN_ENV} must be an https origin. {_SERVE_HTTPS}")
+    if tls:
+        return
+    if origin is not None:
+        if not settings.trusted_proxies.networks:
+            raise WebAuthConfigError(
+                f"{PUBLIC_ORIGIN_ENV} without PRKS's own TLS needs PRKS_TRUSTED_PROXIES: the address "
+                "of the HTTPS proxy, the only peer whose plain HTTP is answered."
+            )
+        return
+    if not _is_loopback_literal(host) or settings.trusted_proxies.networks:
+        raise WebAuthConfigError(
+            f"Password sign-in over plain HTTP needs a loopback bind with no proxy "
+            f"(--host 127.0.0.1 or --host ::1); this process binds {host}. {_SERVE_HTTPS}"
+        )
+
+
 def settings_from_env(
-    environ: Mapping[str, str], *, testing: bool, host: str, parse_origin: OriginParser
+    environ: Mapping[str, str], *, testing: bool, host: str, tls: bool, parse_origin: OriginParser
 ) -> WebAuthSettings:
     """The authentication settings.
 
     ``PRKS_AUTH`` unset is ``session``, or ``loopback-owner`` for a testing
-    process. Raises :class:`WebAuthConfigError` (or the limiter's and
-    sessions' own config errors) for anything unusable.
+    process. ``tls`` is whether the process serves HTTPS itself. Raises
+    :class:`WebAuthConfigError` (or the limiter's and sessions' own config
+    errors) for anything unusable.
     """
     raw = (environ.get(AUTH_ENV) or "").strip()
     if not raw:
@@ -133,13 +167,16 @@ def settings_from_env(
                 f"{AUTH_ENV}=loopback-owner needs the server bound to a loopback address "
                 f"(--host 127.0.0.1 or --host ::1); set {AUTH_ENV}=session to serve another address."
             )
-    return WebAuthSettings(
+    settings = WebAuthSettings(
         mode=mode,
         limits=LoginLimits.from_env(environ),
         lifetime=sessions.lifetime_from_env(environ),
         trusted_proxies=TrustedProxies.from_env(environ),
         public_origin=_public_origin(environ, parse_origin),
     )
+    if mode is AuthMode.SESSION:
+        _check_transport(settings, host=host, tls=tls)
+    return settings
 
 
 # --- the running process ------------------------------------------------------------

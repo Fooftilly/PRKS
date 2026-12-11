@@ -154,6 +154,7 @@ def prepare_identity(args, config, environ=None):
     (:func:`refuse_untested_database`). Any refusal exits with status 2.
     """
     env = os.environ if environ is None else environ
+    from backend.web.settings import tls_configured
     from backend.db.config import load_database_config, with_testing_default
     from backend.db.database import Database
     from backend.db.errors import DatabaseConfigError
@@ -166,7 +167,7 @@ def prepare_identity(args, config, environ=None):
         env = with_testing_default(env)
     try:
         settings = settings_from_env(
-            env, testing=testing, host=args.host, parse_origin=parse_request_origin,
+            env, testing=testing, host=args.host, tls=tls_configured(env), parse_origin=parse_request_origin,
         )
     except (WebAuthConfigError, LimiterConfigError, SessionConfigError) as exc:
         print(f"PRKS cannot start authentication: {exc}", file=sys.stderr)
@@ -859,7 +860,7 @@ def _parser_problems(environ, args, *, log_file=True):
     from backend.domain.identity.sessions import SessionConfigError
     from backend.domain.identity.web_start import WebAuthConfigError, settings_from_env
     from backend.jobs.embedded import EmbeddedWorkerConfigError, embedded_worker_enabled
-    from backend.web.settings import HttpServerSettings, HttpSettingsError
+    from backend.web.settings import HttpServerSettings, HttpSettingsError, tls_configured
 
     testing = bool(args.testing)
     found: "dict[str, str | None]" = dict.fromkeys(("storage", "http", "auth", "worker", "database"))
@@ -880,7 +881,9 @@ def _parser_problems(environ, args, *, log_file=True):
     except HttpSettingsError as exc:
         found["http"] = exc.message
     try:
-        settings_from_env(environ, testing=testing, host=args.host, parse_origin=parse_request_origin)
+        settings_from_env(
+            environ, testing=testing, host=args.host, tls=tls_configured(environ), parse_origin=parse_request_origin
+        )
     except (WebAuthConfigError, LimiterConfigError, SessionConfigError) as exc:
         found["auth"] = str(exc)
     try:
