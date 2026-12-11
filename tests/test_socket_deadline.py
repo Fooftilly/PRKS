@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 from backend.runtime.socket_deadline import SocketDeadlineWatchdog, client_tls_context
+from tests import tls_certificate
 
 
 class ClientContextTests(unittest.TestCase):
@@ -54,6 +55,48 @@ class WatchdogTests(unittest.TestCase):
         started = time.monotonic()
         with self.assertRaises(OSError):
             watchdog.start_tls(client_tls_context(), sock, "localhost")
+        self.assertLess(time.monotonic() - started, 0.9)
+
+    def trickling_tls_peer(self) -> socket.socket:
+        """A TLS server that completes the handshake and then sends one byte every 50 ms."""
+        cert, key = tls_certificate.temporary_pair(self)
+        server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        server_context.load_cert_chain(cert, key)
+        server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(server.close)
+        stop = threading.Event()
+        self.addCleanup(stop.set)
+
+        def serve() -> None:
+            try:
+                with server_context.wrap_socket(server.accept()[0], server_side=True) as conn:
+                    while not stop.wait(0.05):
+                        conn.sendall(b"x")
+            except OSError:
+                return
+
+        threading.Thread(target=serve, daemon=True).start()
+        self.trickle_cert = cert
+        sock = socket.create_connection(server.getsockname(), timeout=5)
+        self.addCleanup(sock.close)
+        return sock
+
+    def test_reads_after_the_handshake_still_end_at_the_deadline(self) -> None:
+        sock = self.trickling_tls_peer()
+        watchdog = SocketDeadlineWatchdog(time.monotonic() + 0.5)
+        self.addCleanup(watchdog.cancel)
+        self.assertTrue(watchdog.arm(sock))
+        started = time.monotonic()
+        wrapped = watchdog.start_tls(tls_certificate.client_context(self.trickle_cert), sock, "127.0.0.1")
+        self.addCleanup(wrapped.close)
+        received = 0
+        with self.assertRaises(OSError):
+            while time.monotonic() - started < 3:
+                chunk = wrapped.recv(1)
+                if not chunk:
+                    raise ConnectionResetError("the peer closed")
+                received += len(chunk)
+        self.assertGreater(received, 0)
         self.assertLess(time.monotonic() - started, 0.9)
 
     def test_tls_after_the_deadline_never_starts(self) -> None:

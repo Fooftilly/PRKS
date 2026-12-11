@@ -128,6 +128,7 @@ _TEST_GATE_QPDF_STEP = "Install qpdf and clamd for real linearization and malwar
 _TEST_GATE_QPDF_BODY = (
     "sudo apt-get update\n"
     "echo 'exit 101' | sudo tee /usr/sbin/policy-rc.d\n"
+    "sudo chmod 0755 /usr/sbin/policy-rc.d\n"
     "sudo apt-get install --yes --no-install-recommends qpdf clamav-daemon\n"
     "sudo rm /usr/sbin/policy-rc.d"
 )

@@ -229,6 +229,36 @@ class FetchTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 2)
         thread.join(5)
 
+    def test_through_a_proxy_tls_checks_the_service_host(self) -> None:
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listener.close)
+        requests: list[bytes] = []
+
+        def proxy() -> None:
+            conn, _ = listener.accept()
+            with conn:
+                requests.append(conn.recv(65536))
+                conn.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                conn.recv(1)
+
+        thread = threading.Thread(target=proxy, daemon=True)
+        thread.start()
+        server_hostnames: list[str] = []
+
+        def start_tls(_watchdog: object, _context: object, sock: socket.socket, server_hostname: str) -> None:
+            server_hostnames.append(server_hostname)
+            sock.close()
+            raise OSError("no TLS in this test")
+
+        proxy_url = "http://127.0.0.1:%d" % listener.getsockname()[1]
+        with mock.patch("urllib.request.getproxies", return_value={"https": proxy_url}), \
+                mock.patch.object(lookup.SocketDeadlineWatchdog, "start_tls", start_tls):
+            with self.assertRaises(OSError):
+                lookup.fetch("https://api.crossref.org/works/10.1%2Fx")
+        thread.join(5)
+        self.assertTrue(requests[0].startswith(b"CONNECT api.crossref.org:443 "))
+        self.assertEqual(server_hostnames, ["api.crossref.org"])
+
     def test_redirects_are_refused(self) -> None:
         handler = lookup._NoRedirect()
         self.assertIsNone(handler.redirect_request(None, None, 302, "Found", {}, "https://elsewhere.example/"))

@@ -329,6 +329,7 @@ jobs:
         run: |
           sudo apt-get update
           echo 'exit 101' | sudo tee /usr/sbin/policy-rc.d
+          sudo chmod 0755 /usr/sbin/policy-rc.d
           sudo apt-get install --yes --no-install-recommends qpdf clamav-daemon
           sudo rm /usr/sbin/policy-rc.d
 

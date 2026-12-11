@@ -525,6 +525,7 @@ class TestPinnedFetch(unittest.TestCase):
         self.assertEqual(ctx.alpn, ["http/1.1"])
         self.assertEqual(ctx.wraps[0]["server_hostname"], "example.com")
         self.assertIs(ctx.wraps[0]["sock"], sock)
+        self.assertEqual(sock.handshakes, 1)
         sent = bytes(sock.sent).decode("latin1")
         self.assertIn("GET /a.jpg?x=1 HTTP/1.1", sent)
         self.assertIn("Host: example.com\r\n", sent)
