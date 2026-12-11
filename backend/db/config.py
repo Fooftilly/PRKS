@@ -35,6 +35,12 @@ ENV_POOL_MAX = "PRKS_DB_POOL_MAX"
 # unless its instance row says ``testing`` (§11.1).
 TESTING_DEFAULT_DATABASE_URL = "postgresql://prks:prks@127.0.0.1:55433/prks_testing"
 
+# The schema owner of that server: a ``--testing`` process applies the schema
+# and resets the instance through it. Web, worker and admin commands of a
+# deployment never hold an owner connection; only ``migrate`` does (§9.4).
+TESTING_OWNER_DATABASE_URL = "postgresql://prks_owner:prks_owner@127.0.0.1:55433/prks_testing"
+ENV_TESTING_OWNER_DATABASE_URL = "PRKS_TESTING_OWNER_DATABASE_URL"
+
 # Process roles and their pool ceilings (§4.3). ``test`` is the harness.
 DEFAULT_POOL_MAX = {"web": 10, "worker": 4, "test": 4}
 
@@ -159,16 +165,32 @@ def _pool_max(environ: Mapping[str, str], role: str) -> int:
 
 
 def with_testing_default(environ: Mapping[str, str]) -> dict[str, str]:
-    """``environ`` with :data:`TESTING_DEFAULT_DATABASE_URL` when it names no database.
+    """``environ`` with the ``scripts/dev-postgres`` database when it names none.
 
     For a ``--testing`` process only: a deployment always names its database.
+    That sets :data:`TESTING_DEFAULT_DATABASE_URL` and, unless one is named,
+    its owner :data:`TESTING_OWNER_DATABASE_URL`.
     """
     env = dict(environ)
     url = (env.get(ENV_DATABASE_URL) or "").strip()
     url_file = (env.get(ENV_DATABASE_URL_FILE) or "").strip()
     if not url and not url_file:
         env[ENV_DATABASE_URL] = TESTING_DEFAULT_DATABASE_URL
+        if not (env.get(ENV_TESTING_OWNER_DATABASE_URL) or "").strip():
+            env[ENV_TESTING_OWNER_DATABASE_URL] = TESTING_OWNER_DATABASE_URL
     return env
+
+
+def testing_owner_conninfo(environ: Mapping[str, str]) -> str | None:
+    """``PRKS_TESTING_OWNER_DATABASE_URL``: the owner connection of a ``--testing`` process, or ``None``.
+
+    It must name the owner of the database ``PRKS_DATABASE_URL`` names.
+    """
+    owner = (environ.get(ENV_TESTING_OWNER_DATABASE_URL) or "").strip()
+    if not owner:
+        return None
+    _validate_conninfo(owner)
+    return owner
 
 
 def load_database_config(

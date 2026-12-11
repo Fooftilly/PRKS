@@ -23,7 +23,7 @@ Each setting has one home, and Settings labels it:
 
 ## Configuration and data layout
 
-On/off settings take `1`, `true`, `yes` or `on` for true and `0`, `false`, `no` or `off` for false; anything else stops the start. `PRKS_MIGRATE_ON_START` and `PRKS_EMBEDDED_WORKER` take only `0` or `1`.
+On/off settings take `1`, `true`, `yes` or `on` for true and `0`, `false`, `no` or `off` for false; anything else stops the start. `PRKS_EMBEDDED_WORKER` takes only `0` or `1`.
 
 | Variable | Purpose |
 | -------- | ------- |
@@ -69,10 +69,10 @@ Every `serve`, `migrate` and `worker` start checks that the database and the dat
 | Variable | Read by | Purpose |
 | -------- | ------- | ------- |
 | `PRKS_AUTH` | `serve` | Turns on PostgreSQL sign-in. `session` uses passwords and `prks_session` cookies. `loopback-owner` acts as the bootstrap owner on every request: it works only for a testing instance (`--testing`) bound to a loopback address, and it is never a default outside `--testing`. Unset is `session` (with `--testing`, `loopback-owner`). |
-| `PRKS_DATABASE_URL` | all roles | PostgreSQL connection string. It is a secret: it never appears in errors or logs. Set this or `PRKS_DATABASE_URL_FILE`, never both. |
+| `PRKS_DATABASE_URL` | all roles | PostgreSQL connection string. `migrate` MUST connect as the schema owner; `serve`, `worker` and the admin commands MUST connect as a runtime role, a member of `prks_runtime` that owns nothing. It is a secret: it never appears in errors or logs. Set this or `PRKS_DATABASE_URL_FILE`, never both. |
 | `PRKS_DATABASE_URL_FILE` | all roles | Path of a file holding the connection string (a Compose secret, `/run/secrets/prks_database_url`). Preferred over `PRKS_DATABASE_URL`. |
 | `PRKS_DB_POOL_MAX` | `serve`, `migrate` | Largest connection pool of the web process (and of `migrate`, which opens the same pool), at least 1. Default `10`. The worker's pool stays at `4`. |
-| `PRKS_MIGRATE_ON_START` | `serve` | `1` (default) applies the schema at start. `0` leaves that to `migrate` and only verifies it: the web process still refuses a schema other than its code's. `worker` never applies the schema and always verifies it. Compose sets `0`. |
+| `PRKS_TESTING_OWNER_DATABASE_URL` | `serve`, `migrate` with `--testing` | Schema owner connection of a testing database. With `--testing`, `serve` applies the schema with it and `migrate` connects with it. Default: the local `prks_owner` account of `scripts/dev-postgres` when the testing database is that one. |
 | `PRKS_EMBEDDED_WORKER` | `serve` | `1` (default) runs a job worker inside the web process. `0` runs none, for a separate `worker`. Compose sets `0`. |
 | `PRKS_LIBRARY_BACKEND` | every role | Retired (PG-C2 #641): PostgreSQL is the only Library backend. A process that finds it set, to any value, refuses to start with exit status 2; remove it. `PRKS_FOR_PROCESSING_DIR` is retired the same way. |
 | `PRKS_PUBLIC_ORIGIN` | `serve` | The origin browsers use behind an HTTPS reverse proxy, such as `https://prks.example.org`: scheme, host and optional port only. Sign-in checks `Origin` against it, and its host is accepted as a `Host`. Unset, the expected origin is the request's own (`https` with PRKS's own TLS, `http` otherwise). |
@@ -95,8 +95,10 @@ Every `serve`, `migrate` and `worker` start checks that the database and the dat
 | `UID`, `GID` | `1000` | Host user and group the PRKS containers run as, so files in the data directory belong to you. |
 | `PRKS_DATA_DIR` | `./data` | Host directory mounted at `/data` as the data root. Create it before the first `up`. |
 | `PRKS_DB_ADMIN_PASSWORD_FILE` | `./secrets/db_admin_password` | Owner-only file with the password of `postgres`, the database superuser, for your own maintenance. Only `db` gets it. PRKS never connects with it. |
-| `PRKS_DB_PASSWORD_FILE` | `./secrets/db_password` | Owner-only file with the password of `prks`, the database owner PRKS connects as. It has neither `SUPERUSER` nor `BYPASSRLS`, so row-level security keeps Libraries apart; PRKS refuses to start as a role that has either. Only `db` gets it. PostgreSQL reads both files only when it creates the database. |
-| `PRKS_DB_URL_FILE` | `./secrets/database_url` | Owner-only file with the full database URL. It becomes the `prks_database_url` secret that `migrate`, `web` and `worker` read through `PRKS_DATABASE_URL_FILE`. |
+| `PRKS_DB_OWNER_PASSWORD_FILE` | `./secrets/db_owner_password` | Owner-only file with the password of `prks_owner`, the role that owns the database and the schema. Only `db` gets it. |
+| `PRKS_DB_PASSWORD_FILE` | `./secrets/db_password` | Owner-only file with the password of `prks`, the runtime role `web` and `worker` connect as. It is a member of `prks_runtime` and owns nothing, so it cannot turn off row-level security. Neither role has `SUPERUSER` or `BYPASSRLS`; PRKS refuses to start as a role that has either. Only `db` gets it. PostgreSQL reads the password files only when it creates the database. |
+| `PRKS_DB_OWNER_URL_FILE` | `./secrets/owner_database_url` | Owner-only file with the database URL of `prks_owner`. It becomes the `prks_owner_database_url` secret that only `migrate` reads. |
+| `PRKS_DB_URL_FILE` | `./secrets/database_url` | Owner-only file with the database URL of `prks`. It becomes the `prks_database_url` secret that `web` and `worker` read through `PRKS_DATABASE_URL_FILE`. |
 | `PRKS_PUBLISH_HOST` | `127.0.0.1` | Host address the web port is published on. Leave it on loopback unless PRKS serves HTTPS itself (`PRKS_TLS_CERT_FILE`, `PRKS_TLS_KEY_FILE`). Behind a reverse proxy, publish no port and let the proxy reach `web` on the Compose network ([HTTPS](https://github.com/Fooftilly/PRKS/blob/master/docs/https.md)). |
 | `PRKS_PUBLISH_PORT` | `8080` | Host port the web port is published on. |
 | `PRKS_PUBLIC_ORIGIN`, `PRKS_TRUSTED_PROXIES`, `PRKS_TRUSTED_HOSTS`, `PRKS_HTTP_THREADS` | empty | Passed to `web` (above). |
@@ -108,7 +110,7 @@ Every `serve`, `migrate` and `worker` start checks that the database and the dat
 
 ## Database migrations
 
-Every start applies the PostgreSQL schema (`backend/db/schema/`) before it serves, unless `PRKS_MIGRATE_ON_START=0` leaves that to `python prks_app.py migrate` (Docker Compose does). Each schema file is applied once, in order, inside a transaction, and its checksum is recorded.
+Only `python prks_app.py migrate` applies the PostgreSQL schema (`backend/db/schema/`), connected as the schema owner. `serve` and `worker` only verify it and refuse to start while a file is pending. With `--testing`, `serve` applies the schema itself with the testing owner connection (`PRKS_TESTING_OWNER_DATABASE_URL`). Each schema file is applied once, in order, inside a transaction, and its checksum is recorded.
 
 A database whose applied files differ from the code's, or that a newer PRKS migrated, is refused rather than downgraded. Download a verified backup before installing a PRKS revision that announces a schema change. Before 1.0 there is no migration from a pre-0.8 SQLite Library: start PostgreSQL PRKS on a new data root.
 

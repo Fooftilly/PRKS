@@ -33,8 +33,8 @@ class ErrorMappingTests(PostgresTestCase):
     @classmethod
     def setUpClass(cls) -> None:
         super().setUpClass()
-        with psycopg.connect(cls.database_conninfo, autocommit=True) as conn:
-            # Test-only tables in the class's own throwaway database.
+        with psycopg.connect(cls.harness.fixture_conninfo(cls.database_name), autocommit=True) as conn:
+            # Test-only tables in the class's own throwaway database, made by its owner.
             conn.execute(
                 """
                 CREATE SCHEMA pg1_test;
@@ -55,6 +55,8 @@ class ErrorMappingTests(PostgresTestCase):
                     thing_id int CONSTRAINT children_thing_id_fkey REFERENCES pg1_test.things (id)
                 );
                 INSERT INTO pg1_test.parents VALUES (1);
+                GRANT USAGE ON SCHEMA pg1_test TO prks_runtime;
+                GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA pg1_test TO prks_runtime;
                 """
             )
 

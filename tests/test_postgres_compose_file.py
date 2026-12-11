@@ -39,8 +39,10 @@ class PostgresComposeFileTests(unittest.TestCase):
         self.assertNotIn("/var/lib/postgresql/data", db.replace("Never mount at /var/lib/postgresql/data", ""))
         self.assertNotIn("ports:", db)
 
-    def test_prks_connects_as_the_database_owner_not_the_superuser(self) -> None:
+    def test_prks_roles_are_neither_superuser_nor_bypassrls(self) -> None:
         # A superuser or BYPASSRLS role skips row-level security, so PRKS refuses it (#1601).
+        # The owner of a table can turn its row-level security off, so web and
+        # worker connect as prks, which owns nothing (#1789).
         db = _service(self.text, "db")
         self.assertIn("POSTGRES_USER: postgres\n", db)
         self.assertIn("POSTGRES_PASSWORD_FILE: /run/secrets/prks_db_admin_password\n", db)
@@ -48,12 +50,20 @@ class PostgresComposeFileTests(unittest.TestCase):
         self.assertIn('entrypoint: ["prks-db-entrypoint.sh"]', db)
         self.assertNotIn("prks_db_admin_password", self.text[self.text.index("x-prks: &prks"):self.text.index("services:")])
         init = _read("docker/postgres/initdb/10-prks-role.sh")
-        self.assertIn("CREATE ROLE prks LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS", init)
-        self.assertIn('ALTER DATABASE :"db" OWNER TO prks;', init)
+        self.assertIn("CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS", init)
+        self.assertIn("CREATE ROLE prks_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS", init)
+        self.assertIn(
+            "CREATE ROLE prks LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS IN ROLE prks_runtime", init)
+        self.assertIn('ALTER DATABASE :"db" OWNER TO prks_owner;', init)
+        self.assertIn('REVOKE CONNECT, TEMPORARY ON DATABASE :"db" FROM PUBLIC;', init)
+        self.assertIn("prks_db_owner_password", db)
         self.assertRegex(_read(".env.example"), r"(?m)^PRKS_DB_ADMIN_PASSWORD_FILE=./secrets/db_admin_password$")
 
     def test_migrate_is_the_only_schema_runner_and_runs_first(self) -> None:
-        self.assertIn('PRKS_MIGRATE_ON_START: "0"', self.text)
+        self.assertNotIn("PRKS_MIGRATE_ON_START", self.text)
+        migrate = _service(self.text, "migrate")
+        self.assertIn("secrets:\n      - prks_owner_database_url\n", migrate)
+        self.assertIn("PRKS_DATABASE_URL_FILE: /run/secrets/prks_owner_database_url", migrate)
         for name in ("web", "worker"):
             with self.subTest(service=name):
                 block = _service(self.text, name)
@@ -69,7 +79,11 @@ class PostgresComposeFileTests(unittest.TestCase):
         for name in ("migrate", "web", "worker"):
             with self.subTest(service=name):
                 self.assertIn("<<: *prks\n", _service(self.text, name))
+        for name in ("web", "worker"):
+            with self.subTest(service=name):
+                self.assertNotIn("prks_owner_database_url", _service(self.text, name))
         self.assertNotIn("prks_database_url", _service(self.text, "db"))
+        self.assertNotIn("prks_database_url", _service(self.text, "migrate"))
 
     def test_web_signs_in_publishes_loopback_and_checks_readiness(self) -> None:
         web = _service(self.text, "web")
@@ -126,7 +140,7 @@ class PostgresComposeFileTests(unittest.TestCase):
 
     def test_env_example_holds_no_secret(self) -> None:
         example = _read(".env.example")
-        self.assertNotRegex(example, r"postgresql://prks:[^<]")
+        self.assertNotRegex(example, r"postgresql://prks(_owner)?:[^<]")
         self.assertNotRegex(example, r"(?im)^\w*PASSWORD\s*=")
 
 

@@ -20,7 +20,8 @@ class RunnerTestCase(JobsTestCase):
     def setUp(self) -> None:
         super().setUp()
         # An instance-level table for instance-job side effects (test database only).
-        self.run_sql("CREATE TABLE prks.instance_effects (note text NOT NULL)")
+        self.owner_sql("CREATE TABLE prks.instance_effects (note text NOT NULL); "
+                       "GRANT SELECT, INSERT, DELETE ON prks.instance_effects TO prks_runtime")
 
     def effects(self) -> list[str]:
         return [row["note"] for row in self.run_sql("SELECT note FROM prks.instance_effects ORDER BY note")]

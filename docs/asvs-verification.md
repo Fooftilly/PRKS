@@ -82,23 +82,29 @@ applied the schema as `prks`.
   FORCE ROW LEVEL SECURITY` and `ALTER TABLE prks.works DISABLE ROW LEVEL
   SECURITY` succeed, and `CREATE TABLE prks.probe` succeeds.
 
-So forced RLS binds the runtime role, but the runtime role can remove it.
-This is defense in depth, not an exploitable path by itself: an attacker
-first needs SQL execution as `prks`. Owner: #1789 (T-AUTHZ-5).
+So forced RLS bound the runtime role, but the runtime role could remove
+it. This was defense in depth, not an exploitable path by itself: an
+attacker first needed SQL execution as `prks`. #1789 closed it: the schema
+owner `prks_owner` owns every object, and the runtime role `prks` is a
+member of `prks_runtime` with data access only. As the runtime role, the
+same statements now fail, and so do `DROP POLICY`, `CREATE SCHEMA` and
+writes to `prks.schema_migrations` (`tests/pg/test_runtime_privileges.py`;
+the Compose acceptance run checks the deployed roles,
+`scripts/ci/test_postgres_compose.sh`). T-AUTHZ-5.
 
 ### 2.4 Summary
 
 | Status | L1 | L2 | Total |
 | --- | --- | --- | --- |
-| Verified | 40 | 62 | 102 |
-| Partial | 14 | 45 | 59 |
-| Missing | 1 | 7 | 8 |
+| Verified | 40 | 65 | 105 |
+| Partial | 14 | 43 | 57 |
+| Missing | 1 | 6 | 7 |
 | N/A | 13 | 63 | 76 |
 | Not verified | 2 | 1 | 3 |
 | Planned | 0 | 5 | 5 |
 | **Total** | **70** | **183** | **253** |
 
-Of the 177 applicable rows, 102 are verified (58%). The counts include the
+Of the 177 applicable rows, 105 are verified (59%). The counts include the
 rows that later changes closed or reopened (§7); the evidence runs in §2.1
 to §2.3 are from the assessed commit. No suspected
 vulnerability was found that needs a private advisory. The gaps are missing
@@ -283,7 +289,7 @@ work, owner issue. "TM" points to `threat-model.md`.
 | 8.2.2 | 1 | Verified | Forced RLS and `library_id` predicates. `tests/pg/test_library_isolation.py`, `INV-RLS-001`, cross-Library tests per command | | |
 | 8.2.3 | 2 | Verified (review) | Typed response DTOs; no password hash or token in any response | | |
 | 8.3.1 | 1 | Verified | Server decides from `RequestContext` in the transaction | | |
-| 8.4.1 | 2 | Partial | Library = tenant: forced RLS, `refuse_privileged_role`, one served Library per process. `tests/pg/test_library_isolation.py` | Runtime role can remove RLS (§2.3) | #1789 |
+| 8.4.1 | 2 | Verified | Library = tenant: forced RLS, `refuse_privileged_role`, one served Library per process. The runtime role owns nothing and cannot alter RLS or policies; the start check refuses an owner (`refuse_schema_owner`). `tests/pg/test_library_isolation.py`, `tests/pg/test_runtime_privileges.py`, `tests/pg/test_migrate.py` | | |
 
 ### V9 Self-contained Tokens
 
@@ -344,12 +350,12 @@ identity provider is added: 10.1.1, 10.1.2, 10.2.1, 10.2.2, 10.3.1 to
 | --- | --- | --- | --- | --- | --- |
 | 13.1.1 | 2 | Verified | TM §5.2 | | |
 | 13.2.1 | 2 | Partial | Database password role from a secrets file | Exception E6 for a long-lived database password on a self-hosted instance, or certificate or short-lived credentials | #1789 |
-| 13.2.2 | 2 | Missing | Runtime role owns the schema and can run DDL (§2.3) | Separate migration owner from runtime roles | #1789 |
+| 13.2.2 | 2 | Verified | Database: `migrate` connects as the schema owner; `serve`, `worker` and the admin commands as a `prks_runtime` member with DML only, no DDL, no RLS change, read-only migration ledger; restore staging through two owner `SECURITY DEFINER` functions; each start check refuses the wrong role (§2.3). `tests/pg/test_runtime_privileges.py`, `tests/pg/test_migrate.py`, `scripts/ci/test_postgres_compose.sh`. Parser children run with no credential (`tests/test_restricted_process.py`) | | |
 | 13.2.3 | 2 | Verified (review) | Compose needs operator-made secrets; no default password | | |
 | 13.2.4 | 2 | Partial | Fixed provider hosts; user URLs restricted to public unicast | Exception E8 for user-named public image URLs; optional egress allowlist | #1788 |
 | 13.2.5 | 2 | Partial | Same | Same | #1788 |
-| 13.3.1 | 2 | Partial | Secrets by `*_FILE` and Compose secrets; secret scanning on the repository. Parser children get a minimal environment with no PRKS setting and cannot read `/proc` or files outside their inputs (`restricted_process.child_environment`, `tests/test_restricted_process.py`) | `serve`, `worker` and `migrate` share one database credential | #1789 |
-| 13.3.2 | 2 | Partial | Compose gives the admin password only to `db`; parser children hold no credential (`tests/test_restricted_process.py`) | `serve`, `worker` and `migrate` share one credential | #1789 |
+| 13.3.1 | 2 | Partial | Secrets by `*_FILE` and Compose secrets; secret scanning on the repository. Parser children get a minimal environment with no PRKS setting and cannot read `/proc` or files outside their inputs (`restricted_process.child_environment`, `tests/test_restricted_process.py`) | Secret files, not a secrets manager: rotation and destruction of the database passwords are manual steps (11.1.1) | #1789 |
+| 13.3.2 | 2 | Verified | Compose gives the superuser and role passwords only to `db`, the schema owner's URL only to `migrate`, the runtime URL only to `web` and `worker` (`tests/test_postgres_compose_file.py`, `scripts/ci/test_postgres_compose.sh`); parser children hold no credential (`tests/test_restricted_process.py`) | | |
 | 13.4.1 | 1 | Partial | Image: `.dockerignore` excludes `.git`. Release archive: built by `git archive` (`.github/workflows/release.yml`), so no `.git`. HTTP: static root is `frontend/` | A run from a Git checkout (`README.md`) keeps `.git` readable by the application process. Require the image or the release archive for a deployed instance, or propose an exception for checkout runs | #1789 |
 | 13.4.2 | 2 | Verified | No debug mode; testing paths need `--testing` and a testing database (`web_start.py`, `testing_guard.py`) | | |
 | 13.4.3 | 2 | Verified (review) | `static.serve_frontend` serves a file or the shell, never a listing | | |
@@ -506,7 +512,7 @@ implementation work.
 | 1 | Done: password policy (15 characters, bundled breached list, context words), change with the current password, operator reset, sessions ended on change | 6.1.2, 6.2.1 to 6.2.4, 6.2.11, 6.2.12, 6.4.3, 7.4.3 | T-AUTH-3, T-AUTH-7 | #1781 | P1 |
 | 2 | Done: absolute lifetime, visible sign-out, session list and revocation, `__Host-` prefix, concurrency policy. 7.4.2 and 7.4.5 transferred to #1791 on 2026-12-11, not implemented | 3.3.1, 3.3.3, 7.1.1, 7.1.2, 7.3.1, 7.3.2, 7.4.4, 7.5.2 | T-SES-2 to T-SES-4 | #1783 | P1 |
 | 3 | Done: restricted child for MuPDF, qpdf and Pillow (thumbnails out of the web process, minimal environment, Landlock, seccomp, limits, fail closed). Optional clamd scan with an `off`, `on` or `required` policy; E13 accepted 2026-12-11 for deployments without it. OCR and LaTeX MUST use the restricted child | 1.4.1, 5.2.1, 13.3.1, 15.2.2, 5.4.3 (E13) | T-DOC-1, T-DOC-2, T-DOC-7, T-OCR-1, T-TEX-* | #1785 | P1 |
-| 4 | Database role separation (migration owner vs runtime), explicit TLS pins, certificate key strength, verifying database TLS, Compose hardening, credential scope | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.2, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-SUP-3 | #1789 | P1 |
+| 4 | Done: database role separation (migration owner vs runtime). Open: explicit TLS pins, certificate key strength, verifying database TLS, Compose hardening, credential lifecycle | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.2, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-SUP-3 | #1789 | P1 |
 | 5 | Account and membership administration with session revocation; owner ends another member's sessions (7.4.2 and 7.4.5, transferred from #1783) | 7.4.2, 7.4.5 | T-AUTHZ-4 | #1791 | P1 |
 | 6 | MFA (WebAuthn first) | 6.3.3, 6.4.4, 6.5.1 to 6.5.3, 7.5.1 | T-AUTH-4 | #1782 | P1 |
 | 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check | 3.2.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
@@ -538,10 +544,11 @@ parallel; none of them waits for this whole list.
 3. **#1785 restricted processor**, first slice: thumbnails out of the web
    process and a minimal child environment. OCR (#1704) and LaTeX (#1707)
    MUST land on this boundary, so it goes before them.
-4. **#1789 database role separation**, before #1791. The runtime role owns
-   the schema and can disable forced RLS (§2.3). RLS is the last control
-   when a query misses a Library predicate, so the runtime role MUST NOT be
-   able to change it before many users share one instance.
+4. **#1789 database role separation**, before #1791. RLS is the last
+   control when a query misses a Library predicate, so the runtime role
+   MUST NOT be able to change it before many users share one instance.
+   Done: the runtime role owns nothing (§2.3). TLS pins, Compose hardening
+   and credential scope stay open in #1789.
 5. **#1791 account administration**, after #1781 (password rules) and
    #1789. It emits events through #1787 once that exists; it does not wait
    for it.
@@ -552,9 +559,9 @@ parallel; none of them waits for this whole list.
 8. **#1786, #1784, #1788, #1780** in any order. #1788 goes before
    Web ingestion (#1705, #1706).
 
-**Next task:** #1789 (database role separation). #1781 (password
-policy), #1783 (session lifecycle) and #1785 (restricted document
-processing) are done; #1791 and #1782 reuse the policy and the
+**Next task:** #1791 (account administration). #1781 (password
+policy), #1783 (session lifecycle), #1785 (restricted document
+processing) and the role separation of #1789 are done; #1791 and #1782 reuse the policy and the
 re-authentication, and OCR (#1704) and LaTeX (#1707) MUST use the
 restricted child.
 

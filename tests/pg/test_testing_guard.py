@@ -48,7 +48,7 @@ class GuardTests(unittest.TestCase):
         self.name = self.harness.create_database("guard", empty=True)
         self.addCleanup(self.harness.drop_database, self.name)
         # Kept: once the mark changes the harness no longer hands it out.
-        self.conninfo = self.harness.conninfo(self.name)
+        self.conninfo = self.harness.owner_conninfo(self.name)
         self.marker = self.harness.marker_of(self.name)
 
     def comment(self, value: Any) -> None:

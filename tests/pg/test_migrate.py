@@ -42,7 +42,9 @@ class EmptyDatabaseTestCase(unittest.TestCase):
         self.harness = get_harness()
         self.name = self.harness.create_database("mig", empty=True)
         self.addCleanup(self.harness.drop_database, self.name)
-        self.conninfo = self.harness.conninfo(self.name)
+        # migrate runs as the owner; web and worker verify as the runtime role.
+        self.conninfo = self.harness.owner_conninfo(self.name)
+        self.runtime_conninfo = self.harness.conninfo(self.name)
 
     def query(self, statement: str, params: tuple[object, ...] | None = None) -> list[tuple[object, ...]]:
         return self._query(self.conninfo, statement, params)
@@ -88,7 +90,7 @@ class MigrateTests(EmptyDatabaseTestCase):
         self.assertEqual(self.ledger(), [(f.version, f.name, f.sha256) for f in files])
         again = migrate(self.conninfo)
         self.assertEqual(again, MigrationResult(applied=(), current=len(files)))
-        verify_schema(self.conninfo)
+        verify_schema(self.runtime_conninfo)
 
     def test_core_tables_exist_and_no_instance_row_is_created(self) -> None:
         migrate(self.conninfo)
@@ -228,16 +230,16 @@ class MigrateTests(EmptyDatabaseTestCase):
         self.query("INSERT INTO prks.schema_migrations (version, name, sha256) VALUES (999, 'future', %s)", ("0" * 64,))
         error = self.assert_refused("newer_schema", migrate, self.conninfo)
         self.assertIn("999", error.message)
-        self.assert_refused("newer_schema", verify_schema, self.conninfo)
+        self.assert_refused("newer_schema", verify_schema, self.runtime_conninfo)
 
     def test_changed_applied_file_is_refused_with_the_recreate_message(self) -> None:
         directory = self.schema_copy()
         migrate(self.conninfo, directory=directory)
         with open(os.path.join(directory, "010_instance.sql"), "a", encoding="utf-8") as handle:
             handle.write("\n-- an in-place edit after this database applied the file\n")
-        for fn in (migrate, verify_schema):
+        for fn, conninfo in ((migrate, self.conninfo), (verify_schema, self.runtime_conninfo)):
             with self.subTest(fn.__name__):
-                error = self.assert_refused("schema_file_changed", fn, self.conninfo, directory=directory)
+                error = self.assert_refused("schema_file_changed", fn, conninfo, directory=directory)
                 self.assertIn("010_instance.sql", error.message)
                 self.assertIn("recreate this instance", error.message)
 
@@ -264,10 +266,10 @@ class MigrateTests(EmptyDatabaseTestCase):
         directory = self.schema_copy()
         migrate(self.conninfo, directory=directory)
         self.write(directory, "900_extra.sql", "CREATE TABLE prks.extra (id int);\n")
-        self.assert_refused("pending", verify_schema, self.conninfo, directory=directory)
+        self.assert_refused("pending", verify_schema, self.runtime_conninfo, directory=directory)
         result = migrate(self.conninfo, directory=directory)
         self.assertEqual(result.applied, ("900_extra.sql",))
-        verify_schema(self.conninfo, directory=directory)
+        verify_schema(self.runtime_conninfo, directory=directory)
 
     def test_failing_file_rolls_back_whole_and_stops(self) -> None:
         directory = self.schema_copy()
@@ -371,6 +373,10 @@ class MigrateTests(EmptyDatabaseTestCase):
             .as_string()
         )
         self.addCleanup(self.admin_query, sql.SQL("DROP ROLE {}").format(sql.Identifier(bypass)).as_string())
+        self.admin_query(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+            sql.Identifier(self.name), sql.Identifier(bypass)).as_string())
+        self.addCleanup(self.admin_query, sql.SQL("REVOKE CONNECT ON DATABASE {} FROM {}").format(
+            sql.Identifier(self.name), sql.Identifier(bypass)).as_string())
         for label, conninfo in (
             ("superuser", self.harness.admin_conninfo(self.name)),
             ("bypassrls", make_conninfo(self.conninfo, user=bypass, password=password)),
@@ -412,15 +418,46 @@ class MigrateTests(EmptyDatabaseTestCase):
         self.admin_query("DROP COLLATION public.foreign")
 
         self.assertEqual(len(migrate(owner).applied), len(load_schema_files()))
-        verify_schema(owner)
+        self.assert_refused("privileged_role", verify_schema, owner)
+        verify_schema(self.runtime_conninfo)
+
+    def test_only_the_owner_migrates_and_only_a_runtime_role_verifies(self) -> None:
+        self.assert_refused("privileged_role", migrate, self.runtime_conninfo)
+        self.assertEqual(self.query("SELECT to_regnamespace('prks') IS NULL"), [(True,)])
+        migrate(self.conninfo)
+        self.assert_refused("privileged_role", verify_schema, self.conninfo)
+        verify_schema(self.runtime_conninfo)
+
+    def test_migrate_refuses_until_the_runtime_group_exists(self) -> None:
+        from unittest import mock
+
+        with mock.patch("backend.db.library_isolation.RUNTIME_GROUP", f"prks_absent_{secrets.token_hex(4)}"):
+            error = self.assert_refused("privileged_role", migrate, self.conninfo)
+        self.assertIn("does not exist", error.message)
+        self.assertEqual(self.query("SELECT to_regnamespace('prks') IS NULL"), [(True,)])
+
+    def test_verify_refuses_a_role_outside_the_runtime_group(self) -> None:
+        migrate(self.conninfo)
+        role = f"prks_stray_{secrets.token_hex(4)}"
+        password = secrets.token_hex(16)
+        self.admin_query(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
+            sql.Identifier(role), sql.Literal(password)).as_string())
+        self.addCleanup(self.admin_query, sql.SQL("DROP ROLE {}").format(sql.Identifier(role)).as_string())
+        self.admin_query(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+            sql.Identifier(self.name), sql.Identifier(role)).as_string())
+        self.addCleanup(self.admin_query, sql.SQL("REVOKE CONNECT ON DATABASE {} FROM {}").format(
+            sql.Identifier(self.name), sql.Identifier(role)).as_string())
+        error = self.assert_refused(
+            "privileged_role", verify_schema, make_conninfo(self.conninfo, user=role, password=password))
+        self.assertIn("prks_runtime", error.message)
 
     def test_verify_refuses_an_empty_or_partial_database(self) -> None:
-        self.assert_refused("not_migrated", verify_schema, self.conninfo)
+        self.assert_refused("not_migrated", verify_schema, self.runtime_conninfo)
         directory = self.schema_copy()
         last = load_schema_files()[-1].filename
         os.remove(os.path.join(directory, last))
         migrate(self.conninfo, directory=directory)
-        error = self.assert_refused("pending", verify_schema, self.conninfo)
+        error = self.assert_refused("pending", verify_schema, self.runtime_conninfo)
         self.assertIn(last, error.message)
 
 
@@ -456,7 +493,7 @@ class SchemaFileLoadingTests(unittest.TestCase):
             ["000_extensions.sql", "010_instance.sql", "020_identity.sql", "030_jobs.sql", "040_sync.sql",
              "100_works.sql", "110_people.sql", "120_organization.sql", "130_research.sql",
              "140_annotations.sql", "145_page_labels.sql", "150_objects.sql", "160_processing.sql", "170_backup.sql", "180_research_projects.sql", "190_passages.sql", "195_passage_evidence.sql", "200_derived_search.sql",
-             "800_library_isolation.sql"],
+             "800_library_isolation.sql", "850_runtime_privileges.sql"],
         )
 
 

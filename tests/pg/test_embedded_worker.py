@@ -17,6 +17,8 @@ from datetime import timedelta
 from typing import Any, Optional
 from unittest.mock import MagicMock, patch
 
+from psycopg import sql
+
 import prks_app
 from backend.api_contract.jobs import JobDiagnostics, JobWorkerCounters
 from backend.db.config import DatabaseConfig
@@ -165,17 +167,16 @@ class LifecycleTests(EmbeddedWorkerTestCase):
         self.assertEqual(worker.status()["reason"], "pending")
         self.assertTrue(thread.is_alive())  # still serving
         self.assertEqual(self.state(job_id), "queued")  # type: ignore[arg-type]
-        migrate(self.harness.conninfo(self.name), directory=directory)
+        migrate(self.harness.owner_conninfo(self.name), directory=directory)
         self.assertTrue(ran.wait(WAIT))
         self.assertEqual(worker.status()["reason"], None)
         server.shutdown()
         thread.join(WAIT)
 
     def test_a_schema_newer_than_the_code_refuses_the_worker_not_the_server(self) -> None:
-        self.run_sql(
-            "INSERT INTO prks.schema_migrations (version, name, sha256) VALUES (999, 'future', %s)",
-            ("0" * 64,),
-        )
+        self.owner_sql(sql.SQL(
+            "INSERT INTO prks.schema_migrations (version, name, sha256) VALUES (999, 'future', {})"
+        ).format(sql.Literal("0" * 64)))
         job_id = self.enqueue_instance()
         worker = self.embedded()
         jobs = WebJobs(self.db, worker)

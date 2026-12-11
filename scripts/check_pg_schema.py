@@ -89,7 +89,7 @@ def build_fresh_snapshot() -> tuple[dict[str, object], list[str]]:
     harness = PostgresHarness(admin)
     try:
         name = harness.create_database("schema", empty=True)
-        migrate(harness.conninfo(name))
+        migrate(harness.owner_conninfo(name))
         with psycopg.connect(harness.conninfo(name)) as conn:
             return catalog_snapshot(conn), search_norm_dependents(conn)
     finally:

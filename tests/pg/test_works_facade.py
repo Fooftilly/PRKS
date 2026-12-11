@@ -27,7 +27,7 @@ from backend.library import PostgresLibrary
 from tests import acting_context as facade_context
 from backend.storage.config import StorageConfig
 from tests.pg.facade_context import Actor, provision_actor
-from tests.pg.harness import PostgresHarness, get_harness, instance_scope
+from tests.pg.harness import PostgresHarness, get_harness, instance_scope, owner_execute
 from tests.narrowing import require
 from tests.pg.answers import AnswerAssertions
 from backend.web import etags
@@ -48,6 +48,7 @@ class WorksFacadeTestCase(unittest.TestCase):
         super().setUp()
         name = self.harness.create_database("works")
         self.addCleanup(self.harness.drop_database, name)
+        self.database_name = name
         self.db = Database(DatabaseConfig(conninfo=self.harness.conninfo(name), role="test",
                                           pool_min=0, pool_max=8))
         self.addCleanup(self.db.close)
@@ -74,6 +75,10 @@ class WorksFacadeTestCase(unittest.TestCase):
             return cursor.fetchall() if cursor.description is not None else []
 
         return self.db.command(run)
+
+    def owner_sql(self, statement: Any) -> None:
+        """Fixture DDL the runtime role cannot run (fault triggers, database settings)."""
+        owner_execute(self.harness, self.database_name, statement)
 
     def count(self, table: str) -> int:
         return int(self.sql(f"SELECT count(*) AS n FROM prks.{table}")[0]["n"])
@@ -399,7 +404,7 @@ class OrderAndPrecisionTests(WorksFacadeTestCase):
     def test_timestamps_render_in_utc_whatever_the_session_zone(self) -> None:
         work_id = works_fixtures.add_work(self.db, self.ctx, self.storage, "Zoned")
         self.sql("UPDATE prks.works SET created_at = '2026-06-01 12:00:00+02' WHERE id = %s", (work_id,))
-        self.sql("ALTER DATABASE " + self.harness_db_name() + " SET timezone = 'America/New_York'")
+        self.owner_sql("ALTER DATABASE " + self.harness_db_name() + " SET timezone = 'America/New_York'")
         self.db.close()
         self.db = Database(DatabaseConfig(conninfo=self.db.config.conninfo, role="test", pool_min=0,
                                           pool_max=2))

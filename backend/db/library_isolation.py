@@ -16,6 +16,11 @@ the modules allowed to call it and the reasons each may give, and
 PostgreSQL never applies row-level security to a superuser or a role with
 ``BYPASSRLS``, so :func:`refuse_privileged_role` refuses such a role, and a
 session that already carries either setting, before PRKS uses a database.
+
+The owner of a table can turn its row-level security off, so only the
+schema runner connects as the owner (:func:`require_schema_owner`). Web,
+worker and the admin commands connect as a member of :data:`RUNTIME_GROUP`,
+which owns nothing and creates no schema (:func:`refuse_schema_owner`).
 """
 
 from __future__ import annotations
@@ -49,6 +54,9 @@ _ENTER_SQL = (
 )
 _LEAVE_SQL = "SELECT set_config('prks.scope', %s, true)"
 _LIBRARY_SQL = "SELECT set_config('prks.library_id', %s, true)"
+
+
+RUNTIME_GROUP = "prks_runtime"
 
 
 class PrivilegedRoleError(Exception):
@@ -121,4 +129,67 @@ def refuse_privileged_role(conn: psycopg.Connection[Any]) -> None:
         raise PrivilegedRoleError(
             "The database session already sets prks.scope or prks.library_id. Remove the "
             "setting from the connection string, the role and the database."
+        )
+
+
+_OWNERSHIP_SQL = """
+SELECT pg_catalog.pg_has_role(current_user, d.datdba, 'MEMBER') AS database_owner,
+       pg_catalog.has_database_privilege(current_user, d.oid, 'CREATE') AS creates_schemas,
+       EXISTS (SELECT 1 FROM pg_catalog.pg_namespace n
+                WHERE n.nspname IN ('prks', 'derived', 'ext')
+                  AND (pg_catalog.pg_has_role(current_user, n.nspowner, 'MEMBER')
+                       OR EXISTS (SELECT 1 FROM pg_catalog.pg_class c
+                                   WHERE c.relnamespace = n.oid
+                                     AND pg_catalog.pg_has_role(current_user, c.relowner, 'MEMBER'))
+                       OR EXISTS (SELECT 1 FROM pg_catalog.pg_proc p
+                                   WHERE p.pronamespace = n.oid
+                                     AND pg_catalog.pg_has_role(current_user, p.proowner, 'MEMBER'))))
+         AS schema_owner,
+       EXISTS (SELECT 1 FROM pg_catalog.pg_roles g
+                WHERE g.rolname = %(group)s
+                  AND pg_catalog.pg_has_role(current_user, g.oid, 'USAGE')) AS runtime_member
+  FROM pg_catalog.pg_database d
+ WHERE d.datname = pg_catalog.current_database()
+"""
+
+
+def _ownership(conn: psycopg.Connection[Any]) -> tuple[bool, bool, bool, bool]:
+    row = conn.execute(_OWNERSHIP_SQL, {"group": RUNTIME_GROUP}).fetchone()
+    if row is None:
+        raise PrivilegedRoleError("PRKS cannot read its database role.")
+    values = tuple(row.values()) if isinstance(row, dict) else tuple(row)
+    database_owner, creates_schemas, schema_owner, runtime_member = (bool(v) for v in values)
+    return database_owner, creates_schemas, schema_owner, runtime_member
+
+
+def refuse_schema_owner(conn: psycopg.Connection[Any]) -> None:
+    """Raise :class:`PrivilegedRoleError` unless this is a runtime role.
+
+    A runtime role is a member of :data:`RUNTIME_GROUP`, is not a member of
+    the database owner or of the owner of any PRKS schema object, and
+    cannot create schemas.
+    """
+    database_owner, creates_schemas, schema_owner, runtime_member = _ownership(conn)
+    if database_owner or schema_owner or creates_schemas:
+        raise PrivilegedRoleError(
+            "The database role owns the database or the PRKS schema, or can create schemas, so it "
+            "could turn off Library isolation. Web, worker and admin commands connect as a member "
+            f"of {RUNTIME_GROUP}; only migrate connects as the owner."
+        )
+    if not runtime_member:
+        raise PrivilegedRoleError(f"The database role is not a member of {RUNTIME_GROUP}.")
+
+
+def require_schema_owner(conn: psycopg.Connection[Any]) -> None:
+    """Raise :class:`PrivilegedRoleError` unless this role owns the database and the group exists."""
+    database_owner, _, _, _ = _ownership(conn)
+    if not database_owner:
+        raise PrivilegedRoleError(
+            "migrate connects as the owner of the database. Web, worker and admin commands "
+            f"connect as a member of {RUNTIME_GROUP}."
+        )
+    row = conn.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = %s", (RUNTIME_GROUP,)).fetchone()
+    if row is None:
+        raise PrivilegedRoleError(
+            f"The role {RUNTIME_GROUP} does not exist. Create it (NOLOGIN) before migrate."
         )

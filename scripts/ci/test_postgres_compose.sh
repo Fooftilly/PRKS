@@ -23,12 +23,17 @@ project="prkspg${GITHUB_RUN_ID:-$$}${GITHUB_RUN_ATTEMPT:-1}"
 port="${PRKS_PUBLISH_PORT:-18080}"
 
 password="$(openssl rand -hex 32)"
+owner_password="$(openssl rand -hex 32)"
 openssl rand -hex 32 > "$temp/db_admin_password"
+printf '%s\n' "$owner_password" > "$temp/db_owner_password"
 printf '%s\n' "$password" > "$temp/db_password"
+printf 'postgresql://prks_owner:%s@db:5432/prks\n' "$owner_password" > "$temp/owner_database_url"
 printf 'postgresql://prks:%s@db:5432/prks\n' "$password" > "$temp/database_url"
 mkdir -m 700 "$temp/data"
 export PRKS_DB_ADMIN_PASSWORD_FILE="$temp/db_admin_password"
+export PRKS_DB_OWNER_PASSWORD_FILE="$temp/db_owner_password"
 export PRKS_DB_PASSWORD_FILE="$temp/db_password"
+export PRKS_DB_OWNER_URL_FILE="$temp/owner_database_url"
 export PRKS_DB_URL_FILE="$temp/database_url"
 export PRKS_DATA_DIR="$temp/data"
 export PRKS_PUBLISH_PORT="$port"
@@ -70,7 +75,7 @@ pass() {
 
 query() {
   # As the superuser, over the bridge network with its secret, read inside the
-  # container: copies need CREATEDB, which the prks role has not.
+  # container: copies need CREATEDB, which no PRKS role has.
   "${compose[@]}" exec -T db sh -eu -c '
     PGPASSWORD="$(cat /run/secrets/prks_db_admin_password)"
     export PGPASSWORD
@@ -121,7 +126,10 @@ stale_start() {
   "${compose[@]}" run --rm --no-deps --entrypoint sh "$service" -c '
     copy=$1
     shift
-    PRKS_DATABASE_URL="$(sed "s#/prks\$#/$copy#" /run/secrets/prks_database_url)" \
+    # migrate holds only the owner URL secret; web and worker the runtime one.
+    secret=/run/secrets/prks_database_url
+    [ -r "$secret" ] || secret=/run/secrets/prks_owner_database_url
+    PRKS_DATABASE_URL="$(sed "s#/prks\$#/$copy#" "$secret")" \
     PRKS_DATABASE_URL_FILE= exec python /app/prks_app.py "$@"
   ' sh "$@"
 }
@@ -188,6 +196,12 @@ for service in web worker; do
   [[ "$secret" == yes ]] || fail "$service does not list the prks_database_url secret"
 done
 pass "volume at /var/lib/postgresql, no db host port, web and worker list the URL secret"
+for service in web worker; do
+  container=$("${compose[@]}" ps -q "$service")
+  owner_secret=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/run/secrets/prks_owner_database_url"}}yes{{end}}{{end}}' "$container")
+  [[ -z "$owner_secret" ]] || fail "$service holds the schema owner's URL secret"
+done
+pass "only migrate holds the schema owner's URL"
 
 # The bridge interface needs the password (never trust), and the cluster has
 # the builtin locale, which a restart never changes on an existing volume.
@@ -202,10 +216,20 @@ fi
 [[ "$(query "SELECT datlocprovider::text || '|' || datlocale FROM pg_database WHERE datname = current_database()")" \
    == "b|PG_UNICODE_FAST" ]] || fail "db does not use the builtin PG_UNICODE_FAST locale"
 pass "db refuses a wrong password; PostgreSQL 18 with the builtin locale"
-[[ "$(query "SELECT r.rolsuper OR r.rolbypassrls, pg_get_userbyid(d.datdba) FROM pg_roles r, pg_database d \
-            WHERE r.rolname = 'prks' AND d.datname = 'prks'")" == "f|prks" ]] \
-  || fail "PRKS's role is privileged or does not own the database"
-pass "PRKS connects as the database owner, which row-level security binds"
+[[ "$(query "SELECT bool_or(r.rolsuper OR r.rolbypassrls), pg_get_userbyid(d.datdba) FROM pg_roles r, pg_database d \
+            WHERE r.rolname IN ('prks', 'prks_owner') AND d.datname = 'prks' GROUP BY d.datdba")" == "f|prks_owner" ]] \
+  || fail "a PRKS role is privileged, or prks_owner does not own the database"
+pass "prks_owner owns the database; no PRKS role bypasses row-level security"
+
+as_runtime() {
+  # As prks, the role web and worker connect as, over the bridge network.
+  "${compose[@]}" exec -T db sh -eu -c '
+    PGPASSWORD="$(cat /run/secrets/prks_db_password)"
+    export PGPASSWORD
+    exec psql --no-psqlrc --tuples-only --no-align --set ON_ERROR_STOP=1 \
+      --username prks --dbname prks --host db --command "$1"
+  ' sh "$1"
+}
 
 # migrate applied the schema and left the root alone: nothing is set up yet.
 [[ "$(query "SELECT count(*) FROM prks.instance")" == 0 ]] || fail "an instance row before setup"
@@ -213,6 +237,15 @@ wait_for 60 "web to bind the new root" test -f "$temp/data/prks-root.json"
 [[ "$(readyz)" != 200 ]] || fail "web is ready before setup"
 "${compose[@]}" ps --status running --services | grep -qx worker || fail "the worker is not waiting"
 pass "first run: schema applied, root bound by web, web not ready and worker waiting before setup"
+for statement in "ALTER TABLE prks.works NO FORCE ROW LEVEL SECURITY" \
+                 "ALTER TABLE prks.works DISABLE ROW LEVEL SECURITY" \
+                 "CREATE TABLE prks.probe (x int)" "CREATE SCHEMA probe" \
+                 "DELETE FROM prks.schema_migrations"; do
+  if as_runtime "$statement" >/dev/null 2>&1; then
+    fail "the runtime role could run: $statement"
+  fi
+done
+pass "the runtime role cannot turn off row-level security, change the schema or its ledger"
 
 # --- setup -------------------------------------------------------------------------
 
@@ -249,7 +282,7 @@ pass "migrate runs and bumps under the shared lease while web and worker hold it
 # --- restart; a copy taken before it is refused afterwards --------------------------
 
 "${compose[@]}" stop web worker
-query "CREATE DATABASE prks_copy TEMPLATE prks OWNER prks" >/dev/null
+query "CREATE DATABASE prks_copy TEMPLATE prks OWNER prks_owner" >/dev/null
 "${compose[@]}" down
 "${compose[@]}" up --detach
 # migrate, web and worker each bump once.
@@ -274,7 +307,7 @@ pass "restart of web and worker alone bumps database and marker (generation 12)"
 # A copy taken before the interrupted bump. web and worker come back without
 # migrate (`compose start` would also start the finished migrate again).
 "${compose[@]}" stop web worker
-query "CREATE DATABASE prks_before_bump TEMPLATE prks OWNER prks" >/dev/null
+query "CREATE DATABASE prks_before_bump TEMPLATE prks OWNER prks_owner" >/dev/null
 "${compose[@]}" up --detach --no-deps web worker
 wait_settled 14
 

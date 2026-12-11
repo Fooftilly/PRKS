@@ -164,12 +164,14 @@ class PolicySchemaTests(PostgresTestCase):
                     self.assertEqual(
                         policies, [("library_isolation", "*", True, True, POLICY, POLICY)])
 
-    def test_the_owner_role_is_bound_by_the_policies(self) -> None:
+    def test_the_policies_bind_the_runtime_role_and_the_owner(self) -> None:
+        # FORCE binds the owner; the runtime role owns nothing (#1789).
         with self.connect() as conn:
             row = conn.execute(
-                "SELECT r.rolsuper, r.rolbypassrls, c.relowner = r.oid FROM pg_roles r, pg_class c "
+                "SELECT r.rolsuper, r.rolbypassrls, c.relowner = r.oid, o.rolsuper, o.rolbypassrls "
+                "FROM pg_roles r, pg_class c JOIN pg_roles o ON o.oid = c.relowner "
                 "WHERE r.rolname = current_user AND c.oid = 'prks.works'::regclass").fetchone()
-        self.assertEqual(row, (False, False, True))
+        self.assertEqual(row, (False, False, False, False, False))
 
 
 class LibraryIsolationTests(ScopeTestCase):

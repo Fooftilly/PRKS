@@ -245,6 +245,9 @@ class DockerRuntimeSmokeTests(unittest.TestCase):
             # PostgreSQL is the only backend (PG-C2 #641): a private database,
             # an operator's first-run setup and a signed-in catalogue read.
             '--env PRKS_DATABASE_URL="postgresql://prks:${db_secret}@db:5432/prks"',
+            # migrate applies the schema as its owner; serve only verifies it (#1789).
+            '--env PRKS_DATABASE_URL="postgresql://prks_owner:${owner_secret_db}@db:5432/prks"',
+            '"$image" migrate',
             "--tmpfs /var/lib/postgresql:rw,size=256m",
             'docker network rm "$network"',
             '"${admin[@]}" issue-token --root /data',

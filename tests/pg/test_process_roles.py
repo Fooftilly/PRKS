@@ -32,7 +32,7 @@ class MigrateRoleTests(RootPairingTestCase):
         kwargs.setdefault("testing", True)
         code = process_roles.run_migrate(
             root=root,
-            environ={"PRKS_DATABASE_URL": self.harness.conninfo(name)},
+            environ={"PRKS_DATABASE_URL": self.harness.owner_conninfo(name)},
             stdout=out,
             stderr=err,
             **kwargs,
@@ -203,7 +203,7 @@ class CommandLineTests(RootPairingTestCase):
         root = self.new_root()
         self.bootstrap(name, root)
         self.close(name)
-        proc = self.prks_app("migrate", "--testing", "--storage-root", root, conninfo=self.harness.conninfo(name))
+        proc = self.prks_app("migrate", "--testing", "--storage-root", root, conninfo=self.harness.owner_conninfo(name))
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("start generation 2", proc.stdout)
         self.assertNotIn(self.harness.conninfo(name), proc.stdout + proc.stderr)
@@ -215,7 +215,7 @@ class CommandLineTests(RootPairingTestCase):
         self.bootstrap(name, root)
         self.close(name)
         other = self.new_root("other")
-        proc = self.prks_app("migrate", "--testing", "--storage-root", other, conninfo=self.harness.conninfo(name))
+        proc = self.prks_app("migrate", "--testing", "--storage-root", other, conninfo=self.harness.owner_conninfo(name))
         self.assertEqual(proc.returncode, 1, proc.stderr)
         self.assertIn("refused to start", proc.stderr)
         self.assertNotIn(other, proc.stderr)

@@ -3,7 +3,7 @@
 ``PRKS_TEST_DATABASE_URL`` names a disposable PostgreSQL 18 server through its
 ``postgres`` maintenance database (``scripts/test-postgres`` provides one).
 The harness never runs anything in that database except catalog reads and
-``CREATE``/``COMMENT ON``/``DROP DATABASE``. Tests only ever receive
+``CREATE``/``COMMENT ON``/``GRANT``/``DROP`` of its own databases and roles. Tests only ever receive
 connection strings for databases this harness created in this run.
 
 Ownership is marked with ``COMMENT ON DATABASE`` (``prks-test-harness:<run>``).
@@ -17,9 +17,13 @@ The harness refuses:
 - any database name that already exists (it never adopts or reuses one);
 - handing out, cloning or dropping a database whose marker is not this run's.
 
-Each run creates one ``NOSUPERUSER NOBYPASSRLS`` login role that owns every
-database of the run, and tests connect as it, so row-level security binds
-them as it binds PRKS (§9.4); the role is dropped with the run's databases.
+Each run creates two ``NOSUPERUSER NOBYPASSRLS`` login roles, as a deployment
+has (§9.4): an owner that owns every database of the run and applies the
+schema (:meth:`PostgresHarness.owner_conninfo`), and a runtime role, a member
+of the shared ``NOLOGIN`` group ``prks_runtime``, that tests and the code
+under test connect as (:meth:`PostgresHarness.conninfo`). Row-level security
+binds both. Only the two roles get ``CONNECT`` on the run's databases. The
+roles are dropped with the run's databases; the group stays for other runs.
 
 Every database uses the builtin ``PG_UNICODE_FAST`` locale (§8.2). Each run
 creates ``prks_test_<run>_template`` once, migrated from
@@ -41,6 +45,8 @@ from typing import Any, LiteralString
 import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+from backend.db.library_isolation import RUNTIME_GROUP
 
 ENV_TEST_DATABASE_URL = "PRKS_TEST_DATABASE_URL"
 MAINTENANCE_DATABASE = "postgres"
@@ -82,6 +88,12 @@ def fixture_rows(db: Any, query: Any, params: Any = None) -> list[Any]:
     return db.command(run)
 
 
+def owner_execute(harness: "PostgresHarness", name: str, statement: Any) -> None:
+    """Run fixture DDL in ``name`` as its owner, in instance scope (the runtime role cannot)."""
+    with psycopg.connect(harness.fixture_conninfo(name), autocommit=True) as conn:
+        conn.execute(statement)
+
+
 def compose(*parts: sql.Composable) -> sql.Composed:
     """One statement from SQL keywords and psycopg-quoted identifiers/literals."""
     return sql.Composed(list(parts))
@@ -120,6 +132,8 @@ class PostgresHarness:
         self._template: str | None = None
         self.owner = f"{DATABASE_PREFIX}{self.run_id}_owner"
         self._owner_password = secrets.token_hex(16)
+        self.runtime = f"{DATABASE_PREFIX}{self.run_id}_app"
+        self._runtime_password = secrets.token_hex(16)
         self._owner_created = False
         with self._admin() as conn:
             row = conn.execute("SELECT current_setting('server_version_num')::int").fetchone()
@@ -131,13 +145,26 @@ class PostgresHarness:
             if self._owner_created:
                 return
             with self._admin() as conn:
-                if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (self.owner,)).fetchone():
-                    raise HarnessRefusal("refusing to use a pre-existing role")
+                for role in (self.owner, self.runtime):
+                    if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone():
+                        raise HarnessRefusal("refusing to use a pre-existing role")
+                try:
+                    conn.execute(compose(sql.SQL("CREATE ROLE "), sql.Identifier(RUNTIME_GROUP), sql.SQL(" NOLOGIN")))
+                except psycopg.errors.DuplicateObject:
+                    pass  # created by an earlier or parallel run
                 conn.execute(
                     compose(
                         sql.SQL("CREATE ROLE "), sql.Identifier(self.owner),
                         sql.SQL(" LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD "),
                         sql.Literal(self._owner_password),
+                    )
+                )
+                conn.execute(
+                    compose(
+                        sql.SQL("CREATE ROLE "), sql.Identifier(self.runtime),
+                        sql.SQL(" LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE IN ROLE "),
+                        sql.Identifier(RUNTIME_GROUP), sql.SQL(" PASSWORD "),
+                        sql.Literal(self._runtime_password),
                     )
                 )
             self._owner_created = True
@@ -215,6 +242,10 @@ class PostgresHarness:
                     sql.SQL(" IS "), sql.Literal(self.marker),
                 )
             )
+            conn.execute(compose(sql.SQL("REVOKE CONNECT, TEMPORARY ON DATABASE "), sql.Identifier(name),
+                                 sql.SQL(" FROM PUBLIC")))
+            conn.execute(compose(sql.SQL("GRANT CONNECT, TEMPORARY ON DATABASE "), sql.Identifier(name),
+                                 sql.SQL(" TO "), sql.Identifier(self.runtime)))
 
     def template(self) -> str:
         """The run's template database, created on first use."""
@@ -226,7 +257,7 @@ class PostgresHarness:
         self._create(name, "template0")
         from backend.db.migrate import migrate
 
-        migrate(self.conninfo(name))
+        migrate(self.owner_conninfo(name))
         with self._lock:
             self._template = name
         return name
@@ -254,16 +285,24 @@ class PostgresHarness:
         return name
 
     def conninfo(self, name: str) -> str:
-        """Connection string for a database this run owns, as the run's owner role."""
+        """Connection string for a database this run owns, as the run's runtime role."""
+        self.verify_owned(name)
+        return make_conninfo(
+            self._admin_conninfo, dbname=name, user=self.runtime, password=self._runtime_password
+        )
+
+    def owner_conninfo(self, name: str) -> str:
+        """As :meth:`conninfo`, as the run's owner role: the schema runner's connection."""
         self.verify_owned(name)
         return make_conninfo(
             self._admin_conninfo, dbname=name, user=self.owner, password=self._owner_password
         )
 
     def fixture_conninfo(self, name: str) -> str:
-        """As :meth:`conninfo`, in instance scope for the whole session: fixture setup and
-        inspection only, never a connection the code under test uses."""
-        return make_conninfo(self.conninfo(name), options="-c prks.scope=instance")
+        """As :meth:`owner_conninfo`, in instance scope for the whole session: fixture setup
+        (fault triggers, ledger edits) and inspection only, never a connection the code
+        under test uses."""
+        return make_conninfo(self.owner_conninfo(name), options="-c prks.scope=instance")
 
     def drop_database(self, name: str) -> None:
         self.verify_owned(name)
@@ -301,7 +340,8 @@ class PostgresHarness:
             owner_created, self._owner_created = self._owner_created, False
         if owner_created and not self._created:
             with self._admin() as conn:
-                conn.execute(compose(sql.SQL("DROP ROLE IF EXISTS "), sql.Identifier(self.owner)))
+                for role in (self.runtime, self.owner):
+                    conn.execute(compose(sql.SQL("DROP ROLE IF EXISTS "), sql.Identifier(role)))
 
 
 _HARNESS: PostgresHarness | None = None

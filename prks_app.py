@@ -144,8 +144,8 @@ def open_storage(config, *, paired=False):
 def prepare_identity(args, config, environ=None):
     """``(database, settings)`` of this web process.
 
-    Checks the authentication settings, opens the pool and applies or
-    verifies the schema (``PRKS_MIGRATE_ON_START``), all before the storage
+    Checks the authentication settings, opens the pool and verifies the
+    schema (:func:`schema_on_start`), all before the storage
     root is touched; :func:`start_identity` then runs the start check once
     the root is open. A ``--testing`` process defaults ``PRKS_AUTH`` to
     ``loopback-owner`` and the database to the ``scripts/dev-postgres``
@@ -155,7 +155,7 @@ def prepare_identity(args, config, environ=None):
     """
     env = os.environ if environ is None else environ
     from backend.web.settings import tls_configured
-    from backend.db.config import load_database_config, with_testing_default
+    from backend.db.config import load_database_config, testing_owner_conninfo, with_testing_default
     from backend.db.database import Database
     from backend.db.errors import DatabaseConfigError
     from backend.domain.identity.login_limiter import LimiterConfigError
@@ -165,6 +165,11 @@ def prepare_identity(args, config, environ=None):
     testing = config.mode == "testing" and bool(args.testing)
     if testing:
         env = with_testing_default(env)
+    try:
+        owner_conninfo = testing_owner_conninfo(env) if testing else None
+    except DatabaseConfigError as exc:
+        print(f"PRKS cannot start: {exc.message}", file=sys.stderr)
+        raise SystemExit(2) from None
     try:
         settings = settings_from_env(
             env, testing=testing, host=args.host, tls=tls_configured(env), parse_origin=parse_request_origin,
@@ -181,8 +186,10 @@ def prepare_identity(args, config, environ=None):
         # A testing root never meets a real Library: prove the database is a
         # testing one before the schema step or a bootstrap writes to it.
         refuse_untested_database(db_config.conninfo)
+        if owner_conninfo is not None:
+            refuse_untested_database(owner_conninfo)
     db = Database(db_config)
-    migrate_on_start(db, env, testing=testing)
+    schema_on_start(db, owner_conninfo, testing=testing)
     return db, settings
 
 
@@ -191,27 +198,29 @@ def reset_testing_instance(config, environ=None):
 
     Returns when the instance was reset, so the start that follows applies the
     schema and sets the instance up as on a first start; exits 1 when the
-    person cancels and 2 on any refusal (``backend.runtime.testing_reset``). With
-    ``PRKS_MIGRATE_ON_START=0`` the start would refuse the emptied database,
-    so the reset is refused before anything is deleted.
+    person cancels and 2 on any refusal (``backend.runtime.testing_reset``).
+    Dropping the schemas needs the owner connection; without one the start
+    could not apply the schema again, so the reset is refused before anything
+    is deleted.
     """
-    from backend.db.config import load_database_config
+    from backend.db.config import testing_owner_conninfo
     from backend.db.errors import DatabaseConfigError
     from backend.runtime.testing_reset import main_reset
 
     env = os.environ if environ is None else environ
-    if _migrate_on_start_value(env) != "1":
-        print(
-            "PRKS did not reset the testing instance: --reset-db starts PRKS on the emptied "
-            "database, which needs PRKS_MIGRATE_ON_START unset or 1. Nothing was deleted.",
-            file=sys.stderr,
-        )
-        raise SystemExit(2)
     try:
-        conninfo = load_database_config(env, role="web").conninfo
+        conninfo = testing_owner_conninfo(env)
     except DatabaseConfigError as exc:
         print(f"PRKS cannot start: {exc.message}", file=sys.stderr)
         raise SystemExit(2) from None
+    if conninfo is None:
+        print(
+            "PRKS did not reset the testing instance: --reset-db drops the schema as the database "
+            "owner. With PRKS_DATABASE_URL set, set PRKS_TESTING_OWNER_DATABASE_URL to the owner of "
+            "that database. Nothing was deleted.",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
     main_reset(conninfo, config.root)
 
 
@@ -431,41 +440,28 @@ def refuse_sqlite_catalogue(library_database, bound_root):
 RECREATE_REASONS = frozenset({"newer_schema", "unknown_schema_file", "schema_file_changed", "out_of_order"})
 
 
-def _migrate_on_start_value(environ):
-    """``PRKS_MIGRATE_ON_START`` as a start reads it: unset or blank is ``1``."""
-    return (environ.get("PRKS_MIGRATE_ON_START") or "").strip() or "1"
+def schema_on_start(db, owner_conninfo, *, testing=False):
+    """Verify the schema before serving (§4.4): web never applies it.
 
-
-def migrate_on_start(db, environ, *, testing=False):
-    """``PRKS_MIGRATE_ON_START`` (§4.4): unset or ``1`` applies the schema here, ``0`` leaves it to ``migrate``.
-
-    With ``0`` the schema is still verified: a web process never starts on a
-    schema other than its code's (§12.3).
-
-    Compose sets ``0``: its one-shot ``migrate`` service is the only runner.
-    The schema work never touches the root; the start check runs after it.
+    ``prks_app.py migrate`` applies the schema as the database owner; web
+    connects as a runtime role and refuses an owner (§9.4). A ``--testing``
+    process first applies it through ``owner_conninfo``
+    (:func:`backend.db.config.testing_owner_conninfo`), when it has one.
     Any refusal exits with status 2.
     """
     from backend.db.migrate import MigrationError, migrate, verify_schema
 
-    value = _migrate_on_start_value(environ)
-    if value not in ("0", "1"):
-        db.close()
-        print("PRKS cannot start: PRKS_MIGRATE_ON_START must be 0 or 1.", file=sys.stderr)
-        raise SystemExit(2)
     try:
-        if value == "0":
-            # The migrate role ran; this process still refuses a schema that
-            # is not exactly its code's (pending, newer or changed files).
-            verify_schema(db.config.conninfo)
-        else:
-            migrate(db.config.conninfo)
+        if owner_conninfo is not None:
+            migrate(owner_conninfo)
+        verify_schema(db.config.conninfo)
     except MigrationError as exc:
         db.close()
         message = exc.message
-        if testing and exc.reason == "database_unavailable":
+        reason = exc.reason
+        if testing and reason == "database_unavailable":
             message += " For --testing, start the local database with scripts/dev-postgres."
-        if testing and exc.reason in RECREATE_REASONS:
+        if testing and reason in RECREATE_REASONS:
             message += (
                 " For --testing, run prks_app.py --testing --reset-db to delete this testing "
                 "instance and start on a new, empty one."
@@ -555,9 +551,24 @@ def run_role(role, argv):
     root = os.path.realpath(config.root)
     testing = config.mode == "testing"
     if testing:
-        from backend.db.config import load_database_config
+        from backend.db.config import (
+            ENV_DATABASE_URL,
+            ENV_DATABASE_URL_FILE,
+            load_database_config,
+            testing_owner_conninfo,
+        )
         from backend.db.errors import DatabaseConfigError
 
+        if role == "migrate":
+            # migrate connects as the owner; a testing process names it apart.
+            try:
+                owner = testing_owner_conninfo(os.environ)
+            except DatabaseConfigError as exc:
+                print(f"migrate: {exc.message}", file=sys.stderr)
+                return 2
+            if owner is not None:
+                os.environ.pop(ENV_DATABASE_URL_FILE, None)
+                os.environ[ENV_DATABASE_URL] = owner
         try:
             conninfo = load_database_config(os.environ, role="web").conninfo
         except DatabaseConfigError:

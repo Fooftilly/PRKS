@@ -14,10 +14,10 @@ Set in the host's environment, Compose `.env` or a secret file, by whoever runs 
 | --- | --- | --- | --- | --- |
 | `PRKS_STORAGE` | `serve`, `migrate`, `worker` | data/ (testing: data_testing/) | no | The data root: managed PDFs, portraits, thumbnails and the root marker. |
 | `PRKS_CONFIG_FILE` | `serve`, `migrate`, `worker`, `admin` | the platform configuration directory | no | Path of the bootstrap configuration file; its directory also holds the bootstrap-token file. Ignored in testing mode. |
-| `PRKS_DATABASE_URL` | `serve`, `migrate`, `worker`, `admin` | none (testing: the scripts/dev-postgres server) | yes | PostgreSQL connection string. Set this or PRKS_DATABASE_URL_FILE. |
+| `PRKS_DATABASE_URL` | `serve`, `migrate`, `worker`, `admin` | none (testing: the scripts/dev-postgres server) | yes | PostgreSQL connection string. Set this or PRKS_DATABASE_URL_FILE. migrate connects as the schema owner; serve, worker and admin as a member of prks_runtime. |
 | `PRKS_DATABASE_URL_FILE` | `serve`, `migrate`, `worker`, `admin` | unset | no | File holding the connection string (a Compose secret). Preferred. |
 | `PRKS_DB_POOL_MAX` | `serve`, `migrate` | 10 | no | Largest connection pool of the web process and of migrate. |
-| `PRKS_MIGRATE_ON_START` | `serve` | 1 | no | 1 applies the schema at start; 0 leaves it to migrate and only verifies it. |
+| `PRKS_TESTING_OWNER_DATABASE_URL` | `serve`, `migrate` | none (with the default database: its owner on the scripts/dev-postgres server) | yes | --testing only: the schema owner's connection string, with which serve applies the schema and --reset-db empties the database. |
 | `PRKS_AUTH` | `serve` | session (testing: loopback-owner) | no | session (password sign-in) or loopback-owner (testing on loopback only). |
 | `PRKS_EMBEDDED_WORKER` | `serve` | 1 | no | 1 runs a job worker inside the web process; 0 leaves jobs to a worker. |
 | `PRKS_HTTP_THREADS` | `serve` | 16 | no | Requests that run PRKS work at the same time, 1 to 256. |
@@ -58,8 +58,10 @@ Read by `docker-compose.yml` itself; `.env.example` lists them. Never put a pass
 | `GID` | 1000 | Host group the PRKS containers run as. |
 | `PRKS_DATA_DIR` | ./data | Host directory mounted at /data as the data root. |
 | `PRKS_DB_ADMIN_PASSWORD_FILE` | ./secrets/db_admin_password | Owner-only file with the PostgreSQL superuser's password (db only; never PRKS's). |
-| `PRKS_DB_PASSWORD_FILE` | ./secrets/db_password | Owner-only file with the password of the prks role PRKS connects as (db only). |
-| `PRKS_DB_URL_FILE` | ./secrets/database_url | Owner-only file with the database URL (the prks_database_url secret). |
+| `PRKS_DB_OWNER_PASSWORD_FILE` | ./secrets/db_owner_password | Owner-only file with the password of prks_owner, the schema owner migrate connects as (db only). |
+| `PRKS_DB_PASSWORD_FILE` | ./secrets/db_password | Owner-only file with the password of prks, the runtime role web and worker connect as (db only). |
+| `PRKS_DB_OWNER_URL_FILE` | ./secrets/owner_database_url | Owner-only file with the schema owner's database URL (the prks_owner_database_url secret, migrate only). |
+| `PRKS_DB_URL_FILE` | ./secrets/database_url | Owner-only file with the runtime role's database URL (the prks_database_url secret, web and worker). |
 | `PRKS_PUBLISH_HOST` | 127.0.0.1 | Host address the web port is published on. |
 | `PRKS_PUBLISH_PORT` | 8080 | Host port the web port is published on. |
 | `PRKS_TLS_DIR` | ./secrets/tls | Host directory with cert.pem and key.pem; web serves HTTPS from them. |

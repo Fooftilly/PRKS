@@ -20,7 +20,7 @@ from backend.db.database import Database
 from backend.domain.identity import login as login_module
 from backend.domain.identity import passwords
 from backend.domain.identity.login_limiter import ClientAddress
-from tests.pg.harness import PostgresHarness, get_harness, instance_scope
+from tests.pg.harness import PostgresHarness, get_harness, instance_scope, owner_execute
 
 PASSWORD = "a long enough passphrase"
 CLIENT = ClientAddress.resolve("192.0.2.10")
@@ -122,6 +122,10 @@ class IdentityTestCase(unittest.TestCase):
         )
         self.addCleanup(db.close)
         return db
+
+    def owner_sql(self, statement: Any) -> None:
+        """Fixture DDL the runtime role cannot run."""
+        owner_execute(self.harness, self.name, statement)
 
     def run_sql(self, query: str, params: Any = None) -> list[dict[str, Any]]:
         def run(tx: Any) -> list[dict[str, Any]]:

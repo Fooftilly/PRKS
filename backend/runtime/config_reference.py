@@ -138,15 +138,18 @@ SETTINGS: tuple[Setting, ...] = (
             "the bootstrap-token file. Ignored in testing mode.",
             "the platform configuration directory", ("serve", "migrate", "worker", "admin"),
             owner="backend.storage.resolver", host_path=True),
-    Setting("PRKS_DATABASE_URL", _D, "PostgreSQL connection string. Set this or PRKS_DATABASE_URL_FILE.",
+    Setting("PRKS_DATABASE_URL", _D, "PostgreSQL connection string. Set this or PRKS_DATABASE_URL_FILE. migrate "
+            "connects as the schema owner; serve, worker and admin as a member of prks_runtime.",
             "none (testing: the scripts/dev-postgres server)", _ALL_ROLES, secret=True,
             owner="backend.db.config"),
     Setting("PRKS_DATABASE_URL_FILE", _D, "File holding the connection string (a Compose secret). Preferred.",
             "unset", _ALL_ROLES, owner="backend.db.config", host_path=True),
     Setting("PRKS_DB_POOL_MAX", _D, "Largest connection pool of the web process and of migrate.",
             "10", ("serve", "migrate"), owner="backend.db.config"),
-    Setting("PRKS_MIGRATE_ON_START", _D, "1 applies the schema at start; 0 leaves it to migrate and only verifies it.",
-            "1", ("serve",), check=zero_or_one, owner="prks_app"),
+    Setting("PRKS_TESTING_OWNER_DATABASE_URL", _D, "--testing only: the schema owner's connection string, "
+            "with which serve applies the schema and --reset-db empties the database.",
+            "none (with the default database: its owner on the scripts/dev-postgres server)", ("serve", "migrate"),
+            secret=True, owner="backend.db.config"),
     # --- web server and sign-in -------------------------------------------------------
     Setting("PRKS_AUTH", _D, "session (password sign-in) or loopback-owner (testing on loopback only).",
             "session (testing: loopback-owner)", ("serve",), owner="backend.domain.identity.web_start"),
@@ -218,10 +221,14 @@ SETTINGS: tuple[Setting, ...] = (
             ("compose",)),
     Setting("PRKS_DB_ADMIN_PASSWORD_FILE", Scope.COMPOSE, "Owner-only file with the PostgreSQL superuser's "
             "password (db only; never PRKS's).", "./secrets/db_admin_password", ("compose",)),
-    Setting("PRKS_DB_PASSWORD_FILE", Scope.COMPOSE, "Owner-only file with the password of the prks role PRKS "
-            "connects as (db only).", "./secrets/db_password", ("compose",)),
-    Setting("PRKS_DB_URL_FILE", Scope.COMPOSE, "Owner-only file with the database URL (the prks_database_url "
-            "secret).", "./secrets/database_url", ("compose",)),
+    Setting("PRKS_DB_OWNER_PASSWORD_FILE", Scope.COMPOSE, "Owner-only file with the password of prks_owner, "
+            "the schema owner migrate connects as (db only).", "./secrets/db_owner_password", ("compose",)),
+    Setting("PRKS_DB_PASSWORD_FILE", Scope.COMPOSE, "Owner-only file with the password of prks, the runtime "
+            "role web and worker connect as (db only).", "./secrets/db_password", ("compose",)),
+    Setting("PRKS_DB_OWNER_URL_FILE", Scope.COMPOSE, "Owner-only file with the schema owner's database URL "
+            "(the prks_owner_database_url secret, migrate only).", "./secrets/owner_database_url", ("compose",)),
+    Setting("PRKS_DB_URL_FILE", Scope.COMPOSE, "Owner-only file with the runtime role's database URL (the "
+            "prks_database_url secret, web and worker).", "./secrets/database_url", ("compose",)),
     Setting("PRKS_PUBLISH_HOST", Scope.COMPOSE, "Host address the web port is published on.", "127.0.0.1",
             ("compose",)),
     Setting("PRKS_PUBLISH_PORT", Scope.COMPOSE, "Host port the web port is published on.", "8080", ("compose",)),
