@@ -34,10 +34,11 @@ let mounted = true
 onBeforeUnmount(() => { mounted = false })
 
 async function save(id: string, edit: Parameters<ProcessingQueue['save']>[1], thenImport: boolean): Promise<void> {
-  if (!await props.queue.save(id, edit) || !thenImport) return
+  const revision = await props.queue.save(id, edit)
+  if (revision === null || !thenImport) return
   // Let the card reconcile its revision first. importOne refuses newer, unsaved edits.
   await nextTick()
-  if (mounted && state.items.some((item) => item.id === id)) await props.queue.importOne(id)
+  if (mounted && state.items.some((item) => item.id === id)) await props.queue.importOne(id, revision)
 }
 
 function pick(): void {

@@ -67,7 +67,15 @@ const matches = computed(() => {
       if (control && entries.some((entry) => entry.field === control)) continue
       entries.push({ id, section, label, target: control ? document.getElementById(control) : node, field: '' })
     }
-    return entries.filter(({ label }) => label.toLocaleLowerCase().includes(query))
+    const results = entries.filter(({ label }) => label.toLocaleLowerCase().includes(query))
+    if (id === 'general') {
+      const label = t('settings.general.appearance')
+      const target = panel?.querySelector<HTMLElement>('.prks-theme-picker [aria-pressed="true"]')
+      if (target && [label, t('settings.general.chooseTheme')].some((text) => text.toLocaleLowerCase().includes(query))) {
+        results.push({ id, section, label, target, field: '' })
+      }
+    }
+    return results
   })
 })
 

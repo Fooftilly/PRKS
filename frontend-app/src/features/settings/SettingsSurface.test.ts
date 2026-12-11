@@ -143,6 +143,28 @@ describe('Settings surface', () => {
     expect(settingsActiveCategory.value).toBe('account')
   })
 
+  it.each(['Appearance', 'theme'])('finds %s and focuses the active theme without applying it', async (query) => {
+    installMatchMedia(true)
+    vi.stubGlobal('prksReadStoredTheme', () => 'dark')
+    const commit = vi.fn()
+    vi.stubGlobal('prksCommitTheme', commit)
+    mountSurface()
+    activateSettingsCategory('reading')
+    await nextTick()
+    const search = document.querySelector<HTMLInputElement>('.prks-settings-search input')!
+    search.value = query
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    const match = document.querySelector<HTMLButtonElement>('.prks-settings-results button')!
+    expect(match.textContent).toContain('Appearance')
+    match.click()
+    await nextTick()
+    expect(settingsActiveCategory.value).toBe('general')
+    expect(document.activeElement).toBe(document.querySelector('[data-prks-theme="dark"]'))
+    expect(document.activeElement?.getAttribute('aria-pressed')).toBe('true')
+    expect(commit).not.toHaveBeenCalled()
+  })
+
   it('finds an inactive preference without changing it or remounting the backup panel', async () => {
     installMatchMedia(true)
     mountSurface()

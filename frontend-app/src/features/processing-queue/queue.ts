@@ -40,7 +40,7 @@ export interface ProcessingQueueApi {
   upload(file: File, key: string, onProgress: (sent: number, total: number) => void): Promise<ProcessingItemUploaded>
   update(id: string, revision: number, edit: ProcessingItemEdit): Promise<ProcessingItem>
   remove(id: string): Promise<ProcessingItem>
-  importOne(id: string): Promise<ProcessingItemImported>
+  importOne(id: string, choice?: { revision: number }): Promise<ProcessingItemImported>
   importMany(ids: readonly string[]): Promise<ProcessingImportResult[]>
 }
 
@@ -326,14 +326,14 @@ export class ProcessingQueue {
     }
   }
 
-  /** Save the draft at the painted revision. True when it saved. */
-  async save(id: string, edit: ProcessingItemEdit): Promise<boolean> {
+  /** Save the draft at the painted revision. Return the revision acknowledged by this write. */
+  async save(id: string, edit: ProcessingItemEdit): Promise<number | null> {
     const item = this.state.items.find((one) => one.id === id)
-    if (!item) return false
+    if (!item) return null
     const updated = await this.act(id, SAVE_FAILURE, () => this.api.update(id, item.revision, edit))
-    if (!updated) return false
+    if (!updated) return null
     this.place(updated)
-    return true
+    return updated.revision
   }
 
   async remove(id: string): Promise<void> {
@@ -343,7 +343,7 @@ export class ProcessingQueue {
     this.count()
   }
 
-  async importOne(id: string): Promise<void> {
+  async importOne(id: string, revision?: number): Promise<void> {
     const filename = this.state.items.find((one) => one.id === id)?.original_filename ?? ''
     // The server imports the saved draft; never discard edits typed while saving.
     if (this.state.dirty.has(id)) return
@@ -351,7 +351,9 @@ export class ProcessingQueue {
     // the draft is locked from the moment the import is sent.
     const done = await this.act(id, IMPORT_FAILURE, () => {
       this.state.importing.add(id)
-      return this.api.importOne(id).finally(() => {
+      // Only Save and import is bound to a particular write across tabs.
+      const request = revision === undefined ? this.api.importOne(id) : this.api.importOne(id, { revision })
+      return request.finally(() => {
         this.state.importing.delete(id)
         markImportSent()
       })
