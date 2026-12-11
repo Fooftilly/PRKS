@@ -33,7 +33,7 @@ TIMEOUT_SECONDS = 30.0
 _RULES_NAME = "rules.json"
 
 
-class PageLabelsUnavailable(Exception):
+class PageLabelsUnavailable(restricted_process.ProcessingUnavailable):
     """PyMuPDF cannot be imported, or the host cannot confine it."""
 
 

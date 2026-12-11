@@ -49,7 +49,6 @@ from backend.web.upload_body import MAX_PDF_BYTES, PdfHeadRefused, TimedBody, Up
 
 
 _SAFE_FLOAT = 2 ** 53
-PDF_READER_UNAVAILABLE = "PDF_READER_UNAVAILABLE"
 
 
 def _whole(value: Any) -> Optional[int]:
@@ -141,8 +140,6 @@ def post_pdf(req: Request) -> Response:
     from backend.domain.objects.ingest import PdfBodyRefused, pdf_body_writer
     from backend.domain.page_labels.rules import PageLabelsRefused
     from backend.pdf.pdf_materialization import STALE_CODE
-    from backend.pdf.pdf_text import PDFTextExtractorBusy, PDFTextExtractorUnavailable
-    from backend.web.dispatch import document_processing_busy
 
     query = parse_qs(req.query_string, keep_blank_values=True)
     claimed_set_rev, well_formed = _claimed_revision(query)
@@ -181,11 +178,6 @@ def post_pdf(req: Request) -> Response:
         return json_response(req, 404, {"error": "Work has no managed PDF"})
     except PageLabelsRefused as e:
         return json_response(req, 400, {"error": str(e), "code": e.code})
-    except PDFTextExtractorBusy:
-        return document_processing_busy(req)
-    except PDFTextExtractorUnavailable:
-        return json_response(req, 503, {"error": "This server cannot read the PDF to check its annotations.",
-                                        "code": PDF_READER_UNAVAILABLE})
     except ValueError as e:
         if str(e) == STALE_CODE:
             return json_response(req, 409, stale_materialization_body(
@@ -280,8 +272,7 @@ ROUTES = (
          415: error("Not sent as application/pdf (unsupported_media_type), or the body does not start with "
                     "%PDF- (PDF_NOT_A_PDF)."),
          503: error("The Work is unchanged: no document child could start in time (DOCUMENT_PROCESSING_BUSY, "
-                    "with Retry-After), or this server cannot read PDFs to check the annotations they hold "
-                    "(PDF_READER_UNAVAILABLE).")},
+                    "with Retry-After), or this server cannot read documents (DOCUMENT_PROCESSING_UNAVAILABLE).")},
         request=body(BINARY, media_type=PDF),
         params=(Param("materialized_annotation_set_revision", schema={"type": "integer", "minimum": 0},
                       description="The set revision the bytes render: they are the viewer's annotated PDF. "

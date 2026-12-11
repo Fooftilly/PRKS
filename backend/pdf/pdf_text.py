@@ -36,7 +36,7 @@ MAX_ANNOTATION_NAMES_BYTES = 16 * 1024 * 1024
 MAX_ANNOTATION_NAME_CHARS = 200  # keep equal to annotations.rules.MAX_ANNOTATION_ID_CHARS
 
 
-class PDFTextExtractorUnavailable(Exception):
+class PDFTextExtractorUnavailable(restricted_process.ProcessingUnavailable):
     """PyMuPDF cannot be imported; extraction is globally unavailable."""
 
 
