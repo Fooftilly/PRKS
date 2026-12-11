@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * The shipped catch-up (works-pdf.js) counts itself as waiting from its call
+ * The shipped catch-up (pdf-annotation-catch-up.js) counts itself as waiting from its call
  * until it tries to take the gate. E2E settle checks read the count, so a
  * catch-up queued behind a materialization must not look settled in the
  * moment between that materialization's end and its own gate.
@@ -19,7 +19,7 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
 
 function shippedCatchUp() {
     const source = fs.readFileSync(
-        path.join(__dirname, '../../frontend/js/components/works-pdf.js'), 'utf8');
+        path.join(__dirname, '../../frontend/js/pdf-annotation-catch-up.js'), 'utf8');
     const marker = 'function noteCatchUpWaiting(';
     const at = source.indexOf(marker);
     assert.ok(at >= 0 && source.indexOf(marker, at + 1) < 0, 'one shipped counter');
@@ -37,9 +37,13 @@ function harness() {
     const ctx = {
         Number,
         Promise,
+        STALE_SNAPSHOT_RETRY_LIMIT: 5,
         runtime: { annotationMutationDurable: true },
         window: { prksOfflineRuntimeState: () => 'online' },
+        isOnlineRuntime: () => ctx.window.prksOfflineRuntimeState() === 'online',
         stillLive: () => true,
+        publishSnapshot: async () => {},
+        deps: { worker: () => null, requestFlush: () => {} },
         prksWaitOutAnnotationMaterialization: () => new Promise((resolve) => { releaseWait = resolve; }),
         prksBeginAnnotationMaterializationGate: (runtime) => {
             seenAtGate.push(runtime._annotationCatchUpsWaiting);
@@ -113,7 +117,7 @@ function projectingHarness() {
         prksEndAnnotationMaterializationGate: () => {},
         liveAnnotationViewer: () => viewer,
         viewerBoundToManagedPath: () => true,
-        prksApplyPdfAnnotationCapability: async () => {},
+        applyCapability: async () => {},
         prksRequestAnnotationSnapshot: () => new Promise((resolve) => {
             reads.push((answer) => resolve({ response: answer, mark: null }));
         }),
@@ -230,6 +234,35 @@ async function aStaleBaseFoundDuringTheDirtyCheckKeepsInputLocked() {
     assert.deepEqual(retries, [true], 'the newer snapshot is read later');
 }
 
+async function aSnapshotOlderThanAnAppliedAckKeepsInputLocked() {
+    const { ctx, viewer, reads, projected, retries, ok, failed } = projectingHarness();
+    const staleRetries = [];
+    ctx.scheduleStaleSnapshotCatchUp = () => { staleRetries.push(true); };
+    ctx.window.prksPdfAnnotationSnapshotPredatesRuntime = () => true;
+    const stale = ctx.maybeCatchUpMaterialization();
+    await new Promise((resolve) => setImmediate(resolve));
+    reads[0](ok(1));
+    await stale;
+    assert.deepEqual(projected, [], 'the older snapshot is not shown');
+    assert.equal(viewer.enabled.includes(true), false, 'input stays locked until the retry projects');
+    assert.deepEqual(staleRetries, [true], 'a fresh read follows');
+
+    const failing = ctx.maybeCatchUpMaterialization();
+    await new Promise((resolve) => setImmediate(resolve));
+    reads[1](failed);
+    await failing;
+    assert.equal(viewer.enabled.includes(true), false, 'a failed read keeps input locked');
+    assert.equal(retries.length > 0, true, 'and another read is owed');
+
+    ctx.window.prksPdfAnnotationSnapshotPredatesRuntime = () => false;
+    const fresh = ctx.maybeCatchUpMaterialization();
+    await new Promise((resolve) => setImmediate(resolve));
+    reads[2](ok(2));
+    await fresh;
+    assert.deepEqual(projected, [2]);
+    assert.equal(viewer.enabled[viewer.enabled.length - 1], true, 'the retry that projects unlocks');
+}
+
 (async function main() {
     await aQueuedCatchUpCountsUntilItsGate();
     await aCatchUpThatMissesTheGateTriesAgain();
@@ -239,6 +272,7 @@ async function aStaleBaseFoundDuringTheDirtyCheckKeepsInputLocked() {
     await anOfflineCatchUpIsNeverCounted();
     await aBlockedCatchUpThatCannotRunTriesAgain();
     await aStaleBaseFoundDuringTheDirtyCheckKeepsInputLocked();
+    await aSnapshotOlderThanAnAppliedAckKeepsInputLocked();
     console.log('All ' + checks + ' catch-up waiting checks passed');
 })().catch((err) => {
     console.error(err);

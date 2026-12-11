@@ -15,6 +15,8 @@ const jsDir = path.join(rootDir, 'frontend', 'js');
 const MODULE_GLOBALS = {
     'pdf-managed-write.js': '__prksManagedWrite',
     'pdf-annotation-edits.js': '__prksAnnotationEdits',
+    'pdf-annotation-catch-up.js': '__prksAnnotationCatchUp',
+    'pdf-viewer-replacement.js': '__prksViewerReplacement',
 };
 
 const moduleDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prks-pdf-module-'));
@@ -50,14 +52,26 @@ function loadAnnotationEdits() {
     return loadModule('pdf-annotation-edits.js');
 }
 
+/** The exports of frontend/js/pdf-annotation-catch-up.js. */
+function loadCatchUp() {
+    return loadModule('pdf-annotation-catch-up.js');
+}
+
+/** The exports of frontend/js/pdf-viewer-replacement.js. */
+function loadViewerReplacement() {
+    return loadModule('pdf-viewer-replacement.js');
+}
+
 /**
  * works-pdf.js as a classic script: each PDF module it imports reads its
  * names from a global (`globalThis.__prksManagedWrite`, which the caller
- * sets, and `globalThis.__prksAnnotationEdits`, set here when absent).
+ * sets; the others are set here when absent).
  */
 function worksPdfScriptSource() {
     let source = fs.readFileSync(path.join(jsDir, 'components', 'works-pdf.js'), 'utf8');
-    if (!globalThis.__prksAnnotationEdits) globalThis.__prksAnnotationEdits = loadModule('pdf-annotation-edits.js');
+    for (const [name, global] of Object.entries(MODULE_GLOBALS)) {
+        if (name !== 'pdf-managed-write.js' && !globalThis[global]) globalThis[global] = loadModule(name);
+    }
     const replaced = new Set();
     source = source.replace(/import \{([^}]*)\} from '\/js\/([\w.-]+)';\n/g, (line, list, name) => {
         const global = MODULE_GLOBALS[name];
@@ -119,4 +133,4 @@ function exportHarness(options) {
     return { coordinator, runtime, viewer, syncState, requests, calls, managed };
 }
 
-module.exports = { exportHarness, loadAnnotationEdits, loadManagedWrite, worksPdfScriptSource };
+module.exports = { exportHarness, loadAnnotationEdits, loadCatchUp, loadManagedWrite, loadViewerReplacement, worksPdfScriptSource };

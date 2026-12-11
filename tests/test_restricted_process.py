@@ -121,12 +121,17 @@ class ConfinementTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("qpdf"), "qpdf is not installed")
     def test_a_native_program_reads_only_its_input(self) -> None:
+        import pymupdf
+
         qpdf = shutil.which("qpdf") or ""
-        ok = restricted_process.run_program(qpdf, ["--check", self.input], reads=[self.input],
-                                            limits=Limits(seconds=30))
+        doc = pymupdf.open()
+        doc.new_page()
+        valid = self.file("valid.pdf", doc.tobytes())
+        doc.close()
+        ok = restricted_process.run_program(qpdf, ["--check", valid], reads=[valid], limits=Limits(seconds=30))
         refused = restricted_process.run_program(qpdf, ["--check", os.path.join(self.dir.name, "neighbour.txt")],
                                                  reads=[self.input], limits=Limits(seconds=30))
-        self.assertEqual(ok.status, "ok")
+        self.assertEqual((ok.status, ok.returncode), ("ok", 0))
         self.assertEqual(refused.status, "ok")
         self.assertNotEqual(refused.returncode, 0)
 
@@ -226,8 +231,6 @@ class FailClosedTests(unittest.TestCase):
                 restricted_process._landlock([], "/nonexistent", None)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class BoundaryGuardTests(unittest.TestCase):
@@ -369,3 +372,7 @@ class CallerTests(unittest.TestCase):
         for limits in (labels, qpdf):
             self.assertGreaterEqual(limits.output_bytes, 2 * 300 * 1024 * 1024)
             self.assertGreaterEqual(limits.memory_bytes, 2 * 1024 * 1024 * 1024 + 2 * 300 * 1024 * 1024)
+
+
+if __name__ == "__main__":
+    unittest.main()
