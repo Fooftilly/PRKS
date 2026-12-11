@@ -262,8 +262,7 @@ CODERABBIT_NONDEFAULT_SKIP = (
     "> \n"
     "> Auto reviews are disabled on base/target branches other than the default branch.\n"
     "> \n"
-    "> Please check the settings in the CodeRabbit UI or the `.coderabbit.yaml` file in this "
-    "repository. To trigger a single review, invoke the `@coderabbitai review` command.\n"
+    "> To trigger a single review, invoke the `@coderabbitai review` command.\n"
     "\n"
     "<!-- end of auto-generated comment: skip review by coderabbit.ai -->"
 )
