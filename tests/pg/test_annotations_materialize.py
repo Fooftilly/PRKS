@@ -612,6 +612,24 @@ class AccessTests(MaterializeTestCase):
         self.assertEqual(self.commit(work_id, written, canonical, other.context), materialize.NOT_FOUND)
         self.assertEqual(self.asset(work_id), before)
 
+    def test_names_of_another_librarys_annotations_change_neither_library(self) -> None:
+        work_id = self.add_pdf_work()
+        self.edited(work_id)
+        self.create(work_id, annotation(id="shared"))
+        canonical = self.asset(work_id)["canonical"]
+        other = self.other_actor()
+        with facade_context.acting_as(other.context):
+            theirs = self.add_pdf_work("o.pdf")
+            self.create(theirs, annotation(id="shared"))
+            self.create(theirs, annotation(id="theirs-only"))
+            their_asset = self.asset(theirs)
+        done = self.materialize(work_id, canonical, rendered(HIGHLIGHT["id"], "theirs-only"))
+        self.assertEqual(done["pdf_missing_annotation_ids"], ["shared"])
+        with facade_context.acting_as(other.context):
+            self.assertEqual(self.asset(theirs), their_asset)
+            status = require(annotation_commands.materialization(self.db, self.ctx, theirs))
+            self.assertEqual(status["pdf_missing_annotation_ids"], [])
+
     def test_a_reader_is_refused_before_any_byte_is_written(self) -> None:
         work_id = self.add_pdf_work()
         canonical = self.edited(work_id)
