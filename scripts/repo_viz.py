@@ -236,7 +236,14 @@ def check_native(repo, env):
     manifest = repo / "frontend-app/package.json"
     node_requirement = None
     if manifest.is_file():
-        node_requirement = json.loads(manifest.read_text(encoding="utf-8")).get("engines", {}).get("node")
+        try:
+            engine = json.loads(manifest.read_text(encoding="utf-8")).get("engines", {}).get("node")
+            if isinstance(engine, str):
+                node_requirement = engine
+        except (OSError, ValueError, AttributeError):
+            # A dirty or unreadable working manifest must not hide the
+            # independent native-tool inventory.
+            pass
     print("Native visualization tools (optional by target):")
     unavailable = []
     for name, role in NATIVE_ROLES.items():
@@ -261,7 +268,7 @@ def check_native(repo, env):
             detail = version or "version not checked (graphical tool)"
             print(f"  {name}: FOUND ({detail}) — {path} [Used by: {role}]")
     if node_requirement is None:
-        print("  Storybook Node.js engine range not checked: frontend manifest unavailable.")
+        print("  Storybook Node.js engine range not checked: frontend manifest unavailable or invalid.")
     print("This checks native tools, not analyzer packages, report assets or graphics support.")
     print("No system installation is performed. Use setup to configure missing local packages.")
     if unavailable:
@@ -531,6 +538,16 @@ def require_same_manifests(repo, source, relative):
             raise VizError(f"{relative}/{filename} differs from the analyzed revision.")
 
 
+def require_unlinked_npm_destination(directory):
+    # npm may replace node_modules or write package and lock files. Refuse
+    # both symlinks and Windows junctions before consenting to any install.
+    for path in (directory, *(directory / name for name in
+                             ("node_modules", "package.json", "package-lock.json",
+                              "npm-shrinkwrap.json"))):
+        if linked_path(path) or path.resolve() != path:
+            raise VizError(f"Refusing to modify linked npm destination: {path}")
+
+
 def install_existing_npm(repo, source, relative, env, *, yes):
     npm = require_native(env, "node", "npm")["npm"]
     directory = repo / relative
@@ -542,9 +559,7 @@ def install_existing_npm(repo, source, relative, env, *, yes):
                  "preprepare", "prepare", "postprepare", "dependencies"}
     if lifecycle.intersection(package.get("scripts", {})):
         raise VizError(f"{relative} defines project install scripts; install it manually.")
-    modules = directory / "node_modules"
-    if linked_path(modules):
-        raise VizError(f"Refusing to replace linked dependencies: {modules}")
+    require_unlinked_npm_destination(directory)
     command = [npm, "ci", "--include=dev", "--engine-strict", "--no-audit", "--no-fund"]
     approve_install(
         f"Install the existing npm lockfile in {directory}. "
@@ -552,6 +567,7 @@ def install_existing_npm(repo, source, relative, env, *, yes):
         [command], yes=yes,
     )
     require_same_manifests(repo, source, relative)
+    require_unlinked_npm_destination(directory)
     run(command, env, cwd=directory)
 
 
@@ -602,6 +618,7 @@ def ensure_npm_analyzer(root, source, target, env, *, yes):
         print("Installed dependency-cruiser lacks TypeScript or Vue support.")
     npm = require_native(env, "node", "npm")["npm"]
     directory = root / "tools"
+    require_unlinked_npm_destination(directory)
     install = [npm, "install", "--prefix", directory, "--save-exact",
                "--no-audit", "--no-fund", *packages]
     approve_install(
@@ -609,6 +626,7 @@ def ensure_npm_analyzer(root, source, target, env, *, yes):
         "npm may run package lifecycle scripts. PRKS manifests remain unchanged.",
         [install], yes=yes,
     )
+    require_unlinked_npm_destination(directory)
     local_tools_directory(root)
     run(install, env, cwd=directory)
     npm_tool(root, package, command, env)

@@ -725,6 +725,19 @@ class RepoVizSetupTests(unittest.TestCase):
         self.assertIn("dot: UNAVAILABLE", output.getvalue())
         self.assertIn("gource: FOUND (version not checked", output.getvalue())
 
+    def test_invalid_working_manifest_does_not_hide_native_inventory(self):
+        manifest = self.repo / "frontend-app/package.json"
+        manifest.parent.mkdir()
+        manifest.write_text("{broken")
+        with (
+            patch.object(repo_viz.shutil, "which", return_value=None),
+            redirect_stdout(io.StringIO()) as output,
+            self.assertRaises(repo_viz.MissingTool),
+        ):
+            repo_viz.check_native(self.repo, self.env)
+        self.assertIn("gource: UNAVAILABLE", output.getvalue())
+        self.assertIn("frontend manifest unavailable or invalid", output.getvalue())
+
     def test_native_requirements_aggregate_missing_tools_before_installation(self):
         with (
             patch.object(repo_viz.shutil, "which", return_value=None),
@@ -884,6 +897,69 @@ class RepoVizSetupTests(unittest.TestCase):
             repo_viz.ensure_npm_analyzer(self.root, self.source, "codecharta", self.env, yes=False)
         run.assert_not_called()
         self.assertFalse((self.root / "tools").exists())
+
+    def test_dedicated_analyzer_install_rejects_linked_dependencies(self):
+        directory = self.root / "tools"
+        modules = directory / "node_modules"
+        modules.mkdir(parents=True)
+        marker = modules / "keep.txt"
+        marker.write_text("fixture")
+        # Model a junction without needing Windows symlink privileges.
+        with (
+            patch.object(repo_viz, "executable", side_effect=lambda name, env: name),
+            patch.object(repo_viz, "native_version", return_value="25.0.1"),
+            patch.object(repo_viz, "npm_tool", side_effect=repo_viz.MissingTool("fixture")),
+            patch.object(Path, "is_junction", autospec=True,
+                         side_effect=lambda path: path == modules),
+            patch.object(repo_viz, "approve_install") as approve,
+            patch.object(repo_viz, "run") as run,
+            self.assertRaisesRegex(repo_viz.VizError, "linked npm destination"),
+        ):
+            repo_viz.ensure_npm_analyzer(self.root, self.source, "codecharta", self.env, yes=True)
+        approve.assert_not_called()
+        run.assert_not_called()
+        self.assertEqual(marker.read_text(), "fixture")
+
+    def test_dedicated_analyzer_install_rechecks_links_after_consent(self):
+        directory = self.root / "tools"
+        modules = directory / "node_modules"
+        modules.mkdir(parents=True)
+        linked = False
+
+        def approve(*args, **kwargs):
+            nonlocal linked
+            linked = True
+
+        with (
+            patch.object(repo_viz, "executable", side_effect=lambda name, env: name),
+            patch.object(repo_viz, "native_version", return_value="25.0.1"),
+            patch.object(repo_viz, "npm_tool", side_effect=repo_viz.MissingTool("fixture")),
+            patch.object(Path, "is_junction", autospec=True,
+                         side_effect=lambda path: linked and path == modules),
+            patch.object(repo_viz, "approve_install", side_effect=approve),
+            patch.object(repo_viz, "run") as run,
+            self.assertRaisesRegex(repo_viz.VizError, "linked npm destination"),
+        ):
+            repo_viz.ensure_npm_analyzer(self.root, self.source, "codecharta", self.env, yes=True)
+        run.assert_not_called()
+
+    def test_dedicated_analyzer_install_accepts_ordinary_destination(self):
+        directory = self.root / "tools"
+        with (
+            patch.object(repo_viz, "executable", side_effect=lambda name, env: name),
+            patch.object(repo_viz, "native_version", return_value="25.0.1"),
+            patch.object(repo_viz, "npm_tool",
+                         side_effect=[repo_viz.MissingTool("fixture"), ["ccsh"]]),
+            patch.object(repo_viz, "approve_install") as approve,
+            patch.object(repo_viz, "run") as run,
+        ):
+            repo_viz.ensure_npm_analyzer(self.root, self.source, "codecharta", self.env, yes=True)
+        approve.assert_called_once()
+        run.assert_called_once_with(
+            ["npm", "install", "--prefix", directory, "--save-exact", "--no-audit", "--no-fund",
+             f"codecharta-analysis@{repo_viz.CODECHARTA_PIN}"], self.env, cwd=directory,
+        )
+        self.assertTrue(directory.is_dir())
 
     def test_dependency_cruiser_requires_typescript_and_vue_parsers(self):
         with (
