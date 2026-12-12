@@ -1,16 +1,13 @@
 {
   "title": "Publishers",
-  "intro": "Canonical names and alternate spellings for search. Files still store whatever publisher string each book has; search matches a substring on that field, or treats exact matches as the same publisher when you define aliases (e.g. “OUP” and “Oxford University Press”). Click row to view files; use {{aliases}} to edit variants.",
-  "newLabel": "New canonical publisher",
-  "newPlaceholder": "e.g. Oxford University Press",
-  "newName": "New canonical publisher name",
+  "newName": "New publisher name",
   "add": "Add",
   "loading": "Loading publishers…",
   "tryAgain": "Try again",
-  "empty": "No publisher groups yet. Add a canonical name below, then add alternate spellings that appear on your files (⋯).",
+  "empty": "No publisher groups yet. Add a name above to group alternate spellings.",
   "viewFiles": "View files for publisher {{name}}",
   "aliasTitle": "Publisher aliases",
-  "aliasHelp": "Alternate spellings that appear on some books. Search for any of these (or the canonical name) includes files whose publisher field exactly matches any label in this group (case-insensitive), or contains your search as a substring.",
+  "aliasHelp": "Aliases let you find the same publisher under different names. File metadata stays unchanged.",
   "deletePublisher": "Delete publisher",
   "files_one": "{{count}} file",
   "files_other": "{{count}} files",
@@ -27,5 +24,9 @@
     "offline": "Publishers require a connection to PRKS.",
     "load": "Could not load publishers.",
     "refresh": "Could not refresh publishers."
-  }
+  },
+  "filter": "Filter by name or alias",
+  "matchedAlias": "Alias · {{alias}}",
+  "noMatches": "No matching publishers.",
+  "removeAlias": "Remove alias {{alias}}"
 }

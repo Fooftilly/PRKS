@@ -55,6 +55,7 @@ class PublishersRouteSurfaceTests(unittest.TestCase):
 
     def test_create_alias_and_delete_round_trip_through_the_server(self):
         page = self.start()
+        page.set_viewport_size({"width": 320, "height": 720})
         page.evaluate("() => prksNavigate('#/publishers')")
         main = ".prks-tile--main [data-prks-publishers-page]"
         page.wait_for_selector(f"{main} #publishers-page-cloud", timeout=15000)
@@ -70,6 +71,39 @@ class PublishersRouteSurfaceTests(unittest.TestCase):
         page.wait_for_selector(f'{main} [data-publisher-alias-remove="E2E RTP"]', timeout=15000)
         self.assertEqual(row.locator(".publishers-page__list-stats").inner_text(), "0 files · 1 alias")
 
+        # At high browser zoom, each action must fit inside the scrollport
+        # and stay clear of the ribbon, fixed dialog header and bottom nav.
+        page.set_viewport_size({"width": 320, "height": 256})
+        editor = page.locator(f"{main} #publishers-page-alias-modal")
+        self.assertGreaterEqual(editor.locator(".modal-body").evaluate("body => body.clientHeight"), 88)
+        for selector in (
+            "#publishers-page-alias-input",
+            "#publishers-page-alias-add-btn",
+            '[data-publisher-alias-remove="E2E RTP"]',
+            "#publishers-page-delete-btn",
+            "#publishers-page-alias-modal-close",
+        ):
+            self.assertTrue(editor.locator(selector).evaluate("""control => {
+                control.scrollIntoView({block: 'center', behavior: 'instant'})
+                const rect = control.getBoundingClientRect()
+                const x = rect.left + rect.width / 2
+                return [rect.top + 1, rect.bottom - 1].every(y =>
+                    control.contains(document.elementFromPoint(x, y)))
+            }"""), selector)
+
+        # Close stays available while the body scrolls.
+        page.set_viewport_size({"width": 320, "height": 480})
+        page.click(f"{main} #publishers-page-alias-modal-close", timeout=5000)
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.fill(f"{main} #publishers-page-filter", "e2e rtp")
+        self.assertIn("E2E RTP", row.locator(".publishers-page__match").inner_text())
+        self.assertTrue(row.evaluate("""row => {
+            const edit = row.querySelector('.publishers-page__alias-btn').getBoundingClientRect()
+            const main = row.querySelector('.publishers-page__list-main').getBoundingClientRect()
+            return main.right <= edit.left && edit.width >= 44 && edit.height >= 44
+                && row.scrollWidth <= row.clientWidth
+        }"""))
+        row.locator(".publishers-page__alias-btn").click()
         page.click(f"{main} #publishers-page-delete-btn")
         page.click("#prks-modal-confirm-ok")
         row.wait_for(state="detached", timeout=15000)

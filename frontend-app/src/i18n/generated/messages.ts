@@ -1885,11 +1885,12 @@ export interface MessageParams {
   'publishers.error.offline': never
   'publishers.error.refresh': never
   'publishers.files': { count: number }
-  'publishers.intro': { aliases: string | number }
+  'publishers.filter': never
   'publishers.loading': never
-  'publishers.newLabel': never
+  'publishers.matchedAlias': { alias: string | number }
   'publishers.newName': never
-  'publishers.newPlaceholder': never
+  'publishers.noMatches': never
+  'publishers.removeAlias': { alias: string | number }
   'publishers.stats': { aliases: string | number; files: string | number }
   'publishers.title': never
   'publishers.tryAgain': never
