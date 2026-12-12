@@ -3,9 +3,9 @@ import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
-import { t } from '../../i18n'
+import { formatters, t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
-import { workCardCollectionFingerprint, workCardThumbOptions, workCardTitle, workCardCreditText, workCardYearPlain, type PrksWorkCardWork } from '../../components/work-card'
+import { workCardCollectionFingerprint, workCardThumbOptions, workCardSearchFields, type PrksWorkCardWork } from '../../components/work-card'
 import FolderTree from '../folder-library/FolderTree.vue'
 import { acceptFolderRows } from '../folder-library/projection'
 import { folderDetailExpandIds, readFolderDetailTreeSnapshot } from '../folder-library/tree'
@@ -90,7 +90,13 @@ const collectionClass = computed(() => {
   return typeof fn === 'function' ? fn() : 'card-grid'
 })
 
+const searchIcon = computed(() => window.prksTagSearchIconHtml?.() ?? '')
+const fileSearch = ref<HTMLInputElement | null>(null)
 const fileQuery = ref('')
+function clearFileSearch(): void {
+  fileQuery.value = ''
+  fileSearch.value?.focus()
+}
 watch(() => folder.value?.id, () => { fileQuery.value = '' })
 // Keep every card mounted. Selection owns the card's checkbox, focus and
 // selected styling, and its Select all action already ignores hidden cards.
@@ -98,10 +104,9 @@ const works = computed(() => props.projection.effectiveWorks as readonly PrksWor
 const matching = computed(() => {
   const query = fileQuery.value.trim().toLocaleLowerCase()
   if (!query) return null
-  return new Set(works.value.filter((work) => [
-    workCardTitle(work), workCardCreditText(work), workCardYearPlain(work),
-    work.doc_type, window.prksDocTypeMeta?.(work.doc_type).label,
-  ].some((part) => String(part ?? '').toLocaleLowerCase().includes(query))))
+  return new Set(works.value.filter((work) =>
+    workCardSearchFields(work).some((part) => String(part ?? '').toLocaleLowerCase().includes(query)),
+  ))
 })
 
 function paintMode(): void {
@@ -256,16 +261,6 @@ watch(
     <aside class="prks-folder-detail__tree-pane" data-prks-role="folder-detail-tree" :aria-label="t('folders.tree.hierarchy')">
       <div class="prks-folder-detail__tree-head">
         <a class="prks-folder-detail__tree-all" href="#/folders">{{ t('folders.detail.allFolders') }}</a>
-        <button
-          type="button"
-          class="prks-btn prks-btn--secondary prks-folder-detail__tree-new"
-          data-prks-role="folder-detail-new-folder"
-          :title="t('folders.tree.new')"
-          :aria-label="t('folders.tree.new')"
-          @click="onNewFolder"
-        >
-          <span style="display: contents" v-html="newFolderIcon"></span>
-        </button>
       </div>
       <div
         ref="treeHost"
@@ -296,28 +291,18 @@ watch(
             <span style="display: contents" v-html="headerIcon"></span>
             {{ title }}
           </h2>
-          <PrksButton
-            v-if="folder"
-            variant="danger"
-            :disabled="!!deleteBlockedReason"
-            :title="deleteBlockedReason || undefined"
-            :aria-describedby="deleteBlockedReason ? deleteReasonId : undefined"
-            :data-delete-folder-id="encodedId"
-            @click="onDelete"
-          >
-            <span style="display: contents" v-html="trashIcon"></span>
-            {{ t('folders.detail.delete') }}
+          <PrksButton size="sm" data-prks-role="folder-detail-new-folder" @click="onNewFolder">
+            <span aria-hidden="true" style="display: contents" v-html="newFolderIcon"></span>
+            {{ t('folders.detail.newSubfolder') }}
           </PrksButton>
         </div>
-        <p v-if="deleteBlockedReason" :id="deleteReasonId" class="meta-row meta-row--hint">
-          {{ deleteBlockedReason }}
-        </p>
         <p v-if="summaryParts.length" class="prks-page-summary">
           <template v-for="(part, index) in summaryParts" :key="part">
             <span v-if="index > 0" class="prks-summary-sep" aria-hidden="true"> · </span>
             {{ part }}
           </template>
         </p>
+        <p class="prks-folder-detail__description">{{ description }}</p>
       </div>
       <FolderDetailNav
         v-if="folder"
@@ -327,18 +312,31 @@ watch(
         :parent-title="parentRef?.title"
         :tab-id="tabId"
       />
-      <p class="mb-md">{{ description }}</p>
       <FolderSubfolders :children="folder?.children || []" />
-      <div class="prks-page-header page-header page-header--split prks-folder-detail__files-header">
-        <div class="page-header__title-row">
-          <h3>{{ t('folders.detail.files') }}</h3>
-          <input v-if="projection.effectiveWorks.length" v-model="fileQuery" type="search"
-            class="prks-input folder-file-search" :aria-label="t('folders.library.searchFiles')"
-            :placeholder="t('folders.library.searchFiles')">
+      <div class="prks-page-header page-header prks-folder-detail__files-header">
+        <h3>{{ t('folders.detail.files') }}</h3>
+        <span class="meta-row" role="status" aria-atomic="true">
+          {{ matching ? t('folders.detail.matches', { shown: matching.size, total: works.length }) : formatters().number(works.length) }}
+        </span>
+        <div v-show="works.length" class="prks-folder-detail__file-actions">
+          <div data-prks-work-selection-host></div>
           <div ref="modeHost" data-prks-folder-detail-mode-host style="display: contents"></div>
         </div>
+        <div v-if="works.length" class="tag-add-shell tag-add-shell--flush prks-folder-detail__search">
+          <div class="tag-add-shell__field">
+            <span aria-hidden="true" v-html="searchIcon"></span>
+            <input ref="fileSearch" v-model="fileQuery" type="search" maxlength="300" autocomplete="off"
+              class="tag-add-shell__input folder-file-search" :aria-label="t('folders.library.searchFiles')"
+              :placeholder="t('folders.library.searchFiles')">
+            <button v-if="fileQuery" type="button" class="tag-add-shell__clear"
+              :aria-label="t('common.clearSearch')" :title="t('common.clearSearch')" @click="clearFileSearch">
+              &times;
+            </button>
+          </div>
+        </div>
       </div>
-      <PrksInlineMessage v-if="matching?.size === 0" status>{{ t('folders.recent.noMatch') }}</PrksInlineMessage>
+      <PrksInlineMessage v-if="!works.length">{{ t('folders.detail.empty') }}</PrksInlineMessage>
+      <PrksInlineMessage v-else-if="matching?.size === 0" status>{{ t('folders.recent.noMatch') }}</PrksInlineMessage>
       <div :class="collectionClass">
         <PrksWorkCard
           v-for="work in works"
@@ -347,6 +345,23 @@ watch(
           :work="work"
           :options="workCardThumbOptions(projection.offlineCached)"
         />
+      </div>
+      <div class="prks-folder-detail__delete">
+        <p v-if="deleteBlockedReason" :id="deleteReasonId" class="meta-row meta-row--hint">
+          {{ deleteBlockedReason }}
+        </p>
+        <PrksButton
+          v-if="folder"
+          variant="danger"
+          :disabled="!!deleteBlockedReason"
+          :title="deleteBlockedReason || undefined"
+          :aria-describedby="deleteBlockedReason ? deleteReasonId : undefined"
+          :data-delete-folder-id="encodedId"
+          @click="onDelete"
+        >
+          <span style="display: contents" v-html="trashIcon"></span>
+          {{ t('folders.detail.delete') }}
+        </PrksButton>
       </div>
     </div>
   </div>

@@ -1156,6 +1156,20 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
             listed = {style["id"] for style in self.ok(side, "GET", "/api/citation-styles")["styles"]}
             self.assertEqual(listed, ids)
 
+    def test_browse_publishers_belong_to_the_acting_library(self) -> None:
+        worlds = {side: Built(self, side) for side in (A, B)}
+        for side, built in worlds.items():
+            self.ok(side, "PATCH", built.render_path("/api/works/@work"),
+                    {"publisher": built.value("@publisher.name")})
+        for side, other in ((A, B), (B, A)):
+            with self.subTest(browse_owner=side):
+                rows = self.ok(side, "GET", "/api/works?projection=browse")
+                publishers = {row["id"]: row["publisher"] for row in rows}
+                self.assertEqual(publishers[worlds[side].value("@work")],
+                                 worlds[side].value("@publisher.name"))
+                self.assertNotIn(worlds[other].value("@work"), publishers)
+                self.assertNotIn(worlds[other].value("@publisher.name"), publishers.values())
+
     def test_lists_omit_the_other_librarys_rows(self) -> None:
         worlds = {}
         for side in (A, B):

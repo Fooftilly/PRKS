@@ -822,10 +822,13 @@ export interface MessageParams {
   'folders.detail.deleteBlocked.both': { files: string | number; subfolders: string | number }
   'folders.detail.deleteBlocked.files': { files: string | number }
   'folders.detail.deleteBlocked.subfolders': { subfolders: string | number }
+  'folders.detail.empty': never
   'folders.detail.files': never
   'folders.detail.loadFailed': never
   'folders.detail.loading': never
+  'folders.detail.matches': { shown: string | number; total: string | number }
   'folders.detail.navigation': never
+  'folders.detail.newSubfolder': never
   'folders.detail.noDescription': never
   'folders.detail.notFound': never
   'folders.detail.subfolders': never

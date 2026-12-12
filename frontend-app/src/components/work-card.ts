@@ -15,6 +15,7 @@ export interface PrksWorkCardWork {
   doc_type?: unknown
   year?: unknown
   published_date?: unknown
+  publisher?: unknown
   file_size_bytes?: unknown
   linked_authors?: unknown
   author_text?: unknown
@@ -83,6 +84,16 @@ export function workCardYearPlain(work: PrksWorkCardWork | null | undefined): st
   if (!pd) return ''
   const m = pd.match(/^(\d{4})/)
   return m ? m[1] : pd
+}
+
+// Search the labels on the card as well as the stored bibliographic fields.
+export function workCardSearchFields(work: PrksWorkCardWork): unknown[] {
+  return [
+    workCardTitle(work), workCardCreditText(work), workCardYearPlain(work),
+    workCardStatus(work), work.doc_type, window.prksDocTypeMeta?.(work.doc_type).label,
+    work.author_text, work.linked_authors, work.primary_author, work.primary_editor,
+    work.year, work.published_date, work.publisher,
+  ]
 }
 
 export function workCardFileSizeLabel(work: PrksWorkCardWork | null | undefined): string {

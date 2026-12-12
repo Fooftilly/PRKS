@@ -991,8 +991,8 @@ async function isolation() {
 
 /* ---- PHASE H/I: a pending value reaches ANOTHER cached projection ----
  *
- * Publisher is carried by `recently-added:index` because that tab filters
- * locally over it. The acknowledged snapshot must stay untouched while the
+ * Recently Added and pending folder filings search by publisher.
+ * The acknowledged snapshot must stay untouched while the
  * effective rows the user sees and searches carry the pending value.
  */
 async function crossProjection() {
@@ -1022,6 +1022,16 @@ async function crossProjection() {
     assert.deepEqual(acknowledged, frozen, 'the acknowledged snapshot is never mutated');
     assert.notEqual(effective[0], acknowledged[0], 'an edited row is a copy, not the original');
     assert.equal(effective[1], acknowledged[1], 'an unedited row is not needlessly copied');
+
+    const catalog = [{ id: 'W-1', abstract_excerpt: '', publisher: 'Elsevier' }];
+    const overlay = globalThis.prksEffectiveProjectionRows(catalog, 'works-browse');
+    assert.equal(overlay[0].publisher, 'Springer');
+    assert.equal(catalog[0].publisher, 'Elsevier');
+    assert.equal(globalThis.prksIsWorksBrowseRowShape(overlay[0]), true);
+    assert.equal(globalThis.prksIsWorksBrowseRowShape({ ...catalog[0], publisher: 5 }), false);
+    assert.equal(globalThis.prksIsWorksBrowseRowShape({ ...catalog[0], publisher: null }), true);
+    assert.equal(globalThis.prksIsWorksBrowseRowShape({ id: 'W-1', abstract_excerpt: '' }), true,
+        'previously cached cards remain readable until the next catalog refresh');
 
     // Only the fields the caller asked for are overlaid.
     await store.saveWorkMetadataFields('W-1', { doi: '10.1/x' }, observed);
@@ -2042,12 +2052,13 @@ async function staleEmbeddedRead() {
 }
 
 /* A GET that began before the acknowledgement cannot publish over it. */
-async function staleProjectionRead() {
+async function staleProjectionRead(domain, url) {
     const factory = createFakeIndexedDBFactory();
     const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
     const stale = [{ id: 'W-M', title: 'Paper', publisher: 'Elsevier' }];
     await cache.putEntity('work', 'W-M', { id: 'W-M', title: 'Paper', publisher: 'Elsevier' });
-    await cache.putList('recently-added:index', stale, '');
+    const key = domain + ':index';
+    await cache.putList(key, stale, '');
     let release = null;
     const inFlight = new Promise(resolve => { release = resolve; });
     const offline = createPrksOfflineRuntime({ store: cache, window: null, prksRequest: async () => {
@@ -2055,16 +2066,16 @@ async function staleProjectionRead() {
         return { ok: true, status: 200, json: async () => stale };
     } });
 
-    const reading = offline.readThroughList('recently-added:index', '/api/recently-added',
-        { domain: 'recently-added', validate: rows => Array.isArray(rows) });
+    const reading = offline.readThroughList(key, url,
+        { domain, validate: rows => Array.isArray(rows) });
     await settle();
     assert.equal(await offline.reconcileWorkField({ code: 'ACKNOWLEDGED', work_id: 'W-M',
         field: 'publisher', value: 'Springer', server_revision: 3, changed: true }, opNow()), true);
     release();
     await reading;
     await settle();
-    assert.equal((await cache.getList('recently-added:index')).value[0].publisher, 'Springer',
-        'a stale /api/recently-added response cannot beat the acknowledgement');
+    assert.equal((await cache.getList(key)).value[0].publisher, 'Springer',
+        'a stale ' + url + ' response cannot beat the acknowledgement');
 }
 
 /* A stale catalog response must not move a Work back into its old Progress
@@ -2802,7 +2813,8 @@ async function main() {
     await isolation();
     await crossProjection();
     await projectionReconciliation();
-    await staleProjectionRead();
+    await staleProjectionRead('recently-added', '/api/recently-added');
+    await staleProjectionRead('works-browse', '/api/works?projection=browse');
     await staleReadCannotRestoreTheOldGroup();
     await hydration();
     await abstracts();

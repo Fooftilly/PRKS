@@ -10,7 +10,7 @@ Works catalog:
 
 | List key | Domain | Endpoint | Routes |
 | --- | --- | --- | --- |
-| `works-browse:index` | `works-browse` | `GET /api/works?projection=browse` | Progress, Types, Type detail |
+| `works-browse:index` | `works-browse` | `GET /api/works?projection=browse` | Progress, Types, Type detail, pending folder filings |
 | `recent:index` | `recent` | `GET /api/recent` | `#/recent` |
 | `recently-added:index` | `recently-added` | `GET /api/recently-added` | Home -> Recently added |
 
@@ -26,9 +26,10 @@ open event marks `recent`.
 response is unchanged for its seven other callers (pickers, the wiki title map,
 the role modal, the Playlist panel). The projection drops the whole `abstract`
 in favour of a server-bounded `abstract_excerpt` (100 chars, the only thing
-`#/progress` renders) plus the bibliographic block no card shows -- measured at
-**70.8% smaller, 82.6% gzipped**. Recent and Recently added are single-consumer
-endpoints and were moved onto the same compact projection outright.
+`#/progress` renders). The catalog also carries `publisher` for folder searches
+during pending moves. Recently Added uses the same field for local search.
+Recent omits it. Older cached cards remain usable and acquire the field
+on the next successful catalog refresh.
 
 **Ordering is canonical, not approximated.** `last_opened_at` and `created_at`
 have one-second resolution, so ties are ordinary; both projections order by
@@ -53,6 +54,7 @@ success):
 | Work create | YES | — | YES |
 | Work delete | YES | YES | YES |
 | Work metadata (title / status / doc type / year / author) | YES | YES | YES |
+| Synchronized `publisher` | YES | — | YES |
 | The ten detail-only synchronized fields (`abstract` reaches works-browse only) | — | — | — |
 | Synchronized `year` / `published_date` | YES | YES | YES |
 | Author **or Editor** role change | YES | YES | YES |

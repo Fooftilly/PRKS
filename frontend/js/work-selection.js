@@ -299,6 +299,13 @@
             e.stopPropagation();
             enterSelection();
         });
+        // Folder detail groups Select with its file controls in both layouts.
+        const slot = contentDiv.querySelector('[data-prks-work-selection-host]');
+        if (slot) {
+            slot.appendChild(btn);
+            btn.hidden = !!state.active;
+            return;
+        }
         const h2 = header.querySelector('h2');
         if (h2 && header.classList.contains('page-header--search')) {
             let row = header.querySelector('.page-header__title-row');
