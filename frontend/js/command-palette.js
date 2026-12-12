@@ -572,6 +572,7 @@
                 kind: 'search',
                 searchKind: 'all',
                 label: T('palette.search.all', { query: trimmed }),
+                shortLabel: T('savedViews.form.allFields'),
                 icon: 'search',
                 hash: searchHash('all', trimmed),
                 section: 'search',
@@ -581,7 +582,8 @@
                 kind: 'search',
                 searchKind: 'keywords',
                 label: T('palette.search.keywords', { query: trimmed }),
-                icon: 'search',
+                shortLabel: T('savedViews.form.keywords'),
+                icon: 'text-search',
                 hash: searchHash('keywords', trimmed),
                 section: 'search',
             },
@@ -590,7 +592,8 @@
                 kind: 'search',
                 searchKind: 'people',
                 label: T('palette.search.people', { query: trimmed }),
-                icon: 'search',
+                shortLabel: T('palette.command.people'),
+                icon: 'users',
                 hash: searchHash('people', trimmed),
                 section: 'search',
             },
@@ -599,7 +602,8 @@
                 kind: 'search',
                 searchKind: 'publisher',
                 label: T('palette.search.publishers', { query: trimmed }),
-                icon: 'search',
+                shortLabel: T('palette.command.publishers'),
+                icon: 'building-2',
                 hash: searchHash('publisher', trimmed),
                 section: 'search',
             },
@@ -1300,7 +1304,7 @@
     }
 
     function palettePlaceholder() {
-        if (state.scope === 'create') return T('palette.createTitle');
+        if (state.scope === 'create') return T('palette.createPlaceholder');
         if (state.navigationTarget === 'new-tab') return T('palette.newTabPlaceholder');
         if (state.navigationTarget === 'tile') return T('palette.splitPlaceholder');
         return T('components.palette.placeholder');
@@ -1316,6 +1320,7 @@
                 index: i,
                 id: String(row.id || ''),
                 label: String(row.label || ''),
+                shortLabel: row.shortLabel || '',
                 subtitle: row.subtitle ? String(row.subtitle) : '',
                 icon: row.icon ? String(row.icon) : 'search',
                 section: sec,
@@ -1331,6 +1336,8 @@
     function currentView() {
         const open = !!state.open;
         const rows = open ? state.results : [];
+        const showHints = open && state.scope !== 'create';
+        const orientation = showHints ? paletteOrientationText() : '';
         const activeDescendant = open && rows.length ? 'prks-palette-opt-' + state.activeIndex : '';
         return {
             open: open,
@@ -1344,8 +1351,9 @@
             activeDescendant: activeDescendant,
             rows: displayRows(rows),
             status: open ? statusText(rows) : '',
-            hints: open && state.scope !== 'create' ? paletteHintsText() : '',
-            showHints: open && state.scope !== 'create',
+            hints: showHints ? paletteHintsText(orientation) : '',
+            orientation: orientation,
+            showHints: showHints,
             revision: state.viewRevision,
         };
     }
@@ -1684,6 +1692,7 @@
 
     function applyQuery(raw) {
         state.query = String(raw || '');
+        if (!state.query) state.activeIndex = 0;
         state.queryGen += 1;
         const gen = state.queryGen;
         state.works = [];
@@ -1722,8 +1731,7 @@
         }
     }
 
-    function paletteHintsText() {
-        const here = paletteOrientationText();
+    function paletteHintsText(here) {
         const keys = paletteHintText();
         return here ? here + '   ·   ' + keys : keys;
     }

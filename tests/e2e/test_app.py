@@ -261,7 +261,25 @@ class AppShellAndNavigationTests(_BrowserE2E):
         server, page, _collector = self._start_app()
         page.keyboard.press("Control+k")
         page.wait_for_selector("#prks-command-palette:not([hidden])")
-        page.locator("#prks-command-palette-input").fill(WORK_A_TITLE)
+        page.set_viewport_size({"width": 320, "height": 720})
+        field = page.locator("#prks-command-palette-input")
+        field.fill("research & notes")
+        scopes = page.locator(".prks-command-palette__scope")
+        scopes.first.wait_for()
+        self.assertEqual(scopes.count(), 4)
+        self.assertTrue(scopes.evaluate_all("""items =>
+            new Set(items.map(el => el.offsetTop)).size === 2 &&
+            items.every(el => el.offsetHeight >= 44 && el.scrollWidth <= el.clientWidth &&
+                el.getAttribute('aria-label').includes('research & notes'))
+        """))
+        page.locator("[data-palette-clear]").click()
+        self.assertEqual(field.input_value(), "")
+        self.assertTrue(field.evaluate("el => document.activeElement === el"))
+        page.locator("[data-palette-close]").click()
+        page.locator("#prks-command-palette").wait_for(state="hidden")
+        page.set_viewport_size({"width": 1280, "height": 900})
+        page.keyboard.press("Control+k")
+        field.fill(WORK_A_TITLE)
         work_label = page.locator(
             ".prks-command-palette__option-label",
             has_text=re.compile("^" + re.escape(WORK_A_TITLE) + "$"),
@@ -271,7 +289,10 @@ class AppShellAndNavigationTests(_BrowserE2E):
         page.wait_for_function("() => location.hash.indexOf('#/works/') === 0")
         page.locator("#prks-command-palette").wait_for(state="hidden")
         self.assertIn(server.ids["work_a"], page.evaluate("() => location.hash"))
-        page.locator(".prks-pdf-toolbar__title, h2.page-header--work-title", has_text=WORK_A_TITLE).first.wait_for()
+        title = page.locator(".prks-pdf-toolbar__title, h2.page-header--work-title", has_text=WORK_A_TITLE).first
+        title.wait_for()
+        # A fractional sliver next to the type badge can pass Playwright's visibility check.
+        self.assertGreaterEqual(title.evaluate("el => el.getBoundingClientRect().width"), 40)
 
 
 class ResearchNoteConceptGraphTests(_BrowserE2E):

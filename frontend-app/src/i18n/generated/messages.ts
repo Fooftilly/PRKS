@@ -1183,6 +1183,7 @@ export interface MessageParams {
   'palette.context.saveSearch': never
   'palette.context.selectFiles': never
   'palette.context.viewInGraph': never
+  'palette.createPlaceholder': never
   'palette.createTitle': never
   'palette.here': { title: string | number }
   'palette.keys': never

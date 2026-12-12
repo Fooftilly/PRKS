@@ -4485,18 +4485,38 @@ a.tag {
     font-weight: 600;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: var(--text-tertiary);
+    color: var(--text-secondary);
+}
+
+.prks-command-palette__toolbar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    padding: var(--space-sm);
+    border-bottom: 1px solid var(--border);
+}
+
+.prks-command-palette__toolbar .prks-btn--compact:not(:has(svg)) {
+    max-width: 40%;
+    padding-inline: var(--space-xs);
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .prks-command-palette__input-row {
     display: flex;
+    flex: 1;
+    min-width: 0;
     align-items: center;
     gap: var(--space-sm);
-    margin: 10px 12px 8px;
-    padding: 0 10px;
+    padding-inline-start: 10px;
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     background: var(--surface-muted);
+}
+
+.prks-command-palette__input-row:focus-within {
+    border-color: var(--focus-ring);
 }
 
 .prks-command-palette__input-icon {
@@ -4508,6 +4528,7 @@ a.tag {
 #prks-command-palette-input {
     flex: 1 1 auto;
     min-width: 0;
+    padding: 0;
     border: 0;
     background: transparent;
     color: var(--text-primary);
@@ -4519,9 +4540,22 @@ a.tag {
 
 .prks-command-palette__results {
     flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: max-content;
+    align-content: start;
     overflow-x: hidden;
     overflow-y: auto;
     padding: 4px 8px 10px;
+}
+
+.prks-command-palette__results > :not(.prks-command-palette__scope) {
+    grid-column: 1 / -1;
+}
+
+.prks-command-palette__scope .prks-command-palette__option-label {
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .prks-command-palette__heading {
@@ -4530,7 +4564,7 @@ a.tag {
     font-weight: 600;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: var(--text-tertiary);
+    color: var(--text-secondary);
 }
 
 .prks-command-palette__option {
@@ -4612,7 +4646,7 @@ a.tag {
     padding: 8px 18px 12px;
     border-top: 1px solid var(--border);
     font-size: var(--text-xs);
-    color: var(--text-tertiary);
+    color: var(--text-secondary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -4620,6 +4654,18 @@ a.tag {
 
 .prks-command-palette__hints[hidden] {
     display: none !important;
+}
+
+.prks-command-palette__here {
+    display: none;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    #prks-command-palette-input,
+    .prks-command-palette__option {
+        box-sizing: border-box;
+        min-height: 44px;
+    }
 }
 
 @media (max-width: 640px) {
@@ -4631,6 +4677,28 @@ a.tag {
     .prks-command-palette__panel {
         width: calc(100vw - 16px);
         max-height: min(80vh, 520px);
+        max-height: min(100dvh - 20px, 560px);
+    }
+
+    .prks-command-palette__keys,
+    .prks-command-palette__hints:has(.prks-command-palette__here:empty) {
+        display: none;
+    }
+
+    .prks-command-palette__here {
+        display: inline;
+    }
+}
+
+@media (max-height: 500px) {
+    #prks-command-palette {
+        padding-block: var(--space-sm);
+    }
+    .prks-command-palette__panel {
+        max-height: calc(100dvh - 16px);
+    }
+    .prks-command-palette__hints {
+        display: none;
     }
 }
 

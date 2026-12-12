@@ -41,7 +41,7 @@
     "settings": "Settings"
   },
   "search": {
-    "all": "Search all for “{{query}}”",
+    "all": "Search all fields for “{{query}}”",
     "keywords": "Search keywords for “{{query}}”",
     "people": "Search people for “{{query}}”",
     "publishers": "Search publishers for “{{query}}”"
@@ -75,11 +75,12 @@
     "noCreate": "No create command matches.",
     "searching": "Searching library…"
   },
+  "createPlaceholder": "Filter actions…",
   "createTitle": "Create…",
   "newTabTitle": "Open in new tab",
   "splitTitle": "Open in split view",
-  "newTabPlaceholder": "Open in new tab…",
-  "splitPlaceholder": "Open in split view…",
+  "newTabPlaceholder": "Find a page…",
+  "splitPlaceholder": "Find a detail page…",
   "keys": "Enter  Open   Ctrl+Enter  New tab   Alt+Enter  Split",
   "keysMac": "Enter  Open   ⌘+Enter  New tab   Alt+Enter  Split",
   "here": "Here · {{title}}"
