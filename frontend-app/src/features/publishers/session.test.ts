@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resetPrksQueryClientForTests } from '../../query/client'
@@ -211,6 +212,28 @@ describe('Publishers route surface', () => {
     expect(input.value).toBe('')
     expect(aliasIds(el)).toEqual(['p1', 'p2'])
     expect(server.requests).toEqual(['GET /api/publishers'])
+  })
+
+  it('opens the original name for a single folded alias and ignores identity whitespace', async () => {
+    const name = 'Éditions du Seuil'
+    fakeServer([{ ...OUP, name, aliases: ['Straße Verlag'] }])
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    const el = host()
+    presentPublishers({ owner: owner(), host: el, generation: 1 })
+    await flush()
+    const input = el.querySelector<HTMLInputElement>('#publishers-page-filter')!
+    const enter = () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    typeInto(el, '#publishers-page-filter', '\u0085')
+    await nextTick()
+    expect(aliasIds(el)).toEqual(['p1'])
+    enter()
+    expect(navigate).not.toHaveBeenCalled()
+    typeInto(el, '#publishers-page-filter', 'STRASSE   VERLAG')
+    await nextTick()
+    expect(el.querySelector('.publishers-page__match')?.textContent).toContain('Straße Verlag')
+    enter()
+    expect(navigate).toHaveBeenCalledWith('#/search?publisher=%C3%89ditions%20du%20Seuil', undefined)
   })
 
   it('keeps editing after removing the matching alias and returns focus to the filter', async () => {

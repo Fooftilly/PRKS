@@ -9,6 +9,8 @@ import type { PublisherInUse } from '../../api/publishers'
 export interface PublisherRow {
   readonly id: string
   readonly name: string
+  readonly nameKey: string
+  readonly aliasKeys: readonly string[]
   readonly workCount: number
   readonly aliases: readonly string[]
   readonly stats: string
@@ -26,10 +28,18 @@ export function publisherSearchHash(name: string): string {
   return `#/search?publisher=${encodeURIComponent(name)}`
 }
 
+// The shared key lowercases whole words, which can produce final sigma.
+// For substring matching a sigma must also match in isolation or mid-word.
+function publisherFilterKey(value: string): string {
+  return window.prksNormalizeConceptKey(value).replace(/ς/g, 'σ')
+}
+
 export function publisherRows(publishers: readonly PublisherInUse[]): PublisherRow[] {
   return publishers.map((publisher) => ({
     id: publisher.id,
     name: publisher.name,
+    nameKey: publisherFilterKey(publisher.name),
+    aliasKeys: publisher.aliases.map(publisherFilterKey),
     workCount: publisher.work_count,
     aliases: publisher.aliases,
     stats: publisherStatsLabel(publisher.work_count, publisher.aliases.length),
@@ -40,15 +50,15 @@ export function publisherRows(publishers: readonly PublisherInUse[]): PublisherR
 
 /** Match the loaded directory in server order. Explain hits on alternate spellings. */
 export function filterPublishers(rows: readonly PublisherRow[], query: string) {
-  const needle = query.trim().toLowerCase()
+  const needle = publisherFilterKey(query)
   const matches: { row: PublisherRow; matchedAlias?: string }[] = []
   for (const row of rows) {
-    if (!needle || row.name.toLowerCase().includes(needle)) {
+    if (!needle || row.nameKey.includes(needle)) {
       matches.push({ row })
       continue
     }
-    const matchedAlias = row.aliases.find(alias => alias.toLowerCase().includes(needle))
-    if (matchedAlias) matches.push({ row, matchedAlias })
+    const index = row.aliasKeys.findIndex(key => key.includes(needle))
+    if (index !== -1) matches.push({ row, matchedAlias: row.aliases[index] })
   }
-  return matches
+  return { needle, matches }
 }

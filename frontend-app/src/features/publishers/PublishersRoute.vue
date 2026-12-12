@@ -26,7 +26,7 @@ const newNameInput = ref<HTMLInputElement | null>(null)
 const draftName = ref('')
 const filterInput = ref<HTMLInputElement | null>(null)
 const filter = ref('')
-const matches = computed(() => filterPublishers(rows.value, filter.value))
+const results = computed(() => filterPublishers(rows.value, filter.value))
 const aliasPublisherId = ref<string | null>(null)
 const aliasDraft = ref('')
 const aliasTrigger = ref<HTMLElement | null>(null)
@@ -51,9 +51,9 @@ function onFilterKeydown(event: KeyboardEvent): void {
     event.preventDefault()
     event.stopPropagation()
     clearFilter()
-  } else if (event.key === 'Enter' && !event.repeat && filter.value.trim() && matches.value.length === 1) {
+  } else if (event.key === 'Enter' && !event.repeat && results.value.needle && results.value.matches.length === 1) {
     event.preventDefault()
-    props.intents.openPublisher(matches.value[0].row.name)
+    props.intents.openPublisher(results.value.matches[0].row.name)
   }
 }
 
@@ -210,7 +210,7 @@ onUnmounted(() => {
     <div class="prks-page-header page-header publishers-page__header">
       <div class="page-header__title-row">
         <h2 class="prks-page-title"><PrksIcon name="building-2" size="nav" />{{ t('publishers.title') }}</h2>
-        <PrksScopeLine v-if="loaded" :total="rows.length" :shown="matches.length" :filter="filter" />
+        <PrksScopeLine v-if="loaded" :total="rows.length" :shown="results.matches.length" :filter="results.needle" />
       </div>
       <div v-if="loaded && (rows.length || filter)" class="publishers-page__filter">
         <PrksIcon name="search" size="nav" />
@@ -284,9 +284,9 @@ onUnmounted(() => {
       <p v-if="!rows.length" class="tags-page__empty publishers-page__empty">
         {{ t('publishers.empty') }}
       </p>
-      <p v-else-if="!matches.length" class="publishers-page__empty">{{ t('publishers.noMatches') }}</p>
+      <p v-else-if="!results.matches.length" class="publishers-page__empty">{{ t('publishers.noMatches') }}</p>
       <div
-        v-for="{ row, matchedAlias } in matches"
+        v-for="{ row, matchedAlias } in results.matches"
         :key="row.id"
         class="publishers-page__list-item"
       >
