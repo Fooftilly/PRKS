@@ -4,6 +4,8 @@ import I18nText from '../../i18n/I18nText'
 import { roleLabel } from '../../domain/labels'
 import { computed, inject, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { peopleIntentsKey } from './intents'
@@ -35,8 +37,13 @@ const rolePeople = computed(() => {
 
 const shown = computed(() => {
   const q = query.value.trim().toLowerCase()
-  if (!q) return rolePeople.value
-  return rolePeople.value.filter((person) => matches(person, q))
+  const rows = q ? rolePeople.value.filter(person => matches(person, q)) : rolePeople.value
+  return rows.map(person => ({
+    person,
+    alias: matchingAlias(person, q),
+    about: preview(person.about),
+    roles: visibleRoles(person),
+  }))
 })
 
 const collectionEmpty = computed(
@@ -82,8 +89,13 @@ function groupHref(id: string): string {
   return `#/people/groups/${encodeURIComponent(id)}`
 }
 
-function icon(name: string): string {
-  return typeof window.prksIcon === 'function' ? window.prksIcon(name, { size: 'sm' }) : ''
+function matchingAlias(person: PersonIndexItem, q: string): string | undefined {
+  if (!q || `${person.firstName} ${person.lastName}`.toLowerCase().includes(q)) return
+  return person.aliases.split(',').map(alias => alias.trim()).find(alias => alias.toLowerCase().includes(q))
+}
+
+function openMatch(): void {
+  if (query.value.trim() && shown.value.length === 1) intents?.openPerson(shown.value[0].person.id)
 }
 
 function onCreate(): void {
@@ -128,62 +140,39 @@ watch(query, (value) => {
       <PrksInlineMessage>{{ t('people.index.unknownRole') }}</PrksInlineMessage>
     </template>
     <div v-else class="prks-people-library">
-      <div class="prks-page-header page-header prks-people-library__header">
-        <h2 class="prks-page-title">{{ title }}</h2>
+      <div class="prks-page-header page-header prks-directory-header prks-people-library__header">
+        <div class="page-header__title-row">
+          <h2 class="prks-page-title"><PrksIcon name="users" size="nav" />{{ title }}</h2>
+          <PrksScopeLine v-if="rolePeople.length" :shown="shown.length" :total="rolePeople.length" :filter="query.trim()" />
+        </div>
         <PrksButton
           icon="plus"
           id="prks-people-header-new"
+          :compact-label="t('people.index.newPerson')"
           :variant="collectionEmpty ? 'secondary' : 'primary'"
           :data-prks-role="collectionEmpty ? undefined : 'person-create-control'"
           @click="onCreate"
-        >
-          {{ t('people.index.newPerson') }}
-        </PrksButton>
-        <PrksScopeLine
-          v-if="rolePeople.length"
-          :shown="shown.length"
-          :total="rolePeople.length"
-          :filter="query.trim()"
-          :label="roleFilter ? roleLabel(roleFilter) : t('people.index.title')"
         />
-      </div>
-      <div v-if="rolePeople.length" class="prks-people-library__toolbar">
-        <div class="tag-add-shell tag-add-shell--flush prks-people-library__search">
-          <div class="tag-add-shell__field">
-            <input
-              id="prks-people-library-search"
-              v-model="query"
-              type="text"
-              class="tag-add-shell__input"
-              :placeholder="t('people.index.search')"
-              maxlength="300"
-              autocomplete="off"
-              :aria-label="t('people.index.filter')"
-            />
-            <button
-              id="prks-people-library-search-clear"
-              type="button"
-              class="tag-add-shell__clear"
-              :aria-label="t('common.clearSearch')"
-              :title="t('common.clearSearch')"
-              :hidden="!query.trim()"
-              @click="query = ''"
-            >
-              &times;
-            </button>
-          </div>
+        <div v-if="rolePeople.length" class="prks-directory-header__tools">
+          <PrksNameFilter
+            v-model="query"
+            input-id="prks-people-library-search"
+            :placeholder="t('people.index.search')"
+            :label="t('people.index.filter')"
+            :maxlength="300"
+            @submit="openMatch"
+          />
         </div>
       </div>
       <div v-if="shown.length" class="prks-people-library__scroll" data-prks-people-list-host>
         <div class="prks-people-list" role="list">
           <div
-            v-for="person in shown"
+            v-for="{ person, alias, about, roles } in shown"
             :key="person.id"
             class="prks-people-list__row"
             role="listitem"
             :data-person-id="person.id"
           >
-            <span class="prks-people-list__toggle-spacer" aria-hidden="true"></span>
             <div class="prks-people-list__body">
               <a
                 class="prks-people-list__link"
@@ -195,9 +184,7 @@ watch(query, (value) => {
                 @click="openRow($event, person.id)"
                 @keydown.enter.prevent="activateRouteLink"
               >
-                <span class="prks-people-list__icon">
-                  <span v-if="icon('user')" v-html="icon('user')"></span>
-                </span>
+                <PrksIcon class="prks-people-list__icon" name="user" size="sm" />
                 <span class="prks-people-list__title-row">
                   <span class="prks-people-list__title">{{
                     `${person.firstName} ${person.lastName}`.trim() || t('people.index.person')
@@ -205,23 +192,23 @@ watch(query, (value) => {
                   <span v-if="person.lifespan" class="prks-people-list__lifespan">{{ person.lifespan }}</span>
                 </span>
               </a>
-              <div v-if="preview(person.about) || person.groups.length || visibleRoles(person).length" class="prks-people-list__details">
-                <p v-if="preview(person.about)" class="meta-row person-card-about">{{ preview(person.about) }}</p>
+              <div v-if="alias || about || person.groups.length || roles.length" class="prks-people-list__details">
+                <p v-if="alias" class="meta-row">{{ t('aliases.matchedAlias', { alias }) }}</p>
+                <p v-if="about" class="meta-row person-card-about">{{ about }}</p>
                 <p
-                  v-if="person.groups.length || visibleRoles(person).length"
+                  v-if="person.groups.length || roles.length"
                   class="meta-row prks-people-list__meta-line"
                 >
                   <span v-if="person.groups.length" class="prks-people-list__groups">
                     <a
                       v-for="group in person.groups"
                       :key="group.id"
-                      class="tag"
                       data-prks-role="person-group-link"
                       :href="groupHref(group.id)"
-                    >{{ group.name }}</a>
+                    ><span class="tag">{{ group.name }}</span></a>
                   </span>
-                  <span v-if="visibleRoles(person).length" class="prks-people-list__roles">{{
-                    visibleRoles(person).join(' · ')
+                  <span v-if="roles.length" class="prks-people-list__roles">{{
+                    roles.join(' · ')
                   }}</span>
                 </p>
               </div>

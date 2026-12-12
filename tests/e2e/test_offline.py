@@ -5894,6 +5894,10 @@ class OfflinePeopleTests(unittest.TestCase):
 
         seen = self._record_calls(page, "**/api/persons**")
         search = page.locator("#prks-people-library-search")
+        page.set_viewport_size({"width": 320, "height": 720})
+        self.assertTrue(page.locator(".prks-people-list__title").evaluate_all("""titles =>
+            titles.length > 0 && titles.every(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth)
+        """))
         for needle, expected in (
             (PERSON_B_DISPLAY, PERSON_B_DISPLAY),   # canonical name
             (PERSON_A_ALIASES, PERSON_DISPLAY),      # aliases
@@ -5908,6 +5912,10 @@ class OfflinePeopleTests(unittest.TestCase):
                 arg=expected,
                 timeout=15000,
             )
+            if needle == PERSON_A_ALIASES:
+                self.assertIn(PERSON_A_ALIASES, page.locator(".prks-people-list__row").inner_text())
+        search.press("Escape")
+        self.assertEqual(search.input_value(), "")
         search.fill("no such person anywhere")
         page.wait_for_function(
             "() => document.querySelectorAll('.prks-people-list__title').length === 0"

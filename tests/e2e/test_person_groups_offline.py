@@ -118,6 +118,9 @@ class PersonGroupsOfflineTests(unittest.TestCase):
         o._wait_offline_banner(page)
         seen.clear()
         parent = page.locator('.prks-group-tree__row[data-group-id="%s"]' % server.ids['group_parent'])
+        page.set_viewport_size({"width": 320, "height": 720})
+        self.assertTrue(parent.locator('button').evaluate(
+            "el => el.offsetHeight >= 44 && el.offsetWidth >= 44"))
         parent.locator('button').click()
         self.assertEqual(parent.get_attribute('aria-expanded'), 'true')
         parent.locator('button').click()
@@ -127,6 +130,12 @@ class PersonGroupsOfflineTests(unittest.TestCase):
         o._wait_content_contains(page, 'Parent Branch')
         o._wait_content_contains(page, o.PERSON_GROUP_NAME)
         o._wait_content_contains(page, 'Child Branch')
+        self.assertFalse(page.locator('#prks-group-library-expand-toggle').is_visible())
+        self.assertTrue(page.locator('.prks-group-tree__row').evaluate_all("""rows => rows.every(row => {
+            const title = row.querySelector('.prks-group-tree__title')
+            return title.clientWidth > 0 && title.scrollWidth <= title.clientWidth
+                && row.scrollWidth <= row.clientWidth
+        })"""))
         # The connectivity probe (`/api/settings`) runs on its own backoff
         # while offline, and the browser-scope check (`/api/session`) runs at
         # boot and on focus; neither is something this page issued. Everything

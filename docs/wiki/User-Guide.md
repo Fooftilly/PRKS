@@ -63,6 +63,12 @@ To create a group, enter its name in **New publisher name** and choose **Add**. 
 
 ## People, roles, and groups
 
+In **People**, search by name, alias, biography, role or group. If an alias matches, it appears below the name. Select a group under a person to open that group directly.
+
+In **People groups**, the people icon counts members and the folders icon counts subgroups. Use the arrow beside a group to expand it, or the arrow beside search to expand or collapse the whole tree. Searching opens matching branches and shows their parents and children for context. Only names that match count toward the result total.
+
+In either list, press **Enter** to open a single match or **Escape** to clear the search. Clearing a group search restores the branches you had open.
+
 Use **Link file** on a person’s profile to choose a file and role for that person. Use **Edit relationships** to remove a link.
 
 People are first-class records rather than free-text author strings. A Work can link to People through Roles/credits. Person Groups organize related people separately from Work Folders.

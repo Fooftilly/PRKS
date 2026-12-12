@@ -28,6 +28,8 @@ export interface GroupTreeNode {
   readonly id: string
   readonly name: string
   readonly depth: number
+  readonly memberCount: number
+  readonly childCount: number
   readonly meta: string
   readonly match: boolean
   readonly hasChildren: boolean
@@ -37,6 +39,7 @@ export interface GroupTreeNode {
 
 export interface GroupTreeView {
   readonly nodes: readonly GroupTreeNode[]
+  readonly matches: readonly string[]
   readonly emptySearch: boolean
   readonly hasCollapsible: boolean
   readonly allCollapsed: boolean
@@ -182,11 +185,8 @@ function metaLabel(node: PersonGroupIndexItem): string {
   return bits.join(' · ')
 }
 
-function visibleIds(groups: readonly PersonGroupIndexItem[], query: string): Set<string> | null {
-  const q = query.trim().toLowerCase()
-  if (!q) return null
+function visibleIds(groups: readonly PersonGroupIndexItem[], matches: readonly string[]): Set<string> {
   const byId = new Map(groups.map((group) => [group.id, group]))
-  const matches = groups.filter((group) => group.name.toLowerCase().includes(q)).map((group) => group.id)
   if (!matches.length) return new Set()
   const visible = new Set<string>()
   const descendants = (id: string) => {
@@ -222,17 +222,17 @@ export function buildGroupTree(
   query: string,
   expandedIds: ReadonlySet<string>,
 ): GroupTreeView {
-  const visible = visibleIds(groups, query)
+  const q = query.trim().toLowerCase()
+  const matches = q ? groups.filter(group => group.name.toLowerCase().includes(q)).map(group => group.id) : []
+  const visible = q ? visibleIds(groups, matches) : null
   const filtering = visible !== null
   const collapsible = collapsibleGroupIds(groups)
   const hasCollapsible = collapsible.length > 0
   const allCollapsed = hasCollapsible && collapsible.every((id) => !expandedIds.has(id))
   if (filtering && visible.size === 0) {
-    return { nodes: [], emptySearch: true, hasCollapsible, allCollapsed }
+    return { nodes: [], matches, emptySearch: true, hasCollapsible, allCollapsed }
   }
-  const matchIds = new Set(
-    filtering ? groups.filter((group) => group.name.toLowerCase().includes(query.trim().toLowerCase())).map((group) => group.id) : [],
-  )
+  const matchIds = new Set(matches)
   const childrenOf = (parentId: string) =>
     groups
       .filter((group) => group.parentId === parentId && (!filtering || visible.has(group.id)))
@@ -247,6 +247,8 @@ export function buildGroupTree(
       id: node.id,
       name: node.name,
       depth,
+      memberCount: node.memberCount,
+      childCount: node.childCount,
       meta: metaLabel(node),
       match: filtering && matchIds.has(node.id),
       hasChildren,
@@ -260,5 +262,5 @@ export function buildGroupTree(
     .slice()
     .sort(compareName)
     .map((group) => renderNode(group, 0))
-  return { nodes: roots, emptySearch: false, hasCollapsible, allCollapsed }
+  return { nodes: roots, matches, emptySearch: false, hasCollapsible, allCollapsed }
 }
