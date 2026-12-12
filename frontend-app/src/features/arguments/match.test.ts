@@ -36,6 +36,14 @@ describe('Argument index match', () => {
     item({ id: 'A2', name: 'Unrelated Argument', main_text: 'Something else' }),
   ]
 
+  it('matches the body with significant U+FEFF and shows the same phrase', () => {
+    const argument = item({ id: 'A1', main_text: 'word '.repeat(70) + 'a\uFEFFb' })
+    expect(filterArgumentIndexItems([argument], 'a\uFEFFb')).toEqual([argument])
+    expect(filterArgumentIndexItems([argument], 'a b')).toEqual([])
+    expect(filterArgumentIndexItems([argument], '\uFEFFA1')).toEqual([])
+    expect(argumentMatch(argument, 'a\uFEFFb')).toContain('a\uFEFFb')
+  })
+
   it('matches name and main text and keeps kind, target, and source matches', () => {
     expect(argumentMatch(rows[0], 'alien')).toBe('')
     expect(argumentMatch(rows[0], 'stance')).toBe('')

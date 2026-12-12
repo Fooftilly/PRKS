@@ -2,7 +2,7 @@ import { nameFilterKey } from '../features/name-filter'
 
 /** Keep the matching passage in view while preserving the author's spelling. */
 export function matchingExcerpt(value: string, query: string): string {
-  const text = value.normalize('NFC').replace(/\s+/g, ' ').trim()
+  const text = window.prksCanonicalConceptName(value)
   const needle = nameFilterKey(query)
   const key = nameFilterKey(text)
   const index = key.indexOf(needle)
@@ -10,6 +10,8 @@ export function matchingExcerpt(value: string, query: string): string {
   const limit = 160
   if (text.length <= limit) return text
 
+  // Canonical text already has one ASCII space per whitespace run. A
+  // space folded in isolation would disappear, so count it explicitly.
   // Case folding can expand a character (ß → ss). Map the start back to
   // the original text only when folding actually changed the length.
   let hit = index
@@ -29,5 +31,5 @@ export function matchingExcerpt(value: string, query: string): string {
   if (/[\uDC00-\uDFFF]/.test(text.charAt(start))) start--
   let end = start + limit
   if (/[\uDC00-\uDFFF]/.test(text.charAt(end))) end++
-  return (start ? '…' : '') + text.slice(start, end).trim() + (end < text.length ? '…' : '')
+  return (start ? '…' : '') + window.prksCanonicalConceptName(text.slice(start, end)) + (end < text.length ? '…' : '')
 }

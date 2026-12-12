@@ -119,10 +119,6 @@ export function matchesProject(project: ProjectSummary, query: string): boolean 
   return [project.title, project.purpose].some((field) => nameFilterKey(field).includes(needle))
 }
 
-export function normalizeProjectQuery(query: string): string {
-  return query.trim().replace(/\s+/g, ' ')
-}
-
 export interface QuestionNode {
   question: ProjectQuestion
   children: QuestionNode[]

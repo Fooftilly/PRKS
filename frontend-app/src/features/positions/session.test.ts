@@ -106,6 +106,33 @@ describe('Positions route bridge', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('ignores Enter for canonical whitespace in a one-record list', async () => {
+    paintHelpers()
+    const el = host()
+    presentPositionsIndex({
+      owner: owner('single'),
+      host: el,
+      items: [{ id: 'P1', name: 'Only position', description: '' }],
+      generation: 1,
+    })
+    const input = el.querySelector<HTMLInputElement>('#prks-position-search')!
+    const link = el.querySelector<HTMLAnchorElement>('a.prks-research-row')!
+    const click = vi.spyOn(link, 'click').mockImplementation(() => {})
+    for (const query of ['\u0085', '\u001c', 'Only']) {
+      input.value = query
+      input.dispatchEvent(new Event('input'))
+      await nextTick()
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+      expect(click).toHaveBeenCalledTimes(query === 'Only' ? 1 : 0)
+      expect(el.querySelector('.prks-scope-line')?.textContent).toBe(query === 'Only' ? '1 of 1 matching' : '1')
+    }
+    input.value = '\uFEFF'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(el.querySelector('.prks-scope-line')?.textContent).toBe('0 of 1 matching')
+    expect(el.querySelector('a.prks-research-row')).toBeNull()
+  })
+
   it('searches Positions by name and description and shows the search-only empty state', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)

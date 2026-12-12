@@ -9,7 +9,7 @@ import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { useResearchIndexList } from '../../research-index/useResearchIndexList'
 import ConceptRow from './ConceptRow.vue'
 import { conceptIntentsKey } from './intents'
-import { filterConceptIndexItems, normalizeConceptSearchQuery } from './match'
+import { filterConceptIndexItems } from './match'
 import type { ConceptIndexProjection } from './projection'
 
 const MUTATION_ROLE = 'concept-mutation-control'
@@ -38,7 +38,6 @@ const {
   unavailable,
   generation: computed(() => props.projection.generation),
   filter: filterConceptIndexItems,
-  normalizeQuery: normalizeConceptSearchQuery,
   icon: 'network',
   rootEl,
   titleIconHost,
