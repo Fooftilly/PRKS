@@ -80,13 +80,16 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
             self.assertGreaterEqual(button.evaluate("el => el.offsetHeight"), 44)
             button.click()
             if name == "All fields":
-                # A background refresh of the submitted search must leave the
-                # visible query and the hidden Advanced filter intact.
-                page.evaluate(
-                    """() => prksRenderTabRoute(prksGetMainTabContext(), '#/search?q=Related', {
-                        leaveApproved: true, internalRefresh: true,
-                    })"""
-                )
+                # Apply a real bulk update and wait for the refreshed result
+                # before checking the draft query and hidden Advanced filter.
+                result = page.locator(f".prks-tile--main [data-work-id='{work_b}']")
+                header.locator(".prks-work-select-btn").click()
+                result.locator(".work-card__checkbox").check()
+                page.locator('[data-bulk-open="status"]').click()
+                sheet = page.locator("#prks-bulk-sheet")
+                sheet.locator('[data-value="In Progress"]').click()
+                sheet.locator("[data-bulk-apply]").click()
+                result.locator(".status-badge", has_text="In Progress").wait_for(state="attached")
                 self.assertTrue(header.locator("#search-any-input").is_visible())
                 self.assertEqual(header.locator("#search-any-input").input_value(), "Related Work")
             self.assertEqual(button.get_attribute("aria-pressed"), "true")

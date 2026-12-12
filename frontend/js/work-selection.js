@@ -1068,7 +1068,10 @@
             root.prksCaptureCurrentRouteState(route);
         }
         if (typeof root.prksNavigate === 'function') {
-            root.prksNavigate(route.canonicalHash || route.hash, { replace: true });
+            root.prksNavigate(route.canonicalHash || route.hash, {
+                replace: true,
+                internalRefresh: route.name === 'search',
+            });
         } else if (typeof root.handleRoute === 'function') {
             void root.handleRoute();
         }
