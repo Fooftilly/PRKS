@@ -462,7 +462,7 @@ body {
     white-space: nowrap;
 }
 
-@media (max-width: 900px), (pointer: coarse) {
+@media (max-width: 900px), (any-pointer: coarse) {
     .prks-btn--compact:has(svg) {
         width: 44px;
         min-height: 44px;
@@ -1867,14 +1867,26 @@ body.prks-workspace-dragging * {
 
 .prks-workspaces__save {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-end;
     gap: var(--space-sm);
 }
 
+/* Leave room to type when Save shows its fallback or busy label. */
 .prks-workspaces__save .prks-field {
-    flex: 1 1 auto;
-    min-width: 0;
+    flex: 1 1 10rem;
+    min-width: min(10rem, 100%);
     margin-bottom: 0;
+}
+
+.prks-workspaces .prks-btn:not(:has(svg)) {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.prks-workspaces .prks-btn__icon:not(:has(svg)) {
+    display: none;
 }
 
 .prks-workspaces__heading {
@@ -1929,7 +1941,6 @@ body.prks-workspace-dragging * {
 
 .prks-workspaces__open[aria-current="true"] {
     background: var(--surface-selected);
-    box-shadow: inset 3px 0 var(--accent);
 }
 
 .prks-workspaces__meta {
@@ -1997,7 +2008,12 @@ body.prks-workspace-dragging * {
     }
 }
 
-@media (max-width: 900px), (pointer: coarse) {
+@media (max-width: 900px), (any-pointer: coarse) {
+    .prks-workspaces .prks-btn {
+        min-width: 44px;
+        min-height: 44px;
+    }
+
     .prks-workspaces__save input,
     .prks-workspaces__archived > summary {
         min-height: 44px;
