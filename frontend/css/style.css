@@ -5982,7 +5982,8 @@ a.tag {
 /* The directory can occupy just one pane of a wide workspace. */
 .prks-people-library,
 .prks-group-library,
-.playlists-page {
+.playlists-page,
+.prks-research-directory {
     container: prks-directory / inline-size;
 }
 
@@ -12408,8 +12409,48 @@ a.prks-project-link__title:focus-visible {
     gap: var(--space-sm);
 }
 
-.prks-research-index__toolbar {
-    margin-bottom: var(--space-sm);
+.prks-research-directory .prks-research-row {
+    align-items: center;
+    min-height: 48px;
+    padding: var(--space-sm);
+    overflow-wrap: anywhere;
+    border-bottom: 1px solid var(--border);
+}
+
+.prks-research-directory .prks-research-row__icon {
+    align-self: flex-start;
+}
+
+.prks-research-directory .prks-research-row__title-line {
+    flex-wrap: wrap;
+    gap: var(--space-xs) var(--space-sm);
+}
+
+.prks-research-directory .prks-research-row__kind {
+    color: var(--text-secondary);
+    max-width: 100%;
+}
+
+/* Both create actions need their own names in Arguments & Stances. */
+@container prks-directory (max-width: 899px) {
+    [data-prks-arguments-index-view] .prks-directory-header {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    [data-prks-arguments-index-view] .prks-directory-header .prks-directory-header__tools {
+        grid-column: 1 / -1;
+        grid-row: auto;
+    }
+}
+
+@container prks-directory (max-width: 539px) {
+    [data-prks-arguments-index-view] .prks-directory-header > * {
+        grid-column: 1 / -1;
+    }
+
+    [data-prks-arguments-index-view] .page-header__actions .prks-btn {
+        flex: 1 1 auto;
+    }
 }
 
 .prks-research-index__empty {

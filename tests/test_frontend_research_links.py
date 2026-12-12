@@ -313,7 +313,12 @@ class FrontendResearchLinksTests(unittest.TestCase):
         concepts_js = _read(_CONCEPTS)
         self.assertIn("function clearSearch", list_hook)
         self.assertIn("searchQuery.value = ''", list_hook)
-        self.assertIn("searchInput.value?.focus()", list_hook)
+        clear = list_hook.split("function clearSearch", 1)[1].split("\n  }", 1)[0]
+        self.assertIn("nextTick(", clear)
+        self.assertIn(
+            "rootEl.value?.querySelector<HTMLInputElement>('.prks-name-filter input')?.focus()",
+            clear,
+        )
         self.assertNotIn("__prksResearchSearchController", list_hook)
         self.assertNotIn("conceptController", concepts_js)
         self.assertNotIn("positionController", concepts_js)

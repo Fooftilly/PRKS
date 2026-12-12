@@ -2,6 +2,7 @@
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { computed, inject, ref } from 'vue'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
@@ -21,7 +22,6 @@ const intents = inject(conceptIntentsKey)
 const unavailable = computed(() => props.projection.availability === 'unavailable')
 const rootEl = ref<HTMLElement | null>(null)
 const titleIconHost = ref<HTMLElement | null>(null)
-const searchInput = ref<HTMLInputElement | null>(null)
 const {
   searchQuery,
   filtered,
@@ -32,6 +32,7 @@ const {
   rowIconHtml,
   scopeLine,
   clearSearch,
+  openSingleMatch,
 } = useResearchIndexList({
   items: computed(() => props.projection.items),
   unavailable,
@@ -39,10 +40,8 @@ const {
   filter: filterConceptIndexItems,
   normalizeQuery: normalizeConceptSearchQuery,
   icon: 'network',
-  scopeLabel: computed(() => t('concepts.index.title')),
   rootEl,
   titleIconHost,
-  searchInput,
 })
 
 function onCreate(): void {
@@ -51,7 +50,7 @@ function onCreate(): void {
 </script>
 
 <template>
-  <div ref="rootEl" data-prks-concepts-index-view>
+  <div ref="rootEl" class="prks-research-directory" data-prks-concepts-index-view>
     <template v-if="unavailable">
       <div class="prks-page-header page-header">
         <h2 class="prks-page-title">{{ t('concepts.index.unavailable') }}</h2>
@@ -61,31 +60,26 @@ function onCreate(): void {
       </PrksInlineMessage>
     </template>
     <template v-else>
-      <div class="prks-page-header page-header">
+      <div class="prks-page-header page-header prks-directory-header">
         <div class="page-header__title-row">
           <h2 class="prks-page-title">
             <span ref="titleIconHost" aria-hidden="true"></span>
             {{ t('concepts.index.title') }}
           </h2>
-          <div class="page-header__actions">
-            <PrksButton icon="plus" id="prks-concept-new" :data-prks-role="MUTATION_ROLE" @click="onCreate">
-              {{ t('concepts.index.new') }}
-            </PrksButton>
-          </div>
+          <PrksScopeLine v-if="showToolbar" v-bind="scopeLine" />
         </div>
-        <PrksScopeLine v-bind="scopeLine" />
-      </div>
-      <div v-if="showToolbar" class="prks-toolbar prks-research-index__toolbar">
-        <input
-          id="prks-concept-search"
-          ref="searchInput"
-          v-model="searchQuery"
-          type="search"
-          class="prks-input"
-          autocomplete="off"
-          :placeholder="t('concepts.index.search')"
-          :aria-label="t('concepts.index.search')"
-        >
+        <div class="page-header__actions">
+          <PrksButton icon="plus" :compact-label="t('concepts.index.new')" :variant="showToolbar ? 'primary' : 'secondary'" id="prks-concept-new" :data-prks-role="MUTATION_ROLE" @click="onCreate" />
+        </div>
+        <div v-if="showToolbar" class="prks-directory-header__tools">
+          <PrksNameFilter
+            v-model="searchQuery"
+            input-id="prks-concept-search"
+            :placeholder="t('concepts.index.search')"
+            :label="t('concepts.index.search')"
+            @submit="openSingleMatch"
+          />
+        </div>
       </div>
       <div id="prks-concept-rows" class="list-view prks-research-index">
         <template v-if="filtered.length">

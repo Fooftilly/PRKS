@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksResearchRow from '../../components/PrksResearchRow.vue'
@@ -26,7 +27,6 @@ useConnected(retry)
 
 const rootEl = ref<HTMLElement | null>(null)
 const titleIconHost = ref<HTMLElement | null>(null)
-const searchInput = ref<HTMLInputElement | null>(null)
 const {
   searchQuery,
   filtered,
@@ -37,9 +37,9 @@ const {
   rowIconHtml,
   scopeLine,
   clearSearch,
+  openSingleMatch,
 } = useResearchIndexList<ProjectSummary>({
   icon: 'telescope',
-  scopeLabel: computed(() => t('projects.index.title')),
   filter: (items, query) => items.filter((item) => matchesProject(item, query)),
   normalizeQuery: normalizeProjectQuery,
   items: projects,
@@ -47,7 +47,6 @@ const {
   generation: computed(() => props.generation),
   rootEl,
   titleIconHost,
-  searchInput,
 })
 
 function onCreate(): void {
@@ -56,27 +55,34 @@ function onCreate(): void {
 </script>
 
 <template>
-  <div ref="rootEl" data-prks-projects-index-view>
-    <div class="prks-page-header page-header">
+  <div ref="rootEl" class="prks-research-directory" data-prks-projects-index-view>
+    <div class="prks-page-header page-header prks-directory-header">
       <div class="page-header__title-row">
         <h2 class="prks-page-title">
           <span ref="titleIconHost" aria-hidden="true"></span>
           {{ t('projects.index.title') }}
         </h2>
-        <div class="page-header__actions">
-          <PrksButton
-            icon="plus"
-            id="prks-project-new"
-            :busy="actionBusy('create')"
-            :disabled="actionBlocked('create')"
-            :busy-label="t('common.status.creating')"
-            @click="onCreate"
-          >
-            {{ t('projects.index.new') }}
-          </PrksButton>
-        </div>
+        <PrksScopeLine v-if="showToolbar" v-bind="scopeLine" />
       </div>
-      <PrksScopeLine v-if="loaded" v-bind="scopeLine" />
+      <div class="page-header__actions">
+        <PrksButton
+          icon="plus" :compact-label="t('projects.index.new')" :variant="showToolbar ? 'primary' : 'secondary'"
+          id="prks-project-new"
+          :busy="actionBusy('create')"
+          :disabled="actionBlocked('create')"
+          :busy-label="t('common.status.creating')"
+          @click="onCreate"
+         />
+      </div>
+      <div v-if="showToolbar" class="prks-directory-header__tools">
+        <PrksNameFilter
+          v-model="searchQuery"
+          input-id="prks-project-search"
+          :placeholder="t('projects.index.search')"
+          :label="t('projects.index.search')"
+          @submit="openSingleMatch"
+        />
+      </div>
     </div>
     <PrksInlineMessage v-if="refreshFailed" tone="error" status data-prks-projects-refresh-error>
       {{ t('projects.error.refresh') }}
@@ -89,18 +95,6 @@ function onCreate(): void {
       <PrksButton variant="secondary" size="sm" @click="retry">{{ t('projects.index.tryAgain') }}</PrksButton>
     </PrksState>
     <template v-if="loaded">
-      <div v-if="showToolbar" class="prks-toolbar prks-research-index__toolbar">
-        <input
-          id="prks-project-search"
-          ref="searchInput"
-          v-model="searchQuery"
-          type="search"
-          class="prks-input"
-          autocomplete="off"
-          :placeholder="t('projects.index.search')"
-          :aria-label="t('projects.index.search')"
-        >
-      </div>
       <div id="prks-project-rows" class="list-view prks-research-index">
         <template v-if="filtered.length">
           <PrksResearchRow

@@ -11,14 +11,11 @@ export function useResearchIndexList<T>(options: {
   filter: (items: readonly T[], query: string) => readonly T[]
   normalizeQuery: (query: string) => string
   icon: string
-  /** Plain string, or a ref when the label changes with the same mounted list. */
-  scopeLabel: string | ComputedRef<string>
   rootEl: Ref<HTMLElement | null>
   titleIconHost: Ref<HTMLElement | null>
-  searchInput: Ref<HTMLInputElement | null>
 }) {
   const searchQuery = ref('')
-  const { rootEl, titleIconHost, searchInput } = options
+  const { rootEl, titleIconHost } = options
 
   const filtered = computed(() => options.filter(options.items.value, searchQuery.value))
   const normalizedQuery = computed(() => options.normalizeQuery(searchQuery.value))
@@ -39,7 +36,6 @@ export function useResearchIndexList<T>(options: {
     shown: filtered.value.length,
     total: options.items.value.length,
     filter: normalizedQuery.value,
-    label: typeof options.scopeLabel === 'string' ? options.scopeLabel : options.scopeLabel.value,
   }))
 
   function paintTitleIcon(): void {
@@ -56,11 +52,17 @@ export function useResearchIndexList<T>(options: {
     if (root && typeof window.prksRefreshIcons === 'function') window.prksRefreshIcons(root)
   }
 
+  // Activate the same route link a pointer would, scoped to the originating pane.
+  function openSingleMatch(): void {
+    if (!normalizedQuery.value || filtered.value.length !== 1) return
+    rootEl.value?.querySelector<HTMLAnchorElement>('a.prks-research-row')?.click()
+  }
+
   function clearSearch(): void {
     searchQuery.value = ''
     // Match legacy research-index Clear: restore focus to the live search input.
     void nextTick(() => {
-      searchInput.value?.focus()
+      rootEl.value?.querySelector<HTMLInputElement>('.prks-name-filter input')?.focus()
     })
   }
 
@@ -96,5 +98,6 @@ export function useResearchIndexList<T>(options: {
     rowIconHtml,
     scopeLine,
     clearSearch,
+    openSingleMatch,
   }
 }
