@@ -107,8 +107,10 @@ onMounted(() => {
     >
       <div class="prks-page-header page-header prks-processing-head">
         <h2 class="prks-page-title">{{ t('processing.queue.title') }}</h2>
-        <PrksButton icon="refresh-cw" :compact-label="t('common.action.refresh')" :busy="state.loading" :busy-label="t('common.status.loading')" data-processing-refresh @click="queue.load()" />
-        <PrksButton icon="upload" variant="primary" :compact-label="t('processing.queue.upload')" :busy="state.uploading > 0" :busy-label="t('common.status.uploading')" data-processing-upload @click="pick" />
+        <div class="page-header__actions">
+          <PrksButton icon="refresh-cw" :compact-label="t('common.action.refresh')" :busy="state.loading" :busy-label="t('common.status.loading')" data-processing-refresh @click="queue.load()" />
+          <PrksButton icon="upload" variant="primary" :compact-label="t('processing.queue.upload')" :busy="state.uploading > 0" :busy-label="t('common.status.uploading')" data-processing-upload @click="pick" />
+        </div>
         <input
           ref="picker"
           class="hidden"
@@ -223,17 +225,18 @@ onMounted(() => {
 <style scoped>
 .prks-processing-page { container: processing / inline-size; }
 .prks-processing-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: var(--space-sm);
   margin: 0;
   padding: 0;
   border: 0;
 }
 .prks-processing-head .prks-page-title {
-  min-width: 0;
-  overflow-wrap: anywhere;
+  flex: 1 1 11rem;
+}
+.prks-processing-head .page-header__actions {
+  max-width: 100%;
+}
+.prks-processing-head :deep(.prks-btn__icon:not(:has(svg))) {
+  display: none;
 }
 @container processing (min-width: 440px) {
   .prks-processing-head :deep([data-processing-upload]:has(svg)) {
