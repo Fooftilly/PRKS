@@ -2,6 +2,7 @@
 import { t } from '../../i18n'
 import PrksButton from '../../components/PrksButton.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import PrksIcon from '../../components/PrksIcon.vue'
 import { SETTINGS_CATEGORIES } from './categories'
 import {
   activateSettingsCategory,
@@ -160,6 +161,7 @@ onMounted(() => {
         :data-prks-settings-category="category.id"
         @click="activateSettingsCategory(category.id)"
       >
+        <PrksIcon :name="category.icon" size="nav" />
         {{ t(category.labelKey) }}
       </button>
     </nav>

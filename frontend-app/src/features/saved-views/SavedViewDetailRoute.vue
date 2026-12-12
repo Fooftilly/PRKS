@@ -57,17 +57,17 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
         <div class="page-header__actions">
           <div ref="modeHost" class="work-html-slot" data-prks-saved-view-mode-host></div>
           <PrksLinkButton :href="projection.searchHash">{{ t('savedViews.openAsSearch') }}</PrksLinkButton>
-          <PrksButton id="prks-saved-view-edit" @click="edit">{{ t('common.action.edit') }}</PrksButton>
+          <PrksButton icon="pencil" :compact-label="t('common.action.edit')" id="prks-saved-view-edit" @click="edit" />
           <PrksButton
+            icon="trash"
+            :compact-label="t('savedViews.deleteView')"
             id="prks-saved-view-delete"
             variant="danger"
             :data-sv-delete="view.id"
             :busy="actionBusy('delete')"
             :busy-label="t('common.status.deleting')"
             @click="remove"
-          >
-            {{ t('savedViews.deleteView') }}
-          </PrksButton>
+          />
         </div>
       </div>
     </div>

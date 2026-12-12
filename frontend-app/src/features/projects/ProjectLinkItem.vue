@@ -183,6 +183,7 @@ async function remove(): Promise<void> {
       <span class="prks-project-link__kind">{{ kindLine }}</span>
       <span class="prks-project-link__actions">
         <PrksButton
+          icon="arrowRight"
           v-if="pageOpens"
           variant="ghost"
           size="sm"
@@ -192,19 +193,17 @@ async function remove(): Promise<void> {
         >
           {{ t('passages.goTo') }}
         </PrksButton>
-        <PrksButton v-if="!open" variant="ghost" size="sm" :disabled="busy" @click="startEdit">
-          {{ t('common.action.edit') }}
-        </PrksButton>
+        <PrksButton icon="pencil" :compact-label="t('common.action.edit')" v-if="!open" variant="ghost" size="sm" :disabled="busy" @click="startEdit" />
         <PrksButton
+          icon="x"
+          :compact-label="t('common.action.remove')"
           variant="quiet-danger"
           size="sm"
           :disabled="busy"
           :aria-label="t('projects.link.remove')"
           data-prks-role="project-link-remove"
           @click="remove"
-        >
-          {{ t('common.action.remove') }}
-        </PrksButton>
+        />
       </span>
     </div>
     <blockquote v-if="quote" class="prks-project-link__quote">{{ quote }}</blockquote>
@@ -261,10 +260,10 @@ async function remove(): Promise<void> {
       </PrksField>
       <ProjectSavedElsewhere :for-id="`${formId}-note`" field="note" :value="elsewhere.note" />
       <div class="prks-project-form__actions">
-        <PrksButton type="submit" variant="primary" size="sm" :busy="busy" :busy-label="t('common.status.saving')">
+        <PrksButton icon="check" type="submit" variant="primary" size="sm" :busy="busy" :busy-label="t('common.status.saving')">
           {{ t('common.action.save') }}
         </PrksButton>
-        <PrksButton variant="ghost" size="sm" :disabled="busy" @click="cancel">
+        <PrksButton icon="x" variant="ghost" size="sm" :disabled="busy" @click="cancel">
           {{ t('common.action.cancel') }}
         </PrksButton>
       </div>

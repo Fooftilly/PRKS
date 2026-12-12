@@ -110,6 +110,8 @@ watch(rows, refreshIcons, { flush: 'post' })
           <div class="saved-views-page__row-actions">
             <PrksLinkButton :href="row.href" size="sm">{{ t('savedViews.open') }}</PrksLinkButton>
             <PrksButton
+              icon="pencil"
+              :compact-label="t('common.action.edit')"
               variant="secondary"
               size="sm"
               :data-sv-index-edit="row.id"
@@ -117,10 +119,10 @@ watch(rows, refreshIcons, { flush: 'post' })
               :disabled="actionBlocked(editKey(row.id))"
               :busy-label="t('savedViews.opening')"
               @click="edit(row.id, $event)"
-            >
-              {{ t('common.action.edit') }}
-            </PrksButton>
+            />
             <PrksButton
+              icon="trash"
+              :compact-label="t('common.action.delete')"
               variant="danger"
               size="sm"
               :data-sv-index-delete="row.id"
@@ -128,9 +130,7 @@ watch(rows, refreshIcons, { flush: 'post' })
               :disabled="actionBlocked(deleteKey(row.id))"
               :busy-label="t('common.status.deleting')"
               @click="remove(row.id)"
-            >
-              {{ t('common.action.delete') }}
-            </PrksButton>
+            />
           </div>
           <PrksInlineMessage
             v-if="rowErrors[row.id]"

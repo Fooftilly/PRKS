@@ -120,6 +120,7 @@ function onCreate(kind: ArgumentKind): void {
           </h2>
           <div class="page-header__actions">
             <PrksButton
+              icon="plus"
               id="prks-argument-new"
               :data-prks-role="MUTATION_ROLE"
               :busy="actionBusy('create:argument')"
@@ -130,6 +131,7 @@ function onCreate(kind: ArgumentKind): void {
               {{ t('arguments.index.newArgument') }}
             </PrksButton>
             <PrksButton
+              icon="plus"
               id="prks-stance-new"
               :data-prks-role="MUTATION_ROLE"
               :busy="actionBusy('create:stance')"
@@ -224,6 +226,7 @@ function onCreate(kind: ArgumentKind): void {
           <p class="meta-row">{{ kindUi.empty }}</p>
           <p>
             <PrksButton
+              icon="plus"
               v-if="emptyActionKind === 'argument'"
               id="prks-argument-new-empty"
               :data-prks-role="MUTATION_ROLE"
@@ -235,6 +238,7 @@ function onCreate(kind: ArgumentKind): void {
               {{ t('arguments.index.newArgument') }}
             </PrksButton>
             <PrksButton
+              icon="plus"
               v-else
               id="prks-stance-new-empty"
               :data-prks-role="MUTATION_ROLE"

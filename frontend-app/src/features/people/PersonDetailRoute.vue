@@ -350,7 +350,7 @@ useWorkCardCollection(worksHost, {
                 <input id="pd-group-pick-id" type="hidden" value="" />
                 <div id="pd-group-results" class="combobox-results combobox-results--tag-panel hidden"></div>
               </div>
-              <PrksButton id="pd-group-add-btn" variant="primary" class="person-groups-fieldset__action">
+              <PrksButton icon="plus" id="pd-group-add-btn" variant="primary" class="person-groups-fieldset__action">
                 {{ t('people.detail.addGroup') }}
               </PrksButton>
             </fieldset>
@@ -358,8 +358,9 @@ useWorkCardCollection(worksHost, {
         </div>
         <PrksInlineMessage v-if="statusText" tone="error" data-prks-role="person-save-status">{{ statusText }}</PrksInlineMessage>
         <div class="form-actions prks-form-actions--split person-edit-footer">
-          <PrksButton data-prks-person-cancel @click="onCancel">{{ t('common.action.cancel') }}</PrksButton>
+          <PrksButton icon="x" data-prks-person-cancel @click="onCancel">{{ t('common.action.cancel') }}</PrksButton>
           <PrksButton
+            icon="check"
             id="pd-save-btn"
             variant="primary"
             :busy="actionBusy('save')"
@@ -425,19 +426,23 @@ useWorkCardCollection(worksHost, {
               <h2 id="person-profile-works-heading" class="person-profile__works-title">{{ t('people.detail.linkedFiles') }}</h2>
               <span class="person-profile__works-count">{{ person.works.length }}</span>
               <PrksButton
+                icon="link"
+                :compact-label="t('people.linkFile')"
                 v-if="!projection.worksEditing"
                 size="sm"
                 data-prks-role="person-mutation-control"
                 @click="linkFile"
-              >{{ t('people.linkFile') }}</PrksButton>
+              />
               <PrksButton
                 v-if="person.works.length || projection.worksEditing"
                 size="sm"
                 class="person-profile__works-action"
+                :icon="projection.worksEditing ? 'check' : 'pencil'"
+                :compact-label="projection.worksEditing ? undefined : t('people.detail.editRelationships')"
                 :data-prks-role="projection.worksEditing ? undefined : 'person-mutation-control'"
                 @click="onToggleWorks"
               >
-                {{ projection.worksEditing ? t('common.action.done') : t('people.detail.editRelationships') }}
+                {{ t('common.action.done') }}
               </PrksButton>
               <div v-if="person.works.length" ref="modeHost"></div>
             </div>

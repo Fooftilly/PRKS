@@ -131,6 +131,7 @@ watch(query, (value) => {
       <div class="prks-page-header page-header prks-people-library__header">
         <h2 class="prks-page-title">{{ title }}</h2>
         <PrksButton
+          icon="plus"
           id="prks-people-header-new"
           :variant="collectionEmpty ? 'secondary' : 'primary'"
           :data-prks-role="collectionEmpty ? undefined : 'person-create-control'"
@@ -232,6 +233,7 @@ watch(query, (value) => {
         <div v-if="collectionEmpty" class="prks-people-list__empty-state">
           <PrksInlineMessage class="prks-people-list__empty">{{ t('people.index.empty') }}</PrksInlineMessage>
           <PrksButton
+            icon="plus"
             id="prks-people-empty-new"
             variant="primary"
             data-prks-role="person-create-control"

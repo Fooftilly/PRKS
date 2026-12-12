@@ -448,6 +448,10 @@ Selectable tiles in the Create New Entity chooser. They are not the single prima
 
 Must have an accessible name, a square hit area, a centered Lucide icon, and the same hover / focus / disabled language as `.prks-btn`.
 
+Use the same Lucide glyph and position for repeated tasks across the app. Use a pencil for editing, arrows for reordering, a link for connecting records, an X for removing an association and a trash can for deleting a record. Keep deletion last, visually separate from routine actions. Use the graph navigation glyph for View in graph.
+
+For a compact `PrksButton`, pass a trusted `icon` key and a localized `compactLabel`. The name stays available to assistive technology and as a tooltip. If the SVG fails to load, the text stays visible. Keep short visible labels for unfamiliar actions, primary commits, settings categories and navigation. Let action groups wrap before narrow titles become unreadable. Use at least 44 px tap areas on touch screens and collapse excess space around them first.
+
 Do not use raw `<button style="background:none;border:none">` for new UI.
 
 ### Fields and forms

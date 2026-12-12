@@ -26,7 +26,8 @@ function paint(): void {
     })
   }
   node.innerHTML = html
-  window.prksRefreshIcons?.(node)
+  // A sibling's refresh may already have painted this placeholder.
+  if (node.querySelector('[data-lucide]:not(svg)')) window.prksRefreshIcons?.(node)
 }
 
 onMounted(paint)

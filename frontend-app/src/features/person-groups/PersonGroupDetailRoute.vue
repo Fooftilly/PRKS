@@ -234,8 +234,8 @@ onUpdated(stampEditor)
               </section>
             </div>
             <div class="form-actions prks-form-actions--split group-sidebar__sticky-actions">
-              <PrksButton data-prks-group-edit-cancel @click="onCancel">{{ t('common.action.cancel') }}</PrksButton>
-              <PrksButton id="gd-save-btn" variant="primary">{{ t('personGroups.detail.saveChanges') }}</PrksButton>
+              <PrksButton icon="x" data-prks-group-edit-cancel @click="onCancel">{{ t('common.action.cancel') }}</PrksButton>
+              <PrksButton icon="check" id="gd-save-btn" variant="primary">{{ t('personGroups.detail.saveChanges') }}</PrksButton>
             </div>
             <PrksEditStatus id="gd-edit-status" data-prks-role="group-edit-status" :status="status" />
             <details class="group-sidebar__advanced">
@@ -304,7 +304,7 @@ onUpdated(stampEditor)
                 </div>
                 <div id="group-add-member-results" class="combobox-results combobox-results--tag-panel hidden"></div>
               </div>
-              <PrksButton id="group-add-member-btn" variant="primary">{{ t('personGroups.detail.addToGroup') }}</PrksButton>
+              <PrksButton icon="user-plus" id="group-add-member-btn" variant="primary">{{ t('personGroups.detail.addToGroup') }}</PrksButton>
             </div>
             <div
               v-if="group.members.length"

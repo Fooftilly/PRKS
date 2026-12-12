@@ -437,6 +437,38 @@ body {
     font-size: var(--text-md);
 }
 
+.prks-btn__icon,
+.prks-settings-nav__item > span,
+.prks-quick-nav > :is(a, button) > span {
+    display: inline-flex;
+    flex: none;
+}
+
+/* Wait for Lucide so an unavailable icon always leaves a usable text action. */
+.prks-btn--compact:has(svg) {
+    flex: none;
+    width: var(--control-height-md);
+    min-height: var(--control-height-md);
+    padding: 0;
+}
+
+.prks-btn--compact:has(svg) .prks-btn__label,
+.prks-bulk-toolbar [data-bulk-exit]:has(svg) .prks-btn__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+    .prks-btn--compact:has(svg) {
+        width: 44px;
+        min-height: 44px;
+    }
+}
+
 .prks-btn--icon {
     width: var(--control-height-md);
     padding: 0;
@@ -1697,6 +1729,21 @@ body.prks-workspace-dragging * {
     flex: 0 0 auto;
 }
 
+/* Wrap action groups before they squeeze the record name down to a few letters. */
+:is([data-prks-arguments-index-view], [data-prks-concept-detail-view], .saved-view-detail) .page-header__title-row {
+    flex-wrap: wrap;
+}
+
+:is([data-prks-arguments-index-view], [data-prks-concept-detail-view], .saved-view-detail) .page-header__actions {
+    max-width: 100%;
+}
+
+.page-header__actions .prks-btn {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 /* Overview / context summaries — dense secondary text, middot-separated parts */
 .prks-page-summary,
 .prks-scope-line,
@@ -2561,7 +2608,7 @@ body.prks-workspace-dragging * {
 
 .prks-quick-nav {
     order: -1;
-    flex: 0 0 80px;
+    flex: 0 0 72px;
     flex-direction: column;
     overflow-y: auto;
     background: var(--text-primary);
@@ -2576,7 +2623,7 @@ body.prks-workspace-dragging * {
     justify-content: center;
     color: inherit;
     gap: var(--space-xs);
-    min-height: 64px;
+    min-height: var(--quick-nav-height, 56px);
     height: auto;
     padding: var(--space-xs);
     font-size: var(--text-xs);
@@ -2607,7 +2654,8 @@ body.prks-workspace-dragging * {
 
 @media (max-width: 640px) {
     #app-container:has(> .prks-quick-nav) {
-        padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+        --quick-nav-height: 52px;
+        padding-bottom: calc(var(--quick-nav-height) + 1px + env(safe-area-inset-bottom, 0px));
     }
 
     #app-container .prks-quick-nav {
@@ -2623,6 +2671,7 @@ body.prks-workspace-dragging * {
 
     .prks-quick-nav > :is(a, .prks-btn) {
         flex: 1;
+        padding-block: 0;
         min-width: 0;
     }
 
@@ -2660,6 +2709,8 @@ body.prks-workspace-dragging * {
     :is(.prks-page-header, .prks-toolbar, .prks-dialog, .prks-settings-workspace, .prks-processing-page,
         .prks-bulk-toolbar, .prks-bulk-sheet, .person-profile__works-head, .prks-command-palette__panel, .prks-settings-search)
         :is(.prks-btn, .prks-input, .prks-filter-toggle, .prks-settings-nav__item, .prks-segmented__btn),
+    .page-header__actions .prks-btn,
+    .research-entity__section-head-actions .prks-btn,
     #prks-create-menu .prks-workspace-menu__item,
     .work-browse-mode .prks-segmented--normal,
     .work-browse-mode .prks-segmented--normal .prks-segmented__btn {
@@ -7705,7 +7756,9 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     overflow-y: auto;
 }
 .prks-settings-nav__item {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
     width: 100%;
     text-align: left;
     padding: 8px 12px;
@@ -7777,10 +7830,15 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
         overflow-y: hidden;
         border-right: none;
         border-bottom: 1px solid var(--border);
-        padding: var(--space-sm);
+        padding: var(--space-xs);
         white-space: nowrap;
     }
     .prks-settings-nav__item {
+        flex-direction: column;
+        justify-content: center;
+        gap: var(--space-xs);
+        padding: var(--space-xs) var(--space-sm);
+        font-size: var(--text-xs);
         flex: 0 0 auto;
         width: auto;
     }
@@ -11886,8 +11944,7 @@ a.prks-project-link__title:focus-visible {
     margin: 0;
 }
 
-.prks-arg-form .prks-btn,
-[data-prks-argument-detail-view] .page-header__actions .prks-btn {
+.prks-arg-form .prks-btn {
     white-space: normal;
     overflow-wrap: anywhere;
     min-width: 0;
@@ -11983,11 +12040,11 @@ a.prks-project-link__title:focus-visible {
 
 @container argument-detail (max-width: 32rem) {
     [data-prks-argument-detail-view] .page-header__actions {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
         width: 100%;
+        gap: var(--space-xs);
     }
-    [data-prks-argument-detail-view] .prks-page-action--destructive { margin-left: 0; }
+    [data-prks-argument-detail-view] .prks-page-action--destructive { margin-left: auto; }
+    #prks-arg-response { padding-inline: var(--space-sm); }
     .prks-arg-form__actions .prks-btn { flex: 1; }
     .prks-arg-row > .form-field-label { flex-basis: 100%; }
 }
@@ -13759,8 +13816,11 @@ body.prks-bulk-selection-active #main-content {
     white-space: nowrap;
 }
 
+.prks-bulk-toolbar [data-bulk-number] { display: none; }
+
 .prks-bulk-toolbar__actions {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--space-sm);
 }
 
@@ -13938,40 +13998,80 @@ body.prks-bulk-selection-active #main-content {
     gap: var(--space-sm);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 900px) {
+    .prks-bulk-toolbar .prks-btn:has(svg) .prks-btn__label,
+    .prks-work-select-btn:has(svg) .prks-btn__label,
+    .prks-bulk-toolbar [data-bulk-count] {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .prks-bulk-toolbar [data-bulk-number] { display: inline; }
+
+    .prks-bulk-toolbar .prks-btn,
+    .prks-work-select-btn:has(svg) {
+        min-width: 44px;
+        min-height: 44px;
+        padding-inline: var(--space-xs);
+    }
+
     .prks-bulk-toolbar {
-        left: 12px;
-        right: 12px;
-        transform: none;
-        width: auto;
-        max-width: none;
+        gap: 0;
+        padding: var(--space-xs);
     }
 
     .prks-bulk-toolbar__actions {
         display: contents;
     }
 
-    .prks-bulk-toolbar {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: var(--space-xs);
-        padding: var(--space-sm);
-    }
-
-    .prks-bulk-toolbar__count,
-    .prks-bulk-toolbar [data-bulk-select-all],
-    .prks-bulk-toolbar [data-bulk-clear],
-    .prks-bulk-toolbar [data-bulk-exit] {
-        grid-row: 1;
-    }
-
-    .prks-bulk-toolbar .prks-btn,
-    .prks-bulk-toolbar__count {
-        font-size: var(--text-sm);
-        min-width: 0;
-        padding-inline: 2px;
+    .prks-bulk-toolbar .prks-btn {
         white-space: normal;
         overflow-wrap: anywhere;
+        background: transparent;
+        border-color: transparent;
+        box-shadow: none;
+    }
+
+    .prks-bulk-toolbar .prks-btn:is(:hover, :active) {
+        background: var(--surface-selected);
+    }
+
+    .prks-bulk-toolbar [data-bulk-select-all] {
+        border-left-color: var(--border);
+    }
+}
+
+@media (max-width: 640px) {
+    .prks-bulk-toolbar {
+        left: var(--space-sm);
+        right: var(--space-sm);
+        transform: none;
+        width: auto;
+        max-width: none;
+        justify-content: space-between;
+    }
+
+    .prks-bulk-toolbar__count {
+        padding-inline: var(--space-xs);
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+
+    @media (max-width: 369px) {
+        .prks-bulk-toolbar {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+        .prks-bulk-toolbar__count,
+        .prks-bulk-toolbar [data-bulk-select-all],
+        .prks-bulk-toolbar [data-bulk-clear],
+        .prks-bulk-toolbar [data-bulk-exit] {
+            grid-row: 1;
+        }
     }
 
     .prks-bulk-sheet {

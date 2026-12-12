@@ -34,10 +34,10 @@ useConnected(retry)
 const rootEl = ref<HTMLElement | null>(null)
 
 const sections = [
-  ['overview', 'projects.detail.overview'],
-  ['questions', 'projects.detail.questions'],
-  ['problems', 'projects.detail.openProblems'],
-  ['links', 'projects.detail.links'],
+  ['overview', 'projects.detail.overview', 'clipboardList'],
+  ['questions', 'projects.detail.questions', 'circle-help'],
+  ['problems', 'projects.detail.openProblems', 'flag'],
+  ['links', 'projects.detail.links', 'link'],
 ] as const
 
 function jumpTo(section: typeof sections[number][0]): void {
@@ -163,18 +163,16 @@ watch(project, refreshIcons, { flush: 'post' })
             <PrksRelSummary :parts="summaryParts" />
           </div>
           <div class="page-header__actions">
-            <PrksButton id="prks-project-view-graph" @click="onViewGraph">
-              {{ t('common.action.viewGraph') }}
-            </PrksButton>
+            <PrksButton icon="share-2" :compact-label="t('common.action.viewGraph')" id="prks-project-view-graph" @click="onViewGraph" />
             <PrksButton
+              icon="trash"
+              :compact-label="t('projects.detail.deleteProject')"
               id="prks-project-delete"
               variant="quiet-danger"
               :busy="deleting"
               :busy-label="t('common.status.deleting')"
               @click="onDelete"
-            >
-              {{ t('projects.detail.deleteProject') }}
-            </PrksButton>
+            />
           </div>
         </div>
       </div>
@@ -186,7 +184,7 @@ watch(project, refreshIcons, { flush: 'post' })
       </PrksInlineMessage>
 
       <nav class="prks-toolbar project-sections" :aria-label="project.title">
-        <PrksButton v-for="[section, label] in sections" :key="section" @click="jumpTo(section)">
+        <PrksButton v-for="[section, label, icon] in sections" :icon="icon" :key="section" @click="jumpTo(section)">
           {{ t(label) }}
         </PrksButton>
       </nav>
@@ -224,6 +222,7 @@ watch(project, refreshIcons, { flush: 'post' })
             :title="t('projects.detail.questions')"
             heading-id="prks-project-questions-h"
             :count="forest.questions.length"
+            action-icon="plus"
             action-id="prks-project-add-question"
             :action-busy="adding"
             :action-label="t('projects.detail.addQuestion')"
@@ -246,6 +245,7 @@ watch(project, refreshIcons, { flush: 'post' })
             heading-id="prks-project-problems-h"
             :count="forest.openProblems.length"
             :sub="t('projects.detail.openProblemHelp')"
+            action-icon="plus"
             action-id="prks-project-add-problem"
             :action-busy="adding"
             :action-label="t('projects.detail.addOpenProblem')"
@@ -268,6 +268,7 @@ watch(project, refreshIcons, { flush: 'post' })
             :title="t('projects.detail.links')"
             heading-id="prks-project-links-h"
             :count="projectLinkCount"
+            action-icon="link"
             action-id="prks-project-link-record"
             :action-busy="adding"
             :action-label="t('projects.link.linkRecord')"
@@ -294,7 +295,7 @@ watch(project, refreshIcons, { flush: 'post' })
   max-width: 46rem;
 }
 .page-header__title-row { flex-wrap: wrap; }
-.page-header__title-row > :first-child { flex: 1 1 21rem; min-width: 0; }
+.page-header__title-row > :first-child { flex: 1 1 11rem; min-width: 0; }
 .page-header__actions { max-width: 100%; }
 .project-sections {
   display: grid;
@@ -316,7 +317,15 @@ watch(project, refreshIcons, { flush: 'post' })
   margin-top: var(--space-sm);
 }
 @container project (max-width: 36rem) {
-  .project-sections { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .project-sections .prks-btn {
+    flex-direction: column;
+    gap: var(--space-xs);
+    min-width: 0;
+    padding: var(--space-sm) var(--space-xs);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: var(--text-xs);
+  }
   .prks-project-overview { grid-template-columns: minmax(0, 1fr); }
   .prks-project-overview dd + dt { margin-top: var(--space-sm); }
   .prks-project :deep(.prks-project-question__actions) {
