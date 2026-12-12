@@ -281,6 +281,8 @@ async function verifyFolderAckCacheFootprint() {
         validators.prksIsFoldersIndexShape([{id: 'F-MISSING', parent_id: null}]), false);
     assertEq('malformed Folder detail is rejected by production validator',
         validators.prksIsFolderShape({...parent, private_notes: ''}, parent.id), false);
+    assertEq('folder search rejects a malformed publisher',
+        validators.prksIsFolderShape({...detail(parent), works: [{...memberWork, publisher: 5}]}, parent.id), false);
     await validSnapshots('seeded');
 
     const baseline = Object.fromEntries(

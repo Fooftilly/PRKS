@@ -10,8 +10,8 @@
  * `tests/test_frontend_work_metadata_sync.py`. Most of those fields reach no
  * cached read model but the Work detail; FIELD_PROJECTIONS and
  * PROJECTION_COLUMNS below name the ones that do, and how: `publisher` is
- * COPIED into `recently-added:index`, because Home -> Recently Added filters
- * locally over it; `abstract` is DERIVED into
+ * COPIED into works-browse and recently-added for local searches in
+ * pending folder filings and Recently Added. `abstract` is DERIVED into
  * `works-browse:index.abstract_excerpt`, which Progress renders; `year`,
  * `published_date`, `status` and `author_text` are COPIED into all three
  * browse catalogs and carried by every embedded Work summary. A field being
@@ -94,7 +94,7 @@
      * `tests/test_frontend_work_metadata_sync.py`. */
     const BROWSE_LISTS = Object.freeze(['works-browse', 'recent', 'recently-added']);
     const FIELD_PROJECTIONS = Object.freeze({
-        publisher: ['recently-added'],
+        publisher: ['works-browse', 'recently-added'],
         abstract: ['works-browse'],
         year: BROWSE_LISTS,
         published_date: BROWSE_LISTS,
@@ -170,7 +170,7 @@
         'works-browse': [
             { field: 'abstract', column: 'abstract_excerpt', derive: text => abstractExcerpt(text) },
             copy('title'), copy('status'), copy('doc_type'), copy('thumb_page'),
-            copy('author_text'), copy('year'), copy('published_date'), copy('source_url'),
+            copy('author_text'), copy('publisher'), copy('year'), copy('published_date'), copy('source_url'),
         ],
         'recent': [copy('title'), copy('status'), copy('doc_type'), copy('thumb_page'),
             copy('author_text'), copy('year'), copy('published_date'), copy('source_url')],

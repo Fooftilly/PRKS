@@ -69,6 +69,7 @@ class WorkBrowseRow(_WorkCard):
     """``GET /api/works?projection=browse``: the compact card row."""
 
     abstract_excerpt: str = Field(description="The abstract's first 100 code points.")
+    publisher: Optional[str]
 
 
 class RecentWork(_WorkCard):

@@ -247,7 +247,8 @@ class BrowseTests(FreshnessTestCase):
         person_id = self.ok(self.send("POST", "/api/persons", {"first_name": "Bro", "last_name": "Wser"}))["id"]
         folder_id = self.ok(self.send("POST", "/api/folders", {"title": "Browse ETag Folder"}))["id"]
         path = f"/api/works/{work_id}"
-        for fields in ({"title": "Browse ETag Retitled"}, {"status": "Completed"}, {"doc_type": "book"}):
+        for fields in ({"title": "Browse ETag Retitled"}, {"status": "Completed"}, {"doc_type": "book"},
+                       {"publisher": "Meridian Press"}):
             self.follows("works-browse", lambda f=fields: self.ok(self.send("PATCH", path, f)))
         self.follows("works-browse", lambda: self.ok(self.send("POST", "/api/roles", {
             "person_id": person_id, "work_id": work_id, "role_type": "Author"})))

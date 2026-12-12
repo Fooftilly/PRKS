@@ -1844,7 +1844,8 @@ function prksIsBrowseCardRowShape(row) {
 function prksIsWorksBrowseRowShape(row) {
     if (!prksIsBrowseCardRowShape(row)) return false;
     if (!Object.prototype.hasOwnProperty.call(row, 'abstract_excerpt')) return false;
-    return typeof row.abstract_excerpt === 'string';
+    // Pending folder filings search publisher. Older snapshots predate this field.
+    return typeof row.abstract_excerpt === 'string' && prksIsOptionalString(row.publisher);
 }
 
 function prksIsWorksBrowseIndexShape(value) {
@@ -2082,8 +2083,8 @@ function prksIsFoldersIndexShape(value) {
 function prksIsWorkCardRowShape(row) {
     if (!prksHasUsableRowId(row)) return false;
     return prksIsOptionalString(row.title) && prksIsOptionalString(row.year) &&
-        prksIsOptionalString(row.published_date) && prksIsOptionalString(row.status) &&
-        prksIsOptionalString(row.doc_type) && prksIsOptionalString(row.file_path) &&
+        prksIsOptionalString(row.published_date) && prksIsOptionalString(row.publisher) &&
+        prksIsOptionalString(row.status) && prksIsOptionalString(row.doc_type) && prksIsOptionalString(row.file_path) &&
         prksIsOptionalString(row.author_text) && prksIsOptionalString(row.linked_authors) &&
         prksIsOptionalString(row.primary_author) && prksIsOptionalString(row.primary_editor) &&
         prksIsOptionalString(row.thumb_url) &&

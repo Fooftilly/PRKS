@@ -199,7 +199,7 @@ class WorkMetadataSyncFrontendTests(unittest.TestCase):
         self.assertEqual(sorted(client['projections']), sorted(server))
         for field, domains in server.items():
             self.assertEqual(list(client['projections'][field]), list(domains), field)
-        self.assertEqual(server['publisher'], ('recently-added',))
+        self.assertEqual(server['publisher'], ('works-browse', 'recently-added'))
         self.assertEqual(server['abstract'], ('works-browse',))
         # Every Work card shows a year, a Status badge and a credit line, and
         # Status additionally decides Progress group membership -- so all four
