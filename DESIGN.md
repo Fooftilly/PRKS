@@ -997,8 +997,8 @@ Close controls are `.prks-icon-btn`.
 The Page numbering dialog (`#page-labels-modal`) edits the page labels of one PDF. It is a feature dialog in the Vue modal host.
 
 - The dialog states the PDF page the reader is on and its label.
-- A range is one bordered row: **From PDF page**, **Numbers** (a select of `1, 2, 3`, `i, ii, iii`, `I, II, III`, `a, b, c`, `A, B, C`, `Text only`), **Prefix** (**Text** for `Text only`), **Start at**, and **Remove**. A narrow dialog stacks the fields in two columns.
-- **Number from this page**, **Label only this page** and **Add range** are secondary buttons above the ranges. The first has the initial focus.
+- Each range has **PDF page**, **Prefix** (**Text** for text-only labels), **Start at** and six **Numbers** samples. Use one radio group per range. Keep × at the end of the input row and name it for the starting PDF page. On phones the samples sit below the fields.
+- **Number from here**, **Label this page** and **Add range** are secondary buttons above the ranges. The first has the initial focus.
 - **Preview** lists what each range labels (`PDF pages 5 to 12: 1 to 8`). It changes with each edit and before a save.
 - A row error is inline under its row and disables Save. A quick action keeps a row with an error as typed. Labels on more than one page are a warning, not an error.
 - **Use the labels of the uploaded PDF** and **Remove all ranges** are secondary buttons under the preview. The first shows for a saved custom numbering, for a PDF whose own labels PRKS shows, and for a draft that does not ask for the labels of the uploaded PDF. It is an intent: only a draft taken from the uploaded PDF and left as taken saves as those labels. **Remove all ranges** always saves an empty numbering, also when PRKS shows no labels of the uploaded PDF. It stays available until the draft is that empty numbering, because a PDF can hold labels that PRKS does not show.

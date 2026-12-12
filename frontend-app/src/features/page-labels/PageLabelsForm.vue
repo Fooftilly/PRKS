@@ -13,12 +13,13 @@
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import { PrksApiError } from '../../api/http'
 import { requestFailureText } from '../../api/failure-text'
-import { readPageLabels, savePageLabels, type PageLabelsState } from '../../api/page-labels'
+import { STYLES, readPageLabels, savePageLabels, type PageLabelsState } from '../../api/page-labels'
 import {
   MAX_FIRST_NUMBER,
   MAX_PREFIX_CHARS,
@@ -27,6 +28,7 @@ import {
   duplicateLabels,
   labelOnePage,
   numberFrom,
+  numeral,
   pageLabels,
   rangeSummaries,
   rangesOf,
@@ -42,7 +44,10 @@ import { beginPageLabelsRead, publishPageLabels, setPageLabelsOpener, type PageL
 const MODAL_ID = 'page-labels-modal'
 const STALE_NOTICE = (): string => t('pageLabels.stale')
 const REQUEST_FAILED = (): string => t('common.requestFailed')
-const STYLE_ORDER: PageLabelStyle[] = ['decimal', 'roman_lower', 'roman_upper', 'alpha_lower', 'alpha_upper', 'none']
+
+function shortStyle(style: PageLabelStyle): string {
+  return style === 'none' ? t('pageLabels.text') : `${numeral(style, 1)}, ${numeral(style, 2)}`
+}
 
 interface EditorWindow {
   closeModals?: () => void
@@ -173,8 +178,13 @@ function labelThisPage(): void {
   if (row) void focusRow(row.key, 'prefix')
 }
 
-function removeRow(key: number): void {
-  rows.value = rows.value.filter((row) => row.key !== key)
+async function removeRow(key: number): Promise<void> {
+  const index = rows.value.findIndex((row) => row.key === key)
+  if (index < 0) return
+  rows.value.splice(index, 1)
+  const next = rows.value[index] ?? rows.value[index - 1]
+  await nextTick()
+  document.getElementById(next ? `page-labels-page-${next.key}` : 'page-labels-add-btn')?.focus()
 }
 
 function resetToPdf(): void {
@@ -343,13 +353,13 @@ defineExpose({ openFor, prepare })
         </I18nText>
       </p>
       <div class="prks-page-labels__actions">
-        <PrksButton id="page-labels-number-here-btn" variant="secondary" size="sm" :disabled="busy" @click="numberFromHere">
+        <PrksButton id="page-labels-number-here-btn" icon="list-ordered" variant="secondary" size="sm" :disabled="busy" @click="numberFromHere">
           {{ t('pageLabels.numberFromHere') }}
         </PrksButton>
-        <PrksButton id="page-labels-label-here-btn" variant="secondary" size="sm" :disabled="busy" @click="labelThisPage">
+        <PrksButton id="page-labels-label-here-btn" icon="tag" variant="secondary" size="sm" :disabled="busy" @click="labelThisPage">
           {{ t('pageLabels.labelThisPage') }}
         </PrksButton>
-        <PrksButton id="page-labels-add-btn" variant="secondary" size="sm" :disabled="busy || full" @click="addRange">
+        <PrksButton id="page-labels-add-btn" icon="plus" variant="secondary" size="sm" :disabled="busy || full" @click="addRange">
           {{ t('pageLabels.addRange') }}
         </PrksButton>
       </div>
@@ -371,12 +381,6 @@ defineExpose({ openFor, prepare })
               :aria-invalid="errors.has(row.key) ? 'true' : undefined"
               :aria-describedby="errors.has(row.key) ? `page-labels-error-${row.key}` : undefined"
             >
-          </div>
-          <div class="prks-page-labels__field">
-            <label :for="`page-labels-style-${row.key}`">{{ t('pageLabels.numbers') }}</label>
-            <select :id="`page-labels-style-${row.key}`" v-model="row.style" :disabled="busy">
-              <option v-for="style in STYLE_ORDER" :key="style" :value="style">{{ STYLE_NAMES[style] }}</option>
-            </select>
           </div>
           <div class="prks-page-labels__field">
             <label :for="`page-labels-prefix-${row.key}`">{{ row.style === 'none' ? t('pageLabels.text') : t('pageLabels.prefix') }}</label>
@@ -403,14 +407,25 @@ defineExpose({ openFor, prepare })
               :title="t('pageLabels.startHint', { max: String(MAX_FIRST_NUMBER) })"
             >
           </div>
+          <PrksChoiceGroup
+            :id="`page-labels-style-${row.key}`"
+            v-model="row.style"
+            class="prks-page-labels__styles"
+            :label="t('pageLabels.numbers')"
+            :choices="STYLES"
+            :label-for="style => STYLE_NAMES[style]"
+            :disabled="busy"
+            :short-label-for="shortStyle"
+          />
           <PrksButton
             class="prks-page-labels__remove"
-            variant="secondary"
-            size="sm"
+            variant="ghost"
+            icon="x"
             :disabled="busy"
+            :title="t('pageLabels.removeRange', { page: String(row.page) })"
             :aria-label="t('pageLabels.removeRange', { page: String(row.page) })"
             @click="removeRow(row.key)"
-          >{{ t('common.action.remove') }}</PrksButton>
+          />
           <p
             v-if="errors.has(row.key)"
             :id="`page-labels-error-${row.key}`"
