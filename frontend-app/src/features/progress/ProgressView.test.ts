@@ -32,6 +32,32 @@ function installBrowseChrome() {
 }
 
 describe('ProgressView', () => {
+  it('links every status in sidebar order with current counts, including empty groups', async () => {
+    const el = host()
+    const pane = owner()
+    const rows = [
+      { id: 'a', status: 'In Progress' },
+      { id: 'b', status: 'In Progress' },
+      { id: 'c', status: 'Paused' },
+    ]
+    presentProgress({ owner: pane, host: el, status: 'Planned', rows, generation: 1 })
+    const links = Array.from(el.querySelectorAll('nav a'))
+    const names = ['Not Started', 'Planned', 'In Progress', 'Paused', 'Completed']
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(
+      names.map((name) => '#/progress?status=' + encodeURIComponent(name)),
+    )
+    expect(links.map((link) => link.getAttribute('aria-label'))).toEqual([
+      'Not Started · 0 files', 'Planned · 0 files', 'In Progress · 2 files', 'Paused · 1 file', 'Completed · 0 files',
+    ])
+    expect(el.querySelectorAll('nav [aria-current="page"]')).toHaveLength(1)
+    expect(links[1].getAttribute('aria-current')).toBe('page')
+
+    presentProgress({ owner: pane, host: el, status: 'Paused', rows: rows.slice(2), offlineCached: true, generation: 2 })
+    await nextTick()
+    expect(el.querySelector('nav [aria-current]')?.getAttribute('aria-label')).toBe('Paused · 1 file')
+    expect(el.querySelector('nav a[href$="In%20Progress"]')?.getAttribute('aria-label')).toBe('In Progress · 0 files')
+  })
+
   it('renders each status, alphabetical cards, the file count, and the empty state', async () => {
     installBrowseChrome()
     const el = host()

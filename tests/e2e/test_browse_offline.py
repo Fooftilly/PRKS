@@ -306,6 +306,27 @@ class BrowseOfflineTests(unittest.TestCase):
         self.assertTrue(panel.evaluate("el => el.contains(document.activeElement)"))
         self.assertNotIn("/api/works/bulk", seen)
 
+    def test_progress_shortcuts_follow_main_pane_width(self):
+        server, page, _context, _collector = self.start(seed=_seed_bulk_selection)
+        page.set_viewport_size({"width": 1440, "height": 900})
+        self.progress(page)
+        nav = page.locator(".prks-tile--main .progress-nav")
+        nav.locator("a svg").nth(4).wait_for()
+        self.assertEqual(nav.locator(".progress-nav__label:visible").count(), 5)
+
+        page.evaluate("id => prksNavigate('#/works/' + id, { target: 'tile' })", server.ids["work_a"])
+        splitter = page.locator(".prks-workspace-canvas > .prks-splitter")
+        splitter.press("Home")
+        self.assertGreater(page.locator("#main-content").evaluate("el => el.clientWidth"), 680)
+        self.assertLess(nav.evaluate("el => el.clientWidth"), 680)
+        self.assertEqual(nav.locator(".progress-nav__label:visible").count(), 0)
+        counts = nav.locator(".progress-nav__count:visible")
+        self.assertEqual(counts.all_text_contents(), ["0", "0", "1", "0", "0"])
+        self.assertTrue(counts.evaluate_all("""items => items.every(item =>
+            item.getBoundingClientRect().top === items[0].getBoundingClientRect().top)"""))
+        splitter.press("End")
+        self.assertEqual(nav.locator(".progress-nav__label:visible").count(), 5)
+
     def test_progress_renders_offline_from_the_cached_catalog(self):
         server, page, context, _c = self.start()
         self.progress(page)
@@ -318,6 +339,25 @@ class BrowseOfflineTests(unittest.TestCase):
         self.assertIn(WORK_A_TITLE, text)
         # work_b is 'Not Started', so it must not appear under 'In Progress'.
         self.assertNotIn(WORK_B_TITLE, text)
+        # Switch directly from the cached list, without opening the sidebar.
+        page.set_viewport_size({"width": 320, "height": 720})
+        shortcuts = page.locator(".prks-tile--main .progress-nav a")
+        self.assertTrue(shortcuts.evaluate_all("""links => {
+            const boxes = links.map(link => link.getBoundingClientRect());
+            return boxes.length === 5 && boxes.every(box =>
+                box.width >= 44 && box.height >= 44 && box.top === boxes[0].top &&
+                box.left >= 0 && box.right <= innerWidth);
+        }"""))
+        current = page.locator('.prks-tile--main .progress-nav a[aria-current="page"]')
+        self.assertTrue(current.evaluate("link => link.classList.contains('prks-segmented__btn--active')"))
+        self.assertEqual(current.evaluate("link => getComputedStyle(link).boxShadow"), "none")
+        target = page.locator('.prks-tile--main .progress-nav a[href="#/progress?status=Not%20Started"]')
+        target.press("Enter")
+        page.locator('.prks-tile--main .progress-nav a[aria-current="page"][href$="Not%20Started"]').wait_for()
+        o._wait_offline_banner(page)
+        text = o._content_text(page)
+        self.assertIn(WORK_B_TITLE, text)
+        self.assertNotIn(WORK_A_TITLE, text)
         # Filtering is a pure local projection of the cached catalog.
         self.assertEqual([p for p in seen if p.startswith('/api/works/')], [])
 
