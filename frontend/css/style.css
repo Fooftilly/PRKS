@@ -3754,12 +3754,16 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     }
 }
 
-/* The tile paints below the ribbon and tabs. Keep Close clear of both
-   even when a long name or many aliases make the body scroll. */
+/* Tiles isolate their contents. Let the open editor cover the workspace
+   controls so the dialog can use the viewport even at high zoom. */
+.prks-tile:has(.publishers-page .tags-page-alias-backdrop) {
+    z-index: var(--z-modal-backdrop);
+}
+
 .publishers-page .tags-page-alias-modal {
     display: flex;
     flex-direction: column;
-    max-height: calc(100dvh - 12rem);
+    max-height: calc(100dvh - 2 * var(--space-sm));
 }
 
 @media (max-height: 540px) {
