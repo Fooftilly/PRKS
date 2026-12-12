@@ -301,7 +301,7 @@ watch(project, refreshIcons, { flush: 'post' })
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0;
-  margin-bottom: var(--space-lg);
+  margin-bottom: var(--space-md);
 }
 .prks-project > section { scroll-margin-top: 7rem; }
 .prks-project :deep(.prks-project-form) {
@@ -317,8 +317,10 @@ watch(project, refreshIcons, { flush: 'post' })
   margin-top: var(--space-sm);
 }
 @container project (max-width: 36rem) {
+  .project-sections { align-items: stretch; }
   .project-sections .prks-btn {
     flex-direction: column;
+    justify-content: flex-start;
     gap: var(--space-xs);
     min-width: 0;
     padding: var(--space-sm) var(--space-xs);

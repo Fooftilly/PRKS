@@ -453,7 +453,7 @@ body {
 }
 
 .prks-btn--compact:has(svg) .prks-btn__label,
-.prks-bulk-toolbar [data-bulk-exit]:has(svg) .prks-btn__label {
+.prks-bulk-toolbar :is([data-bulk-exit], [data-bulk-clear], [data-bulk-select-all]):has(svg) .prks-btn__label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -13817,6 +13817,15 @@ body.prks-bulk-selection-active #main-content {
 }
 
 .prks-bulk-toolbar [data-bulk-number] { display: none; }
+
+.prks-bulk-toolbar .prks-btn {
+    min-width: var(--control-height-md);
+    min-height: var(--control-height-md);
+}
+
+@media (pointer: coarse) {
+    .prks-bulk-toolbar .prks-btn { min-width: 44px; }
+}
 
 .prks-bulk-toolbar__actions {
     display: flex;

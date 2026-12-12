@@ -346,6 +346,7 @@ async function save(): Promise<void> {
         <PrksButton
           size="sm"
           :disabled="busy"
+          icon="link"
           data-prks-role="project-question-link"
           @click="act((ops) => ops.linkRecord(question, 'related'))"
         >
@@ -354,6 +355,7 @@ async function save(): Promise<void> {
         <PrksButton
           size="sm"
           :disabled="busy"
+          icon="reply"
           data-prks-role="project-question-answer"
           @click="act((ops) => ops.linkRecord(question, 'answer'))"
         >
