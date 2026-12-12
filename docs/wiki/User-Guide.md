@@ -109,7 +109,7 @@ Research Notes live with a Work and use durable local-first operations. An image
 
 ## Processing queue
 
-Choose a filename to review it. Moving between drafts keeps your edits. **Save draft** leaves a PDF in the queue. **Save and import** saves edits first and stops if saving fails or you make another edit while it saves. For a batch, save each edited draft before using **Import selected**.
+Use **Upload PDFs** (the up arrow on a phone) or drop PDFs on the **Files for Processing** header. Choose a filename to review it. The eye opens or closes the PDF preview. The disk saves your draft and the trash button removes the queued file. Moving between drafts keeps your edits. **Save draft** leaves a PDF in the queue. **Save and import** saves edits first and stops if saving fails or you make another edit while it saves. Select one or more files to show **Import selected**. Save each edited draft before importing a batch.
 
 The Processing Files surface is for files that still need to be imported/organized. It also imports a BibTeX (`.bib`) or RIS (`.ris`) file saved as UTF-8 text. **Import .bib or .ris** shows every entry first, with any entry PRKS cannot read and any entry that matches a Work by DOI or ISBN. You choose the entries, and **Import** creates them as Works without a PDF, in Uncategorized. Nothing is created if any chosen entry is refused. If PRKS does not confirm an import, for example because the connection dropped, use **Try the import again**: PRKS creates each entry only once. It is operational UI rather than a normal research document surface, so not every workspace behavior necessarily applies to it.
 

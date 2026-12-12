@@ -211,14 +211,18 @@ watch(draft, () => {
       <MetadataLookup kind="isbn" :value="draft.isbn" :current="draft" :accepts="LOOKUP_ACCEPTS" :disabled="importing" :id-prefix="domId" @apply="applyLookup" />
       <PrksInlineMessage v-if="error" tone="error" status data-processing-error>{{ error }}</PrksInlineMessage>
       <div class="prks-processing-card__actions">
-        <PrksButton type="submit" variant="secondary" :disabled="!dirty" :busy="busy" :busy-label="t('common.status.working')" data-processing-save>{{ t('processing.card.saveDraft') }}</PrksButton>
+        <PrksButton type="submit" icon="save" :compact-label="t('processing.card.saveDraft')" :disabled="!dirty" :busy="busy" :busy-label="t('common.status.working')" data-processing-save />
         <PrksButton variant="primary" :busy="busy" :busy-label="t('common.status.working')" data-processing-import @click="dirty ? save(true) : emit('import')">
           {{ dirty ? t('processing.saveAndImport') : t('common.action.import') }}
         </PrksButton>
-        <PrksButton variant="secondary" :aria-expanded="previewing" data-processing-preview @click="togglePreview">
-          {{ previewing ? t('processing.card.hidePreview') : t('processing.card.preview') }}
-        </PrksButton>
-        <PrksButton variant="quiet-danger" :busy="busy" :busy-label="t('common.status.working')" data-processing-remove @click="emit('remove')">{{ t('common.action.remove') }}</PrksButton>
+        <PrksButton
+          :icon="previewing ? 'eye-off' : 'eye'"
+          :compact-label="previewing ? t('processing.card.hidePreview') : t('processing.card.preview')"
+          :aria-expanded="previewing"
+          data-processing-preview
+          @click="togglePreview"
+        />
+        <PrksButton variant="quiet-danger" icon="trash" :compact-label="t('common.action.remove')" :busy="busy" :busy-label="t('common.status.working')" data-processing-remove @click="emit('remove')" />
       </div>
       <p class="meta-row" role="status" data-processing-save-status>
         <template v-if="saveStatus === 'saving'">{{ t('processing.card.saving') }}</template>
@@ -256,7 +260,7 @@ watch(draft, () => {
   width: 100%;
   max-width: none;
 }
-@container review-card (min-width: 440px) {
+@container review-card (min-width: 270px) {
   .prks-processing-card__core { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
   .prks-processing-card__core > * { grid-column: 1 / -1; }
   .prks-processing-card__core > .prks-field:has([data-field="author_text"]),
@@ -276,7 +280,19 @@ watch(draft, () => {
 .prks-processing-card__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-sm);
+  gap: var(--space-xs);
+}
+.prks-processing-card__actions :deep([data-processing-remove]) {
+  margin-inline-start: auto;
+}
+@container review-card (max-width: 439px) {
+  .prks-processing-card__actions :deep([data-processing-import]) {
+    flex: 1 1 7rem;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    height: auto;
+  }
 }
 
 .prks-processing-card__preview {

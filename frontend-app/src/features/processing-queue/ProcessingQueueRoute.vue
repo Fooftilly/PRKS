@@ -96,22 +96,6 @@ onMounted(() => {
 
 <template>
   <div class="prks-processing-page" data-prks-processing-queue>
-    <div class="prks-page-header page-header page-header--split">
-      <h2 class="prks-page-title">{{ t('processing.queue.title') }}</h2>
-      <div class="prks-spacer"></div>
-      <PrksButton variant="secondary" :busy="state.loading" :busy-label="t('common.status.loading')" data-processing-refresh @click="queue.load()">{{ t('common.action.refresh') }}</PrksButton>
-      <PrksButton variant="primary" :busy="state.uploading > 0" :busy-label="t('common.status.uploading')" data-processing-upload @click="pick">{{ t('processing.queue.upload') }}</PrksButton>
-      <input
-        ref="picker"
-        class="hidden"
-        type="file"
-        accept="application/pdf,.pdf"
-        multiple
-        data-processing-picker
-        :aria-label="t('processing.queue.pickerLabel')"
-        @change="picked"
-      >
-    </div>
     <div
       class="prks-processing-drop"
       :class="{ 'prks-processing-drop--active': dragging }"
@@ -121,7 +105,22 @@ onMounted(() => {
       @dragleave="dragLeave"
       @drop="dropped"
     >
-      <p class="meta-row meta-row--lede">
+      <div class="prks-page-header page-header prks-processing-head">
+        <h2 class="prks-page-title">{{ t('processing.queue.title') }}</h2>
+        <PrksButton icon="refresh-cw" :compact-label="t('common.action.refresh')" :busy="state.loading" :busy-label="t('common.status.loading')" data-processing-refresh @click="queue.load()" />
+        <PrksButton icon="upload" variant="primary" :compact-label="t('processing.queue.upload')" :busy="state.uploading > 0" :busy-label="t('common.status.uploading')" data-processing-upload @click="pick" />
+        <input
+          ref="picker"
+          class="hidden"
+          type="file"
+          accept="application/pdf,.pdf"
+          multiple
+          data-processing-picker
+          :aria-label="t('processing.queue.pickerLabel')"
+          @change="picked"
+        >
+      </div>
+      <p v-if="!state.items.length || dragging" class="meta-row">
         {{ t('processing.queue.drop') }}
       </p>
     </div>
@@ -175,7 +174,7 @@ onMounted(() => {
         <input type="checkbox" :checked="allSelected" data-processing-select-all @change="selectAll(($event.target as HTMLInputElement).checked)">
         {{ t('processing.queue.selectAll') }}
       </label>
-      <PrksButton variant="primary" :disabled="!selectedCount || selectedUnsaved" data-processing-import-selected @click="queue.importSelected()">
+      <PrksButton v-if="selectedCount" variant="primary" :disabled="selectedUnsaved" data-processing-import-selected @click="queue.importSelected()">
         {{ t('processing.queue.importSelected', { count: selectedCount }) }}
       </PrksButton>
       <span v-if="selectedUnsaved" class="meta-row" data-processing-batch-unsaved>{{ t('processing.queue.unsavedSelected') }}</span>
@@ -223,14 +222,30 @@ onMounted(() => {
 
 <style scoped>
 .prks-processing-page { container: processing / inline-size; }
-@container processing (max-width: 540px) {
-  .prks-page-title { flex-basis: 100%; }
-  .prks-processing-page .prks-spacer { display: none; }
-  .prks-processing-page .prks-processing-drop:not(.prks-processing-drop--active) {
-    padding: var(--space-sm);
-    margin-bottom: var(--space-sm);
+.prks-processing-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.prks-processing-head .prks-page-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@container processing (min-width: 440px) {
+  .prks-processing-head :deep([data-processing-upload]:has(svg)) {
+    width: auto;
+    padding-inline: var(--space-md);
   }
-  .prks-processing-page .prks-page-header :deep(.prks-btn) { flex: 1; }
+  .prks-processing-head :deep([data-processing-upload]:has(svg) .prks-btn__label) {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
 }
 
 .processing-review {
@@ -281,23 +296,32 @@ onMounted(() => {
 }
 
 .prks-processing-drop {
-  border: 1px dashed var(--border-strong);
-  background: var(--surface-muted);
-  border-radius: var(--radius-md);
-  padding: 0.75rem 1rem;
-  margin-bottom: 1rem;
+  padding-block: var(--space-sm);
+  margin-bottom: var(--space-sm);
+  border-bottom: 1px solid var(--border);
 }
-
+.prks-processing-drop p { margin: var(--space-sm) 0 0; }
 .prks-processing-drop--active {
-  border: 1px solid var(--accent-strong);
+  outline: 1px dashed var(--accent-strong);
+  outline-offset: -1px;
   background: var(--surface-selected);
+}
+.prks-processing-batch label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: var(--control-height-md);
+  cursor: pointer;
+}
+@media (max-width: 900px), (pointer: coarse) {
+  .prks-processing-batch label { min-height: 44px; }
 }
 
 .prks-processing-batch {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-md);
+  gap: var(--space-xs) var(--space-md);
   margin-block: var(--space-sm);
   border-top: 1px solid var(--border);
   padding-top: var(--space-sm);
