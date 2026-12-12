@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import unittest
 
-from tests.e2e.fixtures import seed_library
+from tests.e2e.fixtures import open_library, seed_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium
 
 
@@ -36,9 +36,22 @@ _MAIN_RESULT_IDS = """(root) => {
 }"""
 
 
+def _seed_tag_search(root: str) -> dict:
+    from backend.domain.organization import tag_commands
+    from backend.storage.config import StorageConfig
+    from tests.acting_context import current_context
+
+    ids = seed_library(root)
+    db = open_library(StorageConfig.for_testing(root))
+    tag = tag_commands.create(db.database, current_context(), "Reading")["id"]
+    for work in (ids["work_a"], ids["work_b"]):
+        tag_commands.tag_work(db.database, current_context(), work, tag)
+    return ids
+
+
 class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
-    def start(self):
-        server = AppServer(seed_fn=seed_library)
+    def start(self, seed=seed_library):
+        server = AppServer(seed_fn=seed)
         self.addCleanup(server.stop_later)
         server.start()
         page, context, collector = open_app_page(
@@ -47,6 +60,68 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         self.addCleanup(context.close)
         self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
         return server, page
+
+    def hold_bulk_refresh(self, page, server):
+        result = page.locator(f".prks-tile--main [data-work-id='{server.ids['work_b']}']")
+        page.locator(".prks-tile--main .prks-work-select-btn").click()
+        result.locator(".work-card__checkbox").check()
+        page.locator('[data-bulk-open="status"]').click()
+        sheet = page.locator("#prks-bulk-sheet")
+        sheet.locator('[data-value="In Progress"]').click()
+        return self.apply_and_hold_search(page, server, sheet)
+
+    def apply_and_hold_search(self, page, server, sheet):
+        held = []
+        pattern = server.origin + "/api/search?**"
+        page.route(pattern, lambda route: held.append(route), times=1)
+        with page.expect_request(pattern):
+            sheet.locator("[data-bulk-apply]").click()
+        page.locator(".prks-tile--main #prks-save-view-btn[aria-busy=true]").wait_for(timeout=10000)
+        self.assertEqual(len(held), 1)
+        return held[0]
+
+    def test_bulk_tag_removal_blocks_stale_selection_until_results_refresh(self):
+        server, page = self.start(_seed_tag_search)
+        work_a, work_b = server.ids["work_a"], server.ids["work_b"]
+        page.evaluate("() => prksNavigate('#/search?tag=Reading')")
+        main = page.locator(".prks-tile--main")
+        select = main.locator(".prks-work-select-btn")
+        removed = main.locator(f"[data-work-id='{work_a}']")
+        select.click()
+        removed.locator(".work-card__checkbox").check()
+        page.locator('[data-bulk-open="tags"]').click()
+        sheet = page.locator("#prks-bulk-sheet")
+        sheet.locator('[data-tag-op="remove"]').click()
+        sheet.get_by_role("checkbox", name="Reading").check()
+        refresh = self.apply_and_hold_search(page, server, sheet)
+        self.assertTrue(removed.is_visible())
+        self.assertTrue(select.is_disabled())
+        select.evaluate("button => button.click()")
+        page.evaluate("() => { prksWorkSelectionEnter(); prksWorkSelectionSelectAllVisible(); }")
+        self.assertFalse(page.evaluate("() => prksWorkSelectionIsActive()"))
+        self.assertEqual(page.evaluate("() => prksWorkSelectionGetIds()"), [])
+        refresh.continue_()
+        removed.wait_for(state="detached")
+        select.click()
+        page.locator("[data-bulk-select-all]").click()
+        page.locator('[data-bulk-open="status"]').click()
+        sheet.locator('[data-value="In Progress"]').click()
+        with page.expect_request(server.origin + "/api/works/bulk") as request:
+            sheet.locator("[data-bulk-apply]").click()
+        self.assertEqual(request.value.post_data_json["work_ids"], [work_b])
+        main.locator(f"[data-work-id='{work_b}'] .status-badge", has_text="In Progress").wait_for()
+
+    def test_navigation_supersedes_a_pending_search_refresh(self):
+        server, page = self.start()
+        page.evaluate("() => prksNavigate('#/search?q=Related')")
+        page.locator(".prks-tile--main #search-q-input").fill("draft")
+        refresh = self.hold_bulk_refresh(page, server)
+        page.evaluate("() => prksNavigate('#/search?q=Research')")
+        refresh.continue_()
+        page.locator(f".prks-tile--main [data-work-id='{server.ids['work_a']}']").wait_for()
+        self.assertEqual(page.locator(".prks-tile--main #search-q-input").input_value(), "Research")
+        self.assertTrue(page.locator(".prks-tile--main #search-run-btn").is_enabled())
+        self.assertTrue(page.locator(".prks-tile--main #prks-save-view-btn").is_enabled())
 
     def test_search_save_view_detail_and_delete_round_trip(self):
         server, page = self.start()
@@ -65,9 +140,47 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         search_ids = page.evaluate(_MAIN_RESULT_IDS, "[data-prks-search-view]")
         self.assertIn(work_b, search_ids)
 
+        # A narrow search keeps both modes and the query reachable. Switching
+        # only edits the draft, so the displayed results stay put until submit.
+        original = page.viewport_size
+        assert original is not None
+        page.set_viewport_size({"width": 320, "height": 720})
+        header = page.locator(".prks-tile--main .page-header--search")
+        self.assertTrue(header.evaluate("el => el.scrollWidth <= el.clientWidth"))
+        self.assertGreaterEqual(header.locator(".prks-page-title").evaluate("el => el.offsetWidth"), 240)
+        header.locator("#search-q-input").fill("Related Work")
+        header.locator("#search-author-input").fill("Unsubmitted")
+        for name in ("All fields", "Advanced"):
+            button = header.get_by_role("button", name=name, exact=True)
+            self.assertGreaterEqual(button.evaluate("el => el.offsetHeight"), 44)
+            button.click()
+            if name == "All fields":
+                # Apply a real bulk update and wait for the refreshed result
+                # before checking the draft query and hidden Advanced filter.
+                result = page.locator(f".prks-tile--main [data-work-id='{work_b}']")
+                refresh = self.hold_bulk_refresh(page, server)
+                submit = header.locator("#search-run-btn")
+                save = header.locator("#prks-save-view-btn")
+                self.assertTrue(submit.is_disabled())
+                self.assertTrue(save.is_disabled())
+                self.assertEqual(header.locator(".prks-scope-line").inner_text(), "Loading…")
+                header.locator("#search-any-input").press("Enter")
+                self.assertEqual(page.evaluate("() => location.hash"), "#/search?q=Related")
+                refresh.continue_()
+                result.locator(".status-badge", has_text="In Progress").wait_for(state="attached")
+                self.assertTrue(submit.is_enabled())
+                self.assertTrue(save.is_enabled())
+                self.assertTrue(header.locator("#search-any-input").is_visible())
+                self.assertEqual(header.locator("#search-any-input").input_value(), "Related Work")
+            self.assertEqual(button.get_attribute("aria-pressed"), "true")
+            self.assertEqual(page.evaluate(_MAIN_RESULT_IDS, "[data-prks-search-view]"), search_ids)
+        self.assertEqual(header.locator("#search-author-input").input_value(), "Unsubmitted")
+        header.locator("#search-author-input").fill("")
+        page.set_viewport_size(original)
+
         # Submitting the form re-runs the route on the same Main owner.
         query = page.locator(".prks-tile--main #search-q-input")
-        query.fill("Related Work")
+        self.assertEqual(query.input_value(), "Related Work")
         query.press("Enter")
         page.wait_for_function("() => location.hash === '#/search?q=Related+Work'")
         page.wait_for_selector(

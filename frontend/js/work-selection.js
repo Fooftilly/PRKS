@@ -53,6 +53,13 @@
         return typeof document !== 'undefined' ? document.getElementById('page-content') : null;
     }
 
+    // The toolbar and command palette can also enter selection without
+    // clicking the disabled Select button. Scope the guard to the main pane.
+    function searchRefreshPending() {
+        const host = root.prksGetMainTabContext?.()?.root || pageContent();
+        return !!host?.querySelector?.('[data-prks-work-selection-host][disabled]');
+    }
+
     function countLabel(n) {
         const count = Number(n) || 0;
         return T('bulk.selected', { count: count });
@@ -356,7 +363,7 @@
 
     function enterSelection() {
         const route = currentRoute();
-        if (!isSupportedRoute(route)) return;
+        if (!isSupportedRoute(route) || searchRefreshPending()) return;
         state.active = true;
         setToolbarVisible(true);
         const btn = document.querySelector('.prks-work-select-btn');
@@ -413,6 +420,7 @@
     }
 
     function setSelected(id, on) {
+        if (searchRefreshPending()) return;
         const wid = String(id || '').trim();
         if (!wid) return;
         if (on) state.ids.add(wid);
@@ -434,6 +442,7 @@
     }
 
     function selectAllVisible() {
+        if (searchRefreshPending()) return;
         workCards(false).forEach((card) => {
             const id = String(card.getAttribute('data-work-id') || '').trim();
             if (id) state.ids.add(id);
@@ -625,7 +634,7 @@
     }
 
     function canApplySheet() {
-        if (state.ids.size === 0) return false;
+        if (state.ids.size === 0 || searchRefreshPending()) return false;
         if (state.sheetKind === 'status') return !!selectedStatus();
         if (state.sheetKind === 'folder') {
             return state.catalogueReady && selectedFolderId() !== undefined;
@@ -869,6 +878,7 @@
     }
 
     async function runCite(button) {
+        if (searchRefreshPending()) return;
         const kind = button.getAttribute('data-bulk-cite');
         const api = root.prksCitations;
         const parts = sheetParts();
@@ -897,6 +907,7 @@
     }
 
     async function openSheet(kind) {
+        if (searchRefreshPending()) return;
         if (!state.active) return;
         if (state.ids.size === 0) return;
         const parts = sheetParts();
@@ -1068,7 +1079,10 @@
             root.prksCaptureCurrentRouteState(route);
         }
         if (typeof root.prksNavigate === 'function') {
-            root.prksNavigate(route.canonicalHash || route.hash, { replace: true });
+            root.prksNavigate(route.canonicalHash || route.hash, {
+                replace: true,
+                internalRefresh: route.name === 'search',
+            });
         } else if (typeof root.handleRoute === 'function') {
             void root.handleRoute();
         }
@@ -1083,6 +1097,7 @@
     }
 
     async function runBulkPayload(payload) {
+        if (searchRefreshPending()) return;
         if (!payload || state.submitting) return;
         const captured = {
             gen: typeof root.prksFocusedRouteGeneration === 'function' ? root.prksFocusedRouteGeneration() : 0,
@@ -1136,6 +1151,16 @@
     function onRouteFinished(route, contentDiv) {
         mountSelectButton(contentDiv, route);
         if (state.active && isSupportedRoute(route)) {
+            // A background refresh can also finish while selection was already
+            // active. Never keep an absent Work in the next bulk operation.
+            if (route.name === 'search' && contentDiv === (root.prksGetMainTabContext?.()?.root || pageContent())) {
+                const current = new Set(Array.from(contentDiv.querySelectorAll('.project-card--work-card[data-work-id]'),
+                    (card) => card.getAttribute('data-work-id')));
+                for (const id of state.ids) {
+                    if (!current.has(id)) state.ids.delete(id);
+                }
+                updateSheetConfirm();
+            }
             decorateAll();
             setToolbarVisible(true);
             syncCountUi();
@@ -1197,7 +1222,7 @@
 
     const api = {
         PRKS_BULK_SUPPORTED_ROUTES: PRKS_BULK_SUPPORTED_ROUTES,
-        prksWorkSelectionIsSupportedRoute: isSupportedRoute,
+        prksWorkSelectionIsSupportedRoute: (route) => isSupportedRoute(route) && !searchRefreshPending(),
         prksWorkSelectionIsActive: function () {
             return !!state.active;
         },

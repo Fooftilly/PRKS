@@ -1,9 +1,7 @@
 {
   "saveView": "Save View",
-  "all": "All",
   "allPlaceholder": "Title, notes, people, publisher…",
   "allLabel": "Search all fields",
-  "keywords": "Keywords",
   "keywordsPlaceholder": "Title, notes, abstract, numbers…",
   "keywordsLabel": "Search keywords",
   "author": "Author",

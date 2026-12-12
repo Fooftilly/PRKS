@@ -19,9 +19,21 @@ from tests.e2e.fixtures import (
     FOLDER_TAG_NAME,
     WORK_A_TITLE,
     WORK_B_TITLE,
+    open_library,
     seed_folders_library,
 )
-from tests.e2e.harness import AppServer, open_app_page, require_chromium
+from tests.e2e.harness import AppServer, PageCollector, open_app_page, require_chromium
+
+
+def _seed_bulk_selection(storage_root: str) -> dict:
+    """One selectable Work without a PDF or a background thumbnail request."""
+    from backend.storage.config import StorageConfig
+    from tests import works_fixtures
+    from tests.acting_context import current_context
+
+    db = open_library(StorageConfig.for_testing(storage_root))
+    work = works_fixtures.add_work(db.database, current_context(), db.storage, WORK_A_TITLE, status="In Progress")
+    return {"work_a": work}
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -176,7 +188,7 @@ class BrowseOfflineTests(unittest.TestCase):
     # ---- cached rendering ---------------------------------------------------
 
     def test_bulk_controls_keep_local_digits_and_tablet_touch_targets(self):
-        server = AppServer(seed_fn=seed_folders_library)
+        server = AppServer(seed_fn=_seed_bulk_selection)
         self.addCleanup(server.stop_later)
         server.start()
         context = _BROWSER.new_context(
@@ -185,6 +197,8 @@ class BrowseOfflineTests(unittest.TestCase):
         )
         self.addCleanup(context.close)
         page = context.new_page()
+        collector = PageCollector(page, server.origin)
+        self.addCleanup(collector.assert_clean)
         page.goto(server.origin + "/#/progress?status=In%20Progress", wait_until="domcontentloaded")
         page.locator(".prks-work-select-btn:visible").first.tap()
         page.locator(".work-card__checkbox:visible").first.check()

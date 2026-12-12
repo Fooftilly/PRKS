@@ -99,6 +99,139 @@ describe('Search route bridge', () => {
     expect(navigate).toHaveBeenCalledWith('#/search?any=1&q=critical', { tabId: 'main' })
   })
 
+  it('keeps mode and filters local until submit and saves the displayed results', async () => {
+    const pane = owner('main')
+    pane.state.generation = 1
+    const el = host()
+    const navigate = vi.fn()
+    const save = vi.fn()
+    window.prksNavigate = navigate
+    window.prksOpenSavedViewModalFromCurrentSearch = save
+    presentSearch({
+      owner: pane,
+      host: el,
+      request: { q: 'cities', author: 'Jacobs' },
+      canonicalHash: '#/search?q=cities&author=Jacobs',
+      rows: [],
+      generation: 1,
+    })
+    const [all, advanced] = el.querySelectorAll<HTMLButtonElement>('.search-advanced__mode button')
+    const field = (id: string) => el.querySelector<HTMLInputElement>('#search-' + id + '-input')
+    const submit = el.querySelector<HTMLButtonElement>('#search-run-btn')!
+    const publisher = field('publisher')!
+    publisher.value = 'Vintage'
+    publisher.dispatchEvent(new Event('input'))
+    all!.click()
+    await nextTick()
+    expect(all!.getAttribute('aria-pressed')).toBe('true')
+    expect(field('author')).toBeNull()
+    expect(field('publisher')).toBeNull()
+    expect(field('any')?.value).toBe('cities')
+    expect(navigate).not.toHaveBeenCalled()
+    el.querySelector<HTMLButtonElement>('#prks-save-view-btn')!.click()
+    expect(save).toHaveBeenCalledWith('#/search?q=cities&author=Jacobs')
+    submit.click()
+    expect(navigate).toHaveBeenLastCalledWith('#/search?any=1&q=cities', { tabId: 'main' })
+
+    advanced!.click()
+    await nextTick()
+    expect(advanced!.getAttribute('aria-pressed')).toBe('true')
+    expect(field('author')?.value).toBe('Jacobs')
+    expect(field('publisher')?.value).toBe('Vintage')
+    submit.click()
+    expect(navigate).toHaveBeenLastCalledWith('#/search?q=cities&author=Jacobs&publisher=Vintage', { tabId: 'main' })
+  })
+
+  it('keeps unsent edits when results refresh and resets them for a different search', async () => {
+    const pane = owner('main')
+    const el = host()
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    const paint = (generation: number, author: string) => {
+      pane.state.generation = generation
+      presentSearch({
+        owner: pane,
+        host: el,
+        request: { q: 'cities', author },
+        rows: generation === 1 ? [] : [{ id: 'new' }],
+        generation,
+      })
+    }
+    const field = (id: string) => el.querySelector<HTMLInputElement>('#search-' + id + '-input')!
+    paint(1, 'Jacobs')
+    for (const [id, value] of Object.entries({ q: 'parks', author: 'Olmsted', publisher: 'Vintage' })) {
+      const input = field(id)
+      input.value = value
+      input.dispatchEvent(new Event('input'))
+    }
+    const [all, advanced] = el.querySelectorAll<HTMLButtonElement>('.search-advanced__mode button')
+    all!.click()
+    await nextTick()
+    paint(2, 'Jacobs')
+    await nextTick()
+    expect(all!.getAttribute('aria-pressed')).toBe('true')
+    expect(field('any').value).toBe('parks')
+    advanced!.click()
+    await nextTick()
+    el.querySelector<HTMLButtonElement>('#search-run-btn')!.click()
+    expect(navigate).toHaveBeenCalledWith('#/search?q=parks&author=Olmsted&publisher=Vintage', { tabId: 'main' })
+
+    paint(3, 'Lynch')
+    await nextTick()
+    expect(field('q').value).toBe('cities')
+    expect(field('author').value).toBe('Lynch')
+    expect(field('publisher').value).toBe('')
+  })
+
+  it('blocks pending actions until a current paint and unmounts on leave during refresh', async () => {
+    const cleanups: Array<() => void> = []
+    const pane = {
+      ...owner('main'),
+      registerCleanup(fn: () => void) {
+        cleanups.push(fn)
+      },
+      __prksRetainSearchSurface: false,
+    }
+    const navigate = vi.fn()
+    const save = vi.fn()
+    window.prksNavigate = navigate
+    window.prksOpenSavedViewModalFromCurrentSearch = save
+    const el = host()
+    const paint = (generation: number) => presentSearch({
+      owner: pane, host: el, request: { q: 'cities' }, canonicalHash: '#/search?q=cities', rows: [], generation,
+    })
+    pane.state.generation = 2
+    paint(2)
+    pane.__prksRetainSearchSurface = true
+    cleanups.shift()!()
+    paint(1)
+    await nextTick()
+    const query = el.querySelector<HTMLInputElement>('#search-q-input')!
+    const button = el.querySelector<HTMLButtonElement>('#search-run-btn')!
+    const bookmark = el.querySelector<HTMLButtonElement>('#prks-save-view-btn')!
+    expect(button.disabled).toBe(true)
+    expect(bookmark.disabled).toBe(true)
+    query.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    bookmark.click()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+
+    pane.state.generation = 3
+    paint(3)
+    await nextTick()
+    expect(button.disabled).toBe(false)
+    query.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    bookmark.click()
+    expect(navigate).toHaveBeenCalledWith('#/search?q=cities', { tabId: 'main' })
+    expect(save).toHaveBeenCalledWith('#/search?q=cities')
+
+    cleanups.shift()!()
+    pane.__prksRetainSearchSurface = false
+    cleanups.shift()!()
+    expect(el.querySelector('#search-q-input')).toBeNull()
+    expect(cleanups).toHaveLength(0)
+  })
+
   it('repaints the shown title and empty state after a language change', async () => {
     const pane = owner('main')
     pane.state.generation = 1

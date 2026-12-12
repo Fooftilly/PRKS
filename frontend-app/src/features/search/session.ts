@@ -1,5 +1,6 @@
-import { createVNode } from 'vue'
+import { createVNode, ref, type Ref } from 'vue'
 import {
+  dismissRouteSurface,
   presentRouteSurface,
   registerEarlyRoutePresenter,
   registerRouteWindowBridge,
@@ -11,8 +12,36 @@ import { browserSearchIntents, type SearchIntentOwner } from './intents'
 import { acceptSearchRequest, buildSearchRouteProjection } from './projection'
 import type { SearchRouteInstance } from './route'
 
+type SearchOwner = RouteSurfaceOwner & SearchIntentOwner & {
+  __prksRetainSearchSurface?: boolean
+  __prksSearchRefreshing?: Ref<boolean>
+}
+
+// Only an accepted paint clears the pending state. Re-arm on beginRoute
+// so a second refresh or a navigation can still tear down this pane.
+function searchRefreshState(owner: SearchOwner): Ref<boolean> {
+  if (owner.__prksSearchRefreshing) {
+    owner.__prksSearchRefreshing.value = false
+    return owner.__prksSearchRefreshing
+  }
+  const refreshing = ref(false)
+  if (typeof owner.registerCleanup !== 'function') return refreshing
+  owner.__prksSearchRefreshing = refreshing
+  function cleanup(): void {
+    if (owner.__prksRetainSearchSurface) {
+      refreshing.value = true
+      owner.registerCleanup?.(cleanup)
+      return
+    }
+    delete owner.__prksSearchRefreshing
+    dismissRouteSurface(owner)
+  }
+  owner.registerCleanup(cleanup)
+  return refreshing
+}
+
 export interface SearchPresentInput {
-  owner: RouteSurfaceOwner & SearchIntentOwner
+  owner: SearchOwner
   host: HTMLElement
   /** Route params as parsed by the route model's `parseRoute`. */
   request: unknown
@@ -52,11 +81,13 @@ export function presentSearch(input: SearchPresentInput): void {
     generation: input.generation,
   }
   presentRouteSurface({
+    armBeginRouteCleanup: false,
     owner,
     host: input.host,
     route,
     render: (generation) =>
       createVNode(SearchRoute, {
+        refreshing: searchRefreshState(owner),
         projection: buildSearchRouteProjection({ request, canonicalHash, rows, generation }),
         intents: browserSearchIntents(owner, generation, canonicalHash),
       }),
