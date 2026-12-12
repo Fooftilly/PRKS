@@ -191,7 +191,7 @@ class BrowseOfflineTests(unittest.TestCase):
         bar = page.locator("#prks-bulk-toolbar")
         self.assertTrue(bar.locator("[data-bulk-number]").is_visible())
         self.assertEqual(bar.locator("[data-bulk-number]").text_content(), "۱")
-        self.assertIn("۱", bar.locator("[data-bulk-count]").text_content())
+        self.assertIn("۱", bar.locator("[data-bulk-count]").text_content() or "")
 
         page.set_viewport_size({"width": 1024, "height": 768})
         self.assertTrue(page.evaluate("matchMedia('(pointer: coarse)').matches"))
