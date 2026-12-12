@@ -3,7 +3,7 @@ import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
-import { t } from '../../i18n'
+import { formatters, t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import { workCardCollectionFingerprint, workCardThumbOptions, workCardSearchFields, type PrksWorkCardWork } from '../../components/work-card'
 import FolderTree from '../folder-library/FolderTree.vue'
@@ -316,7 +316,7 @@ watch(
       <div class="prks-page-header page-header prks-folder-detail__files-header">
         <h3>{{ t('folders.detail.files') }}</h3>
         <span class="meta-row" role="status" aria-atomic="true">
-          {{ matching ? t('folders.detail.matches', { shown: matching.size, total: works.length }) : works.length }}
+          {{ matching ? t('folders.detail.matches', { shown: matching.size, total: works.length }) : formatters().number(works.length) }}
         </span>
         <div v-show="works.length" class="prks-folder-detail__file-actions">
           <div data-prks-work-selection-host></div>

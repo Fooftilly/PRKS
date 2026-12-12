@@ -1,5 +1,7 @@
 import { nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { bundledCatalogs } from '../../i18n/catalog'
+import { createI18nRuntime } from '../../i18n/runtime'
 import { dismissRouteSurface, readRouteSurface } from '../../route-surface/lifecycle'
 import {
   presentFolderDetail,
@@ -111,6 +113,26 @@ describe('Folder detail route bridge', () => {
     expect(commits.map((row) => row.id)).toEqual(['main', 'side'])
     expect(commits[1]?.preserve).toBe(true)
     expect(calls).toEqual([])
+  })
+
+  it('uses the device number format for both total and filtered counts', async () => {
+    vi.stubGlobal('prksI18n', createI18nRuntime({
+      catalogs: bundledCatalogs(), languages: () => ['fa-IR'], storage: null,
+    }))
+    const main = host()
+    const files = [{ id: 'one', title: 'Faust' }]
+    window.prksEffectiveFolderDetailWorks = () => files
+    presentFolderDetail({
+      owner: owner(), host: main, folder: { id: 'f', title: 'Plays', works: files, children: [] },
+      preserveWorkspace: false, generation: 1, shell: true,
+    })
+    const count = main.querySelector('.prks-folder-detail__files-header [role="status"]')!
+    const search = main.querySelector<HTMLInputElement>('.folder-file-search')!
+    expect(count.textContent).toBe('۱')
+    search.value = 'missing'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(count.textContent).toBe('۰ of ۱')
   })
 
   it('filters by displayed card fields while preserving selection and card identity', async () => {
