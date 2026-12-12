@@ -7,6 +7,7 @@ import {
   resetRouteSurfaceForTests,
   type RouteSurfaceOwner,
 } from '../../route-surface/lifecycle'
+import { filterNames } from '../name-filter'
 import { closeTagsAliasModals, closeTagsMergeModals } from './closers'
 import { browserTagsIntents, type TagsIntentOwner } from './intents'
 import { buildTagsProjection, type TagsProjection, type TagsResume } from './projection'
@@ -61,6 +62,7 @@ function resumeFromDialog(dialog: TagsDialogState): TagsResume | null {
 interface TagsPane extends TagsRefreshSink {
   generation: number
   filter: string
+  dialog: TagsDialogState | null
 }
 
 const refreshSinks = new WeakMap<object, TagsPane>()
@@ -68,7 +70,7 @@ const refreshSinks = new WeakMap<object, TagsPane>()
 function paneFor(owner: object, generation: number): TagsPane {
   let sink = refreshSinks.get(owner)
   if (!sink || sink.generation !== generation) {
-    sink = { set: null, generation, filter: '' }
+    sink = { set: null, generation, filter: '', dialog: null }
     refreshSinks.set(owner, sink)
   }
   return sink
@@ -118,6 +120,16 @@ export function presentTags(input: TagsPresentInput): void {
         mergeTargetId: projection.openMergeTargetId,
       }
       const pane = paneFor(owner, generation)
+      // A queued merge hides the source before the server returns its
+      // aliases on the target. Follow the kept name if the filter went empty.
+      const previous = pane.dialog
+      if (!resume && pane.filter && previous?.kind === 'merge' && previous.mergeTargetId
+          && !projection.rows.some(row => row.id === previous.mergeSourceId)
+          && !filterNames(projection.rows, pane.filter).matches.length) {
+        const kept = projection.rows.find(row => row.id === previous.mergeTargetId)
+        if (kept) pane.filter = kept.name
+      }
+      pane.dialog = dialogState
       return createVNode(TagsRoute, {
         projection,
         intents: browserTagsIntents(owner, generation, {

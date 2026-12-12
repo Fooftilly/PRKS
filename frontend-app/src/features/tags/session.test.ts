@@ -192,6 +192,31 @@ describe('Tags route bridge', () => {
     expect(merge).not.toHaveBeenCalled()
   })
 
+  it.each([
+    { aliases: [], expected: 'Beta' },
+    { aliases: ['Alpha', 'Latin'], expected: 'latin' },
+  ])('keeps the merged tag visible while aliases sync ($expected)', async ({ aliases, expected }) => {
+    const pane = owner()
+    const el = host()
+    const next = host()
+    window.prksTagsMerge = async () => ({ ok: true })
+    window.prksReloadTagsVocabulary = async (_, generation, resume) => {
+      presentTags({ owner: pane, host: next, tags: [{ ...BETA, aliases }], generation, resume })
+      return true
+    }
+    presentTags({ owner: pane, host: el, tags: [ALPHA, BETA], generation: 1 })
+    filterBy(el, 'latin')
+    await nextTick()
+    el.querySelector<HTMLButtonElement>('[data-tag-merge="t1"]')!.click()
+    await nextTick()
+    el.querySelector<HTMLButtonElement>('[data-tag-merge-pick="t2"]')!.click()
+    await nextTick()
+    el.querySelector<HTMLButtonElement>('#tags-page-merge-confirm-btn')!.click()
+    await flush()
+    expect(next.querySelector<HTMLInputElement>('#tags-page-filter')?.value).toBe(expected)
+    expect(next.querySelector('[data-tag-nav="Beta"]')).not.toBeNull()
+  })
+
   it('reopens only the resumed alias dialog and ignores a stale generation', async () => {
     const pane = owner()
     const el = host()
