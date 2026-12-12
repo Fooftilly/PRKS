@@ -53,29 +53,49 @@ const matches = computed(() => {
   return SETTINGS_CATEGORIES.flatMap(({ id, labelKey }) => {
     const panel = document.getElementById('prks-settings-panel-' + id)
     const section = t(labelKey)
-    const entries = [{ id, section, label: section, target: panel, field: '' }]
+    const entries = [{ id, section, label: section, resolveTarget: () => panel, field: '' }]
     if (id === 'account' && !panel?.querySelector('#prks-account-loopback')) {
       for (const [field, key] of accountFields) {
         if (field === 'prks-account-sessions-current' && sessionsPasswordAvailable.value === false) continue
         const context = field === 'prks-account-sessions-current' ? t('settings.account.sessionsHeading') : section
-        entries.push({ id, section: context, label: t(key), target: panel, field })
+        entries.push({ id, section: context, label: t(key), resolveTarget: () => panel, field })
       }
     }
     for (const node of panel?.querySelectorAll<HTMLElement>(
       '.prks-setting-row__label, label[for], [id^="prks-settings-"][id$="-heading"]',
     ) ?? []) {
+      if (node.id === 'prks-settings-language-heading') continue
       const label = node.textContent?.trim()
       if (!label || label === section) continue
       const control = node.getAttribute('for')
       if (control && entries.some((entry) => entry.field === control)) continue
-      entries.push({ id, section, label, target: control ? document.getElementById(control) : node, field: '' })
+      entries.push({ id, section, label, resolveTarget: () => control ? document.getElementById(control) : node, field: '' })
     }
     const results = entries.filter(({ label }) => label.toLocaleLowerCase().includes(query))
     if (id === 'general') {
+      const languageId = 'prks-settings-language'
+      const language = document.getElementById(languageId)
+      if (language) {
+        const names = [
+          t('settings.language.legend'), t('settings.language.label'),
+          ...Array.from(language.querySelectorAll('button, option'), (choice) => choice.textContent ?? ''),
+        ]
+        if (names.some((name) => name.toLocaleLowerCase().includes(query))) {
+          results.push({
+            id, section, label: t('settings.language.label'), field: '',
+            resolveTarget: () => {
+              const picker = document.getElementById(languageId)
+              return picker?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? picker
+            },
+          })
+        }
+      }
       const label = t('settings.general.appearance')
-      const target = panel?.querySelector<HTMLElement>('.prks-theme-picker [aria-pressed="true"]')
-      if (target && [label, t('settings.general.chooseTheme')].some((text) => text.toLocaleLowerCase().includes(query))) {
-        results.push({ id, section, label, target, field: '' })
+      if (panel && [label, t('settings.general.chooseTheme')].some((text) => text.toLocaleLowerCase().includes(query))) {
+        results.push({
+          id, section, label, field: '',
+          resolveTarget: () => panel.querySelector<HTMLElement>('.prks-theme-picker [aria-pressed="true"]'),
+        })
       }
     }
     return results
@@ -87,7 +107,8 @@ async function goTo(result: typeof matches.value[number]): Promise<void> {
   activateSettingsCategory(result.id)
   await nextTick()
   pendingControl = result.field
-  const node = result.target
+  // A choice can change or disappear while its search result stays open.
+  const node = result.resolveTarget()
   if (!node?.isConnected) return
   const target = node.closest('.prks-setting-row')?.querySelector<HTMLElement>('button') ?? node
   if (target.tabIndex < 0) target.tabIndex = -1

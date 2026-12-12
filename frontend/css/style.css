@@ -8206,49 +8206,29 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     padding: 0;
     margin: 0 0 8px 0;
 }
-.prks-theme-picker__options {
+.prks-settings-options.prks-segmented--normal {
     display: flex;
-    gap: var(--space-sm);
     flex-wrap: wrap;
 }
-.prks-theme-option {
-    flex: 1 1 0;
+.prks-settings-options.prks-segmented--normal .prks-segmented__btn {
+    flex: 1 1 auto;
     min-width: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-sm);
-    padding: 10px 8px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface-muted);
-    color: var(--text-secondary);
-    font-family: var(--font-family);
-    cursor: pointer;
-    transition: var(--transition);
+    min-height: 44px;
+    gap: var(--space-xs);
+    padding: var(--space-xs) var(--space-sm);
+    overflow-wrap: anywhere;
+    white-space: normal;
 }
-.prks-theme-option:hover {
-    border-color: var(--accent);
-    color: var(--text-primary);
-    background: var(--surface);
-}
-.prks-theme-option--active {
-    border-color: var(--border-strong);
-    color: var(--text-primary);
-    background: var(--surface-selected);
-    font-weight: 600;
+.prks-theme-picker .prks-settings-options .prks-segmented__btn {
+    flex: 1 1 0;
+    padding-inline: var(--space-xs);
 }
 .prks-theme-option__icon {
-    flex-shrink: 0;
-    display: block;
+    display: inline-flex;
+    flex: none;
 }
-.prks-theme-option__label {
-    font-size: 0.65rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    line-height: 1.1;
+.prks-theme-option__icon:not(:has(svg)) {
+    display: none;
 }
 
 /* Settings modal: category workspace (nav + scrollable content) */

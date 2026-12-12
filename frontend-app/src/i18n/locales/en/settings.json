@@ -5,7 +5,7 @@
     "legend": "Language",
     "label": "Display language",
     "systemDefault": "System default ({{language}})",
-    "help": "Dates and numbers follow the chosen language, in this browser's region for it. With System default and no translation for this browser's languages, they follow this browser's first language. Your library content is never translated."
+    "help": "System default follows your browser. This choice affects menus, dates and numbers. Your library content is never translated."
   },
   "backup": {
     "phase": {
@@ -244,8 +244,8 @@
     },
     "author": {
       "heading": "Annotation author",
-      "label": "Name shown on new PDF annotations",
-      "hint": "Leave empty to use “You”. Stored with your library so every device using this PRKS server sees the same name. Applies to viewers opened after you change this."
+      "label": "Name for PDF annotations",
+      "hint": "Leave blank to use “You”. Changes apply across devices the next time you open a PDF."
     },
     "help": {
       "heading": "Help",
