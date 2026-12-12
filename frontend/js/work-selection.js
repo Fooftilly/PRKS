@@ -469,24 +469,27 @@
         setSelected(card.getAttribute('data-work-id'), !!target.checked);
     }
 
+    function higherModalOpen() {
+        return root.prksAnyModalOpen?.() || root.prksIsModalConfirmOpen?.() || root.prksIsModalUnsavedConfirmOpen?.();
+    }
+
     function onKeydownCapture(e) {
-        if (!state.active) return;
+        if (!state.active || higherModalOpen()) return;
         if (state.sheetKind && e.key === 'Tab') {
             const sheet = document.getElementById('prks-bulk-sheet');
-            if (!sheet || (root.prksAnyModalOpen && root.prksAnyModalOpen())) return;
+            if (!sheet) return;
             const controls = Array.from(sheet.querySelectorAll('input:enabled, button:enabled'))
                 .filter(el => !el.closest('[inert]') && el.getClientRects().length);
             const first = controls[0];
             const last = controls[controls.length - 1];
             if (!first || !controls.includes(e.target) || e.target === (e.shiftKey ? first : last)) {
                 e.preventDefault();
-                const next = e.shiftKey ? last : first;
+                const next = (e.shiftKey ? last : first) || sheet.querySelector('.prks-bulk-sheet__title');
                 if (next) next.focus();
             }
             return;
         }
         if (e.key === 'Escape') {
-            if (typeof root.prksAnyModalOpen === 'function' && root.prksAnyModalOpen()) return;
             e.preventDefault();
             e.stopPropagation();
             if (state.sheetKind) {
@@ -1028,6 +1031,9 @@
     function setSubmitting(on) {
         state.submitting = !!on;
         const parts = sheetParts();
+        // Keep a focus target while every control is disabled. An offline
+        // alert can then restore focus to the heading when it closes.
+        if (on && state.sheetKind && !higherModalOpen()) parts.title?.focus?.();
         if (parts.body) parts.body.inert = !!on;
         if (parts.apply) {
             parts.apply.disabled = on || !canApplySheet();
@@ -1035,6 +1041,7 @@
         }
         const cancel = parts.sheet && parts.sheet.querySelector('button[data-bulk-cancel]');
         if (cancel) cancel.disabled = !!on;
+        if (!on && state.sheetKind && !higherModalOpen()) parts.apply?.focus?.();
         syncCountUi();
     }
 

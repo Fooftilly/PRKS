@@ -213,6 +213,33 @@ class BrowseOfflineTests(unittest.TestCase):
         self.assertTrue(tag.is_checked())
         self.assertTrue(apply.is_enabled())
         self.assertNotIn("/api/tags", seen)
+
+        # Hold the call before the real offline guard presents its alert.
+        page.evaluate("""() => {
+            const submit = window.bulkUpdateWorks;
+            window.bulkUpdateWorks = async payload => {
+                await new Promise(resolve => { window.releaseBulk = resolve; });
+                window.bulkUpdateWorks = submit;
+                prksOfflineNoteRequestFailure();
+                return submit(payload);
+            };
+        }""")
+        apply.press("Enter")
+        self.assertTrue(apply.is_disabled())
+        self.assertTrue(panel.evaluate("el => el.contains(document.activeElement)"))
+        page.keyboard.press("Tab")
+        self.assertTrue(panel.evaluate("el => el.contains(document.activeElement)"))
+        page.evaluate("() => window.releaseBulk()")
+        ok = page.locator("#prks-modal-confirm-ok")
+        page.locator("#prks-modal-confirm-ok:focus").wait_for()
+        page.keyboard.press("Tab")
+        self.assertTrue(ok.evaluate("el => el === document.activeElement"))
+        ok.click()
+        panel.get_by_role("alert").wait_for()
+        panel.locator(":focus").wait_for()
+        self.assertTrue(apply.is_enabled())
+        page.keyboard.press("Shift+Tab")
+        self.assertTrue(panel.evaluate("el => el.contains(document.activeElement)"))
         self.assertNotIn("/api/works/bulk", seen)
 
     def test_progress_renders_offline_from_the_cached_catalog(self):

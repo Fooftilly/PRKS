@@ -13679,7 +13679,7 @@ body.prks-bulk-selection-active #main-content {
 .prks-bulk-sheet {
     position: fixed;
     inset: 0;
-    z-index: var(--z-modal-confirm);
+    z-index: var(--z-modal);
     padding: var(--space-xl);
     box-sizing: border-box;
 }
