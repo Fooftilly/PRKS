@@ -383,10 +383,10 @@ class PlaylistsOfflineTests(unittest.TestCase):
                 # A closure, not a default arg: Playwright calls route handlers
                 # with (route, request), which would bind over a second param.
                 def make_handler(payload):
-                    def malformed(route):
+                    def respond(route):
                         route.fulfill(status=200, content_type='application/json',
                                       body=json.dumps(payload))
-                    return malformed
+                    return respond
 
                 malformed = make_handler(body)
                 pattern = '**/api/playlists/%s' % pid
@@ -520,7 +520,10 @@ class PlaylistsOfflineTests(unittest.TestCase):
                          '#prks-playlist-edit-original-url', '#prks-playlist-edit-save'):
             self.assertFalse(page.locator(selector).is_disabled(), selector)
         # Order and membership controls are durable decisions too.
-        for selector in ('[data-pl-up]', '[data-pl-down]', '[data-pl-remove]',
+        self.assertTrue(page.locator('[data-pl-up]').first.is_disabled())
+        self.assertFalse(page.locator('[data-pl-up]').last.is_disabled())
+        self.assertTrue(page.locator('[data-pl-down]').last.is_disabled())
+        for selector in ('[data-pl-down]', '[data-pl-remove]',
                          '[data-pl-rename]'):
             self.assertFalse(page.locator(selector).first.is_disabled(), selector)
         # Only the catalogue search is frozen.

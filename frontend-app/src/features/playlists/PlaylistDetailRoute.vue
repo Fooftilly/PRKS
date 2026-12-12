@@ -5,7 +5,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import type { EditStatus } from '../../components/edit-status'
 import PrksField from '../../components/PrksField.vue'
-import PrksIconButton from '../../components/PrksIconButton.vue'
+import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { playlistTitleText, workTitleText } from './format'
 import { playlistIntentsKey, type PlaylistSaveResult, type PlaylistVideoChoice } from './intents'
@@ -52,10 +52,6 @@ const filteredChoices = computed(() => {
     : choices.value.filter((row) => workTitleText(row.title).toLowerCase().includes(query))
   return rows.slice(0, 30)
 })
-
-function icon(name: string): string {
-  return typeof window.prksIcon === 'function' ? window.prksIcon(name, { size: 'sm' }) : ''
-}
 
 function alertMessage(message: string, title: string): void {
   if (!message) return
@@ -378,10 +374,10 @@ function activateRouteLink(event: KeyboardEvent): void {
   if (target instanceof HTMLElement) target.click()
 }
 
-function onAddBlur(): void {
-  window.setTimeout(() => {
-    addOpen.value = false
-  }, 200)
+function onAddFocusOut(event: FocusEvent): void {
+  if (event.currentTarget instanceof HTMLElement && event.relatedTarget instanceof Node &&
+      event.currentTarget.contains(event.relatedTarget)) return
+  addOpen.value = false
 }
 </script>
 
@@ -405,17 +401,24 @@ function onAddBlur(): void {
       class="prks-playlist-detail"
       :class="{ 'prks-playlist-detail--editing': editing }"
     >
-      <div class="prks-page-header page-header page-header--split prks-playlist-detail__header">
-        <div class="page-header__title-row">
-          <h2 class="prks-page-title">{{ playlistTitleText(playlist.title) }}</h2>
-          <a class="route-sidebar__link" href="#/playlists">{{ t('playlists.detail.all') }}</a>
-        </div>
+      <div class="prks-page-header page-header prks-playlist-detail__header">
+        <a class="route-sidebar__link" href="#/playlists">{{ t('playlists.detail.all') }}</a>
+        <h2 class="prks-page-title">{{ playlistTitleText(playlist.title) }}</h2>
         <div class="page-header__actions">
+          <PrksButton
+            id="prks-playlist-toggle-edit"
+            :icon="editing ? 'check' : 'pencil'"
+            :aria-expanded="editing"
+            :disabled="actionBlocked('toggle')"
+            @click="intents?.toggleEdit(playlist.id)"
+          >
+            {{ editing ? t('common.action.done') : t('common.action.edit') }}
+          </PrksButton>
           <PrksButton
             icon="trash"
             :compact-label="t('playlists.detail.delete')"
             id="prks-playlist-delete-btn"
-            variant="danger"
+            variant="quiet-danger"
             :data-playlist-id="playlist.id"
             :busy="actionBusy('delete')"
             :disabled="actionBlocked('delete')"
@@ -424,17 +427,8 @@ function onAddBlur(): void {
           />
         </div>
       </div>
-      <p v-if="playlist.description" class="meta-row prks-playlist-detail__desc">{{ playlist.description }}</p>
-      <p v-if="editing" class="meta-row meta-row--compact prks-playlist-detail__hint">
-        {{ t('playlists.detail.editHint') }}
-      </p>
+      <p v-if="!editing && playlist.description" class="meta-row prks-playlist-detail__desc">{{ playlist.description }}</p>
       <div v-if="editing" class="doc-meta-card form-pane doc-meta-card--editing prks-playlist-detail__editor">
-        <div class="card-heading-row">
-          <h3 class="doc-meta-card__accent-title">{{ t('playlists.detail.edit') }}</h3>
-          <PrksIconButton id="prks-playlist-edit-close" class="close-btn" :label="t('common.action.close')" @click="onCancel">
-            &times;
-          </PrksIconButton>
-        </div>
         <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.title')" for-id="prks-playlist-edit-title">
         <input
           id="prks-playlist-edit-title"
@@ -477,8 +471,7 @@ function onAddBlur(): void {
       </div>
       <div v-if="editing" class="doc-meta-card prks-playlist-detail__add">
         <h3>{{ t('playlists.detail.addVideo') }}</h3>
-        <p class="meta-row meta-row--compact">{{ t('playlists.detail.addHint') }}</p>
-        <div class="tag-add-shell combobox-container tag-add-shell--flush">
+        <div class="tag-add-shell combobox-container tag-add-shell--flush" @focusout="onAddFocusOut">
           <div class="tag-add-shell__field">
             <input
               id="prks-playlist-add-search"
@@ -491,7 +484,6 @@ function onAddBlur(): void {
               :aria-label="t('playlists.detail.searchLabel')"
               @focus="onAddFocus"
               @input="onAddInput"
-              @blur="onAddBlur"
             >
           </div>
           <div
@@ -511,15 +503,13 @@ function onAddBlur(): void {
               <div class="prks-playlist-add-result__label">{{ workTitleText(choice.title) }}</div>
               <PrksButton
                 icon="plus"
-                size="sm"
+                :compact-label="t('playlists.detail.add')"
                 :busy="actionBusy(`add:${choice.id}`)"
                 :disabled="actionBlocked(`add:${choice.id}`)"
                 :busy-label="t('common.status.adding')"
                 @mousedown.prevent
                 @click="onAdd(choice.id)"
-              >
-                {{ t('playlists.detail.add') }}
-              </PrksButton>
+              />
             </div>
           </div>
         </div>
@@ -528,12 +518,12 @@ function onAddBlur(): void {
       <div class="list-view prks-playlist-detail__list">
         <template v-if="playlist.items.length">
           <div
-            v-for="item in playlist.items"
+            v-for="(item, index) in playlist.items"
             :key="item.id"
-            class="prks-playlist-item project-card"
-            :class="{ 'prks-playlist-item--editing': editing }"
+            class="prks-playlist-item"
           >
             <div class="prks-playlist-item__row">
+              <span class="prks-playlist-item__number">{{ index + 1 }}</span>
               <div
                 v-if="editing && isRenaming(item.id)"
                 class="prks-playlist-item__body prks-playlist-item__body--rename"
@@ -570,29 +560,30 @@ function onAddBlur(): void {
                   size="sm"
                   :data-pl-up="item.id"
                   :busy="actionBusy(reorderKey(item.id, -1))"
-                  :disabled="actionBlocked(reorderKey(item.id, -1))"
+                  :disabled="index === 0 || actionBlocked(reorderKey(item.id, -1))"
                   :busy-label="t('playlists.detail.reordering')"
                   :title="t('playlists.detail.moveUp')"
                   :aria-label="actionBusy(reorderKey(item.id, -1)) ? t('playlists.detail.reordering') : t('playlists.detail.moveUp')"
                   @click="onReorder(item.id, -1)"
                 >
-                  <span v-if="icon('arrowUp')" v-html="icon('arrowUp')"></span>
+                  <PrksIcon name="arrowUp" size="nav" />
                 </PrksButton>
                 <PrksButton
                   size="sm"
                   :data-pl-down="item.id"
                   :busy="actionBusy(reorderKey(item.id, 1))"
-                  :disabled="actionBlocked(reorderKey(item.id, 1))"
+                  :disabled="index === playlist.items.length - 1 || actionBlocked(reorderKey(item.id, 1))"
                   :busy-label="t('playlists.detail.reordering')"
                   :title="t('playlists.detail.moveDown')"
                   :aria-label="actionBusy(reorderKey(item.id, 1)) ? t('playlists.detail.reordering') : t('playlists.detail.moveDown')"
                   @click="onReorder(item.id, 1)"
                 >
-                  <span v-if="icon('arrowDown')" v-html="icon('arrowDown')"></span>
+                  <PrksIcon name="arrowDown" size="nav" />
                 </PrksButton>
                 <template v-if="isRenaming(item.id)">
                   <PrksButton
                     size="sm"
+                    variant="primary"
                     :data-pl-rename-save="item.id"
                     :busy="actionBusy(`rename:${item.id}`)"
                     :disabled="actionBlocked(`rename:${item.id}`)"
@@ -601,7 +592,7 @@ function onAddBlur(): void {
                     :aria-label="actionBusy(`rename:${item.id}`) ? t('playlists.detail.renaming') : t('playlists.detail.saveTitle')"
                     @click="onSaveRename(item.id)"
                   >
-                    <span v-if="icon('check')" v-html="icon('check')"></span>
+                    <PrksIcon name="check" size="nav" />
                   </PrksButton>
                   <button
                     type="button"
@@ -612,7 +603,7 @@ function onAddBlur(): void {
                     :aria-label="t('playlists.detail.cancelRename')"
                     @click="onCancelRename(item.id)"
                   >
-                    <span v-if="icon('x')" v-html="icon('x')"></span>
+                    <PrksIcon name="x" size="nav" />
                   </button>
                 </template>
                 <button
@@ -624,10 +615,11 @@ function onAddBlur(): void {
                   :aria-label="t('playlists.detail.renameTitle')"
                   @click="onBeginRename(item)"
                 >
-                  <span v-if="icon('pencil')" v-html="icon('pencil')"></span>
+                  <PrksIcon name="pencil" size="nav" />
                 </button>
                 <PrksButton
                   size="sm"
+                  variant="quiet-danger"
                   :data-pl-remove="item.id"
                   :busy="actionBusy(`remove:${item.id}`)"
                   :disabled="actionBlocked(`remove:${item.id}`)"
@@ -636,7 +628,7 @@ function onAddBlur(): void {
                   :aria-label="actionBusy(`remove:${item.id}`) ? t('common.status.removing') : t('playlists.detail.removeItem')"
                   @click="onRemoveWork(item.id)"
                 >
-                  <span v-if="icon('x')" v-html="icon('x')"></span>
+                  <PrksIcon name="list-minus" size="nav" />
                 </PrksButton>
               </div>
             </div>

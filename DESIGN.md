@@ -104,6 +104,10 @@ Focus, keyboard behavior, reduced motion, and touch-target requirements are desi
 
 Desktop research applications benefit from discoverability. Keep primary and common actions visible. Overflow menus are for rare, dangerous, advanced, or contextual secondary operations—not for making the chrome look empty.
 
+### Playlists
+
+Playlists use the same directory header as People. Keep item counts separate from titles and preserve the order of the videos. The header and Details share the guarded Edit and Done actions. Save applies to playlist fields. Membership, order and Work title changes have their own actions. In narrow panes, put those controls below the video title so an inline rename can use the same width as the title. Keep the remove action apart from the rename and cancel controls.
+
 ### People and profiles
 
 People index rows prioritize identity, lifespan, short biography, roles, and Person Group classification over external-reference completeness. Person profiles present research content and library relationships before maintenance controls. Linked-file relationship editing belongs in the Linked files section; normal profile actions keep Edit profile and View in graph direct, while template, merge and deletion actions remain secondary. `Merge into…` needs a connection: it previews what moves to the Person kept, and a confirmed merge opens that Person. Person Group relationships are canonical route anchors. Profile edit presentation may group fields for scanning, but Person persistence and template formats remain unchanged.
