@@ -51,6 +51,12 @@ Supported work-list pages provide bulk selection for operations such as progress
 
 Tags are reusable vocabulary. They can be attached to Works and Folders. Tag creation/deletion/merge and several tag-assignment paths are part of the local-first system; use the rollout-status document for the exact current coverage.
 
+## Publishers
+
+Open **Publishers** and type part of a name or an alias in the filter. If an alias matches, you can see it under the publisher’s name. Select the name to see its files, or press **Enter** in the filter when only one publisher matches. **Escape** clears the filter.
+
+To create a group, enter its name in **New publisher name** and choose **Add**. Use the pencil beside a publisher to add or remove alternate spellings. Grouping spellings leaves the metadata on your files unchanged.
+
 ## People, roles, and groups
 
 Use **Link file** on a person’s profile to choose a file and role for that person. Use **Edit relationships** to remove a link.

@@ -37,3 +37,18 @@ export function publisherRows(publishers: readonly PublisherInUse[]): PublisherR
     encodedName: encodeURIComponent(publisher.name),
   }))
 }
+
+/** Match the loaded directory in server order. Explain hits on alternate spellings. */
+export function filterPublishers(rows: readonly PublisherRow[], query: string) {
+  const needle = query.trim().toLowerCase()
+  const matches: { row: PublisherRow; matchedAlias?: string }[] = []
+  for (const row of rows) {
+    if (!needle || row.name.toLowerCase().includes(needle)) {
+      matches.push({ row })
+      continue
+    }
+    const matchedAlias = row.aliases.find(alias => alias.toLowerCase().includes(needle))
+    if (matchedAlias) matches.push({ row, matchedAlias })
+  }
+  return matches
+}
