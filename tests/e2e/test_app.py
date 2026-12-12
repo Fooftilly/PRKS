@@ -15851,16 +15851,27 @@ class SettingsCategoryWorkflowTests(_BrowserE2E):
         _server, page, _collector = self._start_app()
         _open_settings(page)
         page.locator("#prks-settings-tab-export").click()
-        page.wait_for_selector("#prks-bibtex-export-fields button.prks-toggle")
-        total = page.locator("#prks-bibtex-export-fields button.prks-toggle").count()
+        page.set_viewport_size({"width": 320, "height": 720})
+        fields = page.locator("#prks-bibtex-export-fields")
+        switches = fields.get_by_role("switch")
+        switches.first.click(trial=True)
+        total = switches.count()
+        self.assertTrue(fields.evaluate("""group => {
+            const buttons = [...group.querySelectorAll('button[role=switch]')]
+            const columns = new Set(buttons.map(b => b.offsetLeft))
+            return columns.size === 2 && group.scrollWidth <= group.clientWidth &&
+                buttons.every(b => b.offsetHeight >= 44 && b.scrollWidth <= b.clientWidth)
+        }"""))
         summary_before = page.locator("#prks-bibtex-export-summary").inner_text()
         self.assertIn(f"of {total} fields included", summary_before)
-        page.locator("#prks-bibtex-export-fields button.prks-toggle").first.click()
+        switches.first.locator(".prks-setting-row__label").click()
         page.wait_for_function(
             "total => document.getElementById('prks-bibtex-export-summary').textContent"
             ".indexOf((total - 1) + ' of ' + total) !== -1",
             arg=total,
         )
+        switches.first.press("Space")
+        self.assertEqual(page.locator("#prks-bibtex-export-summary").inner_text(), summary_before)
 
     def test_device_local_setting_persists_across_reload(self):
         _server, page, _collector = self._start_app()

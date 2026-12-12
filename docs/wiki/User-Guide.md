@@ -154,6 +154,12 @@ Settings > Account > Change password changes your password. Enter the current pa
 
 In **Settings > General**, choose a theme or language with one click. Search for a language name to jump to the current choice without changing it. The language setting applies to this device. **System default** follows the browser's languages. Dates and numbers use the browser's region for the chosen language, if the browser lists one. With **System default** and no translation for the browser's languages, the text is English and dates and numbers follow the browser's first language. A chosen language always sets the formats itself: English on a French browser formats in English. PRKS never translates library content: titles, notes, names and tags stay as you typed them. English is the only complete translation; a message that a language lacks is shown in English.
 
+## Reading and export settings
+
+Tap anywhere in a switch row to change it, or focus the row and press Space. In **Settings > Reading & layout**, choose whether to reopen each PDF at its last page, use mobile navigation or show notes beside a PDF in narrow stacked views. These choices apply to this device.
+
+In **Settings > Export**, tap a field name to include it in or omit it from copied BibTeX. The count above the fields updates as you go. These choices apply across the library and leave the saved metadata intact.
+
 ## Command palette reference
 
 Press Ctrl+K (Cmd+K on macOS), or choose **Search or jump**.

@@ -91,7 +91,7 @@
     },
     "bibtex": {
       "heading": "BibTeX / BibLaTeX export",
-      "hint": "When a toggle is on, that field is included when you copy BibTeX. Turn off to keep data in the app but omit it from export.",
+      "hint": "Choose which fields to copy. Omitted fields stay in your library.",
       "fields": "Fields to include in BibTeX export",
       "saveFailed": "The BibTeX export settings could not be saved. Try again when PRKS is reachable.",
       "readFailed": "The BibTeX export settings could not be read. Reopen Settings when PRKS is reachable.",
@@ -200,11 +200,11 @@
     "title": "Reading & layout",
     "storedHere": "Stored on this device.",
     "forceMobile": "Force mobile layout",
-    "forceMobileHint": "Drawer navigation and details overlay, even on wide screens.",
+    "forceMobileHint": "Use drawers for navigation and details, even on wide screens.",
     "notesBeside": "Research notes beside PDF when narrow",
-    "notesBesideHint": "On narrow stacked containers, notes expand as a drawer by default. Enable this to keep a side-by-side sidecar instead (also applies with {{setting}}). Split-view tiles always use a drawer.",
+    "notesBesideHint": "In narrow stacked views, switch from the default drawer to side-by-side notes (also applies with {{setting}}). Split-view tiles always use a drawer.",
     "rememberPage": "Remember PDF page per file",
-    "rememberPageHint": "Last viewed page per file is kept in this browser."
+    "rememberPageHint": "Reopen each PDF where you left off."
   },
   "category": {
     "general": "General",

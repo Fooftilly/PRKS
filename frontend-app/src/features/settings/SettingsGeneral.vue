@@ -109,11 +109,13 @@ onBeforeUnmount(() => {
     <PrksSectionHeader id="prks-settings-help-heading">
       {{ t('settings.general.help.heading') }} <span class="prks-settings-scope">{{ t('settings.scope.thisDevice') }}</span>
     </PrksSectionHeader>
-    <div class="prks-setting-row">
-      <div class="prks-setting-row__text">
-        <span id="prks-lbl-ui-hints" class="prks-setting-row__label">{{ t('settings.general.help.hints') }}</span>
-      </div>
-      <SettingsSwitch id="prks-setting-ui-hints" :on="hints" labelled-by="prks-lbl-ui-hints" @click="toggleHints" />
-    </div>
+    <SettingsSwitch
+      id="prks-setting-ui-hints"
+      icon="circle-help"
+      :on="hints"
+      :label="t('settings.general.help.hints')"
+      labelled-by="prks-lbl-ui-hints"
+      @click="toggleHints"
+    />
   </section>
 </template>

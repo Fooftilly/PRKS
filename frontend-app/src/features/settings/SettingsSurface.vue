@@ -110,7 +110,8 @@ async function goTo(result: typeof matches.value[number]): Promise<void> {
   // A choice can change or disappear while its search result stays open.
   const node = result.resolveTarget()
   if (!node?.isConnected) return
-  const target = node.closest('.prks-setting-row')?.querySelector<HTMLElement>('button') ?? node
+  const target = node.closest<HTMLButtonElement>('button[role="switch"]')
+    ?? node.closest('.prks-setting-row')?.querySelector<HTMLElement>('button') ?? node
   if (target.tabIndex < 0) target.tabIndex = -1
   target.focus({ preventScroll: true })
   target.scrollIntoView?.({ block: 'nearest' })

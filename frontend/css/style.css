@@ -8412,37 +8412,33 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     line-height: 1.45;
 }
 .prks-bibtex-export-toggles {
-    margin-top: 4px;
+    margin-top: var(--space-xs);
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--space-sm) var(--space-xl);
-    align-items: start;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: clamp(16px, 3vw, 24px);
 }
-.prks-bibtex-export-toggles > .prks-setting-row {
-    margin-top: 0;
+@media (min-width: 800px) {
+    .prks-bibtex-export-toggles {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
 }
-.prks-bibtex-export-toggles > .prks-setting-row .prks-setting-row__text {
-    min-width: 0;
-}
-
-#prks-settings-panel-reading .prks-setting-row {
-    align-items: center;
-    padding-block: var(--space-md);
-    border-bottom: 1px solid var(--border);
-}
-
-#prks-settings-panel-reading .prks-setting-row__label {
-    font-size: var(--text-md);
-    font-weight: var(--weight-semibold);
-}
-
-@media (max-width: 520px) {
+@media (max-width: 299px) {
     .prks-bibtex-export-toggles {
         grid-template-columns: 1fr;
     }
 }
+#prks-settings-panel-reading .prks-toggle {
+    padding-block: var(--space-md);
+}
+#prks-settings-panel-reading .prks-setting-row__label {
+    font-size: var(--text-md);
+    font-weight: var(--weight-semibold);
+}
 .prks-bibtex-export-reset {
     margin-top: 12px;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 /* Settings → Export → Citation style: imported styles (#41). */
 .prks-imported-styles {
@@ -8666,51 +8662,88 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     color: var(--text-primary);
     line-height: 1.35;
 }
-.prks-setting-row__hint {
-    margin-top: 4px;
-}
 .prks-toggle {
-    flex-shrink: 0;
-    position: relative;
-    width: 44px;
-    height: 26px;
-    margin-top: 2px;
-    padding: 0;
-    border: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-xs) var(--space-sm);
+    width: 100%;
+    min-height: 44px;
+    padding: var(--space-xs) 0;
+    border: 0;
     border-radius: 0;
-    background: var(--surface-muted);
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    text-align: start;
+    overflow-wrap: anywhere;
     cursor: pointer;
-    transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.prks-toggle:hover {
-    border-color: var(--accent);
+.prks-toggle:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
 }
-.prks-toggle:focus {
-    outline: none;
+.prks-toggle:not(:disabled):hover {
+    background: var(--surface-muted);
 }
 .prks-toggle:focus-visible {
-    box-shadow: 0 0 0 2px var(--card-bg, var(--surface-muted)), 0 0 0 4px var(--accent);
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 0;
+}
+.prks-toggle__name {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+}
+.prks-toggle__icon {
+    display: inline-flex;
+    flex: none;
+    color: var(--text-secondary);
+}
+.prks-toggle__icon:not(:has(svg)) {
+    display: none;
+}
+.prks-toggle__hint {
+    grid-column: 1 / -1;
+    margin: 0;
+}
+#prks-settings-panel-reading .prks-toggle,
+.prks-bibtex-export-toggles .prks-toggle {
+    border-bottom: 1px solid var(--border);
+}
+.prks-toggle__track {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    width: 36px;
+    height: 22px;
+    padding: 2px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-muted);
 }
 .prks-toggle__thumb {
-    position: absolute;
-    top: 50%;
-    left: 3px;
-    width: 18px;
-    height: 18px;
-    margin-top: -9px;
-    border-radius: 0;
+    width: 16px;
+    height: 16px;
     background: var(--text-secondary);
-    transition: transform 0.15s ease, background 0.15s ease;
-    pointer-events: none;
 }
-.prks-toggle--on {
-    background: color-mix(in srgb, var(--accent) 35%, var(--surface-muted));
+.prks-toggle[aria-checked="true"] .prks-toggle__track {
+    justify-content: flex-end;
+    background: color-mix(in srgb, var(--accent) 20%, var(--surface-muted));
     border-color: var(--accent);
 }
-.prks-toggle--on .prks-toggle__thumb {
-    transform: translateX(18px);
+.prks-toggle[aria-checked="true"] .prks-toggle__thumb {
     background: var(--accent);
 }
+@media (forced-colors: active) {
+    .prks-toggle__thumb {
+        forced-color-adjust: none;
+        background: ButtonText;
+    }
+    .prks-toggle[aria-checked="true"] .prks-toggle__thumb {
+        background: Highlight;
+    }
+}
+
 
 /* Segmented control (replaces native <select> for short enums) */
 .prks-segmented-wrap {
