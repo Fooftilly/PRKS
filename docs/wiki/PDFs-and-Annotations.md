@@ -55,17 +55,17 @@ Many PDFs have a cover, a preface with Roman numbers, and a body that starts at 
 PRKS reads the page labels that a PDF already has. To change them, select the page position beside the page box (`/ 240`, `PDF 6 / 240` or `#6`). Its tooltip is **Page numbering**.
 
 1. Go to the page that has the printed number 1.
-2. Select the page position, then **Number from this page**.
+2. Select the page position, then **Number from here**.
 3. Select **Save page numbering**.
 
-For other cases, add ranges. Each range starts on a PDF page and numbers each page up to the next range.
+For other cases, choose **Add range** and enter the starting PDF page. Select a sample under **Numbers** to preview the format. Use the arrow keys to move between formats. The × beside a range removes it from the draft.
 
 | Case | Range |
 |---|---|
 | Roman front matter | From PDF page 1, `i, ii, iii` |
 | Body that starts at 1 | From the first body page, `1, 2, 3`, start at 1 |
 | Appendix `A-1`, `A-2` | From the first appendix page, `1, 2, 3`, prefix `A-` |
-| One page with its own label, such as a plate | **Label only this page**, then type the text |
+| One page with its own label, such as a plate | **Label this page**, then type the text |
 | Pages without a number | `Text only` with an empty text |
 
 The preview shows the labels before you save. Two pages can have the same label. Page numbering never changes the order of the pages, the annotations, or the reading position.

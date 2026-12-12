@@ -8,6 +8,8 @@ defineProps<{
   labelFor: (choice: T) => string
   /** Compact, labelled segments for a short set of choices with familiar icons. */
   icons?: Record<T, string>
+  /** Short samples for narrow groups. Keep the full label as the accessible name. */
+  shortLabelFor?: (choice: T) => string
   disabled: boolean
   describedBy?: string
 }>()
@@ -22,7 +24,7 @@ const selected = defineModel<T>({ required: true })
       :id="id"
       role="radiogroup"
       class="prks-segmented prks-segmented--normal prks-choice-group"
-      :class="{ 'prks-choice-group--compact': icons }"
+      :class="{ 'prks-choice-group--compact': icons || shortLabelFor }"
       :aria-labelledby="`${id}-label`"
       :aria-describedby="describedBy"
     >
@@ -32,9 +34,21 @@ const selected = defineModel<T>({ required: true })
         class="prks-segmented__btn"
         :class="{ 'prks-segmented__btn--active': selected === choice }"
       >
-        <input v-model="selected" type="radio" :name="id" :value="choice" :disabled="disabled">
-        <PrksIcon v-if="icons" :name="icons[choice]" size="sm" />
-        {{ labelFor(choice) }}
+        <input
+          v-model="selected"
+          type="radio"
+          :name="id"
+          :value="choice"
+          :disabled="disabled"
+          :aria-label="shortLabelFor ? labelFor(choice) : undefined"
+          :title="shortLabelFor ? labelFor(choice) : undefined"
+        >
+        <PrksIcon v-if="icons" class="prks-choice-group__icon" :name="icons[choice]" size="sm" />
+        <template v-if="shortLabelFor">
+          <span class="prks-choice-group__short">{{ shortLabelFor(choice) }}</span>
+          <span class="prks-choice-group__full">{{ labelFor(choice) }}</span>
+        </template>
+        <template v-else>{{ labelFor(choice) }}</template>
       </label>
     </div>
   </div>
@@ -99,9 +113,14 @@ const selected = defineModel<T>({ required: true })
 .prks-choice-group--compact .prks-segmented__btn:not(.prks-segmented__btn--active) {
   font-weight: var(--weight-normal);
 }
-.prks-choice-group--compact .prks-segmented__btn > span {
+.prks-choice-group__icon {
   display: inline-flex;
   flex: none;
+}
+.prks-choice-group__short { display: none; }
+@container (max-width: 24rem) {
+  .prks-choice-group__full { display: none; }
+  .prks-choice-group__short { display: block; }
 }
 .prks-choice-group--compact input {
   position: absolute;

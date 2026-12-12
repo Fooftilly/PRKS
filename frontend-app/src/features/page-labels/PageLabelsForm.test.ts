@@ -162,14 +162,49 @@ describe('PageLabelsForm', () => {
     const added = [...document.querySelectorAll('[data-prks-role="page-labels-ranges"] > li')]
       .find((item) => (item.querySelector('input') as HTMLInputElement).value === '6')!
     type(added.querySelector('input')!, '1')
-    const select = added.querySelector('select') as HTMLSelectElement
-    select.value = 'roman_lower'
-    select.dispatchEvent(new Event('change', { bubbles: true }))
+    added.querySelector<HTMLInputElement>('input[value="roman_lower"]')!.click()
     await flush()
     expect(preview()).toEqual(['PDF pages 1 to 4: i to iv', 'PDF pages 5 to 8: 1 to 4'])
     answers.push({ status: 200, body: state({ source: 'custom', revision: 4, ranges: [ROMAN, BODY] }) })
     await click('page-labels-save-btn')
     expect(request(1).body).toEqual({ base_revision: 3, base_document_version: DOCUMENT, ranges: [ROMAN, BODY] })
+  })
+
+  it('keeps numbering choices independent and previews the selected sample before save', async () => {
+    await open(state({ source: 'custom', ranges: [ROMAN, BODY] }), 5)
+    const [front, body] = document.querySelectorAll('[role="radiogroup"]')
+    expect(front.querySelectorAll('input[type="radio"]')).toHaveLength(6)
+    expect(front.querySelector<HTMLInputElement>(':checked')!.value).toBe('roman_lower')
+    body.querySelector<HTMLInputElement>('[value="alpha_upper"]')!.click()
+    await flush()
+    expect(preview()).toEqual(['PDF pages 1 to 4: i to iv', 'PDF pages 5 to 8: A to D'])
+    expect(front.querySelector<HTMLInputElement>(':checked')!.value).toBe('roman_lower')
+    body.querySelector<HTMLInputElement>('[value="none"]')!.click()
+    await flush()
+    const range = body.closest('li')!
+    expect(range.querySelector<HTMLInputElement>('[id^="page-labels-first-"]')!.disabled).toBe(true)
+    expect(range.querySelector('label[for^="page-labels-prefix-"]')!.textContent).toBe('Text')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the remove glyph and the starting page in its accessible name without icons', async () => {
+    vi.stubGlobal('prksIcon', undefined)
+    await open(state({ source: 'custom', ranges: [BODY] }), 5)
+    const remove = document.querySelector<HTMLButtonElement>('.prks-page-labels__remove')!
+    expect(remove.textContent).toBe('×')
+    expect(remove.getAttribute('aria-label')).toBe('Remove the range from PDF page 5')
+  })
+
+  it('moves focus to the remaining range or Add range after removing a row', async () => {
+    await open(state({ source: 'custom', ranges: [ROMAN, BODY] }), 5)
+    const remove = () => document.querySelector<HTMLButtonElement>('.prks-page-labels__remove')!.click()
+    remove()
+    await flush()
+    expect(document.activeElement).toBe(document.querySelector('[id^="page-labels-page-"]'))
+    remove()
+    await flush()
+    expect(document.activeElement).toBe(byId('page-labels-add-btn'))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('labels one page and resumes the numbering', async () => {
