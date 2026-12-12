@@ -92,12 +92,12 @@ class FrontendPublishersPageTests(unittest.TestCase):
         self.assertIn('busy-label="Adding…"', vue)
         self.assertIn('busy-label="Deleting…"', vue)
         self.assertIn("Removing…", vue)
-        self.assertIn('variant="danger"', vue)
+        self.assertIn('variant="quiet-danger"', vue)
         name = vue[vue.index('class="publishers-page__list-main"'):vue.index("publishers-page__list-actions")]
         self.assertIn('role="button"', name)
         self.assertIn(":data-prks-route", name)
         self.assertIn('data-prks-middleclick-nav="1"', name)
-        card = vue[vue.index('class="project-card publishers-page__list-item"'):vue.index('class="publishers-page__list-main"')]
+        card = vue[vue.index('class="publishers-page__list-item"'):vue.index('class="publishers-page__list-main"')]
         self.assertNotIn("data-prks-route", card)
         policy = _read(_PROJECT_DIR, "tests", "e2e", "policy.py")
         rule = policy[policy.index('"name": "publishers-vue"'):policy.index('"name": "processing-queue-vue"')]

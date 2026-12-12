@@ -12,8 +12,8 @@ afterEach(() => {
   delete window.prksVuePresentRoute
   delete window.prksVueDismissRoute
   delete window.prksVueClosePublishersAliasModal
+  delete window.prksNavigate
   delete window.prksIcon
-  delete window.prksTagPlusIconHtml
   delete window.prksRefreshIcons
   delete window.prksAlertMessage
   delete window.prksConfirmDestructive
@@ -147,7 +147,6 @@ describe('Publishers route surface', () => {
   it('shows loading, then paints both panes from one shared read', async () => {
     const server = fakeServer([OUP, CUP])
     window.prksIcon = () => '<i data-lucide="building-2"></i>'
-    window.prksTagPlusIconHtml = () => '<span class="tag-add-shell__icon"></span>'
     const refreshIcons = vi.fn()
     window.prksRefreshIcons = refreshIcons
     registerPublishersBridge(window)
@@ -167,7 +166,7 @@ describe('Publishers route surface', () => {
     expect(mainHost.querySelector('.prks-page-title')?.textContent).toBe('Publishers')
     expect(mainHost.querySelector('[data-prks-route="#/search?publisher=Oxford%20University%20Press"]')).not.toBeNull()
     expect(mainHost.querySelector('.publishers-page__list-stats')?.textContent).toBe('2 files · 1 alias')
-    expect(refreshIcons).toHaveBeenCalledWith(mainHost.querySelector('[data-prks-publishers-page]'))
+    expect(refreshIcons).toHaveBeenCalledWith(document)
     expect(readRouteSurface(main)).toMatchObject({ name: 'publishers', canonicalHash: '#/publishers', ownsMainShell: true })
     expect(readRouteSurface(secondary)?.ownsMainShell).toBe(false)
 
@@ -177,6 +176,61 @@ describe('Publishers route surface', () => {
     window.prksVueClosePublishersAliasModal?.()
     await nextTick()
     expect(mainHost.querySelector('#publishers-page-alias-modal')).toBeNull()
+  })
+
+  it('filters each pane locally and opens only an unambiguous match on Enter', async () => {
+    const server = fakeServer([OUP, CUP])
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    const el = host()
+    const other = host()
+    presentPublishers({ owner: owner(), host: el, generation: 1 })
+    presentPublishers({ owner: owner(), host: other, generation: 1 })
+    await flush()
+    const input = el.querySelector<HTMLInputElement>('#publishers-page-filter')!
+    const enter = () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    typeInto(el, '#publishers-page-filter', 'r')
+    await nextTick()
+    expect(aliasIds(el)).toEqual(['p1', 'p2'])
+    enter()
+    typeInto(el, '#publishers-page-filter', ' ouP ')
+    await nextTick()
+    expect(aliasIds(el)).toEqual(['p1'])
+    expect(aliasIds(other)).toEqual(['p1', 'p2'])
+    expect(el.querySelector('.publishers-page__match')?.textContent).toContain('OUP')
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true }))
+    expect(navigate).not.toHaveBeenCalled()
+    enter()
+    expect(navigate).toHaveBeenCalledWith('#/search?publisher=Oxford%20University%20Press', undefined)
+    typeInto(el, '#publishers-page-filter', 'CAM')
+    await nextTick()
+    expect(aliasIds(el)).toEqual(['p2'])
+    expect(el.querySelector('.publishers-page__match')).toBeNull()
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(input.value).toBe('')
+    expect(aliasIds(el)).toEqual(['p1', 'p2'])
+    expect(server.requests).toEqual(['GET /api/publishers'])
+  })
+
+  it('keeps editing after removing the matching alias and returns focus to the filter', async () => {
+    fakeServer([OUP, CUP])
+    const el = host()
+    presentPublishers({ owner: owner(), host: el, generation: 1 })
+    await flush()
+    typeInto(el, '#publishers-page-filter', 'OUP')
+    await nextTick()
+    await openAliasDialog(el, 'p1')
+    el.querySelector<HTMLButtonElement>('[data-publisher-alias-remove="OUP"]')!.click()
+    await flush()
+    expect(aliasIds(el)).toEqual([])
+    expect(el.querySelector('.publishers-page__empty')?.textContent).toContain('No matching publishers')
+    el.querySelector<HTMLButtonElement>('#publishers-page-alias-modal-close')!.click()
+    await nextTick()
+    expect(document.activeElement).toBe(el.querySelector('#publishers-page-filter'))
+    el.querySelector<HTMLButtonElement>('.publishers-page__filter button')!.click()
+    await nextTick()
+    expect(aliasIds(el)).toEqual(['p1', 'p2'])
   })
 
   it('shows the empty state only after an empty read succeeds', async () => {
@@ -364,7 +418,7 @@ describe('Publishers route surface', () => {
 
     server.refuse('DELETE /api/publishers/p1', { status: 500, body: null })
     const deleteBtn = el.querySelector<HTMLButtonElement>('#publishers-page-delete-btn')
-    expect(deleteBtn?.classList.contains('prks-btn--danger')).toBe(true)
+    expect(deleteBtn?.classList.contains('prks-btn--quiet-danger')).toBe(true)
     deleteBtn?.click()
     await flush()
     expect(el.querySelector('[data-publishers-delete-error]')?.textContent).toContain('Could not delete publisher.')
@@ -507,11 +561,13 @@ describe('Publishers route surface', () => {
     el.querySelector<HTMLButtonElement>('#publishers-page-add-btn')?.click()
     await flush()
     typeInto(el, '#publishers-page-new-name', 'Beta Press')
+    typeInto(el, '#publishers-page-filter', 'Alpha')
     release()
     await flush()
 
     expect(el.querySelector<HTMLInputElement>('#publishers-page-new-name')?.value).toBe('Beta Press')
     expect(el.textContent).toContain('Alpha Press')
+    expect(el.querySelector<HTMLInputElement>('#publishers-page-filter')?.value).toBe('Alpha')
     expect(server.requests).toContain('POST /api/publishers')
   })
 
@@ -612,6 +668,7 @@ describe('Publishers route surface', () => {
     await flush()
 
     const releaseCreate = server.hold('POST /api/publishers')
+    typeInto(el, '#publishers-page-filter', 'Oxford')
     typeInto(el, '#publishers-page-new-name', 'Steady Press')
     el.querySelector<HTMLButtonElement>('#publishers-page-add-btn')?.click()
     await flush()

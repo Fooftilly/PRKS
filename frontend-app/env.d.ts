@@ -222,7 +222,6 @@ interface PrksClassicGlobals {
     personId: string,
     roleType: string,
   ) => boolean
-  prksTagPlusIconHtml?: () => string
   prksOpenCommandPalette?: (options?: {
     scope?: 'all' | 'create'
     navigationTarget?: 'current' | 'new-tab' | 'tile'
