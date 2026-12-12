@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { t, type PlainMessageKey } from '../../i18n'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import PrksIcon from '../../components/PrksIcon.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import SettingsSwitch from './SettingsSwitch.vue'
 import LanguagePicker from './LanguagePicker.vue'
 
 const THEMES = [
-  { id: 'system', label: 'settings.general.theme.system', title: 'settings.general.theme.systemTitle', aria: 'settings.general.theme.systemAria' },
-  { id: 'light', label: 'settings.general.theme.light', title: 'settings.general.theme.lightTitle', aria: 'settings.general.theme.lightTitle' },
-  { id: 'dark', label: 'settings.general.theme.dark', title: 'settings.general.theme.darkTitle', aria: 'settings.general.theme.darkTitle' },
-] as const satisfies readonly { id: string, label: PlainMessageKey, title: PlainMessageKey, aria: PlainMessageKey }[]
+  { id: 'system', icon: 'monitor', label: 'settings.general.theme.system', title: 'settings.general.theme.systemTitle', aria: 'settings.general.theme.systemAria' },
+  { id: 'light', icon: 'sun', label: 'settings.general.theme.light', title: 'settings.general.theme.lightTitle', aria: 'settings.general.theme.lightTitle' },
+  { id: 'dark', icon: 'moon', label: 'settings.general.theme.dark', title: 'settings.general.theme.darkTitle', aria: 'settings.general.theme.darkTitle' },
+] as const satisfies readonly { id: string, icon: string, label: PlainMessageKey, title: PlainMessageKey, aria: PlainMessageKey }[]
 
 const theme = ref(window.prksReadStoredTheme?.() ?? 'system')
 const hints = ref(window.prksGetHintsEnabled?.() ?? true)
@@ -69,70 +70,20 @@ onBeforeUnmount(() => {
     <legend class="prks-theme-picker__legend">
       {{ t('settings.general.appearance') }} <span class="prks-settings-scope">{{ t('settings.scope.thisDevice') }}</span>
     </legend>
-    <div class="prks-theme-picker__options" role="group" :aria-label="t('settings.general.chooseTheme')">
+    <div class="prks-settings-options prks-segmented prks-segmented--normal" role="group" :aria-label="t('settings.general.chooseTheme')">
       <button
         v-for="option in THEMES"
         :key="option.id"
         type="button"
-        class="prks-theme-option"
-        :class="{ 'prks-theme-option--active': theme === option.id }"
+        class="prks-segmented__btn"
         :data-prks-theme="option.id"
         :title="t(option.title)"
         :aria-label="t(option.aria)"
         :aria-pressed="theme === option.id ? 'true' : 'false'"
         @click="commitTheme(option.id)"
       >
-        <svg
-          v-if="option.id === 'system'"
-          class="prks-theme-option__icon"
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 24 24"
-          width="22"
-          height="22"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <rect x="2" y="3" width="20" height="14" rx="2" ry="2" />
-          <path d="M8 21h8M12 17v4" />
-        </svg>
-        <svg
-          v-else-if="option.id === 'light'"
-          class="prks-theme-option__icon"
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 24 24"
-          width="22"
-          height="22"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="4" />
-          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
-        </svg>
-        <svg
-          v-else
-          class="prks-theme-option__icon"
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 24 24"
-          width="22"
-          height="22"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-        </svg>
-        <span class="prks-theme-option__label">{{ t(option.label) }}</span>
+        <PrksIcon class="prks-theme-option__icon" :name="option.icon" size="nav" />
+        <span>{{ t(option.label) }}</span>
       </button>
     </div>
   </fieldset>

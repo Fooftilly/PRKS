@@ -9,13 +9,17 @@ import { installLocaleReactivity } from './vue'
 
 const original = window.prksI18n
 
-function installRuntime(storage: Storage) {
+function installRuntime(storage: Storage, moreLanguages = false) {
   const en = bundledCatalogs().en!
   const runtime = createI18nRuntime({
     catalogs: { en, de: { settings: { language: { legend: 'Sprache' } } } },
     locales: [
       { code: 'en', nativeName: 'English', dir: 'ltr' },
       { code: 'de', nativeName: 'Deutsch', dir: 'ltr' },
+      ...(moreLanguages ? [
+        { code: 'fr', nativeName: 'Français', dir: 'ltr' as const },
+        { code: 'it', nativeName: 'Italiano', dir: 'ltr' as const },
+      ] : []),
     ],
     storage,
     languages: () => ['en-US'],
@@ -47,15 +51,29 @@ describe('Vue locale reactivity', () => {
   it('stores the picked language on this device and falls back per message', async () => {
     installRuntime(localStorage)
     const wrapper = mount(LanguagePicker)
-    const select = wrapper.get('select')
-    expect(select.findAll('option').map((o) => o.text())).toEqual(['System default (English)', 'English', 'Deutsch'])
-    await select.setValue('de')
+    expect(wrapper.findAll('button').map((o) => o.text())).toEqual(['System default (English)', 'English', 'Deutsch'])
+    const german = wrapper.get('button[lang="de"]')
+    await german.trigger('click')
+    expect(german.attributes('aria-pressed')).toBe('true')
     expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('de')
     expect(wrapper.get('h3, h4, [id="prks-settings-language-heading"]').text()).toContain('Sprache')
     expect(wrapper.get('#prks-settings-language-help').text()).toContain('never translated')
     expect(document.documentElement.lang).toBe('de')
+    await wrapper.get('button[value="system"]').trigger('click')
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBeNull()
+    expect(wrapper.get('[aria-pressed="true"]').attributes('value')).toBe('system')
+  })
+
+  it('keeps a native picker for more than four choices', async () => {
+    installRuntime(localStorage, true)
+    const wrapper = mount(LanguagePicker)
+    const select = wrapper.get('select')
+    expect(select.findAll('option').map((o) => o.text())).toEqual([
+      'System default (English)', 'English', 'Deutsch', 'Français', 'Italiano',
+    ])
+    await select.setValue('de')
+    expect(document.documentElement.lang).toBe('de')
     await select.setValue('system')
     expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBeNull()
-    expect((select.element as HTMLSelectElement).value).toBe('system')
   })
 })

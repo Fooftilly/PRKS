@@ -64,6 +64,7 @@ const matches = computed(() => {
     for (const node of panel?.querySelectorAll<HTMLElement>(
       '.prks-setting-row__label, label[for], [id^="prks-settings-"][id$="-heading"]',
     ) ?? []) {
+      if (node.id === 'prks-settings-language-heading') continue
       const label = node.textContent?.trim()
       if (!label || label === section) continue
       const control = node.getAttribute('for')
@@ -72,6 +73,17 @@ const matches = computed(() => {
     }
     const results = entries.filter(({ label }) => label.toLocaleLowerCase().includes(query))
     if (id === 'general') {
+      const language = panel?.querySelector<HTMLElement>('#prks-settings-language')
+      if (language) {
+        const names = [
+          t('settings.language.legend'), t('settings.language.label'),
+          ...Array.from(language.querySelectorAll('button, option'), (choice) => choice.textContent ?? ''),
+        ]
+        if (names.some((name) => name.toLocaleLowerCase().includes(query))) {
+          const target = language.querySelector<HTMLElement>('[aria-pressed="true"]') ?? language
+          results.push({ id, section, label: t('settings.language.label'), target, field: '' })
+        }
+      }
       const label = t('settings.general.appearance')
       const target = panel?.querySelector<HTMLElement>('.prks-theme-picker [aria-pressed="true"]')
       if (target && [label, t('settings.general.chooseTheme')].some((text) => text.toLocaleLowerCase().includes(query))) {

@@ -168,6 +168,26 @@ describe('Settings surface', () => {
     expect(settingsActiveCategory.value).toBe('account')
   })
 
+  it.each(['Language', 'Display language', 'English'])('finds %s once and focuses the current language', async (query) => {
+    installMatchMedia(true)
+    mountSurface()
+    activateSettingsCategory('reading')
+    await nextTick()
+    const search = document.querySelector<HTMLInputElement>('.prks-settings-search input')!
+    search.value = query
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    const matches = document.querySelectorAll<HTMLButtonElement>('.prks-settings-results button')
+    expect(matches).toHaveLength(1)
+    expect(matches[0].textContent).toContain('Display language')
+    const active = document.querySelector('#prks-settings-language [aria-pressed="true"]')
+    matches[0].click()
+    await nextTick()
+    expect(settingsActiveCategory.value).toBe('general')
+    expect(document.activeElement).toBe(active)
+    expect(active?.getAttribute('aria-pressed')).toBe('true')
+  })
+
   it.each(['Appearance', 'theme'])('finds %s and focuses the active theme without applying it', async (query) => {
     installMatchMedia(true)
     vi.stubGlobal('prksReadStoredTheme', () => 'dark')
