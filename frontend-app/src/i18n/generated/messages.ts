@@ -2832,7 +2832,6 @@ export interface MessageParams {
   'types.emptyType': never
   'types.fileCount': { count: number }
   'types.files': never
-  'types.intro': never
   'types.title': never
   'work.annotations.applyMine': never
   'work.annotations.comment': never

@@ -49,7 +49,10 @@ describe('ProgressView', () => {
       'b',
     ])
     expect(el.querySelector('[data-work-id="a"] .work-card__thumb--empty')).toBeNull()
-    expect(el.querySelector('[data-prks-role="work-browse-mode"]')).not.toBeNull()
+    const actions = el.querySelector('.page-header__actions')
+    expect(actions?.querySelector('[data-prks-role="work-browse-mode"]')).toBeTruthy()
+    const selection = actions?.querySelector('[data-prks-work-selection-host]')
+    expect(selection).toBeTruthy()
     expect(el.querySelector('.work-browse-collection--cards')).not.toBeNull()
 
     for (const status of WORK_STATUSES) {
@@ -62,6 +65,7 @@ describe('ProgressView', () => {
         generation: WORK_STATUSES.indexOf(status) + 2,
       })
       await nextTick()
+      expect(el.querySelector('[data-prks-work-selection-host]')).toBe(selection)
       expect(el.querySelector('.prks-page-title')?.textContent).toBe(`Files · ${status}`)
       expect(el.querySelector('.prks-scope-line')?.textContent).toBe('1 file')
       expect(el.querySelectorAll('[data-work-id]').length).toBe(1)

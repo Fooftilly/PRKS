@@ -1,6 +1,5 @@
 {
   "title": "File types",
-  "intro": "Browse files by BibTeX document type. Click row to open matching files.",
   "empty": "No files in library yet. Add file to start grouping by BibTeX type.",
   "files": "Files",
   "emptyType": "No files in this type yet.",

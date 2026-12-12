@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import PrksIcon from '../../components/PrksIcon.vue'
+import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { t } from '../../i18n'
 import { typeFileCountLabel, typeDetailHref, type TypesIndexProjection, type TypesIndexRow } from './projection'
 
@@ -8,6 +10,7 @@ const props = defineProps<{
 }>()
 
 const rows = computed(() => props.projection.rows)
+const totalFiles = computed(() => rows.value.reduce((total, row) => total + row.count, 0))
 const rootEl = ref<HTMLElement | null>(null)
 const chevron = computed(() => window.prksIcon?.('chevronRight', { size: 'sm' }) ?? '→')
 
@@ -54,25 +57,26 @@ watch(rows, () => {
 
 <template>
   <div ref="rootEl" class="types-page" data-prks-types-index>
-    <div class="prks-page-header page-header tags-page__header">
-      <h2 class="prks-page-title">{{ t('types.title') }}</h2>
-      <p class="tags-page__sub types-page__sub">{{ t('types.intro') }}</p>
+    <div class="prks-page-header page-header">
+      <div class="page-header__title-row">
+        <h2 class="prks-page-title"><PrksIcon name="library" size="nav" />{{ t('types.title') }}</h2>
+        <PrksScopeLine v-if="rows.length" :text="typeFileCountLabel(totalFiles)" />
+      </div>
     </div>
-    <div class="list-view types-page__list">
+    <div class="types-page__list">
       <p v-if="!rows.length" class="tags-page__empty types-page__empty">{{ t('types.empty') }}</p>
-      <div
+      <a
         v-for="row in rows"
         :key="row.value"
-        class="project-card types-page__list-item"
+        class="types-page__list-item"
+        :href="typeDetailHref(row.value)"
         :data-prks-route="typeDetailHref(row.value)"
         data-prks-middleclick-nav="1"
       >
-        <div class="types-page__list-main">
-          <span class="types-page__badge-host work-html-slot" :data-prks-type-badge="row.value"></span>
-          <p class="meta-row types-page__list-stats">{{ typeFileCountLabel(row.count) }}</p>
-        </div>
+        <span class="types-page__badge-host work-html-slot" :data-prks-type-badge="row.value"></span>
+        <span class="meta-row types-page__list-stats">{{ typeFileCountLabel(row.count) }}</span>
         <span class="types-page__list-arrow" aria-hidden="true" v-html="chevron"></span>
-      </div>
+      </a>
     </div>
   </div>
 </template>

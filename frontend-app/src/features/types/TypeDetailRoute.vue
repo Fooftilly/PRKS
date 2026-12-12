@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
+import PrksWorkBrowseHeader from '../../components/PrksWorkBrowseHeader.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import { t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
@@ -33,7 +34,6 @@ const collectionClass = computed(() => {
   return typeof fn === 'function' ? fn('types-page__detail-grid') : 'card-grid types-page__detail-grid'
 })
 
-const modeHost = ref<HTMLElement | null>(null)
 const rootEl = ref<HTMLElement | null>(null)
 
 useWorkCardCollection(rootEl, {
@@ -41,37 +41,14 @@ useWorkCardCollection(rootEl, {
   source: () =>
     workCardCollectionFingerprint(rows.value, { suppressThumbnail: offlineCached.value }),
 })
-
-function paintMode(): void {
-  const host = modeHost.value
-  if (!host) return
-  host.innerHTML = window.prksWorkBrowseModeToggleHtml?.('prks-work-browse-mode-types') ?? ''
-  window.prksBindWorkBrowseMode?.(rootEl.value)
-  window.prksRefreshIcons?.(rootEl.value)
-}
-
-onMounted(() => {
-  paintMode()
-})
-
-watch(
-  () => props.projection.generation,
-  () => {
-    paintMode()
-  },
-  { flush: 'post' },
-)
 </script>
 
 <template>
   <div ref="rootEl" class="types-page types-page--detail" data-prks-types-detail>
-    <div class="prks-page-header page-header types-page__detail-header page-header--split">
-      <div class="page-header__title-row">
-        <h2 class="prks-page-title">{{ t('types.files') }}</h2>
-        <div class="types-page__detail-type" v-html="badgeHtml"></div>
-        <div ref="modeHost" class="work-html-slot" data-prks-types-mode-host></div>
-      </div>
-    </div>
+    <PrksWorkBrowseHeader mode-id="prks-work-browse-mode-types" :generation="projection.generation">
+      <h2 class="prks-page-title">{{ t('types.files') }}</h2>
+      <span class="work-html-slot" v-html="badgeHtml"></span>
+    </PrksWorkBrowseHeader>
     <div :class="collectionClass">
       <p v-if="!rows.length" class="tags-page__empty types-page__empty">{{ t('types.emptyType') }}</p>
       <PrksWorkCard

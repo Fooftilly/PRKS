@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
+import PrksWorkBrowseHeader from '../../components/PrksWorkBrowseHeader.vue'
+import PrksIcon from '../../components/PrksIcon.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import { t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
@@ -10,7 +12,6 @@ const props = defineProps<{
   projection: RecentProjection
 }>()
 
-const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('clock') ?? '')
 const offlineCached = computed(() => props.projection.offlineCached === true)
 const rows = computed(() => props.projection.rows)
 const collectionClass = computed(() => {
@@ -19,7 +20,6 @@ const collectionClass = computed(() => {
   return typeof fn === 'function' ? fn() : 'card-grid'
 })
 
-const modeHost = ref<HTMLElement | null>(null)
 const rootEl = ref<HTMLElement | null>(null)
 
 useWorkCardCollection(rootEl, {
@@ -27,38 +27,16 @@ useWorkCardCollection(rootEl, {
   source: () =>
     workCardCollectionFingerprint(rows.value, { suppressThumbnail: offlineCached.value }),
 })
-
-function paintMode(): void {
-  const host = modeHost.value
-  if (!host) return
-  host.innerHTML = window.prksWorkBrowseModeToggleHtml?.('prks-work-browse-mode-recent') ?? ''
-  window.prksBindWorkBrowseMode?.(rootEl.value)
-}
-
-onMounted(() => {
-  paintMode()
-})
-
-watch(
-  () => props.projection.generation,
-  () => {
-    paintMode()
-  },
-  { flush: 'post' },
-)
 </script>
 
 <template>
   <div ref="rootEl" data-prks-recent-view>
-    <div class="prks-page-header page-header page-header--split">
-      <div class="page-header__title-row">
-        <h2 class="prks-page-title">
-          <span style="display: contents" v-html="headerIcon"></span>
-          {{ t('recent.title') }}
-        </h2>
-        <div ref="modeHost" data-prks-recent-mode-host style="display: contents"></div>
-      </div>
-    </div>
+    <PrksWorkBrowseHeader mode-id="prks-work-browse-mode-recent" :generation="projection.generation">
+      <h2 class="prks-page-title">
+        <PrksIcon name="clock" size="nav" />
+        <span>{{ t('recent.title') }}</span>
+      </h2>
+    </PrksWorkBrowseHeader>
     <div :class="collectionClass">
       <PrksWorkCard
         v-for="work in rows"

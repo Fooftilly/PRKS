@@ -10,7 +10,7 @@ afterEach(() => {
   delete window.prksVuePresentRoute
   delete window.prksVueDismissRoute
   delete window.prksWorkBrowseModeToggleHtml
-  delete window.prksPageHeaderIconHtml
+  delete window.prksBindWorkBrowseMode
   delete window.prksReleaseWorkThumbPreview
   delete window.prksReleaseLazyWorkThumbs
   delete window.prksInitLazyWorkThumbs
@@ -30,6 +30,9 @@ function owner() {
 
 describe('Recent route bridge', () => {
   it('renders effective rows for each owner and does not publish shell state', () => {
+    window.prksWorkBrowseModeToggleHtml = id => `<div data-mode="${id}"></div>`
+    const bind = vi.fn()
+    window.prksBindWorkBrowseMode = bind
     const calls: string[] = []
     ;(window as Window & { prksSyncSidebarActive?: () => void }).prksSyncSidebarActive = () => {
       calls.push('sidebar')
@@ -55,6 +58,13 @@ describe('Recent route bridge', () => {
       shell: false,
     })
     expect(mainHost.querySelector('.prks-page-title')?.textContent).toContain('Recently Opened')
+    for (const host of [mainHost, secondaryHost]) {
+      const actions = host.querySelector('.page-header__actions')
+      const mode = actions?.querySelector('[data-mode="prks-work-browse-mode-recent"]')
+      expect(mode).toBeTruthy()
+      expect(bind).toHaveBeenCalledWith(mode?.parentElement)
+      expect(actions?.querySelector('[data-prks-work-selection-host]')).toBeTruthy()
+    }
     expect(mainHost.querySelector('[data-work-id="main"] .work-card__thumb--empty')).not.toBeNull()
     expect(mainHost.querySelector('[data-work-id="main"] .work-card__context')?.textContent).toContain('Last opened: ')
     expect(secondaryHost.querySelector('[data-work-id="side"] .work-card__thumb--empty')).not.toBeNull()
