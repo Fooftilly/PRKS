@@ -105,9 +105,6 @@ useWorkCardCollection(collectionEl, {
   overflow-wrap: anywhere;
   text-align: center;
 }
-.progress-nav [aria-current] {
-  box-shadow: inset 0 -2px var(--accent);
-}
 .progress-nav__count {
   font-variant-numeric: tabular-nums;
 }

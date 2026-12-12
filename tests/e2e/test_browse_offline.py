@@ -327,6 +327,9 @@ class BrowseOfflineTests(unittest.TestCase):
                 box.width >= 44 && box.height >= 44 && box.top === boxes[0].top &&
                 box.left >= 0 && box.right <= innerWidth);
         }"""))
+        current = page.locator('.prks-tile--main .progress-nav a[aria-current="page"]')
+        self.assertTrue(current.evaluate("link => link.classList.contains('prks-segmented__btn--active')"))
+        self.assertEqual(current.evaluate("link => getComputedStyle(link).boxShadow"), "none")
         target = page.locator('.prks-tile--main .progress-nav a[href="#/progress?status=Not%20Started"]')
         target.press("Enter")
         page.locator('.prks-tile--main .progress-nav a[aria-current="page"][href$="Not%20Started"]').wait_for()
