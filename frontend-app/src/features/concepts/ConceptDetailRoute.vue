@@ -108,10 +108,9 @@ watch(
             <PrksRelSummary :parts="summaryParts" />
           </div>
           <div class="page-header__actions">
-            <PrksButton id="prks-concept-view-graph" @click="onViewGraph">
-              {{ t('common.action.viewGraph') }}
-            </PrksButton>
+            <PrksButton icon="share-2" :compact-label="t('common.action.viewGraph')" id="prks-concept-view-graph" @click="onViewGraph" />
             <PrksButton
+              icon="pencil"
               id="prks-concept-rename"
               :data-prks-role="MUTATION_ROLE"
               @click="onRename"
@@ -119,14 +118,14 @@ watch(
               {{ t('common.action.rename') }}
             </PrksButton>
             <PrksButton
+              icon="trash"
+              :compact-label="t('common.action.delete')"
               id="prks-concept-delete"
               variant="quiet-danger"
               class="prks-page-action--destructive"
               :data-prks-role="MUTATION_ROLE"
               @click="onDelete"
-            >
-              {{ t('common.action.delete') }}
-            </PrksButton>
+            />
           </div>
         </div>
       </div>

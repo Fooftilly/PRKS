@@ -263,20 +263,19 @@ watch(
             <h2 class="prks-page-title">{{ argument.name || argument.id }}</h2>
           </div>
           <div v-if="!editing" class="page-header__actions">
-            <PrksButton id="prks-arg-view-graph" @click="onViewGraph">
-              {{ t('common.action.viewGraph') }}
-            </PrksButton>
+            <PrksButton icon="share-2" :compact-label="t('common.action.viewGraph')" id="prks-arg-view-graph" @click="onViewGraph" />
             <PrksButton
+              icon="pencil"
+              :compact-label="t('common.action.edit')"
               id="prks-arg-edit"
               :data-prks-role="MUTATION_ROLE"
               :busy="actionBusy('edit')"
               :disabled="actionBlocked('edit')"
               :busy-label="t('common.status.editing')"
               @click="onEdit"
-            >
-              {{ t('common.action.edit') }}
-            </PrksButton>
+            />
             <PrksButton
+              icon="reply"
               id="prks-arg-response"
               :data-prks-role="MUTATION_ROLE"
               :busy="actionBusy('response')"
@@ -287,6 +286,8 @@ watch(
               {{ t('arguments.detail.newResponse') }}
             </PrksButton>
             <PrksButton
+              icon="trash"
+              :compact-label="t('common.action.delete')"
               id="prks-arg-delete"
               variant="quiet-danger"
               class="prks-page-action--destructive"
@@ -295,9 +296,7 @@ watch(
               :disabled="actionBlocked('delete')"
               :busy-label="t('common.status.deleting')"
               @click="onDelete"
-            >
-              {{ t('common.action.delete') }}
-            </PrksButton>
+            />
           </div>
         </div>
       </div>
@@ -411,13 +410,13 @@ watch(
               <span>{{ row.name || row.id || t('arguments.form.choose') }}</span>
             </PrksButton>
             <PrksButton
+              icon="x"
+              :compact-label="t('common.action.remove')"
               variant="ghost"
               data-remove="target"
               :disabled="actionBusy('save')"
               @click="removeTarget(row.rowKey)"
-            >
-              {{ t('common.action.remove') }}
-            </PrksButton>
+            />
             <PrksChoiceGroup
               v-if="showVerdictButtons(row.initialVerdictId)"
               data-field="verdict"
@@ -446,6 +445,7 @@ watch(
           </div>
         </div>
         <PrksButton
+          icon="plus"
           id="prks-arg-add-target"
           size="sm"
           :busy="actionBusy('add-target')"
@@ -471,13 +471,13 @@ watch(
               {{ row.work_title || row.work_id || t('arguments.form.chooseWork') }}
             </PrksButton>
             <PrksButton
+              icon="x"
+              :compact-label="t('common.action.remove')"
               variant="ghost"
               data-remove="source"
               :disabled="actionBusy('save')"
               @click="removeSource(row.rowKey)"
-            >
-              {{ t('common.action.remove') }}
-            </PrksButton>
+            />
             <label class="form-field-label" :for="`prks-arg-pages-${row.rowKey}`">{{ t('arguments.form.pages') }}</label>
             <input
               :id="`prks-arg-pages-${row.rowKey}`"
@@ -492,6 +492,7 @@ watch(
           </div>
         </div>
         <PrksButton
+          icon="plus"
           id="prks-arg-add-source"
           size="sm"
           :busy="actionBusy('add-source')"
@@ -502,10 +503,10 @@ watch(
           {{ t('arguments.form.addSource') }}
         </PrksButton>
         <p class="prks-arg-form__actions">
-          <PrksButton id="prks-arg-cancel" :disabled="actionBusy('save')" @click="onCancel">
+          <PrksButton icon="x" id="prks-arg-cancel" :disabled="actionBusy('save')" @click="onCancel">
             {{ t('common.action.cancel') }}
           </PrksButton>
-          <PrksButton type="submit" variant="primary" :disabled="actionBlocked('save')" :busy="actionBusy('save')" :busy-label="t('common.status.saving')">
+          <PrksButton icon="check" type="submit" variant="primary" :disabled="actionBlocked('save')" :busy="actionBusy('save')" :busy-label="t('common.status.saving')">
             {{ t('common.action.save') }}
           </PrksButton>
         </p>

@@ -68,7 +68,7 @@ function onCreate(): void {
             {{ t('concepts.index.title') }}
           </h2>
           <div class="page-header__actions">
-            <PrksButton id="prks-concept-new" :data-prks-role="MUTATION_ROLE" @click="onCreate">
+            <PrksButton icon="plus" id="prks-concept-new" :data-prks-role="MUTATION_ROLE" @click="onCreate">
               {{ t('concepts.index.new') }}
             </PrksButton>
           </div>
@@ -99,7 +99,7 @@ function onCreate(): void {
         <div v-else-if="showEmptyData" class="prks-research-index__empty">
           <p class="meta-row">{{ t('concepts.index.empty') }}</p>
           <p>
-            <PrksButton id="prks-concept-new-empty" :data-prks-role="MUTATION_ROLE" @click="onCreate">
+            <PrksButton icon="plus" id="prks-concept-new-empty" :data-prks-role="MUTATION_ROLE" @click="onCreate">
               {{ t('concepts.index.new') }}
             </PrksButton>
           </p>

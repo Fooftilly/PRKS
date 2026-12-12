@@ -8,7 +8,7 @@ import { t } from '../i18n'
 import { promptProject } from '../features/projects/intents'
 import { LIBRARY_LINKS, PROJECTS_LINK, PEOPLE_INDEX, PROCESSING_LINK, RESEARCH_LINKS, ORGANIZE_LINKS, navLinkLabel } from './catalog'
 import type { CreateAction } from './chrome'
-import ShellIcon from './ShellIcon.vue'
+import ShellIcon from '../components/PrksIcon.vue'
 
 const chrome = useAppChrome()
 const hasShell = !!document.getElementById('app-container')
@@ -167,8 +167,10 @@ function openSyncDiagnostics(): void {
       <span class="prks-palette-launch__label">{{ t('shell.ribbon.searchOrJump') }}</span>
       <kbd class="prks-palette-launch__hint" data-palette-shortcut-hint>{{ shortcutHint }}</kbd>
     </button>
-    <PrksButton class="ribbon-shortcut" @click="createProject">{{ t('projects.index.new') }}</PrksButton>
-    <a class="prks-btn prks-btn--secondary ribbon-shortcut" :href="PROCESSING_LINK.href">{{ t('shell.imports') }}</a>
+    <PrksButton icon="telescope" class="ribbon-shortcut" @click="createProject">{{ t('projects.index.new') }}</PrksButton>
+    <a class="prks-btn prks-btn--secondary ribbon-shortcut" :href="PROCESSING_LINK.href">
+      <ShellIcon name="inbox" size="nav" />{{ t('shell.imports') }}
+    </a>
     <div ref="split" class="prks-split-btn" id="prks-ribbon-create">
       <PrksButton
         id="prks-ribbon-new-file"
@@ -177,7 +179,7 @@ function openSyncDiagnostics(): void {
         :title="t('shell.ribbon.newFile')"
         @click="newFile"
       >
-        <ShellIcon class="ribbon-btn__icon" name="plus" size="ribbon" />
+        <ShellIcon class="ribbon-btn__icon" name="filePlus" size="ribbon" />
         <span class="ribbon-btn__label">{{ t('shell.ribbon.newFile') }}</span>
       </PrksButton>
       <DropdownMenuRoot v-model:open="menuOpen" :modal="false">

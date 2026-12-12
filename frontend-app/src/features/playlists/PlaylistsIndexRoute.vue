@@ -48,7 +48,7 @@ function activateRouteLink(event: KeyboardEvent): void {
         <div class="page-header__title-row">
           <h2 class="prks-page-title">{{ t('playlists.index.title') }}</h2>
           <div class="page-header__actions">
-            <PrksButton id="prks-playlists-header-new" @click="onCreate">
+            <PrksButton icon="plus" id="prks-playlists-header-new" @click="onCreate">
               {{ t('playlists.index.new') }}
             </PrksButton>
           </div>
@@ -83,7 +83,7 @@ function activateRouteLink(event: KeyboardEvent): void {
         <div v-else class="playlists-page__empty">
           <p class="meta-row">{{ t('playlists.index.empty') }}</p>
           <p>
-            <PrksButton id="prks-playlists-empty-new" variant="primary" @click="onCreate">
+            <PrksButton icon="plus" id="prks-playlists-empty-new" variant="primary" @click="onCreate">
               {{ t('playlists.index.new') }}
             </PrksButton>
           </p>

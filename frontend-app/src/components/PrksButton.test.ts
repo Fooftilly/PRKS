@@ -17,6 +17,20 @@ describe('PrksButton', () => {
     expect(button.text()).toBe('Refresh')
   })
 
+  it('keeps a compact action named when the icon is missing and exposes the busy text', async () => {
+    const button = mount(PrksButton, {
+      props: { icon: 'pencil', compactLabel: 'Edit', busyLabel: 'Opening' },
+    })
+    expect(button.text()).toBe('Edit')
+    expect(button.attributes('title')).toBe('Edit')
+    expect(button.get('.prks-btn__icon').attributes('aria-hidden')).toBe('true')
+    await button.setProps({ busy: true })
+    expect(button.text()).toBe('Opening')
+    expect(button.attributes('title')).toBeUndefined()
+    expect(button.classes()).not.toContain('prks-btn--compact')
+    expect(button.attributes('disabled')).toBeDefined()
+  })
+
   it('maps primary, ghost, danger, and quiet-danger without the secondary class', () => {
     const cases = [
       ['primary', 'prks-btn--primary'],

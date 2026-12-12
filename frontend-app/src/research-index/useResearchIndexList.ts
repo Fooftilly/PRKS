@@ -1,4 +1,4 @@
-import { computed, nextTick, onMounted, ref, watch, type ComputedRef, type Ref } from 'vue'
+import { computed, nextTick, ref, watch, type ComputedRef, type Ref } from 'vue'
 
 /**
  * Local search, header icon, and scope counts for a research index.
@@ -64,12 +64,13 @@ export function useResearchIndexList<T>(options: {
     })
   }
 
-  onMounted(() => {
+  // Paint once per header, including the first mount. Repainting after the
+  // initial refresh would replace the SVG with an unprocessed placeholder.
+  watch(titleIconHost, (host) => {
+    if (!host) return
     paintTitleIcon()
     refreshIcons()
-  })
-  // A view that swaps its header out and back gets a new, empty icon host.
-  watch(titleIconHost, (host) => host && paintTitleIcon())
+  }, { flush: 'post' })
 
   watch(
     () =>

@@ -1,3 +1,18 @@
+<script lang="ts">
+// The classic renderer scans the document. Share one refresh across the icons
+// inserted by a Vue render, even on a project with thousands of records.
+let refreshQueued = false
+
+function queueIconRefresh(): void {
+  if (refreshQueued) return
+  refreshQueued = true
+  queueMicrotask(() => {
+    refreshQueued = false
+    window.prksRefreshIcons?.(document)
+  })
+}
+</script>
+
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
 
@@ -26,7 +41,7 @@ function paint(): void {
     })
   }
   node.innerHTML = html
-  window.prksRefreshIcons?.(node)
+  if (html) queueIconRefresh()
 }
 
 onMounted(paint)

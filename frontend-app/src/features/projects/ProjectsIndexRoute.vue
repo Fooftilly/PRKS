@@ -65,6 +65,7 @@ function onCreate(): void {
         </h2>
         <div class="page-header__actions">
           <PrksButton
+            icon="plus"
             id="prks-project-new"
             :busy="actionBusy('create')"
             :disabled="actionBlocked('create')"
@@ -116,7 +117,7 @@ function onCreate(): void {
           <p class="meta-row">{{ t('projects.index.empty') }}</p>
           <p class="meta-row">{{ t('projects.index.emptyHint') }}</p>
           <p>
-            <PrksButton id="prks-project-new-empty" :disabled="actionBlocked('create')" @click="onCreate">
+            <PrksButton icon="plus" id="prks-project-new-empty" :disabled="actionBlocked('create')" @click="onCreate">
               {{ t('projects.index.new') }}
             </PrksButton>
           </p>

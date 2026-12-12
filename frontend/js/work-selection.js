@@ -99,6 +99,14 @@
         return t || 'file';
     }
 
+    function selectionAction(attribute, icon, label) {
+        const name = esc(label);
+        const glyph = root.prksIcon?.(icon, { size: 'nav' }) || '';
+        return '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" ' +
+            attribute + ' title="' + name + '">' + glyph +
+            '<span class="prks-btn__label">' + name + '</span></button>';
+    }
+
     function ensureToolbar() {
         if (typeof document === 'undefined') return null;
         let bar = document.getElementById('prks-bulk-toolbar');
@@ -109,17 +117,19 @@
         bar.setAttribute('role', 'toolbar');
         bar.setAttribute('aria-label', T('bulk.toolbar'));
         bar.innerHTML =
-            '<span class="prks-bulk-toolbar__count" data-bulk-count>' + esc(T('bulk.selected', { count: 0 })) + '</span>' +
+            '<span class="prks-bulk-toolbar__count"><span data-bulk-count></span>' +
+            '<span data-bulk-number aria-hidden="true"></span></span>' +
             '<div class="prks-bulk-toolbar__actions">' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-open="status">' + esc(T('bulk.status')) + '</button>' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-open="folder">' + esc(T('bulk.folder')) + '</button>' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-open="tags">' + esc(T('bulk.tags')) + '</button>' +
+            selectionAction('data-bulk-open="status"', 'circle-check', T('bulk.status')) +
+            selectionAction('data-bulk-open="folder"', 'folder', T('bulk.folder')) +
+            selectionAction('data-bulk-open="tags"', 'tags', T('bulk.tags')) +
+            selectionAction('data-bulk-open="cite"', 'quote', T('bulk.citeMenu')) +
             '</div>' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-open="cite">' + esc(T('bulk.citeMenu')) + '</button>' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-select-all>' + esc(T('bulk.selectAll')) + '</button>' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-clear>' + esc(T('bulk.clear')) + '</button>' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm prks-bulk-toolbar__exit" data-bulk-exit aria-label="' + esc(T('bulk.exit')) + '">&times;</button>';
+            selectionAction('data-bulk-select-all', 'list-checks', T('bulk.selectAll')) +
+            selectionAction('data-bulk-clear', 'square-dashed', T('bulk.clear')) +
+            selectionAction('data-bulk-exit', 'x', T('bulk.exit'));
         document.body.appendChild(bar);
+        root.prksRefreshIcons?.();
         bar.addEventListener('click', onToolbarClick);
         return bar;
     }
@@ -158,6 +168,7 @@
         if (!bar) return {};
         return {
             bar: bar,
+            number: bar.querySelector('[data-bulk-number]'),
             count: bar.querySelector('[data-bulk-count]'),
             applyBtns: bar.querySelectorAll('[data-bulk-open]'),
         };
@@ -177,6 +188,7 @@
         const label = countLabel(n);
         const els = toolbarEls();
         if (els.count) els.count.textContent = label;
+        if (els.number) els.number.textContent = root.prksI18n.format.number(n);
         if (els.applyBtns) {
             els.applyBtns.forEach((btn) => {
                 btn.disabled = n === 0 || state.submitting;
@@ -292,7 +304,9 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'prks-btn prks-btn--secondary prks-btn--sm prks-work-select-btn';
-        btn.textContent = T('bulk.select');
+        btn.title = T('bulk.select');
+        btn.innerHTML = (root.prksIcon?.('square-check', { size: 'nav' }) || '') +
+            '<span class="prks-btn__label">' + esc(btn.title) + '</span>';
         btn.setAttribute('aria-pressed', 'false');
         btn.addEventListener('click', function (e) {
             e.preventDefault();
@@ -303,6 +317,7 @@
         const slot = contentDiv.querySelector('[data-prks-work-selection-host]');
         if (slot) {
             slot.appendChild(btn);
+            root.prksRefreshIcons?.();
             btn.hidden = !!state.active;
             return;
         }
@@ -316,6 +331,7 @@
                 row.appendChild(h2);
             }
             row.appendChild(btn);
+            root.prksRefreshIcons?.();
             btn.hidden = !!state.active;
             return;
         }
@@ -334,6 +350,7 @@
             header.appendChild(actions);
         }
         actions.appendChild(btn);
+        root.prksRefreshIcons?.();
         btn.hidden = !!state.active;
     }
 

@@ -113,7 +113,7 @@ function onToggleAll(): void {
       </div>
       <div v-if="!groups.length" class="prks-group-library__empty-state">
         <PrksInlineMessage class="prks-group-library__empty">{{ t('personGroups.index.empty') }}</PrksInlineMessage>
-        <PrksButton variant="primary" data-prks-role="group-mutation-control" @click="onCreate">
+        <PrksButton icon="plus" variant="primary" data-prks-role="group-mutation-control" @click="onCreate">
           {{ t('personGroups.index.newEmpty') }}
         </PrksButton>
       </div>

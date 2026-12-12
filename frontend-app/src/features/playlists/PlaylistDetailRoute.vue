@@ -412,6 +412,8 @@ function onAddBlur(): void {
         </div>
         <div class="page-header__actions">
           <PrksButton
+            icon="trash"
+            :compact-label="t('playlists.detail.delete')"
             id="prks-playlist-delete-btn"
             variant="danger"
             :data-playlist-id="playlist.id"
@@ -419,10 +421,7 @@ function onAddBlur(): void {
             :disabled="actionBlocked('delete')"
             :busy-label="t('common.status.deleting')"
             @click="onDelete"
-          >
-            <span v-if="icon('trash')" v-html="icon('trash')"></span>
-            {{ t('playlists.detail.delete') }}
-          </PrksButton>
+          />
         </div>
       </div>
       <p v-if="playlist.description" class="meta-row prks-playlist-detail__desc">{{ playlist.description }}</p>
@@ -459,10 +458,11 @@ function onAddBlur(): void {
          :aria-labelledby="labelledBy" :aria-describedby="describedBy">
         </PrksField>
         <div class="prks-form-actions prks-form-actions--split form-actions">
-          <PrksButton id="prks-playlist-edit-cancel" @click="onCancel">
+          <PrksButton icon="x" id="prks-playlist-edit-cancel" @click="onCancel">
             {{ t('common.action.cancel') }}
           </PrksButton>
           <PrksButton
+            icon="check"
             id="prks-playlist-edit-save"
             variant="primary"
             :busy="actionBusy('save')"
@@ -510,6 +510,7 @@ function onAddBlur(): void {
             >
               <div class="prks-playlist-add-result__label">{{ workTitleText(choice.title) }}</div>
               <PrksButton
+                icon="plus"
                 size="sm"
                 :busy="actionBusy(`add:${choice.id}`)"
                 :disabled="actionBlocked(`add:${choice.id}`)"

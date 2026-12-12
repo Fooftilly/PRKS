@@ -24,7 +24,7 @@ import {
   useAppChrome,
   type NavFamily,
 } from './chrome'
-import ShellIcon from './ShellIcon.vue'
+import ShellIcon from '../components/PrksIcon.vue'
 import { t } from '../i18n'
 
 const chrome = useAppChrome()
