@@ -11843,16 +11843,63 @@ a.prks-project-link__title:focus-visible {
     margin-top: var(--space-md);
 }
 
-.prks-arg-rel__pick {
-    flex: 1 1 12rem;
+/* In a stacked workspace main-content scrolls. Let the action bar stick to
+   that viewport. Split panes keep their own scroll containers. */
+#main-content:has(.prks-workspace-canvas--stacked .prks-arg-form) {
+    padding-bottom: 0;
+}
+
+.prks-workspace-canvas--stacked .prks-tile__body:has(.prks-arg-form) {
+    overflow: visible;
+}
+
+[data-prks-argument-detail-view] {
+    container: argument-detail / inline-size;
+    max-width: 46rem;
+}
+
+[data-prks-argument-detail-view] .page-header__title-row {
+    flex-wrap: wrap;
+}
+
+[data-prks-argument-detail-view] .page-header__title-row > :first-child {
     min-width: 0;
-    text-align: left;
-    justify-content: flex-start;
+    flex: 1 1 17rem;
+}
+
+[data-prks-argument-detail-view] .page-header__actions {
+    max-width: 100%;
 }
 
 .prks-arg-form.form-pane {
     overflow: visible;
+    max-height: none;
     padding-right: 0;
+}
+
+.prks-arg-form h3 {
+    font-size: var(--text-md);
+    margin: var(--space-sm) 0 0;
+}
+
+.prks-arg-form .meta-row {
+    margin: 0;
+}
+
+.prks-arg-form .prks-btn,
+[data-prks-argument-detail-view] .page-header__actions .prks-btn {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+
+.prks-arg-form .prks-arg-rel__pick {
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: var(--space-xs);
+    align-items: flex-start;
+    padding-block: var(--space-sm);
+    text-align: left;
 }
 
 .prks-arg-form .form-field-label {
@@ -11894,7 +11941,20 @@ a.prks-project-link__title:focus-visible {
 }
 
 .prks-arg-form__actions {
-    margin: var(--space-lg) 0 0;
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-sm);
+    margin: 0;
+    padding-block: var(--space-sm);
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+}
+
+.prks-arg-form :is(input, select, textarea, button) {
+    scroll-margin-block: 5rem;
 }
 
 .prks-arg-row {
@@ -11902,14 +11962,42 @@ a.prks-project-link__title:focus-visible {
     flex-wrap: wrap;
     gap: var(--space-sm);
     align-items: center;
-    margin-bottom: 6px;
 }
 
-.prks-arg-row input,
-.prks-arg-row select {
+.prks-arg-row + .prks-arg-row {
+    margin-top: var(--space-md);
+    padding-top: var(--space-md);
+    border-top: 1px solid var(--border);
+}
+
+.prks-arg-row > .prks-field {
+    flex: 1 0 100%;
+}
+
+.prks-arg-row > input,
+.prks-arg-row > select {
     flex: 1 1 8rem;
     width: auto;
     min-width: 0;
+}
+
+@container argument-detail (max-width: 32rem) {
+    [data-prks-argument-detail-view] .page-header__actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        width: 100%;
+    }
+    [data-prks-argument-detail-view] .prks-page-action--destructive { margin-left: 0; }
+    .prks-arg-form__actions .prks-btn { flex: 1; }
+    .prks-arg-row > .form-field-label { flex-basis: 100%; }
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+    .prks-arg-form .prks-btn,
+    .prks-arg-form input[type="text"],
+    .prks-arg-form select {
+        min-height: 44px;
+    }
 }
 
 .research-md {

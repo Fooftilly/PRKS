@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { inject, nextTick, onMounted, reactive, ref, toRefs, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
 import type { EditStatus } from '../../components/edit-status'
 import { t } from '../../i18n'
 import { PROJECT_STATES, type ProjectDetail, type ProjectState } from '../../api/projects'
 import { projectEditingKey } from './editing'
-import ProjectChoices from './ProjectChoices.vue'
 import ProjectSavedElsewhere from './ProjectSavedElsewhere.vue'
 import {
   changedFields,
@@ -169,7 +169,7 @@ async function save(): Promise<void> {
       >
     </PrksField>
     <ProjectSavedElsewhere :for-id="`${uid}-title`" field="title" :value="elsewhere.title" />
-    <ProjectChoices
+    <PrksChoiceGroup
       :id="`${uid}-state`"
       v-model="draft.state"
       :label="t('projects.detail.state')"

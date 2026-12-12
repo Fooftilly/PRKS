@@ -17,7 +17,7 @@ const selected = defineModel<T>({ required: true })
     <div
       :id="id"
       role="radiogroup"
-      class="prks-segmented prks-segmented--normal project-choices"
+      class="prks-segmented prks-segmented--normal prks-choice-group"
       :aria-labelledby="`${id}-label`"
       :aria-describedby="describedBy"
     >
@@ -36,39 +36,46 @@ const selected = defineModel<T>({ required: true })
 
 <style scoped>
 .prks-field { container-type: inline-size; }
-.project-choices {
+.prks-choice-group {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
 }
-.project-choices .prks-segmented__btn {
+.prks-choice-group .prks-segmented__btn {
   gap: var(--space-sm);
   padding: var(--space-sm);
   min-height: 44px;
   overflow-wrap: anywhere;
 }
-.project-choices input {
+.prks-choice-group input {
   flex: none;
+  width: auto;
+  min-height: 0;
+  padding: 0;
   margin: 0;
   accent-color: var(--accent);
   cursor: inherit;
 }
-:root[data-theme="dark"] .project-choices input { color-scheme: dark; }
+:root[data-theme="dark"] .prks-choice-group input { color-scheme: dark; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .project-choices input { color-scheme: dark; }
+  :root:not([data-theme="light"]) .prks-choice-group input { color-scheme: dark; }
 }
-.project-choices label:has(:focus-visible) {
+.prks-choice-group label:has(:focus-visible) {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
-.project-choices label:has(:disabled) {
+.prks-choice-group label:has(:disabled) {
   cursor: not-allowed;
   opacity: 0.6;
 }
 @container (max-width: 36rem) {
-  .project-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .project-choices .prks-segmented__btn { justify-content: flex-start; }
+  .prks-choice-group {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .prks-choice-group .prks-segmented__btn { justify-content: flex-start; }
 }
 @container (max-width: 16rem) {
-  .project-choices { grid-template-columns: minmax(0, 1fr); }
+  .prks-choice-group { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

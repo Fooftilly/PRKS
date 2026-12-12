@@ -5068,7 +5068,14 @@ class OfflineArgumentTests(unittest.TestCase):
         _open_argument(page, argument_a)
         _wait_content_contains(page, ARGUMENT_A_NAME)
         page.locator("#prks-arg-edit").click()
-        page.locator("#prks-arg-form").wait_for()
+        page.set_viewport_size({"width": 320, "height": 720})
+        form = page.locator("#prks-arg-form")
+        form.wait_for()
+        self.assertTrue(form.evaluate("el => el.scrollWidth <= el.clientWidth"))
+        self.assertTrue(form.locator("button[type=submit]").evaluate("""el => {
+            const r = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        }"""))
         draft = "Draft written before the connection dropped"
         page.locator("#prks-arg-name").fill(draft)
 
@@ -5089,7 +5096,11 @@ class OfflineArgumentTests(unittest.TestCase):
             # Draft and every durable editor control stay live.
             self.assertEqual(page.locator("#prks-arg-name").input_value(), draft)
             self.assertFalse(page.locator("#prks-arg-text").is_disabled())
-            self.assertFalse(page.locator("#prks-arg-kind").is_disabled())
+            form.get_by_role("radio", name="Argument", exact=True).press("ArrowRight")
+            self.assertTrue(form.get_by_role("radio", name="Stance").is_checked())
+            verdicts = form.get_by_role("radiogroup", name="Verdict")
+            verdicts.first.get_by_role("radio", name="Qualifies").check()
+            self.assertTrue(verdicts.last.get_by_role("radio", name="Opposes").is_checked())
             self.assertFalse(page.locator("#prks-arg-add-target").is_disabled())
             self.assertFalse(page.locator("#prks-arg-cancel").is_disabled())
             page.locator("#prks-arg-form button[type=submit]").click()
@@ -5102,8 +5113,11 @@ class OfflineArgumentTests(unittest.TestCase):
 
         page.evaluate("() => window.dispatchEvent(new Event('online'))")
         _drain_durable(page)
-        _open_argument(page, argument_a)
+        page.reload()
         _wait_content_contains(page, draft)
+        detail = page.locator("[data-prks-argument-detail-view]")
+        self.assertEqual(detail.locator(".saved-view-detail__kicker").text_content(), "Stance")
+        self.assertIn("Qualifies", detail.locator("[aria-labelledby=prks-arg-targets-h]").inner_text())
 
     def test_fresh_offline_route_renders_read_mode(self):
         """A cached detail mounted while already offline starts read-only rather

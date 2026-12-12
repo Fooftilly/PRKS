@@ -361,6 +361,7 @@ describe('Arguments route bridge', () => {
     expect(prepare).toHaveBeenCalledWith('A1', expect.objectContaining({ name: 'Base', main_text: 'Body' }))
     const text = el.querySelector<HTMLTextAreaElement>('#prks-arg-text')
     if (!text) throw new Error('no main text field')
+    el.querySelector<HTMLInputElement>('input[value="stance"]')!.click()
     text.value = 'Edited body'
     text.dispatchEvent(new Event('input'))
     el.querySelector<HTMLButtonElement>('#prks-arg-form button[type=submit]')?.click()
@@ -369,7 +370,7 @@ describe('Arguments route bridge', () => {
       await nextTick()
     }
     expect(commit).toHaveBeenCalledWith('A1',
-      expect.objectContaining({ name: 'Base', main_text: 'Edited body' }), session)
+      expect.objectContaining({ name: 'Base', kind: 'stance', main_text: 'Edited body' }), session)
   })
 
   it('enters edit, cancels without saving, and leaves edit after a retained generation change', async () => {
@@ -516,6 +517,9 @@ describe('Arguments route bridge', () => {
     await nextTick()
     expect(el.querySelector('#prks-arg-form')).not.toBeNull()
 
+    // The edit action releases the other controls on its final render.
+    await nextTick()
+    expect(el.querySelector<HTMLButtonElement>('#prks-arg-form button[type=submit]')?.disabled).toBe(false)
     let rejectSave: (err: Error) => void = () => {}
     window.prksCommitArgumentEditorDraft = () =>
       new Promise((_, reject) => {
@@ -527,6 +531,10 @@ describe('Arguments route bridge', () => {
     expect(saveBtn?.getAttribute('aria-busy')).toBe('true')
     expect(saveBtn?.disabled).toBe(true)
     expect(saveBtn?.textContent).toContain('Saving…')
+    const cancel = el.querySelector<HTMLButtonElement>('#prks-arg-cancel')!
+    const stance = el.querySelector<HTMLInputElement>('input[value="stance"]')!
+    expect(cancel.disabled).toBe(true)
+    expect(stance.disabled).toBe(true)
     rejectSave(new Error('revision'))
     for (let i = 0; i < 6; i += 1) {
       await Promise.resolve()
@@ -535,6 +543,8 @@ describe('Arguments route bridge', () => {
     expect(saveBtn?.getAttribute('aria-busy')).toBeNull()
     expect(saveBtn?.disabled).toBe(false)
     expect(saveBtn?.textContent).toContain('Save')
+    expect(cancel.disabled).toBe(false)
+    expect(stance.disabled).toBe(false)
     expect(el.querySelector('#prks-arg-form')).not.toBeNull()
   })
 
@@ -582,6 +592,12 @@ describe('Arguments route bridge', () => {
     const picks = () => [...el.querySelectorAll<HTMLButtonElement>('[data-pick="target"]')]
     expect(el.querySelector('#prks-arg-form')).not.toBeNull()
     expect(picks()).toHaveLength(2)
+    const groups = el.querySelectorAll('#prks-arg-targets [role="radiogroup"]')
+    expect(groups).toHaveLength(2)
+    groups[0]!.querySelector<HTMLInputElement>('input[value="opposes"]')!.click()
+    await nextTick()
+    expect(groups[0]!.querySelector('input[value="opposes"]:checked')).not.toBeNull()
+    expect(groups[1]!.querySelector('input[value="opposes"]:checked')).not.toBeNull()
     picks()[1]?.click()
     await nextTick()
     expect(picks()[1]?.getAttribute('aria-busy')).toBe('true')
@@ -601,6 +617,29 @@ describe('Arguments route bridge', () => {
     expect(remaining[0]?.getAttribute('aria-busy')).toBeNull()
     expect(remaining[0]?.textContent).toContain('Second')
     expect(window.prksOpenResearchPicker).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps an unlisted verdict visible and selected in the compact list', async () => {
+    paintHelpers()
+    window.prksPrepareArgumentEdit = async (argumentId) => ({ argument_id: argumentId })
+    window.prksTabContextOwnsEntityRoute = () => true
+    const el = host()
+    presentArgumentDetail({
+      owner: owner(), host: el, argumentId: 'A1', generation: 1,
+      argument: {
+        id: 'A1', name: 'Base', kind: 'argument', main_text: 'Body',
+        targets: [{ type: 'position', id: 'P0', name: 'First', verdict_id: 'older' }],
+        verdicts: [{ id: 'supports', label: 'Supports' }, { id: 'opposes', label: 'Opposes' }],
+      },
+    })
+    el.querySelector<HTMLButtonElement>('#prks-arg-edit')!.click()
+    for (let i = 0; i < 3; i += 1) {
+      await Promise.resolve()
+      await nextTick()
+    }
+    const list = el.querySelector<HTMLSelectElement>('#prks-arg-targets select')!
+    expect(list.value).toBe('older')
+    expect([...list.options].map((option) => option.text)).toEqual(['older', 'Supports', 'Opposes'])
   })
 
   it('does not add a target or source when the picker is cancelled', async () => {

@@ -29,7 +29,14 @@ Positions represent claims or positions that a researcher wants to track explici
 
 ## Arguments and Stances
 
-Arguments/Stances connect sources and targets in the research model and support structured reasoning relationships.
+Choose **Edit** on an Argument or Stance to change its kind and main text.
+Under **Responds to**, choose a verdict for each target. Changing the kind
+leaves existing verdicts alone. A new target starts with **Supports** for
+an Argument or **Holds** for a Stance.
+
+Under **Sources**, choose a file and enter the relevant pages. **Save** and
+**Cancel** stay together at the bottom of the editor as you scroll.
+While offline, saved edits sync when the connection returns.
 
 ## Research Projects
 
