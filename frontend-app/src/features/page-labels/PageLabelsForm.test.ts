@@ -187,6 +187,14 @@ describe('PageLabelsForm', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps the remove glyph and the starting page in its accessible name without icons', async () => {
+    vi.stubGlobal('prksIcon', undefined)
+    await open(state({ source: 'custom', ranges: [BODY] }), 5)
+    const remove = document.querySelector<HTMLButtonElement>('.prks-page-labels__remove')!
+    expect(remove.textContent).toBe('×')
+    expect(remove.getAttribute('aria-label')).toBe('Remove the range from PDF page 5')
+  })
+
   it('moves focus to the remaining range or Add range after removing a row', async () => {
     await open(state({ source: 'custom', ranges: [ROMAN, BODY] }), 5)
     const remove = () => document.querySelector<HTMLButtonElement>('.prks-page-labels__remove')!.click()

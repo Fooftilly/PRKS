@@ -15,6 +15,7 @@ import I18nText from '../../i18n/I18nText'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import { PrksApiError } from '../../api/http'
@@ -417,15 +418,14 @@ defineExpose({ openFor, prepare })
             :disabled="busy"
             :short-label-for="shortStyle"
           />
-          <PrksButton
+          <PrksIconButton
             class="prks-page-labels__remove"
             variant="ghost"
-            icon="x"
             :disabled="busy"
             :title="t('pageLabels.removeRange', { page: String(row.page) })"
-            :aria-label="t('pageLabels.removeRange', { page: String(row.page) })"
+            :label="t('pageLabels.removeRange', { page: String(row.page) })"
             @click="removeRow(row.key)"
-          />
+          >&times;</PrksIconButton>
           <p
             v-if="errors.has(row.key)"
             :id="`page-labels-error-${row.key}`"

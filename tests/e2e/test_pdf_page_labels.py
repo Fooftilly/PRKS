@@ -251,7 +251,22 @@ class PdfPageLabelTests(unittest.TestCase):
         self.assertIn("PDF page 2 of 2", dialog.locator('[data-prks-role="page-labels-here"]').inner_text())
         self.assertEqual(dialog.locator('[data-prks-role="page-labels-ranges"]').count(), 0)
 
-        dialog.locator("#page-labels-number-here-btn").click()
+        # Return by keyboard so the focus ring is painted even after a pointer open.
+        number_here = dialog.locator("#page-labels-number-here-btn")
+        number_here.press("Tab")
+        page.keyboard.press("Shift+Tab")
+        self.assertTrue(number_here.evaluate("""button => {
+            const style = getComputedStyle(button);
+            if (!button.matches(':focus-visible') || !parseFloat(style.outlineWidth)) return false;
+            const left = button.getBoundingClientRect().left
+                - parseFloat(style.outlineWidth) - parseFloat(style.outlineOffset);
+            for (let parent = button.parentElement; parent; parent = parent.parentElement) {
+                if (getComputedStyle(parent).overflowX !== 'visible'
+                    && left < parent.getBoundingClientRect().left + parent.clientLeft) return false;
+            }
+            return true;
+        }"""), "The first action needs a visible, unclipped left focus ring")
+        number_here.click()
         preview = dialog.locator('[data-prks-role="page-labels-preview"] > li')
         page.wait_for_function(
             "(root) => root.querySelectorAll('[data-prks-role=page-labels-preview] > li').length === 2",

@@ -10249,7 +10249,14 @@ textarea[data-prks-autosize="1"] {
 .prks-work-merge__pair dt { font-weight: 600; font-size: var(--text-sm); }
 .prks-work-merge__pair dd { margin: 0; display: flex; flex-direction: column; min-width: 0; }
 .prks-work-merge__note { max-height: 12rem; overflow: auto; margin: 0 0 var(--space-xs); padding: var(--space-xs); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: var(--text-sm); background: var(--surface-inset); border: 1px solid var(--border); border-radius: var(--radius-sm); }
-.prks-page-labels { container-type: inline-size; padding-right: 0; display: flex; flex-direction: column; gap: var(--space-sm); }
+/* Let the padded modal body scroll so edge buttons have room for their focus rings. */
+.prks-page-labels {
+    container-type: inline-size;
+    overflow: visible;
+    max-height: none;
+    padding-right: 0;
+    gap: var(--space-sm);
+}
 .prks-page-labels__here, .prks-page-labels__empty { margin: 0; font-size: var(--text-md); }
 .prks-page-labels__empty { color: var(--text-secondary); }
 .prks-page-labels__actions, .prks-page-labels__reset { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
