@@ -245,7 +245,7 @@ useDialogLifecycle({
           @keydown="onNameKeydown"
         />
       </PrksField>
-      <PrksButton id="prks-workspace-save" variant="primary" :busy="saving" :busy-label="t('common.status.saving')" @click="saveNew">{{ t('workspaces.save') }}</PrksButton>
+      <PrksButton id="prks-workspace-save" icon="save" variant="primary" :compact-label="t('workspaces.save')" :busy="saving" :busy-label="t('common.status.saving')" @click="saveNew" />
     </div>
 
     <h4 id="prks-workspaces-list-heading" class="prks-workspaces__heading">{{ t('workspaces.saved') }}</h4>
@@ -275,22 +275,41 @@ useDialogLifecycle({
         </button>
         <div class="prks-workspaces__actions">
           <PrksButton
+            icon="save"
             variant="ghost"
-            size="sm"
+            :compact-label="t('common.action.update')"
             :aria-label="t('workspaces.updateLabel', { name: item.name })"
             :title="t('workspaces.updateTitle')"
             @click="updateItem(item)"
-          >{{ t('common.action.update') }}</PrksButton>
-          <PrksButton variant="ghost" size="sm" :aria-label="t('workspaces.renameLabel', { name: item.name })" @click="renameItem(item)">{{ t('common.action.rename') }}</PrksButton>
-          <PrksButton variant="ghost" size="sm" :aria-label="t('workspaces.duplicateLabel', { name: item.name })" @click="duplicateItem(item)">
-            {{ t('common.action.duplicate') }}
-          </PrksButton>
-          <PrksButton variant="ghost" size="sm" :aria-label="t('workspaces.archiveLabel', { name: item.name })" @click="setArchived(item, true)">
-            {{ t('common.action.archive') }}
-          </PrksButton>
-          <PrksButton variant="quiet-danger" size="sm" :aria-label="t('workspaces.deleteLabel', { name: item.name })" @click="deleteItem(item)">
-            {{ t('common.action.delete') }}
-          </PrksButton>
+          />
+          <PrksButton
+            icon="pencil"
+            variant="ghost"
+            :compact-label="t('common.action.rename')"
+            :aria-label="t('workspaces.renameLabel', { name: item.name })"
+            @click="renameItem(item)"
+          />
+          <PrksButton
+            icon="copy"
+            variant="ghost"
+            :compact-label="t('common.action.duplicate')"
+            :aria-label="t('workspaces.duplicateLabel', { name: item.name })"
+            @click="duplicateItem(item)"
+          />
+          <PrksButton
+            icon="archive"
+            variant="ghost"
+            :compact-label="t('common.action.archive')"
+            :aria-label="t('workspaces.archiveLabel', { name: item.name })"
+            @click="setArchived(item, true)"
+          />
+          <PrksButton
+            icon="trash"
+            variant="quiet-danger"
+            :compact-label="t('common.action.delete')"
+            :aria-label="t('workspaces.deleteLabel', { name: item.name })"
+            @click="deleteItem(item)"
+          />
         </div>
       </li>
     </ul>
@@ -305,12 +324,20 @@ useDialogLifecycle({
             <span class="prks-workspaces__meta">{{ savedLabel(item) }}</span>
           </div>
           <div class="prks-workspaces__actions">
-            <PrksButton variant="ghost" size="sm" :aria-label="t('workspaces.restoreLabel', { name: item.name })" @click="setArchived(item, false)">
-              {{ t('common.action.restore') }}
-            </PrksButton>
-            <PrksButton variant="quiet-danger" size="sm" :aria-label="t('workspaces.deleteLabel', { name: item.name })" @click="deleteItem(item)">
-              {{ t('common.action.delete') }}
-            </PrksButton>
+            <PrksButton
+              icon="archive-restore"
+              variant="ghost"
+              :compact-label="t('common.action.restore')"
+              :aria-label="t('workspaces.restoreLabel', { name: item.name })"
+              @click="setArchived(item, false)"
+            />
+            <PrksButton
+              icon="trash"
+              variant="quiet-danger"
+              :compact-label="t('common.action.delete')"
+              :aria-label="t('workspaces.deleteLabel', { name: item.name })"
+              @click="deleteItem(item)"
+            />
           </div>
         </li>
       </ul>

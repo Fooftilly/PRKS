@@ -105,6 +105,25 @@ class NamedWorkspacesTests(unittest.TestCase):
         except Exception:
             self.assertEqual(page.locator("#prks-workspace-status").inner_text(), expected)
 
+    def test_narrow_dialog_keeps_every_action_in_reach(self):
+        _server, page = self.start()
+        page.set_viewport_size({"width": 320, "height": 720})
+        self.open_dialog(page)
+        name = "Chapter 3 · Mapping the public library network"
+        self.save_as(page, name)
+        row = page.locator(".prks-workspaces__row")
+        self.assertTrue(row.evaluate("""row => {
+            const list = row.closest('.prks-workspaces');
+            const buttons = [...row.querySelectorAll('.prks-workspaces__actions button')];
+            const title = row.querySelector('.prks-workspaces__name');
+            return list.scrollWidth <= list.clientWidth && title.scrollWidth <= title.clientWidth &&
+                buttons.length === 5 && buttons.every(b => b.offsetWidth >= 44 && b.offsetHeight >= 44);
+        }"""))
+        page.get_by_role("button", name="Archive " + name).click()
+        page.locator(".prks-workspaces__archived summary").click()
+        page.get_by_role("button", name="Restore " + name).click()
+        page.locator(".prks-workspaces__name", has_text=name).wait_for()
+
     def test_save_switch_reload_rename_delete_and_skip_deleted_work(self):
         server, page = self.start()
         work_a = "#/works/" + server.ids["work_a"]
