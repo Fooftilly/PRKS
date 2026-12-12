@@ -102,6 +102,8 @@ export interface ArgumentEditorSource {
 /** Local row identity. Stripped before the durable draft is saved. */
 export interface ArgumentEditorTargetRow extends ArgumentEditorTarget {
   rowKey: string
+  /** Keep a legacy verdict selectable without changing controls halfway through an edit. */
+  readonly initialVerdictId: string
 }
 
 /** Local row identity. Stripped before the durable draft is saved. */

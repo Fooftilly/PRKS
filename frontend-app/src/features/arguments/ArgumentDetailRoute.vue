@@ -170,6 +170,7 @@ function addTarget(): void {
     await intents?.pickTarget(current.id, (picked) => {
       body.targets.push({
         rowKey: nextRowKey(),
+        initialVerdictId: verdict,
         type: picked.type,
         id: picked.id,
         name: picked.name || picked.id,
@@ -418,7 +419,7 @@ watch(
               {{ t('common.action.remove') }}
             </PrksButton>
             <PrksChoiceGroup
-              v-if="showVerdictButtons(row.verdict_id)"
+              v-if="showVerdictButtons(row.initialVerdictId)"
               :id="`prks-arg-verdict-${row.rowKey}`"
               v-model="row.verdict_id"
               :choices="verdictIds"
@@ -436,7 +437,7 @@ watch(
                 :disabled="actionBusy('save')"
                 :aria-label="t('arguments.form.verdict')"
               >
-                <option v-for="choice in verdictChoices(row.verdict_id)" :key="choice.id" :value="choice.id">
+                <option v-for="choice in verdictChoices(row.initialVerdictId)" :key="choice.id" :value="choice.id">
                   {{ choice.label }}
                 </option>
               </select>

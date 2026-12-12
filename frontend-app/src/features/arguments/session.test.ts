@@ -640,6 +640,14 @@ describe('Arguments route bridge', () => {
     const list = el.querySelector<HTMLSelectElement>('#prks-arg-targets select')!
     expect(list.value).toBe('older')
     expect([...list.options].map((option) => option.text)).toEqual(['older', 'Supports', 'Opposes'])
+    list.focus()
+    for (const value of ['supports', 'opposes', 'older']) {
+      list.value = value
+      list.dispatchEvent(new Event('change'))
+      await nextTick()
+      expect(document.activeElement).toBe(list)
+      expect(list.value).toBe(value)
+    }
   })
 
   it('does not add a target or source when the picker is cancelled', async () => {
