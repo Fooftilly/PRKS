@@ -409,7 +409,7 @@ function onAddFocusOut(event: FocusEvent): void {
             id="prks-playlist-toggle-edit"
             :icon="editing ? 'check' : 'pencil'"
             :aria-expanded="editing"
-            :disabled="actionBlocked('toggle')"
+            :disabled="actionBlocked('save')"
             @click="intents?.toggleEdit(playlist.id)"
           >
             {{ editing ? t('common.action.done') : t('common.action.edit') }}
