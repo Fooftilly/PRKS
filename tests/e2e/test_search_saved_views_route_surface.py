@@ -48,6 +48,34 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
         return server, page
 
+    def hold_bulk_refresh(self, page, server):
+        result = page.locator(f".prks-tile--main [data-work-id='{server.ids['work_b']}']")
+        page.locator(".prks-tile--main .prks-work-select-btn").click()
+        result.locator(".work-card__checkbox").check()
+        page.locator('[data-bulk-open="status"]').click()
+        sheet = page.locator("#prks-bulk-sheet")
+        sheet.locator('[data-value="In Progress"]').click()
+        held = []
+        pattern = server.origin + "/api/search?**"
+        page.route(pattern, lambda route: held.append(route), times=1)
+        with page.expect_request(pattern):
+            sheet.locator("[data-bulk-apply]").click()
+        page.locator(".prks-tile--main #search-run-btn[aria-busy=true]").wait_for(timeout=10000)
+        self.assertEqual(len(held), 1)
+        return held[0]
+
+    def test_navigation_supersedes_a_pending_search_refresh(self):
+        server, page = self.start()
+        page.evaluate("() => prksNavigate('#/search?q=Related')")
+        page.locator(".prks-tile--main #search-q-input").fill("draft")
+        refresh = self.hold_bulk_refresh(page, server)
+        page.evaluate("() => prksNavigate('#/search?q=Research')")
+        refresh.continue_()
+        page.locator(f".prks-tile--main [data-work-id='{server.ids['work_a']}']").wait_for()
+        self.assertEqual(page.locator(".prks-tile--main #search-q-input").input_value(), "Research")
+        self.assertTrue(page.locator(".prks-tile--main #search-run-btn").is_enabled())
+        self.assertTrue(page.locator(".prks-tile--main #prks-save-view-btn").is_enabled())
+
     def test_search_save_view_detail_and_delete_round_trip(self):
         server, page = self.start()
         work_b = server.ids["work_b"]
@@ -83,13 +111,18 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
                 # Apply a real bulk update and wait for the refreshed result
                 # before checking the draft query and hidden Advanced filter.
                 result = page.locator(f".prks-tile--main [data-work-id='{work_b}']")
-                header.locator(".prks-work-select-btn").click()
-                result.locator(".work-card__checkbox").check()
-                page.locator('[data-bulk-open="status"]').click()
-                sheet = page.locator("#prks-bulk-sheet")
-                sheet.locator('[data-value="In Progress"]').click()
-                sheet.locator("[data-bulk-apply]").click()
+                refresh = self.hold_bulk_refresh(page, server)
+                submit = header.locator("#search-run-btn")
+                save = header.locator("#prks-save-view-btn")
+                self.assertTrue(submit.is_disabled())
+                self.assertTrue(save.is_disabled())
+                self.assertEqual(header.locator(".prks-scope-line").inner_text(), "Loading…")
+                header.locator("#search-any-input").press("Enter")
+                self.assertEqual(page.evaluate("() => location.hash"), "#/search?q=Related")
+                refresh.continue_()
                 result.locator(".status-badge", has_text="In Progress").wait_for(state="attached")
+                self.assertTrue(submit.is_enabled())
+                self.assertTrue(save.is_enabled())
                 self.assertTrue(header.locator("#search-any-input").is_visible())
                 self.assertEqual(header.locator("#search-any-input").input_value(), "Related Work")
             self.assertEqual(button.get_attribute("aria-pressed"), "true")

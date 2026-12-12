@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch, type Ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
@@ -11,12 +11,14 @@ import { searchTitle, type SearchRouteProjection } from './projection'
 const props = defineProps<{
   projection: SearchRouteProjection
   intents: SearchIntents
+  refreshing: Readonly<Ref<boolean>>
 }>()
 
 const rootEl = ref<HTMLElement | null>(null)
 const modeHost = ref<HTMLElement | null>(null)
 
 const request = computed(() => props.projection.request)
+const busy = computed(() => props.refreshing.value)
 const title = computed(() => searchTitle(request.value))
 const showForm = computed(() => !request.value.tag)
 const modes = [
@@ -53,6 +55,7 @@ watch(
 )
 
 function run(): void {
+  if (busy.value) return
   props.intents.run({
     any: any.value,
     q: q.value,
@@ -78,13 +81,18 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
     <div class="prks-page-header page-header page-header--search">
       <h2 class="prks-page-title">{{ title }}</h2>
       <div class="page-header__title-row">
-        <PrksScopeLine :total="scopeTotal" :label="scopeLabel" />
+        <PrksScopeLine
+            :total="scopeTotal"
+            :label="scopeLabel"
+            :text="busy ? t('common.status.loading') : undefined"
+          />
         <div class="page-header__actions">
           <div ref="modeHost" class="work-html-slot" data-prks-search-mode-host></div>
           <PrksButton
             v-if="projection.canOfferSave"
             id="prks-save-view-btn"
             icon="bookmark"
+            :busy="busy"
             :compact-label="t('search.saveView')"
             @click="intents.saveView()"
           />
@@ -165,6 +173,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
           id="search-run-btn"
           class="search-advanced__submit"
           icon="search"
+          :busy="busy"
           variant="primary"
           :compact-label="t('search.search')"
           @click="run"

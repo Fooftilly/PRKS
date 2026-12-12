@@ -183,18 +183,49 @@ describe('Search route bridge', () => {
     expect(field('publisher').value).toBe('')
   })
 
-  it('unmounts on leave even if a retained refresh has not finished', () => {
+  it('blocks pending actions until a current paint and unmounts on leave during refresh', async () => {
     const cleanups: Array<() => void> = []
     const pane = {
       ...owner('main'),
-      registerCleanup: (fn: () => void) => { cleanups.push(fn) },
+      registerCleanup(fn: () => void) {
+        cleanups.push(fn)
+      },
       __prksRetainSearchSurface: false,
     }
+    const navigate = vi.fn()
+    const save = vi.fn()
+    window.prksNavigate = navigate
+    window.prksOpenSavedViewModalFromCurrentSearch = save
     const el = host()
-    presentSearch({ owner: pane, host: el, request: { q: 'cities' }, rows: [], generation: 1 })
+    const paint = (generation: number) => presentSearch({
+      owner: pane, host: el, request: { q: 'cities' }, canonicalHash: '#/search?q=cities', rows: [], generation,
+    })
+    pane.state.generation = 2
+    paint(2)
     pane.__prksRetainSearchSurface = true
     cleanups.shift()!()
-    expect(el.querySelector('#search-q-input')).not.toBeNull()
+    paint(1)
+    await nextTick()
+    const query = el.querySelector<HTMLInputElement>('#search-q-input')!
+    const button = el.querySelector<HTMLButtonElement>('#search-run-btn')!
+    const bookmark = el.querySelector<HTMLButtonElement>('#prks-save-view-btn')!
+    expect(button.disabled).toBe(true)
+    expect(bookmark.disabled).toBe(true)
+    query.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    bookmark.click()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+
+    pane.state.generation = 3
+    paint(3)
+    await nextTick()
+    expect(button.disabled).toBe(false)
+    query.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    bookmark.click()
+    expect(navigate).toHaveBeenCalledWith('#/search?q=cities', { tabId: 'main' })
+    expect(save).toHaveBeenCalledWith('#/search?q=cities')
+
+    cleanups.shift()!()
     pane.__prksRetainSearchSurface = false
     cleanups.shift()!()
     expect(el.querySelector('#search-q-input')).toBeNull()

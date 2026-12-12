@@ -1,4 +1,4 @@
-import { createVNode } from 'vue'
+import { createVNode, ref, type Ref } from 'vue'
 import {
   dismissRouteSurface,
   presentRouteSurface,
@@ -14,19 +14,30 @@ import type { SearchRouteInstance } from './route'
 
 type SearchOwner = RouteSurfaceOwner & SearchIntentOwner & {
   __prksRetainSearchSurface?: boolean
-  __prksSearchCleanupArmed?: boolean
+  __prksSearchRefreshing?: Ref<boolean>
 }
 
-// beginRoute drains the cleanup set even on refresh. Re-arm before the
-// results arrive so leaving or destroying a pending pane still unmounts it.
-function armSearchCleanup(owner: SearchOwner): void {
-  if (owner.__prksSearchCleanupArmed || typeof owner.registerCleanup !== 'function') return
-  owner.__prksSearchCleanupArmed = true
-  owner.registerCleanup(() => {
-    owner.__prksSearchCleanupArmed = false
-    if (owner.__prksRetainSearchSurface) armSearchCleanup(owner)
-    else dismissRouteSurface(owner)
-  })
+// Only an accepted paint clears the pending state. Re-arm on beginRoute
+// so a second refresh or a navigation can still tear down this pane.
+function searchRefreshState(owner: SearchOwner): Ref<boolean> {
+  if (owner.__prksSearchRefreshing) {
+    owner.__prksSearchRefreshing.value = false
+    return owner.__prksSearchRefreshing
+  }
+  const refreshing = ref(false)
+  if (typeof owner.registerCleanup !== 'function') return refreshing
+  owner.__prksSearchRefreshing = refreshing
+  function cleanup(): void {
+    if (owner.__prksRetainSearchSurface) {
+      refreshing.value = true
+      owner.registerCleanup?.(cleanup)
+      return
+    }
+    delete owner.__prksSearchRefreshing
+    dismissRouteSurface(owner)
+  }
+  owner.registerCleanup(cleanup)
+  return refreshing
 }
 
 export interface SearchPresentInput {
@@ -69,18 +80,18 @@ export function presentSearch(input: SearchPresentInput): void {
     ownsMainShell: input.shell !== false,
     generation: input.generation,
   }
-  const accepted = presentRouteSurface({
+  presentRouteSurface({
     armBeginRouteCleanup: false,
     owner,
     host: input.host,
     route,
     render: (generation) =>
       createVNode(SearchRoute, {
+        refreshing: searchRefreshState(owner),
         projection: buildSearchRouteProjection({ request, canonicalHash, rows, generation }),
         intents: browserSearchIntents(owner, generation, canonicalHash),
       }),
   })
-  if (accepted) armSearchCleanup(owner)
 }
 
 export function resetSearchSessionForTests(): void {
