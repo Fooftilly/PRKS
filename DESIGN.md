@@ -561,6 +561,8 @@ Both share surface, border, selection, hover, focus, and metadata hierarchy. Wor
 
 **Search results** keep the result count with Cards, List, Save View and Select. On a narrow pane, give the heading its own line. Keep All fields and Advanced available as direct buttons. Switching modes preserves the draft until submission. Save View uses the displayed results. A tag search keeps its tag heading and has no free-text form.
 
+**Saved Views** use one link per row for the name and search summary. Show the full name and up to two lines of criteria. Edit exposes every filter. Place Edit and quiet Delete beside it. The detail header shows the saved criteria under the name and keeps Cards, List, Open as Search, Select, Edit and Delete together. In the editor, use labelled segments for All, Advanced and Tag with native radio navigation. Keep Author and Publisher side by side and allow Enter to save from text fields.
+
 **Thumbnail lifecycle** on the shared thumb slot: `loading` (skeleton) → `ready` | `error` (Unavailable) | `empty` (no applicable preview / offline suppress). Do not treat a white PDF page as unavailable. PDF thumbs stay `object-fit: contain`; video stays `cover`.
 
 **Navigation:** card content is a real internal `<a class="work-card__link" href="#/works/:id">`. `.project-card--work-card` stays the bulk-selection container; the injected checkbox is a card child **outside** that anchor. While bulk selection is active, Enter/Space on the card or its Work link toggle selection instead of navigating.

@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksLinkButton from '../../components/PrksLinkButton.vue'
 import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import SearchResultsCollection from '../search/SearchResultsCollection.vue'
 import type { SavedViewIntents } from './intents'
-import type { SavedViewDetailProjection } from './projection'
+import { savedViewSummary, type SavedViewDetailProjection } from './projection'
 
 const props = defineProps<{
   projection: SavedViewDetailProjection
@@ -50,13 +51,21 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
   <div v-if="view" ref="rootEl" class="saved-view-detail">
     <div class="prks-page-header page-header">
       <div class="page-header__title-row">
-        <div>
-          <p class="saved-view-detail__kicker">{{ t('savedViews.one') }}</p>
+        <div class="saved-view-detail__heading">
           <h2 class="prks-page-title">{{ view.name }}</h2>
+          <p class="meta-row saved-view-detail__summary">{{ savedViewSummary(view.search) }}</p>
         </div>
         <div class="page-header__actions">
           <div ref="modeHost" class="work-html-slot" data-prks-saved-view-mode-host></div>
-          <PrksLinkButton :href="projection.searchHash">{{ t('savedViews.openAsSearch') }}</PrksLinkButton>
+          <PrksLinkButton
+            class="prks-btn--compact"
+            :href="projection.searchHash"
+            :title="t('savedViews.openAsSearch')"
+          >
+            <PrksIcon class="prks-btn__icon" name="search" size="nav" />
+            <span class="prks-btn__label">{{ t('savedViews.openAsSearch') }}</span>
+          </PrksLinkButton>
+          <div data-prks-work-selection-host></div>
           <PrksButton icon="pencil" :compact-label="t('common.action.edit')" id="prks-saved-view-edit" @click="edit" />
           <PrksButton
             icon="trash"

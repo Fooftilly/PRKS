@@ -2,7 +2,6 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
-import PrksLinkButton from '../../components/PrksLinkButton.vue'
 import PrksState from '../../components/PrksState.vue'
 import { t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
@@ -20,7 +19,7 @@ const { actionBusy, actionBlocked, withBusy } = usePendingAction()
 const rootEl = ref<HTMLElement | null>(null)
 const rowErrors = ref<Record<string, LiveText>>({})
 const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('bookmark') ?? '')
-const bookmarkIcon = computed(() => window.prksIcon?.('bookmark', { size: 'sm' }) ?? '')
+const openIcon = computed(() => window.prksIcon?.('chevronRight', { size: 'nav' }) ?? '')
 
 function deleteKey(viewId: string): string {
   return `delete:${viewId}`
@@ -100,15 +99,14 @@ watch(rows, refreshIcons, { flush: 'post' })
     <div v-if="loaded" class="list-view saved-views-page__list">
       <template v-if="rows.length">
         <div v-for="row in rows" :key="row.id" class="project-card saved-views-page__list-item">
-          <a class="saved-views-page__list-main" :href="row.href">
-            <span class="saved-views-page__badge">
-              <span class="work-html-slot" v-html="bookmarkIcon"></span>
-              <span>{{ row.name }}</span>
+          <a class="saved-views-page__list-main" :href="row.href" :title="t('savedViews.open')">
+            <span class="saved-views-page__label">
+              <span class="saved-views-page__name">{{ row.name }}</span>
+              <span class="meta-row saved-views-page__summary">{{ row.summary }}</span>
             </span>
-            <p class="meta-row saved-views-page__summary">{{ row.summary }}</p>
+            <span class="work-html-slot" aria-hidden="true" v-html="openIcon"></span>
           </a>
-          <div class="saved-views-page__row-actions">
-            <PrksLinkButton :href="row.href" size="sm">{{ t('savedViews.open') }}</PrksLinkButton>
+          <div class="saved-views-page__row-actions" role="group" :aria-label="row.name">
             <PrksButton
               icon="pencil"
               :compact-label="t('common.action.edit')"
@@ -123,7 +121,7 @@ watch(rows, refreshIcons, { flush: 'post' })
             <PrksButton
               icon="trash"
               :compact-label="t('common.action.delete')"
-              variant="danger"
+              variant="quiet-danger"
               size="sm"
               :data-sv-index-delete="row.id"
               :busy="actionBusy(deleteKey(row.id))"
@@ -147,7 +145,7 @@ watch(rows, refreshIcons, { flush: 'post' })
         <p class="meta-row saved-views-page__empty">{{ SAVED_VIEWS_EMPTY() }}</p>
         <p class="meta-row">{{ SAVED_VIEWS_EMPTY_HINT() }}</p>
         <p>
-          <PrksButton id="prks-saved-views-empty-search" @click="intents.openSearch()">
+          <PrksButton id="prks-saved-views-empty-search" icon="search" @click="intents.openSearch()">
             {{ t('savedViews.searchOrJump') }}
           </PrksButton>
         </p>
