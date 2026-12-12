@@ -232,6 +232,57 @@ class ProcessingQueueTests(unittest.TestCase):
             {"name": filename, "bytes": list(data)},
         )
 
+    def test_narrow_processing_header(self):
+        _server, page, _context = _start(self, seed_queue_library)
+        page.set_viewport_size({"width": 320, "height": 720})
+        self.open_queue(page)
+        page.locator("[data-processing-empty]").wait_for()
+        header = page.locator(".prks-processing-head")
+
+        def check_layout(compact):
+            layout = header.evaluate("""head => {
+                const title = head.querySelector('h2').getBoundingClientRect();
+                const buttons = [...head.querySelectorAll('button')];
+                return {
+                    titleWidth: title.width,
+                    overflow: head.scrollWidth - head.clientWidth,
+                    besideTitle: buttons.every(b => b.getBoundingClientRect().top < title.bottom),
+                    usable: buttons.length === 2 && buttons.every(b =>
+                        b.offsetHeight >= 44 && b.offsetWidth >= 44 && b.scrollWidth <= b.clientWidth),
+                };
+            }""")
+            self.assertGreaterEqual(layout["titleWidth"], 160, layout)
+            self.assertEqual(layout["overflow"], 0, layout)
+            self.assertEqual(layout["besideTitle"], compact, layout)
+            self.assertTrue(layout["usable"], layout)
+
+        header.locator("[data-processing-refresh] svg").wait_for()
+        header.locator("[data-processing-upload] svg").wait_for()
+        check_layout(compact=True)
+
+        page.evaluate("() => window.prksI18n.setPreference('en-XA')")
+        header.locator("h2", has_text="⟦").wait_for()
+        header.locator(".prks-btn__icon").evaluate_all("icons => icons.forEach(icon => icon.replaceChildren())")
+        with self.subTest(state="missing icons"):
+            check_layout(compact=False)
+
+        # Hold both real requests so the two expanded busy labels coexist.
+        held = []
+        page.route("**/api/processing-items*", lambda route: held.append(route))
+        try:
+            header.locator("[data-processing-refresh]").click()
+            header.locator("[data-processing-picker]").set_input_files(
+                {"name": "archive.pdf", "mimeType": "application/pdf", "buffer": MINIMAL_PDF.read_bytes()})
+            header.locator('[data-processing-refresh][aria-busy="true"]').wait_for()
+            header.locator('[data-processing-upload][aria-busy="true"]').wait_for()
+            with self.subTest(state="refreshing and uploading"):
+                check_layout(compact=False)
+        finally:
+            page.unroute("**/api/processing-items*")
+            for route in held:
+                route.continue_()
+        self.review(page, "archive.pdf")
+
     def test_upload_preview_edit_import_and_remove(self):
         server, page, context = _start(self, seed_queue_library)
         pdf = MINIMAL_PDF.read_bytes()
@@ -351,6 +402,7 @@ class ProcessingQueueTests(unittest.TestCase):
     def test_a_dirty_card_warns_before_the_page_unloads(self):
         """#621: a reload or tab close dropped unsaved card edits without a warning."""
         server, page, context = _start(self, seed_queue_library)
+        page.set_viewport_size({"width": 320, "height": 720})
         self.open_queue(page)
         page.locator("[data-processing-picker]").set_input_files([
             {"name": "queue-guard.pdf", "mimeType": "application/pdf", "buffer": MINIMAL_PDF.read_bytes()},
@@ -361,6 +413,17 @@ class ProcessingQueueTests(unittest.TestCase):
         painted = title.input_value()
         title.fill("Typed, not saved")
         card.locator("[data-processing-save-status]").filter(has_text="Unsaved changes").wait_for()
+        # Keep every action within reach even with the longer Save and import label.
+        actions = card.locator(".prks-processing-card__actions")
+        self.assertEqual(actions.get_by_role("button").count(), 4)
+        self.assertTrue(actions.evaluate("""row => {
+            const box = row.getBoundingClientRect();
+            return [...row.querySelectorAll('button')].every(button => {
+                const r = button.getBoundingClientRect();
+                return r.left >= box.left && r.right <= box.right && r.top === box.top
+                    && r.width >= 44 && r.height >= 44;
+            });
+        }"""))
         with page.expect_event("dialog", timeout=10000) as prompt:
             page.close(run_before_unload=True)
         self.assertEqual(prompt.value.type, "beforeunload")

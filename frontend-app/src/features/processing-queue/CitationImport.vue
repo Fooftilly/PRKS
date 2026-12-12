@@ -187,6 +187,7 @@ function byline(entry: ImportEntry): string {
         :busy="busy === 'reading'"
         :busy-label="t('processing.citation.reading')"
         :disabled="busy === 'importing' || unconfirmed !== null"
+        icon="file-input"
         data-citation-import-choose
         @click="pick"
       >{{ t('processing.citation.choose', { bib: '.bib', ris: '.ris' }) }}</PrksButton>
@@ -200,7 +201,7 @@ function byline(entry: ImportEntry): string {
         @change="picked"
       >
     </div>
-    <p class="meta-row">{{ t('processing.citation.help') }}</p>
+    <p v-if="loaded" class="meta-row">{{ t('processing.citation.help') }}</p>
     <PrksInlineMessage v-if="errorText" tone="error" status data-citation-import-error>{{ errorText }}</PrksInlineMessage>
     <ul v-if="created.length" class="prks-citation-import__created" data-citation-import-created aria-live="polite">
       <I18nText v-for="work in created" :key="work.workId" tag="li" class="meta-row" keypath="processing.citation.imported">

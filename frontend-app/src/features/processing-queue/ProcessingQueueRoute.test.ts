@@ -100,6 +100,11 @@ describe('Processing queue page', () => {
         attachTo: document.body,
       })
       await flushPromises()
+      expect(wrapper.find('[data-processing-import-selected]').exists()).toBe(false)
+      expect(wrapper.get('[data-processing-upload]').attributes('title')).toBe('Upload PDFs')
+      expect(wrapper.get('[data-processing-preview]').attributes('title')).toBe('Preview')
+      expect(wrapper.get('[data-processing-save]').attributes('title')).toBe('Save draft')
+      expect(wrapper.get('[data-processing-remove]').attributes('title')).toBe('Remove')
       expect(fields(wrapper)).toHaveLength(7)
       // Each draft control is a shared PrksField, named by its label.
       for (const field of fields(wrapper)) {
