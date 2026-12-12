@@ -69,6 +69,33 @@ function typeSearch(input: HTMLInputElement, value: string): void {
 }
 
 describe('Person Groups session', () => {
+  it('counts and opens only direct matches and keeps collapsed branches out of the tab order', async () => {
+    const navigate = vi.fn()
+    vi.stubGlobal('prksNavigate', navigate)
+    const el = host()
+    presentPersonGroupsIndex({ owner: owner('g'), host: el, items: [parent, child], generation: 1 })
+    await flushView()
+    const search = el.querySelector<HTMLInputElement>('#prks-group-library-search')!
+    const branch = el.querySelector('.prks-group-tree__branch')!
+    expect(branch.hasAttribute('inert')).toBe(true)
+    typeSearch(search, 'branch')
+    await nextTick()
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    expect(navigate).not.toHaveBeenCalled()
+    typeSearch(search, 'child')
+    await nextTick()
+    expect(el.querySelectorAll('.prks-group-tree__row')).toHaveLength(2)
+    expect(el.querySelector('.prks-scope-line')?.textContent).toBe('1 of 2 matching')
+    expect(branch.hasAttribute('inert')).toBe(false)
+    expect(el.querySelector('.prks-group-tree__toggle')).toBeNull()
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    expect(navigate).toHaveBeenCalledWith('#/people/groups/G2', { tabId: 'g' })
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(search.value).toBe('')
+    expect(branch.hasAttribute('inert')).toBe(true)
+  })
+
   it('restores each pane search and collapse after index, detail, and index', async () => {
     const main = owner('main')
     const secondary = owner('secondary')

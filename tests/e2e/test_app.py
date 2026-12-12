@@ -547,6 +547,14 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
             arg=secondary_id,
             timeout=15000,
         )
+        # A wide desktop can still have a narrow directory in its secondary pane.
+        page.set_viewport_size({"width": 1400, "height": 900})
+        header = page.locator(".prks-tile--secondary .prks-people-library__header")
+        self.assertTrue(header.evaluate("""el => {
+            const title = el.querySelector('h2').getBoundingClientRect()
+            const search = el.querySelector('input').getBoundingClientRect()
+            return el.clientWidth < 640 && search.top >= title.bottom
+        }"""))
         page.locator(".prks-tile--secondary #prks-people-header-new").click()
         page.wait_for_selector("#person-modal:not(.hidden)", timeout=10000)
         page.fill("#person-lname", "Secondary Created")

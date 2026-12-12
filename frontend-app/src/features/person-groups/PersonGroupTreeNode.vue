@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { t } from '../../i18n'
+import PrksIcon from '../../components/PrksIcon.vue'
+import PrksIconButton from '../../components/PrksIconButton.vue'
+import { formatters, t } from '../../i18n'
 import { inject } from 'vue'
 import { personGroupIntentsKey } from './intents'
 import type { GroupTreeNode } from './projection'
@@ -14,12 +16,6 @@ const emit = defineEmits<{
 }>()
 
 const intents = inject(personGroupIntentsKey)
-
-function icon(name: string, size?: number | 'sm'): string {
-  if (typeof window.prksIcon !== 'function') return ''
-  if (size == null) return window.prksIcon(name)
-  return window.prksIcon(name, { size: String(size) })
-}
 
 function href(id: string): string {
   return `#/people/groups/${encodeURIComponent(id)}`
@@ -47,27 +43,31 @@ function openGroup(event: MouseEvent, id: string): void {
     :aria-expanded="node.hasChildren ? (node.collapsed ? 'false' : 'true') : undefined"
     :style="{ '--depth': node.depth }"
   >
-    <button
+    <PrksIconButton
       v-if="node.hasChildren && !filtering"
-      type="button"
+      variant="ghost"
+      :label="node.collapsed ? t('personGroups.index.expand') : t('personGroups.index.collapse')"
       class="prks-group-tree__toggle"
       :aria-expanded="node.collapsed ? 'false' : 'true'"
       :title="node.collapsed ? t('personGroups.index.expand') : t('personGroups.index.collapse')"
       @click="onToggle($event, node.id)"
     >
-      <span v-html="icon('chevronRight', 14)"></span>
-    </button>
+      <PrksIcon name="chevronRight" size="nav" />
+    </PrksIconButton>
     <span v-else class="prks-group-tree__toggle-spacer" aria-hidden="true"></span>
     <a class="prks-group-tree__link" :href="href(node.id)" @click="openGroup($event, node.id)">
-      <span class="prks-group-tree__icon" v-html="icon('folders')"></span>
       <span class="prks-group-tree__title">{{ node.name || t('personGroups.index.fallbackName') }}</span>
+      <span v-if="node.meta" class="prks-group-tree__meta" :title="node.meta" aria-hidden="true">
+        <span v-if="node.memberCount"><PrksIcon name="users" size="sm" />{{ formatters().number(node.memberCount) }}</span>
+        <span v-if="node.childCount"><PrksIcon name="folders" size="sm" />{{ formatters().number(node.childCount) }}</span>
+      </span>
+      <span v-if="node.meta" class="prks-sr-only">{{ node.meta }}</span>
     </a>
-    <span v-if="node.meta" class="prks-group-tree__meta">{{ node.meta }}</span>
-    <span v-else class="prks-group-tree__meta" aria-hidden="true"></span>
   </div>
   <div
     v-if="node.hasChildren"
     class="prks-group-tree__branch"
+    :inert="node.collapsed || undefined"
     :class="{ 'is-collapsed': node.collapsed }"
     :data-group-id="node.id"
   >

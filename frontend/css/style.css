@@ -3595,7 +3595,7 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     color: var(--text-secondary);
 }
 
-/* Publishers and Tags share a local name and alias filter. */
+/* Shared local directory filter. */
 .publishers-page__header {
     align-items: flex-start;
 }
@@ -5816,41 +5816,63 @@ a.tag {
     align-self: stretch;
 }
 
-.prks-group-library__header {
-    flex-shrink: 0;
+/* The directory can occupy just one pane of a wide workspace. */
+.prks-people-library,
+.prks-group-library {
+    container: people-directory / inline-size;
 }
 
-.prks-group-library__intro {
+.prks-directory-header {
     flex-shrink: 0;
-    padding: 4px 4px 8px;
-    margin: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
 }
 
-.prks-group-library__toolbar {
+.prks-directory-header .page-header__title-row {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: var(--space-xs) var(--space-sm);
+}
+
+.prks-directory-header .prks-page-title {
+    flex-wrap: nowrap;
+}
+
+.prks-directory-header .prks-page-title > span {
+    display: inline-flex;
+}
+
+.prks-directory-header .prks-scope-line {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.prks-directory-header__tools {
     display: flex;
     align-items: center;
     gap: var(--space-sm);
-    flex-wrap: wrap;
-    margin-bottom: 8px;
-    flex-shrink: 0;
-}
-
-.prks-group-library__search {
-    flex: 1 1 200px;
     min-width: 0;
-    margin: 0;
+    grid-column: 1 / -1;
 }
 
-.prks-group-library__toolbar-actions {
-    display: flex;
-    flex-shrink: 0;
-    gap: var(--space-sm);
-    flex-wrap: wrap;
+.prks-directory-header__tools .prks-name-filter {
+    flex: 1;
+    min-width: 0;
 }
 
-.prks-group-library__toolbar-btn {
-    margin-top: 0;
-    white-space: nowrap;
+.prks-directory-header__tools [hidden] {
+    display: none;
+}
+
+@container people-directory (min-width: 640px) {
+    .prks-directory-header:has(.prks-directory-header__tools) {
+        grid-template-columns: minmax(0, 1fr) minmax(16rem, 46%) auto;
+    }
+
+    .prks-directory-header__tools {
+        grid-column: 2;
+        grid-row: 1;
+    }
 }
 
 .prks-group-library__scroll {
@@ -5928,26 +5950,6 @@ a.tag {
     min-width: 0;
     width: 100%;
     align-self: stretch;
-}
-
-.prks-people-library__header {
-    flex-shrink: 0;
-    margin-bottom: 8px;
-}
-
-.prks-people-library__toolbar {
-    display: flex;
-    align-items: center;
-    gap: var(--space-sm);
-    flex-wrap: wrap;
-    margin-bottom: 8px;
-    flex-shrink: 0;
-}
-
-.prks-people-library__search {
-    flex: 1 1 200px;
-    min-width: 0;
-    margin: 0;
 }
 
 .prks-people-library__scroll {
@@ -6039,19 +6041,14 @@ a.tag {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: var(--space-sm);
+    flex-wrap: wrap;
+    gap: 0 var(--space-sm);
     min-width: 0;
     flex: 1;
-}
-
-.prks-people-list__title {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
 }
 
 .prks-people-list__lifespan {
-    flex-shrink: 0;
     font-size: var(--text-sm);
     font-weight: var(--weight-normal);
     color: var(--text-secondary);
@@ -6075,8 +6072,8 @@ a.tag {
 }
 
 .prks-people-list__details {
-    margin-top: 6px;
-    padding-left: 24px;
+    overflow-wrap: anywhere;
+    padding-inline-start: 24px;
 }
 
 .prks-people-list__details .person-card-about {
@@ -6105,6 +6102,63 @@ a.tag {
 
 .prks-people-list__details .meta-row:last-child {
     margin-bottom: 0;
+}
+
+/* The People index has no disclosure or member removal column. */
+.prks-people-library .prks-people-list__row {
+    display: block;
+    padding: var(--space-xs) var(--space-sm) var(--space-sm);
+}
+
+.prks-people-library .prks-people-list__link {
+    align-items: center;
+    min-height: var(--control-height-md);
+}
+
+.prks-people-library .prks-people-list__groups {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-xs);
+    min-width: 0;
+}
+
+.prks-people-library .prks-people-list__groups a {
+    display: inline-flex;
+    align-items: center;
+    white-space: normal;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 28px;
+    text-decoration: none;
+}
+
+.prks-people-list__groups .tag {
+    margin: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.prks-people-list__groups a:hover .tag {
+    text-decoration: underline;
+}
+
+@container people-directory (max-width: 520px) {
+    .prks-people-library .prks-people-list__details {
+        padding-inline-start: 0;
+    }
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+    .prks-directory-header .prks-icon-btn {
+        min-width: 44px;
+        min-height: 44px;
+    }
+
+    .prks-people-library .prks-people-list__link,
+    .prks-people-library .prks-people-list__groups a {
+        min-height: 44px;
+    }
 }
 
 .prks-people-list__remove {
@@ -6402,9 +6456,7 @@ a.tag {
 }
 
 #prks-folder-library-expand-toggle.is-collapse-all .prks-icon,
-#prks-folder-library-expand-toggle.is-collapse-all .prks-icon svg,
-#prks-group-library-expand-toggle.is-collapse-all .prks-icon,
-#prks-group-library-expand-toggle.is-collapse-all .prks-icon svg {
+#prks-folder-library-expand-toggle.is-collapse-all .prks-icon svg {
     transform: rotate(-90deg);
 }
 
@@ -6434,8 +6486,7 @@ a.tag {
     text-underline-offset: 2px;
 }
 
-.prks-folder-tree__icon,
-.prks-group-tree__icon {
+.prks-folder-tree__icon {
     flex-shrink: 0;
     display: inline-flex;
     align-items: center;
@@ -6444,26 +6495,78 @@ a.tag {
 }
 
 .prks-folder-tree__icon .prks-icon,
-.prks-folder-tree__icon .prks-icon svg,
-.prks-group-tree__icon .prks-icon,
-.prks-group-tree__icon .prks-icon svg {
+.prks-folder-tree__icon .prks-icon svg {
     --prks-icon-size: 16px;
 }
 
-.prks-folder-tree__title,
-.prks-group-tree__title {
+.prks-folder-tree__title {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.prks-folder-tree__meta,
-.prks-group-tree__meta {
+.prks-folder-tree__meta {
     flex-shrink: 0;
     font-size: var(--text-xs);
     color: var(--text-secondary);
     white-space: nowrap;
     padding-left: 8px;
+}
+
+/* Put counts inside the link so the entire name and summary open the group. */
+.prks-group-tree__row {
+    --toggle-size: var(--control-height-md);
+    grid-template-columns: var(--toggle-size) minmax(0, 1fr);
+    padding: 0 var(--space-sm) 0 calc(var(--space-xs) + min(var(--depth, 0) * 16px, 20%));
+    gap: var(--space-xs);
+}
+
+.prks-group-tree__row .prks-group-tree__toggle,
+.prks-group-tree__toggle-spacer {
+    width: var(--toggle-size);
+    height: var(--toggle-size);
+}
+
+.prks-group-tree__link {
+    justify-content: space-between;
+    min-height: max(var(--toggle-size), 40px);
+    padding-block: var(--space-xs);
+}
+
+.prks-group-tree__title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.prks-group-tree__meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-xs) var(--space-sm);
+    max-width: 45%;
+    overflow-wrap: anywhere;
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+    flex-shrink: 0;
+    font-weight: var(--weight-normal);
+    font-variant-numeric: tabular-nums;
+}
+
+.prks-group-tree__meta > span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-xs);
+    min-width: 0;
+}
+
+.prks-group-tree__meta > span > span {
+    display: inline-flex;
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+    .prks-group-tree__row {
+        --toggle-size: 44px;
+    }
 }
 
 .prks-folder-tree__empty,

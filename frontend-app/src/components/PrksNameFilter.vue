@@ -4,7 +4,7 @@ import { t } from '../i18n'
 import PrksIcon from './PrksIcon.vue'
 import PrksIconButton from './PrksIconButton.vue'
 
-defineProps<{ inputId: string; label?: string }>()
+defineProps<{ inputId: string; label?: string; placeholder?: string; maxlength?: number }>()
 const filter = defineModel<string>({ required: true })
 const emit = defineEmits<{ submit: [] }>()
 const input = ref<HTMLInputElement | null>(null)
@@ -37,12 +37,14 @@ function onKeydown(event: KeyboardEvent): void {
       type="search"
       class="prks-input"
       autocomplete="off"
-      :placeholder="t('aliases.filter')"
+      :maxlength="maxlength"
+      :placeholder="placeholder || t('aliases.filter')"
       :aria-label="label || t('aliases.filter')"
       @keydown="onKeydown"
     >
     <PrksIconButton
       v-if="filter"
+      :id="`${inputId}-clear`"
       variant="ghost"
       :label="t('common.clearSearch')"
       :title="t('common.clearSearch')"
