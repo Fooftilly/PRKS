@@ -183,6 +183,20 @@ describe('Saved View form', () => {
     expect(h.records.create).toHaveBeenCalledTimes(1)
   })
 
+  it('accepts Enter from a search field after composition finishes', async () => {
+    window.prksOpenSavedViewModal?.({ definition: { mode: 'advanced', q: 'cities' } })
+    await flush()
+    await type('saved-view-name', 'Reading list')
+    await type('saved-view-author', 'Jacobs')
+    const author = input('saved-view-author')
+    author.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true }))
+    await flush()
+    expect(h.records.create).not.toHaveBeenCalled()
+    author.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flush()
+    expect(h.records.create).toHaveBeenCalledTimes(1)
+  })
+
   it('ignores a held Enter key: its repeats are not another save', async () => {
     window.prksOpenSavedViewModal?.({ definition: { mode: 'all', q: 'x' } })
     await flush()

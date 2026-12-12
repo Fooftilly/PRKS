@@ -9,6 +9,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
+import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksField from '../../components/PrksField.vue'
 import { t } from '../../i18n'
 import type { SavedViewMode } from '../../api/saved-views'
@@ -30,11 +31,17 @@ import {
 import { savedViewRecords } from './records'
 
 const MODAL_ID = 'saved-view-modal'
-const MODES: ReadonlyArray<{ value: SavedViewMode; label: () => string }> = [
-  { value: 'all', label: () => t('savedViews.form.modeAll') },
-  { value: 'advanced', label: () => t('savedViews.form.modeAdvanced') },
-  { value: 'tag', label: () => t('savedViews.form.modeTag') },
-]
+const MODES = ['all', 'advanced', 'tag'] as const
+const modeIcons = { all: 'layers', advanced: 'sliders-horizontal', tag: 'tag' }
+const modeLabels = {
+  all: 'savedViews.form.modeAll',
+  advanced: 'savedViews.form.modeAdvanced',
+  tag: 'savedViews.form.modeTag',
+} as const
+
+function modeLabel(mode: SavedViewMode): string {
+  return t(modeLabels[mode])
+}
 
 const viewId = ref('')
 const baseRevision = ref<number | null>(null)
@@ -239,7 +246,8 @@ async function onSave(): Promise<void> {
   }
 }
 
-function onNameKeydown(event: KeyboardEvent): void {
+function onFieldKeydown(event: KeyboardEvent): void {
+  if (!(event.target instanceof HTMLInputElement) || event.target.type !== 'text') return
   if (event.key !== 'Enter' || event.isComposing || event.defaultPrevented) return
   event.preventDefault()
   // A held key is one decision: its repeats must not save again once a
@@ -274,7 +282,7 @@ defineExpose({ title })
 </script>
 
 <template>
-  <div class="form-pane">
+  <div class="form-pane saved-view-modal__form" @keydown="onFieldKeydown">
     <p id="saved-view-modal-helper" class="modal-helper">{{ helper }}</p>
     <p
       id="saved-view-modal-error"
@@ -305,16 +313,17 @@ defineExpose({ title })
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
         :aria-invalid="nameError ? 'true' : undefined"
-        @keydown="onNameKeydown"
       >
     </PrksField>
-    <fieldset class="saved-view-modal__mode">
-      <legend>{{ t('savedViews.form.mode') }}</legend>
-      <label v-for="option in MODES" :key="option.value" class="saved-view-modal__mode-opt">
-        <input v-model="draft.mode" type="radio" name="saved-view-mode" :value="option.value" :disabled="createFixed">
-        {{ option.label() }}
-      </label>
-    </fieldset>
+    <PrksChoiceGroup
+      id="saved-view-mode"
+      v-model="draft.mode"
+      :choices="MODES"
+      :label="t('savedViews.form.mode')"
+      :label-for="modeLabel"
+      :icons="modeIcons"
+      :disabled="createFixed"
+    />
     <div v-show="draft.mode !== 'tag'" id="saved-view-field-q-wrap">
       <PrksField v-slot="{ labelledBy, describedBy }" :label="queryLabel" for-id="saved-view-q">
         <input
@@ -373,6 +382,7 @@ defineExpose({ title })
     </div>
     <PrksButton
       id="save-saved-view-btn"
+      icon="bookmark"
       variant="primary"
       :busy="saving || checking"
       :busy-label="t('common.status.saving')"

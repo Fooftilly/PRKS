@@ -176,7 +176,7 @@ class FrontendSavedViewsTests(unittest.TestCase):
         message = _read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "components", "PrksInlineMessage.vue"))
         self.assertIn("prks-inline-message--error", message)
         self.assertIn("data-sv-index-error", index)
-        self.assertIn('variant="danger"', index)
+        self.assertIn('variant="quiet-danger"', index)
         self.assertIn('busy-label="Deleting…"', index)
         self.assertIn("usePendingAction", index)
         projection = _read(_SV_PROJECTION)

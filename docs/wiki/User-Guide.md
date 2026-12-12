@@ -102,6 +102,8 @@ A bulk action is one request and one database transaction. If any selected file 
 
 Run a search and choose **Save View**. Saved Views remember the search definition, not the current result list. Opening a Saved View always shows the files that match now.
 
+Choose a view’s name or search summary to open its results. **Open as Search** lets you try different filters without changing the saved view. To update the view itself, choose the pencil, edit the name or filters, then choose **Save changes** or press Enter in a text field.
+
 Saved Views are stored in the main PRKS database and included in backups. They are also searchable/openable from Ctrl/Cmd+K.
 
 A Saved View is not a snapshot of matching work IDs. If files, tags, authors, publishers, or PDF text change, the next time you open the view it re-runs the current search engine.

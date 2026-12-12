@@ -192,8 +192,19 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         )
         search_ids = page.evaluate(_MAIN_RESULT_IDS, "[data-prks-search-view]")
 
+        page.set_viewport_size({"width": 320, "height": 720})
         page.locator(".prks-tile--main #prks-save-view-btn").click()
         page.wait_for_selector("#saved-view-modal:not(.hidden)", timeout=15000)
+        self.assertEqual(page.locator("#saved-view-q").input_value(), "Related Work")
+        modes = page.get_by_role("radiogroup", name="Search mode")
+        self.assertEqual(modes.get_by_role("radio").count(), 3)
+        self.assertTrue(modes.evaluate("el => el.scrollWidth <= el.clientWidth"))
+        advanced = modes.get_by_role("radio", name="Advanced")
+        self.assertTrue(advanced.is_checked())
+        advanced.press("ArrowRight")
+        self.assertTrue(modes.get_by_role("radio", name="Tag").is_checked())
+        self.assertTrue(page.locator("#saved-view-tag").is_visible())
+        modes.get_by_role("radio", name="Tag").press("ArrowLeft")
         self.assertEqual(page.locator("#saved-view-q").input_value(), "Related Work")
         page.locator("#saved-view-name").fill("E2E Saved Search")
         page.locator("#save-saved-view-btn").click()
@@ -211,6 +222,13 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
             page.locator(".prks-tile--main .saved-view-detail a", has_text="Open as Search").get_attribute("href"),
             "#/search?q=Related+Work",
         )
+
+        actions = page.locator(".prks-tile--main .saved-view-detail .page-header__actions")
+        actions.locator(".prks-work-select-btn").wait_for()
+        self.assertTrue(actions.evaluate("el => el.scrollWidth <= el.clientWidth"))
+        self.assertTrue(actions.evaluate("el => el.offsetHeight <= 48"))
+        self.assertTrue(actions.get_by_role("link", name="Open as Search").is_visible())
+        page.set_viewport_size(original)
 
         # A Secondary navigation leaves the Main Saved View tree alone.
         page.evaluate(
@@ -234,6 +252,8 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         page.evaluate("() => prksNavigate('#/views')")
         row = page.locator(".prks-tile--main .saved-views-page__list-item", has_text="E2E Saved Search")
         row.wait_for(timeout=15000)
+        self.assertEqual(row.get_by_role("link").count(), 1)
+        self.assertEqual(row.get_by_role("link").get_attribute("href"), view_hash)
         row.locator("[data-sv-index-edit]").click()
         page.wait_for_selector("#saved-view-modal:not(.hidden)", timeout=15000)
         self.assertEqual(page.locator("#saved-view-name").input_value(), "E2E Saved Search")

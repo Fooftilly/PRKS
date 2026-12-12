@@ -1,9 +1,13 @@
 <script setup lang="ts" generic="T extends string">
+import PrksIcon from './PrksIcon.vue'
+
 defineProps<{
   id: string
   label: string
   choices: readonly T[]
   labelFor: (choice: T) => string
+  /** Compact, labelled segments for a short set of choices with familiar icons. */
+  icons?: Record<T, string>
   disabled: boolean
   describedBy?: string
 }>()
@@ -18,6 +22,7 @@ const selected = defineModel<T>({ required: true })
       :id="id"
       role="radiogroup"
       class="prks-segmented prks-segmented--normal prks-choice-group"
+      :class="{ 'prks-choice-group--compact': icons }"
       :aria-labelledby="`${id}-label`"
       :aria-describedby="describedBy"
     >
@@ -28,6 +33,7 @@ const selected = defineModel<T>({ required: true })
         :class="{ 'prks-segmented__btn--active': selected === choice }"
       >
         <input v-model="selected" type="radio" :name="id" :value="choice" :disabled="disabled">
+        <PrksIcon v-if="icons" :name="icons[choice]" size="sm" />
         {{ labelFor(choice) }}
       </label>
     </div>
@@ -77,5 +83,33 @@ const selected = defineModel<T>({ required: true })
 }
 @container (max-width: 16rem) {
   .prks-choice-group { grid-template-columns: minmax(0, 1fr); }
+}
+.prks-choice-group--compact {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: auto;
+}
+.prks-choice-group--compact .prks-segmented__btn {
+  position: relative;
+  justify-content: center;
+  padding: var(--space-xs);
+  gap: var(--space-xs);
+}
+.prks-choice-group--compact .prks-segmented__btn > span {
+  display: inline-flex;
+  flex: none;
+}
+.prks-choice-group--compact input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+@media (forced-colors: active) {
+  .prks-choice-group--compact .prks-segmented__btn--active {
+    box-shadow: none;
+    text-decoration: underline;
+  }
 }
 </style>
