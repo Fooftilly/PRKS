@@ -73,18 +73,31 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         header = page.locator(".prks-tile--main .page-header--search")
         self.assertTrue(header.evaluate("el => el.scrollWidth <= el.clientWidth"))
         self.assertGreaterEqual(header.locator(".prks-page-title").evaluate("el => el.offsetWidth"), 240)
+        header.locator("#search-q-input").fill("Related Work")
+        header.locator("#search-author-input").fill("Unsubmitted")
         for name in ("All fields", "Advanced"):
             button = header.get_by_role("button", name=name, exact=True)
             self.assertGreaterEqual(button.evaluate("el => el.offsetHeight"), 44)
             button.click()
+            if name == "All fields":
+                # A background refresh of the submitted search must leave the
+                # visible query and the hidden Advanced filter intact.
+                page.evaluate(
+                    """() => prksRenderTabRoute(prksGetMainTabContext(), '#/search?q=Related', {
+                        leaveApproved: true, internalRefresh: true,
+                    })"""
+                )
+                self.assertTrue(header.locator("#search-any-input").is_visible())
+                self.assertEqual(header.locator("#search-any-input").input_value(), "Related Work")
             self.assertEqual(button.get_attribute("aria-pressed"), "true")
             self.assertEqual(page.evaluate(_MAIN_RESULT_IDS, "[data-prks-search-view]"), search_ids)
-        self.assertEqual(header.locator("#search-q-input").input_value(), "Related")
+        self.assertEqual(header.locator("#search-author-input").input_value(), "Unsubmitted")
+        header.locator("#search-author-input").fill("")
         page.set_viewport_size(original)
 
         # Submitting the form re-runs the route on the same Main owner.
         query = page.locator(".prks-tile--main #search-q-input")
-        query.fill("Related Work")
+        self.assertEqual(query.input_value(), "Related Work")
         query.press("Enter")
         page.wait_for_function("() => location.hash === '#/search?q=Related+Work'")
         page.wait_for_selector(

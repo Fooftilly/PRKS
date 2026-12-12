@@ -1,5 +1,6 @@
 import { createVNode } from 'vue'
 import {
+  dismissRouteSurface,
   presentRouteSurface,
   registerEarlyRoutePresenter,
   registerRouteWindowBridge,
@@ -11,8 +12,25 @@ import { browserSearchIntents, type SearchIntentOwner } from './intents'
 import { acceptSearchRequest, buildSearchRouteProjection } from './projection'
 import type { SearchRouteInstance } from './route'
 
+type SearchOwner = RouteSurfaceOwner & SearchIntentOwner & {
+  __prksRetainSearchSurface?: boolean
+  __prksSearchCleanupArmed?: boolean
+}
+
+// beginRoute drains the cleanup set even on refresh. Re-arm before the
+// results arrive so leaving or destroying a pending pane still unmounts it.
+function armSearchCleanup(owner: SearchOwner): void {
+  if (owner.__prksSearchCleanupArmed || typeof owner.registerCleanup !== 'function') return
+  owner.__prksSearchCleanupArmed = true
+  owner.registerCleanup(() => {
+    owner.__prksSearchCleanupArmed = false
+    if (owner.__prksRetainSearchSurface) armSearchCleanup(owner)
+    else dismissRouteSurface(owner)
+  })
+}
+
 export interface SearchPresentInput {
-  owner: RouteSurfaceOwner & SearchIntentOwner
+  owner: SearchOwner
   host: HTMLElement
   /** Route params as parsed by the route model's `parseRoute`. */
   request: unknown
@@ -51,7 +69,8 @@ export function presentSearch(input: SearchPresentInput): void {
     ownsMainShell: input.shell !== false,
     generation: input.generation,
   }
-  presentRouteSurface({
+  const accepted = presentRouteSurface({
+    armBeginRouteCleanup: false,
     owner,
     host: input.host,
     route,
@@ -61,6 +80,7 @@ export function presentSearch(input: SearchPresentInput): void {
         intents: browserSearchIntents(owner, generation, canonicalHash),
       }),
   })
+  if (accepted) armSearchCleanup(owner)
 }
 
 export function resetSearchSessionForTests(): void {

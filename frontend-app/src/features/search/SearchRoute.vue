@@ -39,8 +39,18 @@ function resetDraft(): void {
   publisher.value = request.value.publisher
 }
 
-resetDraft()
-watch(request, resetDraft)
+// A results refresh can present a fresh request object for the same submitted search.
+watch(
+  [
+    () => request.value.any,
+    () => request.value.q,
+    () => request.value.author,
+    () => request.value.publisher,
+    () => request.value.tag,
+  ],
+  resetDraft,
+  { immediate: true },
+)
 
 function run(): void {
   props.intents.run({

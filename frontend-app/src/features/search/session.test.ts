@@ -142,6 +142,65 @@ describe('Search route bridge', () => {
     expect(navigate).toHaveBeenLastCalledWith('#/search?q=cities&author=Jacobs&publisher=Vintage', { tabId: 'main' })
   })
 
+  it('keeps unsent edits when results refresh and resets them for a different search', async () => {
+    const pane = owner('main')
+    const el = host()
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    const paint = (generation: number, author: string) => {
+      pane.state.generation = generation
+      presentSearch({
+        owner: pane,
+        host: el,
+        request: { q: 'cities', author },
+        rows: generation === 1 ? [] : [{ id: 'new' }],
+        generation,
+      })
+    }
+    const field = (id: string) => el.querySelector<HTMLInputElement>('#search-' + id + '-input')!
+    paint(1, 'Jacobs')
+    for (const [id, value] of Object.entries({ q: 'parks', author: 'Olmsted', publisher: 'Vintage' })) {
+      const input = field(id)
+      input.value = value
+      input.dispatchEvent(new Event('input'))
+    }
+    const [all, advanced] = el.querySelectorAll<HTMLButtonElement>('.search-advanced__mode button')
+    all!.click()
+    await nextTick()
+    paint(2, 'Jacobs')
+    await nextTick()
+    expect(all!.getAttribute('aria-pressed')).toBe('true')
+    expect(field('any').value).toBe('parks')
+    advanced!.click()
+    await nextTick()
+    el.querySelector<HTMLButtonElement>('#search-run-btn')!.click()
+    expect(navigate).toHaveBeenCalledWith('#/search?q=parks&author=Olmsted&publisher=Vintage', { tabId: 'main' })
+
+    paint(3, 'Lynch')
+    await nextTick()
+    expect(field('q').value).toBe('cities')
+    expect(field('author').value).toBe('Lynch')
+    expect(field('publisher').value).toBe('')
+  })
+
+  it('unmounts on leave even if a retained refresh has not finished', () => {
+    const cleanups: Array<() => void> = []
+    const pane = {
+      ...owner('main'),
+      registerCleanup: (fn: () => void) => { cleanups.push(fn) },
+      __prksRetainSearchSurface: false,
+    }
+    const el = host()
+    presentSearch({ owner: pane, host: el, request: { q: 'cities' }, rows: [], generation: 1 })
+    pane.__prksRetainSearchSurface = true
+    cleanups.shift()!()
+    expect(el.querySelector('#search-q-input')).not.toBeNull()
+    pane.__prksRetainSearchSurface = false
+    cleanups.shift()!()
+    expect(el.querySelector('#search-q-input')).toBeNull()
+    expect(cleanups).toHaveLength(0)
+  })
+
   it('repaints the shown title and empty state after a language change', async () => {
     const pane = owner('main')
     pane.state.generation = 1
