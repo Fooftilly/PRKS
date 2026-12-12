@@ -108,7 +108,8 @@ useWorkCardCollection(collectionEl, {
 .progress-nav__count {
   font-variant-numeric: tabular-nums;
 }
-@container prks-main (max-width: 680px) {
+/* Follow the nearest tile body, even when the workspace contains multiple panes. */
+@container (max-width: 680px) {
   .progress-nav .prks-segmented__btn:has(svg) { flex-basis: 44px; }
   .progress-nav a:has(svg) .progress-nav__label { display: none; }
 }

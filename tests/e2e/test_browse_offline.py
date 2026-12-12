@@ -306,6 +306,27 @@ class BrowseOfflineTests(unittest.TestCase):
         self.assertTrue(panel.evaluate("el => el.contains(document.activeElement)"))
         self.assertNotIn("/api/works/bulk", seen)
 
+    def test_progress_shortcuts_follow_main_pane_width(self):
+        server, page, _context, _collector = self.start(seed=_seed_bulk_selection)
+        page.set_viewport_size({"width": 1440, "height": 900})
+        self.progress(page)
+        nav = page.locator(".prks-tile--main .progress-nav")
+        nav.locator("a svg").nth(4).wait_for()
+        self.assertEqual(nav.locator(".progress-nav__label:visible").count(), 5)
+
+        page.evaluate("id => prksNavigate('#/works/' + id, { target: 'tile' })", server.ids["work_a"])
+        splitter = page.locator(".prks-workspace-canvas > .prks-splitter")
+        splitter.press("Home")
+        self.assertGreater(page.locator("#main-content").evaluate("el => el.clientWidth"), 680)
+        self.assertLess(nav.evaluate("el => el.clientWidth"), 680)
+        self.assertEqual(nav.locator(".progress-nav__label:visible").count(), 0)
+        counts = nav.locator(".progress-nav__count:visible")
+        self.assertEqual(counts.all_text_contents(), ["0", "0", "1", "0", "0"])
+        self.assertTrue(counts.evaluate_all("""items => items.every(item =>
+            item.getBoundingClientRect().top === items[0].getBoundingClientRect().top)"""))
+        splitter.press("End")
+        self.assertEqual(nav.locator(".progress-nav__label:visible").count(), 5)
+
     def test_progress_renders_offline_from_the_cached_catalog(self):
         server, page, context, _c = self.start()
         self.progress(page)
