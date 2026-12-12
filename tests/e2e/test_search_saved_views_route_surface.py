@@ -65,6 +65,23 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         search_ids = page.evaluate(_MAIN_RESULT_IDS, "[data-prks-search-view]")
         self.assertIn(work_b, search_ids)
 
+        # A narrow search keeps both modes and the query reachable. Switching
+        # only edits the draft, so the displayed results stay put until submit.
+        original = page.viewport_size
+        assert original is not None
+        page.set_viewport_size({"width": 320, "height": 720})
+        header = page.locator(".prks-tile--main .page-header--search")
+        self.assertTrue(header.evaluate("el => el.scrollWidth <= el.clientWidth"))
+        self.assertGreaterEqual(header.locator(".prks-page-title").evaluate("el => el.offsetWidth"), 240)
+        for name in ("All fields", "Advanced"):
+            button = header.get_by_role("button", name=name, exact=True)
+            self.assertGreaterEqual(button.evaluate("el => el.offsetHeight"), 44)
+            button.click()
+            self.assertEqual(button.get_attribute("aria-pressed"), "true")
+            self.assertEqual(page.evaluate(_MAIN_RESULT_IDS, "[data-prks-search-view]"), search_ids)
+        self.assertEqual(header.locator("#search-q-input").input_value(), "Related")
+        page.set_viewport_size(original)
+
         # Submitting the form re-runs the route on the same Main owner.
         query = page.locator(".prks-tile--main #search-q-input")
         query.fill("Related Work")
