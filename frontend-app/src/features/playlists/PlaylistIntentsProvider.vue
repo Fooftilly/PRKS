@@ -11,6 +11,8 @@ const current = computed(() => browserPlaylistIntents(props.owner, props.generat
 
 provide(playlistIntentsKey, {
   create: () => current.value.create(),
+  openPlaylist: (playlistId) => current.value.openPlaylist(playlistId),
+  toggleEdit: (playlistId) => current.value.toggleEdit(playlistId),
   cancelEdit: (playlistId) => current.value.cancelEdit(playlistId),
   editSession: () => current.value.editSession(),
   invalidateEditSession: () => current.value.invalidateEditSession(),

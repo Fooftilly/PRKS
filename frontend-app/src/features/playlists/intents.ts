@@ -62,6 +62,8 @@ export type PlaylistVideoCatalogue =
 
 export interface PlaylistIntents {
   create(): void
+  openPlaylist(playlistId: string): void
+  toggleEdit(playlistId: string): void
   cancelEdit(playlistId: string): void
   /** Current edit session. A later session means an older save must not settle it. */
   editSession(): number
@@ -182,6 +184,15 @@ export function browserPlaylistIntents(
     create() {
       const open = window.prksOpenNewPlaylistModalFromPlaylistsPage
       if (typeof open === 'function') open(owner || undefined)
+    },
+
+    openPlaylist(playlistId) {
+      window.prksNavigate?.(`#/playlists/${encodeURIComponent(playlistId)}`, { tabId: owner?.tabId })
+    },
+
+    toggleEdit(playlistId) {
+      if (!owner || !ownsDetail(owner, generation, playlistId)) return
+      window.prksTogglePlaylistEdit?.(owner)
     },
 
     cancelEdit(playlistId) {

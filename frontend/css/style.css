@@ -5452,30 +5452,6 @@ a.tag {
     margin-bottom: 4px;
 }
 
-/* Playlist detail (#/playlists/:id) */
-.prks-playlist-detail__header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-md);
-}
-
-.playlists-page__sub {
-    margin: 0;
-}
-
-.playlists-page__list {
-    margin-top: 10px;
-}
-
-.playlists-page__list-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-md);
-}
-
 /* The inline actions use the space reserved for a Work card’s absolute controls. */
 .list-view .saved-views-page__list-item {
     display: flex;
@@ -5601,94 +5577,98 @@ a.tag {
     }
 }
 
-.playlists-page__list-main {
-    display: flex;
-    align-items: center;
-    gap: var(--space-sm);
-    min-width: 0;
+/* Playlist directories and ordered video rows share a single reading edge. */
+.playlists-page__list,
+.prks-playlist-detail__list {
+    gap: 0;
 }
 
-.playlists-page__badge {
-    display: inline-flex;
+.playlists-page__list-item,
+.prks-playlist-item__row {
+    display: grid;
     align-items: center;
     gap: var(--space-sm);
-    padding: 3px 8px;
-    border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
-    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    padding: var(--space-sm);
+    border-bottom: 1px solid var(--border);
+    overflow-wrap: anywhere;
+}
+
+.playlists-page__list-item {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    min-height: 48px;
+    cursor: pointer;
+    color: var(--text-secondary);
+}
+
+.playlists-page__list-item > span[aria-hidden] {
+    display: inline-flex;
+}
+
+.playlists-page__name {
     color: var(--text-primary);
-    font-size: var(--text-2xs);
-    font-weight: 600;
-    line-height: 1;
+    font-weight: var(--weight-semibold);
 }
 
 .playlists-page__list-stats {
-    display: inline-flex;
-    align-items: center;
     margin: 0;
-    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
 }
 
-.playlists-page__list-arrow {
-    color: var(--text-tertiary);
-    flex-shrink: 0;
+.playlists-page__list-item:is(:hover, :focus-visible),
+.prks-playlist-item__row:has(.prks-playlist-item__body--link:is(:hover, :focus-visible)) {
+    background: var(--surface-muted);
 }
 
-.playlists-page__empty {
-    color: var(--text-secondary);
-}
-
-.prks-playlist-detail__desc {
-    margin: 0 0 12px 0;
-}
-
-.prks-playlist-detail__hint {
-    margin: 0 0 10px 0;
-    color: var(--text-secondary);
-}
-
+.playlists-page__empty,
 .prks-playlist-detail__empty {
     color: var(--text-secondary);
 }
 
-.prks-playlist-detail__list {
-    margin-top: 0;
+.prks-playlist-detail {
+    container: playlist-detail / inline-size;
 }
 
-.prks-playlist-item.project-card {
-    cursor: default;
-    padding: var(--space-md) 14px;
+.prks-playlist-detail__header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
 }
 
-.prks-playlist-item.project-card:not(.prks-playlist-item--editing) {
-    cursor: pointer;
+.prks-playlist-detail__header > .prks-nav-back,
+.prks-playlist-detail__header > .route-sidebar__link {
+    grid-column: 1 / -1;
+    justify-self: start;
 }
 
-.prks-playlist-item.project-card:not(.prks-playlist-item--editing):hover {
-    border-color: var(--accent);
-    background: var(--surface-muted);
+/* The contextual back link can point to a Work instead of the index. */
+.prks-playlist-detail__header > .prks-nav-back[href="#/playlists"] ~ .route-sidebar__link {
+    display: none;
+}
+
+.prks-playlist-detail__desc {
+    margin: 0 0 var(--space-sm);
+    overflow-wrap: anywhere;
 }
 
 .prks-playlist-item__row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-md);
-    min-width: 0;
+    grid-template-columns: minmax(2ch, auto) minmax(0, 1fr) auto;
 }
 
-.prks-playlist-item__body {
-    flex: 1 1 auto;
-    min-width: 0;
+.prks-playlist-item__number {
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    text-align: end;
+    font-variant-numeric: tabular-nums;
 }
 
 .prks-playlist-item__body--link {
     cursor: pointer;
+    grid-column: 2 / -1;
 }
 
 .prks-playlist-item__title.card-title {
-    margin-bottom: 4px;
+    margin-bottom: 2px;
     padding-right: 0;
-    font-size: var(--text-lg);
+    font-size: var(--text-md);
     line-height: 1.35;
 }
 
@@ -5710,11 +5690,134 @@ a.tag {
 
 .prks-playlist-item__actions {
     display: flex;
-    flex: 0 0 auto;
     flex-wrap: wrap;
     align-items: center;
+    gap: var(--space-xs);
+    max-width: 22rem;
+}
+
+.prks-playlist-item__actions .prks-btn {
+    min-width: var(--control-height-md);
+    min-height: var(--control-height-md);
+    padding-inline: var(--space-xs);
+}
+
+.prks-playlist-item__actions [data-pl-remove] {
+    margin-inline-start: var(--space-sm);
+}
+
+@container playlist-detail (min-width: 561px) {
+    .doc-meta-card.prks-playlist-detail__editor {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        column-gap: var(--space-md);
+    }
+
+    .prks-playlist-detail__editor .prks-field:has(textarea) {
+        grid-area: 1 / 2 / 3;
+    }
+
+    .prks-playlist-detail__editor textarea.textarea-sm {
+        min-height: 6rem;
+    }
+
+    .prks-playlist-detail__editor > :not(.prks-field) {
+        grid-column: 1 / -1;
+    }
+}
+
+.prks-playlist-detail__editor .prks-form-actions {
     justify-content: flex-end;
+    margin-top: var(--space-xs);
+}
+
+.prks-playlist-detail__editor .prks-form-actions > .prks-btn {
+    flex: none;
+}
+
+.doc-meta-card.prks-playlist-detail__add {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-start;
+}
+
+.prks-playlist-detail__add h3 {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+}
+
+.prks-playlist-add-result {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
     gap: var(--space-sm);
+    overflow-wrap: anywhere;
+    cursor: default;
+}
+
+.prks-playlist-detail__add .tag-add-shell {
+    flex: 1 1 10rem;
+    min-width: 0;
+}
+
+.prks-playlist-detail__add > :is(h3, .meta-row) {
+    margin: 0;
+}
+
+@container playlist-detail (max-width: 400px) {
+    .doc-meta-card.prks-playlist-detail__add {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .prks-playlist-detail__add h3 {
+        min-height: 0;
+    }
+
+    .prks-playlist-detail__add .tag-add-shell {
+        flex: none;
+    }
+}
+
+@container playlist-detail (max-width: 560px) {
+    .prks-playlist-item__row {
+        grid-template-columns: minmax(2ch, auto) minmax(0, 1fr);
+        padding-inline: 0;
+    }
+
+    .prks-playlist-item__actions {
+        grid-column: 1 / -1;
+        max-width: none;
+    }
+
+    .prks-playlist-item__actions [data-pl-remove] {
+        margin-inline-start: auto;
+    }
+
+    .prks-playlist-item__actions [data-pl-down] {
+        margin-inline-end: var(--space-sm);
+    }
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+    .prks-playlist-detail__editor textarea.textarea-sm {
+        min-height: 5.5rem;
+    }
+
+    .prks-playlist-detail input,
+    .prks-playlist-detail textarea {
+        min-height: 44px;
+        font-size: 1rem;
+    }
+
+    .prks-playlist-detail__add .prks-btn,
+    .prks-playlist-detail__header .prks-btn,
+    .prks-playlist-detail__editor .prks-btn,
+    .prks-playlist-item__actions .prks-btn {
+        min-height: 44px;
+        min-width: 44px;
+    }
 }
 
 /* Folder library (#/folders): full-width main column + stretch tab panes to bottom */
@@ -5818,8 +5921,9 @@ a.tag {
 
 /* The directory can occupy just one pane of a wide workspace. */
 .prks-people-library,
-.prks-group-library {
-    container: people-directory / inline-size;
+.prks-group-library,
+.playlists-page {
+    container: prks-directory / inline-size;
 }
 
 .prks-directory-header {
@@ -5864,7 +5968,7 @@ a.tag {
     display: none;
 }
 
-@container people-directory (min-width: 640px) {
+@container prks-directory (min-width: 640px) {
     .prks-directory-header:has(.prks-directory-header__tools) {
         grid-template-columns: minmax(0, 1fr) minmax(16rem, 46%) auto;
     }
@@ -6143,7 +6247,7 @@ a.tag {
     text-decoration: underline;
 }
 
-@container people-directory (max-width: 520px) {
+@container prks-directory (max-width: 520px) {
     .prks-people-library .prks-people-list__details {
         padding-inline-start: 0;
     }

@@ -4630,28 +4630,31 @@ async function prksClosePlaylistEdit(ctx) {
     if (typeof prksRefreshPlaylistDetailMain === 'function') prksRefreshPlaylistDetailMain(ctx);
 }
 
+function prksTogglePlaylistEdit(ctx) {
+    if (!ctx || !ctx.ui || ctx.destroyed) return;
+    if (ctx.ui.playlistEditing) {
+        void prksClosePlaylistEdit(ctx);
+        return;
+    }
+    const pl = ctx.getEntity ? ctx.getEntity('playlist') : null;
+    const staleId = pl && pl.id != null ? String(pl.id) : '';
+    if (staleId && ctx.ui.playlistStale === staleId) {
+        /* A refused Save showed a held version; Edit opens only on the current one. */
+        void prksReopenStalePlaylistEdit(ctx, staleId);
+        return;
+    }
+    ctx.ui.playlistEditing = true;
+    updatePanelContent('details');
+    if (typeof prksRefreshPlaylistDetailMain === 'function') prksRefreshPlaylistDetailMain(ctx);
+}
+
 function prksBindPlaylistSummaryEditBtn() {
     const btn = document.getElementById('prks-playlist-edit-btn');
     if (!btn || btn.dataset.bound === '1') return;
     btn.dataset.bound = '1';
     btn.onclick = () => {
         const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
-        if (ctx && ctx.ui) {
-            const pl = ctx.getEntity ? ctx.getEntity('playlist') : null;
-            const staleId = pl && pl.id != null ? String(pl.id) : '';
-            if (ctx.ui.playlistEditing) {
-                void prksClosePlaylistEdit(ctx);
-                return;
-            } else if (staleId && ctx.ui.playlistStale === staleId) {
-                /* A refused Save showed a held version; Edit opens only on the current one. */
-                void prksReopenStalePlaylistEdit(ctx, staleId);
-                return;
-            } else {
-                ctx.ui.playlistEditing = true;
-            }
-        }
-        updatePanelContent('details');
-        if (typeof prksRefreshPlaylistDetailMain === 'function') prksRefreshPlaylistDetailMain(ctx);
+        prksTogglePlaylistEdit(ctx);
     };
 }
 

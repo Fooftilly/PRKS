@@ -1599,15 +1599,12 @@ export interface MessageParams {
   'playlists.delete.title': never
   'playlists.delete.withItems': { count: number; title: string | number }
   'playlists.detail.add': never
-  'playlists.detail.addHint': never
   'playlists.detail.addVideo': never
   'playlists.detail.added': never
   'playlists.detail.all': never
   'playlists.detail.cancelRename': never
   'playlists.detail.delete': never
   'playlists.detail.description': never
-  'playlists.detail.edit': never
-  'playlists.detail.editHint': never
   'playlists.detail.empty': never
   'playlists.detail.moveDown': never
   'playlists.detail.moveUp': never
@@ -1639,7 +1636,8 @@ export interface MessageParams {
   'playlists.index.fallbackTitle': never
   'playlists.index.itemCount': { count: number }
   'playlists.index.new': never
-  'playlists.index.sub': never
+  'playlists.index.noMatch': never
+  'playlists.index.search': never
   'playlists.index.title': never
   'playlists.index.uiUnavailable': never
   'playlists.index.unavailable': never
