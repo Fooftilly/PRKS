@@ -6,6 +6,7 @@ import PrksIcon from '../../components/PrksIcon.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import { filterNames, indexName } from '../name-filter'
 import { playlistItemCountLabel, playlistTitleText } from './format'
 import { playlistIntentsKey } from './intents'
 import type { PlaylistIndexProjection } from './projection'
@@ -19,13 +20,15 @@ const unavailable = computed(() => props.projection.availability === 'unavailabl
 const items = computed(() => props.projection.items)
 
 const query = ref('')
-const shown = computed(() => {
-  const term = query.value.trim().toLowerCase()
-  return term ? items.value.filter(item => playlistTitleText(item.title).toLowerCase().includes(term)) : items.value
-})
+const rows = computed(() => items.value.map(item => {
+  const title = playlistTitleText(item.title)
+  return { ...item, title, aliases: [], ...indexName(title, []) }
+}))
+const results = computed(() => filterNames(rows.value, query.value))
 
 function openMatch(): void {
-  if (query.value.trim() && shown.value.length === 1) intents?.openPlaylist(shown.value[0].id)
+  const { needle, matches } = results.value
+  if (needle && matches.length === 1) intents?.openPlaylist(matches[0].row.id)
 }
 
 function rowHref(id: string): string {
@@ -56,7 +59,7 @@ function activateRouteLink(event: KeyboardEvent): void {
       <div class="prks-page-header page-header prks-directory-header">
         <div class="page-header__title-row">
           <h2 class="prks-page-title"><PrksIcon name="clapperboard" size="nav" />{{ t('playlists.index.title') }}</h2>
-          <PrksScopeLine v-if="items.length" :shown="shown.length" :total="items.length" :filter="query.trim()" />
+          <PrksScopeLine v-if="items.length" :shown="results.matches.length" :total="items.length" :filter="results.needle" />
         </div>
         <PrksButton
           icon="plus"
@@ -77,9 +80,9 @@ function activateRouteLink(event: KeyboardEvent): void {
         </div>
       </div>
       <div class="list-view playlists-page__list">
-        <template v-if="shown.length">
+        <template v-if="results.matches.length">
           <div
-            v-for="item in shown"
+            v-for="{ row: item } in results.matches"
             :key="item.id"
             class="playlists-page__list-item"
             role="link"
@@ -89,7 +92,7 @@ function activateRouteLink(event: KeyboardEvent): void {
             @keydown.enter.prevent="activateRouteLink"
           >
             <PrksIcon name="clapperboard" size="nav" />
-            <span class="playlists-page__name">{{ playlistTitleText(item.title) }}</span>
+            <span class="playlists-page__name">{{ item.title }}</span>
             <span class="meta-row playlists-page__list-stats">{{ playlistItemCountLabel(item.itemCount) }}</span>
             <PrksIcon name="chevronRight" size="sm" />
           </div>

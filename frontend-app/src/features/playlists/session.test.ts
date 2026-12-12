@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dismissRouteSurface, readRouteSurface } from '../../route-surface/lifecycle'
@@ -77,6 +78,29 @@ const playlist = {
 }
 
 describe('Playlists route surface', () => {
+  it('matches equivalent Unicode titles without changing their display text', async () => {
+    const el = host()
+    const navigate = vi.fn()
+    vi.stubGlobal('prksNavigate', navigate)
+    const title = 'Éditions musicales · Straße · ΟΔΟΣ'
+    presentPlaylistsIndex({
+      owner: owner(),
+      host: el,
+      items: [{ id: 'PL-1', title, description: '', item_count: 1 }],
+      generation: 1,
+    })
+    const search = el.querySelector<HTMLInputElement>('#prks-playlists-search')!
+    for (const term of ['\u00a0 ', 'E\u0301ditions', 'STRASSE', 'σ']) {
+      search.value = term
+      search.dispatchEvent(new Event('input'))
+      await nextTick()
+      expect(el.querySelector('.playlists-page__name')?.textContent, term).toBe(title)
+      search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+      expect(navigate).toHaveBeenCalledTimes(term.trim() ? 1 : 0)
+      navigate.mockClear()
+    }
+  })
+
   it('opens the single matching playlist in the originating pane and ignores stale Edit clicks', async () => {
     const pane = owner('side')
     const el = host()
