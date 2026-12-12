@@ -5816,7 +5816,12 @@ a.tag {
     align-self: stretch;
 }
 
-/* People and Groups keep creation at the right edge in every pane. */
+/* The directory can occupy just one pane of a wide workspace. */
+.prks-people-library,
+.prks-group-library {
+    container: people-directory / inline-size;
+}
+
 .prks-directory-header {
     flex-shrink: 0;
     display: grid;
@@ -5859,7 +5864,7 @@ a.tag {
     display: none;
 }
 
-@container prks-main (min-width: 640px) {
+@container people-directory (min-width: 640px) {
     .prks-directory-header:has(.prks-directory-header__tools) {
         grid-template-columns: minmax(0, 1fr) minmax(16rem, 46%) auto;
     }
@@ -6138,7 +6143,7 @@ a.tag {
     text-decoration: underline;
 }
 
-@container prks-main (max-width: 520px) {
+@container people-directory (max-width: 520px) {
     .prks-people-library .prks-people-list__details {
         padding-inline-start: 0;
     }
