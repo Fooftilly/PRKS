@@ -217,6 +217,7 @@ function onCreate(kind: ArgumentKind): void {
             v-for="item in filtered"
             :key="item.id"
             :item="item"
+            :query="searchQuery"
             :icon-html="rowIconHtml"
           />
         </template>

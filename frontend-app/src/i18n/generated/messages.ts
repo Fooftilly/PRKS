@@ -70,6 +70,8 @@ export interface MessageParams {
   'arguments.index.empty.argument': never
   'arguments.index.empty.stance': never
   'arguments.index.kindTabs': never
+  'arguments.index.matchedSource': { name: string | number }
+  'arguments.index.matchedTarget': { name: string | number }
   'arguments.index.newArgument': never
   'arguments.index.newStance': never
   'arguments.index.noMatch.all': { query: string | number }

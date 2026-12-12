@@ -1,6 +1,8 @@
+import '../../../../frontend/js/research-links.js'
 import { describe, expect, it } from 'vitest'
 import {
   argumentIndexHash,
+  argumentMatch,
   argumentKindUi,
   defaultArgumentVerdict,
   filterArgumentIndexItems,
@@ -35,6 +37,11 @@ describe('Argument index match', () => {
   ]
 
   it('matches name and main text and keeps kind, target, and source matches', () => {
+    expect(argumentMatch(rows[0], 'alien')).toBe('')
+    expect(argumentMatch(rows[0], 'stance')).toBe('')
+    expect(argumentMatch(rows[0], 'materialism')).toBe('Target · Historical materialism')
+    expect(argumentMatch(rows[0], 'manuscripts')).toBe('Source · Economic Manuscripts')
+    expect(argumentMatch(rows[0], 'commodity')).toBe('Labor becomes a commodity')
     expect(matchArgumentIndexItem(rows[0], 'alien')).toBe(true)
     expect(matchArgumentIndexItem(rows[0], 'commodity')).toBe(true)
     expect(matchArgumentIndexItem(rows[0], 'stance')).toBe(true)

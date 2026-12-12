@@ -10,6 +10,8 @@
     "unavailable": "Arguments & Stances not available offline",
     "newArgument": "New Argument",
     "newStance": "New Stance",
+    "matchedTarget": "Target · {{name}}",
+    "matchedSource": "Source · {{name}}",
     "responses_one": "{{count}} response",
     "responses_other": "{{count}} responses",
     "targets_one": "{{count}} target",

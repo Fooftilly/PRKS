@@ -1,3 +1,5 @@
+import { nameFilterKey } from '../name-filter'
+import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import { t, type PlainMessageKey } from '../../i18n'
 import type { ArgumentIndexItem, ArgumentKind, ArgumentKindFilter } from './types'
 
@@ -15,18 +17,19 @@ export function normalizeArgumentSearchQuery(query: string | null | undefined): 
  * No network.
  */
 export function matchArgumentIndexItem(item: ArgumentIndexItem, query: string): boolean {
-  const q = normalizeArgumentSearchQuery(query)
-  if (!q) return true
-  if (String(item.name || '').toLowerCase().includes(q)) return true
-  if (String(item.main_text || '').toLowerCase().includes(q)) return true
-  if (String(item.kind || '').toLowerCase().includes(q)) return true
-  for (const target of item.targets) {
-    if (String(target.name || '').toLowerCase().includes(q)) return true
-  }
-  for (const source of item.sources) {
-    if (String(source.work_title || '').toLowerCase().includes(q)) return true
-  }
-  return false
+  return argumentMatch(item, query) !== undefined
+}
+
+// An empty string means the name or kind already explains the match.
+export function argumentMatch(item: ArgumentIndexItem, query: string): string | undefined {
+  if (!query) return ''
+  const key = nameFilterKey(query)
+  if (!key || nameFilterKey(item.name).includes(key) || nameFilterKey(item.kind).includes(key)) return ''
+  const target = item.targets.find(target => nameFilterKey(target.name).includes(key))
+  if (target) return t('arguments.index.matchedTarget', { name: target.name })
+  const source = item.sources.find(source => nameFilterKey(source.work_title).includes(key))
+  if (source) return t('arguments.index.matchedSource', { name: source.work_title })
+  if (item.main_text) return matchingExcerpt(item.main_text, query) || undefined
 }
 
 export function filterArgumentIndexItems(

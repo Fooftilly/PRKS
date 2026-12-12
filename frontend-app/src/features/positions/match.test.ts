@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { describe, expect, it } from 'vitest'
 import {
   filterPositionIndexItems,
@@ -22,6 +23,11 @@ describe('Position index match', () => {
     expect(filterPositionIndexItems(items, '  ')).toEqual(items)
     const long = `${'word '.repeat(40)}tail`
     const clip = positionDescriptionExcerpt(long)
+    const body = 'Straße '.repeat(50) + 'Fußweg ' + 'extra '.repeat(50)
+    const context = positionDescriptionExcerpt(body, 'FUSSWEG')
+    expect(context).toContain('Fußweg')
+    expect(context.length).toBeLessThanOrEqual(162)
+    expect(positionDescriptionExcerpt(long, 'unrelated')).toBe(clip)
     expect(clip.endsWith('…')).toBe(true)
     expect(clip.length).toBeLessThan(long.length)
   })

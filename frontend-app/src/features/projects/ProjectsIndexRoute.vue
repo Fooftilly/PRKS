@@ -103,7 +103,7 @@ function onCreate(): void {
             :href="projectHref(project.id)"
             :title="project.title"
             :icon-html="rowIconHtml"
-            :meta="projectSummaryMeta(project)"
+            :meta="projectSummaryMeta(project, searchQuery)"
             data-prks-role="project-row"
           />
         </template>

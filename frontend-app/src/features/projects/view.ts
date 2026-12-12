@@ -1,3 +1,5 @@
+import { nameFilterKey } from '../name-filter'
+import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import { t } from '../../i18n'
 import type {
   LinkRole,
@@ -96,7 +98,7 @@ export function linkTargetHref(link: Pick<ProjectLink, 'target'>): string {
 }
 
 /** The counts an index row shows, empty counts left out. */
-export function projectSummaryMeta(project: ProjectSummary): string[] {
+export function projectSummaryMeta(project: ProjectSummary, query = ''): string[] {
   const meta = [projectStateLabel(project.state)]
   if (project.question_count) {
     meta.push(t('projects.index.questions', { count: project.question_count }))
@@ -104,13 +106,17 @@ export function projectSummaryMeta(project: ProjectSummary): string[] {
   }
   if (project.open_problem_count) meta.push(t('projects.index.openProblems', { count: project.open_problem_count }))
   if (project.link_count) meta.push(t('projects.index.links', { count: project.link_count }))
+  if (query && !nameFilterKey(project.title).includes(nameFilterKey(query))) {
+    const excerpt = matchingExcerpt(project.purpose, query)
+    if (excerpt) meta.unshift(excerpt)
+  }
   return meta
 }
 
 export function matchesProject(project: ProjectSummary, query: string): boolean {
-  const needle = normalizeProjectQuery(query).toLocaleLowerCase()
+  const needle = query && nameFilterKey(query)
   if (!needle) return true
-  return [project.title, project.purpose].some((field) => normalizeProjectQuery(field).toLocaleLowerCase().includes(needle))
+  return [project.title, project.purpose].some((field) => nameFilterKey(field).includes(needle))
 }
 
 export function normalizeProjectQuery(query: string): string {

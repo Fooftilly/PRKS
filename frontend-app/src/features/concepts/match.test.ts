@@ -1,5 +1,6 @@
+import '../../../../frontend/js/research-links.js'
 import { describe, expect, it } from 'vitest'
-import { filterConceptIndexItems, matchConceptIndexItem, normalizeConceptSearchQuery } from './match'
+import { filterConceptIndexItems, matchedConceptAlias, matchConceptIndexItem, normalizeConceptSearchQuery } from './match'
 import type { ConceptIndexItem } from './types'
 
 function item(partial: Partial<ConceptIndexItem> & { id: string; name: string }): ConceptIndexItem {
@@ -21,6 +22,10 @@ describe('Concept index search', () => {
       aliases: ['Fairness'],
       parents: [{ id: 'P1', name: 'Ethics' }],
     })
+    expect(matchedConceptAlias(row, 'fair')).toBe('Fairness')
+    expect(matchedConceptAlias(row, 'eth')).toBe('')
+    expect(matchedConceptAlias({ ...row, aliases: ['Éditions'] }, 'E\u0301DITIONS')).toBe('Éditions')
+    expect(matchConceptIndexItem({ ...row, name: 'ΟΔΟΣ' }, 'σ')).toBe(true)
     expect(matchConceptIndexItem(row, 'just')).toBe(true)
     expect(matchConceptIndexItem(row, 'fair')).toBe(true)
     expect(matchConceptIndexItem(row, 'eth')).toBe(true)

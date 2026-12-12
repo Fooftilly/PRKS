@@ -6,12 +6,13 @@ import { positionDescriptionExcerpt } from './match'
 import type { PositionIndexItem } from './types'
 
 const props = defineProps<{
+  query?: string
   item: PositionIndexItem
   iconHtml?: string
 }>()
 
 const href = computed(() => `#/positions/${encodeURIComponent(props.item.id)}`)
-const excerpt = computed(() => positionDescriptionExcerpt(props.item.description))
+const excerpt = computed(() => positionDescriptionExcerpt(props.item.description, props.query))
 const meta = computed(() => (excerpt.value ? [excerpt.value] : []))
 </script>
 
