@@ -588,6 +588,8 @@ Bibliographic identity precedes contextual metadata. The card reads, top to bott
 3. `.work-card__context` — route-specific, lower-emphasis context (added/opened date, search abstract excerpt, Person credit/role). This is what `options.subtitle` renders into; it is never concatenated into `.work-card__meta`.
 4. `.work-card__badges` — Progress status, document type, file size. Status/type stay at the bottom; do not promote them above the title.
 
+In Recently Opened, pair a clock with the localized date and time. In Recently added, pair a calendar-plus icon with the date. Keep these timestamps small and use secondary text for contrast. Allow the date to wrap in narrow lists. Keep the full localized subtitle as the link description, tooltip and visible fallback when the icon is unavailable.
+
 Thumbnails carry a source class (`work-card__thumb--pdf` or `work-card__thumb--video`) from already-known `source_kind`/`file_path` data — no extra request to determine it. PDF thumbnails get a neutral padded frame (`object-fit: contain`, page visually separated from the frame) so a bright page doesn't read as a full-bleed photo in dark mode; video thumbnails stay `object-fit: cover`, full-bleed. Empty/broken thumbnails fall back to a source-appropriate label ("PDF"/"VIDEO"), never a blanket "PDF". Thumbnail `alt` stays empty — the card title is the semantic identity, not the image.
 
 Work cards are navigation surfaces, not control panels: no per-card `…` menu, favorite, quick delete/edit, or status buttons. Clicking the Work link remains the one action; existing bulk-selection behavior is unaffected.

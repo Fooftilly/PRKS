@@ -66,7 +66,12 @@ describe('Recent route bridge', () => {
       expect(actions?.querySelector('[data-prks-work-selection-host]')).toBeTruthy()
     }
     expect(mainHost.querySelector('[data-work-id="main"] .work-card__thumb--empty')).not.toBeNull()
-    expect(mainHost.querySelector('[data-work-id="main"] .work-card__context')?.textContent).toContain('Last opened: ')
+    const stamp = mainHost.querySelector('[data-work-id="main"] .work-card__timestamp')
+    const date = stamp?.querySelector('.work-card__date')?.textContent
+    expect(date).toBeTruthy()
+    expect(stamp?.getAttribute('title')).toBe(`Last opened: ${date}`)
+    expect(stamp?.querySelector('.work-card__date-fallback')?.textContent).toBe(`Last opened: ${date}`)
+    expect(mainHost.querySelector('.work-card__link')?.getAttribute('aria-description')).toBe(`Last opened: ${date}`)
     expect(secondaryHost.querySelector('[data-work-id="side"] .work-card__thumb--empty')).not.toBeNull()
     expect(secondaryHost.querySelector('[data-work-id="side"] .work-card__context')?.textContent).toBe('Last opened: Unknown')
     expect(mainHost.querySelector('[data-work-id="side"]')).toBeNull()

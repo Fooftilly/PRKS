@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { acceptRecentRows, buildRecentProjection, recentOpenedSubtitle } from './projection'
+import { acceptRecentRows, buildRecentProjection, recentOpenedContext } from './projection'
 
 describe('Recent projection', () => {
   it('keeps coordinator order and drops non-rows', () => {
@@ -12,21 +12,22 @@ describe('Recent projection', () => {
     expect(rows.map((row) => row.id)).toEqual(['b', 'a'])
   })
 
-  it('formats the legacy last-opened subtitle', () => {
-    expect(recentOpenedSubtitle('')).toBe('Last opened: Unknown')
-    expect(recentOpenedSubtitle(null)).toBe('Last opened: Unknown')
-    const stamped = recentOpenedSubtitle('2020-01-02T03:04:05.000Z')
-    expect(stamped.startsWith('Last opened: ')).toBe(true)
-    expect(stamped).not.toBe('Last opened: Unknown')
+  it('pairs the clock with the localized time and preserves the text fallback', () => {
+    expect(recentOpenedContext('')).toEqual({ subtitle: 'Last opened: Unknown' })
+    expect(recentOpenedContext(null)).toEqual({ subtitle: 'Last opened: Unknown' })
+    const stamped = recentOpenedContext('2020-01-02T03:04:05.000Z')
+    expect(stamped.timestamp?.icon).toBe('clock')
+    expect(stamped.timestamp?.text).toBeTruthy()
+    expect(stamped.subtitle).toBe(`Last opened: ${stamped.timestamp?.text}`)
   })
 
   it('reads the zoneless server time as UTC in a non-UTC zone', () => {
     vi.stubEnv('TZ', 'Pacific/Kiritimati')
     try {
-      expect(recentOpenedSubtitle('2026-10-15 08:48:10.615')).toBe(
+      expect(recentOpenedContext('2026-10-15 08:48:10.615').subtitle).toBe(
         `Last opened: ${new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(Date.UTC(2026, 9, 15, 8, 48, 10, 615))}`,
       )
-      expect(recentOpenedSubtitle('2026-10-15 08:48:10.615')).not.toBe(
+      expect(recentOpenedContext('2026-10-15 08:48:10.615').subtitle).not.toBe(
         `Last opened: ${new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date('2026-10-15T08:48:10.615'))}`,
       )
     } finally {
