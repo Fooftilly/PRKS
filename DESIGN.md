@@ -640,6 +640,12 @@ Parked tile-capable tabs expose a Split action that calls `prksWorkspaceTileTab(
 
 A focused Secondary tile keeps Close directly on the header. Infrequent pane actions — **Split right**, **Split down**, **Make main**, and **Hide from split** — live in the shared workspace tab menu, opened from the header **Pane actions** (`…`) control or from the tab-strip context menu. Those two entry points use the same action list and handlers; there is no second tile-specific menu. A separate **Hide from split** action parks just that one leaf's logical tab (keeps it open, removes it from the tree) without closing it — distinct from the global **Hide split** button, which parks every leaf but keeps the whole tree intact for **Show split** to restore later.
 
+### Command palette
+
+Keep **Search or jump** as the accessible dialog and input name. Show it once in the empty field. Create, new-tab and split modes retain a visible heading as you type. Clear search sits inside the field and returns focus to it with the first result selected. Close sits outside the field and restores the opener. Tab and Shift+Tab cycle through the dialog controls. Arrow keys and Enter use the existing ordered options.
+
+Show search scopes in two columns with distinct icons. Keep the full query in each scope's accessible name and tooltip. Results and toolbar buttons have at least 44 px of height on narrow and touch screens. The phone footer keeps the current workspace location without the desktop shortcut list.
+
 ### Workspace / tab visual contract
 
 Workspace tabs should feel like application/document tabs, not browser chrome pasted into the page.

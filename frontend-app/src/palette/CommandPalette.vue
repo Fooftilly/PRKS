@@ -68,8 +68,24 @@ function onInputKeydown(event: KeyboardEvent): void {
   window.prksCommandPaletteHandleKey?.(event)
 }
 
-function onScrimClick(): void {
+function clearQuery(): void {
+  window.prksCommandPaletteSetQuery?.('')
+  inputEl.value?.focus()
+}
+
+function closePalette(): void {
   window.prksCloseCommandPalette?.()
+}
+
+function cycleFocus(event: KeyboardEvent): void {
+  const controls = rootEl.value?.querySelectorAll<HTMLElement>('input, button:enabled')
+  if (!controls?.length) return
+  const first = controls[0]
+  const last = controls[controls.length - 1]
+  if (event.target !== (event.shiftKey ? first : last)) return
+  event.preventDefault()
+  const next = event.shiftKey ? last : first
+  next?.focus()
 }
 
 function openBeside(): void {
@@ -139,34 +155,57 @@ watch(
       aria-modal="true"
       aria-labelledby="prks-command-palette-title"
       :hidden="view.open ? undefined : true"
+      @keydown.tab="cycleFocus"
     >
-      <div class="prks-command-palette__scrim" data-palette-dismiss="1" @click="onScrimClick"></div>
+      <div class="prks-command-palette__scrim" data-palette-dismiss="1" @click="closePalette"></div>
       <div class="prks-command-palette__panel">
-        <h2 id="prks-command-palette-title" class="prks-command-palette__title" v-text="view.title"></h2>
-        <div class="prks-command-palette__input-row">
-          <span class="prks-command-palette__input-icon" aria-hidden="true" v-html="iconHtml('search')"></span>
-          <input
-            id="prks-command-palette-input"
-            ref="inputEl"
-            type="text"
-            role="combobox"
-            aria-labelledby="prks-command-palette-title"
-            aria-autocomplete="list"
-            :aria-expanded="view.open ? 'true' : 'false'"
-            aria-controls="prks-command-palette-results"
-            :aria-activedescendant="view.activeDescendant || undefined"
-            autocomplete="off"
-            spellcheck="false"
-            :placeholder="view.placeholder"
-            :value="view.query"
-            @input="onInput"
-            @keydown="onInputKeydown"
+        <h2
+          id="prks-command-palette-title"
+          class="prks-command-palette__title"
+          :class="{ 'prks-sr-only': !view.createMode && view.navigationTarget === 'current' }"
+          v-text="view.title"
+        ></h2>
+        <div class="prks-command-palette__toolbar">
+          <div class="prks-command-palette__input-row">
+            <span class="prks-command-palette__input-icon" aria-hidden="true" v-html="iconHtml('search')"></span>
+            <input
+              id="prks-command-palette-input"
+              ref="inputEl"
+              type="text"
+              role="combobox"
+              aria-labelledby="prks-command-palette-title"
+              aria-autocomplete="list"
+              :aria-expanded="view.open ? 'true' : 'false'"
+              aria-controls="prks-command-palette-results"
+              :aria-activedescendant="view.activeDescendant || undefined"
+              autocomplete="off"
+              spellcheck="false"
+              :placeholder="view.placeholder"
+              :value="view.query"
+              @input="onInput"
+              @keydown="onInputKeydown"
+            />
+            <PrksButton
+              v-if="view.query"
+              variant="ghost"
+              icon="delete"
+              :compact-label="t('common.clearSearch')"
+              data-palette-clear
+              @click="clearQuery"
+            />
+          </div>
+          <PrksButton
+            variant="ghost"
+            icon="x"
+            :compact-label="t('common.action.close')"
+            data-palette-close
+            @click="closePalette"
           />
         </div>
         <div id="prks-command-palette-results" class="prks-command-palette__results" role="listbox">
           <template v-for="row in view.rows" :key="row.index + ':' + row.id">
             <div
-              v-if="row.heading"
+              v-if="row.heading && !(view.createMode && row.section === 'create')"
               class="prks-command-palette__heading"
               role="presentation"
               v-text="row.heading"
@@ -174,14 +213,15 @@ watch(
             <div
               :id="'prks-palette-opt-' + row.index"
               class="prks-command-palette__option"
-              :class="{ 'is-active': row.index === view.activeIndex }"
+              :class="{ 'is-active': row.index === view.activeIndex, 'prks-command-palette__scope': row.shortLabel }"
               role="option"
+              :aria-label="row.shortLabel ? row.label : undefined"
               :aria-selected="row.index === view.activeIndex ? 'true' : 'false'"
               @click="onOptionClick(row.index, $event)"
             >
               <span class="prks-command-palette__option-icon" v-html="iconHtml(row.icon)"></span>
               <span class="prks-command-palette__option-text">
-                <span class="prks-command-palette__option-label" :title="row.label" v-text="row.label"></span>
+                <span class="prks-command-palette__option-label" :title="row.label" v-text="row.shortLabel || row.label"></span>
                 <span v-if="row.subtitle" class="prks-command-palette__sub" v-text="row.subtitle"></span>
               </span>
             </div>
@@ -189,7 +229,9 @@ watch(
         </div>
         <div v-if="view.rows[view.activeIndex]?.canSplit" class="palette-target">
           <span>{{ view.rows[view.activeIndex]?.label }}</span>
-          <PrksButton @click="openBeside">{{ narrow ? t('palette.tabAction') : t('palette.splitAction') }}</PrksButton>
+          <PrksButton :icon="narrow ? 'square-plus' : 'columns-2'" @click="openBeside">
+            {{ narrow ? t('palette.tabAction') : t('palette.splitAction') }}
+          </PrksButton>
         </div>
         <p
           id="prks-command-palette-status"
@@ -202,8 +244,10 @@ watch(
           id="prks-command-palette-hints"
           class="prks-command-palette__hints"
           :hidden="view.showHints ? undefined : true"
-          v-text="view.hints"
-        ></p>
+        >
+          <span class="prks-command-palette__keys" v-text="view.hints"></span>
+          <span class="prks-command-palette__here" v-text="view.orientation"></span>
+        </p>
       </div>
     </div>
   </Teleport>
@@ -219,5 +263,6 @@ watch(
   background: var(--surface-selected);
   overflow-wrap: anywhere;
 }
-.palette-target > span { max-height: 4.5em; overflow: auto; }
+.palette-target > span { min-width: 0; max-height: 4.5em; overflow: auto; font-size: var(--text-sm); }
+.palette-target > button { max-width: 55%; white-space: normal; }
 </style>

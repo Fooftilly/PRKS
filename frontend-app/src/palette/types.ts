@@ -3,6 +3,7 @@ export interface PaletteRowView {
   index: number
   id: string
   label: string
+  shortLabel?: string
   subtitle: string
   icon: string
   section: string
@@ -31,6 +32,7 @@ export interface PaletteView {
   rows: readonly PaletteRowView[]
   status: string
   hints: string
+  orientation?: string
   showHints: boolean
   revision: number
 }

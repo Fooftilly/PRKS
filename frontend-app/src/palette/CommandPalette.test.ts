@@ -1,7 +1,8 @@
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import engineSource from '../../../frontend/js/command-palette.js?raw'
+import { hashFromDefinition } from '../features/search/codec'
 import CommandPalette from './CommandPalette.vue'
 import type { PaletteRowView, PaletteView } from './types'
 
@@ -307,6 +308,7 @@ describe('command palette dialog with the real engine', () => {
 
   afterEach(() => {
     engine.prksCommandPaletteResetForTests?.()
+    vi.unstubAllGlobals()
     for (const wrapper of mounted.splice(0)) wrapper.unmount()
     document.body.innerHTML = ''
   })
@@ -327,6 +329,47 @@ describe('command palette dialog with the real engine', () => {
     document.body.appendChild(button)
     return button
   }
+
+  it('keeps the full query in the search option names and clears back to the first result', async () => {
+    vi.stubGlobal('prksSearchQueryCodec', { hashFromDefinition })
+    const opener = launcher()
+    await openFrom(opener)
+    const input = document.querySelector<HTMLInputElement>('#prks-command-palette-input')!
+    input.value = 'research & notes'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await settleFocus()
+    const scopes = Array.from(document.querySelectorAll<HTMLElement>('[role="option"][aria-label]'))
+    expect(scopes.map((item) => item.textContent?.trim())).toEqual(['All fields', 'Keywords', 'People', 'Publishers'])
+    for (const item of scopes) {
+      expect(item.getAttribute('aria-label')).toContain(input.value)
+    }
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))
+    await settleFocus()
+    expect(window.prksCommandPaletteView?.().activeIndex).toBeGreaterThan(0)
+    const clear = document.querySelector<HTMLButtonElement>('[data-palette-clear]')!
+    clear.focus()
+    clear.click()
+    await settleFocus()
+    expect(document.querySelector('[data-palette-clear]')).toBeNull()
+    expect(input.value).toBe('')
+    expect(document.activeElement).toBe(input)
+    expect(input.getAttribute('aria-activedescendant')).toBe('prks-palette-opt-0')
+    expect(engine.prksCommandPaletteIsOpen?.()).toBe(true)
+    document.querySelector<HTMLButtonElement>('[data-palette-close]')!.click()
+    await nextTick()
+    expect(engine.prksCommandPaletteIsOpen?.()).toBe(false)
+    expect(document.activeElement).toBe(opener)
+  })
+
+  it('keeps keyboard focus in the palette at either end of the toolbar', async () => {
+    await openFrom(launcher())
+    const input = document.querySelector<HTMLInputElement>('#prks-command-palette-input')!
+    const close = document.querySelector<HTMLButtonElement>('[data-palette-close]')!
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true }))
+    expect(document.activeElement).toBe(close)
+    close.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+    expect(document.activeElement).toBe(input)
+  })
 
   it('Escape on the input closes through the engine and restores the opener', async () => {
     const opener = launcher()
