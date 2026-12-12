@@ -1990,13 +1990,11 @@ export interface MessageParams {
   'savedViews.searchOrJump': never
   'savedViews.title': never
   'savedViews.tryAgain': never
-  'search.all': never
   'search.allLabel': never
   'search.allPlaceholder': never
   'search.author': never
   'search.authorLabel': never
   'search.authorPlaceholder': never
-  'search.keywords': never
   'search.keywordsLabel': never
   'search.keywordsPlaceholder': never
   'search.noResults': never
