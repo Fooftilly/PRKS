@@ -75,12 +75,15 @@ export interface MessageParams {
   'arguments.index.noMatch.all': { query: string | number }
   'arguments.index.noMatch.argument': { query: string | number }
   'arguments.index.noMatch.stance': { query: string | number }
+  'arguments.index.responses': { count: number }
   'arguments.index.scope.all': never
   'arguments.index.scope.argument': never
   'arguments.index.scope.stance': never
   'arguments.index.search': never
+  'arguments.index.sources': { count: number }
   'arguments.index.tabArguments': never
   'arguments.index.tabStances': never
+  'arguments.index.targets': { count: number }
   'arguments.index.title': never
   'arguments.index.unavailable': never
   'arguments.kind.argument': never

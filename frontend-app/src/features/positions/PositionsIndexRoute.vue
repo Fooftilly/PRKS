@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { computed, inject, ref } from 'vue'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
@@ -20,7 +21,6 @@ const intents = inject(positionIntentsKey)
 const unavailable = computed(() => props.projection.availability === 'unavailable')
 const rootEl = ref<HTMLElement | null>(null)
 const titleIconHost = ref<HTMLElement | null>(null)
-const searchInput = ref<HTMLInputElement | null>(null)
 const {
   searchQuery,
   filtered,
@@ -31,9 +31,9 @@ const {
   rowIconHtml,
   scopeLine,
   clearSearch,
+  openSingleMatch,
 } = useResearchIndexList({
   icon: 'flag',
-  scopeLabel: computed(() => t('positions.index.title')),
   filter: filterPositionIndexItems,
   normalizeQuery: normalizePositionSearchQuery,
   items: computed(() => props.projection.items),
@@ -41,7 +41,6 @@ const {
   generation: computed(() => props.projection.generation),
   rootEl,
   titleIconHost,
-  searchInput,
 })
 
 function onCreate(): void {
@@ -50,7 +49,7 @@ function onCreate(): void {
 </script>
 
 <template>
-  <div ref="rootEl" data-prks-positions-index-view>
+  <div ref="rootEl" class="prks-research-directory" data-prks-positions-index-view>
     <template v-if="unavailable">
       <div class="prks-page-header page-header">
         <h2 class="prks-page-title">{{ t('positions.index.unavailable') }}</h2>
@@ -60,31 +59,26 @@ function onCreate(): void {
       </PrksInlineMessage>
     </template>
     <template v-else>
-      <div class="prks-page-header page-header">
+      <div class="prks-page-header page-header prks-directory-header">
         <div class="page-header__title-row">
           <h2 class="prks-page-title">
             <span ref="titleIconHost" aria-hidden="true"></span>
             {{ t('positions.index.title') }}
           </h2>
-          <div class="page-header__actions">
-            <PrksButton icon="plus" id="prks-position-new" :data-prks-role="MUTATION_ROLE" @click="onCreate">
-              {{ t('positions.index.new') }}
-            </PrksButton>
-          </div>
+          <PrksScopeLine v-if="showToolbar" v-bind="scopeLine" />
         </div>
-        <PrksScopeLine v-bind="scopeLine" />
-      </div>
-      <div v-if="showToolbar" class="prks-toolbar prks-research-index__toolbar">
-        <input
-          id="prks-position-search"
-          ref="searchInput"
-          v-model="searchQuery"
-          type="search"
-          class="prks-input"
-          autocomplete="off"
-          :placeholder="t('positions.index.search')"
-          :aria-label="t('positions.index.search')"
-        >
+        <div class="page-header__actions">
+          <PrksButton icon="plus" :compact-label="t('positions.index.new')" :variant="showToolbar ? 'primary' : 'secondary'" id="prks-position-new" :data-prks-role="MUTATION_ROLE" @click="onCreate" />
+        </div>
+        <div v-if="showToolbar" class="prks-directory-header__tools">
+          <PrksNameFilter
+            v-model="searchQuery"
+            input-id="prks-position-search"
+            :placeholder="t('positions.index.search')"
+            :label="t('positions.index.search')"
+            @submit="openSingleMatch"
+          />
+        </div>
       </div>
       <div id="prks-position-rows" class="list-view prks-research-index">
         <template v-if="filtered.length">

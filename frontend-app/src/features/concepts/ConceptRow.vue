@@ -30,6 +30,6 @@ const notesLabel = computed(() => {
     :href="href"
     :title="item.name || t('common.kind.concept')"
     :icon-html="iconHtml"
-    :meta="[parentLabel, subsLabel, notesLabel]"
+    :meta="[parentLabel, item.subconcept_count ? subsLabel : '', item.mention_count ? notesLabel : ''].filter(Boolean)"
   />
 </template>
