@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
+import PrksWorkBrowseHeader from '../../components/PrksWorkBrowseHeader.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksState from '../../components/PrksState.vue'
@@ -26,44 +27,23 @@ const collectionClass = computed(() => {
   return typeof fn === 'function' ? fn() : 'card-grid'
 })
 
-const modeHost = ref<HTMLElement | null>(null)
 const collectionEl = ref<HTMLElement | null>(null)
 
 useWorkCardCollection(collectionEl, {
   source: () =>
     workCardCollectionFingerprint(visible.value, { suppressThumbnail: offlineCached.value }),
 })
-
-function paintMode(): void {
-  const host = modeHost.value
-  if (!host) return
-  const html = window.prksWorkBrowseModeToggleHtml?.('prks-work-browse-mode-progress') ?? ''
-  host.innerHTML = html
-  window.prksBindWorkBrowseMode?.(host.parentElement)
-}
-
-onMounted(() => {
-  paintMode()
-})
-
-watch(
-  () => props.snapshot.generation,
-  () => {
-    paintMode()
-  },
-  { flush: 'post' },
-)
 </script>
 
 <template>
-  <div class="prks-page-header page-header page-header--split" data-prks-progress-view>
-    <div class="page-header__title-row">
-      <h2 class="prks-page-title">{{ title }}</h2>
-      <!-- display:contents keeps the shared browse-mode control a title-row child. -->
-      <div ref="modeHost" data-prks-progress-mode-host style="display: contents"></div>
-    </div>
+  <PrksWorkBrowseHeader
+    data-prks-progress-view
+    mode-id="prks-work-browse-mode-progress"
+    :generation="snapshot.generation"
+  >
+    <h2 class="prks-page-title">{{ title }}</h2>
     <PrksScopeLine :text="countLabel" />
-  </div>
+  </PrksWorkBrowseHeader>
   <div v-if="visible.length" ref="collectionEl" :class="collectionClass">
     <PrksWorkCard
       v-for="work in visible"

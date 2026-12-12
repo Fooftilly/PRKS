@@ -200,7 +200,28 @@ class BrowseOfflineTests(unittest.TestCase):
         collector = PageCollector(page, server.origin)
         self.addCleanup(collector.assert_clean)
         page.goto(server.origin + "/#/progress?status=In%20Progress", wait_until="domcontentloaded")
-        page.locator(".prks-work-select-btn:visible").first.tap()
+        controls = page.locator(".prks-tile--main .prks-work-browse-header .page-header__actions")
+        select = controls.locator(".prks-work-select-btn")
+        select.wait_for()
+        buttons = controls.locator("button:visible")
+        self.assertEqual(buttons.count(), 3)
+        self.assertTrue(buttons.evaluate_all("""items => {
+            const boxes = items.map(b => b.getBoundingClientRect())
+            return boxes.every(b => b.width >= 44 && b.height >= 44 &&
+                Math.abs(b.top - boxes[0].top) <= 2 && b.right <= innerWidth)
+        }"""))
+        controls.locator('[data-value="List"]').tap()
+        page.locator(".prks-tile--main .work-browse-collection--list").wait_for()
+        active_list = controls.locator('[data-value="List"][aria-checked="true"]')
+        active_list.wait_for()
+        active_list.locator("svg").wait_for()
+        self.assertTrue(controls.evaluate("""group => {
+            const weight = checked => parseFloat(getComputedStyle(
+                group.querySelector('[aria-checked="' + checked + '"] svg')
+            ).strokeWidth)
+            return weight(true) > weight(false)
+        }"""))
+        select.tap()
         page.locator(".work-card__checkbox:visible").first.check()
         bar = page.locator("#prks-bulk-toolbar")
         self.assertTrue(bar.locator("[data-bulk-number]").is_visible())
@@ -300,6 +321,7 @@ class BrowseOfflineTests(unittest.TestCase):
 
     def test_types_and_type_detail_render_offline_from_one_cache(self):
         server, page, context, _c = self.start()
+        page.set_viewport_size({"width": 320, "height": 720})
         # Visiting Types alone must warm the same catalog Type detail uses.
         self.types(page)
         o._wait_list_cached(page, 'works-browse:index')
@@ -307,7 +329,11 @@ class BrowseOfflineTests(unittest.TestCase):
         self.types(page)
         o._wait_offline_banner(page)
         self.assertIn('File types', o._content_text(page))
-        self.type_detail(page, 'book')
+        book = page.locator('.prks-tile--main a[href="#/types/book"]')
+        book.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_selector(".prks-tile--main [data-prks-types-detail]")
+        self.assertEqual(page.evaluate("location.hash"), "#/types/book")
         o._wait_offline_banner(page)
         detail = o._content_text(page)
         self.assertIn(WORK_A_TITLE, detail)
