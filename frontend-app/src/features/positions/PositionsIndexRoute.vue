@@ -7,7 +7,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { useResearchIndexList } from '../../research-index/useResearchIndexList'
 import { positionIntentsKey } from './intents'
-import { filterPositionIndexItems, normalizePositionSearchQuery } from './match'
+import { filterPositionIndexItems } from './match'
 import PositionRow from './PositionRow.vue'
 import type { PositionIndexProjection } from './projection'
 
@@ -35,7 +35,6 @@ const {
 } = useResearchIndexList({
   icon: 'flag',
   filter: filterPositionIndexItems,
-  normalizeQuery: normalizePositionSearchQuery,
   items: computed(() => props.projection.items),
   unavailable,
   generation: computed(() => props.projection.generation),

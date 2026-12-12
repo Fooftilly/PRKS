@@ -3,7 +3,7 @@ import { formatters, t } from '../i18n'
 export type ScopeLineOptions = {
   shown?: number | null
   total?: number | null
-  filter?: string | null
+  filter?: string | boolean | null
   label?: string | null
   unavailable?: boolean
   unavailableText?: string
@@ -15,7 +15,8 @@ export function scopeLineParts(options: ScopeLineOptions): string[] {
   const label = options.label != null ? String(options.label).trim() : ''
   const totalKnown = options.total != null && Number.isFinite(Number(options.total))
   const shownKnown = options.shown != null && Number.isFinite(Number(options.shown))
-  const filterOn = !!(options.filter && String(options.filter).trim())
+  // A caller with its own whitespace rules can supply the active state directly.
+  const filterOn = typeof options.filter === 'boolean' ? options.filter : !!options.filter?.trim()
 
   if (shownKnown && totalKnown && filterOn) {
     parts.push(t('components.scopeLine.matching', { shown: Number(options.shown), total: Number(options.total) }))
