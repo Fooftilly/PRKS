@@ -138,9 +138,9 @@
         sheet.innerHTML =
             '<div class="prks-bulk-sheet__scrim" data-bulk-cancel="1"></div>' +
             '<div class="prks-bulk-sheet__panel">' +
-            '<h3 class="prks-bulk-sheet__title" id="prks-bulk-sheet-title"></h3>' +
+            '<h3 class="prks-bulk-sheet__title" tabindex="-1" id="prks-bulk-sheet-title"></h3>' +
             '<div class="prks-bulk-sheet__body"></div>' +
-            '<p class="prks-bulk-sheet__confirm"></p>' +
+            '<p class="prks-bulk-sheet__confirm" role="status"></p>' +
             '<p class="prks-bulk-sheet__error" role="alert"></p>' +
             '<div class="prks-bulk-sheet__actions">' +
             '<button type="button" class="prks-btn prks-btn--secondary" data-bulk-cancel="1">' + esc(T('common.action.cancel')) + '</button>' +
@@ -351,11 +351,26 @@
         syncCountUi();
     }
 
+    function dismissSheet() {
+        const opener = document.querySelector(
+            '#prks-bulk-toolbar [data-bulk-open="' + cssEscape(state.sheetKind) + '"]'
+        );
+        closeSheet();
+        if (opener) opener.focus();
+    }
+
     function closeSheet() {
         const sheet = document.getElementById('prks-bulk-sheet');
         if (sheet) {
             sheet.classList.add('hidden');
             sheet.setAttribute('aria-hidden', 'true');
+            const cancel = sheet.querySelector('button[data-bulk-cancel]');
+            if (cancel) cancel.disabled = false;
+            const body = sheet.querySelector('.prks-bulk-sheet__body');
+            if (body) {
+                body.inert = false;
+                body.textContent = '';
+            }
         }
         state.sheetKind = null;
         state.catalogueReady = false;
@@ -456,13 +471,27 @@
 
     function onKeydownCapture(e) {
         if (!state.active) return;
+        if (state.sheetKind && e.key === 'Tab') {
+            const sheet = document.getElementById('prks-bulk-sheet');
+            if (!sheet || (root.prksAnyModalOpen && root.prksAnyModalOpen())) return;
+            const controls = Array.from(sheet.querySelectorAll('input:enabled, button:enabled'))
+                .filter(el => !el.closest('[inert]') && el.getClientRects().length);
+            const first = controls[0];
+            const last = controls[controls.length - 1];
+            if (!first || !controls.includes(e.target) || e.target === (e.shiftKey ? first : last)) {
+                e.preventDefault();
+                const next = e.shiftKey ? last : first;
+                if (next) next.focus();
+            }
+            return;
+        }
         if (e.key === 'Escape') {
             if (typeof root.prksAnyModalOpen === 'function' && root.prksAnyModalOpen()) return;
             e.preventDefault();
             e.stopPropagation();
             if (state.sheetKind) {
                 if (state.submitting) return;
-                closeSheet();
+                dismissSheet();
                 syncCountUi();
                 return;
             }
@@ -624,7 +653,7 @@
     function renderStatusBody() {
         const values = statusValues();
         let html =
-            '<div class="prks-segmented-wrap prks-segmented-wrap--status-row"><div class="prks-segmented prks-segmented--status prks-segmented--single-row" role="radiogroup" aria-label="' + esc(T('bulk.fileStatus')) + '">';
+            '<div class="prks-segmented-wrap prks-segmented-wrap--status-row"><div class="prks-segmented prks-segmented--status prks-segmented--single-row" role="group" aria-label="' + esc(T('bulk.fileStatus')) + '">';
         values.forEach((v) => {
             const icon =
                 typeof root.prksProgressStatusIconHtml === 'function'
@@ -633,7 +662,7 @@
             html +=
                 '<button type="button" class="prks-segmented__btn" data-value="' +
                 esc(v) +
-                '" aria-pressed="false" role="radio">' +
+                '" aria-pressed="false">' +
                 (icon ? '<span class="prks-segmented__btn-icon">' + icon + '</span>' : '') +
                 '<span class="prks-segmented__btn-label">' +
                 esc(statusLabel(v)) +
@@ -659,11 +688,93 @@
             .sort((a, b) => String(a.label).localeCompare(String(b.label), undefined, { sensitivity: 'base' }));
     }
 
+    function choiceSearch(folders) {
+        const label = esc(T(folders ? 'folders.library.searchFolders' : 'tags.searchTags'));
+        const icon = typeof root.prksTagSearchIconHtml === 'function' ? root.prksTagSearchIconHtml() : '';
+        return '<div class="tag-add-shell tag-add-shell--flush prks-bulk-search">' +
+            '<div class="tag-add-shell__field">' + icon +
+            '<input type="search" class="tag-add-shell__input" data-bulk-search maxlength="300" autocomplete="off" ' +
+            'aria-label="' + label + '" placeholder="' + label + '">' +
+            '<button type="button" class="tag-add-shell__clear" aria-label="' + esc(T('common.clearSearch')) +
+            '" data-bulk-reset hidden>&times;</button></div></div>' +
+            '<div class="prks-bulk-results"><span role="status" data-bulk-results></span>' +
+            (folders ? '' : '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-review></button>') +
+            '</div>';
+    }
+
+    // The catalog belongs to this opening only. Keep the original inputs so
+    // selected tags survive a new query and the existing payload stays authoritative.
+    function bindChoiceSearch(parts, folders) {
+        const body = parts.body;
+        const search = body.querySelector('[data-bulk-search]');
+        if (!search) return;
+        const reset = body.querySelector('[data-bulk-reset]');
+        const review = body.querySelector('[data-bulk-review]');
+        const results = body.querySelector('[data-bulk-results]');
+        const list = body.querySelector('.prks-bulk-choice-list');
+        const choices = Array.from(list.querySelectorAll('label'), label => ({
+            label, input: label.querySelector('input'), text: label.textContent.toLocaleLowerCase(),
+        }));
+        let selectedOnly = false;
+
+        function filter() {
+            const query = search.value.trim().toLocaleLowerCase();
+            const hasTags = review && choices.some(choice => choice.input.checked);
+            if (!hasTags) selectedOnly = false;
+            let matches = 0;
+            for (const { label, input, text } of choices) {
+                const unfile = folders && input.value === '';
+                const shown = selectedOnly ? input.checked : !query || (!unfile && text.includes(query));
+                label.hidden = !shown;
+                // A hidden destination must never remain actionable.
+                if (folders && !shown) input.checked = false;
+                if (shown && !unfile) matches++;
+            }
+            reset.hidden = !search.value;
+            if (review) {
+                review.disabled = !hasTags;
+                review.textContent = T(selectedOnly ? 'bulk.showAll' : 'bulk.showSelected');
+            }
+            results.textContent = matches
+                ? T(folders ? 'bulk.folderCount' : 'bulk.tagCount', { count: matches })
+                : T(folders ? 'folders.tree.noMatch' : 'bulk.noTagMatches');
+            updateSheetConfirm();
+        }
+
+        function showMatches() {
+            selectedOnly = false;
+            list.scrollTop = 0;
+            filter();
+        }
+        search.addEventListener('input', showMatches);
+        reset.addEventListener('click', () => {
+            search.value = '';
+            showMatches();
+            search.focus();
+        });
+        if (review) {
+            review.addEventListener('click', () => {
+                selectedOnly = !selectedOnly;
+                search.value = '';
+                list.scrollTop = 0;
+                filter();
+            });
+            list.addEventListener('change', event => {
+                const focused = event.target === document.activeElement;
+                filter();
+                // Unchecking a reviewed tag hides its row. Keep keyboard focus in the list.
+                if (selectedOnly && focused) list.querySelector('input:checked').focus();
+            });
+        }
+        filter();
+        if (document.activeElement === parts.title && root.matchMedia?.('(pointer: fine)').matches) search.focus();
+    }
+
     function renderFolderBody(folders) {
         const rows = flattenFolders(folders);
         let html =
             '<label class="prks-bulk-choice"><input type="radio" name="prks-bulk-folder" value="">' +
-            '<span class="prks-bulk-folder-label">No folder</span></label>';
+            '<span class="prks-bulk-folder-label">' + esc(T('bulk.noFolder')) + '</span></label>';
         rows.forEach((f) => {
             html +=
                 '<label class="prks-bulk-choice"><input type="radio" name="prks-bulk-folder" value="' +
@@ -672,7 +783,7 @@
                 esc(f.label) +
                 '</span></label>';
         });
-        return '<div class="prks-bulk-choice-list">' + html + '</div>';
+        return (rows.length ? choiceSearch(true) : '') + '<div class="prks-bulk-choice-list">' + html + '</div>';
     }
 
     function renderTagsBody(tags) {
@@ -681,15 +792,14 @@
             String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' })
         );
         let html =
-            '<div class="prks-segmented-wrap prks-segmented-wrap--compact"><div class="prks-segmented prks-segmented--normal" role="radiogroup" aria-label="Tag operation">' +
-            '<button type="button" class="prks-segmented__btn prks-segmented__btn--active" data-tag-op="add" aria-pressed="true">Add selected tags</button>' +
-            '<button type="button" class="prks-segmented__btn" data-tag-op="remove" aria-pressed="false">Remove selected tags</button>' +
-            '</div></div>';
+            '<div class="prks-segmented prks-segmented--normal prks-bulk-tag-op" role="group" aria-label="' + esc(T('bulk.tagOperation')) + '">' +
+            '<button type="button" class="prks-segmented__btn prks-segmented__btn--active" data-tag-op="add" aria-pressed="true">' + esc(T('bulk.addTags')) + '</button>' +
+            '<button type="button" class="prks-segmented__btn" data-tag-op="remove" aria-pressed="false">' + esc(T('bulk.removeTags')) + '</button>' +
+            '</div>';
         if (!list.length) {
-            html += '<p class="meta-row">No tags in the library yet. Create tags from the Tags page.</p>';
-            return html;
+            return '<p class="meta-row">' + esc(T('bulk.emptyTags')) + '</p>';
         }
-        html += '<div class="prks-bulk-choice-list">';
+        html += choiceSearch(false) + '<div class="prks-bulk-choice-list">';
         list.forEach((t) => {
             html +=
                 '<label class="prks-bulk-choice"><input type="checkbox" name="prks-bulk-tag" value="' +
@@ -778,22 +888,24 @@
         parts.sheet.classList.remove('hidden');
         parts.sheet.setAttribute('aria-hidden', 'false');
         if (kind === 'cite') {
-            const n = state.ids.size;
-            parts.title.textContent = T('bulk.cite.title', { files: filesText(n) });
+            parts.title.textContent = T('bulk.cite.title', { files: filesText(state.ids.size) });
             parts.body.innerHTML = renderCiteBody();
             if (parts.apply) parts.apply.hidden = true;
             parts.confirm.textContent = '';
+            if (parts.title.focus) parts.title.focus();
             return;
         }
         if (parts.apply) parts.apply.hidden = false;
         if (kind === 'status') {
             parts.title.textContent = T('bulk.setProgress');
             parts.body.innerHTML = renderStatusBody();
+            if (parts.title.focus) parts.title.focus();
         } else if (kind === 'folder' || kind === 'tags') {
             const folders = kind === 'folder';
             parts.title.textContent = T(folders ? 'bulk.moveToFolder' : 'bulk.tags');
             parts.body.innerHTML = '<p class="meta-row">' + esc(T(folders ? 'bulk.load.folders' : 'bulk.load.tags')) + '</p>';
             updateSheetConfirm();
+            if (parts.title.focus) parts.title.focus();
             let result;
             try {
                 const fn = kind === 'folder' ? root.fetchFolders : root.fetchTags;
@@ -819,7 +931,8 @@
                 ? '<p class="meta-row">' + esc(T(folders ? 'bulk.load.cachedFolders' : 'bulk.load.cachedTags')) + '</p>'
                 : '';
             parts.body.innerHTML = note +
-                (kind === 'folder' ? renderFolderBody(result.rows) : renderTagsBody(result.rows));
+                (folders ? renderFolderBody(result.rows) : renderTagsBody(result.rows));
+            bindChoiceSearch(parts, folders);
         }
         if (typeof root.prksRefreshIcons === 'function') root.prksRefreshIcons(parts.sheet);
         updateSheetConfirm();
@@ -830,7 +943,7 @@
         if (!t || !t.closest) return;
         if (t.closest('[data-bulk-cancel]')) {
             if (state.submitting) return;
-            closeSheet();
+            dismissSheet();
             return;
         }
         const retry = t.closest('[data-bulk-retry]');
@@ -883,7 +996,7 @@
         if (!state.sheetKind) return;
         const t = e.target;
         if (!t) return;
-        if (t.name === 'prks-bulk-folder' || t.name === 'prks-bulk-tag') updateSheetConfirm();
+        if (t.name === 'prks-bulk-folder') updateSheetConfirm();
     }
 
     function buildPayload() {
@@ -915,14 +1028,13 @@
     function setSubmitting(on) {
         state.submitting = !!on;
         const parts = sheetParts();
+        if (parts.body) parts.body.inert = !!on;
         if (parts.apply) {
             parts.apply.disabled = on || !canApplySheet();
             parts.apply.textContent = on ? T('common.status.working') : applyIdleLabel();
         }
-        const cancels = document.querySelectorAll('#prks-bulk-sheet [data-bulk-cancel]');
-        cancels.forEach((el) => {
-            if (el.tagName === 'BUTTON') el.disabled = !!on;
-        });
+        const cancel = parts.sheet && parts.sheet.querySelector('button[data-bulk-cancel]');
+        if (cancel) cancel.disabled = !!on;
         syncCountUi();
     }
 

@@ -83,6 +83,7 @@ export interface MessageParams {
   'arguments.kind.position': never
   'arguments.kind.stance': never
   'arguments.kind.work': never
+  'bulk.addTags': never
   'bulk.apply': never
   'bulk.cite.bibFile': never
   'bulk.cite.bibtex': never
@@ -109,10 +110,12 @@ export interface MessageParams {
   'bulk.confirm.removeTags': { files: string | number; tags: string | number }
   'bulk.confirm.status': { files: string | number; status: string | number }
   'bulk.confirm.tagsUnavailable': never
+  'bulk.emptyTags': never
   'bulk.exit': never
   'bulk.fileStatus': never
   'bulk.files': { count: number }
   'bulk.folder': never
+  'bulk.folderCount': { count: number }
   'bulk.load.cachedFolders': never
   'bulk.load.cachedTags': never
   'bulk.load.folders': never
@@ -123,15 +126,21 @@ export interface MessageParams {
   'bulk.load.tagsFailed': never
   'bulk.markStatus': { files: string | number; status: string | number }
   'bulk.moveToFolder': never
+  'bulk.noFolder': never
+  'bulk.noTagMatches': never
+  'bulk.removeTags': never
   'bulk.select': never
   'bulk.selectAll': never
   'bulk.selectCard': { title: string | number }
   'bulk.selected': { count: number }
   'bulk.setProgress': never
   'bulk.setStatusFor': { files: string | number }
+  'bulk.showAll': never
+  'bulk.showSelected': never
   'bulk.status': never
   'bulk.tag': never
   'bulk.tagCount': { count: number }
+  'bulk.tagOperation': never
   'bulk.tags': never
   'bulk.toolbar': never
   'bulk.updateFailed': never

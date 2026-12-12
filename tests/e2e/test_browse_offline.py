@@ -15,6 +15,8 @@ from urllib.parse import urlparse
 
 from tests.e2e import test_offline as o
 from tests.e2e.fixtures import (
+    FOLDER_PARENT_TITLE,
+    FOLDER_TAG_NAME,
     WORK_A_TITLE,
     WORK_B_TITLE,
     seed_folders_library,
@@ -172,6 +174,46 @@ class BrowseOfflineTests(unittest.TestCase):
         return seen
 
     # ---- cached rendering ---------------------------------------------------
+
+    def test_bulk_choice_search_uses_cached_paths_and_keeps_checked_tags(self):
+        server, page, context, _c = self.start()
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.evaluate("() => fetchTags({requireAvailable: true})")
+        self.progress(page)
+        page.locator(".prks-work-select-btn:visible").first.click()
+        page.locator(".work-card__checkbox:visible").first.check()
+        self.offline(page, context)
+        panel = page.locator("#prks-bulk-sheet")
+        search = panel.get_by_role("searchbox")
+        apply = panel.locator("[data-bulk-apply]")
+        folder_button = page.locator('[data-bulk-open="folder"]')
+        folder_button.click()
+        search.wait_for()
+        seen = self.all_paths(page)
+        search.fill(FOLDER_PARENT_TITLE)
+        child = panel.locator(f'input[value="{server.ids["folder_child"]}"]')
+        child.check()
+        self.assertTrue(apply.is_enabled())
+        search.fill("unknown destination")
+        self.assertFalse(child.is_checked())
+        self.assertTrue(apply.is_disabled())
+        panel.get_by_role("button", name="Clear search").click()
+        self.assertTrue(search.evaluate("el => el === document.activeElement"))
+        page.keyboard.press("Escape")
+        self.assertTrue(folder_button.evaluate("el => el === document.activeElement"))
+        self.assertNotIn("/api/folders", seen)
+
+        page.locator('[data-bulk-open="tags"]').click()
+        tag = panel.get_by_role("checkbox", name=FOLDER_TAG_NAME)
+        tag.check()
+        seen.clear()
+        search.fill("unrelated")
+        self.assertFalse(tag.is_visible())
+        panel.get_by_role("button", name="Show selected").click()
+        self.assertTrue(tag.is_checked())
+        self.assertTrue(apply.is_enabled())
+        self.assertNotIn("/api/tags", seen)
+        self.assertNotIn("/api/works/bulk", seen)
 
     def test_progress_renders_offline_from_the_cached_catalog(self):
         server, page, context, _c = self.start()

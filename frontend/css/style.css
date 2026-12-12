@@ -13686,7 +13686,7 @@ body.prks-bulk-selection-active #main-content {
 
 .prks-bulk-sheet:not(.hidden) {
     display: flex !important;
-    align-items: flex-end;
+    align-items: center;
     justify-content: center;
 }
 
@@ -13700,9 +13700,11 @@ body.prks-bulk-selection-active #main-content {
     position: relative;
     z-index: 1;
     width: 100%;
-    max-width: 480px;
-    max-height: min(80vh, 640px);
+    max-width: 32rem;
+    max-height: min(44rem, 100dvh - 2 * var(--space-xl));
     overflow: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
@@ -13713,6 +13715,15 @@ body.prks-bulk-selection-active #main-content {
     margin: 0 0 var(--space-md);
     font-size: var(--text-xl);
     font-weight: 600;
+}
+
+.prks-bulk-sheet__title:focus {
+    outline: none;
+}
+
+.prks-bulk-sheet__confirm:empty,
+.prks-bulk-sheet__error:empty {
+    display: none;
 }
 
 .prks-bulk-sheet__confirm {
@@ -13730,25 +13741,99 @@ body.prks-bulk-selection-active #main-content {
 
 .prks-bulk-sheet__actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--space-sm);
+    margin-top: var(--space-md);
+}
+
+.prks-bulk-sheet__actions .prks-btn {
+    max-width: 100%;
+    white-space: normal;
+}
+
+.prks-bulk-tag-op {
+    display: flex;
+    margin-bottom: var(--space-md);
+}
+
+.prks-bulk-tag-op .prks-segmented__btn {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: var(--control-height-lg);
+    padding: var(--space-sm);
+    white-space: normal;
+}
+
+.prks-bulk-search input::-webkit-search-cancel-button {
+    display: none;
+}
+
+.prks-bulk-search .tag-add-shell__clear {
+    width: 40px;
+    height: 40px;
+}
+
+.prks-bulk-results {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-xs);
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+    margin: var(--space-sm) 0;
 }
 
 .prks-bulk-choice-list {
     display: flex;
     flex-direction: column;
-    gap: var(--space-xs);
-    max-height: 40vh;
+    max-height: min(36dvh, 20rem);
     overflow: auto;
+    overscroll-behavior: contain;
+    border-block: 1px solid var(--border);
+}
+
+/* Keep the search field still as a long catalog narrows to a few hits. */
+.prks-bulk-choice-list:has(> :nth-child(6)) {
+    height: min(32dvh, 17rem);
+}
+
+.prks-bulk-sheet .prks-segmented--status .prks-segmented__btn {
+    flex: 1 1 7.5rem;
+    min-height: 44px;
+    white-space: normal;
+    overflow-wrap: normal;
 }
 
 .prks-bulk-choice {
     display: flex;
+    flex: none;
     align-items: center;
-    gap: var(--space-sm);
-    padding: 8px 6px;
+    gap: var(--space-md);
+    min-height: 44px;
+    padding: var(--space-sm);
     cursor: pointer;
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
+}
+
+.prks-bulk-choice[hidden] {
+    display: none;
+}
+
+.prks-bulk-choice:hover {
+    background: var(--surface-muted);
+}
+
+.prks-bulk-choice:has(input:checked) {
+    background: var(--surface-selected);
+    color: var(--text-primary);
+    font-weight: var(--weight-semibold);
+}
+
+.prks-bulk-choice:has(input:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
 }
 
 .prks-bulk-choice input {
@@ -13801,19 +13886,22 @@ body.prks-bulk-selection-active #main-content {
         overflow-wrap: anywhere;
     }
 
+    .prks-bulk-sheet {
+        padding: var(--space-sm);
+        padding-bottom: max(var(--space-sm), env(safe-area-inset-bottom));
+    }
+
+    .prks-bulk-sheet:not(.hidden) {
+        align-items: flex-end;
+    }
+
     .prks-bulk-sheet__panel {
         padding: var(--space-lg);
+        max-height: 100%;
     }
 
-    .prks-bulk-sheet .prks-segmented--status {
-        flex-wrap: wrap;
-        width: 100%;
-    }
-
-    .prks-bulk-sheet .prks-segmented--status .prks-segmented__btn {
-        flex: 1 0 30%;
-        min-height: 44px;
-        white-space: normal;
+    .prks-bulk-sheet__actions .prks-btn {
+        flex: 1 1 auto;
     }
 
     body.prks-bulk-selection-active #main-content {
