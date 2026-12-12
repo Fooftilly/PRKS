@@ -204,6 +204,18 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         advanced.press("ArrowRight")
         self.assertTrue(modes.get_by_role("radio", name="Tag").is_checked())
         self.assertTrue(page.locator("#saved-view-tag").is_visible())
+        # Selection must remain distinguishable without color or the focus ring.
+        page.locator("#saved-view-tag").focus()
+        self.assertTrue(
+            modes.evaluate(
+                """group => {
+                    const weight = radio => Number(getComputedStyle(radio.labels[0]).fontWeight)
+                    const selected = weight(group.querySelector('input:checked'))
+                    return [...group.querySelectorAll('input:not(:checked)')]
+                        .every(radio => weight(radio) < selected)
+                }"""
+            )
+        )
         modes.get_by_role("radio", name="Tag").press("ArrowLeft")
         self.assertEqual(page.locator("#saved-view-q").input_value(), "Related Work")
         page.locator("#saved-view-name").fill("E2E Saved Search")

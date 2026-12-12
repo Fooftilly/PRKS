@@ -95,6 +95,10 @@ const selected = defineModel<T>({ required: true })
   padding: var(--space-xs);
   gap: var(--space-xs);
 }
+/* Form labels default to semibold. Reserve that weight for the selected mode. */
+.prks-choice-group--compact .prks-segmented__btn:not(.prks-segmented__btn--active) {
+  font-weight: var(--weight-normal);
+}
 .prks-choice-group--compact .prks-segmented__btn > span {
   display: inline-flex;
   flex: none;
