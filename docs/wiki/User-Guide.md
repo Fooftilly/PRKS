@@ -83,6 +83,12 @@ Choose **Edit** in the playlist header or in **Details**. Use **Save** for the t
 
 Video changes apply separately. Use the arrows to move a video, the pencil to rename the Work throughout your library, and the list with a minus sign to remove it from this playlist. Removing a video leaves the Work in your library. On phones the controls sit below each title.
 
+## Saved workspaces
+
+Open **Workspaces** from the tab strip. Enter a name and press **Enter** or use the save icon beside the field. Select a saved name to reopen its tabs and panes. The highlighted row shows the current workspace.
+
+The icons beside each name update the saved layout, rename it, duplicate it, archive it or delete it. On a phone they sit below the name in the same order. Expand **Archived** to restore a workspace.
+
 ## Command palette
 
 Open the command palette with Ctrl+K (Cmd+K on macOS), or use **Search or jump**.

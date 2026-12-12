@@ -127,6 +127,17 @@ describe('Workspaces dialog', () => {
     expect((document.getElementById('prks-workspace-name') as HTMLInputElement).value).toBe('')
   })
 
+  it('keeps the same labeled action order for every saved layout', async () => {
+    await saveAs('Reading')
+    const buttons = document.querySelectorAll<HTMLButtonElement>('.prks-workspaces__actions button')
+    expect(Array.from(buttons, button => button.getAttribute('aria-label'))).toEqual([
+      'Update Reading with the open layout', 'Rename Reading', 'Duplicate Reading', 'Archive Reading', 'Delete Reading',
+    ])
+    expect(Array.from(buttons, button => button.title)).toEqual([
+      'Replace with the tabs and panes open now', 'Rename', 'Duplicate', 'Archive', 'Delete',
+    ])
+  })
+
   it('explains a refused name next to the field', async () => {
     await saveAs('Thesis')
     await saveAs('thesis')
