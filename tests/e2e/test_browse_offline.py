@@ -318,6 +318,22 @@ class BrowseOfflineTests(unittest.TestCase):
         self.assertIn(WORK_A_TITLE, text)
         # work_b is 'Not Started', so it must not appear under 'In Progress'.
         self.assertNotIn(WORK_B_TITLE, text)
+        # Switch directly from the cached list, without opening the sidebar.
+        page.set_viewport_size({"width": 320, "height": 720})
+        shortcuts = page.locator(".prks-tile--main .progress-nav a")
+        self.assertTrue(shortcuts.evaluate_all("""links => {
+            const boxes = links.map(link => link.getBoundingClientRect());
+            return boxes.length === 5 && boxes.every(box =>
+                box.width >= 44 && box.height >= 44 && box.top === boxes[0].top &&
+                box.left >= 0 && box.right <= innerWidth);
+        }"""))
+        target = page.locator('.prks-tile--main .progress-nav a[href="#/progress?status=Not%20Started"]')
+        target.press("Enter")
+        page.locator('.prks-tile--main .progress-nav a[aria-current="page"][href$="Not%20Started"]').wait_for()
+        o._wait_offline_banner(page)
+        text = o._content_text(page)
+        self.assertIn(WORK_B_TITLE, text)
+        self.assertNotIn(WORK_A_TITLE, text)
         # Filtering is a pure local projection of the cached catalog.
         self.assertEqual([p for p in seen if p.startswith('/api/works/')], [])
 
