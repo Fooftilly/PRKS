@@ -111,6 +111,11 @@ its own tests, and names it in this table.
   `backend/db/library_isolation.py`. Instance scope MUST stay as small as
   possible and MUST be registered in `INSTANCE_SCOPE_CALLERS`.
 - PRKS MUST NOT connect as a superuser or a `BYPASSRLS` role.
+- Only `migrate` connects as the schema owner. `serve`, `worker` and the
+  admin commands MUST connect as a member of `prks_runtime` that owns no
+  database object. A schema file that adds a table MUST grant
+  `prks_runtime` only the DML it needs (`850_runtime_privileges.sql`,
+  `tests/pg/test_runtime_privileges.py`).
 
 ### 4.3 Input, SQL, output encoding and sanitization
 
@@ -317,7 +322,7 @@ Instructions do not make code secure. This table shows what holds each rule.
 | Enforced by Mergify (rules read from `master`) | Non-empty **Security impact** section | `.mergify.yml` |
 | Enforced by CI | RLS writer boundary, storage and durability boundaries, mutation owners, route outcome classes, authorization matrix registry, workflow supply-chain rules, CodeQL, zizmor, dependency gate | `scripts/check_invariants.py`, `tests/`, workflows |
 | Enforced in local Claude Code sessions only | File tools cannot read or edit `data/` or `.env`. Not applied in cloud project threads, and not to shell commands (§5) | `.claude/settings.json` |
-| Enforced at run time | Host/Origin admission, body limits, `LibraryScope` refusal of an unscoped statement, forced RLS, refusal of a superuser or `BYPASSRLS` role | `backend/web/dispatch.py`, `backend/domain/identity/`, PostgreSQL |
+| Enforced at run time | Host/Origin admission, body limits, `LibraryScope` refusal of an unscoped statement, forced RLS, refusal of a superuser or `BYPASSRLS` role, refusal of a schema owner as the runtime role | `backend/web/dispatch.py`, `backend/domain/identity/`, PostgreSQL |
 | Verified by an independent reviewer | Correct row predicates in each statement, negative test quality, every entry point covered, privacy of logs, the PR's security claims | `AGENTS.md` "Code Review Rules", review bots, maintainer |
 | Instruction only | Sections 2, 4 and 5 where no guard exists; agent conduct with credentials and untrusted content; file access in cloud project threads | this document |
 

@@ -85,6 +85,7 @@ from typing import Optional, TextIO
 from backend.db.config import load_database_config
 from backend.db.database import Database
 from backend.db.errors import DatabaseConfigError, DatabaseError
+from backend.db.migrate import MigrationError, verify_schema
 from backend.domain.identity import (
     bootstrap_tokens,
     credentials,
@@ -131,6 +132,8 @@ def _open_database(environ: Mapping[str, str]) -> Database:
     # Admin commands use the worker's small pool ceiling and open no idle
     # connection of their own.
     config = load_database_config(environ, role="worker")
+    # Refuses the schema owner as web and worker do (a runtime role only).
+    verify_schema(config.conninfo)
     return Database(dataclasses.replace(config, pool_min=0, pool_max=2))
 
 
@@ -883,6 +886,9 @@ def main(
     except DatabaseConfigError as exc:
         io.refuse(exc.message)
         return EXIT_USAGE
+    except MigrationError as exc:
+        io.refuse(exc.message)
+        return EXIT_REFUSED
     if args.command in ("unlock-login", "reset-password", "end-sessions", "rebuild-derived", "check-consistency",
                         "backup", "restore"):
         run = {"unlock-login": _unlock_login, "reset-password": _reset_password, "end-sessions": _end_sessions,

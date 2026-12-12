@@ -46,7 +46,7 @@ class TestingResetTests(unittest.TestCase):
         self.harness = get_harness()
         self.name = self.harness.create_database("reset", empty=True)
         self.addCleanup(self.harness.drop_database, self.name)
-        self.conninfo = self.harness.conninfo(self.name)
+        self.conninfo = self.harness.owner_conninfo(self.name)
         self.mark = self.harness.marker_of(self.name)
         tmp = tempfile.TemporaryDirectory(prefix="prks-reset-")
         self.addCleanup(tmp.cleanup)
@@ -116,7 +116,7 @@ class TestingResetTests(unittest.TestCase):
         with psycopg.connect(self.conninfo, autocommit=True) as conn:
             conn.execute("UPDATE prks.schema_migrations SET sha256 = repeat('0', 64) WHERE version = 0")
         with self.assertRaises(Exception):
-            verify_schema(self.conninfo)
+            verify_schema(self.harness.conninfo(self.name))
 
         self.assertTrue(self.reset(CONFIRM_WORD + "\n"))
 
@@ -127,7 +127,7 @@ class TestingResetTests(unittest.TestCase):
         self.assertEqual(self.files(), [os.path.join(MAINTENANCE_DIRNAME, ROOT_LOCK_NAME)])
         # The start that follows applies the schema to the empty database.
         migrate(self.conninfo)
-        verify_schema(self.conninfo)
+        verify_schema(self.harness.conninfo(self.name))
 
     def test_the_prompt_says_what_is_deleted_and_that_it_cannot_be_undone(self) -> None:
         self.reset("no\n")
@@ -183,7 +183,7 @@ class TestingResetTests(unittest.TestCase):
         # root belongs to the first, so neither half is touched.
         other = self.harness.create_database("other", empty=True)
         self.addCleanup(self.harness.drop_database, other)
-        other_conninfo = self.harness.conninfo(other)
+        other_conninfo = self.harness.owner_conninfo(other)
         migrate(other_conninfo)
         with psycopg.connect(other_conninfo, autocommit=True) as conn:
             conn.execute(
@@ -439,7 +439,8 @@ class TestingResetTests(unittest.TestCase):
         self, *args: str, stdin: str = "", extra_env: dict[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
         env = {k: v for k, v in os.environ.items() if not k.startswith("PRKS_")}
-        env["PRKS_DATABASE_URL"] = self.conninfo
+        env["PRKS_DATABASE_URL"] = self.harness.conninfo(self.name)
+        env["PRKS_TESTING_OWNER_DATABASE_URL"] = self.conninfo
         env.update(extra_env or {})
         return subprocess.run(
             [sys.executable, "prks_app.py", *args, "--storage-root", self.root],
@@ -461,10 +462,10 @@ class TestingResetTests(unittest.TestCase):
         self.assertIn("prks_app.py --testing --reset-db", done.stderr)
         self.assert_untouched()
 
-    def test_the_app_refuses_reset_db_when_the_start_would_not_apply_the_schema(self) -> None:
-        done = self.run_app("--testing", "--reset-db", extra_env={"PRKS_MIGRATE_ON_START": "0"})
+    def test_the_app_refuses_reset_db_without_the_owner_connection(self) -> None:
+        done = self.run_app("--testing", "--reset-db", extra_env={"PRKS_TESTING_OWNER_DATABASE_URL": ""})
         self.assertEqual(done.returncode, 2, done.stderr)
-        self.assertIn("PRKS_MIGRATE_ON_START", done.stderr)
+        self.assertIn("PRKS_TESTING_OWNER_DATABASE_URL", done.stderr)
         self.assert_untouched()
 
     def test_the_app_never_reads_the_confirmation_from_a_pipe(self) -> None:

@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # Upgrade a Library from one PRKS image to another, as an operator would:
-# set up an owner and a Tag on OLD, stop it, start NEW on the same data root
-# and database, and require the Tag to be there. NEW applies its migrations
-# at start.
+# set up an owner and a Tag on OLD, stop it, run NEW's migrate on the same
+# data root and database, start NEW, and require the Tag to be there.
+#
+# An image with backend/db/schema/850_runtime_privileges.sql applies the
+# schema only through `migrate`, as prks_owner, and serves as prks, a member
+# of prks_runtime. An older image owns everything as prks and migrates at
+# start. Between the two, the script runs the documented role split
+# (docs/postgresql-architecture.md §9.4) before NEW's migrate.
 #
 # With --expect-recreate, NEW changes a schema file that OLD applied. NEW must
-# then refuse to start and leave the Library as OLD reads it.
+# then refuse to migrate and leave the Library as OLD reads it.
 #
 # Usage: scripts/release/upgrade_check.sh [--expect-recreate] OLD_IMAGE NEW_IMAGE
 set -euo pipefail
@@ -45,23 +50,75 @@ cleanup() {
 }
 trap cleanup EXIT
 
+split_roles() {
+  docker run --rm --entrypoint test "$1" -f /app/backend/db/schema/850_runtime_privileges.sql
+}
+old_split=no
+split_roles "$old" && old_split=yes
+new_split=no
+split_roles "$new" && new_split=yes
+if [[ "$old_split" == yes && "$new_split" == no ]]; then
+  echo "::error::$new predates the role split of $old."
+  exit 1
+fi
+if [[ "$expect" == recreate && "$old_split" != "$new_split" ]]; then
+  echo "::error::A changed schema file and the role split in one upgrade are not supported."
+  exit 1
+fi
+
 docker network create "$network" >/dev/null
 docker volume create "$volume" >/dev/null
 db_secret="$(openssl rand -hex 32)"
+owner_db_secret="$(openssl rand -hex 32)"
 docker run -d --name "$database" --network "$network" --network-alias db \
   --env POSTGRES_DB=prks --env POSTGRES_USER=postgres \
-  --env POSTGRES_PASSWORD="$(openssl rand -hex 32)" --env PRKS_DB_PASSWORD="$db_secret" \
+  --env POSTGRES_PASSWORD="$(openssl rand -hex 32)" \
   --env POSTGRES_INITDB_ARGS="--locale-provider=builtin --builtin-locale=PG_UNICODE_FAST" \
-  --volume "$PWD/docker/postgres/initdb:/docker-entrypoint-initdb.d:ro" \
   --tmpfs /var/lib/postgresql:rw,size=256m \
   "$postgres" >/dev/null
 for attempt in $(seq 1 60); do
-  docker exec "$database" pg_isready -h 127.0.0.1 -U prks -d prks >/dev/null 2>&1 && break
+  docker exec "$database" pg_isready -h 127.0.0.1 -U postgres -d prks >/dev/null 2>&1 && break
   [[ "$attempt" -eq 60 ]] && { echo "::error::PostgreSQL did not become ready."; exit 1; }
   sleep 1
 done
+
+superuser() {
+  docker exec -i "$database" psql --no-psqlrc -q -v ON_ERROR_STOP=1 -U postgres -d prks \
+    --set=password="$db_secret" --set=owner_password="$owner_db_secret"
+}
+
+if [[ "$old_split" == yes ]]; then
+  # As docker/postgres/initdb/10-prks-role.sh.
+  superuser <<'SQL'
+CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'owner_password';
+CREATE ROLE prks_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+CREATE ROLE prks LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS IN ROLE prks_runtime PASSWORD :'password';
+ALTER DATABASE prks OWNER TO prks_owner;
+REVOKE CONNECT, TEMPORARY ON DATABASE prks FROM PUBLIC;
+GRANT CONNECT, TEMPORARY ON DATABASE prks TO prks;
+SQL
+else
+  superuser <<'SQL'
+CREATE ROLE prks LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'password';
+ALTER DATABASE prks OWNER TO prks;
+SQL
+fi
 # A new volume belongs to root; the image runs as user 1000.
 docker run --rm --user 0 --volume "$volume:/data" --entrypoint chown "$old" 1000:1000 /data
+
+migrate() {
+  docker run --rm --network "$network" --volume "$volume:/data" --env PRKS_STORAGE=/data \
+    --env PRKS_DATABASE_URL="postgresql://prks_owner:${owner_db_secret}@db:5432/prks" \
+    "$1" migrate
+}
+
+launch() {
+  # An image with the role split serves only a migrated schema.
+  if split_roles "$1"; then
+    migrate "$1" >/dev/null
+  fi
+  start "$1"
+}
 
 start() {
   docker run -d --name "$name" --network "$network" --publish 127.0.0.1:18081:8080 \
@@ -88,7 +145,7 @@ signed_in() {
   exit 1
 }
 
-start "$old"
+launch "$old"
 for attempt in $(seq 1 60); do
   docker exec "$name" test -f /data/prks-root.json && break
   [[ "$attempt" -eq 60 ]] && { echo "::error::$old never bound its data root."; exit 1; }
@@ -119,23 +176,44 @@ kept_library() {
   fi
 }
 
+if [[ "$old_split" == no && "$new_split" == yes ]]; then
+  # The role split of an existing database, as docs/postgresql-architecture.md §9.4 has it.
+  superuser <<'SQL'
+CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'owner_password';
+CREATE ROLE prks_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+REASSIGN OWNED BY prks TO prks_owner;
+GRANT prks_runtime TO prks;
+REVOKE CONNECT, TEMPORARY ON DATABASE prks FROM PUBLIC;
+GRANT CONNECT, TEMPORARY ON DATABASE prks TO prks;
+SQL
+fi
+
 if [[ "$expect" == "upgrade" ]]; then
-  start "$new"
+  launch "$new"
   kept_library "$new"
   echo "Upgrade from $old to $new kept the Library: PASS"
   exit 0
 fi
 
-start "$new"
-status="$(timeout 120 docker wait "$name")" || { echo "::error::$new did not refuse the changed schema."; exit 1; }
-log="$(docker logs "$name" 2>&1)"
+if [[ "$new_split" == yes ]]; then
+  status=0
+  log="$(timeout 120 docker run --rm --network "$network" --volume "$volume:/data" --env PRKS_STORAGE=/data \
+    --env PRKS_DATABASE_URL="postgresql://prks_owner:${owner_db_secret}@db:5432/prks" "$new" migrate 2>&1)" \
+    || status=$?
+  refused=1
+else
+  start "$new"
+  status="$(timeout 120 docker wait "$name")" || { echo "::error::$new did not refuse the changed schema."; exit 1; }
+  log="$(docker logs "$name" 2>&1)"
+  docker rm "$name" >/dev/null
+  refused=2
+fi
 # A changed or removed schema file asks to recreate the instance; removing the
 # newest one asks for the release that migrated it.
-if [[ "$status" != "2" || ( "$log" != *"recreate this instance"* && "$log" != *"Run the PRKS release that migrated it"* ) ]]; then
+if [[ "$status" != "$refused" || ( "$log" != *"recreate this instance"* && "$log" != *"Run the PRKS release that migrated it"* ) ]]; then
   echo "::error::$new exited with status $status, not a schema refusal."
   exit 1
 fi
-docker rm "$name" >/dev/null
-start "$old"
+launch "$old"
 kept_library "$old"
 echo "$new refused the Library of $old and left it intact: PASS"

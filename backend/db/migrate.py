@@ -7,8 +7,8 @@ clean start). :func:`migrate`:
 
 1. opens its **own** connection (never a pooled one) with an empty
    ``search_path``, so every file must schema-qualify what it names, and
-   refuses a role that row-level security would not bind
-   (``privileged_role``, §9.4);
+   refuses a role that row-level security would not bind, or one that does
+   not own the database (``privileged_role``, §9.4);
 2. takes a session-level ``pg_advisory_lock`` on :data:`MIGRATION_LOCK_KEY`
    with a bounded wait, so concurrent runs apply each file once;
 3. creates ``prks.schema_migrations`` when the database is empty, and refuses
@@ -23,8 +23,9 @@ The runner never reads or writes the PRKS data root. The root claim, the
 start check, the reconcile and the start-generation bump run after it, from
 the identity lane (§11.1, L-ID-1), under a different advisory key.
 
-:func:`verify_schema` is the startup validation: it compares
-``schema_migrations`` with the files and nothing else (§4.4).
+:func:`verify_schema` is the startup validation of web and worker: it
+refuses an owner role (they connect as a member of ``prks_runtime``) and
+compares ``schema_migrations`` with the files (§4.4).
 
 Errors carry a stable ``reason`` and fixed text naming at most a schema file;
 they never include the connection string or the driver's message.
@@ -46,7 +47,13 @@ from typing import Any
 import psycopg
 from psycopg import sql
 
-from backend.db.library_isolation import PrivilegedRoleError, refuse_privileged_role
+from backend.db.library_isolation import (
+    RUNTIME_GROUP,
+    PrivilegedRoleError,
+    refuse_privileged_role,
+    refuse_schema_owner,
+    require_schema_owner,
+)
 
 SCHEMA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema")
 
@@ -205,7 +212,7 @@ def plan(files: Sequence[SchemaFile], applied: Sequence[AppliedFile]) -> list[Sc
     return pending
 
 
-def _connect(conninfo: str, lock_timeout_ms: int) -> psycopg.Connection[Any]:
+def _connect(conninfo: str, lock_timeout_ms: int, *, runner: bool) -> psycopg.Connection[Any]:
     try:
         conn = psycopg.connect(conninfo, autocommit=True, application_name=APPLICATION_NAME)
     except psycopg.Error:
@@ -221,6 +228,10 @@ def _connect(conninfo: str, lock_timeout_ms: int) -> psycopg.Connection[Any]:
         conn.execute("SELECT set_config('statement_timeout', '0', false)")
         conn.execute("SELECT set_config('transaction_timeout', '0', false)")
         refuse_privileged_role(conn)
+        if runner:
+            require_schema_owner(conn)
+        else:
+            refuse_schema_owner(conn)
     except PrivilegedRoleError as exc:
         conn.close()
         raise MigrationError("privileged_role", str(exc)) from None
@@ -328,6 +339,12 @@ def _ensure_ledger(conn: psycopg.Connection[Any]) -> list[AppliedFile]:
             )
             """
         )
+        # Web and worker verify the ledger before any file grants them more.
+        conn.execute(
+            sql.SQL("GRANT USAGE ON SCHEMA prks TO {g}; GRANT SELECT ON prks.schema_migrations TO {g}").format(
+                g=sql.Identifier(RUNTIME_GROUP)
+            )
+        )
     return []
 
 
@@ -369,7 +386,7 @@ def migrate(
     ``before_apply`` is a test seam called, under the lock, before each file.
     """
     files = load_schema_files(directory)
-    conn = _connect(conninfo, lock_timeout_ms)
+    conn = _connect(conninfo, lock_timeout_ms, runner=True)
     try:
         _lock(conn)
         try:
@@ -399,7 +416,7 @@ def verify_schema(conninfo: str, *, directory: str = SCHEMA_DIR) -> None:
     Reads only ``prks.schema_migrations``.
     """
     files = load_schema_files(directory)
-    conn = _connect(conninfo, DEFAULT_LOCK_TIMEOUT_MS)
+    conn = _connect(conninfo, DEFAULT_LOCK_TIMEOUT_MS, runner=False)
     try:
         try:
             applied = _applied(conn)

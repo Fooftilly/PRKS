@@ -104,11 +104,11 @@ To run a published release image instead of a local build, follow [`docs/release
 | Service | What it does |
 | ------- | ------------ |
 | `db` | PostgreSQL 18; named volume `pgdata` at `/var/lib/postgresql` (the PostgreSQL 18 location, never `/var/lib/postgresql/data`); no host port |
-| `migrate` | One-shot: applies the schema, then, once setup is complete, runs the start check (below) and exits. `web` and `worker` start only after it succeeded |
+| `migrate` | One-shot: applies the schema as `prks_owner`, then, once setup is complete, runs the start check (below) and exits. `web` and `worker` start only after it succeeded |
 | `web` | `prks_app.py serve` with password sign-in (`PRKS_AUTH=session`); healthcheck on `/readyz` |
 | `worker` | `prks_app.py worker`: background jobs, beside `web` |
 
-Every service sets `PRKS_MIGRATE_ON_START=0`, so `migrate` is the only schema runner, and reads the database URL from the `prks_database_url` Compose secret (`PRKS_DATABASE_URL_FILE`). Only the services that list a secret can read it. The data directory (`./data` by default, `PRKS_DATA_DIR`) is mounted at `/data`, and the containers run as **`${UID:-1000}:${GID:-1000}`** so files on the bind mount match your user. Without Compose, the image itself runs as the unprivileged `prks` user (UID/GID 1000), never root: a host directory you mount at `/data` must be writable by that UID, or pass `--user` with your own.
+`migrate` is the only schema runner. It reads the schema owner's URL from the `prks_owner_database_url` Compose secret; `web` and `worker` read the runtime role's URL from `prks_database_url` (both through `PRKS_DATABASE_URL_FILE`) and only verify the schema. Only the services that list a secret can read it. The data directory (`./data` by default, `PRKS_DATA_DIR`) is mounted at `/data`, and the containers run as **`${UID:-1000}:${GID:-1000}`** so files on the bind mount match your user. Without Compose, the image itself runs as the unprivileged `prks` user (UID/GID 1000), never root: a host directory you mount at `/data` must be writable by that UID, or pass `--user` with your own.
 
 Docker images build the classic frontend into two ordered JavaScript bundles (rather than 84 separate requests); the raw Python source checkout remains unbundled. To rebuild the previous frontend without bundles, use `docker compose build --build-arg PRKS_CLASSIC_BUNDLES=0` followed by `docker compose up -d`. This affects packaged static assets only, not library files or the database. Build details, cache versioning and validation: [Classic-script distribution](docs/classic-script-distribution.md).
 
@@ -121,7 +121,9 @@ install -d -m 700 secrets data
 umask 077
 # Refuse an existing file: PostgreSQL reads the password only when it creates the database.
 ( set -C; openssl rand -hex 32 > secrets/db_admin_password ) || exit 1
+( set -C; openssl rand -hex 32 > secrets/db_owner_password ) || exit 1
 ( set -C; openssl rand -hex 32 > secrets/db_password ) || exit 1
+printf 'postgresql://prks_owner:%s@db:5432/prks\n' "$(cat secrets/db_owner_password)" > secrets/owner_database_url
 printf 'postgresql://prks:%s@db:5432/prks\n' "$(cat secrets/db_password)" > secrets/database_url
 cp .env.example .env   # then set UID/GID to `id -u`/`id -g`
 ```
@@ -136,9 +138,27 @@ mkcert -cert-file secrets/tls/cert.pem -key-file secrets/tls/key.pem localhost 1
 
 For other machines on your network, issue the certificate for the name they use. Behind an HTTPS reverse proxy instead, follow [HTTPS](docs/https.md) "Behind Caddy" and leave `secrets/tls/` empty.
 
-**Do not regenerate `secrets/db_password` on an initialized volume:** changing the file does not change the `prks` role's password. Rotate it with an authenticated `ALTER ROLE` and update both secret files together.
+**Do not regenerate `secrets/db_password` or `secrets/db_owner_password` on an initialized volume:** changing a file does not change the role's password. Rotate a password with an authenticated `ALTER ROLE` and update the password file and its URL file together.
 
-`secrets/db_admin_password` belongs to `postgres`, the database superuser, for your own maintenance only. On a new volume the `db` service creates `prks`, a role without `SUPERUSER` or `BYPASSRLS`, as the owner of the `prks` database, and every PRKS service connects as it: row-level security keeps each Library's rows apart only for such a role, so `migrate`, `web` and `worker` refuse a superuser. A volume created by a Compose file without `secrets/db_admin_password` has `prks` as its superuser, which PostgreSQL cannot demote: make a Library backup, then start on a new volume and a new data directory, set up, and restore the backup there ([Storage, Backup, and Restore](docs/wiki/Storage-Backup-and-Restore.md)).
+`secrets/db_admin_password` belongs to `postgres`, the database superuser, for your own maintenance only. On a new volume the `db` service creates two login roles without `SUPERUSER` or `BYPASSRLS`. `prks_owner` owns the `prks` database and its schema; only `migrate` connects as it. `prks` is a member of the `prks_runtime` group: it can read and write Library rows but owns nothing, so it cannot turn off row-level security, change policies or create objects. `web` and `worker` connect as `prks` and refuse to start as a role that owns the database or the schema. Row-level security keeps each Library's rows apart only for such roles, so every service refuses a superuser. A volume created by a Compose file without `secrets/db_admin_password` has `prks` as its superuser, which PostgreSQL cannot demote: make a Library backup, then start on a new volume and a new data directory, set up, and restore the backup there ([Storage, Backup, and Restore](docs/wiki/Storage-Backup-and-Restore.md)).
+
+**Volumes created before the role split** have `prks` as the owner of the database and the schema. The new `migrate` refuses such a database, and the new `web` and `worker` refuse to connect as an owner. Split the roles once, as the superuser, before you start the new image. Create `secrets/db_owner_password` and `secrets/owner_database_url` as in step 1 first:
+
+```bash
+docker compose stop web worker migrate
+docker compose exec -T db psql --no-psqlrc -v ON_ERROR_STOP=1 -U postgres -d prks \
+  --set=owner_password="$(cat secrets/db_owner_password)" <<'SQL'
+CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'owner_password';
+CREATE ROLE prks_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+REASSIGN OWNED BY prks TO prks_owner;
+GRANT prks_runtime TO prks;
+REVOKE CONNECT, TEMPORARY ON DATABASE prks FROM PUBLIC;
+GRANT CONNECT, TEMPORARY ON DATABASE prks TO prks;
+SQL
+docker compose up -d
+```
+
+`migrate` then applies the schema file that grants `prks_runtime` its data access.
 
 **2. Start and set up.**
 
@@ -205,7 +225,7 @@ Person profile images (`GET /api/persons/{id}/profile-image`) are optional. `ima
 
 ## Database migrations
 
-Every start applies the PostgreSQL schema (`backend/db/schema/`) before it serves, unless `PRKS_MIGRATE_ON_START=0` leaves that to `python prks_app.py migrate` (Compose does). Each schema file is applied once, in order, inside a transaction, and its checksum is recorded. A process refuses a database whose applied files differ from its own or that a newer PRKS migrated, rather than downgrading it. Download a verified backup before installing a PRKS revision that announces a schema change.
+Only `python prks_app.py migrate` applies the PostgreSQL schema (`backend/db/schema/`). It MUST connect as the schema owner, the role that owns the database. `serve` and `worker` connect as a runtime role (a member of `prks_runtime` that owns nothing) and only verify the schema: they refuse to start while a file is pending. `--testing` applies the schema itself with the fixed local owner account `prks_owner` of the `scripts/dev-postgres` database (`PRKS_TESTING_OWNER_DATABASE_URL` names another). Each schema file is applied once, in order, inside a transaction, and its checksum is recorded. A process refuses a database whose applied files differ from its own or that a newer PRKS migrated, rather than downgrading it. Download a verified backup before installing a PRKS revision that announces a schema change.
 
 Before 1.0 there is no migration from a pre-0.8 SQLite Library: start PostgreSQL PRKS on a new data root.
 

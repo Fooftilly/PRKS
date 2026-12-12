@@ -357,7 +357,7 @@ class MigrationConnectionLostTests(EmptyDatabaseTestCase):
         self.assertEqual(self.ledger(), [(f.version, f.name, f.sha256) for f in baseline])
         self.assertEqual(self.query("SELECT to_regclass('prks.recovery_probe'), to_regclass('prks.recovery_probe_id'),"
                                     " to_regclass('prks.recovery_after')"), [(None, None, None)])
-        self.assert_refused("pending", verify_schema, self.conninfo, directory=directory)
+        self.assert_refused("pending", verify_schema, self.runtime_conninfo, directory=directory)
 
         result = migrate(self.conninfo, directory=directory)
         self.assertEqual(result.applied, ("900_slow.sql", "910_after.sql"))
@@ -365,5 +365,5 @@ class MigrationConnectionLostTests(EmptyDatabaseTestCase):
         files = load_schema_files(directory)
         self.assertEqual(self.ledger(), [(f.version, f.name, f.sha256) for f in files])
         self.assertEqual(self.query("SELECT id FROM prks.recovery_probe ORDER BY id"), [(1,), (2,)])
-        verify_schema(self.conninfo, directory=directory)
+        verify_schema(self.runtime_conninfo, directory=directory)
         self.assertEqual(migrate(self.conninfo, directory=directory).applied, ())

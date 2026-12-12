@@ -241,8 +241,10 @@ are specific:
   `0001_baseline_v1.sql`, the runner records it as applied, and from then on
   only new numbered forward migrations are added. A migration file is never
   edited after release.
-- **Runner.** `prks migrate` (and `web` startup when `PRKS_MIGRATE_ON_START=1`,
-  the default for personal installs) opens its own dedicated connection,
+- **Runner.** Only `prks migrate` applies files, connected as the schema
+  owner (with `--testing`, `serve` also does, with the testing owner
+  account). `serve` and `worker` connect as a runtime role and only verify
+  the schema (§9.4). The runner opens its own dedicated connection,
   never a pooled one, takes `pg_advisory_lock` on a fixed key, and closes
   that connection on every success and failure path, which releases the
   lock (session-level advisory locks outlive the per-file commits). It
@@ -1444,11 +1446,33 @@ authenticated owner of a `ready` instance (§11.4).
   none; rows with a NULL `library_id` (instance jobs, instance object
   claims) are visible only in instance scope. A wrong or missing predicate
   in a Library command therefore stays inside that Library.
-  - PRKS connects as the database owner, a role without `SUPERUSER` or
-    `BYPASSRLS`; `FORCE` binds the owner. Migrate, web and worker refuse to
-    start as a superuser or `BYPASSRLS` role, or when the role, database or
-    connection string sets `prks.scope` or `prks.library_id` for the
-    session (`refuse_privileged_role`).
+  - Two roles, neither with `SUPERUSER` or `BYPASSRLS`. The schema owner
+    owns the database, the schemas, every table, policy and function; only
+    `migrate` connects as it, and `FORCE` binds it too. The runtime role
+    that `web`, `worker` and the admin commands connect as is a member of
+    the `NOLOGIN` group `prks_runtime` and owns nothing. The schema files
+    grant `prks_runtime` usage of the schemas, `SELECT`, `INSERT`, `UPDATE`
+    and `DELETE` on the tables, sequence usage and only `SELECT` on
+    `prks.schema_migrations` (`850_runtime_privileges.sql`). Without
+    ownership the runtime role cannot turn off or alter row-level security,
+    change a policy, run DDL or write the migration ledger
+    (`tests/pg/test_runtime_privileges.py`). `CONNECT` and `TEMPORARY` on
+    the database are revoked from `PUBLIC` and granted to the runtime login.
+  - Restore stages rows in a `restore_<run>` schema per run. The runtime
+    role cannot create schemas, so two `SECURITY DEFINER` functions owned by
+    the schema owner, `prks.create_restore_staging(run)` and
+    `prks.drop_restore_staging(run)`, create and drop exactly that schema
+    with a fixed `search_path`, and grant `prks_runtime` use of it. Only
+    `prks_runtime` may execute them.
+  - Every process refuses to start as a superuser or `BYPASSRLS` role, or
+    when the role, database or connection string sets `prks.scope` or
+    `prks.library_id` for the session (`refuse_privileged_role`). The
+    runtime start check also refuses a role that is a member of the
+    database owner or of the owner of any PRKS schema, table or function,
+    that may `CREATE` in the database, or that is not a member of
+    `prks_runtime` (`refuse_schema_owner`). `migrate` refuses a role that
+    is not a member of the database owner, and a database without
+    `prks_runtime` (`require_schema_owner`).
   - Both settings are written only by `backend/db/library_isolation.py`
     (check_invariants `INV-RLS-001`). `enter_library(tx, library_id)` is
     called by `LibraryScope` for every Library command and query, and by
@@ -2632,7 +2656,7 @@ embeds the worker.
 services:
   db:
     image: postgres:18
-    entrypoint: ["prks-db-entrypoint.sh"]   # reads prks_db_password as root for the init script
+    entrypoint: ["prks-db-entrypoint.sh"]   # reads the role passwords as root for the init script
     command: ["postgres"]
     environment:
       POSTGRES_DB: prks
@@ -2642,23 +2666,24 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql   # postgres:18 keeps PGDATA in /var/lib/postgresql/18/docker
       - ./docker/postgres/entrypoint.sh:/usr/local/bin/prks-db-entrypoint.sh:ro
-      - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro   # creates prks, the database owner without SUPERUSER or BYPASSRLS (§9.4)
-    secrets: [prks_db_admin_password, prks_db_password]
+      - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro   # creates prks_owner (owns the database) and prks (runtime, in prks_runtime) (§9.4)
+    secrets: [prks_db_admin_password, prks_db_owner_password, prks_db_password]
     healthcheck: {test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U prks -d prks"], interval: 5s, retries: 20}
   migrate:
     image: prks:latest
     command: ["python", "/app/prks_app.py", "migrate"]
-    environment: &prks_env
-      PRKS_DATABASE_URL_FILE: /run/secrets/prks_database_url
+    environment:
+      PRKS_DATABASE_URL_FILE: /run/secrets/prks_owner_database_url   # the schema owner: only migrate applies the schema
       PRKS_STORAGE: /data
-      PRKS_MIGRATE_ON_START: "0"   # the migrate service already ran; web and worker each still check and bump at start (§11.1)
     volumes: [./data:/data]        # migrate takes root.lock shared and bumps the root marker
-    secrets: [prks_database_url]
+    secrets: [prks_owner_database_url]
     depends_on: {db: {condition: service_healthy}}
   web:
     image: prks:latest
     command: ["python", "/app/prks_app.py", "serve", "--host", "0.0.0.0"]
-    environment: *prks_env
+    environment: &prks_env
+      PRKS_DATABASE_URL_FILE: /run/secrets/prks_database_url   # the runtime role: verifies the schema, never applies it
+      PRKS_STORAGE: /data
     ports: ["${PRKS_PUBLISH_HOST:-127.0.0.1}:8080:8080"]
     volumes: [./data:/data]
     secrets: [prks_database_url]
@@ -2674,7 +2699,9 @@ services:
 volumes: {pgdata: {}}
 secrets:
   prks_db_admin_password: {file: ./secrets/db_admin_password}
+  prks_db_owner_password: {file: ./secrets/db_owner_password}
   prks_db_password: {file: ./secrets/db_password}
+  prks_owner_database_url: {file: ./secrets/owner_database_url}
   prks_database_url: {file: ./secrets/database_url}
 ```
 
@@ -2702,10 +2729,9 @@ secrets:
   finishes or releases its job lease. Compose `stop_grace_period` covers the
   deadline.
 - **Upgrades**: `migrate` runs before `web`/`worker` start; both refuse to
-  run against a schema newer or older than their code. Compose sets
-  `PRKS_MIGRATE_ON_START=0` for every service, so the one-shot `migrate`
-  is the only runner; every service start bumps the start generation
-  once (§11.1).
+  run against a schema newer or older than their code. Only `migrate`
+  holds the schema owner's URL, so the one-shot `migrate` is the only
+  runner; every service start bumps the start generation once (§11.1).
 - **Database volume capacity.** The deployment documentation tells the
   operator to monitor free space on the PostgreSQL volume, which PRKS
   cannot see (§11.4, "Database capacity"). It recommends keeping free at

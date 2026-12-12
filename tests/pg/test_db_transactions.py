@@ -17,7 +17,7 @@ from backend.db.errors import (
     RetryTransactionError,
     UnmappedDatabaseError,
 )
-from tests.pg.harness import INJECT, PostgresTestCase, fetch_one
+from tests.pg.harness import INJECT, PostgresTestCase, fetch_one, owner_execute
 
 
 class DomainRefusal(Exception):
@@ -36,19 +36,16 @@ class TransactionHelperTests(PostgresTestCase):
     @classmethod
     def setUpClass(cls) -> None:
         super().setUpClass()
-        db = Database(DatabaseConfig(conninfo=cls.database_conninfo, role="test"))
-        try:
-            # Test-only tables live in an explicit schema: the pool's
-            # search_path is the production one (prks, ext), so nothing here
-            # relies on public.
-            db.command(
-                lambda tx: tx.execute(
-                    "CREATE SCHEMA pg1_test; "
-                    "CREATE TABLE pg1_test.items (id serial PRIMARY KEY, kind int NOT NULL, label text)"
-                )
-            )
-        finally:
-            db.close()
+        # Test-only tables live in an explicit schema: the pool's search_path
+        # is the production one (prks, ext), so nothing here relies on public.
+        owner_execute(
+            cls.harness, cls.database_name,
+            "CREATE SCHEMA pg1_test; "
+            "CREATE TABLE pg1_test.items (id serial PRIMARY KEY, kind int NOT NULL, label text); "
+            "GRANT USAGE ON SCHEMA pg1_test TO prks_runtime; "
+            "GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON pg1_test.items TO prks_runtime; "
+            "GRANT USAGE ON ALL SEQUENCES IN SCHEMA pg1_test TO prks_runtime",
+        )
 
     def setUp(self) -> None:
         self.sleeps: list[float] = []
@@ -301,13 +298,14 @@ class SearchPathTests(PostgresTestCase):
     @classmethod
     def setUpClass(cls) -> None:
         super().setUpClass()
-        with psycopg.connect(cls.database_conninfo, autocommit=True) as conn:
-            conn.execute(
-                "CREATE TABLE public.probe (origin text); INSERT INTO public.probe VALUES ('public'); "
-                "CREATE TABLE prks.probe (origin text); INSERT INTO prks.probe VALUES ('prks'); "
-                "CREATE TABLE public.ext_only (origin text); INSERT INTO public.ext_only VALUES ('public'); "
-                "CREATE TABLE ext.ext_only (origin text); INSERT INTO ext.ext_only VALUES ('ext')"
-            )
+        owner_execute(
+            cls.harness, cls.database_name,
+            "CREATE TABLE public.probe (origin text); INSERT INTO public.probe VALUES ('public'); "
+            "CREATE TABLE prks.probe (origin text); INSERT INTO prks.probe VALUES ('prks'); "
+            "CREATE TABLE public.ext_only (origin text); INSERT INTO public.ext_only VALUES ('public'); "
+            "CREATE TABLE ext.ext_only (origin text); INSERT INTO ext.ext_only VALUES ('ext'); "
+            "GRANT SELECT ON public.probe, prks.probe, public.ext_only, ext.ext_only TO prks_runtime",
+        )
 
     @staticmethod
     def resolve(tx: Transaction) -> tuple[str, str, int]:
@@ -333,7 +331,9 @@ class SearchPathTests(PostgresTestCase):
         self.assertEqual((probe, ext_only), ("prks", "ext"))
 
     def test_new_tables_are_never_created_in_public(self) -> None:
-        db = Database(DatabaseConfig(conninfo=self.database_conninfo, role="test", pool_max=1))
+        # The owner: the runtime role creates no table anywhere.
+        db = Database(DatabaseConfig(
+            conninfo=self.harness.owner_conninfo(self.database_name), role="test", pool_max=1))
         self.addCleanup(db.close)
 
         def create(tx: Transaction) -> list[str]:

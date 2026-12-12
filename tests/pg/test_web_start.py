@@ -267,7 +267,7 @@ class StartTests(WebStartTestCase):
     def test_a_testing_owner_never_sets_up_an_unmarked_database(self) -> None:
         name = self.database()
         root = self.new_root()
-        conninfo, marker = self.harness.conninfo(name), self.harness.marker_of(name)
+        conninfo, marker = self.harness.owner_conninfo(name), self.harness.marker_of(name)
         db = self.db(name)  # opened while the harness still owns it
 
         def comment(value: Any) -> None:
