@@ -2,6 +2,7 @@ import { nextTick } from 'vue'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { i18nRuntime } from '../../i18n'
 import { createPrksQueryClient } from '../../query/client'
 import { resetPerformanceDiagnosticsActivationForTests } from '../performance-diagnostics/activation'
 import { SETTINGS_NARROW_MEDIA_QUERY } from './categories'
@@ -186,6 +187,43 @@ describe('Settings surface', () => {
     expect(settingsActiveCategory.value).toBe('general')
     expect(document.activeElement).toBe(active)
     expect(active?.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it.each(['system', 'en-XA'])('follows a language change from %s while the search result stays open', async (initial) => {
+    installMatchMedia(true)
+    const runtime = i18nRuntime()
+    const previous = runtime.preference
+    try {
+      runtime.setPreference(initial)
+      const wrapper = mountSurface()
+      await nextTick()
+      await wrapper.get('.prks-settings-search input').setValue('English')
+      const result = wrapper.get('.prks-settings-results button')
+      const english = wrapper.get('#prks-settings-language button[value="en"]')
+      await english.trigger('click')
+      expect(runtime.preference).toBe('en')
+      expect(english.attributes('aria-pressed')).toBe('true')
+      await result.trigger('click')
+      expect(document.activeElement).toBe(english.element)
+      expect(runtime.preference).toBe('en')
+    } finally {
+      runtime.setPreference(previous)
+    }
+  })
+
+  it('focuses the theme chosen while the search result stays open without applying it twice', async () => {
+    installMatchMedia(true)
+    const commit = vi.fn()
+    vi.stubGlobal('prksCommitTheme', commit)
+    const wrapper = mountSurface()
+    await nextTick()
+    await wrapper.get('.prks-settings-search input').setValue('Appearance')
+    const result = wrapper.get('.prks-settings-results button')
+    const dark = wrapper.get('[data-prks-theme="dark"]')
+    await dark.trigger('click')
+    await result.trigger('click')
+    expect(document.activeElement).toBe(dark.element)
+    expect(commit).toHaveBeenCalledExactlyOnceWith('dark')
   })
 
   it.each(['Appearance', 'theme'])('finds %s and focuses the active theme without applying it', async (query) => {
