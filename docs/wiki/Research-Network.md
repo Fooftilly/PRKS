@@ -43,6 +43,12 @@ Work, Person, Concept, Position, Argument or question to the Project or to one
 question, as related, supporting, contrary or answering material. A Work link
 can name pages or a section.
 
+On a question, choose **Add an answer** to link a record directly as an answer.
+Use **Link record** for related material. Adding an answer leaves the question
+state unchanged. Choose **Edit** beside the overview
+or a question to select its state, or beside a question link to change its role.
+Choose **Save** to keep the selection or **Cancel** to leave it unchanged.
+
 Projects work without a connection. A change shows at once and is sent when
 PRKS is reachable again. If another device changed the same fields first, the
 Project page lists your change with the text you typed. You can apply it again,
