@@ -592,7 +592,7 @@ describe('Arguments route bridge', () => {
     const picks = () => [...el.querySelectorAll<HTMLButtonElement>('[data-pick="target"]')]
     expect(el.querySelector('#prks-arg-form')).not.toBeNull()
     expect(picks()).toHaveLength(2)
-    const groups = el.querySelectorAll('#prks-arg-targets [role="radiogroup"]')
+    const groups = el.querySelectorAll('#prks-arg-targets [data-field="verdict"] [role="radiogroup"]')
     expect(groups).toHaveLength(2)
     groups[0]!.querySelector<HTMLInputElement>('input[value="opposes"]')!.click()
     await nextTick()
@@ -637,7 +637,7 @@ describe('Arguments route bridge', () => {
       await Promise.resolve()
       await nextTick()
     }
-    const list = el.querySelector<HTMLSelectElement>('#prks-arg-targets select')!
+    const list = el.querySelector<HTMLSelectElement>('#prks-arg-targets select[data-field="verdict"]')!
     expect(list.value).toBe('older')
     expect([...list.options].map((option) => option.text)).toEqual(['older', 'Supports', 'Opposes'])
     list.focus()

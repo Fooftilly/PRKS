@@ -420,6 +420,7 @@ watch(
             </PrksButton>
             <PrksChoiceGroup
               v-if="showVerdictButtons(row.initialVerdictId)"
+              data-field="verdict"
               :id="`prks-arg-verdict-${row.rowKey}`"
               v-model="row.verdict_id"
               :choices="verdictIds"
