@@ -167,8 +167,8 @@ class SettingsCategoryStructureTests(unittest.TestCase):
     def test_reading_layout_clarifies_conditional_setting(self):
         reading = _panel_english("SettingsReading.vue")
         self.assertIn("Research notes beside PDF when narrow", reading)
-        self.assertIn("notes expand as a drawer by default", reading)
-        self.assertIn("side-by-side sidecar", reading)
+        self.assertIn("switch from the default drawer", reading)
+        self.assertIn("to side-by-side notes", reading)
         self.assertIn("narrow stacked", reading)
         self.assertIn("Split-view tiles always use a drawer", reading)
         self.assertNotIn("Research notes beside PDF on mobile", reading)

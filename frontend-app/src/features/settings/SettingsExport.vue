@@ -278,18 +278,16 @@ onBeforeUnmount(() => {
     <p class="prks-settings-hint">{{ t('settings.export.bibtex.hint') }}</p>
     <p id="prks-bibtex-export-summary" class="prks-settings-hint prks-bibtex-export-summary" aria-live="polite">{{ summary }}</p>
     <div id="prks-bibtex-export-fields" class="prks-bibtex-export-toggles" role="group" :aria-label="t('settings.export.bibtex.fields')">
-      <div v-for="field in fields" :key="field.id" class="prks-setting-row">
-        <div class="prks-setting-row__text">
-          <span class="prks-setting-row__label" :id="`prks-lbl-bibtex-export-${field.id}`">{{ field.label }}</span>
-        </div>
-        <SettingsSwitch
-          :data-bibtex-field="field.id"
-          :on="field.on"
-          :labelled-by="`prks-lbl-bibtex-export-${field.id}`"
-          :disabled="!profileKnown"
-          @click="toggle(field.id)"
-        />
-      </div>
+      <SettingsSwitch
+        v-for="field in fields"
+        :key="field.id"
+        :data-bibtex-field="field.id"
+        :on="field.on"
+        :label="field.label"
+        :labelled-by="`prks-lbl-bibtex-export-${field.id}`"
+        :disabled="!profileKnown"
+        @click="toggle(field.id)"
+      />
     </div>
     <!-- Mounted while empty: a screen reader announces text added to an existing live region. -->
     <div id="prks-bibtex-export-status" role="alert">
