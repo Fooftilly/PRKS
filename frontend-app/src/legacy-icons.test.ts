@@ -1,3 +1,6 @@
+import { mount } from '@vue/test-utils'
+import { defineComponent, h, nextTick } from 'vue'
+import PrksIcon from './components/PrksIcon.vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import lucideSource from '../../frontend/vendor/lucide/lucide.min.js?raw'
 import iconsSource from '../../frontend/js/icons.js?raw'
@@ -18,6 +21,28 @@ describe('prksRefreshIcons', () => {
 
   afterEach(() => {
     document.body.innerHTML = ''
+  })
+
+  it('batches a list of Vue action icons into one refresh per render', async () => {
+    const refresh = vi.spyOn(win, 'prksRefreshIcons')
+    const list = mount(defineComponent({
+      props: { name: String },
+      render() {
+        return h('div', Array.from({ length: 50 }, () => h(PrksIcon, { name: this.name })))
+      },
+    }), { props: { name: 'pencil' }, attachTo: document.body })
+    try {
+      await nextTick()
+      expect(refresh).toHaveBeenCalledTimes(1)
+      expect(list.findAll('svg[data-lucide="pencil"]')).toHaveLength(50)
+      await list.setProps({ name: 'check' })
+      await nextTick()
+      expect(refresh).toHaveBeenCalledTimes(2)
+      expect(list.findAll('svg[data-lucide="check"]')).toHaveLength(50)
+    } finally {
+      list.unmount()
+      refresh.mockRestore()
+    }
   })
 
   it('converts each placeholder in the document and leaves drawn icons alone', () => {
