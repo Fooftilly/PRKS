@@ -101,6 +101,8 @@ It can navigate to major entities and sections, search the library, create commo
 
 In Projects, Concepts, Positions and Arguments & Stances, search within the open list. Press **Enter** to open the only match or **Escape** to clear the query. The **+** button creates a record. Arguments and Stances have separate creation buttons. Use the tabs to narrow the list by kind.
 
+When a result matches a concept alias, a project purpose, or an argument’s source or target, the row shows what matched. Long position descriptions show an excerpt near the search term. Clearing the search restores the usual list. Alternate spellings such as **Straße** and **Strasse** match across these lists.
+
 ## Notes and research context
 
 Research Notes live with a Work and use durable local-first operations. An image in Markdown (`![caption](https://…)`) and a video's thumbnail are shown from a copy PRKS saves the first time an editor views them, so the other site never sees who reads the note and the image survives if the site goes away. Only static JPEG, PNG, WebP or GIF images are saved (an animated GIF or an SVG is not), up to 1600 pixels on the longer edge. PRKS also supports structured research entities—Concepts, Positions, Arguments and Stances—described in [Research Network](Research-Network.md).

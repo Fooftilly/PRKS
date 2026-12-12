@@ -9,7 +9,7 @@ import { useResearchIndexList } from '../../research-index/useResearchIndexList'
 import { argumentDomScopeKey } from './dom-scope'
 import { argumentIntentsKey } from './intents'
 import { useArgumentPendingAction } from './pending-action'
-import { argumentKindUi, filterArgumentIndexItems, normalizeArgumentSearchQuery } from './match'
+import { argumentKindUi, filterArgumentIndexItems } from './match'
 import ArgumentRow from './ArgumentRow.vue'
 import type { ArgumentIndexProjection } from './projection'
 import type { ArgumentKind } from './types'
@@ -39,7 +39,6 @@ const {
 } = useResearchIndexList({
   icon: 'messages-square',
   filter: filterArgumentIndexItems,
-  normalizeQuery: normalizeArgumentSearchQuery,
   items: computed(() => props.projection.items),
   unavailable,
   generation: computed(() => props.projection.generation),
@@ -217,6 +216,7 @@ function onCreate(kind: ArgumentKind): void {
             v-for="item in filtered"
             :key="item.id"
             :item="item"
+            :query="searchQuery"
             :icon-html="rowIconHtml"
           />
         </template>

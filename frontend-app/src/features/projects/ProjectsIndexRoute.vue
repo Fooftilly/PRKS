@@ -13,7 +13,7 @@ import type { ProjectSummary } from '../../api/projects'
 import { useConnected } from './connected'
 import type { ProjectIntents } from './intents'
 import { useProjectsList } from './records'
-import { matchesProject, normalizeProjectQuery, projectHref, projectSummaryMeta } from './view'
+import { matchesProject, projectHref, projectSummaryMeta } from './view'
 
 const props = defineProps<{
   intents: ProjectIntents
@@ -41,7 +41,6 @@ const {
 } = useResearchIndexList<ProjectSummary>({
   icon: 'telescope',
   filter: (items, query) => items.filter((item) => matchesProject(item, query)),
-  normalizeQuery: normalizeProjectQuery,
   items: projects,
   unavailable: computed(() => false),
   generation: computed(() => props.generation),
@@ -103,7 +102,7 @@ function onCreate(): void {
             :href="projectHref(project.id)"
             :title="project.title"
             :icon-html="rowIconHtml"
-            :meta="projectSummaryMeta(project)"
+            :meta="projectSummaryMeta(project, searchQuery)"
             data-prks-role="project-row"
           />
         </template>

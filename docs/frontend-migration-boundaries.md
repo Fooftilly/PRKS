@@ -209,7 +209,7 @@ the globals of each family.
 | Family | Classic owner | Why it stays |
 | --- | --- | --- |
 | Messages and formatting | `i18n.js` (built from `frontend-app/src/i18n/runtime-entry.ts`) | One message runtime per page, `prksI18n`, loaded before every other script so classic scripts and the setup page can use it. Vue reads the same instance through `src/i18n/`; there is no second catalog or locale state. See `docs/i18n.md`. |
-| Name matching | `research-links.js` | The Publishers filter uses `prksNormalizeConceptKey` for the same Unicode name rules as Concepts and People. |
+| Name matching | `research-links.js` | Directory filters use `prksNormalizeConceptKey` for Unicode matching. Research excerpts use `prksCanonicalConceptName` to apply the same normalization and whitespace rules while keeping the original case. |
 | Route coordinator | `app.js`, `tab-context.js`, `navigation.js` | Owns the host and request envelope for every route feature, and the TabContext generation checks. |
 | App chrome semantics | `navigation.js`, `ui.js`, `command-palette.js`, `app.js` | Active href uses canonical origins. Disclosure keys stay `prks.nav.*Expanded`. Drawer body classes, the palette body, connectivity, and the sync-queue count stay classic. Vue calls these; it does not copy them. |
 | `prksTogglePlaylistEdit(ctx)` | `ui.js` | The Playlist route and Details share the same guarded Edit/Done transition. The Vue intent checks the route generation and passes its owning tab. |

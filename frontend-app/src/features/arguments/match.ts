@@ -1,41 +1,47 @@
+import { nameFilterKey } from '../name-filter'
+import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import { t, type PlainMessageKey } from '../../i18n'
 import type { ArgumentIndexItem, ArgumentKind, ArgumentKindFilter } from './types'
 
-/** Normalize an Argument index search query (lowercase, trimmed). */
-export function normalizeArgumentSearchQuery(query: string | null | undefined): string {
-  return String(query == null ? '' : query)
-    .trim()
-    .toLowerCase()
+type ArgumentHit =
+  | { field: 'visible' }
+  | { field: 'source' | 'target' | 'body'; text: string }
+
+// Match only loaded fields. Rendering an excerpt must never decide membership.
+function findArgumentHit(item: ArgumentIndexItem, query: string): ArgumentHit | undefined {
+  const key = nameFilterKey(query)
+  if (!key || nameFilterKey(item.name).includes(key) || nameFilterKey(item.kind).includes(key)) {
+    return { field: 'visible' }
+  }
+  const target = item.targets.find(target => nameFilterKey(target.name).includes(key))
+  if (target) return { field: 'target', text: target.name }
+  const source = item.sources.find(source => nameFilterKey(source.work_title).includes(key))
+  if (source) return { field: 'source', text: source.work_title }
+  if (nameFilterKey(item.main_text).includes(key)) return { field: 'body', text: item.main_text }
 }
 
-/**
- * Client-side match over an already-loaded effective index row.
- * Name and main text are the primary fields. Kind, target names, and source
- * titles stay searchable so the previous index behavior is preserved.
- * No network.
- */
 export function matchArgumentIndexItem(item: ArgumentIndexItem, query: string): boolean {
-  const q = normalizeArgumentSearchQuery(query)
-  if (!q) return true
-  if (String(item.name || '').toLowerCase().includes(q)) return true
-  if (String(item.main_text || '').toLowerCase().includes(q)) return true
-  if (String(item.kind || '').toLowerCase().includes(q)) return true
-  for (const target of item.targets) {
-    if (String(target.name || '').toLowerCase().includes(q)) return true
+  return findArgumentHit(item, query) !== undefined
+}
+
+export function argumentMatch(item: ArgumentIndexItem, query: string): string | undefined {
+  if (!query) return ''
+  const hit = findArgumentHit(item, query)
+  if (!hit) return
+  switch (hit.field) {
+    case 'visible': return ''
+    case 'target': return t('arguments.index.matchedTarget', { name: hit.text })
+    case 'source': return t('arguments.index.matchedSource', { name: hit.text })
+    case 'body': return matchingExcerpt(hit.text, query)
   }
-  for (const source of item.sources) {
-    if (String(source.work_title || '').toLowerCase().includes(q)) return true
-  }
-  return false
 }
 
 export function filterArgumentIndexItems(
   items: readonly ArgumentIndexItem[],
   query: string | null | undefined,
 ): ArgumentIndexItem[] {
-  const q = normalizeArgumentSearchQuery(query)
-  if (!q) return items.slice()
-  return items.filter((item) => matchArgumentIndexItem(item, q))
+  if (!query) return items.slice()
+  return items.filter((item) => matchArgumentIndexItem(item, query))
 }
 
 export function normalizeArgumentKindFilter(kind: string | null | undefined): ArgumentKindFilter {

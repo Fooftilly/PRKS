@@ -47,6 +47,7 @@ interface PrksClassicGlobals {
   /** The page's one message runtime, installed by `frontend/js/i18n.js` (`src/i18n/runtime-entry.ts`). */
   prksI18n?: import('./src/i18n/runtime').PrksI18nRuntime
   /** Shared NFC, whitespace and case folding from research-links.js, loaded before Vue. */
+  prksCanonicalConceptName: (text: string) => string
   prksNormalizeConceptKey: (text: string) => string
   requestModalClose?: (reason?: string) => boolean
   prksDismissModalInnerEscapeLayer?: () => boolean

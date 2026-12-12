@@ -2236,10 +2236,12 @@ class ResearchIndexAndDetailPolishTests(_BrowserE2E):
         )
         self.assertIn("Culture", rows.first.inner_text())
 
+        self.assertIn("Alias · Kulturindustrie", rows.first.inner_text())
         search.fill("Culture")
         page.wait_for_function(
             "() => document.querySelectorAll('#prks-concept-rows .prks-research-row').length === 2"
         )
+        self.assertNotIn("Kulturindustrie", rows.all_inner_texts()[0])
 
         seen = []
 
