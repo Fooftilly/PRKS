@@ -90,6 +90,10 @@ See [Offline and Sync](Offline-and-Sync.md) for the model.
 
 After selecting files you can reach **Status**, **Folder**, **Tags** and **Cite** directly, including on a phone. Check the file count and change before applying.
 
+In **Folder**, search by folder name or parent path. Choose **No folder** to unfile the selection. Searching again clears a destination that no longer matches.
+
+In **Tags**, choose **Add tags** or **Remove tags**. Search for each tag in turn. Checked tags stay selected across searches. Use **Show selected** to review them together before applying the change. Cached choices can be searched offline. Applying a bulk change requires a connection.
+
 On supported work-list pages (folder, recent, search, file type, progress, and Saved View results), choose **Select**, pick files, and use the bulk toolbar to change progress, move or clear folders, or add and remove tags.
 
 A bulk action is one request and one database transaction. If any selected file or target is invalid, none of the selected files are changed.
