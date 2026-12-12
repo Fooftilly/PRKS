@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksIcon from '../../components/PrksIcon.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { t } from '../../i18n'
 import SearchResultsCollection from './SearchResultsCollection.vue'
@@ -18,15 +19,21 @@ const modeHost = ref<HTMLElement | null>(null)
 const request = computed(() => props.projection.request)
 const title = computed(() => searchTitle(request.value))
 const showForm = computed(() => !request.value.tag)
-const searchIcon = computed(() => window.prksTagSearchIconHtml?.() ?? '')
+const modes = [
+  { any: true, label: 'savedViews.form.allFields', icon: 'layers' },
+  { any: false, label: 'savedViews.form.modeAdvanced', icon: 'sliders-horizontal' },
+] as const
 const scopeTotal = computed(() => props.projection.results.rows.length)
 const scopeLabel = computed(() => t('search.result', { count: scopeTotal.value }))
 
+// Switching the draft mode must not change the displayed results or the saved view.
+const any = ref(false)
 const q = ref('')
 const author = ref('')
 const publisher = ref('')
 
 function resetDraft(): void {
+  any.value = request.value.any
   q.value = request.value.q
   author.value = request.value.author
   publisher.value = request.value.publisher
@@ -37,7 +44,7 @@ watch(request, resetDraft)
 
 function run(): void {
   props.intents.run({
-    any: request.value.any,
+    any: any.value,
     q: q.value,
     author: author.value,
     publisher: publisher.value,
@@ -59,102 +66,99 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
 <template>
   <div ref="rootEl" data-prks-search-view>
     <div class="prks-page-header page-header page-header--search">
+      <h2 class="prks-page-title">{{ title }}</h2>
       <div class="page-header__title-row">
-        <h2 class="prks-page-title">{{ title }}</h2>
+        <PrksScopeLine :total="scopeTotal" :label="scopeLabel" />
         <div class="page-header__actions">
           <div ref="modeHost" class="work-html-slot" data-prks-search-mode-host></div>
           <PrksButton
             v-if="projection.canOfferSave"
             id="prks-save-view-btn"
+            icon="bookmark"
+            :compact-label="t('search.saveView')"
             @click="intents.saveView()"
-          >
-            {{ t('search.saveView') }}
-          </PrksButton>
+          />
+          <div data-prks-work-selection-host></div>
         </div>
       </div>
-      <PrksScopeLine :total="scopeTotal" :label="scopeLabel" />
-      <div v-if="showForm" class="search-advanced" role="search">
-        <div v-if="request.any" class="search-advanced__row">
-          <label class="search-advanced__label" for="search-any-input">{{ t('search.all') }}</label>
-          <div class="tag-add-shell">
-            <div class="tag-add-shell__field">
-              <span class="work-html-slot" v-html="searchIcon"></span>
+      <div v-if="showForm" class="search-advanced" :class="{ 'search-advanced--all': any }" role="search">
+        <div
+          class="prks-segmented prks-segmented--normal search-advanced__mode"
+          role="group"
+          :aria-label="t('savedViews.form.mode')"
+        >
+          <button
+            v-for="mode in modes"
+            :key="mode.label"
+            type="button"
+            class="prks-segmented__btn"
+            :aria-pressed="any === mode.any"
+            @click="any = mode.any"
+          >
+            <PrksIcon :name="mode.icon" size="nav" />
+            {{ t(mode.label) }}
+          </button>
+        </div>
+        <label class="tag-add-shell search-advanced__query">
+          <span class="tag-add-shell__field">
+            <PrksIcon class="tag-add-shell__icon" :name="any ? 'layers' : 'fileText'" />
+            <input
+              :id="any ? 'search-any-input' : 'search-q-input'"
+              v-model="q"
+              type="search"
+              class="tag-add-shell__input"
+              :placeholder="any ? t('search.allPlaceholder') : t('search.keywordsPlaceholder')"
+              maxlength="500"
+              autocomplete="off"
+              :aria-label="any ? t('search.allLabel') : t('search.keywordsLabel')"
+              @keydown.enter="run"
+            />
+          </span>
+        </label>
+        <template v-if="!any">
+          <label class="tag-add-shell search-advanced__author">
+            <span class="tag-add-shell__field">
+              <PrksIcon class="tag-add-shell__icon" name="user" />
               <input
-                id="search-any-input"
-                v-model="q"
+                id="search-author-input"
+                v-model="author"
                 type="search"
                 class="tag-add-shell__input"
-                :placeholder="t('search.allPlaceholder')"
-                maxlength="500"
+                :placeholder="t('search.author')"
+                :title="t('search.authorPlaceholder')"
+                maxlength="200"
                 autocomplete="off"
-                :aria-label="t('search.allLabel')"
+                :aria-label="t('search.authorLabel')"
                 @keydown.enter="run"
               />
-            </div>
-          </div>
-        </div>
-        <template v-else>
-          <div class="search-advanced__row">
-            <label class="search-advanced__label" for="search-q-input">{{ t('search.keywords') }}</label>
-            <div class="tag-add-shell">
-              <div class="tag-add-shell__field">
-                <span class="work-html-slot" v-html="searchIcon"></span>
-                <input
-                  id="search-q-input"
-                  v-model="q"
-                  type="search"
-                  class="tag-add-shell__input"
-                  :placeholder="t('search.keywordsPlaceholder')"
-                  maxlength="500"
-                  autocomplete="off"
-                  :aria-label="t('search.keywordsLabel')"
-                  @keydown.enter="run"
-                />
-              </div>
-            </div>
-          </div>
-          <div class="search-advanced__row">
-            <label class="search-advanced__label" for="search-author-input">{{ t('search.author') }}</label>
-            <div class="tag-add-shell">
-              <div class="tag-add-shell__field">
-                <span class="work-html-slot" v-html="searchIcon"></span>
-                <input
-                  id="search-author-input"
-                  v-model="author"
-                  type="search"
-                  class="tag-add-shell__input"
-                  :placeholder="t('search.authorPlaceholder')"
-                  maxlength="200"
-                  autocomplete="off"
-                  :aria-label="t('search.authorLabel')"
-                  @keydown.enter="run"
-                />
-              </div>
-            </div>
-          </div>
-          <div class="search-advanced__row">
-            <label class="search-advanced__label" for="search-publisher-input">{{ t('search.publisher') }}</label>
-            <div class="tag-add-shell">
-              <div class="tag-add-shell__field">
-                <span class="work-html-slot" v-html="searchIcon"></span>
-                <input
-                  id="search-publisher-input"
-                  v-model="publisher"
-                  type="search"
-                  class="tag-add-shell__input"
-                  :placeholder="t('search.publisherPlaceholder')"
-                  maxlength="200"
-                  autocomplete="off"
-                  :aria-label="t('search.publisherLabel')"
-                  @keydown.enter="run"
-                />
-              </div>
-            </div>
-          </div>
+            </span>
+          </label>
+          <label class="tag-add-shell search-advanced__publisher">
+            <span class="tag-add-shell__field">
+              <PrksIcon class="tag-add-shell__icon" name="building-2" />
+              <input
+                id="search-publisher-input"
+                v-model="publisher"
+                type="search"
+                class="tag-add-shell__input"
+                :placeholder="t('search.publisher')"
+                :title="t('search.publisherPlaceholder')"
+                maxlength="200"
+                autocomplete="off"
+                :aria-label="t('search.publisherLabel')"
+                @keydown.enter="run"
+              />
+            </span>
+          </label>
         </template>
-        <PrksButton id="search-run-btn" class="search-advanced__submit" @click="run">
-          {{ t('search.search') }}
-        </PrksButton>
+        <PrksButton
+          id="search-run-btn"
+          class="search-advanced__submit"
+          icon="search"
+          variant="primary"
+          :compact-label="t('search.search')"
+          @click="run"
+        />
       </div>
     </div>
     <SearchResultsCollection :projection="projection.results" />

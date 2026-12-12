@@ -99,6 +99,49 @@ describe('Search route bridge', () => {
     expect(navigate).toHaveBeenCalledWith('#/search?any=1&q=critical', { tabId: 'main' })
   })
 
+  it('keeps mode and filters local until submit and saves the displayed results', async () => {
+    const pane = owner('main')
+    pane.state.generation = 1
+    const el = host()
+    const navigate = vi.fn()
+    const save = vi.fn()
+    window.prksNavigate = navigate
+    window.prksOpenSavedViewModalFromCurrentSearch = save
+    presentSearch({
+      owner: pane,
+      host: el,
+      request: { q: 'cities', author: 'Jacobs' },
+      canonicalHash: '#/search?q=cities&author=Jacobs',
+      rows: [],
+      generation: 1,
+    })
+    const [all, advanced] = el.querySelectorAll<HTMLButtonElement>('.search-advanced__mode button')
+    const field = (id: string) => el.querySelector<HTMLInputElement>('#search-' + id + '-input')
+    const submit = el.querySelector<HTMLButtonElement>('#search-run-btn')!
+    const publisher = field('publisher')!
+    publisher.value = 'Vintage'
+    publisher.dispatchEvent(new Event('input'))
+    all!.click()
+    await nextTick()
+    expect(all!.getAttribute('aria-pressed')).toBe('true')
+    expect(field('author')).toBeNull()
+    expect(field('publisher')).toBeNull()
+    expect(field('any')?.value).toBe('cities')
+    expect(navigate).not.toHaveBeenCalled()
+    el.querySelector<HTMLButtonElement>('#prks-save-view-btn')!.click()
+    expect(save).toHaveBeenCalledWith('#/search?q=cities&author=Jacobs')
+    submit.click()
+    expect(navigate).toHaveBeenLastCalledWith('#/search?any=1&q=cities', { tabId: 'main' })
+
+    advanced!.click()
+    await nextTick()
+    expect(advanced!.getAttribute('aria-pressed')).toBe('true')
+    expect(field('author')?.value).toBe('Jacobs')
+    expect(field('publisher')?.value).toBe('Vintage')
+    submit.click()
+    expect(navigate).toHaveBeenLastCalledWith('#/search?q=cities&author=Jacobs&publisher=Vintage', { tabId: 'main' })
+  })
+
   it('repaints the shown title and empty state after a language change', async () => {
     const pane = owner('main')
     pane.state.generation = 1
