@@ -3,11 +3,13 @@ import { t } from '../../i18n'
 import { computed, inject, ref, watch } from 'vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksLinkButton from '../../components/PrksLinkButton.vue'
 import PrksResearchRow from '../../components/PrksResearchRow.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
+import { argumentDomScopeKey } from './dom-scope'
 import { argumentIntentsKey } from './intents'
 import { useArgumentPendingAction } from './pending-action'
 import { defaultArgumentVerdict } from './match'
@@ -33,6 +35,12 @@ const props = defineProps<{
 }>()
 
 const intents = inject(argumentIntentsKey)
+const domScope = inject(argumentDomScopeKey, 'prks-arg-pane')
+const kinds = ['argument', 'stance'] as const
+
+function kindName(kind: (typeof kinds)[number]): string {
+  return kind === 'stance' ? t('arguments.kind.stance') : t('arguments.kind.argument')
+}
 
 const editing = ref(false)
 const draft = ref<ArgumentEditorForm | null>(null)
@@ -44,7 +52,7 @@ const { actionBusy, actionBlocked, withBusy } = useArgumentPendingAction()
 const availability = computed(() => props.projection.availability)
 const argument = computed(() => props.projection.argument)
 const ready = computed(() => availability.value === 'ready' && !!argument.value)
-const kindLabel = computed(() => (argument.value?.kind === 'stance' ? t('arguments.kind.stance') : t('arguments.kind.argument')))
+const kindLabel = computed(() => kindName(draft.value?.kind ?? argument.value?.kind ?? 'argument'))
 const mainTextHtml = computed(() => {
   const text = String(argument.value?.main_text || '')
   return text.trim() ? researchMarkdownHtml(text) : ''
@@ -75,9 +83,21 @@ function leaveEdit(): void {
   intents?.cancelEdit()
 }
 
+const verdictLabels = computed(() => new Map(argument.value?.verdicts.map(({ id, label }) => [id, label])))
+const verdictIds = computed(() => [...verdictLabels.value.keys()])
+
+function verdictLabel(id: string): string {
+  return verdictLabels.value.get(id) || id
+}
+
+// A longer catalog or an old verdict outside today's catalog uses the native list.
+function showVerdictButtons(selected: string): boolean {
+  const count = verdictIds.value.length
+  return count >= 2 && count <= 4 && verdictLabels.value.has(selected)
+}
+
 function verdictChoices(selected: string): { id: string; label: string }[] {
-  const verdicts = argument.value?.verdicts ?? []
-  const choices = verdicts.map((verdict) => ({ id: verdict.id, label: verdict.label || verdict.id }))
+  const choices = verdictIds.value.map((id) => ({ id, label: verdictLabel(id) }))
   if (selected && !choices.some((choice) => choice.id === selected)) {
     choices.unshift({ id: selected, label: selected })
   }
@@ -150,6 +170,7 @@ function addTarget(): void {
     await intents?.pickTarget(current.id, (picked) => {
       body.targets.push({
         rowKey: nextRowKey(),
+        initialVerdictId: verdict,
         type: picked.type,
         id: picked.id,
         name: picked.name || picked.id,
@@ -241,49 +262,42 @@ watch(
             <p class="saved-view-detail__kicker">{{ kindLabel }}</p>
             <h2 class="prks-page-title">{{ argument.name || argument.id }}</h2>
           </div>
-          <div class="page-header__actions">
-            <template v-if="editing">
-              <PrksButton id="prks-arg-cancel" @click="onCancel">
-                {{ t('common.action.cancel') }}
-              </PrksButton>
-            </template>
-            <template v-else>
-              <PrksButton id="prks-arg-view-graph" @click="onViewGraph">
-                {{ t('common.action.viewGraph') }}
-              </PrksButton>
-              <PrksButton
-                id="prks-arg-edit"
-                :data-prks-role="MUTATION_ROLE"
-                :busy="actionBusy('edit')"
-                :disabled="actionBlocked('edit')"
-                :busy-label="t('common.status.editing')"
-                @click="onEdit"
-              >
-                {{ t('common.action.edit') }}
-              </PrksButton>
-              <PrksButton
-                id="prks-arg-response"
-                :data-prks-role="MUTATION_ROLE"
-                :busy="actionBusy('response')"
-                :disabled="actionBlocked('response')"
-                :busy-label="t('common.status.creating')"
-                @click="onResponse"
-              >
-                {{ t('arguments.detail.newResponse') }}
-              </PrksButton>
-              <PrksButton
-                id="prks-arg-delete"
-                variant="quiet-danger"
-                class="prks-page-action--destructive"
-                :data-prks-role="MUTATION_ROLE"
-                :busy="actionBusy('delete')"
-                :disabled="actionBlocked('delete')"
-                :busy-label="t('common.status.deleting')"
-                @click="onDelete"
-              >
-                {{ t('common.action.delete') }}
-              </PrksButton>
-            </template>
+          <div v-if="!editing" class="page-header__actions">
+            <PrksButton id="prks-arg-view-graph" @click="onViewGraph">
+              {{ t('common.action.viewGraph') }}
+            </PrksButton>
+            <PrksButton
+              id="prks-arg-edit"
+              :data-prks-role="MUTATION_ROLE"
+              :busy="actionBusy('edit')"
+              :disabled="actionBlocked('edit')"
+              :busy-label="t('common.status.editing')"
+              @click="onEdit"
+            >
+              {{ t('common.action.edit') }}
+            </PrksButton>
+            <PrksButton
+              id="prks-arg-response"
+              :data-prks-role="MUTATION_ROLE"
+              :busy="actionBusy('response')"
+              :disabled="actionBlocked('response')"
+              :busy-label="t('common.status.creating')"
+              @click="onResponse"
+            >
+              {{ t('arguments.detail.newResponse') }}
+            </PrksButton>
+            <PrksButton
+              id="prks-arg-delete"
+              variant="quiet-danger"
+              class="prks-page-action--destructive"
+              :data-prks-role="MUTATION_ROLE"
+              :busy="actionBusy('delete')"
+              :disabled="actionBlocked('delete')"
+              :busy-label="t('common.status.deleting')"
+              @click="onDelete"
+            >
+              {{ t('common.action.delete') }}
+            </PrksButton>
           </div>
         </div>
       </div>
@@ -367,50 +381,68 @@ watch(
       </div>
       <form v-else-if="draft" id="prks-arg-form" class="prks-arg-form form-pane" @submit.prevent="onSave">
         <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.name')" for-id="prks-arg-name">
-          <input id="prks-arg-name" v-model="draft.name" type="text" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
+          <input id="prks-arg-name" v-model="draft.name" :disabled="actionBusy('save')" type="text" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
         </PrksField>
-        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('arguments.form.kind')" for-id="prks-arg-kind">
-          <select id="prks-arg-kind" v-model="draft.kind" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
-            <option value="argument">{{ t('arguments.kind.argument') }}</option>
-            <option value="stance">{{ t('arguments.kind.stance') }}</option>
-          </select>
-        </PrksField>
+        <PrksChoiceGroup
+          :id="`${domScope}-kind`"
+          v-model="draft.kind"
+          :label="t('arguments.form.kind')"
+          :choices="kinds"
+          :label-for="kindName"
+          :disabled="actionBusy('save')"
+        />
         <PrksField v-slot="{ labelledBy, describedBy }" :label="t('arguments.detail.mainText')" for-id="prks-arg-text">
-          <textarea id="prks-arg-text" v-model="draft.main_text" class="textarea-md" rows="8" :aria-labelledby="labelledBy" :aria-describedby="describedBy"></textarea>
+          <textarea id="prks-arg-text" v-model="draft.main_text" :disabled="actionBusy('save')" class="textarea-md" rows="6" :aria-labelledby="labelledBy" :aria-describedby="describedBy"></textarea>
         </PrksField>
         <h3>{{ t('arguments.detail.respondsTo') }}</h3>
         <div id="prks-arg-targets">
           <p v-if="!draft.targets.length" class="meta-row">{{ t('common.noneYet') }}</p>
           <div v-for="row in draft.targets" :key="row.rowKey" class="prks-arg-row">
-            <span class="prks-research-row__kicker">{{ targetKindLabel(row) }}</span>
             <PrksButton
               class="prks-arg-rel__pick"
+              :id="`prks-arg-target-${row.rowKey}`"
               data-pick="target"
               :busy="actionBusy(`target:${row.rowKey}`)"
               :disabled="actionBlocked(`target:${row.rowKey}`)"
               :busy-label="t('common.status.choosing')"
               @click="repaintTarget(row)"
             >
-              {{ row.name || row.id || t('arguments.form.choose') }}
+              <span class="prks-research-row__kicker">{{ targetKindLabel(row) }}</span>
+              <span>{{ row.name || row.id || t('arguments.form.choose') }}</span>
             </PrksButton>
-            <label class="form-field-label" :for="`prks-arg-verdict-${row.rowKey}`">{{ t('arguments.form.verdict') }}</label>
-            <select
-              :id="`prks-arg-verdict-${row.rowKey}`"
-              v-model="row.verdict_id"
-              data-field="verdict"
-              :aria-label="t('arguments.form.verdict')"
-            >
-              <option v-for="choice in verdictChoices(row.verdict_id)" :key="choice.id" :value="choice.id">
-                {{ choice.label }}
-              </option>
-            </select>
             <PrksButton
               variant="ghost"
               data-remove="target"
+              :disabled="actionBusy('save')"
               @click="removeTarget(row.rowKey)"
             >
               {{ t('common.action.remove') }}
             </PrksButton>
+            <PrksChoiceGroup
+              v-if="showVerdictButtons(row.initialVerdictId)"
+              data-field="verdict"
+              :id="`prks-arg-verdict-${row.rowKey}`"
+              v-model="row.verdict_id"
+              :choices="verdictIds"
+              :label="t('arguments.form.verdict')"
+              :label-for="verdictLabel"
+              :described-by="`prks-arg-target-${row.rowKey}`"
+              :disabled="actionBusy('save')"
+            />
+            <template v-else>
+              <label class="form-field-label" :for="`prks-arg-verdict-${row.rowKey}`">{{ t('arguments.form.verdict') }}</label>
+              <select
+                :id="`prks-arg-verdict-${row.rowKey}`"
+                v-model="row.verdict_id"
+                data-field="verdict"
+                :disabled="actionBusy('save')"
+                :aria-label="t('arguments.form.verdict')"
+              >
+                <option v-for="choice in verdictChoices(row.initialVerdictId)" :key="choice.id" :value="choice.id">
+                  {{ choice.label }}
+                </option>
+              </select>
+            </template>
           </div>
         </div>
         <PrksButton
@@ -438,21 +470,25 @@ watch(
             >
               {{ row.work_title || row.work_id || t('arguments.form.chooseWork') }}
             </PrksButton>
+            <PrksButton
+              variant="ghost"
+              data-remove="source"
+              :disabled="actionBusy('save')"
+              @click="removeSource(row.rowKey)"
+            >
+              {{ t('common.action.remove') }}
+            </PrksButton>
+            <label class="form-field-label" :for="`prks-arg-pages-${row.rowKey}`">{{ t('arguments.form.pages') }}</label>
             <input
+              :id="`prks-arg-pages-${row.rowKey}`"
               v-model="row.pages"
+              :disabled="actionBusy('save')"
               type="text"
               data-field="pages"
               :placeholder="t('arguments.form.pagesPlaceholder')"
               maxlength="100"
               :aria-label="t('arguments.form.pages')"
             >
-            <PrksButton
-              variant="ghost"
-              data-remove="source"
-              @click="removeSource(row.rowKey)"
-            >
-              {{ t('common.action.remove') }}
-            </PrksButton>
           </div>
         </div>
         <PrksButton
@@ -466,7 +502,10 @@ watch(
           {{ t('arguments.form.addSource') }}
         </PrksButton>
         <p class="prks-arg-form__actions">
-          <PrksButton type="submit" variant="primary" :busy="actionBusy('save')" :busy-label="t('common.status.saving')">
+          <PrksButton id="prks-arg-cancel" :disabled="actionBusy('save')" @click="onCancel">
+            {{ t('common.action.cancel') }}
+          </PrksButton>
+          <PrksButton type="submit" variant="primary" :disabled="actionBlocked('save')" :busy="actionBusy('save')" :busy-label="t('common.status.saving')">
             {{ t('common.action.save') }}
           </PrksButton>
         </p>

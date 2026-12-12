@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, reactive, toRefs, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
 import type { EditStatus } from '../../components/edit-status'
@@ -9,7 +10,6 @@ import { LINK_ROLES, type LinkFields, type LinkRole, type ProjectLink } from '..
 import { projectEditingKey } from './editing'
 import { excerpt, pageReference } from '../passages/model'
 import { canOpenPassagePage, openPassagePage } from '../passages/records'
-import ProjectChoices from './ProjectChoices.vue'
 import ProjectSavedElsewhere from './ProjectSavedElsewhere.vue'
 import {
   changedFields,
@@ -210,7 +210,7 @@ async function remove(): Promise<void> {
     <blockquote v-if="quote" class="prks-project-link__quote">{{ quote }}</blockquote>
     <p v-if="link.note && !open" class="prks-project-text prks-project-link__note">{{ link.note }}</p>
     <form v-if="open" class="prks-project-form" @submit.prevent="save">
-      <ProjectChoices
+      <PrksChoiceGroup
         v-if="onQuestion"
         :id="`${formId}-role`"
         v-model="draft.role"
