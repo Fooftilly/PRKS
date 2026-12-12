@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, watch } from 'vue'
 import PrksButton from '../components/PrksButton.vue'
 import type { PaletteView } from './types'
 import { t } from '../i18n'
@@ -41,11 +41,15 @@ function refreshIcons(): void {
   window.prksRefreshIcons?.(rootEl.value)
 }
 
+function ownsFocus(): boolean {
+  return view.value.open && !window.prksIsModalConfirmOpen?.() && !window.prksIsModalUnsavedConfirmOpen?.()
+}
+
 // Focus before the next task, or a key typed right after opening lands on
 // the previous element.
 function focusInput(): void {
   void nextTick(() => {
-    if (!view.value.open) return
+    if (!ownsFocus()) return
     inputEl.value?.focus()
   })
 }
@@ -78,15 +82,35 @@ function closePalette(): void {
 }
 
 function cycleFocus(event: KeyboardEvent): void {
-  const controls = rootEl.value?.querySelectorAll<HTMLElement>('input, button:enabled')
-  if (!controls?.length) return
+  if (event.key !== 'Tab' || event.defaultPrevented || !ownsFocus()) return
+  const dialog = rootEl.value
+  if (!dialog) return
+  const controls = dialog.querySelectorAll<HTMLElement>('input, button:enabled')
+  if (!controls.length) return
   const first = controls[0]
   const last = controls[controls.length - 1]
-  if (event.target !== (event.shiftKey ? first : last)) return
+  const active = document.activeElement
+  if (dialog.contains(active) && active !== (event.shiftKey ? first : last)) return
   event.preventDefault()
+  event.stopPropagation()
   const next = event.shiftKey ? last : first
   next?.focus()
 }
+
+// A late catalog can replace the active result and remove its focused action.
+// Only recover orphaned focus. Closing or focusing a different control wins.
+let focusedBeforeUpdate: Element | null = null
+onBeforeUpdate(() => {
+  const active = document.activeElement
+  focusedBeforeUpdate = rootEl.value?.contains(active) ? active : null
+})
+onUpdated(() => {
+  const previous = focusedBeforeUpdate
+  focusedBeforeUpdate = null
+  if (previous && !previous.isConnected && document.activeElement === document.body && ownsFocus()) {
+    inputEl.value?.focus()
+  }
+})
 
 function openBeside(): void {
   const row = view.value.rows[view.value.activeIndex]
@@ -118,11 +142,15 @@ watch(
   () => view.value.open,
   (open, was, onCleanup) => {
     if (!open) return
+    document.addEventListener('keydown', cycleFocus, true)
     // The workspace publishes its current canvas state immediately and on each transition.
     const stop = window.prksWorkspaceSubscribe?.((projection) => {
       narrow.value = projection.narrowFallback
     })
-    if (stop) onCleanup(stop)
+    onCleanup(() => {
+      document.removeEventListener('keydown', cycleFocus, true)
+      stop?.()
+    })
     if (!was) focusInput()
   },
 )
@@ -155,7 +183,6 @@ watch(
       aria-modal="true"
       aria-labelledby="prks-command-palette-title"
       :hidden="view.open ? undefined : true"
-      @keydown.tab="cycleFocus"
     >
       <div class="prks-command-palette__scrim" data-palette-dismiss="1" @click="closePalette"></div>
       <div class="prks-command-palette__panel">

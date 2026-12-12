@@ -289,7 +289,10 @@ class AppShellAndNavigationTests(_BrowserE2E):
         page.wait_for_function("() => location.hash.indexOf('#/works/') === 0")
         page.locator("#prks-command-palette").wait_for(state="hidden")
         self.assertIn(server.ids["work_a"], page.evaluate("() => location.hash"))
-        page.locator(".prks-pdf-toolbar__title, h2.page-header--work-title", has_text=WORK_A_TITLE).first.wait_for()
+        title = page.locator(".prks-pdf-toolbar__title, h2.page-header--work-title", has_text=WORK_A_TITLE).first
+        title.wait_for()
+        # A fractional sliver next to the type badge can pass Playwright's visibility check.
+        self.assertGreaterEqual(title.evaluate("el => el.getBoundingClientRect().width"), 40)
 
 
 class ResearchNoteConceptGraphTests(_BrowserE2E):

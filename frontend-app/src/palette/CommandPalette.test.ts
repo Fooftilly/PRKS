@@ -1,5 +1,5 @@
 import { nextTick } from 'vue'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import engineSource from '../../../frontend/js/command-palette.js?raw'
 import { hashFromDefinition } from '../features/search/codec'
@@ -359,6 +359,52 @@ describe('command palette dialog with the real engine', () => {
     await nextTick()
     expect(engine.prksCommandPaletteIsOpen?.()).toBe(false)
     expect(document.activeElement).toBe(opener)
+  })
+
+  it('returns focus to the query when a late Saved View replaces a splittable Concept', async () => {
+    const name = 'Deferred catalog match'
+    let resolveSaved!: (views: { id: string, name: string }[]) => void
+    const saved = new Promise<{ id: string, name: string }[]>((resolve) => { resolveSaved = resolve })
+    vi.stubGlobal('prksSavedViewRecords', { list: () => saved })
+    vi.stubGlobal('fetchConcepts', async () => [{ id: 'concept', name }])
+    vi.stubGlobal('prksRouteSupportsTile', (hash: string) => hash.startsWith('#/concepts/'))
+    await openFrom(launcher())
+    const input = document.querySelector<HTMLInputElement>('#prks-command-palette-input')!
+    input.value = name
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushPromises()
+    expect(window.prksCommandPaletteView?.().rows[0]?.id).toBe('open-concept-concept')
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true }))
+    expect(document.activeElement).toBe(document.querySelector('.palette-target button'))
+    resolveSaved([{ id: 'saved', name }])
+    await flushPromises()
+    expect(window.prksCommandPaletteView?.().rows[0]?.id).toBe('open-saved-view-saved')
+    expect(document.querySelector('.palette-target button')).toBeNull()
+    expect(document.activeElement).toBe(input)
+  })
+
+  it('recovers Tab from outside the palette and yields to confirmation dialogs', async () => {
+    const opener = launcher()
+    await openFrom(opener)
+    const input = document.querySelector<HTMLInputElement>('#prks-command-palette-input')!
+    const close = document.querySelector<HTMLButtonElement>('[data-palette-close]')!
+    const tab = (shiftKey: boolean) => new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true })
+    opener.focus()
+    expect(opener.dispatchEvent(tab(false))).toBe(false)
+    expect(document.activeElement).toBe(input)
+    input.blur()
+    expect(document.body.dispatchEvent(tab(true))).toBe(false)
+    expect(document.activeElement).toBe(close)
+    for (const flag of ['prksIsModalConfirmOpen', 'prksIsModalUnsavedConfirmOpen']) {
+      vi.stubGlobal(flag, () => true)
+      opener.focus()
+      expect(opener.dispatchEvent(tab(false))).toBe(true)
+      expect(document.activeElement).toBe(opener)
+      vi.stubGlobal(flag, () => false)
+    }
+    close.click()
+    await nextTick()
+    expect(opener.dispatchEvent(tab(false))).toBe(true)
   })
 
   it('keeps keyboard focus in the palette at either end of the toolbar', async () => {
