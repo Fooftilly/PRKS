@@ -8,6 +8,7 @@ import { t } from '../../i18n'
 import { QUESTION_STATES, type ProjectQuestion, type QuestionState } from '../../api/projects'
 import { projectEditingKey, type EditOutcome } from './editing'
 import ProjectLinkItem from './ProjectLinkItem.vue'
+import ProjectChoices from './ProjectChoices.vue'
 import ProjectSavedElsewhere from './ProjectSavedElsewhere.vue'
 import {
   changedFields,
@@ -259,23 +260,15 @@ async function save(): Promise<void> {
         >
       </PrksField>
       <ProjectSavedElsewhere :for-id="`${formId}-statement`" field="statement" :value="elsewhere.statement" />
-      <PrksField
-        v-slot="{ labelledBy, describedBy }"
-        :also-described-by="elsewhereNoteId(`${formId}-state`, elsewhere.state)"
+      <ProjectChoices
+        :id="`${formId}-state`"
+        v-model="draft.state"
         :label="t('projects.question.state')"
-        :for-id="`${formId}-state`"
-      >
-        <select
-          :id="`${formId}-state`"
-          v-model="draft.state"
-          :disabled="busy"
-          class="prks-select"
-          :aria-labelledby="labelledBy"
-          :aria-describedby="describedBy"
-        >
-          <option v-for="state in QUESTION_STATES" :key="state" :value="state">{{ questionStateLabel(state) }}</option>
-        </select>
-      </PrksField>
+        :choices="QUESTION_STATES"
+        :label-for="questionStateLabel"
+        :disabled="busy"
+        :described-by="elsewhereNoteId(`${formId}-state`, elsewhere.state)"
+      />
       <ProjectSavedElsewhere :for-id="`${formId}-state`" field="state" :value="elsewhere.state && questionStateLabel(elsewhere.state)" />
       <PrksField
         v-slot="{ labelledBy, describedBy }"
@@ -351,15 +344,24 @@ async function save(): Promise<void> {
           {{ t('projects.link.addContrary') }}
         </PrksButton>
       </template>
-      <PrksButton
-        v-else
-        size="sm"
-        :disabled="busy"
-        data-prks-role="project-question-link"
-        @click="act((ops) => ops.linkRecord(question, 'related'))"
-      >
-        {{ t('projects.link.linkRecord') }}
-      </PrksButton>
+      <template v-else>
+        <PrksButton
+          size="sm"
+          :disabled="busy"
+          data-prks-role="project-question-link"
+          @click="act((ops) => ops.linkRecord(question, 'related'))"
+        >
+          {{ t('projects.link.linkRecord') }}
+        </PrksButton>
+        <PrksButton
+          size="sm"
+          :disabled="busy"
+          data-prks-role="project-question-answer"
+          @click="act((ops) => ops.linkRecord(question, 'answer'))"
+        >
+          {{ t('projects.link.pickAnswer') }}
+        </PrksButton>
+      </template>
     </div>
 
     <ol v-if="node.children.length" class="prks-project-questions prks-project-questions--nested">

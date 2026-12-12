@@ -71,7 +71,11 @@ class ProjectsRouteSurfaceTests(unittest.TestCase):
             page.locator(f"{MAIN} [data-prks-project-detail-view] .prks-page-title").inner_text(),
         )
 
+        page.set_viewport_size({"width": 320, "height": 720})
         page.locator(f"{MAIN} #prks-project-overview-edit").click()
+        overview = page.locator(f"{MAIN} [data-project-editor=overview]")
+        overview.get_by_role("radio", name="Active").press("ArrowRight")
+        self.assertTrue(overview.get_by_role("radio", name="Paused").is_checked())
         page.locator(f"{MAIN} [data-project-editor=overview] [data-field=purpose]").fill("Adorno on Beethoven")
         page.locator(f"{MAIN} #prks-project-overview-save").click()
         page.wait_for_selector(f"{MAIN} [data-prks-role='project-purpose']:has-text('Adorno on Beethoven')")
@@ -81,6 +85,18 @@ class ProjectsRouteSurfaceTests(unittest.TestCase):
         question = page.locator(f"{MAIN} [data-prks-project-question]").first
         question.wait_for(state="visible")
         self.assertIn("What is late style?", question.inner_text())
+        question.get_by_role("button", name="Add an answer").click()
+        self.pick(page, "E2E Related Work")
+        answer = question.locator("[data-prks-evidence=answer]")
+        answer.get_by_role("button", name="Edit").click()
+        answer.get_by_role("radio", name="Related").check()
+        answer.get_by_role("button", name="Save").click()
+        question.locator("[data-prks-evidence=related]").wait_for()
+        question.locator("[data-prks-role=project-question-edit]").click()
+        question.get_by_role("radio", name="Partly answered").check()
+        question.get_by_role("button", name="Save").click()
+        question.locator("[data-prks-role=project-question-state]:has-text('Partly answered')").wait_for()
+        page.set_viewport_size({"width": 1280, "height": 900})
 
         page.locator(f"{MAIN} #prks-project-add-problem").click()
         self.answer_prompt(page, "No study reads the sketches")
@@ -98,6 +114,9 @@ class ProjectsRouteSurfaceTests(unittest.TestCase):
         page.reload()
         page.wait_for_selector(f"{MAIN} [data-prks-project-detail-view] .prks-page-title", timeout=15000)
         self.assertEqual(page.locator(f"{MAIN} [data-prks-project-question]").count(), 2)
+        self.assertIn("Paused", page.locator(f"{MAIN} .prks-page-header").inner_text())
+        self.assertIn("Partly answered", question.inner_text())
+        self.assertIn("E2E Related Work", question.locator("[data-prks-evidence=related]").inner_text())
         self.assertIn(
             "Adorno on Beethoven",
             page.locator(f"{MAIN} [data-prks-role='project-purpose']").inner_text(),

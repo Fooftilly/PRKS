@@ -173,7 +173,17 @@ describe('Research Projects session', () => {
       ;(el.querySelector('[data-prks-project-question="RQ-1"] [data-prks-role="project-question-edit"]') as HTMLButtonElement).click()
     }
     await flush()
+    const groupNames = new Set<string>()
     for (const el of panes) {
+      const groups = el.querySelectorAll('[role="radiogroup"]')
+      expect(groups).toHaveLength(2)
+      for (const group of groups) {
+        const inputs = group.querySelectorAll<HTMLInputElement>('input[type="radio"]')
+        expect(inputs).toHaveLength(4)
+        expect([...inputs].every((input) => input.name === group.id)).toBe(true)
+        expect(group.querySelectorAll(':checked')).toHaveLength(1)
+        groupNames.add(group.id)
+      }
       const labels = el.querySelectorAll<HTMLLabelElement>('form label[for]')
       expect(labels.length).toBeGreaterThan(5)
       for (const label of labels) {
@@ -181,6 +191,11 @@ describe('Research Projects session', () => {
         expect(el.contains(document.getElementById(label.htmlFor))).toBe(true)
       }
     }
+    expect(groupNames.size).toBe(4)
+    panes[0]!.querySelector<HTMLInputElement>('input[value="paused"]')!.click()
+    await flush()
+    expect(panes[0]!.querySelector('input[value="paused"]:checked')).not.toBeNull()
+    expect(panes[1]!.querySelector('input[value="active"]:checked')).not.toBeNull()
   })
 
   it('asks before leaving a dirty Project editor and forgets it once closed', async () => {

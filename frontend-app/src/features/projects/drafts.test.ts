@@ -288,9 +288,9 @@ describe('Research Project editor drafts', () => {
     const first = await openDetail()
     ;(first.el.querySelector('#prks-project-overview-edit') as HTMLButtonElement).click()
     await flush()
-    const state = first.el.querySelector('[data-project-editor=overview] [data-field=state]') as HTMLSelectElement
-    state.value = 'paused'
-    state.dispatchEvent(new Event('change'))
+    const paused = first.el.querySelector<HTMLInputElement>('[data-project-editor=overview] input[value="paused"]')!
+    paused.click()
+    expect(paused.checked).toBe(true)
     type(first.el.querySelector('[data-project-editor=overview] [data-field=purpose]'), '')
     await flush()
     expect(await stored()).toEqual([{ record: { kind: 'project', id: 'RP-1' }, changes: { state: 'paused', purpose: '' } }])

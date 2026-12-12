@@ -289,7 +289,46 @@ watch(project, refreshIcons, { flush: 'post' })
 </template>
 
 <style scoped>
-.project-sections { gap: 0; }
-.project-sections :deep(.prks-btn) { flex: 1 1 8rem; }
+[data-prks-project-detail-view] {
+  container: project / inline-size;
+  max-width: 46rem;
+}
+.page-header__title-row { flex-wrap: wrap; }
+.page-header__title-row > :first-child { flex: 1 1 21rem; min-width: 0; }
+.page-header__actions { max-width: 100%; }
+.project-sections {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  margin-bottom: var(--space-lg);
+}
 .prks-project > section { scroll-margin-top: 7rem; }
+.prks-project :deep(.prks-project-form) {
+  gap: var(--space-md);
+  max-width: none;
+  margin-block: var(--space-sm);
+}
+.prks-project :deep(.prks-project-question__actions),
+.prks-project :deep(.prks-project-link__actions) {
+  max-width: 100%;
+}
+.prks-project :deep(.prks-project-question__link-actions) {
+  margin-top: var(--space-sm);
+}
+@container project (max-width: 36rem) {
+  .project-sections { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .prks-project-overview { grid-template-columns: minmax(0, 1fr); }
+  .prks-project-overview dd + dt { margin-top: var(--space-sm); }
+  .prks-project :deep(.prks-project-question__actions) {
+    flex-shrink: 1;
+    column-gap: 0;
+  }
+  .prks-project :deep(.prks-project-question__actions .prks-btn) { padding-inline: var(--space-xs); }
+}
+@media (pointer: coarse), (max-width: 900px) {
+  .prks-project :deep(.prks-btn) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
 </style>
