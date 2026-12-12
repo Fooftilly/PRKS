@@ -880,7 +880,20 @@ class FoldersOfflineTests(unittest.TestCase):
 
         page.evaluate("() => prksNavigate('#/tags')")
         page.wait_for_selector('#tags-page-cloud')
-        page.locator('[data-tag-alias-edit="%s"]' % ids['folder_tag']).click()
+        page.set_viewport_size({"width": 320, "height": 720})
+        search = page.locator('#tags-page-filter')
+        search.fill("absent tag")
+        page.locator('.tags-page__empty').wait_for()
+        search.fill(FOLDER_TAG_NAME.lower())
+        edit = page.locator('[data-tag-alias-edit="%s"]' % ids['folder_tag'])
+        edit.wait_for()
+        self.assertTrue(edit.evaluate("""button => {
+            const row = button.closest('.tags-page__row')
+            const controls = [...row.querySelectorAll('[data-tag-nav], button')]
+            return controls.length === 3 && row.scrollWidth <= row.clientWidth
+                && controls.every(el => el.offsetWidth >= 44 && el.offsetHeight >= 44)
+        }"""))
+        edit.click()
         page.wait_for_selector('#tags-page-alias-delete-btn')
         page.locator('#tags-page-alias-delete-btn').click()
         page.locator('#prks-modal-confirm:not(.hidden)').wait_for()

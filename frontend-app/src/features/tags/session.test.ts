@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { dismissRouteSurface, readRouteSurface } from '../../route-surface/lifecycle'
@@ -16,6 +17,7 @@ afterEach(() => {
   delete window.prksVueDismissRoute
   delete window.prksVueCloseTagsAliasModal
   delete window.prksVueCloseTagsMergeModal
+  delete window.prksNavigate
   delete window.prksIcon
   delete window.prksRefreshIcons
   delete window.fetchTags
@@ -64,6 +66,13 @@ const BETA = {
   folder_count: 0,
 }
 
+function filterBy(el: HTMLElement, value: string, selector = '#tags-page-filter'): HTMLInputElement {
+  const input = el.querySelector<HTMLInputElement>(selector)!
+  input.value = value
+  input.dispatchEvent(new Event('input'))
+  return input
+}
+
 describe('Tags route bridge', () => {
   it('paints each owner from the coordinator list and does not fetch', async () => {
     const fetchMock = vi.fn()
@@ -109,6 +118,114 @@ describe('Tags route bridge', () => {
     window.prksVueCloseTagsAliasModal?.()
     await nextTick()
     expect(mainHost.querySelector('#tags-page-alias-modal')).toBeNull()
+  })
+
+  it('finds a single alias locally and opens its canonical name in the right pane', async () => {
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    const pane = { ...owner(), tabId: 'second' }
+    const el = host()
+    const other = host()
+    const tags = [{ ...ALPHA, aliases: ['Straße'], folder_count: 2 }, BETA]
+    presentTags({ owner: owner(), host: other, tags, generation: 1 })
+    presentTags({ owner: pane, host: el, tags, generation: 1, shell: false })
+    const input = filterBy(el, 'strasse')
+    await nextTick()
+    expect(el.querySelectorAll('[data-tag-nav]')).toHaveLength(1)
+    expect(other.querySelectorAll('[data-tag-nav]')).toHaveLength(2)
+    expect(el.querySelector('[data-tag-nav]')?.textContent).toContain('Straße')
+    expect(el.querySelector('[data-tag-nav]')?.textContent).toContain('1 file · 2 folders')
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true }))
+    expect(navigate).not.toHaveBeenCalled()
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    expect(navigate).toHaveBeenCalledWith('#/search?tag=Alpha', { tabId: 'second' })
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(el.querySelectorAll('[data-tag-nav]')).toHaveLength(2)
+  })
+
+  it('preserves a filter through alias refresh and resets it on a new route generation', async () => {
+    const pane = owner()
+    const el = host()
+    presentTags({ owner: pane, host: el, tags: [ALPHA, BETA], generation: 4 })
+    filterBy(el, 'latin')
+    await nextTick()
+    const next = host()
+    presentTags({
+      owner: pane, host: next, tags: [{ ...ALPHA, aliases: [] }, BETA],
+      generation: 4, resume: { aliasTagId: 't1' },
+    })
+    await nextTick()
+    const search = next.querySelector<HTMLInputElement>('#tags-page-filter')!
+    expect(search.value).toBe('latin')
+    expect(next.querySelector('.tags-page__empty')?.textContent).toContain('No matching tags')
+    next.querySelector<HTMLButtonElement>('#tags-page-alias-modal-close')!.click()
+    await nextTick()
+    expect(document.activeElement).toBe(search)
+    const fresh = host()
+    presentTags({ owner: pane, host: fresh, tags: [ALPHA, BETA], generation: 5 })
+    expect(fresh.querySelector<HTMLInputElement>('#tags-page-filter')?.value).toBe('')
+  })
+
+  it('finds merge targets by alias without offering the source or merging on selection', async () => {
+    const el = host()
+    const merge = vi.fn()
+    window.prksTagsMerge = merge
+    presentTags({ owner: owner(), host: el, tags: [ALPHA, BETA], generation: 1 })
+    filterBy(el, 'beta')
+    await nextTick()
+    el.querySelector<HTMLButtonElement>('[data-tag-merge="t2"]')!.click()
+    await nextTick()
+    expect(el.querySelector('[data-tag-merge-pick="t2"]')).toBeNull()
+    const input = filterBy(el, 'LATIN', '#tags-page-merge-filter')
+    await nextTick()
+    const target = el.querySelector<HTMLButtonElement>('[data-tag-merge-pick="t1"]')!
+    expect(target.textContent).toContain('Latin')
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    await nextTick()
+    expect(document.activeElement).toBe(el.querySelector('#tags-page-merge-confirm-text'))
+    expect(el.querySelector('#tags-page-merge-confirm-text')?.textContent).toContain('Beta will become an alias of Alpha')
+    el.querySelector<HTMLButtonElement>('#tags-page-merge-back-btn')!.click()
+    await nextTick()
+    expect(el.querySelector<HTMLInputElement>('#tags-page-merge-filter')?.value).toBe('LATIN')
+    expect(el.querySelector<HTMLInputElement>('#tags-page-filter')?.value).toBe('beta')
+    expect(merge).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { aliases: [], close: false, newer: '', expected: 'Beta' },
+    { aliases: ['Alpha', 'Latin'], close: false, newer: '', expected: 'latin' },
+    { aliases: [], close: true, newer: '', expected: 'Beta' },
+    { aliases: [], close: true, newer: 'new search', expected: 'new search' },
+  ])('handles a queued merge with close=$close and filter $expected', async ({ aliases, close, newer, expected }) => {
+    const pane = owner()
+    const el = host()
+    const next = host()
+    let finish!: (outcome: { ok: boolean }) => void
+    window.prksTagsMerge = () => new Promise(resolve => { finish = resolve })
+    window.prksReloadTagsVocabulary = async (_, generation, resume) => {
+      presentTags({ owner: pane, host: next, tags: [{ ...BETA, aliases }], generation, resume })
+      return true
+    }
+    presentTags({ owner: pane, host: el, tags: [ALPHA, BETA], generation: 1 })
+    filterBy(el, 'latin')
+    await nextTick()
+    el.querySelector<HTMLButtonElement>('[data-tag-merge="t1"]')!.click()
+    await nextTick()
+    el.querySelector<HTMLButtonElement>('[data-tag-merge-pick="t2"]')!.click()
+    await nextTick()
+    el.querySelector<HTMLButtonElement>('#tags-page-merge-confirm-btn')!.click()
+    await flush()
+    if (close) {
+      el.querySelector<HTMLButtonElement>('#tags-page-merge-modal-close')!.click()
+      await nextTick()
+      expect(el.querySelector('#tags-page-merge-modal')).toBeNull()
+    }
+    if (newer) filterBy(el, newer)
+    finish({ ok: true })
+    await flush()
+    expect(next.querySelector<HTMLInputElement>('#tags-page-filter')?.value).toBe(expected)
+    expect(!!next.querySelector('[data-tag-nav="Beta"]')).toBe(!newer)
   })
 
   it('reopens only the resumed alias dialog and ignores a stale generation', async () => {
@@ -439,7 +556,7 @@ describe('Tags route bridge', () => {
     expect(el.querySelector('[data-tags-alias-remove-error]')?.textContent).toContain('Alias is in use')
 
     const deleteBtn = el.querySelector<HTMLButtonElement>('#tags-page-alias-delete-btn')
-    expect(deleteBtn?.classList.contains('prks-btn--danger')).toBe(true)
+    expect(deleteBtn?.classList.contains('prks-btn--quiet-danger')).toBe(true)
     deleteBtn?.click()
     await flush()
     expect(el.querySelector('[data-tags-alias-delete-error]')?.textContent).toContain('Could not delete tag.')
@@ -651,7 +768,7 @@ describe('Tags route bridge', () => {
     expect(restored?.getAttribute('aria-busy')).toBeNull()
     expect(restored?.disabled).toBe(false)
     expect(restored?.textContent).not.toContain('Removing')
-    expect(restored?.getAttribute('aria-label')).toBe('Remove alias')
+    expect(restored?.getAttribute('aria-label')).toBe('Remove alias Latin')
     expect(restored?.querySelector('[data-lucide="x"]')).not.toBeNull()
   })
 })

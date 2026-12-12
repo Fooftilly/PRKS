@@ -3464,23 +3464,6 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     background: color-mix(in srgb, var(--danger, #dc2626) 18%, var(--surface-base, #1a1a1f));
 }
 
-.tag-cloud--page {
-    gap: var(--space-sm);
-    margin-top: 8px;
-    margin-bottom: 24px;
-}
-
-.tags-page__header h2 {
-    margin-bottom: 6px;
-}
-
-.tags-page__sub {
-    color: var(--text-secondary);
-    font-size: var(--text-md);
-    max-width: 52ch;
-    line-height: 1.45;
-}
-
 .tags-page__empty {
     color: var(--text-tertiary);
     font-size: var(--text-md);
@@ -3612,11 +3595,12 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     color: var(--text-secondary);
 }
 
-/* Publisher names and aliases share one local filter. Creation stays separate. */
+/* Publishers and Tags share a local name and alias filter. */
 .publishers-page__header {
     align-items: flex-start;
 }
 
+.tags-page__header .page-header__title-row,
 .publishers-page__header .page-header__title-row {
     align-self: center;
     flex: 1 1 14rem;
@@ -3631,29 +3615,32 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     }
 }
 
+.tags-page__header .prks-page-title > span,
 .publishers-page__header .prks-page-title > span,
 .publishers-page__arrow {
     display: inline-flex;
 }
 
+.tags-page__header .prks-scope-line,
 .publishers-page__header .prks-scope-line {
     white-space: normal;
     overflow-wrap: anywhere;
 }
 
+.tags-page__header .prks-name-filter,
 .publishers-page__filter,
 .publishers-page__add {
     flex: 1 1 19rem;
     min-width: 0;
 }
 
-.publishers-page__filter {
+.prks-name-filter {
     position: relative;
     display: flex;
     align-items: center;
 }
 
-.publishers-page__filter > span {
+.prks-name-filter > span {
     position: absolute;
     inset-inline-start: var(--space-sm);
     display: inline-flex;
@@ -3661,34 +3648,34 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     pointer-events: none;
 }
 
-.publishers-page__filter .prks-input {
+.prks-name-filter .prks-input {
     padding-inline: var(--space-3xl) 44px;
 }
 
-.publishers-page__filter input::-webkit-search-cancel-button {
+.prks-name-filter input::-webkit-search-cancel-button {
     appearance: none;
 }
 
-.publishers-page__filter .prks-icon-btn {
+.prks-name-filter .prks-icon-btn {
     position: absolute;
     inset-inline-end: 0;
 }
 
 .publishers-page__add-row,
-.publishers-page .tags-page-alias-add {
+.tags-page .tags-page-alias-add {
     display: flex;
     gap: var(--space-sm);
     align-items: center;
 }
 
 .publishers-page__add-row .prks-input,
-.publishers-page .tags-page-alias-add .prks-input {
+.tags-page .tags-page-alias-add .prks-input {
     flex: 1 1 6rem;
     min-width: 0;
     max-width: none;
 }
 
-.publishers-page .prks-btn {
+.tags-page .prks-btn {
     max-width: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -3756,33 +3743,33 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 
 /* Tiles isolate their contents. Let the open editor cover the workspace
    controls so the dialog can use the viewport even at high zoom. */
-.prks-tile:has(.publishers-page .tags-page-alias-backdrop) {
+.prks-tile:has(.tags-page .modal-backdrop) {
     z-index: var(--z-modal-backdrop);
 }
 
-.publishers-page .tags-page-alias-modal {
+.tags-page .modal {
     display: flex;
     flex-direction: column;
     max-height: calc(100dvh - 2 * var(--space-sm));
 }
 
 @media (max-height: 540px) {
-    .publishers-page .modal-header,
-    .publishers-page .modal-body {
+    .tags-page .modal-header,
+    .tags-page .modal-body {
         padding: var(--space-xs) var(--space-md);
     }
 }
 
-.publishers-page .tags-page-alias-panel__for,
-.publishers-page .tags-page-alias-list__text {
+.tags-page .tags-page-alias-panel__for,
+.tags-page .tags-page-alias-list__text {
     overflow-wrap: anywhere;
 }
 
-.publishers-page .tags-page-alias-list {
+.tags-page .tags-page-alias-list {
     margin-top: var(--space-md);
 }
 
-.publishers-page .tags-page-alias-list__item {
+.tags-page .tags-page-alias-list__item {
     padding: 0 0 0 var(--space-sm);
     margin: 0;
     background: transparent;
@@ -3791,78 +3778,105 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 }
 
 @media (pointer: coarse), (max-width: 900px) {
-    .publishers-page .prks-icon-btn,
-    .publishers-page .prks-btn,
-    .publishers-page .prks-input {
+    .tags-page .prks-icon-btn,
+    .tags-page .prks-btn,
+    .tags-page .prks-input {
         min-height: 44px;
     }
 
-    .publishers-page .prks-icon-btn {
+    .tags-page .prks-icon-btn {
         min-width: 44px;
     }
 }
 
-.tag--page {
-    font-size: calc(0.8rem * var(--tag-scale, 1));
-    padding: calc(6px * var(--tag-scale, 1)) calc(12px * var(--tag-scale, 1));
-    border-radius: var(--radius-sm);
+@container prks-main (min-width: 560px) {
+    .tags-page__header .prks-name-filter {
+        max-width: 28rem;
+    }
 }
 
-.tag--page-with-actions {
+.tags-page__list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+    column-gap: var(--space-2xl);
+}
+
+.tags-page__empty {
+    grid-column: 1 / -1;
+}
+
+.tags-page__row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    min-width: 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.tags-page__nav {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+    padding-block: var(--space-xs);
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.tags-page__label {
+    flex: 1;
+    min-width: 0;
+    padding: var(--space-xs) 0 var(--space-xs) var(--space-sm);
+    border-inline-start: var(--tag-border-width) solid var(--tag-accent);
+}
+
+.tags-page__counts {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-xs) var(--space-sm);
+    max-width: 44%;
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+}
+
+.tags-page__counts span {
     display: inline-flex;
     align-items: center;
     gap: var(--space-xs);
-    cursor: default;
-    border-left-width: var(--tag-border-width, 3px);
-    border-left-style: solid;
-    border-left-color: var(--tag-accent, var(--accent));
 }
 
-.tag--page__nav {
-    cursor: pointer;
+.tags-page__nav:hover {
+    background: var(--hover-overlay);
 }
 
-.tag-page-alias-btn {
+.tags-page__nav:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+}
+
+.tags-page__name {
+    font-size: var(--text-md);
+    font-weight: var(--weight-semibold);
+}
+
+.tags-page__nav .meta-row,
+.tags-page-merge-pick-btn .meta-row {
     margin: 0;
-    padding: 0 4px;
-    border: none;
-    background: transparent;
-    color: var(--text-tertiary);
-    font-size: 1.1em;
-    line-height: 1;
-    cursor: pointer;
-    border-radius: var(--radius-sm);
-}
-
-.tag-page-alias-btn:hover {
-    color: var(--accent);
-    background: var(--surface-hover, rgba(0, 0, 0, 0.06));
-}
-
-.tag-page-merge-btn {
-    margin: 0;
-    padding: 0 4px;
-    border: none;
-    background: transparent;
-    color: var(--text-tertiary);
-    font-size: 0.95em;
-    line-height: 1;
-    cursor: pointer;
-    border-radius: var(--radius-sm);
-}
-
-.tag-page-merge-btn:hover {
-    color: var(--accent);
-    background: var(--surface-hover, rgba(0, 0, 0, 0.06));
+    display: block;
 }
 
 /* Tag merge: pick target then confirm */
-.tags-page-merge-modal.modal {
+.tags-page .tags-page-merge-modal {
+    max-height: min(36rem, 100dvh - 2 * var(--space-sm));
     width: min(440px, 92vw);
 }
 
-.tags-page-merge-modal__body .modal-helper {
-    margin-top: 0;
+.tags-page-merge-modal__body {
+    overflow-wrap: anywhere;
 }
 
 .tags-page-merge-source-label {
@@ -3887,8 +3901,6 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     list-style: none;
     margin: 0;
     padding: 0;
-    max-height: min(40vh, 280px);
-    overflow-y: auto;
 }
 
 .tags-page-merge-list__item {
@@ -3901,10 +3913,13 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     padding: 8px 4px;
 }
 
-.tags-page-merge-pick-btn {
+.tags-page .tags-page-merge-pick-btn {
     display: flex;
     width: 100%;
-    justify-content: flex-start;
+    height: auto;
+    min-height: 44px;
+    padding-block: var(--space-xs);
+    justify-content: space-between;
     text-align: left;
     border-left-width: 3px;
     border-left-style: solid;

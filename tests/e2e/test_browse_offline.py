@@ -268,6 +268,8 @@ class BrowseOfflineTests(unittest.TestCase):
         page.locator('[data-bulk-open="tags"]').click()
         tag = panel.get_by_role("checkbox", name=FOLDER_TAG_NAME)
         tag.check()
+        self.assertEqual(search.get_attribute("aria-label"), "Search tags…")
+        self.assertEqual(search.get_attribute("placeholder"), "Search tags…")
         seen.clear()
         search.fill("unrelated")
         self.assertFalse(tag.is_visible())

@@ -520,7 +520,7 @@ def capture(base_url: str, set_name: str = "all") -> list[dict]:
                 shot(
                     "#/tags",
                     "tags.png",
-                    ".tag--page",
+                    "[data-prks-tags-page] [data-tag-nav]",
                     scenario="tags",
                 )
                 shot(
