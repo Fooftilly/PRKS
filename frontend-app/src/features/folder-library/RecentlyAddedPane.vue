@@ -6,7 +6,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
-import { workCardCollectionFingerprint, workCardThumbOptions } from '../../components/work-card'
+import { workCardCollectionFingerprint, workCardThumbOptions, type PrksWorkCardOptions } from '../../components/work-card'
 import { folderLibraryIntentsKey } from './intents'
 import {
   effectiveRecentlyAddedRows,
@@ -52,9 +52,10 @@ const collectionClass = computed(() => {
 
 const waitingFirstFetch = computed(() => props.loading && !props.works)
 
-function cardSubtitle(work: RecentlyAddedWork): string {
-  const dateLabel = recentlyAddedDateLabel(work.created_at)
-  return dateLabel ? t('folders.recent.added', { date: dateLabel }) : ''
+function cardContext(work: RecentlyAddedWork): PrksWorkCardOptions {
+  const date = recentlyAddedDateLabel(work.created_at)
+  if (!date) return {}
+  return { subtitle: t('folders.recent.added', { date }), timestamp: { icon: 'calendar-plus', text: date } }
 }
 
 const { release } = useWorkCardCollection(collectionEl, {
@@ -90,7 +91,7 @@ defineExpose({ releaseThumbs: () => release() })
           v-for="work in filtered"
           :key="String(work.id ?? '')"
           :work="work"
-          :options="workCardThumbOptions(offlineCached, { subtitle: cardSubtitle(work) })"
+          :options="workCardThumbOptions(offlineCached, cardContext(work))"
         />
         <PrksInlineMessage v-if="!filtered.length && filterQuery.trim()">
           {{ t('folders.recent.noMatch') }}

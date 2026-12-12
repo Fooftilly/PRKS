@@ -41,6 +41,8 @@ On a phone, use the bottom buttons for Library, Search, New, Projects and More. 
 
 Folders provide the main hierarchical organization for the library. Browse surfaces also include Progress, File types, Recently opened, Recently added, search results, and Saved Views.
 
+In **Recently Opened**, a clock marks the local date and time you last opened each file. In **Recently added**, a calendar with a plus sign marks the date the file joined the library.
+
 In **My Progress**, select a status above the files to switch lists. Each shortcut shows the number of files in that status. On phones, the shortcuts use the same icons and order as the sidebar. The heading names the selected status.
 
 **File types** shows the total number of files and a count beside each type. Select a row or focus it and press Enter to see those files. In those results, Recently Opened and My Progress, use **Cards** or **List** to change the layout and **Select** beside them to start a bulk action.

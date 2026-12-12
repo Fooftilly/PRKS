@@ -408,7 +408,11 @@ class BrowseOfflineTests(unittest.TestCase):
         o._wait_offline_banner(page)
         text = o._content_text(page)
         self.assertIn(WORK_A_TITLE, text)
-        self.assertIn('Last opened', text)
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.locator('.prks-tile--main .work-browse-mode [data-value="List"]').click()
+        page.locator('.prks-tile--main .work-browse-collection--list').wait_for()
+        card = page.locator('.prks-tile--main .work-card__link', has_text=WORK_A_TITLE).first
+        self.check_card_date(card, "Last opened: ")
 
     def test_recently_added_renders_offline_and_is_no_longer_disabled(self):
         server, page, context, _c = self.start()
@@ -423,20 +427,36 @@ class BrowseOfflineTests(unittest.TestCase):
         self.assertFalse(tab.is_disabled(), 'Recently added is cached now')
         page.evaluate("() => prksSwitchFolderLibraryTab('recently-added')")
         # Wait for the actual cached Recently Added pane, not a fixed 700ms
-        # after the tab switch. The visible title and Added label must both
-        # appear inside that pane before checking the page as a whole.
+        # after the tab switch. Check the title and date in that pane.
         page.wait_for_function(
             """title => {
                 const pane = document.querySelector('[data-pane="recently-added"]');
                 const text = pane && pane.textContent || '';
                 return !!pane && pane.getAttribute('aria-hidden') === 'false'
-                    && text.includes(title) && text.includes('Added');
+                    && text.includes(title) && !!pane.querySelector('.work-card__timestamp');
             }""",
             arg=WORK_A_TITLE,
         )
         text = o._content_text(page)
         self.assertIn(WORK_A_TITLE, text)
-        self.assertIn('Added', text)
+        card = page.locator('#prks-folder-library-recently-added .work-card__link', has_text=WORK_A_TITLE).first
+        self.check_card_date(card, "Added ")
+
+    def check_card_date(self, card, prefix):
+        stamp = card.locator('.work-card__timestamp')
+        icon = stamp.locator('svg')
+        icon.wait_for()
+        date = stamp.locator('.work-card__date')
+        date.wait_for()
+        value = date.inner_text()
+        self.assertTrue(value.strip())
+        self.assertEqual(stamp.inner_text(), value)
+        description = prefix + value
+        self.assertEqual(card.get_attribute('aria-description'), description)
+        self.assertEqual(stamp.get_attribute('title'), description)
+        self.assertTrue(stamp.evaluate("el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight"))
+        icon.evaluate("svg => svg.remove()")
+        self.assertEqual(stamp.inner_text(), description)
 
     def test_cached_browse_routes_request_no_thumbnails(self):
         server, page, context, _c = self.start()

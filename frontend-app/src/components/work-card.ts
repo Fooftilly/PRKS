@@ -29,6 +29,8 @@ export interface PrksWorkCardWork {
 
 export interface PrksWorkCardOptions {
   subtitle?: string
+  /** Compact date next to an icon. The subtitle remains the full localized description and fallback. */
+  timestamp?: { icon: 'clock' | 'calendar-plus'; text: string }
   thumbPage?: unknown
   hideDocTypeBadge?: boolean
   suppressThumbnail?: boolean

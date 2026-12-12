@@ -1,3 +1,4 @@
+import type { PrksWorkCardOptions } from '../../components/work-card'
 import { parseServerInstant } from '../../domain/server-time'
 import { formatters, t } from '../../i18n'
 
@@ -29,9 +30,11 @@ export function acceptRecentRows(value: unknown): RecentRow[] {
   return out
 }
 
-export function recentOpenedSubtitle(lastOpenedAt: unknown): string {
+export function recentOpenedContext(lastOpenedAt: unknown): PrksWorkCardOptions {
   const opened = parseServerInstant(lastOpenedAt)
-  return opened ? t('recent.lastOpened', { when: formatters().dateTime(opened) }) : t('recent.lastOpenedUnknown')
+  if (!opened) return { subtitle: t('recent.lastOpenedUnknown') }
+  const when = formatters().dateTime(opened)
+  return { subtitle: t('recent.lastOpened', { when }), timestamp: { icon: 'clock', text: when } }
 }
 
 export function buildRecentProjection(input: {

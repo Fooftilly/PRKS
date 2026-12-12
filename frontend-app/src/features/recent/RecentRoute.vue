@@ -6,7 +6,7 @@ import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import { t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import { workCardCollectionFingerprint, workCardThumbOptions } from '../../components/work-card'
-import { recentOpenedSubtitle, type RecentProjection } from './projection'
+import { recentOpenedContext, type RecentProjection } from './projection'
 
 const props = defineProps<{
   projection: RecentProjection
@@ -42,7 +42,7 @@ useWorkCardCollection(rootEl, {
         v-for="work in rows"
         :key="String(work.id ?? '')"
         :work="work"
-        :options="workCardThumbOptions(offlineCached, { subtitle: recentOpenedSubtitle(work.last_opened_at) })"
+        :options="workCardThumbOptions(offlineCached, recentOpenedContext(work.last_opened_at))"
       />
       <p v-if="!rows.length" class="prks-inline-message">{{ t('recent.empty') }}</p>
     </div>
