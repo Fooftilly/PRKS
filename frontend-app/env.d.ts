@@ -174,11 +174,7 @@ interface PrksClassicGlobals {
   prksReloadTagsVocabulary?: (
     owner: object,
     generation: number,
-    resume?: {
-      aliasTagId?: string | null
-      mergeSourceId?: string | null
-      mergeTargetId?: string | null
-    } | null,
+    resume?: import('./src/features/tags/projection').TagsResume | null,
   ) => Promise<boolean>
   prksTagsAddAlias?: (tagId: string, alias: string) => Promise<TagsMutationOutcome>
   prksTagsRemoveAlias?: (tagId: string, alias: string) => Promise<TagsMutationOutcome>

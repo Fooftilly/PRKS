@@ -2801,6 +2801,7 @@ export interface MessageParams {
   'tags.mergingBusy': never
   'tags.noMatch': never
   'tags.noResults': never
+  'tags.searchTags': never
   'tags.title': never
   'tags.usage': { files: string | number; folders: string | number }
   'tags.vocabulary.addFailed': never

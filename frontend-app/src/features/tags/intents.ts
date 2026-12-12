@@ -33,7 +33,7 @@ export interface TagsIntents {
   addAlias(tagId: string, alias: string): Promise<TagsActionOutcome>
   removeAlias(tagId: string, alias: string): Promise<TagsActionOutcome>
   remove(tagId: string, name: string): Promise<TagsActionOutcome>
-  merge(sourceId: string, targetId: string): Promise<TagsActionOutcome>
+  merge(sourceId: string, targetId: string, filter?: string): Promise<TagsActionOutcome>
 }
 
 const ADD_FAILURE: LiveText = () => t('aliases.error.add')
@@ -168,7 +168,7 @@ export function browserTagsIntents(
       return reloadIfCurrent(owner, generation, dialogResume(options, null))
     },
 
-    async merge(sourceId, targetId) {
+    async merge(sourceId, targetId, filter) {
       if (!ownsTags(owner, generation) || !sourceId || !targetId || sourceId === targetId) return quiet()
       const merge = window.prksTagsMerge
       if (typeof merge !== 'function') return quiet()
@@ -183,7 +183,8 @@ export function browserTagsIntents(
        * Preserve only a NEWER dialog the user switched to in the meantime. */
       const resume = dialogResume(options, null)
       const nextResume = resume?.mergeSourceId === sourceId ? null : resume
-      return reloadIfCurrent(owner, generation, nextResume)
+      const refresh = filter ? { ...nextResume, merged: { sourceId, targetId, filter } } : nextResume
+      return reloadIfCurrent(owner, generation, refresh)
     },
   }
 }

@@ -282,8 +282,10 @@ function confirmMerge(): void {
   if (!source || !target) return
   const sourceId = source.id
   const targetId = target.id
+  const query = results.value.needle && results.value.matches.some(({ row }) => row.id === sourceId)
+    ? filter.value : undefined
   void withBusy('merge', async () => {
-    const outcome = await props.intents.merge(sourceId, targetId)
+    const outcome = await props.intents.merge(sourceId, targetId, query)
     if (mergeSourceId.value !== sourceId || mergeTargetId.value !== targetId) return
     if (outcome.status === 'error') mergeError.value = outcome.message
     else if (outcome.status === 'success') closeMerge()

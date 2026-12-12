@@ -193,13 +193,16 @@ describe('Tags route bridge', () => {
   })
 
   it.each([
-    { aliases: [], expected: 'Beta' },
-    { aliases: ['Alpha', 'Latin'], expected: 'latin' },
-  ])('keeps the merged tag visible while aliases sync ($expected)', async ({ aliases, expected }) => {
+    { aliases: [], close: false, newer: '', expected: 'Beta' },
+    { aliases: ['Alpha', 'Latin'], close: false, newer: '', expected: 'latin' },
+    { aliases: [], close: true, newer: '', expected: 'Beta' },
+    { aliases: [], close: true, newer: 'new search', expected: 'new search' },
+  ])('handles a queued merge with close=$close and filter $expected', async ({ aliases, close, newer, expected }) => {
     const pane = owner()
     const el = host()
     const next = host()
-    window.prksTagsMerge = async () => ({ ok: true })
+    let finish!: (outcome: { ok: boolean }) => void
+    window.prksTagsMerge = () => new Promise(resolve => { finish = resolve })
     window.prksReloadTagsVocabulary = async (_, generation, resume) => {
       presentTags({ owner: pane, host: next, tags: [{ ...BETA, aliases }], generation, resume })
       return true
@@ -213,8 +216,16 @@ describe('Tags route bridge', () => {
     await nextTick()
     el.querySelector<HTMLButtonElement>('#tags-page-merge-confirm-btn')!.click()
     await flush()
+    if (close) {
+      el.querySelector<HTMLButtonElement>('#tags-page-merge-modal-close')!.click()
+      await nextTick()
+      expect(el.querySelector('#tags-page-merge-modal')).toBeNull()
+    }
+    if (newer) filterBy(el, newer)
+    finish({ ok: true })
+    await flush()
     expect(next.querySelector<HTMLInputElement>('#tags-page-filter')?.value).toBe(expected)
-    expect(next.querySelector('[data-tag-nav="Beta"]')).not.toBeNull()
+    expect(!!next.querySelector('[data-tag-nav="Beta"]')).toBe(!newer)
   })
 
   it('reopens only the resumed alias dialog and ignores a stale generation', async () => {

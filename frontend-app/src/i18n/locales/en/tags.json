@@ -9,6 +9,7 @@
   "mergeTitle": "Merge tag",
   "merging": "Merge {{name}} into…",
   "mergeTarget": "Choose the tag to keep",
+  "searchTags": "Search tags…",
   "filterTargets": "Filter tags to merge into",
   "noMatch": "No other tags match. Try another search.",
   "mergeConfirm": "{{source}} will become an alias of {{target}}. Existing links and searches will still work.",

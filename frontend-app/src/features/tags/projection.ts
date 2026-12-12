@@ -47,6 +47,8 @@ export interface TagCloudRow extends IndexedName {
 }
 
 export interface TagsResume {
+  /** Accepted merge, independent of the dialog still open after the write. */
+  readonly merged?: { sourceId: string; targetId: string; filter: string }
   readonly aliasTagId?: string | null
   /** The merge dialog still open when a write finishes. */
   readonly mergeSourceId?: string | null
