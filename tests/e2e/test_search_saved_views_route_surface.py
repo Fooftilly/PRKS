@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import unittest
 
-from tests.e2e.fixtures import seed_library
+from tests.e2e.fixtures import open_library, seed_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium
 
 
@@ -36,9 +36,22 @@ _MAIN_RESULT_IDS = """(root) => {
 }"""
 
 
+def _seed_tag_search(root: str) -> dict:
+    from backend.domain.organization import tag_commands
+    from backend.storage.config import StorageConfig
+    from tests.acting_context import current_context
+
+    ids = seed_library(root)
+    db = open_library(StorageConfig.for_testing(root))
+    tag = tag_commands.create(db.database, current_context(), "Reading")["id"]
+    for work in (ids["work_a"], ids["work_b"]):
+        tag_commands.tag_work(db.database, current_context(), work, tag)
+    return ids
+
+
 class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
-    def start(self):
-        server = AppServer(seed_fn=seed_library)
+    def start(self, seed=seed_library):
+        server = AppServer(seed_fn=seed)
         self.addCleanup(server.stop_later)
         server.start()
         page, context, collector = open_app_page(
@@ -55,14 +68,48 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         page.locator('[data-bulk-open="status"]').click()
         sheet = page.locator("#prks-bulk-sheet")
         sheet.locator('[data-value="In Progress"]').click()
+        return self.apply_and_hold_search(page, server, sheet)
+
+    def apply_and_hold_search(self, page, server, sheet):
         held = []
         pattern = server.origin + "/api/search?**"
         page.route(pattern, lambda route: held.append(route), times=1)
         with page.expect_request(pattern):
             sheet.locator("[data-bulk-apply]").click()
-        page.locator(".prks-tile--main #search-run-btn[aria-busy=true]").wait_for(timeout=10000)
+        page.locator(".prks-tile--main #prks-save-view-btn[aria-busy=true]").wait_for(timeout=10000)
         self.assertEqual(len(held), 1)
         return held[0]
+
+    def test_bulk_tag_removal_blocks_stale_selection_until_results_refresh(self):
+        server, page = self.start(_seed_tag_search)
+        work_a, work_b = server.ids["work_a"], server.ids["work_b"]
+        page.evaluate("() => prksNavigate('#/search?tag=Reading')")
+        main = page.locator(".prks-tile--main")
+        select = main.locator(".prks-work-select-btn")
+        removed = main.locator(f"[data-work-id='{work_a}']")
+        select.click()
+        removed.locator(".work-card__checkbox").check()
+        page.locator('[data-bulk-open="tags"]').click()
+        sheet = page.locator("#prks-bulk-sheet")
+        sheet.locator('[data-tag-op="remove"]').click()
+        sheet.get_by_role("checkbox", name="Reading").check()
+        refresh = self.apply_and_hold_search(page, server, sheet)
+        self.assertTrue(removed.is_visible())
+        self.assertTrue(select.is_disabled())
+        select.evaluate("button => button.click()")
+        page.evaluate("() => { prksWorkSelectionEnter(); prksWorkSelectionSelectAllVisible(); }")
+        self.assertFalse(page.evaluate("() => prksWorkSelectionIsActive()"))
+        self.assertEqual(page.evaluate("() => prksWorkSelectionGetIds()"), [])
+        refresh.continue_()
+        removed.wait_for(state="detached")
+        select.click()
+        page.locator("[data-bulk-select-all]").click()
+        page.locator('[data-bulk-open="status"]').click()
+        sheet.locator('[data-value="In Progress"]').click()
+        with page.expect_request(server.origin + "/api/works/bulk") as request:
+            sheet.locator("[data-bulk-apply]").click()
+        self.assertEqual(request.value.post_data_json["work_ids"], [work_b])
+        main.locator(f"[data-work-id='{work_b}'] .status-badge", has_text="In Progress").wait_for()
 
     def test_navigation_supersedes_a_pending_search_refresh(self):
         server, page = self.start()

@@ -438,6 +438,11 @@ root.prksWorkSelectionSelectAllVisible();
 const visibleIds = root.prksWorkSelectionGetIds().slice().sort();
 assert('select-all skips hidden', visibleIds.join(',') === 'W-1,W-2', visibleIds.join(','));
 
+root.prksWorkSelectionToggle('W-removed');
+root.prksWorkSelectionOnRouteFinished({ name: 'search', canonicalHash: '#/search?tag=Reading' }, page);
+assertEq('refreshed Search drops absent selections and keeps current cards',
+    root.prksWorkSelectionGetIds().sort().join(','), 'W-1,W-2');
+
 const ev = {
     key: 'Escape',
     preventDefault: function () { this.prevented = true; },

@@ -96,7 +96,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
             :compact-label="t('search.saveView')"
             @click="intents.saveView()"
           />
-          <div data-prks-work-selection-host></div>
+          <fieldset data-prks-work-selection-host :disabled="busy"></fieldset>
         </div>
       </div>
       <div v-if="showForm" class="search-advanced" :class="{ 'search-advanced--all': any }" role="search">

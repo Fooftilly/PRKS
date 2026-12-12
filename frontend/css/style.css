@@ -4663,6 +4663,14 @@ a.tag {
     max-width: 100%;
 }
 
+/* Disable the injected Select button with the rest of the Search actions. */
+.page-header--search fieldset[data-prks-work-selection-host] {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+}
+
 .page-header--search [data-prks-work-selection-host]:not(:has(button:not([hidden]))) {
     display: none;
 }
