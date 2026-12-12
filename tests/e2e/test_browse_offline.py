@@ -175,6 +175,33 @@ class BrowseOfflineTests(unittest.TestCase):
 
     # ---- cached rendering ---------------------------------------------------
 
+    def test_bulk_controls_keep_local_digits_and_tablet_touch_targets(self):
+        server = AppServer(seed_fn=seed_folders_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        context = _BROWSER.new_context(
+            locale="fa-IR", has_touch=True, viewport={"width": 390, "height": 844},
+            service_workers="block",
+        )
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.goto(server.origin + "/#/progress?status=In%20Progress", wait_until="domcontentloaded")
+        page.locator(".prks-work-select-btn:visible").first.tap()
+        page.locator(".work-card__checkbox:visible").first.check()
+        bar = page.locator("#prks-bulk-toolbar")
+        self.assertTrue(bar.locator("[data-bulk-number]").is_visible())
+        self.assertEqual(bar.locator("[data-bulk-number]").text_content(), "۱")
+        self.assertIn("۱", bar.locator("[data-bulk-count]").text_content())
+
+        page.set_viewport_size({"width": 1024, "height": 768})
+        self.assertTrue(page.evaluate("matchMedia('(pointer: coarse)').matches"))
+        sizes = bar.locator("button:visible").evaluate_all(
+            "buttons => buttons.map(b => [b.offsetWidth, b.offsetHeight])"
+        )
+        self.assertEqual(len(sizes), 7)
+        for width, height in sizes:
+            self.assertGreaterEqual(min(width, height), 44)
+
     def test_bulk_choice_search_uses_cached_paths_and_keeps_checked_tags(self):
         server, page, context, _c = self.start()
         page.set_viewport_size({"width": 320, "height": 720})

@@ -29,8 +29,8 @@ const emit = defineEmits<{
         <PrksButton
           v-if="actionId"
           :id="actionId"
-          :icon="actionIcon || 'pencil'"
-          :compact-label="actionIcon ? undefined : actionLabel || t('components.sectionHead.edit')"
+          :icon="actionIcon && actionLabel ? actionIcon : 'pencil'"
+          :compact-label="actionIcon && actionLabel ? undefined : actionLabel || t('components.sectionHead.edit')"
           size="sm"
           :data-prks-role="actionRole"
           :busy="actionBusy"

@@ -13824,7 +13824,10 @@ body.prks-bulk-selection-active #main-content {
 }
 
 @media (pointer: coarse) {
-    .prks-bulk-toolbar .prks-btn { min-width: 44px; }
+    .prks-bulk-toolbar .prks-btn {
+        min-width: 44px;
+        min-height: 44px;
+    }
 }
 
 .prks-bulk-toolbar__actions {

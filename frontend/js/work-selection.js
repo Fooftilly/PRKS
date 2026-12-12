@@ -188,7 +188,7 @@
         const label = countLabel(n);
         const els = toolbarEls();
         if (els.count) els.count.textContent = label;
-        if (els.number) els.number.textContent = String(n);
+        if (els.number) els.number.textContent = root.prksI18n.format.number(n);
         if (els.applyBtns) {
             els.applyBtns.forEach((btn) => {
                 btn.disabled = n === 0 || state.submitting;

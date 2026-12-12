@@ -12,6 +12,14 @@ describe('PrksResearchSectionHead', () => {
     expect(wrapper.find('button').exists()).toBe(false)
   })
 
+  it('falls back to the named Edit action when an icon has no label', () => {
+    const wrapper = mount(PrksResearchSectionHead, {
+      props: { title: 'Definition', actionId: 'edit-definition', actionIcon: 'pencil' },
+    })
+    expect(wrapper.get('button').text()).toBe('Edit')
+    expect(wrapper.get('button').attributes('title')).toBe('Edit')
+  })
+
   it('shows count and an Edit action on a PrksButton', async () => {
     const wrapper = mount(PrksResearchSectionHead, {
       props: {
