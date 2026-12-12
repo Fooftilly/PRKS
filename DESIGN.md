@@ -561,6 +561,8 @@ Both share surface, border, selection, hover, focus, and metadata hierarchy. Wor
 
 **Library browse headers** keep Cards, List and Select together in Recently Opened, My Progress and File type results. The heading, count or type can wrap independently. In a narrow pane, use labelled icons with a heavier stroke on the active layout. In the File types directory, each type is one full-row link with a readable name, the existing document color swatch, an aligned file count and a chevron. Let long names wrap.
 
+**All tags** keeps the color and relative usage of each tag in its leading bar. File and folder counts sit next to the name. The pencil and merge controls stay in separate columns with 44 px touch targets. Add columns of tags as the pane widens and preserve the catalog order. The directory and merge picker share the Publishers filter. A target selection always leads to a separate confirmation.
+
 **Publishers** keeps the local name and alias filter separate from Add. Show the matching alias below the name when it explains a result. The name opens files. Keep the pencil in a separate column so names and counts wrap clear of its 44 px touch target. Keep confirmed deletion inside the alias editor.
 
 **Search results** keep the result count with Cards, List, Save View and Select. On a narrow pane, give the heading its own line. Keep All fields and Advanced available as direct buttons. Switching modes preserves the draft until submission. Save View uses the displayed results. A tag search keeps its tag heading and has no free-text form.

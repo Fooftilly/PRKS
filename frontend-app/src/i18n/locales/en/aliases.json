@@ -10,5 +10,9 @@
   "error": {
     "add": "Could not add alias.",
     "remove": "Could not remove alias."
-  }
+  },
+  "filter": "Filter by name or alias",
+  "matchedAlias": "Alias · {{alias}}",
+  "removeAlias": "Remove alias {{alias}}",
+  "addShort": "Add"
 }

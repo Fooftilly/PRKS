@@ -25,8 +25,5 @@
     "load": "Could not load publishers.",
     "refresh": "Could not refresh publishers."
   },
-  "filter": "Filter by name or alias",
-  "matchedAlias": "Alias · {{alias}}",
-  "noMatches": "No matching publishers.",
-  "removeAlias": "Remove alias {{alias}}"
+  "noMatches": "No matching publishers."
 }

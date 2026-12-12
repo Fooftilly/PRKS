@@ -11,15 +11,19 @@ export interface MessageParams {
   'account.password.tooShort': never
   'account.password.unchanged': never
   'aliases.add': never
+  'aliases.addShort': never
   'aliases.aliases': never
   'aliases.canonical': { name: string | number }
   'aliases.editFor': { name: string | number }
   'aliases.error.add': never
   'aliases.error.remove': never
+  'aliases.filter': never
+  'aliases.matchedAlias': { alias: string | number }
   'aliases.new': never
   'aliases.newPlaceholder': never
   'aliases.none': never
   'aliases.remove': never
+  'aliases.removeAlias': { alias: string | number }
   'arguments.detail.back': never
   'arguments.detail.mainText': never
   'arguments.detail.mentions': never
@@ -1885,12 +1889,9 @@ export interface MessageParams {
   'publishers.error.offline': never
   'publishers.error.refresh': never
   'publishers.files': { count: number }
-  'publishers.filter': never
   'publishers.loading': never
-  'publishers.matchedAlias': { alias: string | number }
   'publishers.newName': never
   'publishers.noMatches': never
-  'publishers.removeAlias': { alias: string | number }
   'publishers.stats': { aliases: string | number; files: string | number }
   'publishers.title': never
   'publishers.tryAgain': never
@@ -2787,11 +2788,11 @@ export interface MessageParams {
   'tags.error.delete': never
   'tags.error.merge': never
   'tags.error.refresh': never
+  'tags.files': { count: number }
   'tags.filterTargets': never
-  'tags.intro': never
+  'tags.folders': { count: number }
   'tags.merge': never
   'tags.mergeConfirm': { source: string | number; target: string | number }
-  'tags.mergeHelp': never
   'tags.mergeInto': never
   'tags.mergeNamed': { name: string | number }
   'tags.mergeTarget': never
@@ -2799,8 +2800,9 @@ export interface MessageParams {
   'tags.merging': { name: string | number }
   'tags.mergingBusy': never
   'tags.noMatch': never
-  'tags.searchTags': never
+  'tags.noResults': never
   'tags.title': never
+  'tags.usage': { files: string | number; folders: string | number }
   'tags.vocabulary.addFailed': never
   'tags.vocabulary.attachFailedFolder': { name: string | number }
   'tags.vocabulary.attachFailedTitle': never

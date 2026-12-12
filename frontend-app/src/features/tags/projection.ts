@@ -1,3 +1,5 @@
+import { indexName, type IndexedName } from '../name-filter'
+
 /**
  * Used-tag cloud for `#/tags`. Order is the coordinator's `fetchTags` order.
  * Scale and the CSS color guard match the legacy page. This projection does
@@ -32,11 +34,9 @@ const SAFE_COLOR_KEYWORDS = new Set([
   'silver',
 ])
 
-export interface TagCloudRow {
-  readonly id: string
+export interface TagCloudRow extends IndexedName {
   readonly name: string
   readonly color: string
-  readonly aliases: readonly string[]
   readonly workCount: number
   readonly folderCount: number
   readonly total: number
@@ -138,24 +138,12 @@ export function acceptTagRows(value: unknown): TagCloudRow[] {
     const scale = tagCloudScale(row.total, minTotal, maxTotal)
     return {
       ...row,
+      ...indexName(row.name, row.aliases),
       scale: scale.toFixed(3),
       borderWidth: `${(4 * scale).toFixed(2)}px`,
       searchHash: tagSearchHash(row.name),
       encodedName: encodeURIComponent(row.name),
     }
-  })
-}
-
-export function filterMergeCandidates(
-  rows: readonly TagCloudRow[],
-  sourceId: string,
-  filter: string,
-): TagCloudRow[] {
-  const query = filter.trim().toLowerCase()
-  return rows.filter((row) => {
-    if (row.id === sourceId) return false
-    if (!query) return true
-    return row.name.toLowerCase().includes(query)
   })
 }
 

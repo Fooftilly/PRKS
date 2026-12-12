@@ -1,20 +1,17 @@
 {
   "title": "All tags",
-  "intro": "Tags currently used on at least one file or folder. Click a name to list matching files. Use the alias control for alternate names (e.g. other languages). Use the merge control to merge this tag into another; the merged name becomes an alias and no longer appears as its own tag.",
   "empty": "No tags in use yet. Add tags to files or folders from the details panel.",
   "mergeNamed": "Merge {{name}} into another tag",
   "mergeInto": "Merge into another tag",
   "aliasTitle": "Tag aliases",
-  "aliasHelp": "Alternate names for this tag (same file set). Not shown as separate tags in the list.",
+  "aliasHelp": "Aliases find the same files under alternate names.",
   "deleteTag": "Delete tag",
   "mergeTitle": "Merge tag",
-  "mergeHelp": "Pick the tag that should stay. The tag you started from will be removed from the list; its name will resolve to the same files as the target.",
-  "merging": "Merging: {{name}}",
-  "mergeTarget": "Merge into",
-  "searchTags": "Search tags…",
+  "merging": "Merge {{name}} into…",
+  "mergeTarget": "Choose the tag to keep",
   "filterTargets": "Filter tags to merge into",
   "noMatch": "No other tags match. Try another search.",
-  "mergeConfirm": "{{source}} will become an alias of {{target}}. It will no longer appear as a separate tag; searches and links using that name will use the same files as the target tag.",
+  "mergeConfirm": "{{source}} will become an alias of {{target}}. Existing links and searches will still work.",
   "mergingBusy": "Merging…",
   "merge": "Merge",
   "deleteConfirm": {
@@ -39,5 +36,11 @@
     "attachFailedWork": "Tag \"{{name}}\" was created locally but could not be attached to this Work. Select the existing Tag in the Tag picker to attach it.",
     "attachFailedFolder": "Tag \"{{name}}\" was created locally but could not be attached to this Folder. Select the existing Tag in the Tag picker to attach it.",
     "deleteFailed": "Could not delete this tag locally. Please retry."
-  }
+  },
+  "noResults": "No matching tags.",
+  "files_one": "{{count}} file",
+  "files_other": "{{count}} files",
+  "folders_one": "{{count}} folder",
+  "folders_other": "{{count}} folders",
+  "usage": "{{files}} · {{folders}}"
 }

@@ -56,12 +56,19 @@ function resumeFromDialog(dialog: TagsDialogState): TagsResume | null {
   return null
 }
 
-const refreshSinks = new WeakMap<object, TagsRefreshSink>()
+// A successful write remounts the route in this generation. Keep the
+// current filter through that repaint, without sharing it across panes.
+interface TagsPane extends TagsRefreshSink {
+  generation: number
+  filter: string
+}
 
-function refreshSinkFor(owner: object): TagsRefreshSink {
+const refreshSinks = new WeakMap<object, TagsPane>()
+
+function paneFor(owner: object, generation: number): TagsPane {
   let sink = refreshSinks.get(owner)
-  if (!sink) {
-    sink = { set: null }
+  if (!sink || sink.generation !== generation) {
+    sink = { set: null, generation, filter: '' }
     refreshSinks.set(owner, sink)
   }
   return sink
@@ -110,13 +117,16 @@ export function presentTags(input: TagsPresentInput): void {
         mergeSourceId: projection.openMergeSourceId,
         mergeTargetId: projection.openMergeTargetId,
       }
+      const pane = paneFor(owner, generation)
       return createVNode(TagsRoute, {
         projection,
         intents: browserTagsIntents(owner, generation, {
           currentDialog: () => resumeFromDialog(dialogState),
         }),
         dialogState,
-        refreshSink: refreshSinkFor(owner),
+        refreshSink: pane,
+        initialFilter: pane.filter,
+        onFilterChange: (value: string) => { pane.filter = value },
       })
     },
   })

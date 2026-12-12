@@ -11,7 +11,9 @@ import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import { registerPublishersAliasCloser } from './closers'
 import type { PublishersIntents } from './intents'
-import { filterPublishers, type PublisherRow } from './projection'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import { filterNames } from '../name-filter'
+import type { PublisherRow } from './projection'
 import { usePublishersCatalog } from './usePublishersCatalog'
 
 const props = defineProps<{
@@ -24,9 +26,8 @@ const { actionBusy, actionBlocked, withBusy } = usePendingAction()
 const rootEl = ref<HTMLElement | null>(null)
 const newNameInput = ref<HTMLInputElement | null>(null)
 const draftName = ref('')
-const filterInput = ref<HTMLInputElement | null>(null)
 const filter = ref('')
-const results = computed(() => filterPublishers(rows.value, filter.value))
+const results = computed(() => filterNames(rows.value, filter.value))
 const aliasPublisherId = ref<string | null>(null)
 const aliasDraft = ref('')
 const aliasTrigger = ref<HTMLElement | null>(null)
@@ -40,21 +41,9 @@ let aliasSession = 0
 const aliasPublisher = computed(() => rows.value.find((row) => row.id === aliasPublisherId.value) ?? null)
 let unregisterAlias: (() => void) | null = null
 
-function clearFilter(): void {
-  filter.value = ''
-  filterInput.value?.focus()
-}
-
-function onFilterKeydown(event: KeyboardEvent): void {
-  if (event.isComposing || event.defaultPrevented) return
-  if (event.key === 'Escape' && filter.value) {
-    event.preventDefault()
-    event.stopPropagation()
-    clearFilter()
-  } else if (event.key === 'Enter' && !event.repeat && results.value.needle && results.value.matches.length === 1) {
-    event.preventDefault()
-    props.intents.openPublisher(results.value.matches[0].row.name)
-  }
+function openMatch(): void {
+  const { needle, matches } = results.value
+  if (needle && matches.length === 1) props.intents.openPublisher(matches[0].row.name)
 }
 
 function aliasEditButton(publisherId: string): HTMLElement | null {
@@ -93,7 +82,10 @@ function closeAlias(): void {
   aliasDraft.value = ''
   aliasTrigger.value = null
   // Removing the matching alias can take the original row out of the results.
-  void nextTick(() => restoreFocus(trigger, aliasEditButton(publisherId) ?? filterInput.value ?? newNameInput.value))
+  void nextTick(() => {
+    const search = rootEl.value?.querySelector<HTMLInputElement>('#publishers-page-filter')
+    restoreFocus(trigger, aliasEditButton(publisherId) ?? search ?? newNameInput.value)
+  })
 }
 
 function openAlias(row: PublisherRow, event: MouseEvent): void {
@@ -212,29 +204,13 @@ onUnmounted(() => {
         <h2 class="prks-page-title"><PrksIcon name="building-2" size="nav" />{{ t('publishers.title') }}</h2>
         <PrksScopeLine v-if="loaded" :total="rows.length" :shown="results.matches.length" :filter="results.needle" />
       </div>
-      <div v-if="loaded && (rows.length || filter)" class="publishers-page__filter">
-        <PrksIcon name="search" size="nav" />
-        <input
-          id="publishers-page-filter"
-          ref="filterInput"
-          v-model="filter"
-          type="search"
-          class="prks-input"
-          autocomplete="off"
-          :placeholder="t('publishers.filter')"
-          :aria-label="t('publishers.filter')"
-          @keydown="onFilterKeydown"
-        >
-        <PrksIconButton
-          v-if="filter"
-          variant="ghost"
-          :label="t('common.clearSearch')"
-          :title="t('common.clearSearch')"
-          @click="clearFilter"
-        >
-          <PrksIcon name="x" size="nav" />
-        </PrksIconButton>
-      </div>
+      <PrksNameFilter
+        v-if="loaded && (rows.length || filter)"
+        v-model="filter"
+        input-id="publishers-page-filter"
+        class="publishers-page__filter"
+        @submit="openMatch"
+      />
       <div class="publishers-page__add">
         <div class="publishers-page__add-row">
           <input
@@ -298,12 +274,12 @@ onUnmounted(() => {
           data-prks-middleclick-nav="1"
           :data-publisher-nav="row.encodedName"
           :aria-label="t('publishers.viewFiles', { name: row.name })"
-          :aria-description="matchedAlias ? t('publishers.matchedAlias', { alias: matchedAlias }) : undefined"
+          :aria-description="matchedAlias ? t('aliases.matchedAlias', { alias: matchedAlias }) : undefined"
           @keydown="onRowKeydown(row, $event)"
         >
           <span class="publishers-page__name">{{ row.name }}</span>
           <span v-if="matchedAlias" class="meta-row publishers-page__match">
-            {{ t('publishers.matchedAlias', { alias: matchedAlias }) }}
+            {{ t('aliases.matchedAlias', { alias: matchedAlias }) }}
           </span>
           <span class="meta-row publishers-page__list-stats">{{ row.stats }}</span>
           <PrksIcon class="publishers-page__arrow" name="chevronRight" size="sm" />
@@ -396,7 +372,7 @@ onUnmounted(() => {
                 variant="danger"
                 :class="{ 'tags-page-alias-remove--busy': actionBusy(`alias-remove:${alias}`) }"
                 :data-publisher-alias-remove="alias"
-                :label="t('publishers.removeAlias', { alias })"
+                :label="t('aliases.removeAlias', { alias })"
                 :title="t('aliases.remove')"
                 :busy="actionBusy(`alias-remove:${alias}`)"
                 :busy-label="t('common.status.removing')"
