@@ -41,7 +41,6 @@
     "parent": "Parent",
     "topLevel": "Top-level group",
     "subgroups": "Subgroups · {{count}}",
-    "noSubgroups": "No subgroups.",
     "members": "Members",
     "manageMembers": "Manage members",
     "addPerson": "Add a person",
