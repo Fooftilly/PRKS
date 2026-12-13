@@ -9,6 +9,7 @@ import {
   dismissDialogInnerLayer,
   hideDialogs,
   resetDialogsForTest,
+  restoreDialog,
   showDialog,
 } from '../../modal/dialogs'
 
@@ -128,6 +129,33 @@ describe('create form keyboard completion', () => {
       show(modalId)
       expect(document.activeElement?.id).toBe(fieldId)
       hideAll()
+    }
+  })
+
+  it('preserves scroll when restoring a covered draft and resets it on a fresh opening', () => {
+    install()
+    const folder = show('folder-modal')
+    type(input('folder-title'), 'Draft')
+    folder.scrollTop = 120
+    show('playlist-modal')
+    restoreDialog('folder-modal')
+    expect(input('folder-title').value).toBe('Draft')
+    expect(folder.scrollTop).toBe(120)
+    hideAll()
+    show('folder-modal')
+    expect(folder.scrollTop).toBe(0)
+  })
+
+  it('keeps the required cue and date formats available while entering a person', () => {
+    install()
+    show('person-modal')
+    const last = input('person-lname')
+    type(last, 'Fischer')
+    expect(last.getAttribute('aria-required')).toBe('true')
+    expect(last.labels?.[0].textContent).toContain('required')
+    for (const id of ['person-birth-date', 'person-death-date']) {
+      const help = input(id).getAttribute('aria-describedby')
+      expect(document.getElementById(help ?? '')?.textContent).toContain('dd/mm/yyyy')
     }
   })
 

@@ -33,19 +33,25 @@ const savedViewTitle = computed(() => savedViewRef.value?.title ?? '')
   >
     <NewFileForm />
   </ModalDialog>
-  <ModalDialog id="folder-modal" :title="t('createForms.title.newFolder')">
+  <ModalDialog id="folder-modal" dialog-class="modal--create-record" title-icon="folder" :title="t('createForms.title.newFolder')">
     <FolderCreateForm />
   </ModalDialog>
-  <ModalDialog id="playlist-modal" :title="t('createForms.title.newPlaylist')">
+  <ModalDialog id="playlist-modal" dialog-class="modal--create-record" title-icon="list-video" :title="t('createForms.title.newPlaylist')">
     <PlaylistCreateForm />
   </ModalDialog>
   <ModalDialog id="saved-view-modal" :title="savedViewTitle">
     <SavedViewForm ref="savedViewRef" />
   </ModalDialog>
-  <ModalDialog id="group-modal" :title="t('createForms.title.newGroup')">
+  <ModalDialog id="group-modal" dialog-class="modal--create-record" title-icon="users" :title="t('createForms.title.newGroup')">
     <GroupCreateForm />
   </ModalDialog>
-  <ModalDialog id="person-modal" :title="t('createForms.title.newPerson')">
+  <ModalDialog
+    id="person-modal"
+    dialog-class="modal--create-record"
+    body-class="modal-body--scroll"
+    title-icon="user"
+    :title="t('createForms.title.newPerson')"
+  >
     <PersonCreateForm />
   </ModalDialog>
   <ModalDialog id="person-template-modal" :title="t('createForms.title.personTemplate')">

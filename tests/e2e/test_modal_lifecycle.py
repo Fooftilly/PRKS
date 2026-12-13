@@ -133,6 +133,25 @@ class ModalLifecycleTests(unittest.TestCase):
 
         self._open_menu_action(page, "new-folder")
         _wait_baseline(page, "folder-modal")
+        # The shared creation controls keep their target size on desktop too.
+        for selector in ("#folder-modal .close-btn", "#save-folder-btn"):
+            size = page.locator(selector).evaluate("el => Math.min(el.offsetWidth, el.offsetHeight)")
+            self.assertGreaterEqual(size, 44, selector)
+        page.locator("#folder-description").press("Tab")
+        # Leave room for the complete focus outline, including below the last control.
+        self.assertTrue(page.locator("#save-folder-btn").evaluate("""button => {
+            const style = getComputedStyle(button);
+            if (!button.matches(':focus-visible') || !parseFloat(style.outlineWidth)) return false;
+            const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+            const box = button.getBoundingClientRect();
+            for (let p = button.parentElement; p; p = p.parentElement) {
+                const bounds = p.getBoundingClientRect();
+                const clip = getComputedStyle(p);
+                if (clip.overflowX !== 'visible' && box.left - ring < bounds.left) return false;
+                if (clip.overflowY !== 'visible' && box.bottom + ring > bounds.bottom) return false;
+            }
+            return true;
+        }"""), "The focused Create action must fit inside the dialog")
         page.keyboard.press("Escape")
         page.locator("#folder-modal").wait_for(state="hidden")
         self._assert_focus(
@@ -158,6 +177,37 @@ class ModalLifecycleTests(unittest.TestCase):
             }""",
             "Escape should return focus to New Person",
         )
+
+    def test_creation_dialogs_reopen_at_first_field_in_landscape(self):
+        page = self._start()
+        page.set_viewport_size({"width": 670, "height": 312})
+        for modal_id, first_field in (
+            ("folder-modal", "folder-title"),
+            ("group-modal", "group-name"),
+            ("playlist-modal", "playlist-title"),
+            ("person-modal", "person-fname"),
+        ):
+            with self.subTest(dialog=modal_id):
+                modal = page.locator("#" + modal_id)
+                scrollport = modal.locator(".modal-body") if modal_id == "person-modal" else modal
+                page.evaluate("id => { window.openModal(id); }", modal_id)
+                _wait_baseline(page, modal_id)
+                scrollport.evaluate("el => { el.scrollTop = el.scrollHeight; }")
+                self.assertGreater(scrollport.evaluate("el => el.scrollTop"), 0)
+                page.keyboard.press("Escape")
+                modal.wait_for(state="hidden")
+
+                page.evaluate("id => { window.openModal(id); }", modal_id)
+                _wait_baseline(page, modal_id)
+                self.assertTrue(scrollport.evaluate("""(el, id) => {
+                    const input = document.getElementById(id);
+                    const field = input.getBoundingClientRect();
+                    const top = el.getBoundingClientRect().top + el.clientTop;
+                    return el.scrollTop === 0 && input.matches(':focus')
+                        && field.top >= top && field.bottom <= top + el.clientHeight;
+                }""", first_field), "The first field should be focused and fully visible on reopen")
+                page.keyboard.press("Escape")
+                modal.wait_for(state="hidden")
 
     def test_dirty_escape_confirms_and_does_not_fall_through(self):
         page = self._start()

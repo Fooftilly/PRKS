@@ -336,7 +336,6 @@ export interface MessageParams {
   'createForms.folder.createFailed': never
   'createForms.folder.creating': never
   'createForms.folder.fallbackName': never
-  'createForms.folder.intro': never
   'createForms.folder.noResults': never
   'createForms.folder.parent': never
   'createForms.folder.parentHelp': never
@@ -349,7 +348,6 @@ export interface MessageParams {
   'createForms.group.createFailed': never
   'createForms.group.createRow': { name: string | number }
   'createForms.group.creating': never
-  'createForms.group.intro': never
   'createForms.group.namePlaceholder': never
   'createForms.group.nameRequired': never
   'createForms.group.noResults': never
@@ -450,7 +448,7 @@ export interface MessageParams {
   'createForms.person.birthDate': never
   'createForms.person.birthInvalid': { help: string | number }
   'createForms.person.createFailed': never
-  'createForms.person.datePlaceholder': never
+  'createForms.person.dateHelp': never
   'createForms.person.deathDate': never
   'createForms.person.deathInvalid': { help: string | number }
   'createForms.person.firstName': never
@@ -461,7 +459,6 @@ export interface MessageParams {
   'createForms.person.otherLinks': never
   'createForms.person.otherLinksPlaceholder': never
   'createForms.person.portrait': never
-  'createForms.person.required': never
   'createForms.person.save': never
   'createForms.person.saveFailed': never
   'createForms.person.saving': never
