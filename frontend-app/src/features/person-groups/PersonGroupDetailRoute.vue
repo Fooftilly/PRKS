@@ -1,3 +1,8 @@
+<script lang="ts">
+// Group panes are separate Vue roots, so useId() alone would repeat IDs.
+let memberPickerSequence = 0
+</script>
+
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { computed, inject, nextTick, onMounted, onUpdated, ref, watch } from 'vue'
@@ -119,6 +124,7 @@ function onCancel(): void {
   intents?.cancelEdit()
 }
 
+const memberPickerId = `group-members-${++memberPickerSequence}`
 const memberSearch = ref<HTMLInputElement | null>(null)
 const memberResults = ref<HTMLElement | null>(null)
 watch(memberSearch, (input, _, onCleanup) => {
@@ -292,9 +298,9 @@ onUpdated(stampEditor)
               </li>
             </ul>
           </section>
-          <section class="group-detail__section group-detail__members" aria-labelledby="group-members-heading">
+          <section class="group-detail__section group-detail__members" :aria-labelledby="`${memberPickerId}-heading`">
             <div class="group-detail__section-head">
-              <h3 id="group-members-heading">{{ t('personGroups.detail.members') }}</h3>
+              <h3 :id="`${memberPickerId}-heading`">{{ t('personGroups.detail.members') }}</h3>
               <span class="group-detail__count">{{ group.members.length }}</span>
               <PrksButton
                 :icon="membersEditing ? 'check' : 'user-plus'"
@@ -307,14 +313,15 @@ onUpdated(stampEditor)
               </PrksButton>
             </div>
             <div v-if="membersEditing" class="group-detail__member-add">
-              <label for="group-add-member-search" class="sr-only">{{ t('personGroups.detail.addPerson') }}</label>
+              <label :for="memberPickerId" class="sr-only">{{ t('personGroups.detail.addPerson') }}</label>
               <div class="tag-add-shell combobox-container">
-                <input id="group-add-member-id" type="hidden" value="" />
+                <input data-group-add-member-id type="hidden" value="" />
                 <div class="tag-add-shell__field">
                   <span class="tag-add-shell__icon"><PrksIcon name="search" size="sm" /></span>
                   <input
                     ref="memberSearch"
-                    id="group-add-member-search"
+                    :id="memberPickerId"
+                    data-group-add-member-search
                     type="text"
                     class="tag-add-shell__input"
                     :placeholder="t('personGroups.detail.memberSearch')"
@@ -323,9 +330,9 @@ onUpdated(stampEditor)
                     :aria-label="t('personGroups.detail.memberSearchLabel')"
                   />
                 </div>
-                <div ref="memberResults" id="group-add-member-results" class="combobox-results combobox-results--tag-panel hidden"></div>
+                <div ref="memberResults" data-group-add-member-results class="combobox-results combobox-results--tag-panel hidden"></div>
               </div>
-              <PrksButton icon="user-plus" id="group-add-member-btn" variant="primary" :aria-label="t('personGroups.detail.addToGroup')">
+              <PrksButton icon="user-plus" data-group-add-member-btn variant="primary" :aria-label="t('personGroups.detail.addToGroup')">
                 {{ t('personGroups.detail.add') }}
               </PrksButton>
             </div>
@@ -351,7 +358,7 @@ onUpdated(stampEditor)
                     :aria-label="t('personGroups.detail.removeNamed', { name: memberName(member) })"
                     :title="t('personGroups.detail.removeFromGroup')"
                   >
-                    <PrksIcon name="user-minus" size="nav" />
+                    <PrksIcon name="x" size="nav" />
                   </button>
                   <div class="prks-people-list__body">
                     <a class="prks-people-list__link" :href="personHref(member.id)">

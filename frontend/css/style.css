@@ -6403,7 +6403,7 @@ a.tag {
 }
 .prks-people-list__remove {
     grid-area: 1 / 2;
-    display: inline-flex;
+    display: none;
     align-items: center;
     justify-content: center;
     width: var(--control-height-md);
@@ -6414,6 +6414,10 @@ a.tag {
     background: var(--surface-muted);
     color: var(--text-secondary);
     cursor: pointer;
+}
+
+.document-view--group-detail.is-group-members-editing .group-detail__members .prks-people-list__remove {
+    display: inline-flex;
 }
 
 .prks-people-list__remove:hover {
@@ -10791,7 +10795,7 @@ textarea[data-prks-autosize="1"] {
     .group-detail__members .prks-btn,
     .group-detail__member-add .result-item { min-height: 44px; }
     .group-detail__member-add .tag-add-shell__input { min-height: 42px; }
-    .prks-people-list__remove { width: 44px; height: 44px; }
+    .group-detail__members .prks-people-list__remove { width: 44px; height: 44px; }
 }
 .combobox-results.combobox-results--elevated {
     z-index: 50;

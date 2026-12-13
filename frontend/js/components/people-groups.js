@@ -878,7 +878,7 @@ function prksReplacePersonGroupMemberExclude(input, members) {
 
 /** Members-section searchable Person combobox. */
 async function mountPersonGroupAddMemberControls(g, ownerCtx) {
-    const input = ownerCtx && ownerCtx.query ? ownerCtx.query('#group-add-member-search') : null;
+    const input = ownerCtx && ownerCtx.query ? ownerCtx.query('[data-group-add-member-search]') : null;
     if (!input || input.__prksMemberMounting) return;
     if (input.__prksMemberBound) {
         const liveGroup = ownerCtx && ownerCtx.getEntity ? ownerCtx.getEntity('personGroup') : null;
@@ -903,7 +903,7 @@ async function mountPersonGroupAddMemberControls(g, ownerCtx) {
         }
     })();
     const liveGroup = ownerCtx && ownerCtx.getEntity ? ownerCtx.getEntity('personGroup') : null;
-    const liveInput = ownerCtx && ownerCtx.query ? ownerCtx.query('#group-add-member-search') : null;
+    const liveInput = ownerCtx && ownerCtx.query ? ownerCtx.query('[data-group-add-member-search]') : null;
     if (
         !ownerCtx ||
         (typeof generation === 'number' && typeof ownerCtx.isCurrent === 'function' && !ownerCtx.isCurrent(generation)) ||
@@ -920,9 +920,9 @@ async function mountPersonGroupAddMemberControls(g, ownerCtx) {
     allPersons = persons;
     window.allPersons = persons;
     const memberIds = prksReplacePersonGroupMemberExclude(input, liveGroup.members || []);
-    const addBtn = ownerCtx.query('#group-add-member-btn');
+    const addBtn = ownerCtx.query('[data-group-add-member-btn]');
     initSearchableCombobox('group-add-member-search', 'group-add-member-results', 'group-add-member-id', 'person', {
-        lookup: (id) => ownerCtx.query('#' + id),
+        lookup: (key) => ownerCtx.query('[data-' + key + ']'),
         excludePersonIds: memberIds,
         onPersonPick: () => addBtn?.focus({ preventScroll: true }),
     });
@@ -933,7 +933,7 @@ async function mountPersonGroupAddMemberControls(g, ownerCtx) {
         addBtn.onclick = async () => {
             const stillOwns = () => prksPersonGroupMemberSessionStill(ownerCtx, g.id, session);
             if (!stillOwns()) return;
-            const idInput = ownerCtx && ownerCtx.query ? ownerCtx.query('#group-add-member-id') : null;
+            const idInput = ownerCtx && ownerCtx.query ? ownerCtx.query('[data-group-add-member-id]') : null;
             const pid = idInput ? idInput.value : '';
             if (!pid) {
                 await prksAlertMessage(prksI18n.t('personGroups.addMember.choose'), prksI18n.t('common.dialogTitle.validation'));
