@@ -69,6 +69,22 @@ function typeSearch(input: HTMLInputElement, value: string): void {
 }
 
 describe('Person Groups session', () => {
+  it('keeps hierarchy links and the member shortcut in the owning pane', async () => {
+    const main = host()
+    const side = host()
+    const group = {
+      id: 'G3', name: 'Branch', parent, description: '', children: [child], members: [],
+    }
+    presentPersonGroupDetail({ owner: owner('main'), host: main, group, generation: 1 })
+    presentPersonGroupDetail({ owner: owner('side'), host: side, group, generation: 1 })
+    await flushView()
+    expect(side.querySelectorAll('a[href="#/people/groups/G1"]')).toHaveLength(1)
+    expect(side.querySelector('a[href="#/people/groups/G2"]')?.textContent).toContain('Child Branch')
+    side.querySelector<HTMLButtonElement>('.group-detail__jump')!.click()
+    expect(document.activeElement).toBe(side.querySelector('[data-prks-group-members-toggle]'))
+    expect(side.querySelector('#group-add-member-search')).toBeNull()
+  })
+
   it('counts and opens only direct matches and keeps collapsed branches out of the tab order', async () => {
     const navigate = vi.fn()
     vi.stubGlobal('prksNavigate', navigate)

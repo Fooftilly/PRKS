@@ -1491,7 +1491,6 @@ export interface MessageParams {
   'personGroups.detail.members': never
   'personGroups.detail.noDescription': never
   'personGroups.detail.noMembers': never
-  'personGroups.detail.noSubgroups': never
   'personGroups.detail.notFound': never
   'personGroups.detail.parent': never
   'personGroups.detail.parentGroup': never
