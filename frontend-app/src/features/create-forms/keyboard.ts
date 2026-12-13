@@ -25,7 +25,15 @@ export function createSubmitKeyHandler(
   }
 }
 
-/** Moves focus to a form's first field when its dialog opens. */
+/** Only fresh openings run this hook. Restoring a covered draft keeps its place. */
+export function focusInitialField(id: string): void {
+  // New person scrolls its body. The other record dialogs scroll the shell.
+  const scrollport = document.getElementById(id)?.closest<HTMLElement>('.modal-body--scroll, .modal')
+  if (scrollport) scrollport.scrollTop = 0
+  focusField(id)
+}
+
+/** Focus without moving the page or changing a dialog's current scroll position. */
 export function focusField(id: string): void {
   const el = document.getElementById(id)
   if (!(el instanceof HTMLInputElement) && !(el instanceof HTMLTextAreaElement)) return

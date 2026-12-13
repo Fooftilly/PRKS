@@ -9,6 +9,7 @@ import {
   dismissDialogInnerLayer,
   hideDialogs,
   resetDialogsForTest,
+  restoreDialog,
   showDialog,
 } from '../../modal/dialogs'
 
@@ -129,6 +130,20 @@ describe('create form keyboard completion', () => {
       expect(document.activeElement?.id).toBe(fieldId)
       hideAll()
     }
+  })
+
+  it('preserves scroll when restoring a covered draft and resets it on a fresh opening', () => {
+    install()
+    const folder = show('folder-modal')
+    type(input('folder-title'), 'Draft')
+    folder.scrollTop = 120
+    show('playlist-modal')
+    restoreDialog('folder-modal')
+    expect(input('folder-title').value).toBe('Draft')
+    expect(folder.scrollTop).toBe(120)
+    hideAll()
+    show('folder-modal')
+    expect(folder.scrollTop).toBe(0)
   })
 
   it('keeps the required cue and date formats available while entering a person', () => {

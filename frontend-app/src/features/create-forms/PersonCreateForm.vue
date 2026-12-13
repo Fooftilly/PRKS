@@ -8,7 +8,7 @@ import { fieldValue, setFieldValue } from './dom'
 import { createPersonSaveGate } from './person-save'
 import { serverRuleRefusal } from './server-rules'
 import { createPersonDurably, finishPersonCreate, type PersonPayload } from './submit'
-import { createSubmitKeyHandler, focusField } from './keyboard'
+import { createSubmitKeyHandler, focusField, focusInitialField } from './keyboard'
 
 const personBusy = ref(false)
 const imageError = ref<string | null>(null)
@@ -146,10 +146,7 @@ function resetForOpening(): void {
 const onKeydown = createSubmitKeyHandler(['person-fname', 'person-lname'], () => void onSave())
 
 function focusInitial(): void {
-  // A short viewport can retain the previous opening's scroll position at Create.
-  const body = document.querySelector('#person-modal .modal-body')
-  if (body) body.scrollTop = 0
-  focusField('person-fname')
+  focusInitialField('person-fname')
 }
 
 useDialogLifecycle({ opened: resetForOpening, focusInitial })

@@ -8,7 +8,7 @@ import { useComboboxPanel } from './combobox-panel'
 import { fieldValue, setFieldValue } from './dom'
 import { createGroupSaveGate } from './group-save'
 import { serverRuleRefusal } from './server-rules'
-import { bindComboboxKeys, createSubmitKeyHandler, focusField, markComboboxRendered } from './keyboard'
+import { bindComboboxKeys, createSubmitKeyHandler, focusField, focusInitialField, markComboboxRendered } from './keyboard'
 import {
   createGroupDurably,
   finishGroupCreate,
@@ -228,7 +228,7 @@ async function onSave(): Promise<void> {
 const onKeydown = createSubmitKeyHandler(['group-name'], () => void onSave())
 
 function focusInitial(): void {
-  focusField('group-name')
+  focusInitialField('group-name')
 }
 
 /** A closed dialog drops its draft, so the next New Group starts blank (#373). */

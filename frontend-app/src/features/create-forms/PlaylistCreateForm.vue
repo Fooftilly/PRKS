@@ -12,7 +12,7 @@ import {
   readPendingPlaylistAttach,
   type PlaylistPending,
 } from './submit'
-import { createSubmitKeyHandler, focusField } from './keyboard'
+import { createSubmitKeyHandler, focusField, focusInitialField } from './keyboard'
 
 const playlistError = ref('')
 const descriptionError = ref<string | null>(null)
@@ -116,7 +116,7 @@ async function onSave(): Promise<void> {
 const onKeydown = createSubmitKeyHandler(['playlist-title'], () => void onSave())
 
 function focusInitial(): void {
-  focusField('playlist-title')
+  focusInitialField('playlist-title')
 }
 
 // Every opening starts blank; the opener sets any pending attach itself.

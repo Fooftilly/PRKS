@@ -163,19 +163,8 @@ class ModalLifecycleTests(unittest.TestCase):
         page.locator('#sidebar a.nav-link[href="#/people"]').click()
         page.wait_for_function("() => location.hash === '#/people'")
         create = page.locator('[data-prks-role="person-create-control"]', has_text="New Person")
-        page.set_viewport_size({"width": 1280, "height": 600})
         create.click()
         _wait_baseline(page, "person-modal")
-        page.locator("#save-person-btn").scroll_into_view_if_needed()
-        page.keyboard.press("Escape")
-        page.locator("#person-modal").wait_for(state="hidden")
-        create.click()
-        _wait_baseline(page, "person-modal")
-        self.assertTrue(page.locator("#person-fname").evaluate("""input => {
-            const field = input.getBoundingClientRect();
-            const body = input.closest('.modal-body').getBoundingClientRect();
-            return input.matches(':focus') && field.top >= body.top && field.bottom <= body.bottom;
-        }"""), "Reopening New person should show the focused first field")
         self.assertEqual(page.locator("#person-fname").input_value(), "")
         self.assertEqual(page.locator("#person-lname").input_value(), "")
         page.keyboard.press("Escape")
@@ -188,6 +177,37 @@ class ModalLifecycleTests(unittest.TestCase):
             }""",
             "Escape should return focus to New Person",
         )
+
+    def test_creation_dialogs_reopen_at_first_field_in_landscape(self):
+        page = self._start()
+        page.set_viewport_size({"width": 670, "height": 312})
+        for modal_id, first_field in (
+            ("folder-modal", "folder-title"),
+            ("group-modal", "group-name"),
+            ("playlist-modal", "playlist-title"),
+            ("person-modal", "person-fname"),
+        ):
+            with self.subTest(dialog=modal_id):
+                modal = page.locator("#" + modal_id)
+                scrollport = modal.locator(".modal-body") if modal_id == "person-modal" else modal
+                page.evaluate("id => { window.openModal(id); }", modal_id)
+                _wait_baseline(page, modal_id)
+                scrollport.evaluate("el => { el.scrollTop = el.scrollHeight; }")
+                self.assertGreater(scrollport.evaluate("el => el.scrollTop"), 0)
+                page.keyboard.press("Escape")
+                modal.wait_for(state="hidden")
+
+                page.evaluate("id => { window.openModal(id); }", modal_id)
+                _wait_baseline(page, modal_id)
+                self.assertTrue(scrollport.evaluate("""(el, id) => {
+                    const input = document.getElementById(id);
+                    const field = input.getBoundingClientRect();
+                    const top = el.getBoundingClientRect().top + el.clientTop;
+                    return el.scrollTop === 0 && input.matches(':focus')
+                        && field.top >= top && field.bottom <= top + el.clientHeight;
+                }""", first_field), "The first field should be focused and fully visible on reopen")
+                page.keyboard.press("Escape")
+                modal.wait_for(state="hidden")
 
     def test_dirty_escape_confirms_and_does_not_fall_through(self):
         page = self._start()
