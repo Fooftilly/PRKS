@@ -227,13 +227,13 @@ class AnnotationConfirmStructureTests(unittest.TestCase):
         self.assertEqual(app.count(message), 0)
         self.assertNotIn("window.confirm(", app.split("async function prksRenderTabRoute", 1)[1].split("async function prksCommitTabRouteRender", 1)[0])
 
-    def test_copy_link_uses_shared_flash_helper(self):
+    def test_copy_link_keeps_feedback_in_the_vue_slot(self):
         drawer = with_english(_read(
             os.path.join(_ROOT, "frontend-app", "src", "features", "work", "WorkPdfAnnotationDrawer.vue")
         ))
-        self.assertIn("prksFlashButtonLabel", drawer)
-        self.assertIn("errorLabel: t('Copy failed')", drawer)
-        self.assertIn("successLabel: t('Copied')", drawer)
+        self.assertIn("{{ copyLabel(item.id) }}", drawer)
+        self.assertIn("t('Copy failed')", drawer)
+        self.assertIn("t('Copied')", drawer)
 
 
 if __name__ == "__main__":

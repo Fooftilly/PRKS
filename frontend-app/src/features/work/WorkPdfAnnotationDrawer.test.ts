@@ -1,7 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
-import uiSource from '../../../../frontend/js/ui.js?raw'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { bundledCatalogs } from '../../i18n/catalog'
+import { createI18nRuntime } from '../../i18n/runtime'
+import { installLocaleReactivity } from '../../i18n/vue'
 import ModalHost from '../../modal/ModalHost.vue'
 import splitSource from '../../../../frontend/js/workspace-split.js?raw'
 import runtimeSource from '../../../../frontend/js/pdf-work-runtime.js?raw'
@@ -29,6 +31,32 @@ const state = {
   ],
 }
 
+function installDrawerLocales() {
+  const runtime = createI18nRuntime({
+    catalogs: {
+      en: bundledCatalogs().en!,
+      de: {
+        work: { annotations: { delete: 'Löschen', copyLink: 'Link kopieren' } },
+        common: { status: { copied: 'Kopiert', copyFailed: 'Kopieren fehlgeschlagen' } },
+      },
+    },
+    locales: [
+      { code: 'en', nativeName: 'English', dir: 'ltr' },
+      { code: 'de', nativeName: 'Deutsch', dir: 'ltr' },
+    ],
+    storage: null,
+    languages: () => ['en'],
+  })
+  vi.stubGlobal('prksI18n', runtime)
+  installLocaleReactivity(runtime)
+  return runtime
+}
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
 describe('annotation drawer', () => {
   const mounted: Array<{ unmount: () => void }> = []
 
@@ -39,7 +67,6 @@ describe('annotation drawer', () => {
 
   afterEach(() => {
     for (const wrapper of mounted.splice(0)) wrapper.unmount()
-    delete (window as Window & { prksFlashButtonLabel?: unknown }).prksFlashButtonLabel
     document.body.classList.remove('prks-resizing-split')
   })
 
@@ -71,17 +98,12 @@ describe('annotation drawer', () => {
     expect(jumps).toEqual([{ id: 'ann-a', epoch: 1, viewerToken: 4, generation: 3 }])
   })
 
-  it('flashes copy success through the shared helper', async () => {
-    const flashes: string[] = []
-    ;(window as Window & {
-      prksFlashButtonLabel?: (
-        button: HTMLButtonElement,
-        ok: boolean,
-        options: { successLabel: string; errorLabel: string },
-      ) => void
-    }).prksFlashButtonLabel = (_button, ok, options) => {
-      flashes.push(ok ? options.successLabel : options.errorLabel)
-    }
+  it.each([
+    [true, 'Copied', 'Kopiert'],
+    [false, 'Copy failed', 'Kopieren fehlgeschlagen'],
+  ] as const)('updates the translated Copy link label after a copy result of %s', async (ok, label, translated) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const runtime = installDrawerLocales()
     const wrapper = mount(WorkPdfAnnotationDrawer, {
       props: {
         state,
@@ -90,14 +112,56 @@ describe('annotation drawer', () => {
         onJump: () => {},
         onEdit: () => {},
         onDelete: () => {},
-        onCopy: async () => true,
+        onCopy: async () => ok,
       },
       attachTo: document.body,
     })
     mounted.push(wrapper)
-    await wrapper.get('.annotation-row__copy-link').trigger('click')
-    await flushPromises()
-    expect(flashes).toEqual(['Copied'])
+    const button = wrapper.get('.annotation-row__copy-link')
+    await button.trigger('click')
+    await nextTick()
+    expect(button.text()).toBe(label)
+    runtime.setPreference('de')
+    await nextTick()
+    expect(button.text()).toBe(translated)
+    await vi.advanceTimersByTimeAsync(1200)
+    expect(button.text()).toBe('Link kopieren')
+    runtime.setPreference('en')
+    await nextTick()
+    expect(button.text()).toBe('Copy link')
+  })
+
+  it('ignores late copies and clears each row’s feedback when the drawer closes', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let finish!: (ok: boolean) => void
+    const pending = new Promise<boolean>((resolve) => { finish = resolve })
+    const onCopy = vi.fn(async (id: string) => id === 'ann-a').mockReturnValueOnce(pending)
+    const view = { ...state, items: [...state.items, { ...state.items[0]!, id: 'ann-b' }] }
+    const wrapper = mount(WorkPdfAnnotationDrawer, {
+      props: {
+        state: view,
+        tabId: 'tab-a',
+        onClose: () => {},
+        onJump: () => {},
+        onEdit: () => {},
+        onDelete: () => {},
+        onCopy,
+      },
+    })
+    mounted.push(wrapper)
+    const first = wrapper.get('[data-ann-id="ann-a"] .annotation-row__copy-link')
+    const second = wrapper.get('[data-ann-id="ann-b"] .annotation-row__copy-link')
+    await first.trigger('click')
+    await first.trigger('click')
+    await second.trigger('click')
+    finish(false)
+    await nextTick()
+    expect(first.text()).toBe('Copied')
+    expect(second.text()).toBe('Copy failed')
+    await wrapper.setProps({ state: { ...view, open: false } })
+    await wrapper.setProps({ state: view })
+    expect(wrapper.findAll('.annotation-row__copy-link').map((button) => button.text()))
+      .toEqual(['Copy link', 'Copy link'])
   })
 
   it('pins and resizes through the open generation', async () => {
@@ -821,20 +885,6 @@ describe('annotation drawer', () => {
     const pending = new Promise<boolean>((resolve) => {
       finish = resolve
     })
-    const calls: boolean[] = []
-    window.prksSetButtonBusy = (target, busy, options) => {
-      if (!(target instanceof HTMLButtonElement)) return
-      calls.push(busy)
-      if (busy) {
-        target.disabled = true
-        target.setAttribute('aria-busy', 'true')
-        if (options?.busyLabel) target.textContent = options.busyLabel
-      } else {
-        target.disabled = false
-        target.removeAttribute('aria-busy')
-        target.textContent = 'Delete'
-      }
-    }
     let capturedWhileFocused = false
     const wrapper = mount(WorkPdfAnnotationDrawer, {
       props: {
@@ -859,15 +909,15 @@ describe('annotation drawer', () => {
     const click = button.trigger('click')
     await flushPromises()
     expect(capturedWhileFocused).toBe(true)
-    expect(calls).toEqual([true])
+    expect(deleteButton.disabled).toBe(true)
     expect(button.attributes('aria-busy')).toBe('true')
     expect(button.text()).toBe('Deleting…')
     finish(true)
     await click
-    expect(calls).toEqual([true, false])
+    await flushPromises()
+    expect(deleteButton.disabled).toBe(false)
     expect(button.attributes('aria-busy')).toBeUndefined()
     expect(button.text()).toBe('Delete')
-    delete window.prksSetButtonBusy
   })
 })
 
@@ -886,12 +936,6 @@ describe('annotation delete confirm focus', () => {
     })
   }
 
-  beforeAll(() => {
-    const start = uiSource.indexOf('const _prksButtonBusySnapshots')
-    const end = uiSource.indexOf('async function prksCopyTextToClipboard', start)
-    window.eval(uiSource.slice(start, end) + '\nwindow.prksSetButtonBusy = prksSetButtonBusy;\n')
-  })
-
   afterEach(() => {
     for (const host of hosts.splice(0)) host.unmount()
     HTMLButtonElement.prototype.focus = originalFocus
@@ -909,6 +953,7 @@ describe('annotation delete confirm focus', () => {
   }
 
   it('keeps the annotation and restores Delete focus after cancel', async () => {
+    const runtime = installDrawerLocales()
     installConfirm()
     const wrapper = mount(WorkPdfAnnotationDrawer, {
       props: {
@@ -943,6 +988,11 @@ describe('annotation delete confirm focus', () => {
     expect(wrapper.find('.annotation-row').exists()).toBe(true)
     expect(deleteButton.disabled).toBe(false)
     expect(deleteButton.getAttribute('aria-busy')).toBeNull()
+    expect(document.activeElement).toBe(deleteButton)
+    runtime.setPreference('de')
+    await nextTick()
+    expect(deleteButton.title).toBe('Löschen')
+    expect(button.get('.prks-btn__label').text()).toBe('Löschen')
     expect(document.activeElement).toBe(deleteButton)
     wrapper.unmount()
   })
