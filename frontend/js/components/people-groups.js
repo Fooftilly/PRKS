@@ -228,7 +228,7 @@ function prksBindGroupSearchComboboxElements(input, results, { hidden, excludedI
             div.onmousedown = (e) => {
                 if (e.button !== 0 || !isLive() || input.disabled) return;
                 e.preventDefault();
-                // The previous query's rows can still be visible during a read.
+                // A pointer event can still target a row from the previous query.
                 if (input.value !== query) return;
                 request++;
                 reopenOnClick = true;
@@ -268,6 +268,9 @@ function prksBindGroupSearchComboboxElements(input, results, { hidden, excludedI
     input.onfocus = refresh;
     input.oninput = () => {
         if (hidden) hidden.value = '';
+        // A profile result is a one-click action. Retire it immediately so
+        // it cannot offer a tap that the stale-query guard will discard.
+        if (onPick) results.replaceChildren();
         refresh();
     };
     if (onPick) {

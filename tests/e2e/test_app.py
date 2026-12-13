@@ -671,13 +671,15 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
         results = page.locator("#pd-group-results.is-open")
         results.get_by_role("option", name="Group Beta").wait_for()
         self.assertEqual(results.get_by_role("option", name="Group Alpha").count(), 0)
-        # An older row may still be visible while the new search is pending.
-        search.evaluate("""el => {
+        # The old list must stop offering clicks before the next read resolves.
+        old_row_detached = search.evaluate("""el => {
             const oldRow = document.querySelector('#pd-group-results .result-item');
             el.value = 'Group Alpha';
             el.dispatchEvent(new Event('input', {bubbles: true}));
             oldRow.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}));
+            return !oldRow.isConnected;
         }""")
+        self.assertTrue(old_row_detached)
         results.get_by_text("Already added.").wait_for()
         self.assertEqual(_person_group_chip_names(page), {"Group Alpha"})
         search.fill("Group")
