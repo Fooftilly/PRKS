@@ -920,10 +920,14 @@ async function mountPersonGroupAddMemberControls(g, ownerCtx) {
     allPersons = persons;
     window.allPersons = persons;
     const memberIds = prksReplacePersonGroupMemberExclude(input, liveGroup.members || []);
+    const addBtn = ownerCtx.query('#group-add-member-btn');
     initSearchableCombobox('group-add-member-search', 'group-add-member-results', 'group-add-member-id', 'person', {
+        lookup: (id) => ownerCtx.query('#' + id),
         excludePersonIds: memberIds,
+        onPersonPick: () => addBtn?.focus({ preventScroll: true }),
     });
-    const addBtn = ownerCtx && ownerCtx.query ? ownerCtx.query('#group-add-member-btn') : null;
+    // Manage can focus the field before the offline catalogue finishes loading.
+    if (input.ownerDocument?.activeElement === input) input.onfocus();
     if (addBtn) {
         const session = ownerCtx.ui.personGroupMemberSession;
         addBtn.onclick = async () => {
@@ -938,7 +942,10 @@ async function mountPersonGroupAddMemberControls(g, ownerCtx) {
             if (typeof prksSetButtonBusy === 'function') prksSetButtonBusy(addBtn, true, { busyLabel: prksI18n.t('common.status.adding') });
             try {
                 if (!await prksSetPersonGroupMembership(g.id, pid, true, false, stillOwns)) return;
-                if (idInput) idInput.value = '';
+                if (idInput && idInput.value === pid) {
+                    idInput.value = '';
+                    input.value = '';
+                }
                 await prksRerenderPersonGroupDetail(ownerCtx, g.id);
             } catch (e) {
                 console.error(e);

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, inject, onMounted, onUpdated, ref, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, onUpdated, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import type { EditStatus } from '../../components/edit-status'
+import PrksIcon from '../../components/PrksIcon.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { personGroupIntentsKey, type PersonGroupSaveResult } from './intents'
@@ -116,8 +117,21 @@ function onCancel(): void {
   intents?.cancelEdit()
 }
 
-function onToggleMembers(): void {
+const memberSearch = ref<HTMLInputElement | null>(null)
+const memberResults = ref<HTMLElement | null>(null)
+watch(memberSearch, (input, _, onCleanup) => {
+  if (input && memberResults.value && window.prksBindComboboxKeys) {
+    onCleanup(window.prksBindComboboxKeys(input, memberResults.value))
+  }
+}, { flush: 'post' })
+
+async function onToggleMembers(): Promise<void> {
+  const opening = !membersEditing.value
   intents?.toggleMembers()
+  if (opening) {
+    await nextTick()
+    memberSearch.value?.focus()
+  }
 }
 
 function stampEditor(): void {
@@ -279,7 +293,8 @@ onUpdated(stampEditor)
               <h3 id="group-members-heading">{{ t('personGroups.detail.members') }}</h3>
               <span class="group-detail__count">{{ group.members.length }}</span>
               <PrksButton
-                size="sm"
+                :icon="membersEditing ? 'check' : 'user-plus'"
+                :aria-expanded="membersEditing"
                 data-prks-group-members-toggle
                 :data-prks-role="membersEditing ? undefined : 'group-mutation-control'"
                 @click="onToggleMembers"
@@ -288,11 +303,13 @@ onUpdated(stampEditor)
               </PrksButton>
             </div>
             <div v-if="membersEditing" class="group-detail__member-add">
-              <p class="tag-add-field__caption">{{ t('personGroups.detail.addPerson') }}</p>
+              <label for="group-add-member-search" class="sr-only">{{ t('personGroups.detail.addPerson') }}</label>
               <div class="tag-add-shell combobox-container">
                 <input id="group-add-member-id" type="hidden" value="" />
                 <div class="tag-add-shell__field">
+                  <span class="tag-add-shell__icon"><PrksIcon name="search" size="sm" /></span>
                   <input
+                    ref="memberSearch"
                     id="group-add-member-search"
                     type="text"
                     class="tag-add-shell__input"
@@ -302,9 +319,11 @@ onUpdated(stampEditor)
                     :aria-label="t('personGroups.detail.memberSearchLabel')"
                   />
                 </div>
-                <div id="group-add-member-results" class="combobox-results combobox-results--tag-panel hidden"></div>
+                <div ref="memberResults" id="group-add-member-results" class="combobox-results combobox-results--tag-panel hidden"></div>
               </div>
-              <PrksButton icon="user-plus" id="group-add-member-btn" variant="primary">{{ t('personGroups.detail.addToGroup') }}</PrksButton>
+              <PrksButton icon="user-plus" id="group-add-member-btn" variant="primary" :aria-label="t('personGroups.detail.addToGroup')">
+                {{ t('personGroups.detail.add') }}
+              </PrksButton>
             </div>
             <div
               v-if="group.members.length"
@@ -325,12 +344,11 @@ onUpdated(stampEditor)
                     type="button"
                     class="prks-people-list__remove"
                     :data-remove-member="member.id"
-                    :aria-label="t('personGroups.detail.removeFromGroup')"
+                    :aria-label="t('personGroups.detail.removeNamed', { name: memberName(member) })"
                     :title="t('personGroups.detail.removeFromGroup')"
                   >
-                    &times;
+                    <PrksIcon name="user-minus" size="nav" />
                   </button>
-                  <span class="prks-people-list__toggle-spacer" aria-hidden="true"></span>
                   <div class="prks-people-list__body">
                     <a class="prks-people-list__link" :href="personHref(member.id)">
                       <span class="prks-people-list__title-row">

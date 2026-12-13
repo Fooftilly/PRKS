@@ -1580,6 +1580,28 @@ class PersonGroupPolishTests(_BrowserE2E):
         page.locator(".group-detail__section-head button", has_text="Manage members").wait_for()
         self.assertFalse(page.evaluate("() => window.prksGetFocusedTabContext().ui.personGroupMembersEditing"))
 
+    def test_group_member_keyboard_pick_needs_explicit_add(self):
+        server, page, _collector = self._start_app(seed_fn=seed_person_profile_draft_library)
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.evaluate("id => { void prksNavigate('#/people/groups/' + id); }", server.ids["group_alpha"])
+        page.locator("[data-prks-group-members-toggle]").click()
+        search = page.locator("#group-add-member-search")
+        page.wait_for_function("() => !!document.querySelector('#group-add-member-btn')?.onclick")
+        self.assertTrue(search.evaluate("el => el.matches(':focus')"))
+        search.fill("Bea Beta")
+        page.locator("#group-add-member-results").get_by_role("option", name="Bea Beta").wait_for()
+        search.press("ArrowDown")
+        search.press("Enter")
+        add = page.locator("#group-add-member-btn")
+        self.assertTrue(add.evaluate("el => el.matches(':focus')"))
+        self.assertEqual(page.locator("[data-remove-member]").count(), 1)
+        add.press("Enter")
+        remove = page.get_by_role("button", name="Remove Bea Beta from group")
+        remove.wait_for()
+        self.assertGreaterEqual(remove.evaluate("el => el.offsetWidth"), 44)
+        self.assertEqual(search.input_value(), "")
+        _wait_sync_settled(page)
+
     def test_group_detail_separates_metadata_from_membership_management(self):
         server, page, _collector = self._start_app()
         page.evaluate("() => window.prksNavigate('#/people/groups')")

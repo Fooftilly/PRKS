@@ -1473,10 +1473,12 @@ export interface MessageParams {
   'personGroups.delete.message': never
   'personGroups.delete.title': { name: string | number }
   'personGroups.delete.titleUnnamed': never
+  'personGroups.detail.add': never
   'personGroups.detail.addPerson': never
   'personGroups.detail.addToGroup': never
   'personGroups.detail.advanced': never
   'personGroups.detail.all': never
+  'personGroups.detail.allMembers': never
   'personGroups.detail.back': never
   'personGroups.detail.couldNotDelete': never
   'personGroups.detail.couldNotSave': never
@@ -1501,6 +1503,7 @@ export interface MessageParams {
   'personGroups.detail.parentSearch': never
   'personGroups.detail.parentSearchLabel': never
   'personGroups.detail.removeFromGroup': never
+  'personGroups.detail.removeNamed': { name: string | number }
   'personGroups.detail.saveChanges': never
   'personGroups.detail.subgroups': { count: string | number }
   'personGroups.detail.topLevel': never

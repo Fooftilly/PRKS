@@ -114,6 +114,8 @@ People index rows prioritize identity, lifespan, short biography, roles, and Per
 
 People and People groups share a directory header. Keep the create action at the right edge and put search below the title in narrow panes. Names take priority over dates and counts. Wrap dates or names when needed. Group links keep their own touch targets. The Group tree shows member and subgroup counts with labeled icons. A search counts direct hits only, even when the tree shows relatives for context. Enter opens one unambiguous result. Escape clears the query and restores the previous expansion state.
 
+Manage members focuses person search. Picking a person focuses Add for explicit confirmation. Removing a member requires confirmation and leaves the profile intact.
+
 In Edit profile, choose an existing group by tapping a result or using the arrow keys and Enter. Hide groups already on the draft. Removing a group makes it available again. Add can create a new top-level group immediately. Save profile commits membership changes.
 
 Person profile editing survives global right-panel ownership changes while its Person TabContext remains live. Its draft and selected Groups belong only to that TabContext; another Person context can never read or mutate them.

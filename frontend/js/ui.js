@@ -6456,10 +6456,11 @@ function prksShowInlineComboboxResults(input, results) {
 }
 
 function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOptions = {}) {
-    const input = document.getElementById(inputId);
-    const results = document.getElementById(resultsId);
-    const hidden = document.getElementById(hiddenId);
-    if (!input || !results) return;
+    const lookup = comboboxOptions.lookup || ((id) => document.getElementById(id));
+    const input = lookup(inputId);
+    const results = lookup(resultsId);
+    const hidden = lookup(hiddenId);
+    if (!input || !results || !hidden) return;
 
     const excludePersonIds =
         comboboxOptions.excludePersonIds instanceof Set ? comboboxOptions.excludePersonIds : null;
@@ -6528,9 +6529,10 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
                 data.length > 0 &&
                 data.every((item) => excludePersonIds.has(String(item.id)));
             if (results.childElementCount === 0) {
-                results.innerHTML = `<div class="result-item no-results">${
-                    allExcluded ? 'Everyone is already in this group.' : 'No results found'
-                }</div>`;
+                const empty = document.createElement('div');
+                empty.className = 'result-item no-results';
+                empty.textContent = allExcluded ? prksI18n.t('personGroups.detail.allMembers') : prksI18n.t('common.noResults');
+                results.appendChild(empty);
             }
         } else {
             filtered.forEach(item => {
