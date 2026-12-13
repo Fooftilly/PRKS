@@ -808,11 +808,11 @@ async function prksBindPersonGroupParentSearch(editor, group, ownerCtx) {
     const live = () => editor.isConnected && ownerCtx.ui && ownerCtx.ui.personGroupEditing &&
         prksPersonGroupRouteStill(ownerCtx, group.id);
     prksBindGroupSearchComboboxElements(
-        editor.querySelector('#gd-parent-search'),
-        editor.querySelector('#gd-parent-results'),
-        { hidden: editor.querySelector('#gd-parent-id'), excludedIds: () => descendants, isLive: live }
+        editor.querySelector('[data-gd-parent-search]'),
+        editor.querySelector('[data-gd-parent-results]'),
+        { hidden: editor.querySelector('[data-gd-parent-id]'), excludedIds: () => descendants, isLive: live }
     );
-    const searchEl = editor.querySelector('#gd-parent-search');
+    const searchEl = editor.querySelector('[data-gd-parent-search]');
     // Vue already populated the baseline. Never restore the old parent over
     // a clear or an edit made while the catalogue was loading.
     if (searchEl && document.activeElement === searchEl) searchEl.onfocus();

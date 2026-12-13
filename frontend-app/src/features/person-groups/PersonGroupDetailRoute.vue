@@ -44,6 +44,7 @@ const parentHint = computed(() =>
     : '',
 )
 
+const parentSearchId = computed(() => `gd-parent-search-${encodeURIComponent(intents?.ownerTabId() ?? '')}`)
 const parentSearch = ref<HTMLInputElement | null>(null)
 const parentResults = ref<HTMLElement | null>(null)
 const parentId = ref<HTMLInputElement | null>(null)
@@ -92,8 +93,8 @@ function readDraft(root: HTMLElement): PersonGroupFieldDraft {
   return {
     name: value('#gd-name').trim(),
     description: value('#gd-description'),
-    parent_id: value('#gd-parent-id').trim(),
-    parent_name: value('#gd-parent-search'),
+    parent_id: (parentId.value?.value ?? '').trim(),
+    parent_name: parentSearch.value?.value ?? '',
   }
 }
 
@@ -167,10 +168,8 @@ function stampEditor(): void {
       name.dataset.prksGroupDraft = session
       const descriptionField = editor.querySelector('#gd-description')
       if (descriptionField instanceof HTMLTextAreaElement) descriptionField.value = baseline.description
-      const hidden = editor.querySelector('#gd-parent-id')
-      const search = editor.querySelector('#gd-parent-search')
-      if (hidden instanceof HTMLInputElement) hidden.value = baseline.parent_id
-      if (search instanceof HTMLInputElement) search.value = baseline.parent_name
+      if (parentId.value) parentId.value.value = baseline.parent_id
+      if (parentSearch.value) parentSearch.value.value = baseline.parent_name
     } else if (!fieldBaseline.value) {
       fieldBaseline.value = intents?.capturedBaseline(current.id) || null
     }
@@ -241,29 +240,30 @@ onUpdated(stampEditor)
               <section class="group-sidebar-form__section">
                 <h4>{{ t('personGroups.detail.hierarchy') }}</h4>
                 <div class="group-sidebar__label-with-hint">
-                  <label for="gd-parent-search" class="group-sidebar__label-text">{{ t('personGroups.detail.parentGroup') }}</label>
+                  <label :for="parentSearchId" class="group-sidebar__label-text">{{ t('personGroups.detail.parentGroup') }}</label>
                   <span v-if="parentHint" v-html="parentHint"></span>
                 </div>
-                <p class="meta-row" id="gd-parent-help">
+                <p class="meta-row" :id="`${parentSearchId}-help`">
                   {{ t('personGroups.detail.parentHelp') }}
                 </p>
                 <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
                   <div class="tag-add-shell__field">
                     <input
                       ref="parentSearch"
-                      id="gd-parent-search"
+                      :id="parentSearchId"
+                      data-gd-parent-search
                       @input="resetParentId"
                       type="text"
                       class="tag-add-shell__input"
                       :placeholder="t('personGroups.detail.parentSearch')"
                       autocomplete="off"
-                      aria-describedby="gd-parent-help"
+                      :aria-describedby="`${parentSearchId}-help`"
                       :aria-label="t('personGroups.detail.parentSearchLabel')"
                     />
                     <PrksButton icon="x" class="group-sidebar__clear" :compact-label="t('personGroups.detail.clearParent')" @click="clearParent" />
                   </div>
-                  <input ref="parentId" id="gd-parent-id" type="hidden" value="" />
-                  <div ref="parentResults" id="gd-parent-results" class="combobox-results combobox-results--tag-panel hidden"></div>
+                  <input ref="parentId" data-gd-parent-id type="hidden" value="" />
+                  <div ref="parentResults" data-gd-parent-results class="combobox-results combobox-results--tag-panel hidden"></div>
                 </div>
               </section>
               <section class="group-sidebar-form__section">

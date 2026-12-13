@@ -370,6 +370,55 @@ class PersonGroupsOfflineTests(unittest.TestCase):
         for button in page.locator('[data-prks-role="group-mutation-control"]').all():
             self.assertFalse(button.is_disabled())
 
+    def test_clearing_an_existing_parent_while_loading_survives_save(self):
+        from backend.domain.people import group_commands
+
+        server, page, _context = self.start()
+        group = server.ids['person_group']
+        self.detail(page, group)
+        page.locator('.group-detail__path a', has_text='Parent Branch').wait_for()
+        # Hold just the opening read. Focusing the cleared field can request
+        # another catalogue, and Save must still use the real sync state.
+        page.evaluate("""() => {
+            const load = window.prksEnsureAllGroupsCache;
+            window.prksEnsureAllGroupsCache = async (...args) => {
+                window.prksEnsureAllGroupsCache = load;
+                await new Promise(resolve => { window.releaseParentList = resolve; });
+                return load(...args);
+            };
+        }""")
+        page.evaluate('openPersonGroupEdit()')
+        page.wait_for_function("() => typeof window.releaseParentList === 'function'")
+        search = page.locator('[data-gd-parent-search]')
+        parent_id = page.locator('[data-gd-parent-id]')
+        try:
+            self.assertEqual(search.input_value(), 'Parent Branch')
+            self.assertEqual(parent_id.input_value(), server.ids['group_parent'])
+            page.get_by_role('button', name='Clear parent group').click()
+            self.assertEqual(search.input_value(), '')
+            self.assertEqual(parent_id.input_value(), '')
+        finally:
+            page.evaluate('window.releaseParentList()')
+
+        # The picker installs its input handler only after the held read.
+        page.wait_for_function("() => !!document.querySelector('[data-gd-parent-search]')?.oninput")
+        self.assertEqual(search.input_value(), '')
+        self.assertEqual(parent_id.input_value(), '')
+        search.press('Escape')
+        page.locator('#gd-save-btn').click()
+        page.locator('.group-sidebar-pane--edit').wait_for(state='detached')
+        o._wait_sync_settled(page)
+        saved = require(library_for(server).run(group_commands.detail, group))
+        self.assertIsNone(saved['parent_id'])
+
+        page.reload(wait_until='domcontentloaded')
+        self.detail(page, group)
+        page.locator('.group-detail__path', has_text='Top-level group').wait_for()
+        page.evaluate('openPersonGroupEdit()')
+        page.wait_for_function("() => !!document.querySelector('[data-gd-parent-search]')?.oninput")
+        self.assertEqual(search.input_value(), '')
+        self.assertEqual(parent_id.input_value(), '')
+
     def test_the_editor_stays_usable_after_a_disconnect(self):
         """The binding only reacts to CHANGES, so an editor opened while
         connected and then disconnected is where a stale guard would show."""
@@ -382,7 +431,7 @@ class PersonGroupsOfflineTests(unittest.TestCase):
         page.locator('#gd-name').fill('Unsaved name')
         page.locator('#gd-description').fill('Unsaved description')
         self.offline(page, context)
-        for field in ('#gd-name', '#gd-description', '#gd-parent-search',
+        for field in ('#gd-name', '#gd-description', '[data-gd-parent-search]',
                       '#gd-save-btn', '#gd-delete-btn'):
             self.assertFalse(page.locator(field).is_disabled(), field)
         self.assertEqual(page.locator('#gd-name').input_value(), 'Unsaved name')
