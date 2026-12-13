@@ -320,6 +320,43 @@ describe('Person Groups session', () => {
     expect((paneHost.querySelector('#gd-description') as HTMLTextAreaElement).value).toBe('Kept description')
   })
 
+  it('keeps parent labels, help and active search results in the editor that owns them', async () => {
+    const nodeModule = 'node:module'
+    const { createRequire } = (await import(/* @vite-ignore */ nodeModule)) as {
+      createRequire: (url: string) => (id: string) => unknown
+    }
+    createRequire(import.meta.url)('../../../../frontend/js/combobox-keys.js')
+
+    const panes = [host(), host()]
+    const queries = ['Alpha', 'Beta']
+    for (const [i, pane] of panes.entries()) {
+      const id = 'G' + i
+      const group = { id, name: id, parent: null, description: '', children: [], members: [] }
+      presentPersonGroupDetail({ owner: owner('tab-' + i), host: pane, group, editing: true, generation: 1 })
+    }
+    await flushView()
+    for (const [i, pane] of panes.entries()) {
+      typeSearch(pane.querySelector<HTMLInputElement>('[data-gd-parent-search]')!, queries[i])
+      const list = pane.querySelector<HTMLElement>('[data-gd-parent-results]')!
+      const row = document.createElement('div')
+      row.className = 'result-item'
+      row.textContent = 'Group ' + queries[i]
+      list.append(row)
+      list.classList.remove('hidden')
+      list.classList.add('is-open')
+    }
+    await flushView()
+    for (const [i, pane] of panes.entries()) {
+      const input = pane.querySelector<HTMLInputElement>('[data-gd-parent-search]')!
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+      const target = (attr: string) => document.getElementById(input.getAttribute(attr)!)
+      expect(target('aria-activedescendant')?.textContent).toBe('Group ' + queries[i])
+      expect(target('aria-controls')).toBe(pane.querySelector('[data-gd-parent-results]'))
+      expect(pane.contains(target('aria-describedby'))).toBe(true)
+      expect(pane.querySelector<HTMLLabelElement>('.group-sidebar__label-with-hint label')?.control).toBe(input)
+    }
+  })
+
   it('closes the originating editor when another pane is focused', async () => {
     const closed: Array<string | undefined> = []
     const toggled: Array<string | undefined> = []

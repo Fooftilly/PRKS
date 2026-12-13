@@ -14457,8 +14457,49 @@ html.prks-force-mobile [data-prks-role="work-header-doc-type-slot"] {
     flex-direction: column;
     gap: var(--space-sm);
 }
+.group-sidebar-summary .group-sidebar__name {
+    overflow-wrap: anywhere;
+    padding-inline-end: var(--space-lg);
+}
 .group-sidebar-pane--edit {
-    padding-top: 4px;
+    padding: 0 0 var(--space-md);
+}
+.group-sidebar-pane--edit .group-sidebar-form {
+    max-height: none;
+    overflow: visible;
+    padding-inline: 0;
+}
+.group-sidebar-pane--edit .tag-add-shell__field {
+    padding-inline: var(--space-sm) var(--space-xs);
+}
+.group-sidebar-pane--edit .tag-add-shell__input {
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+}
+.group-sidebar-pane--edit .group-sidebar-form__section input:not(.tag-add-shell__input):focus,
+.group-sidebar-pane--edit .tag-add-shell:has(input:focus) {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+.group-sidebar-pane--edit .group-sidebar__clear:focus-visible { outline-offset: -3px; }
+.group-sidebar-pane--edit .tag-add-shell__input:placeholder-shown + .group-sidebar__clear { display: none; }
+.group-sidebar-pane--edit .group-sidebar__sticky-actions .prks-btn {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding-inline: var(--space-sm);
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+    /* Name and Parent group already have visible labels. */
+    .group-sidebar-form__section:has(input) > h4 { display: none; }
+    .group-sidebar-pane :is(.prks-btn, input[type="text"], .result-item, summary) { min-height: 44px; }
+    .group-sidebar-pane .combobox-results.combobox-results--tag-panel.is-open {
+        max-height: min(calc(4 * 44px + 1px), 45dvh);
+    }
+    .group-sidebar-pane .group-sidebar__clear { min-width: 44px; }
+    .group-sidebar-pane .group-sidebar__advanced summary { padding-block: var(--space-md); }
+    .group-sidebar-summary .route-sidebar__link { display: inline-flex; align-items: center; min-height: 44px; }
 }
 .group-sidebar__title {
     font-size: var(--text-md);
@@ -14526,6 +14567,14 @@ html.prks-force-mobile [data-prks-role="work-header-doc-type-slot"] {
 .group-sidebar-form__section + .group-sidebar-form__section {
     padding-top: var(--space-sm);
     border-top: 1px solid var(--border);
+}
+@media (max-width: 480px) {
+    /* Use the form gap alone so wrapped actions clear the bottom navigation. */
+    .group-sidebar-pane--edit .group-sidebar-form { padding-top: 0; }
+    .group-sidebar-pane--edit .group-sidebar-form__section + .group-sidebar-form__section {
+        padding-top: 0;
+        border-top: 0;
+    }
 }
 .group-sidebar-form__section h4 { margin: 0; font-size: var(--text-sm); }
 .group-sidebar__sticky-actions {
