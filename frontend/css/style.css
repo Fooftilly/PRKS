@@ -14530,6 +14530,14 @@ html.prks-force-mobile [data-prks-role="work-header-doc-type-slot"] {
     padding-top: var(--space-sm);
     border-top: 1px solid var(--border);
 }
+@media (max-width: 480px) {
+    /* Use the form gap alone so wrapped actions clear the bottom navigation. */
+    .group-sidebar-pane--edit .group-sidebar-form { padding-top: 0; }
+    .group-sidebar-pane--edit .group-sidebar-form__section + .group-sidebar-form__section {
+        padding-top: 0;
+        border-top: 0;
+    }
+}
 .group-sidebar-form__section h4 { margin: 0; font-size: var(--text-sm); }
 .group-sidebar__sticky-actions {
     position: sticky;
