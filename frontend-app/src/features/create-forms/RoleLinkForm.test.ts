@@ -166,6 +166,23 @@ describe('Link Person to Work form', () => {
     expect(document.getElementById('role-work-results')?.textContent).toContain('Compilers')
   })
 
+  it.each([
+    ['#/people/P2', 'work', 'Compilers'],
+    ['#/works/W1', 'person', 'Grace Hopper'],
+  ])('opens the initially focused picker on the first click from %s', async (hash, picker, choice) => {
+    window.location.hash = hash
+    await form().prepare(() => true)
+    form().focusInitial()
+    const input = document.getElementById(`role-${picker}-search`) as HTMLInputElement
+    const results = document.getElementById(`role-${picker}-results`)!
+    expect(document.activeElement).toBe(input)
+    expect(results.classList.contains('hidden')).toBe(true)
+    input.click()
+    await flush()
+    expect(results.classList.contains('is-open')).toBe(true)
+    expect(results.textContent).toContain(choice)
+  })
+
   it.each(['#/people/P1', '#/works/W1'])('uses the initiating profile instead of Main at %s', async (hash) => {
     window.location.hash = hash
     stubs().prksFocusedEntity = () => WORK_A

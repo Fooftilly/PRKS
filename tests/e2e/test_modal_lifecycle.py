@@ -222,6 +222,11 @@ class ModalLifecycleTests(unittest.TestCase):
         _wait_baseline(page, "role-modal")
         self.assertEqual(page.evaluate("document.activeElement.id"), "role-work-search")
         self.assertFalse(page.locator("#role-work-results").is_visible())
+        page.locator("#role-work-search").click()
+        page.locator("#role-work-results .result-item", has_text=server.ids["work_a_title"]).first.wait_for()
+        page.keyboard.press("Escape")
+        page.locator("#role-work-results").wait_for(state="hidden")
+        self.assertTrue(_modal_open(page, "role-modal"))
         roles = page.locator('#role-modal [role="radio"]')
         self.assertEqual(roles.count(), 8)
         self.assertTrue(roles.evaluate_all("""buttons => buttons.every(b =>

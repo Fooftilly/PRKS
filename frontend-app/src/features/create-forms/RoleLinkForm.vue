@@ -418,6 +418,7 @@ defineExpose({ prepare, focusInitial, closeOpenList })
             :readonly="personLocked"
             :aria-busy="personLocked ? 'true' : undefined"
             @focus="onPersonFocus"
+            @click="!people.open.value && onPersonFocus()"
             @input="onPersonInput"
             @blur="people.onBlur"
           >
@@ -456,6 +457,7 @@ defineExpose({ prepare, focusInitial, closeOpenList })
             :placeholder="t('createForms.roleLink.filePlaceholder')"
             autocomplete="off"
             @focus="onWorkFocus"
+            @click="!files.open.value && onWorkFocus()"
             @input="onWorkInput"
             @blur="files.onBlur"
           >
