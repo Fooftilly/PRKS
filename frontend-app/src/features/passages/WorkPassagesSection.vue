@@ -341,9 +341,15 @@ async function settleSave(submitted: TitleDraft, done: Promise<void>): Promise<v
   }
 }
 
-function correctionsOf(row: PassageRow): PassageRow[] {
-  return (row.corrected_by ?? []).flatMap((id) => rows.value.filter((other) => other.id === id))
-}
+const corrections = computed(() => {
+  const byId = new Map(rows.value.map((row) => [row.id, row]))
+  return new Map(rows.value.map((row) => {
+    const targets = (row.corrected_by ?? []).flatMap((id) => byId.get(id) ?? [])
+    return [row.id, targets] as const
+  }))
+})
+
+const moveTargets = computed(() => moving.value ? corrections.value.get(moving.value.id) ?? [] : [])
 
 async function chooseLinks(row: PassageRow): Promise<void> {
   const workId = props.workId
@@ -361,7 +367,7 @@ async function chooseLinks(row: PassageRow): Promise<void> {
     busy.value = null
   }
   if (!owned(workId)) return
-  const to = correctionsOf(row)[0]
+  const to = corrections.value.get(row.id)?.[0]
   if (links === null) moved.value = { id: row.id, message: t('passages.moveLinks.unread') }
   else if (!links.length || !to) moved.value = { id: row.id, message: t('passages.moveLinks.none') }
   else moving.value = { id: row.id, links, chosen: [], to: to.id }
@@ -582,7 +588,7 @@ async function remove(row: PassageRow): Promise<void> {
             {{ t('passages.correct') }}
           </PrksButton>
           <PrksButton
-            v-if="correctionsOf(row).length"
+            v-if="corrections.get(row.id)?.length"
             variant="ghost"
             size="sm"
             icon="link"
@@ -620,22 +626,22 @@ async function remove(row: PassageRow): Promise<void> {
           @submit.prevent="moveLinks(row)"
         >
           <p class="meta-row">
-            {{ t('passages.moveLinks.intro', { name: passageLabel(correctionsOf(row).find((to) => to.id === moving?.to) ?? row) }) }}
+            {{ t('passages.moveLinks.intro', { name: passageLabel(moveTargets.find((to) => to.id === moving?.to) ?? row) }) }}
           </p>
           <PrksChoiceGroup
-            v-if="correctionsOf(row).length > 1 && correctionsOf(row).length <= 4"
+            v-if="moveTargets.length > 1 && moveTargets.length <= 4"
             :id="`${headingId}-move-to-${row.id}`"
             v-model="moving.to"
             :label="t('passages.moveLinks.to')"
-            :choices="correctionsOf(row).map((to) => to.id)"
-            :label-for="(id) => passageLabel(correctionsOf(row).find((to) => to.id === id) ?? row)"
+            :choices="moveTargets.map((to) => to.id)"
+            :label-for="(id) => passageLabel(moveTargets.find((to) => to.id === id) ?? row)"
             :disabled="busy === row.id"
             data-prks-role="work-passage-move-to"
           />
-          <template v-else-if="correctionsOf(row).length > 4">
+          <template v-else-if="moveTargets.length > 4">
             <label class="meta-row" :for="`${headingId}-move-to-${row.id}`">{{ t('passages.moveLinks.to') }}</label>
             <select :id="`${headingId}-move-to-${row.id}`" :disabled="busy === row.id" v-model="moving.to" class="prks-input" data-prks-role="work-passage-move-to">
-              <option v-for="to in correctionsOf(row)" :key="to.id" :value="to.id">{{ passageLabel(to) }}</option>
+              <option v-for="to in moveTargets" :key="to.id" :value="to.id">{{ passageLabel(to) }}</option>
             </select>
           </template>
           <label v-for="link in moving.links" :key="link.link_id" class="prks-work-passages__choice" data-prks-role="work-passage-move-choice">
@@ -717,7 +723,7 @@ async function remove(row: PassageRow): Promise<void> {
 }
 
 .prks-work-passages__page {
-  color: var(--accent);
+  color: var(--text-secondary);
   font: inherit;
   text-decoration: underline;
   text-underline-offset: 0.2em;
