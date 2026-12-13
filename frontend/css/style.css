@@ -10032,19 +10032,19 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     min-width: 0;
 }
 
-.prks-upload-person-stack__roles--tiles-2row .prks-segmented--roles-icons .prks-segmented__btn:first-child {
+.prks-upload-person-stack__roles--tiles-2row:not(.prks-upload-person-stack__roles--tiles-link) .prks-segmented--roles-icons .prks-segmented__btn:first-child {
     grid-column: 1;
     grid-row: 1 / span 2;
     align-self: stretch;
     min-height: 0;
 }
 
-.prks-upload-person-stack__roles--tiles-2row .prks-segmented--roles-icons .prks-segmented__btn:first-child .prks-segmented__btn-icon .prks-icon,
-.prks-upload-person-stack__roles--tiles-2row .prks-segmented--roles-icons .prks-segmented__btn:first-child .prks-segmented__btn-icon .prks-icon svg {
+.prks-upload-person-stack__roles--tiles-2row:not(.prks-upload-person-stack__roles--tiles-link) .prks-segmented--roles-icons .prks-segmented__btn:first-child .prks-segmented__btn-icon .prks-icon,
+.prks-upload-person-stack__roles--tiles-2row:not(.prks-upload-person-stack__roles--tiles-link) .prks-segmented--roles-icons .prks-segmented__btn:first-child .prks-segmented__btn-icon .prks-icon svg {
     --prks-icon-size: 20px;
 }
 
-.prks-upload-person-stack__roles--tiles-2row .prks-segmented--roles-icons .prks-segmented__btn:first-child .prks-segmented__btn-label {
+.prks-upload-person-stack__roles--tiles-2row:not(.prks-upload-person-stack__roles--tiles-link) .prks-segmented--roles-icons .prks-segmented__btn:first-child .prks-segmented__btn-label {
     font-size: var(--text-2xs);
 }
 
@@ -10062,21 +10062,54 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     hyphens: auto;
 }
 
-/* Link Person modal: 8 roles in 4×2 icon tiles (no tall Author column) */
-.prks-upload-person-stack__roles--tiles-link.prks-upload-person-stack__roles--tiles-2row .prks-segmented--roles-icons .prks-segmented__btn:first-child {
-    grid-column: auto;
-    grid-row: auto;
-    align-self: stretch;
-    min-height: 52px;
+/* Link Person has eight equal choices. Give longer names room on small phones. */
+.role-link-form .prks-segmented--roles-icons .prks-segmented__btn .prks-segmented__btn-label {
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
 }
 
-.prks-upload-person-stack__roles--tiles-link.prks-upload-person-stack__roles--tiles-2row .prks-segmented--roles-icons .prks-segmented__btn:first-child .prks-segmented__btn-icon .prks-icon,
-.prks-upload-person-stack__roles--tiles-link.prks-upload-person-stack__roles--tiles-2row .prks-segmented--roles-icons .prks-segmented__btn:first-child .prks-segmented__btn-icon .prks-icon svg {
-    --prks-icon-size: 18px;
+.role-link-form .prks-role-credit-picker[hidden],
+.role-link-form .prks-role-credit-picker__aliases[hidden],
+.role-link-form .prks-role-credit-picker__shell--off,
+.role-link-form .prks-role-credit-picker__profile:empty {
+    display: none;
 }
-
-.prks-upload-person-stack__roles--tiles-link.prks-upload-person-stack__roles--tiles-2row .prks-segmented--roles-icons .prks-segmented__btn:first-child .prks-segmented__btn-label {
-    font-size: 0.62rem;
+.role-link-form .prks-role-credit-picker { margin-top: 0; }
+.role-link-form .role-link-form__alternate {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    min-height: 44px;
+    cursor: pointer;
+}
+.role-link-form .prks-role-credit-picker input[type="checkbox"] {
+    width: 18px;
+    min-height: 18px;
+    padding: 0;
+}
+.role-link-form .prks-role-credit-picker__alias-chip {
+    min-height: 44px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+@media (max-height: 480px) {
+    .modal--create-record:has(.role-link-form) .modal-header { padding-block: var(--space-xs); }
+    .modal--create-record:has(.role-link-form) .modal-body { padding-block: var(--space-md); }
+    .role-link-form .form-pane { gap: var(--space-sm); }
+}
+@media (max-width: 389px) {
+    .role-link-form .prks-segmented--roles {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-rows: auto;
+    }
+    .role-link-form .prks-segmented--roles-icons .prks-segmented__btn {
+        flex-direction: row;
+        justify-content: flex-start;
+        gap: var(--space-sm);
+        min-height: 44px;
+        padding-inline: var(--space-sm);
+        text-align: left;
+    }
 }
 
 @media (max-width: 520px) {

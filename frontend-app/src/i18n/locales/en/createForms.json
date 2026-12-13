@@ -117,13 +117,11 @@
     "fieldMissing": "Could not find field \"{{field}}\" in edit form."
   },
   "roleLink": {
-    "intro": "Search for someone already in your library, or type a name and choose {{quickCreate}} in the list. Then click Create Link.",
-    "quickCreateName": "Quick-create person",
     "person": "Person",
-    "personPlaceholder": "Search person…",
+    "personPlaceholder": "Find or create a person…",
     "quickCreate": "Quick-create person \"{{name}}\"",
     "file": "File",
-    "filePlaceholder": "Search file…",
+    "filePlaceholder": "Find a file…",
     "role": "Role",
     "credit": "Name on this file",
     "creditEnable": "Use a different name on this file",

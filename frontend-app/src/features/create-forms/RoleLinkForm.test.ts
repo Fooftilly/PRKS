@@ -129,6 +129,9 @@ describe('Link Person to Work form', () => {
     await pending
     expect(value('role-work-id')).toBe('W1')
     expect(value('role-work-search')).toBe('Notes on the Engine')
+    form().focusInitial()
+    expect(document.activeElement?.id).toBe('role-person-search')
+    expect(document.getElementById('role-person-results')?.classList.contains('hidden')).toBe(true)
     expect(stubs().allPersons).toEqual([ADA])
     expect(stubs().fetchPersons).not.toHaveBeenCalled()
   })
@@ -153,6 +156,14 @@ describe('Link Person to Work form', () => {
     expect(value('role-person-search')).toBe('Grace Hopper')
     expect(pickerCalls.at(-1)).toEqual(['role-link', GRACE])
     expect(value('role-work-id')).toBe('')
+    form().focusInitial()
+    expect(document.activeElement?.id).toBe('role-work-search')
+    expect(document.getElementById('role-work-results')?.classList.contains('hidden')).toBe(true)
+    const file = document.getElementById('role-work-search') as HTMLInputElement
+    file.value = 'comp'
+    file.dispatchEvent(new Event('input'))
+    await flush()
+    expect(document.getElementById('role-work-results')?.textContent).toContain('Compilers')
   })
 
   it.each(['#/people/P1', '#/works/W1'])('uses the initiating profile instead of Main at %s', async (hash) => {
@@ -206,13 +217,16 @@ describe('Link Person to Work form', () => {
     expect(value('role-work-search')).toBe('Compilers')
   })
 
-  it('typing clears the picked id', async () => {
+  it('changing the selected person clears the id and previous file credit', async () => {
+    window.location.hash = '#/people/P1'
     await form().prepare(() => true)
-    ;(document.getElementById('role-person-id') as HTMLInputElement).value = 'P1'
+    expect(value('role-person-id')).toBe('P1')
+    expect(pickerCalls.at(-1)).toEqual(['role-link', ADA])
     const person = document.getElementById('role-person-search') as HTMLInputElement
     person.value = 'Ad'
     person.dispatchEvent(new Event('input'))
     expect(value('role-person-id')).toBe('')
+    expect(pickerCalls.at(-1)).toEqual(['role-link', null])
   })
 
   it('the role is a radio group mirrored into the hidden field', async () => {
