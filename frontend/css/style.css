@@ -11756,14 +11756,6 @@ textarea[data-prks-autosize="1"] {
     font-weight: var(--weight-bold);
 }
 
-/* Person profile right panel: match stacked primary actions (full width, centered label). */
-.person-sidebar-summary .person-sidebar__cta {
-    width: 100%;
-    margin-top: 0;
-    text-align: center;
-    box-sizing: border-box;
-}
-
 .meta-row {
     font-size: var(--text-xs);
     color: var(--text-secondary);
@@ -13241,33 +13233,101 @@ a.prks-project-link__title:focus-visible {
     margin-top: var(--space-sm);
 }
 
+.person-sidebar-summary {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.person-sidebar-summary h3 { margin: 0; }
 .person-sidebar__stats {
-    margin: 0 0 var(--space-md);
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-xs);
+    margin: 0 0 var(--space-xs);
     padding: 0;
     list-style: none;
-    font-size: var(--text-sm);
+    font-size: var(--text-xs);
     color: var(--text-secondary);
 }
-
-.person-sidebar__advanced {
-    margin-top: var(--space-xs);
-}
-
-.person-sidebar__advanced summary {
-    cursor: pointer;
-    font-size: var(--text-sm);
-    color: var(--text-secondary);
-}
-
-.person-sidebar__advanced-actions {
+.person-sidebar-summary .person-sidebar__stats li {
     display: flex;
     flex-direction: column;
-    gap: var(--space-sm);
-    margin-top: var(--space-sm);
+    align-items: center;
+    gap: var(--space-xs);
+    text-align: center;
+    text-wrap: balance;
 }
-
-.person-sidebar__advanced-action {
-    width: 100%;
+.person-sidebar__tools,
+.person-sidebar__advanced-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-sm);
+}
+.person-sidebar-summary .prks-btn {
+    min-width: 0;
+    padding-inline: var(--space-xs);
+    white-space: normal;
+}
+.person-sidebar__advanced {
+    border-top: 1px solid var(--border);
+}
+.person-sidebar__advanced summary,
+.person-sidebar-summary .route-sidebar__link {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    min-height: var(--control-height-md);
+    font-size: var(--text-sm);
+}
+.person-sidebar__advanced summary {
+    cursor: pointer;
+    color: var(--text-secondary);
+    justify-content: space-between;
+    list-style: none;
+}
+.person-sidebar__advanced summary:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+.person-sidebar__advanced summary::-webkit-details-marker { display: none; }
+.person-sidebar__advanced[open] summary .prks-icon { transform: rotate(180deg); }
+.person-sidebar__advanced-actions { margin-block: var(--space-xs) var(--space-sm); }
+.person-sidebar__advanced .prks-field__help { margin: 0; }
+/* In the drawer, put the return link and Close on one line. Keep their
+   space clear when a short viewport scrolls the actions underneath. */
+.prks-right-panel-open #right-panel:has(.person-sidebar-summary) .prks-right-panel-close {
+    width: 44px;
+    height: 44px;
+    z-index: 2;
+}
+.prks-right-panel-open #panel-content:has(.person-sidebar-summary) {
+    padding-top: 0;
+    scroll-padding-top: calc(44px + var(--space-sm));
+}
+.prks-right-panel-open .person-sidebar-summary {
+    padding: 0;
+    border: 0;
+    background: var(--sidebar-bg);
+}
+.prks-right-panel-open .person-sidebar-summary .route-sidebar__link {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    min-height: 44px;
+    padding-inline-end: 44px;
+    background: var(--sidebar-bg);
+    outline-offset: -2px;
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+    .person-sidebar-summary :is(.prks-btn, summary, .route-sidebar__link) { min-height: 44px; }
+}
+@media (max-height: 360px) {
+    .prks-right-panel-open .person-sidebar-summary { gap: var(--space-xs); }
+    .person-sidebar__stats { margin: 0; }
+    .person-sidebar-summary .person-sidebar__stats li {
+        flex-direction: row;
+        justify-content: center;
+    }
+    .person-sidebar__advanced-actions { margin-block: var(--space-xs); }
 }
 
 .person-profile__summary {

@@ -122,10 +122,15 @@ class FrontendPeopleTests(unittest.TestCase):
         sidebar = src.split("function renderPersonProfileDetailsSidebarHtml", 1)[1].split(
             "const PRKS_PERSON_PROFILE_FIELDS", 1
         )[0]
-        self.assertIn("<summary>More</summary>", sidebar)
+        direct, advanced = sidebar.split('<details class="person-sidebar__advanced"', 1)
+        self.assertIn('data-prks-action="person-template"', direct)
+        self.assertIn('data-prks-action="person-view-graph"', direct)
+        self.assertIn("Merge or delete", advanced)
+        self.assertIn('data-prks-action="person-merge"', advanced)
         self.assertIn("Edit using template", sidebar)
-        self.assertIn("Delete person", sidebar)
-        self.assertIn("disabled title=\"Unlink all files first\"", sidebar)
+        self.assertIn("Delete person", advanced)
+        self.assertIn('disabled aria-describedby="person-sidebar-unlink-hint"', sidebar)
+        self.assertIn("Unlink all files to delete this person.", advanced)
         self.assertNotIn("Edit works", sidebar)
         for heading in ("Identity", "Biography", "Dates", "Portrait", "References", "Groups"):
             self.assertIn(f">{heading}</h4>", vue)

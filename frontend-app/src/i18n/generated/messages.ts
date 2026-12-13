@@ -1410,11 +1410,12 @@ export interface MessageParams {
   'people.sidebar.editProfile': never
   'people.sidebar.groups': { count: number }
   'people.sidebar.linkedFiles': { count: number }
+  'people.sidebar.manage': never
   'people.sidebar.merge': never
-  'people.sidebar.more': never
   'people.sidebar.profile': never
   'people.sidebar.references': { count: number }
   'people.sidebar.template': never
+  'people.sidebar.templateShort': never
   'people.sidebar.unlinkFirst': never
   'performance.client': { aborted: string | number; cached: string | number; deduped: string | number; maxReads: string | number; mutations: string | number; peak: string | number; queuedMutations: string | number; queuedReads: string | number; reads: string | number; retries: string | number; started: string | number; wait: string | number }
   'performance.clientNone': never
