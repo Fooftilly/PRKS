@@ -28,7 +28,7 @@ def _run_busy_case(js_body):
     source = _extract(
         ui,
         "const _prksButtonBusySnapshots = new WeakMap();",
-        "const PRKS_BUTTON_LABEL_FLASH_MS = 1500;",
+        "async function prksCopyTextToClipboard",
     )
     script = r"""
 const vm = require('vm');
@@ -178,10 +178,9 @@ class AnnotationConfirmStructureTests(unittest.TestCase):
     def test_shared_helpers_exist_in_ui_js(self):
         ui = _read(_UI)
         self.assertIn("function prksSetButtonBusy(", ui)
-        self.assertIn("function prksFlashButtonLabel(", ui)
+        self.assertNotIn("prksFlashButtonLabel", ui)
         self.assertIn("function prksConfirmDeletePdfAnnotation()", ui)
         self.assertIn("window.prksSetButtonBusy = prksSetButtonBusy;", ui)
-        self.assertIn("window.prksFlashButtonLabel = prksFlashButtonLabel;", ui)
         self.assertIn("window.prksConfirmDeletePdfAnnotation = prksConfirmDeletePdfAnnotation;", ui)
 
     def test_clipboard_helper_is_published_once_from_ui_js(self):
