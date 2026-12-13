@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { t } from '../../i18n'
@@ -208,8 +209,8 @@ const visible = computed(
 const QUOTE_PREVIEW = 280
 const headingId = computed(() => `prks-work-passages-h-${props.ownerTabId}`)
 
-function meta(row: PassageRow): string[] {
-  const parts = [pageReference(row)]
+function meta(row: PassageRow): string {
+  const parts: string[] = []
   const now = currentReference(row)
   if (now) parts.push(now)
   if (row.capture_method === 'transcription') parts.push(t('passages.transcription'))
@@ -217,7 +218,7 @@ function meta(row: PassageRow): string[] {
   if (row.corrects_passage_id) parts.push(t('passages.corrects'))
   if (row.corrected_by?.length) parts.push(t('passages.corrected'))
   if (row.pending) parts.push(t('passages.waiting'))
-  return parts
+  return parts.length ? ' · ' + parts.join(' · ') : ''
 }
 
 async function pickRegion(): Promise<void> {
@@ -536,11 +537,20 @@ async function remove(row: PassageRow): Promise<void> {
           <summary class="meta-row">{{ t('passages.wholeQuote') }}</summary>
           <blockquote class="prks-work-passages__quote prks-work-passages__quote--whole" data-prks-role="whole-quote">{{ row.quote }}</blockquote>
         </details>
-        <p class="meta-row prks-work-passages__meta">{{ meta(row).join(' · ') }}</p>
+        <p class="meta-row prks-work-passages__meta">
+          <button
+            v-if="editing !== row.id && row.asset_id === pdfAssetId && row.source_state === 'current'"
+            type="button"
+            class="prks-work-passages__page"
+            :aria-label="t('passages.goToNamed', { name: passageName(row) }) + ' · ' + pageReference(row)"
+            :title="t('passages.goTo')"
+            @click="goTo(row)"
+          >{{ pageReference(row) }}</button><template v-else>{{ pageReference(row) }}</template>{{ meta(row) }}
+        </p>
         <form v-if="editing === row.id" class="prks-work-passages__edit" @submit.prevent="save(row)">
-          <label class="meta-row" :for="`prks-passage-title-${row.id}`">{{ t('passages.titleLabel') }}</label>
+          <label class="meta-row" :for="`${headingId}-title-${row.id}`">{{ t('passages.titleLabel') }}</label>
           <input
-            :id="`prks-passage-title-${row.id}`"
+            :id="`${headingId}-title-${row.id}`"
             ref="titleField"
             v-model="draft"
             class="prks-input"
@@ -562,19 +572,11 @@ async function remove(row: PassageRow): Promise<void> {
         </form>
         <div v-else class="prks-work-passages__actions">
           <PrksButton
-            v-if="row.asset_id === pdfAssetId && row.source_state === 'current'"
-            variant="ghost"
-            size="sm"
-            :aria-label="t('passages.goToNamed', { name: passageName(row) })"
-            @click="goTo(row)"
-          >
-            {{ t('passages.goTo') }}
-          </PrksButton>
-          <PrksButton
             v-if="row.asset_id === pdfAssetId && correcting !== row.id"
             variant="ghost"
             size="sm"
             :aria-label="t('passages.correctNamed', { name: passageName(row) })"
+            icon="scan-text"
             @click="correct(row, row)"
           >
             {{ t('passages.correct') }}
@@ -583,6 +585,7 @@ async function remove(row: PassageRow): Promise<void> {
             v-if="correctionsOf(row).length"
             variant="ghost"
             size="sm"
+            icon="link"
             data-prks-role="work-passage-move-links"
             :busy="busy === row.id && !moving"
             :busy-label="t('passages.moveLinks.reading')"
@@ -596,19 +599,19 @@ async function remove(row: PassageRow): Promise<void> {
             size="sm"
             :disabled="busy !== null"
             :aria-label="t('passages.renameNamed', { name: passageName(row) })"
+            icon="pencil"
+            :compact-label="t('passages.rename')"
             @click="startEdit(row)"
-          >
-            {{ t('passages.rename') }}
-          </PrksButton>
+          />
           <PrksButton
             variant="quiet-danger"
             size="sm"
             :disabled="busy === row.id"
             :aria-label="t('passages.deleteNamed', { name: passageName(row) })"
+            icon="trash"
+            :compact-label="t('passages.delete')"
             @click="remove(row)"
-          >
-            {{ t('passages.delete') }}
-          </PrksButton>
+          />
         </div>
         <form
           v-if="moving && moving.id === row.id"
@@ -619,9 +622,19 @@ async function remove(row: PassageRow): Promise<void> {
           <p class="meta-row">
             {{ t('passages.moveLinks.intro', { name: passageLabel(correctionsOf(row).find((to) => to.id === moving?.to) ?? row) }) }}
           </p>
-          <template v-if="correctionsOf(row).length > 1">
-            <label class="meta-row" :for="`prks-passage-move-to-${row.id}`">{{ t('passages.moveLinks.to') }}</label>
-            <select :id="`prks-passage-move-to-${row.id}`" v-model="moving.to" class="prks-input" data-prks-role="work-passage-move-to">
+          <PrksChoiceGroup
+            v-if="correctionsOf(row).length > 1 && correctionsOf(row).length <= 4"
+            :id="`${headingId}-move-to-${row.id}`"
+            v-model="moving.to"
+            :label="t('passages.moveLinks.to')"
+            :choices="correctionsOf(row).map((to) => to.id)"
+            :label-for="(id) => passageLabel(correctionsOf(row).find((to) => to.id === id) ?? row)"
+            :disabled="busy === row.id"
+            data-prks-role="work-passage-move-to"
+          />
+          <template v-else-if="correctionsOf(row).length > 4">
+            <label class="meta-row" :for="`${headingId}-move-to-${row.id}`">{{ t('passages.moveLinks.to') }}</label>
+            <select :id="`${headingId}-move-to-${row.id}`" :disabled="busy === row.id" v-model="moving.to" class="prks-input" data-prks-role="work-passage-move-to">
               <option v-for="to in correctionsOf(row)" :key="to.id" :value="to.id">{{ passageLabel(to) }}</option>
             </select>
           </template>
@@ -703,6 +716,37 @@ async function remove(row: PassageRow): Promise<void> {
   margin: var(--space-xs) 0 0;
 }
 
+.prks-work-passages__page {
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  background: transparent;
+  border: none;
+  padding: 0;
+  text-align: start;
+  min-height: var(--control-height-md);
+  cursor: pointer;
+}
+
+.prks-work-passages__page:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.prks-work-passages__actions .prks-btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+  .prks-work-passages__page,
+  .prks-work-passages__actions .prks-btn,
+  .prks-work-passages__choice,
+  [data-prks-role="work-passage-region"] { min-height: 44px; }
+}
+
 .prks-work-passages__edit {
   display: grid;
   gap: var(--space-xs);
@@ -712,8 +756,9 @@ async function remove(row: PassageRow): Promise<void> {
 .prks-work-passages__choice {
   display: flex;
   gap: var(--space-xs);
-  align-items: baseline;
+  align-items: center;
   overflow-wrap: anywhere;
+  cursor: pointer;
 }
 
 .prks-work-passages__correction {
