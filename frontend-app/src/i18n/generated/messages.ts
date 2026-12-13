@@ -1478,6 +1478,7 @@ export interface MessageParams {
   'personGroups.detail.advanced': never
   'personGroups.detail.all': never
   'personGroups.detail.back': never
+  'personGroups.detail.clearParent': never
   'personGroups.detail.couldNotDelete': never
   'personGroups.detail.couldNotSave': never
   'personGroups.detail.delete': never

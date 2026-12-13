@@ -43,6 +43,28 @@ const parentHint = computed(() =>
     : '',
 )
 
+const parentSearch = ref<HTMLInputElement | null>(null)
+const parentResults = ref<HTMLElement | null>(null)
+const parentId = ref<HTMLInputElement | null>(null)
+watch(parentSearch, (input, _, onCleanup) => {
+  if (input && parentResults.value && window.prksBindComboboxKeys) {
+    onCleanup(window.prksBindComboboxKeys(input, parentResults.value))
+  }
+}, { flush: 'post' })
+
+function resetParentId(): void {
+  if (parentId.value) parentId.value.value = ''
+}
+
+function clearParent(): void {
+  const input = parentSearch.value
+  if (!input) return
+  resetParentId()
+  input.value = ''
+  if (input.matches(':focus')) input.dispatchEvent(new Event('input', { bubbles: true }))
+  else input.focus()
+}
+
 function memberName(member: PersonGroupMemberItem): string {
   return `${member.firstName} ${member.lastName}`.trim() || t('people.index.person')
 }
@@ -209,22 +231,26 @@ onUpdated(stampEditor)
                   <label for="gd-parent-search" class="group-sidebar__label-text">{{ t('personGroups.detail.parentGroup') }}</label>
                   <span v-if="parentHint" v-html="parentHint"></span>
                 </div>
-                <p class="meta-row">
+                <p class="meta-row" id="gd-parent-help">
                   {{ t('personGroups.detail.parentHelp') }}
                 </p>
                 <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
                   <div class="tag-add-shell__field">
                     <input
+                      ref="parentSearch"
                       id="gd-parent-search"
+                      @input="resetParentId"
                       type="text"
                       class="tag-add-shell__input"
                       :placeholder="t('personGroups.detail.parentSearch')"
                       autocomplete="off"
+                      aria-describedby="gd-parent-help"
                       :aria-label="t('personGroups.detail.parentSearchLabel')"
                     />
+                    <PrksButton icon="x" class="group-sidebar__clear" :compact-label="t('personGroups.detail.clearParent')" @click="clearParent" />
                   </div>
-                  <input id="gd-parent-id" type="hidden" value="" />
-                  <div id="gd-parent-results" class="combobox-results combobox-results--tag-panel hidden"></div>
+                  <input ref="parentId" id="gd-parent-id" type="hidden" value="" />
+                  <div ref="parentResults" id="gd-parent-results" class="combobox-results combobox-results--tag-panel hidden"></div>
                 </div>
               </section>
               <section class="group-sidebar-form__section">
@@ -242,6 +268,7 @@ onUpdated(stampEditor)
               <summary>{{ t('personGroups.detail.advanced') }}</summary>
               <PrksButton
                 id="gd-delete-btn"
+                icon="trash"
                 variant="danger"
                 class="group-sidebar__delete"
                 :busy="actionBusy('delete')"

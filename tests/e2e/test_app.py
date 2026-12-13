@@ -1549,6 +1549,30 @@ class PeopleSearchEmptyRoleTests(_BrowserE2E):
 
 
 class PersonGroupPolishTests(_BrowserE2E):
+    def test_mobile_group_edit_uncovers_fields_and_allows_parent_reset(self):
+        server, page, _collector = self._start_app(seed_fn=seed_person_profile_draft_library)
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.evaluate("id => { void prksNavigate('#/people/groups/' + id); }", server.ids["group_alpha"])
+        page.locator("#group-description-heading").wait_for()
+        page.locator("#prks-mobile-details-btn").click()
+        page.locator('[data-prks-action="person-group-edit"]').click()
+        page.locator("#gd-name:focus").wait_for()
+        self.assertEqual(page.locator("body.prks-right-panel-open").count(), 0)
+        page.locator("#gd-name").click()
+        query = page.locator("#gd-parent-search")
+        page.wait_for_function("() => !!document.getElementById('gd-parent-search')?.oninput")
+        query.fill("Group Beta")
+        page.locator("#gd-parent-results").get_by_role("option", name="Group Beta").wait_for()
+        query.press("ArrowDown")
+        query.press("Enter")
+        self.assertEqual(page.locator("#gd-parent-id").input_value(), server.ids["group_beta"])
+        page.get_by_role("button", name="Clear parent group").click()
+        self.assertEqual(query.input_value(), "")
+        self.assertEqual(page.locator("#gd-parent-id").input_value(), "")
+        query.press("Escape")
+        page.locator("[data-prks-group-edit-cancel]").click()
+        page.locator("#group-description-heading").wait_for()
+
     def test_member_mode_resets_when_navigating_to_another_group(self):
         _server, page, _collector = self._start_app()
         page.evaluate("() => window.prksNavigate('#/people/groups')")
