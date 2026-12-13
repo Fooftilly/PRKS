@@ -10,10 +10,11 @@
  */
 import { t } from '../../i18n'
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import PrksField from '../../components/PrksField.vue'
-import { focusField } from './keyboard'
+import { focusInitialField } from './keyboard'
 import {
   copyText,
   fillProfileEditor,
@@ -29,7 +30,8 @@ const MODAL_ID = 'person-template-modal'
 const TEXTAREA_ID = 'person-template-json'
 const FLASH_MS = 1500
 
-type CopyKind = 'guide' | 'both'
+const copyKinds = ['guide', 'both'] as const
+type CopyKind = (typeof copyKinds)[number]
 
 interface PersonTemplateWindow {
   openModal?: (id: string) => void
@@ -38,8 +40,6 @@ interface PersonTemplateWindow {
   personDateToDisplayFormat?: (value: string) => string
   openPersonProfileEdit?: () => unknown
   prksAutosizeTextarea?: (el: HTMLTextAreaElement) => void
-  prksIcon?: (name: string, opts?: { size?: string }) => string
-  prksRefreshIcons?: (root?: ParentNode) => void
   openPersonProfileTemplateModal?: () => void
 }
 
@@ -55,8 +55,14 @@ const applying = ref(false)
 const flashed = ref<{ kind: CopyKind; ok: boolean } | null>(null)
 let flashTimer: ReturnType<typeof setTimeout> | null = null
 const textareaEl = ref<HTMLTextAreaElement | null>(null)
-const guideIconEl = ref<HTMLElement | null>(null)
-const bothIconEl = ref<HTMLElement | null>(null)
+const views = ['editor', 'guide'] as const
+type View = (typeof views)[number]
+const view = ref<View>('editor')
+let copyGeneration = 0
+
+function viewLabel(choice: View): string {
+  return choice === 'editor' ? t('createForms.template.editor') : t('createForms.template.guide')
+}
 
 function say(message: string, isError = false): void {
   feedback.value = message
@@ -70,77 +76,68 @@ function currentTemplate(): string {
   return formatPersonTemplate(templateFromPerson(person, display))
 }
 
-async function autosize(): Promise<void> {
-  await nextTick()
-  const el = textareaEl.value
-  if (el) runtime().prksAutosizeTextarea?.(el)
-}
-
-/** Fills the template from the focused person and clears any message. */
-function prepare(): void {
-  text.value = currentTemplate()
-  say('')
+function loadTemplate(): void {
   clearFlash()
-  void autosize()
+  text.value = currentTemplate()
+  void nextTick(() => {
+    const el = textareaEl.value
+    if (el) {
+      el.setSelectionRange(0, 0)
+      el.scrollTop = 0
+    }
+  })
 }
 
 function open(): void {
-  prepare()
+  view.value = 'editor'
+  loadTemplate()
+  say('')
   runtime().openModal?.(MODAL_ID)
 }
 
 function reload(): void {
-  text.value = currentTemplate()
+  loadTemplate()
   say(t('createForms.template.loaded'))
-  void autosize()
+}
+
+function edited(): void {
+  clearFlash()
+  say('')
 }
 
 function clearFlash(): void {
+  copyGeneration++
   if (flashTimer) clearTimeout(flashTimer)
   flashTimer = null
   flashed.value = null
 }
 
-async function paintIcons(): Promise<void> {
-  await nextTick()
-  const w = runtime()
-  for (const el of [guideIconEl.value, bothIconEl.value]) if (el) w.prksRefreshIcons?.(el)
-}
-
-function iconHtml(kind: CopyKind): string {
-  const w = runtime()
-  const icon = (name: string, size?: string) =>
-    typeof w.prksIcon === 'function' ? w.prksIcon(name, size ? { size } : undefined) : ''
+function copyIcon(kind: CopyKind): string {
   const state = flashed.value
-  if (state && state.kind === kind) return icon(state.ok ? 'check' : 'x', 'sm')
-  return kind === 'guide' ? icon('copy') : icon('copy') + icon('plus', 'sm')
-}
-
-function copyLabel(kind: CopyKind): string {
-  const state = flashed.value
-  if (state && state.kind === kind) return state.ok ? t('common.status.copied') : t('common.status.copyFailed')
-  return kind === 'guide' ? t('createForms.template.copyGuide') : t('createForms.template.copyBoth')
+  if (state?.kind !== kind) return 'copy'
+  return state.ok ? 'check' : 'x'
 }
 
 async function copy(kind: CopyKind): Promise<void> {
+  clearFlash()
+  const generation = copyGeneration
   const template = text.value.trim() || currentTemplate()
   const help = personTemplateHelpText()
   const payload = kind === 'guide' ? help : `${template}\n\n${help}`
   const ok = await copyText(payload)
+  if (generation !== copyGeneration) return
   if (kind === 'guide') say(ok ? t('createForms.template.guideCopied') : t('createForms.template.guideCopyFailed'), !ok)
   else say(ok ? t('createForms.template.bothCopied') : t('createForms.template.bothCopyFailed'), !ok)
-  clearFlash()
   flashed.value = { kind, ok }
   flashTimer = setTimeout(() => {
     flashed.value = null
     flashTimer = null
-    void paintIcons()
   }, FLASH_MS)
-  void paintIcons()
 }
 
 async function apply(): Promise<void> {
   if (applying.value) return
+  clearFlash()
   const parsed = parsePersonTemplate(text.value)
   if (!parsed.ok) {
     say(parsed.error, true)
@@ -168,16 +165,22 @@ async function apply(): Promise<void> {
 }
 
 function focusInitial(): void {
-  focusField(TEXTAREA_ID)
+  focusInitialField(TEXTAREA_ID)
 }
 
-useDialogLifecycle({ focusInitial })
+async function returnToEditor(): Promise<void> {
+  view.value = 'editor'
+  await nextTick()
+  focusInitial()
+}
+
+// On reopen the previous view can still be hiding the field until Vue patches it.
+useDialogLifecycle({ opened: () => nextTick(), focusInitial })
 
 defineExpose({ focusInitial })
 
 onMounted(() => {
   runtime().openPersonProfileTemplateModal = open
-  void paintIcons()
 })
 
 onBeforeUnmount(() => {
@@ -188,55 +191,60 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="form-pane">
-    <p class="modal-helper">{{ t('createForms.template.intro') }}</p>
-    <div class="prks-inline-message">
-      <p class="meta-row meta-row--compact prks-cluster">
-        <strong>{{ t('createForms.template.howTo') }}</strong>
-        <button
-          type="button"
-          class="prks-btn prks-btn--ghost prks-btn--sm inline-action-btn"
-          :class="{
-            'inline-action-btn--copied': flashed?.kind === 'guide' && flashed.ok,
-            'inline-action-btn--error': flashed?.kind === 'guide' && !flashed.ok,
-          }"
-          data-prks-copy="guide"
-          :title="copyLabel('guide')"
-          :aria-label="copyLabel('guide')"
-          @click="copy('guide')"
-        ><span ref="guideIconEl" style="display: contents" v-html="iconHtml('guide')"></span></button>
-        <button
-          type="button"
-          class="prks-btn prks-btn--ghost prks-btn--sm inline-action-btn"
-          :class="{
-            'inline-action-btn--copied': flashed?.kind === 'both' && flashed.ok,
-            'inline-action-btn--error': flashed?.kind === 'both' && !flashed.ok,
-          }"
-          data-prks-copy="both"
-          :title="copyLabel('both')"
-          :aria-label="copyLabel('both')"
-          @click="copy('both')"
-        ><span ref="bothIconEl" style="display: contents" v-html="iconHtml('both')"></span></button>
-      </p>
-        <p>{{ t('createForms.template.guideIntro') }}</p>
-        <ul class="prks-guide-list">
-          <li v-for="(rule, index) in personTemplateRules()" :key="index"><template v-for="(part, at) in rule.split('`')" :key="at"><code v-if="at % 2">{{ part }}</code><template v-else>{{ part }}</template></template></li>
-        </ul>
-    </div>
-    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.template.field')" :for-id="TEXTAREA_ID">
+  <div class="form-pane profile-template">
+    <PrksChoiceGroup
+      id="person-template-view"
+      v-model="view"
+      :label="t('createForms.template.view')"
+      :choices="views"
+      :icons="{ editor: 'file-pen', guide: 'book-open' }"
+      :label-for="viewLabel"
+      :disabled="applying"
+    />
+    <PrksField
+      v-show="view === 'editor'"
+      v-slot="{ labelledBy, describedBy }"
+      :label="t('createForms.template.field')"
+      :for-id="TEXTAREA_ID"
+      also-described-by="person-template-hint"
+    >
       <textarea
         :id="TEXTAREA_ID"
         ref="textareaEl"
         v-model="text"
-        class="textarea-sm"
+        spellcheck="false"
+        autocapitalize="off"
         :placeholder="t('createForms.template.placeholder')"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
+        :readonly="applying"
+        @input="edited"
       ></textarea>
     </PrksField>
-    <div class="prks-form-actions prks-form-actions--split form-actions">
-      <PrksButton variant="secondary" @click="reload">{{ t('createForms.template.reload') }}</PrksButton>
-      <PrksButton variant="primary" :busy="applying" :busy-label="t('createForms.template.applying')" @click="apply">{{ t('createForms.template.apply') }}</PrksButton>
+    <div
+      v-if="view === 'guide'"
+      class="profile-template__guide prks-inline-message"
+      role="region"
+      :aria-label="t('createForms.template.guide')"
+      tabindex="0"
+    >
+      <p>{{ t('createForms.template.guideIntro') }}</p>
+      <ul class="prks-guide-list">
+        <li v-for="(rule, index) in personTemplateRules()" :key="index">
+          <template v-for="(part, at) in rule.split('`')" :key="at"><code v-if="at % 2">{{ part }}</code><template v-else>{{ part }}</template></template>
+        </li>
+      </ul>
+    </div>
+    <p id="person-template-hint" class="prks-field__help">{{ t('createForms.template.intro') }}</p>
+    <div class="profile-template__buttons">
+      <PrksButton
+        v-for="kind in copyKinds"
+        :key="kind"
+        :icon="copyIcon(kind)"
+        :data-prks-copy="kind"
+        :disabled="applying"
+        @click="copy(kind)"
+      >{{ kind === 'guide' ? t('createForms.template.copyGuide') : t('createForms.template.copyBoth') }}</PrksButton>
     </div>
     <p
       id="person-template-feedback"
@@ -244,5 +252,53 @@ onBeforeUnmount(() => {
       :class="{ 'prks-inline-message--error': feedbackError }"
       :role="feedbackError ? 'alert' : 'status'"
     >{{ feedback }}</p>
+    <div v-if="view === 'editor'" class="profile-template__buttons">
+      <PrksButton icon="refresh-cw" :title="t('createForms.template.reloadHint')" :disabled="applying" @click="reload">
+        {{ t('createForms.template.reload') }}
+      </PrksButton>
+      <PrksButton icon="check" variant="primary" :busy="applying" :busy-label="t('createForms.template.applying')" @click="apply">
+        {{ t('createForms.template.apply') }}
+      </PrksButton>
+    </div>
+    <PrksButton v-else variant="primary" icon="arrow-left" @click="returnToEditor">
+      {{ t('createForms.template.back') }}
+    </PrksButton>
   </div>
 </template>
+
+<style scoped>
+/* The visible segments already identify each view. Keep both naming references. */
+.profile-template :deep(.prks-field__label),
+#person-template-feedback:empty { display: none; }
+.profile-template :deep(.prks-segmented__btn) {
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.profile-template textarea,
+.profile-template__guide {
+  height: clamp(9rem, 38dvh, 24rem);
+  overflow: auto;
+}
+.profile-template textarea {
+  display: block;
+  width: 100%;
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+.profile-template__guide,
+#person-template-feedback { overflow-wrap: anywhere; }
+.profile-template__guide code { white-space: normal; }
+.profile-template__guide li { margin-top: var(--space-sm); }
+.profile-template__buttons {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--space-sm);
+}
+.profile-template__buttons .prks-btn {
+  min-height: 44px;
+  min-width: 0;
+  padding-inline: var(--space-xs);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+</style>

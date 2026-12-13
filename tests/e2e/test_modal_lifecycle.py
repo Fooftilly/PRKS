@@ -1,6 +1,7 @@
 """Shared modal lifecycle: Escape, unsaved confirmation, focus, New Person reset."""
 from __future__ import annotations
 
+import json
 import os
 import unittest
 from urllib.parse import urlparse
@@ -208,6 +209,51 @@ class ModalLifecycleTests(unittest.TestCase):
                 }""", first_field), "The first field should be focused and fully visible on reopen")
                 page.keyboard.press("Escape")
                 modal.wait_for(state="hidden")
+
+    def test_profile_template_opens_on_json_and_keeps_edits_through_the_guide(self):
+        server = AppServer(seed_fn=seed_person_profile_draft_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin)
+        self.addCleanup(context.close)
+        self.addCleanup(collector.assert_clean)
+        page.wait_for_selector(".prks-folder-library__tabs")
+        page.evaluate("id => { void prksNavigate('#/people/' + id); }", server.ids["person_a"])
+        page.locator(".person-profile__summary").first.wait_for()
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.locator("#prks-mobile-details-btn").click()
+        page.locator(".person-sidebar__advanced > summary").click()
+        page.locator('[data-prks-action="person-template"]').click()
+        _wait_baseline(page, "person-template-modal")
+        modal = page.locator("#person-template-modal")
+        field = modal.locator("textarea")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "person-template-json")
+        self.assertTrue(modal.evaluate("""m => {
+            const bounds = m.getBoundingClientRect();
+            return m.scrollWidth <= m.clientWidth && [...m.querySelectorAll('textarea, button')].every(el => {
+                const box = el.getBoundingClientRect();
+                return el.offsetHeight >= 44 && box.top >= bounds.top && box.bottom <= bounds.bottom;
+            });
+        }"""))
+        modal.get_by_role("radio", name="Field guide").click()
+        page.keyboard.press("Escape")
+        modal.wait_for(state="hidden")
+        page.evaluate("() => window.openPersonProfileTemplateModal()")
+        _wait_baseline(page, "person-template-modal")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "person-template-json")
+        draft = json.loads(field.input_value())
+        draft["first_name"] = "Revised"
+        field.fill(json.dumps(draft))
+        modal.get_by_role("radio", name="Field guide").click()
+        guide = modal.get_by_role("region", name="Field guide")
+        self.assertTrue(guide.evaluate("el => el.scrollWidth <= el.clientWidth && el.scrollHeight > el.clientHeight"))
+        page.keyboard.press("ArrowLeft")
+        field.wait_for()
+        self.assertEqual(json.loads(field.input_value()), draft)
+        modal.get_by_role("button", name="Apply template").click()
+        modal.wait_for(state="hidden")
+        page.locator("#pd-first-name").wait_for()
+        self.assertEqual(page.locator("#pd-first-name").input_value(), "Revised")
 
     def test_link_person_starts_in_file_and_keeps_credit_with_the_selected_person(self):
         server = AppServer(seed_fn=seed_person_profile_draft_library)

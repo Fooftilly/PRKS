@@ -5,7 +5,7 @@
     "newPlaylist": "New playlist",
     "newGroup": "New people group",
     "newPerson": "New person",
-    "personTemplate": "Edit Profile Using Template",
+    "personTemplate": "Profile template",
     "roleLink": "Link Person to Work"
   },
   "folder": {
@@ -82,8 +82,11 @@
     "createFailed": "Could not create person."
   },
   "template": {
-    "intro": "Template uses strict JSON. Keep exact keys, string values only. Paste edited template then apply to open profile edit form.",
-    "howTo": "How to fill template fields",
+    "intro": "Keep all keys and use string values. Review and save changes in the profile editor.",
+    "view": "Template view",
+    "editor": "Edit JSON",
+    "back": "Back to JSON",
+    "guide": "Field guide",
     "guideIntro": "Fill this template according to the provided rules:",
     "rule": {
       "names": "`first_name`, `last_name`, `aliases`: plain text strings. Middle names should be placed in `first_name` field.",
@@ -97,14 +100,15 @@
       "keys": "Keep exact keys; do not add/remove keys.",
       "strings": "Keep all values as JSON strings."
     },
-    "field": "Profile template",
-    "placeholder": "Use \"Reload template from profile\" to fill JSON from the open person’s current fields.",
-    "reload": "Reload template from profile",
+    "field": "Profile template JSON",
+    "placeholder": "Paste JSON or reload from the current profile.",
+    "reload": "Reload",
+    "reloadHint": "Replace edits with the current profile values",
     "apply": "Apply template",
     "applying": "Applying…",
     "loaded": "Template loaded from current profile values.",
-    "copyGuide": "Copy template field guide",
-    "copyBoth": "Copy template and field guide",
+    "copyGuide": "Copy guide",
+    "copyBoth": "Copy JSON + guide",
     "guideCopied": "Template field guide copied.",
     "guideCopyFailed": "Could not copy guide. Copy manually.",
     "bothCopied": "Template + field guide copied.",

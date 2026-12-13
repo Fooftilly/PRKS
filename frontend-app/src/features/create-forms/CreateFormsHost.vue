@@ -54,7 +54,7 @@ const savedViewTitle = computed(() => savedViewRef.value?.title ?? '')
   >
     <PersonCreateForm />
   </ModalDialog>
-  <ModalDialog id="person-template-modal" :title="t('createForms.title.personTemplate')">
+  <ModalDialog id="person-template-modal" dialog-class="modal--create-record" title-icon="file-text" :title="t('createForms.title.personTemplate')">
     <PersonTemplateForm />
   </ModalDialog>
   <ModalDialog id="role-modal" dialog-class="modal--create-record" title-icon="link" :title="t('createForms.title.roleLink')">
