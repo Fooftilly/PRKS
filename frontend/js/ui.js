@@ -972,7 +972,8 @@ function initMobileShell() {
     if (!window.__prksMobileShellKeyBound) {
         window.__prksMobileShellKeyBound = true;
         document.addEventListener('keydown', (e) => {
-            if (e.key !== 'Escape') return;
+            // Let a disclosure inside the drawer consume the first Escape.
+            if (e.key !== 'Escape' || e.defaultPrevented) return;
             if (prksAnyModalOpen()) return;
             const anyOverlay =
                 document.body.classList.contains('prks-sidebar-open') ||

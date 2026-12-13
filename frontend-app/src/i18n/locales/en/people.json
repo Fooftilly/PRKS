@@ -85,7 +85,7 @@
   },
   "sidebar": {
     "editProfile": "Edit profile",
-    "unlinkFirst": "Unlink all files first",
+    "unlinkFirst": "Unlink all files to delete this person.",
     "profile": "Profile",
     "linkedFiles_one": "{{count}} linked file",
     "linkedFiles_other": "{{count}} linked files",
@@ -93,7 +93,8 @@
     "groups_other": "{{count}} groups",
     "references_one": "{{count}} reference",
     "references_other": "{{count}} references",
-    "more": "More",
+    "manage": "Merge or delete",
+    "templateShort": "Template",
     "template": "Edit using template",
     "merge": "Merge into…"
   },

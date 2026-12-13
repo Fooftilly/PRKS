@@ -597,6 +597,12 @@ function openPersonProfileEdit() {
         ctx.ui.personDetailEditing = true;
     }
     prksEnsurePersonProfileDraft(ctx, person);
+    // The mobile drawer would cover the editor and squeeze its fields to the
+    // width of the backdrop. Keep the desktop and tiled panel behavior.
+    if (typeof prksIsSmallScreen === 'function' && prksIsSmallScreen() &&
+        document.body.classList.contains('prks-right-panel-open')) {
+        prksToggleRightPanelOverlay(false);
+    }
     /* Warm the membership revisions: opening the editor is the last moment
      * this device can reliably ask. A failed read changes nothing asked for. */
     if (typeof prksReadPersonGroupsStateForPerson === 'function' && person.id) {
@@ -783,31 +789,38 @@ function renderPersonProfileDetailsSidebarHtml(person) {
     const nRefs = personReferenceCount(person);
     const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
     const editing = !!(focused && focused.ui && focused.ui.personDetailEditing);
+    const name = typeof personDisplayName === 'function' ? personDisplayName(person) : '';
+    const icon = (key) => typeof prksIcon === 'function' ? prksIcon(key, { size: 'nav' }) : '';
     const editBtn = editing
-        ? `<button type="button" class="prks-btn prks-btn--primary person-sidebar__cta" data-prks-role="${PERSON_EDIT_ROLE}" data-prks-action="person-edit-close">${prksEscapeHtml(prksI18n.t('common.action.done'))}</button>`
-        : `<button type="button" class="prks-btn prks-btn--primary person-sidebar__cta" data-prks-role="${PERSON_EDIT_ROLE}" data-prks-action="person-edit-open">${prksEscapeHtml(prksI18n.t('people.sidebar.editProfile'))}</button>`;
-    const deleteBtn = nWorks === 0
-        ? `<button type="button" class="prks-btn prks-btn--danger person-sidebar__advanced-action" data-prks-role="${PERSON_DELETE_ROLE}" data-prks-action="person-delete">${prksEscapeHtml(prksI18n.t('people.delete.confirm'))}</button>`
-        : `<button type="button" class="prks-btn prks-btn--danger person-sidebar__advanced-action" disabled title="${prksEscapeHtml(prksI18n.t('people.sidebar.unlinkFirst'))}">${prksEscapeHtml(prksI18n.t('people.delete.confirm'))}</button>`;
+        ? `<button type="button" class="prks-btn prks-btn--primary person-sidebar__cta" data-prks-role="${PERSON_EDIT_ROLE}" data-prks-action="person-edit-close">${icon('check')}${prksEscapeHtml(prksI18n.t('common.action.done'))}</button>`
+        : `<button type="button" class="prks-btn prks-btn--primary person-sidebar__cta" data-prks-role="${PERSON_EDIT_ROLE}" data-prks-action="person-edit-open">${icon('pencil')}${prksEscapeHtml(prksI18n.t('people.sidebar.editProfile'))}</button>`;
+    const deleteAttrs = nWorks === 0
+        ? `data-prks-role="${PERSON_DELETE_ROLE}" data-prks-action="person-delete"`
+        : 'disabled aria-describedby="person-sidebar-unlink-hint"';
+    const templateLabel = prksEscapeHtml(prksI18n.t('people.sidebar.template'));
+    const graphLabel = prksEscapeHtml(prksI18n.t('common.action.viewGraph'));
     return `
         <div class="doc-meta-card person-sidebar-summary">
-            <p class="saved-view-detail__kicker">${prksEscapeHtml(prksI18n.t('people.sidebar.profile'))}</p>
+            <a href="#/people" class="route-sidebar__link">${icon('arrow-left')}${prksEscapeHtml(prksI18n.t('sidebar.link.allPeople'))}</a>
+            <h3>${prksEscapeHtml(name || prksI18n.t('people.sidebar.profile'))}</h3>
             <ul class="person-sidebar__stats">
-                <li>${prksEscapeHtml(prksI18n.t('people.sidebar.linkedFiles', { count: nWorks }))}</li>
-                <li>${prksEscapeHtml(prksI18n.t('people.sidebar.groups', { count: nGroups }))}</li>
-                <li>${prksEscapeHtml(prksI18n.t('people.sidebar.references', { count: nRefs }))}</li>
+                <li>${icon('fileText')}${prksEscapeHtml(prksI18n.t('people.sidebar.linkedFiles', { count: nWorks }))}</li>
+                <li>${icon('users')}${prksEscapeHtml(prksI18n.t('people.sidebar.groups', { count: nGroups }))}</li>
+                <li>${icon('link')}${prksEscapeHtml(prksI18n.t('people.sidebar.references', { count: nRefs }))}</li>
             </ul>
             ${editBtn}
-            <button type="button" class="prks-btn prks-btn--secondary person-sidebar__cta" id="prks-person-view-graph" data-prks-action="person-view-graph">${prksEscapeHtml(prksI18n.t('common.action.viewGraph'))}</button>
+            <div class="person-sidebar__tools">
+                <button type="button" class="prks-btn prks-btn--secondary" data-prks-action="person-template" title="${templateLabel}" aria-label="${templateLabel}">${icon('filePen')}${prksEscapeHtml(prksI18n.t('people.sidebar.templateShort'))}</button>
+                <button type="button" class="prks-btn prks-btn--secondary" id="prks-person-view-graph" data-prks-action="person-view-graph" title="${graphLabel}" aria-label="${graphLabel}">${icon('share-2')}${prksEscapeHtml(prksI18n.t('shell.nav.graph'))}</button>
+            </div>
             <details class="person-sidebar__advanced" data-prks-escape-closes>
-                <summary>${prksEscapeHtml(prksI18n.t('people.sidebar.more'))}</summary>
+                <summary>${prksEscapeHtml(prksI18n.t('people.sidebar.manage'))}${icon('chevronDown')}</summary>
                 <div class="person-sidebar__advanced-actions">
-                    <button type="button" class="prks-btn prks-btn--secondary person-sidebar__advanced-action" data-prks-action="person-template">${prksEscapeHtml(prksI18n.t('people.sidebar.template'))}</button>
-                    <button type="button" class="prks-btn prks-btn--secondary person-sidebar__advanced-action" data-prks-action="person-merge">${prksEscapeHtml(prksI18n.t('people.sidebar.merge'))}</button>
-                    ${deleteBtn}
+                    <button type="button" class="prks-btn prks-btn--secondary" data-prks-action="person-merge">${icon('merge')}${prksEscapeHtml(prksI18n.t('people.sidebar.merge'))}</button>
+                    <button type="button" class="prks-btn prks-btn--quiet-danger" ${deleteAttrs}>${icon('trash')}${prksEscapeHtml(prksI18n.t('people.delete.confirm'))}</button>
                 </div>
+                ${nWorks ? `<p id="person-sidebar-unlink-hint" class="prks-field__help">${prksEscapeHtml(prksI18n.t('people.sidebar.unlinkFirst'))}</p>` : ''}
             </details>
-            <p class="route-sidebar__action"><a href="#/people" class="route-sidebar__link">${prksEscapeHtml(prksI18n.t('sidebar.link.allPeople'))}</a></p>
         </div>`;
 }
 
