@@ -42,17 +42,21 @@ afterEach(() => {
 
 describe('WorkCitation', () => {
   it('offers a direct retry instead of copying a stale citation after a failed refresh', async () => {
-    const wrapper = mount(WorkCitation, { props: { workId: 'W-1', workStyle: '', revision: 'r1' } })
+    const wrapper = mount(WorkCitation, { attachTo: document.body, props: { workId: 'W-1', workStyle: '', revision: 'r1' } })
     await flushPromises()
     formatCitations.mockRejectedValueOnce(new Error('Unavailable'))
     await wrapper.setProps({ revision: 'r2' })
     await flushPromises()
     expect(wrapper.find('[data-prks-role="work-citation-copy"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Cited in apa')
-    await wrapper.get('[data-prks-role="work-citation-retry"]').trigger('click')
+    const retry = wrapper.get<HTMLButtonElement>('[data-prks-role="work-citation-retry"]')
+    retry.element.focus()
+    await retry.trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-prks-role="work-citation-text"]').text()).toBe('Cited in apa')
-    expect(wrapper.get('[data-prks-role="work-citation-copy"]').attributes('disabled')).toBeUndefined()
+    const action = wrapper.get('[data-prks-role="work-citation-copy"]')
+    expect(action.attributes('aria-disabled')).toBeUndefined()
+    expect(document.activeElement).toBe(action.element)
     wrapper.unmount()
   })
 
@@ -62,7 +66,9 @@ describe('WorkCitation', () => {
     const wrapper = mount(WorkCitation, { props: { workId: 'W-1', workStyle: '', revision: 'r1' } })
     await flushPromises()
     const copy = () => wrapper.get('[data-prks-role="work-citation-copy"]')
+    const before = vi.mocked(copyRichText).mock.calls.length
     await copy().trigger('click')
+    expect(copyRichText).toHaveBeenCalledTimes(before + 1)
     await wrapper.setProps({ workId: 'W-2' })
     await flushPromises()
     finish()

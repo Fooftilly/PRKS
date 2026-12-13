@@ -154,24 +154,18 @@ onBeforeUnmount(() => {
         <strong>{{ t('citations.heading') }}</strong>
         <span class="work-citation__style" data-prks-role="work-citation-style">{{ styleLabel }}</span>
       </p>
+      <!-- Keep the same focusable element during retry. The copy handler
+           rejects activation until the displayed entry is ready. -->
       <PrksButton
-        v-if="state === 'error'"
         size="sm"
-        icon="refresh-cw"
-        data-prks-role="work-citation-retry"
-        @click="load"
-      >{{ t('common.action.retry') }}</PrksButton>
-      <PrksButton
-        v-else
-        size="sm"
-        :icon="copyState === 'copied' ? 'check' : 'copy'"
-        :compact-label="copyState === 'idle' ? copyLabel : undefined"
+        :icon="state === 'error' ? 'refresh-cw' : copyState === 'copied' ? 'check' : 'copy'"
+        :compact-label="state !== 'error' && copyState === 'idle' ? copyLabel : undefined"
         class="work-citation__copy"
-        data-prks-role="work-citation-copy"
-        :disabled="state !== 'ready'"
+        :data-prks-role="state === 'error' ? 'work-citation-retry' : 'work-citation-copy'"
+        :aria-disabled="state === 'loading' || state === 'idle' ? 'true' : undefined"
         aria-live="polite"
-        @click="copy"
-      >{{ copyLabel }}</PrksButton>
+        @click="state === 'error' ? load() : copy()"
+      >{{ state === 'error' ? t('common.action.retry') : copyLabel }}</PrksButton>
     </div>
     <p class="work-citation__text" data-prks-role="work-citation-text" aria-live="polite">
       <template v-if="state === 'ready' && entry">
