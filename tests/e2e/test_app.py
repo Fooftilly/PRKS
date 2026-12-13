@@ -3287,9 +3287,11 @@ class PdfPersistenceTests(_BrowserE2E):
         )
 
         row = page.locator(".annotation-row").first
-        row.hover()
+        page.mouse.move(0, 0)
         copy_btn = row.locator(".annotation-row__copy-link")
-        copy_btn.wait_for(state="visible")
+        self.assertTrue(copy_btn.is_visible(), "Copy link must not depend on hovering the row")
+        row.locator(".annotation-row__page-jump").press("Tab")
+        self.assertTrue(copy_btn.evaluate("el => el.matches(':focus')"))
         self.assertEqual(copy_btn.inner_text(), "Copy link")
 
         copy_btn.click()

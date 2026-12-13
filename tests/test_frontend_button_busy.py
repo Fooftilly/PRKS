@@ -28,7 +28,7 @@ def _run_busy_case(js_body):
     source = _extract(
         ui,
         "const _prksButtonBusySnapshots = new WeakMap();",
-        "const PRKS_BUTTON_LABEL_FLASH_MS = 1500;",
+        "async function prksCopyTextToClipboard",
     )
     script = r"""
 const vm = require('vm');
@@ -178,10 +178,9 @@ class AnnotationConfirmStructureTests(unittest.TestCase):
     def test_shared_helpers_exist_in_ui_js(self):
         ui = _read(_UI)
         self.assertIn("function prksSetButtonBusy(", ui)
-        self.assertIn("function prksFlashButtonLabel(", ui)
+        self.assertNotIn("prksFlashButtonLabel", ui)
         self.assertIn("function prksConfirmDeletePdfAnnotation()", ui)
         self.assertIn("window.prksSetButtonBusy = prksSetButtonBusy;", ui)
-        self.assertIn("window.prksFlashButtonLabel = prksFlashButtonLabel;", ui)
         self.assertIn("window.prksConfirmDeletePdfAnnotation = prksConfirmDeletePdfAnnotation;", ui)
 
     def test_clipboard_helper_is_published_once_from_ui_js(self):
@@ -227,13 +226,13 @@ class AnnotationConfirmStructureTests(unittest.TestCase):
         self.assertEqual(app.count(message), 0)
         self.assertNotIn("window.confirm(", app.split("async function prksRenderTabRoute", 1)[1].split("async function prksCommitTabRouteRender", 1)[0])
 
-    def test_copy_link_uses_shared_flash_helper(self):
+    def test_copy_link_keeps_feedback_in_the_vue_slot(self):
         drawer = with_english(_read(
             os.path.join(_ROOT, "frontend-app", "src", "features", "work", "WorkPdfAnnotationDrawer.vue")
         ))
-        self.assertIn("prksFlashButtonLabel", drawer)
-        self.assertIn("errorLabel: t('Copy failed')", drawer)
-        self.assertIn("successLabel: t('Copied')", drawer)
+        self.assertIn("{{ copyLabel(item.id) }}", drawer)
+        self.assertIn("t('Copy failed')", drawer)
+        self.assertIn("t('Copied')", drawer)
 
 
 if __name__ == "__main__":

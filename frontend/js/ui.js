@@ -369,36 +369,6 @@ async function prksCopyTextToClipboard(text) {
     }
 }
 
-const PRKS_BUTTON_LABEL_FLASH_MS = 1500;
-const _prksButtonLabelFlashTimers = new WeakMap();
-
-/**
- * Brief success/error text flash for textual (non-icon-only) buttons, e.g. the
- * annotation-list "Copy link" action. Mirrors prksFlashInlineCopyButton's
- * icon-flash contract but swaps textContent instead of innerHTML/icon.
- * @param {HTMLElement|null|undefined} btn
- * @param {boolean} ok
- * @param {{successLabel?: string, errorLabel?: string, restoreMs?: number}} [options]
- */
-function prksFlashButtonLabel(btn, ok = true, options = {}) {
-    if (!btn || !(btn instanceof HTMLElement)) return;
-    const prev = _prksButtonLabelFlashTimers.get(btn);
-    if (prev) clearTimeout(prev);
-    if (btn.dataset.prksLabelRestore == null) {
-        btn.dataset.prksLabelRestore = btn.textContent || '';
-    }
-    const successLabel = options.successLabel != null ? String(options.successLabel) : 'Copied';
-    const errorLabel = options.errorLabel != null ? String(options.errorLabel) : 'Copy failed';
-    const restoreMs = typeof options.restoreMs === 'number' ? options.restoreMs : PRKS_BUTTON_LABEL_FLASH_MS;
-    btn.textContent = ok ? successLabel : errorLabel;
-    const t = setTimeout(() => {
-        btn.textContent = btn.dataset.prksLabelRestore || '';
-        delete btn.dataset.prksLabelRestore;
-        _prksButtonLabelFlashTimers.delete(btn);
-    }, restoreMs);
-    _prksButtonLabelFlashTimers.set(btn, t);
-}
-
 /**
  * Shared destructive-confirm for both PDF annotation-delete entry points
  * (annotation editor Delete, annotation-list row Delete) so the copy and
@@ -1106,7 +1076,6 @@ window.prksConfirmDestructive = prksConfirmDestructive;
 window.prksConfirmUnsavedRouteLeave = prksConfirmUnsavedRouteLeave;
 window.prksPromptTextDialog = prksPromptTextDialog;
 window.prksSetButtonBusy = prksSetButtonBusy;
-window.prksFlashButtonLabel = prksFlashButtonLabel;
 window.prksCopyTextToClipboard = prksCopyTextToClipboard;
 window.prksConfirmDeletePdfAnnotation = prksConfirmDeletePdfAnnotation;
 

@@ -692,11 +692,6 @@ interface PrksClassicGlobals {
   prksEnsureWorkNotesBase?: unknown
   prksExtractYoutubeVideoId?: (url: string) => string
   prksFindPersonInCache?: (personId: string) => import('./src/features/create-forms/new-file/runtime').PersonRow | null
-  prksFlashButtonLabel?: (
-    button: HTMLButtonElement,
-    ok: boolean,
-    options: { successLabel: string; errorLabel: string; restoreMs: number },
-  ) => void
   prksFlushPendingPrivateNotes?: (ctx: unknown) => void
   prksFlushPendingWorkResearchNotes?: (ctx: unknown) => void
   prksFocusedEntity?: (type: string) => Partial<Record<import('./src/features/create-forms/person-template/template').PersonTemplateKey, unknown>> | null
