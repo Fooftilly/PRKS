@@ -1588,19 +1588,44 @@ class PersonGroupPolishTests(_BrowserE2E):
         search = page.locator("[data-group-add-member-search]")
         page.wait_for_function("() => !!document.querySelector('[data-group-add-member-btn]')?.onclick")
         self.assertTrue(search.evaluate("el => el.matches(':focus')"))
+        # Observe the command synchronously, even while its first read is pending.
+        page.evaluate("""() => {
+            const write = window.prksSetPersonGroupMembership;
+            window.membershipWrites = [];
+            window.prksSetPersonGroupMembership = (...args) => {
+                window.membershipWrites.push(args.slice(0, 3));
+                return write(...args);
+            };
+            const suggestions = Array.from({length: 100}, (_, i) => ({
+                id: 'suggestion-' + i, first_name: 'Example', last_name: String(i)
+            }));
+            window.allPersons = suggestions.concat(window.allPersons);
+        }""")
+        search.blur()
+        search.focus()
+        suggestions = page.locator("[data-group-add-member-results] .result-item--person-pick")
+        self.assertEqual(suggestions.count(), 20)
         search.fill("Bea Beta")
         page.locator("[data-group-add-member-results]").get_by_role("option", name="Bea Beta").wait_for()
         search.press("ArrowDown")
-        search.press("Enter")
         add = page.locator("[data-group-add-member-btn]")
-        self.assertTrue(add.evaluate("el => el.matches(':focus')"))
+        page.keyboard.down("Enter")
+        try:
+            self.assertTrue(add.evaluate("el => el.matches(':focus')"))
+            self.assertEqual(page.evaluate("window.membershipWrites"), [])
+            page.keyboard.down("Enter")  # Native key repeat after focus moved to Add.
+        finally:
+            page.keyboard.up("Enter")
+        self.assertEqual(page.evaluate("window.membershipWrites"), [])
         self.assertEqual(page.locator("[data-remove-member]").count(), 1)
+        person_id = page.locator("[data-group-add-member-id]").input_value()
         add.press("Enter")
         remove = page.get_by_role("button", name="Remove Bea Beta from group")
         remove.wait_for()
         self.assertGreaterEqual(remove.evaluate("el => el.offsetWidth"), 44)
         self.assertEqual(search.input_value(), "")
         _wait_sync_settled(page)
+        self.assertEqual(page.evaluate("window.membershipWrites"), [[server.ids["group_alpha"], person_id, True]])
 
     def test_group_detail_separates_metadata_from_membership_management(self):
         server, page, _collector = self._start_app()

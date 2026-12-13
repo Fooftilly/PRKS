@@ -921,15 +921,24 @@ async function mountPersonGroupAddMemberControls(g, ownerCtx) {
     window.allPersons = persons;
     const memberIds = prksReplacePersonGroupMemberExclude(input, liveGroup.members || []);
     const addBtn = ownerCtx.query('[data-group-add-member-btn]');
+    let deferredPick = '';
     initSearchableCombobox('group-add-member-search', 'group-add-member-results', 'group-add-member-id', 'person', {
         lookup: (key) => ownerCtx.query('[data-' + key + ']'),
         excludePersonIds: memberIds,
-        onPersonPick: () => addBtn?.focus({ preventScroll: true }),
+        initialPersonLimit: 20,
+        onPersonPick: (person) => {
+            deferredPick = addBtn?.disabled ? String(person.id) : '';
+            if (!deferredPick) addBtn?.focus({ preventScroll: true });
+        },
     });
     // Manage can focus the field before the offline catalogue finishes loading.
     if (input.ownerDocument?.activeElement === input) input.onfocus();
     if (addBtn) {
         const session = ownerCtx.ui.personGroupMemberSession;
+        // Holding Enter to pick a result must not also confirm the addition.
+        addBtn.onkeydown = (event) => {
+            if (event.key === 'Enter' && event.repeat) event.preventDefault();
+        };
         addBtn.onclick = async () => {
             const stillOwns = () => prksPersonGroupMemberSessionStill(ownerCtx, g.id, session);
             if (!stillOwns()) return;
@@ -952,6 +961,11 @@ async function mountPersonGroupAddMemberControls(g, ownerCtx) {
                 if (stillOwns()) await prksAlertMessage(prksI18n.t('personGroups.addMember.failed'), prksI18n.t('common.dialogTitle.error'));
             } finally {
                 if (typeof prksSetButtonBusy === 'function') prksSetButtonBusy(addBtn, false);
+                if (deferredPick && idInput?.value === deferredPick &&
+                    input.ownerDocument.activeElement === input && stillOwns()) {
+                    addBtn.focus({ preventScroll: true });
+                }
+                deferredPick = '';
             }
         };
     }

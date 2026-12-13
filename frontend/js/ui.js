@@ -6496,19 +6496,19 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
         const hostWorkInputId = comboboxOptions.hostWorkInputId;
         const hostWorkEl = hostWorkInputId ? document.getElementById(hostWorkInputId) : null;
         const hostWorkId = hostWorkEl && hostWorkEl.value ? String(hostWorkEl.value).trim() : '';
-        const filtered = data.filter(item => {
-            if (type === 'person' && excludePersonIds && excludePersonIds.has(String(item.id))) {
-                return false;
-            }
-            if (type === 'work' && hostWorkId && String(item.id) === hostWorkId) {
-                return false;
-            }
+        // Bound suggestions on focus. A typed query always searches the whole catalogue.
+        const limit = type === 'person' && !val.trim() ? comboboxOptions.initialPersonLimit : null;
+        const filtered = [];
+        for (const item of data) {
             if (type === 'person') {
-                return personMatchesComboboxQuery(item, val);
+                if (excludePersonIds?.has(String(item.id)) || !personMatchesComboboxQuery(item, val)) continue;
+            } else {
+                if (type === 'work' && hostWorkId && String(item.id) === hostWorkId) continue;
+                if (!(item.title || '').toLowerCase().includes(val)) continue;
             }
-            const label = item.title || '';
-            return label.toLowerCase().includes(val);
-        });
+            filtered.push(item);
+            if (limit && filtered.length >= limit) break;
+        }
 
         results.innerHTML = '';
         if (type === 'person' && valRaw.trim() && typeof comboboxOptions.onQuickCreate === 'function') {
