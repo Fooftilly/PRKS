@@ -271,7 +271,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="form-pane" @keydown="onKeydown">
-    <p class="modal-helper">{{ t('createForms.folder.intro') }}</p>
     <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.title')" for-id="folder-title" :error="folderError">
       <input
         id="folder-title"

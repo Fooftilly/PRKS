@@ -266,7 +266,6 @@ useDialogLifecycle({
 
 <template>
   <div class="form-pane" @keydown="onKeydown">
-    <p class="modal-helper">{{ t('createForms.group.intro') }}</p>
     <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.name')" for-id="group-name" :error="nameError">
       <input
         id="group-name"

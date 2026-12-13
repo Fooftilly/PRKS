@@ -131,6 +131,19 @@ describe('create form keyboard completion', () => {
     }
   })
 
+  it('keeps the required cue and date formats available while entering a person', () => {
+    install()
+    show('person-modal')
+    const last = input('person-lname')
+    type(last, 'Fischer')
+    expect(last.getAttribute('aria-required')).toBe('true')
+    expect(last.labels?.[0].textContent).toContain('required')
+    for (const id of ['person-birth-date', 'person-death-date']) {
+      const help = input(id).getAttribute('aria-describedby')
+      expect(document.getElementById(help ?? '')?.textContent).toContain('dd/mm/yyyy')
+    }
+  })
+
   it('creates a folder on Enter in Title and on Ctrl+Enter in Description, not on Enter there', async () => {
     install()
     const w = stubs()

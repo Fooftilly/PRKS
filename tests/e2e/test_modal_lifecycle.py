@@ -133,6 +133,21 @@ class ModalLifecycleTests(unittest.TestCase):
 
         self._open_menu_action(page, "new-folder")
         _wait_baseline(page, "folder-modal")
+        page.locator("#folder-description").press("Tab")
+        # Leave room for the complete focus outline, including below the last control.
+        self.assertTrue(page.locator("#save-folder-btn").evaluate("""button => {
+            const style = getComputedStyle(button);
+            if (!button.matches(':focus-visible') || !parseFloat(style.outlineWidth)) return false;
+            const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+            const box = button.getBoundingClientRect();
+            for (let p = button.parentElement; p; p = p.parentElement) {
+                const bounds = p.getBoundingClientRect();
+                const clip = getComputedStyle(p);
+                if (clip.overflowX !== 'visible' && box.left - ring < bounds.left) return false;
+                if (clip.overflowY !== 'visible' && box.bottom + ring > bounds.bottom) return false;
+            }
+            return true;
+        }"""), "The focused Create action must fit inside the dialog")
         page.keyboard.press("Escape")
         page.locator("#folder-modal").wait_for(state="hidden")
         self._assert_focus(
@@ -144,8 +159,19 @@ class ModalLifecycleTests(unittest.TestCase):
         page.locator('#sidebar a.nav-link[href="#/people"]').click()
         page.wait_for_function("() => location.hash === '#/people'")
         create = page.locator('[data-prks-role="person-create-control"]', has_text="New Person")
+        page.set_viewport_size({"width": 1280, "height": 600})
         create.click()
         _wait_baseline(page, "person-modal")
+        page.locator("#save-person-btn").scroll_into_view_if_needed()
+        page.keyboard.press("Escape")
+        page.locator("#person-modal").wait_for(state="hidden")
+        create.click()
+        _wait_baseline(page, "person-modal")
+        self.assertTrue(page.locator("#person-fname").evaluate("""input => {
+            const field = input.getBoundingClientRect();
+            const body = input.closest('.modal-body').getBoundingClientRect();
+            return input.matches(':focus') && field.top >= body.top && field.bottom <= body.bottom;
+        }"""), "Reopening New person should show the focused first field")
         self.assertEqual(page.locator("#person-fname").input_value(), "")
         self.assertEqual(page.locator("#person-lname").input_value(), "")
         page.keyboard.press("Escape")

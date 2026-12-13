@@ -14,11 +14,11 @@ FORMS = ROOT / "frontend-app" / "src" / "features" / "create-forms"
 class CreateFormVueContractTests(unittest.TestCase):
     DIALOGS = (
         ("work-modal", "New File"),
-        ("folder-modal", "Add New Folder"),
+        ("folder-modal", "New folder"),
         ("playlist-modal", "New playlist"),
         ("saved-view-modal", ":title"),
         ("group-modal", "New people group"),
-        ("person-modal", "Add New Person"),
+        ("person-modal", "New person"),
         ("person-template-modal", "Edit Profile Using Template"),
         ("role-modal", "Link Person to Work"),
     )

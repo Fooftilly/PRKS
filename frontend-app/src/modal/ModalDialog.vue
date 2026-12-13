@@ -14,6 +14,7 @@
  * `useDialogLifecycle`, which finds this dialog's id.
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import PrksIcon from '../components/PrksIcon.vue'
 import PrksIconButton from '../components/PrksIconButton.vue'
 import { t } from '../i18n'
 import { dialogState, provideDialogId, registerDialog, unregisterDialog } from './dialogs'
@@ -22,6 +23,7 @@ const props = withDefaults(
   defineProps<{
     id: string
     title: string
+    titleIcon?: string
     /** Extra classes on the dialog root, such as `modal-wide`. */
     dialogClass?: string
     bodyClass?: string
@@ -83,7 +85,7 @@ function onClose(): void {
     data-prks-dialog=""
   >
     <div class="modal-header">
-      <h3 :id="titleId">{{ title }}</h3>
+      <h3 :id="titleId"><PrksIcon v-if="titleIcon" :name="titleIcon" size="nav" />{{ title }}</h3>
       <PrksIconButton class="close-btn" :label="t('components.dialog.close')" @click="onClose">&times;</PrksIconButton>
     </div>
     <div :class="['modal-body', bodyClass]">

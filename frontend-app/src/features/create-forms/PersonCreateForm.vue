@@ -146,6 +146,9 @@ function resetForOpening(): void {
 const onKeydown = createSubmitKeyHandler(['person-fname', 'person-lname'], () => void onSave())
 
 function focusInitial(): void {
+  // A short viewport can retain the previous opening's scroll position at Create.
+  const body = document.querySelector('#person-modal .modal-body')
+  if (body) body.scrollTop = 0
   focusField('person-fname')
 }
 
@@ -154,26 +157,27 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
 
 <template>
   <div class="form-pane" @keydown="onKeydown">
-    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.firstName')" for-id="person-fname">
-      <input
-        id="person-fname"
-        type="text"
-        :placeholder="t('createForms.person.firstName')"
-        :aria-labelledby="labelledBy"
-        :aria-describedby="describedBy"
-        @input="onNameInput"
-      >
-    </PrksField>
-    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.lastName')" for-id="person-lname">
-      <input
-        id="person-lname"
-        type="text"
-        :placeholder="t('createForms.person.required')"
-        :aria-labelledby="labelledBy"
-        :aria-describedby="describedBy"
-        @input="onNameInput"
-      >
-    </PrksField>
+    <div class="form-grid-2">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.firstName')" for-id="person-fname">
+        <input
+          id="person-fname"
+          type="text"
+          :aria-labelledby="labelledBy"
+          :aria-describedby="describedBy"
+          @input="onNameInput"
+        >
+      </PrksField>
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.lastName')" for-id="person-lname">
+        <input
+          id="person-lname"
+          type="text"
+          aria-required="true"
+          :aria-labelledby="labelledBy"
+          :aria-describedby="describedBy"
+          @input="onNameInput"
+        >
+      </PrksField>
+    </div>
     <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.aliases')" for-id="person-aliases">
       <input
         id="person-aliases"
@@ -193,26 +197,25 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
       ></textarea>
     </PrksField>
     <div class="form-grid-2">
-      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.birthDate')" for-id="person-birth-date">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.birthDate')" for-id="person-birth-date" also-described-by="person-date-help">
         <input
           id="person-birth-date"
           type="text"
-          :placeholder="t('createForms.person.datePlaceholder')"
           autocomplete="off"
           :aria-labelledby="labelledBy"
           :aria-describedby="describedBy"
         >
       </PrksField>
-      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.deathDate')" for-id="person-death-date">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.deathDate')" for-id="person-death-date" also-described-by="person-date-help">
         <input
           id="person-death-date"
           type="text"
-          :placeholder="t('createForms.person.datePlaceholder')"
           autocomplete="off"
           :aria-labelledby="labelledBy"
           :aria-describedby="describedBy"
         >
       </PrksField>
+      <p id="person-date-help" class="prks-field__help">{{ t('createForms.person.dateHelp') }}</p>
     </div>
     <PrksField
       v-slot="{ labelledBy, describedBy }"
@@ -268,7 +271,6 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
     <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.otherLinks')" for-id="person-links-other">
       <textarea
         id="person-links-other"
-        class="textarea-sm"
         :placeholder="t('createForms.person.otherLinksPlaceholder')"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
