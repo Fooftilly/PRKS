@@ -9130,9 +9130,6 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     color: var(--accent);
     text-decoration: none;
 }
-.person-edit-form {
-    max-height: min(70vh, 640px);
-}
 .person-lifespan {
     margin-top: 0;
     margin-bottom: 12px;
@@ -10504,21 +10501,6 @@ textarea[data-prks-autosize="1"] {
     border-left: 3px solid var(--tag-accent, var(--accent));
 }
 
-.person-groups-fieldset__legend {
-    padding: 0 6px;
-    font-size: var(--text-sm);
-}
-
-.person-groups-fieldset__chips {
-    margin-bottom: 10px;
-    min-height: 28px;
-}
-
-.person-groups-fieldset__action {
-    margin-top: var(--space-sm);
-    width: 100%;
-}
-
 #folder-title[aria-invalid="true"] {
     border-color: var(--danger);
 }
@@ -10800,20 +10782,93 @@ textarea[data-prks-autosize="1"] {
 }
 
 /* Work detail: single full-width column (no empty 2nd grid track) + vertical flex stack */
-/* Person detail: single main column; profile editing lives in the app right panel */
+/* Person detail uses the pane scrollport for fields and focus outlines. */
 .document-view.document-view--person {
     grid-template-columns: minmax(0, 1fr);
 }
-
-.person-edit-form--panel label {
-    font-size: var(--text-2xs);
+.person-panel-edit .person-edit-form {
+    padding-right: 0;
+    max-height: none;
+    overflow: visible;
 }
-.person-edit-form--panel input,
-.person-edit-form--panel textarea {
-    font-size: var(--text-sm);
-    padding: 8px 10px;
+.person-edit-groups,
+.person-edit-groups .pd-group-chip {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
 }
-
+.person-edit-groups__header,
+.person-edit-groups__header a {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+}
+.person-edit-groups__header {
+    flex-wrap: wrap;
+    justify-content: space-between;
+}
+.person-edit-groups__header a { min-height: var(--control-height-md); }
+.person-edit-groups .pd-group-chip {
+    max-width: 100%;
+    padding-block: 0;
+    padding-inline-end: 0;
+    cursor: default;
+}
+.person-edit-groups .pd-group-chip-remove {
+    flex: none;
+    width: var(--control-height-md);
+    height: var(--control-height-md);
+}
+.person-edit-groups .tag-add-shell__field { padding-inline: var(--space-sm) var(--space-xs); }
+.person-edit-groups .tag-add-shell:has(.tag-add-shell__input:focus) {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+.person-edit-groups .tag-add-shell__field .tag-add-shell__input {
+    border: 0;
+    background: transparent;
+    padding-inline: 0;
+    outline: none;
+    scroll-margin-block-end: clamp(var(--space-lg), 100dvh - 18rem, 210px);
+}
+.person-edit-groups .tag-add-shell__field .prks-btn {
+    padding-inline: var(--space-sm);
+    max-width: 45%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.person-edit-groups .tag-add-shell__field .prks-btn:focus-visible,
+.person-edit-groups .pd-group-chip-remove:focus-visible {
+    outline-offset: -3px;
+}
+.person-edit-groups .combobox-results.combobox-results--tag-panel.is-open {
+    max-height: min(200px, 45dvh);
+}
+.person-edit-groups .combobox-results .result-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: var(--control-height-md);
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.person-edit-groups .combobox-results .result-item:not(.no-results)::after {
+    content: "+" / "";
+    padding-inline-start: var(--space-xs);
+    font-size: var(--text-lg);
+    color: var(--accent);
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+    .person-edit-groups :is(.prks-btn, .route-sidebar__link, .tag-add-shell__input),
+    .person-edit-groups .combobox-results .result-item,
+    .person-panel-edit .person-edit-footer .prks-btn {
+        min-height: 44px;
+    }
+    .person-edit-groups .pd-group-chip-remove {
+        width: 44px;
+        height: 44px;
+    }
+}
 .person-edit-section {
     display: flex;
     flex-direction: column;
@@ -10834,6 +10889,7 @@ textarea[data-prks-autosize="1"] {
 
 .person-edit-footer {
     position: sticky;
+    z-index: 1;
     bottom: 0;
     margin: 0;
     padding-top: var(--space-sm);
@@ -14449,13 +14505,6 @@ html.prks-force-mobile [data-prks-role="work-header-doc-type-slot"] {
 }
 .group-sidebar-pane--add-member__btn {
     width: 100%;
-    margin-top: 10px;
-}
-
-.person-groups-fieldset {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    padding: 10px;
     margin-top: 10px;
 }
 

@@ -519,8 +519,10 @@ def _add_person_group_through_editor(page, name):
     result = page.locator("#pd-group-results .result-item", has_text=re.compile("^" + re.escape(name) + "$"))
     result.wait_for(state="visible")
     result.click()
-    page.locator("#pd-group-add-btn").click()
     page.locator("#pd-group-chips .pd-group-chip", has_text=name).wait_for()
+    query = page.locator("#pd-group-search")
+    if query.input_value():
+        raise AssertionError("Picking a group should clear the search")
 
 
 def _person_group_chip_names(page):
@@ -656,6 +658,47 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
                 error for error in collector.console_errors if "409 (Conflict)" not in error
             ]
             page_b.close()
+
+    def test_profile_group_picker_adds_by_keyboard_and_excludes_selected_groups(self):
+        server, page, _collector = self._start_app(seed_fn=seed_person_profile_draft_library)
+        page.evaluate("id => { void prksNavigate('#/people/' + id); }", server.ids["person_a"])
+        page.locator(".person-profile__summary").first.wait_for()
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.locator("#prks-mobile-details-btn").click()
+        _open_focused_person_editor(page, server.ids["person_a"])
+        search = page.locator("#pd-group-search")
+        search.fill("Group")
+        results = page.locator("#pd-group-results.is-open")
+        results.get_by_role("option", name="Group Beta").wait_for()
+        self.assertEqual(results.get_by_role("option", name="Group Alpha").count(), 0)
+        # The old list must stop offering clicks before the next read resolves.
+        old_row_detached = search.evaluate("""el => {
+            const oldRow = document.querySelector('#pd-group-results .result-item');
+            el.value = 'Group Alpha';
+            el.dispatchEvent(new Event('input', {bubbles: true}));
+            oldRow.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}));
+            return !oldRow.isConnected;
+        }""")
+        self.assertTrue(old_row_detached)
+        results.get_by_text("Already added.").wait_for()
+        self.assertEqual(_person_group_chip_names(page), {"Group Alpha"})
+        search.fill("Group")
+        results.get_by_role("option", name="Group Beta").wait_for()
+        search.press("ArrowDown")
+        search.press("Enter")
+        self.assertEqual(_person_group_chip_names(page), {"Group Alpha", "Group Beta"})
+        self.assertEqual(search.input_value(), "")
+        self.assertTrue(search.evaluate("el => el.matches(':focus')"))
+        search.click()
+        results.get_by_role("option", name="Group Gamma").wait_for()
+        self.assertEqual(results.get_by_role("option", name="Group Beta").count(), 0)
+        search.press("Escape")
+        results.wait_for(state="hidden")
+        remove = page.locator("#pd-group-chips").get_by_role("button", name="Remove Group Beta")
+        self.assertGreaterEqual(remove.evaluate("el => el.offsetWidth"), 44)
+        remove.click()
+        results.get_by_role("option", name="Group Beta").wait_for()
+        self.assertEqual(_person_group_chip_names(page), {"Group Alpha"})
 
     def test_a_refocused_group_search_keeps_its_results_open(self):
         server, page, _collector = self._start_app(seed_fn=seed_person_profile_draft_library)
