@@ -352,6 +352,7 @@ body {
 
 .prks-btn:disabled,
 .prks-btn[disabled],
+.prks-btn[aria-disabled="true"],
 .inline-action-btn:disabled,
 .work-link-person-btn:disabled {
     opacity: 0.55;
@@ -12293,12 +12294,36 @@ button.tag-add-shell__icon:focus-visible {
     margin: var(--space-sm) 0;
 }
 
-.work-citation__heading {
+.work-citation__header {
     display: flex;
+    align-items: center;
     flex-wrap: wrap;
-    gap: var(--space-xs);
-    align-items: baseline;
+    gap: var(--space-sm);
+    width: 100%;
+}
+
+.work-citation__heading {
+    flex: 1 1 6rem;
+    min-width: 0;
     margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.work-citation__heading strong { display: block; }
+
+.work-citation__header .prks-btn {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .work-citation__header .prks-btn { min-height: 44px; }
+}
+
+.work-citation__copy[aria-disabled="true"]:hover {
+    background: var(--surface-muted);
+    border-color: var(--border);
 }
 
 .work-citation__style {
@@ -14736,7 +14761,7 @@ html.prks-force-mobile [data-prks-role="work-header-doc-type-slot"] {
     transition: var(--transition-interactive);
 }
 
-.prks-btn:not(:disabled):not([disabled]):active,
+.prks-btn:not(:disabled):not([disabled]):not([aria-disabled="true"]):active,
 .tab-btn:not(:disabled):not([disabled]):active,
 .tab-link:not(:disabled):not([disabled]):active,
 .close-btn:not(:disabled):not([disabled]):active,
