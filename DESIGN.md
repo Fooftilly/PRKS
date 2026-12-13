@@ -124,6 +124,8 @@ Person profile and Work metadata drafts are runtime-only TabContext state, never
 
 Work Edit metadata has one `Save changes` button in its sticky footer, beside Close. It saves every section that holds an unsaved edit, each section as its own transaction. Ctrl/Cmd+S and Ctrl/Cmd+Enter anywhere in the editor press it. A section whose fields differ from what the session last saved reads `Unsaved changes`, never `All changes synced`. A video's source URL keeps its own `Save video source`, because it replaces which video the file is.
 
+On group detail, show the parent once beside All groups. Each subgroup opens directly. The member count moves focus to the membership controls in the same pane without changing modes.
+
 Person Groups are classification entities. Group detail presents description, hierarchy, and membership as primary content. Metadata editing and membership management are separate modes; add/remove membership belongs in Members, while the normal right panel remains summary plus actions. A filtered Group tree is automatically expanded for hierarchy context and exposes no misleading collapse controls. Group-library live runtime belongs to its rendered root, never a `window` singleton.
 
 ---
