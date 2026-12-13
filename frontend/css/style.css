@@ -12293,12 +12293,31 @@ button.tag-add-shell__icon:focus-visible {
     margin: var(--space-sm) 0;
 }
 
-.work-citation__heading {
+.work-citation__header {
     display: flex;
+    align-items: center;
     flex-wrap: wrap;
-    gap: var(--space-xs);
-    align-items: baseline;
+    gap: var(--space-sm);
+    width: 100%;
+}
+
+.work-citation__heading {
+    flex: 1 1 6rem;
+    min-width: 0;
     margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.work-citation__heading strong { display: block; }
+
+.work-citation__header .prks-btn {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .work-citation__header .prks-btn { min-height: 44px; }
 }
 
 .work-citation__style {

@@ -13,6 +13,7 @@ vi.mock('../../api/citations', () => ({
 vi.mock('./engine', () => ({ formatCitations }))
 vi.mock('./export', () => ({ copyRichText: vi.fn(async () => {}) }))
 
+import { copyRichText } from './export'
 import { PrksApiError } from '../../api/http'
 import { bundledCatalogs } from '../../i18n/catalog'
 import { createI18nRuntime } from '../../i18n/runtime'
@@ -40,6 +41,36 @@ afterEach(() => {
 })
 
 describe('WorkCitation', () => {
+  it('offers a direct retry instead of copying a stale citation after a failed refresh', async () => {
+    const wrapper = mount(WorkCitation, { props: { workId: 'W-1', workStyle: '', revision: 'r1' } })
+    await flushPromises()
+    formatCitations.mockRejectedValueOnce(new Error('Unavailable'))
+    await wrapper.setProps({ revision: 'r2' })
+    await flushPromises()
+    expect(wrapper.find('[data-prks-role="work-citation-copy"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Cited in apa')
+    await wrapper.get('[data-prks-role="work-citation-retry"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-prks-role="work-citation-text"]').text()).toBe('Cited in apa')
+    expect(wrapper.get('[data-prks-role="work-citation-copy"]').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('ignores late clipboard feedback after switching Works', async () => {
+    let finish!: () => void
+    vi.mocked(copyRichText).mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve }))
+    const wrapper = mount(WorkCitation, { props: { workId: 'W-1', workStyle: '', revision: 'r1' } })
+    await flushPromises()
+    const copy = () => wrapper.get('[data-prks-role="work-citation-copy"]')
+    await copy().trigger('click')
+    await wrapper.setProps({ workId: 'W-2' })
+    await flushPromises()
+    finish()
+    await flushPromises()
+    expect(copy().text()).toBe('Copy citation')
+    wrapper.unmount()
+  })
+
   it('follows a Library style change while a Work without its own style stays mounted', async () => {
     const wrapper = mount(WorkCitation, { props: { workId: 'W-1', workStyle: '', revision: 'r1' } })
     await flushPromises()
