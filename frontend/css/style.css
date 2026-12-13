@@ -6413,6 +6413,8 @@ a.tag {
     border-radius: var(--radius-sm);
     background: var(--surface-muted);
     color: var(--text-secondary);
+    font-size: var(--text-xl);
+    line-height: 1;
     cursor: pointer;
 }
 

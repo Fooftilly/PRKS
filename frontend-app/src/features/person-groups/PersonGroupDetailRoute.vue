@@ -358,7 +358,7 @@ onUpdated(stampEditor)
                     :aria-label="t('personGroups.detail.removeNamed', { name: memberName(member) })"
                     :title="t('personGroups.detail.removeFromGroup')"
                   >
-                    <PrksIcon name="x" size="nav" />
+                    &times;
                   </button>
                   <div class="prks-people-list__body">
                     <a class="prks-people-list__link" :href="personHref(member.id)">

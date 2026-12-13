@@ -1580,6 +1580,21 @@ class PersonGroupPolishTests(_BrowserE2E):
         page.locator(".group-detail__section-head button", has_text="Manage members").wait_for()
         self.assertFalse(page.evaluate("() => window.prksGetFocusedTabContext().ui.personGroupMembersEditing"))
 
+    def test_group_member_remove_stays_visible_without_lucide(self):
+        server, page, _collector = self._start_app(seed_fn=seed_person_profile_draft_library)
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.evaluate("id => { void prksNavigate('#/people/groups/' + id); }", server.ids["group_alpha"])
+        toggle = page.locator("[data-prks-group-members-toggle]")
+        toggle.wait_for()
+        page.evaluate("() => { window.lucide = undefined; }")
+        toggle.click()
+        remove = page.locator("[data-remove-member]")
+        remove.wait_for(state="visible")
+        self.assertEqual(remove.inner_text().strip(), "×")
+        self.assertGreaterEqual(remove.evaluate("el => el.offsetWidth"), 44)
+        self.assertIn(page.locator(".group-detail__members .prks-people-list__title").inner_text(),
+                      remove.get_attribute("aria-label"))
+
     def test_group_member_keyboard_pick_needs_explicit_add(self):
         server, page, _collector = self._start_app(seed_fn=seed_person_profile_draft_library)
         page.set_viewport_size({"width": 320, "height": 720})
