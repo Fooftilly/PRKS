@@ -7756,6 +7756,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 
 .pdf-annotation-drawer__header {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-sm);
     flex-shrink: 0;
@@ -7797,7 +7798,8 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 }
 
 .pdf-annotation-drawer__title {
-    flex: 1;
+    flex: 1 1 6rem;
+    overflow-wrap: anywhere;
     min-width: 0;
     margin: 0;
     font-size: var(--text-md);
@@ -7853,12 +7855,21 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     }
 }
 
+/* A sheet covers the entire reader. The popup uses that same space,
+   matching the full-pane collision boundary in WorkPdfAnnotationPopup. */
+.document-view--work .work-pdf-pane[data-prks-annotation-drawer="sheet"] [data-prks-role="pdf-annotation-popup-host"] {
+    right: 0;
+}
+
 .pdf-annotation-popup {
     position: absolute;
     z-index: var(--z-dropdown);
     box-sizing: border-box;
-    width: min(20rem, 100%);
+    width: min(20rem, calc(100% - 16px));
     max-width: 100%;
+    max-height: calc(100% - 16px);
+    overflow: auto;
+    overflow-wrap: anywhere;
     padding: var(--space-sm);
     background: var(--surface);
     color: var(--text-primary);
@@ -7882,6 +7893,12 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 
 .pdf-annotation-popup__text {
     display: block;
+    padding: var(--space-sm);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface-muted);
+    color: var(--text-primary);
+    font: var(--text-sm)/1.4 var(--font-family);
     width: 100%;
     min-height: 4.5rem;
     margin-top: 4px;
@@ -7897,8 +7914,11 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 
 .pdf-annotation-popup__actions > button {
     flex: 1 1 8rem;
+    min-width: 0;
+    padding-inline: var(--space-sm);
     margin-top: 0;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .annotation-row {
@@ -7919,112 +7939,61 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 
 .annotation-row__header {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--space-sm);
-    margin-bottom: 4px;
-    min-width: 0;
+    gap: var(--space-xs);
+    margin-bottom: var(--space-xs);
+}
+
+.annotation-row__header .prks-btn,
+.pdf-annotation-drawer__header .prks-btn {
+    min-height: var(--control-height-md);
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .annotation-row__page-jump {
     flex: 1 1 auto;
-    min-width: 0;
-    text-align: left;
-    background: transparent;
-    border: none;
-    padding: 0;
-    margin: 0;
-    font-size: 0.7rem;
-    color: var(--accent);
-    font-weight: 600;
-    font-family: inherit;
-    cursor: pointer;
-    transition: var(--transition);
-}
-
-.annotation-row__page-jump:hover,
-.annotation-row__page-jump:focus-visible {
-    color: var(--text-primary);
+    min-width: 44px;
+    min-height: var(--control-height-md);
+    color: var(--text-secondary);
     text-decoration: underline;
-    outline: none;
+    text-underline-offset: 0.2em;
+    font-size: var(--text-sm);
+    font-weight: 600;
 }
 
 .annotation-row__jump {
     width: 100%;
-    text-align: left;
+    color: inherit;
+    overflow-wrap: anywhere;
+}
+
+.annotation-row__page-jump,
+.annotation-row__jump {
     background: transparent;
     border: none;
     padding: 0;
-    color: inherit;
-    cursor: pointer;
+    text-align: start;
     font-family: inherit;
-}
-
-.annotation-row__edit-comment,
-.annotation-row__delete {
-    flex: 0 0 auto;
-    width: auto;
-    max-width: 50%;
-    margin-top: 0;
-    padding: 2px 6px;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border);
-    background: transparent;
-    color: var(--text-tertiary);
-    font-size: 0.65rem;
-    font-weight: 700;
-    letter-spacing: 0.01em;
-    line-height: 1.2;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
     cursor: pointer;
-    transition: var(--transition);
 }
 
-.annotation-row__copy-link {
-    flex: 0 0 auto;
-    width: auto;
-    max-width: 50%;
-    margin-top: 0;
-    padding: 2px 6px;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border);
-    background: transparent;
-    color: var(--text-tertiary);
-    font-size: 0.65rem;
-    font-weight: 700;
-    letter-spacing: 0.01em;
-    line-height: 1.2;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    cursor: pointer;
-    transition: var(--transition);
-    display: none;
-}
+.annotation-row__page-jump:hover { color: var(--text-primary); }
 
-.annotation-row:hover .annotation-row__copy-link,
-.annotation-row:focus-visible .annotation-row__copy-link {
-    display: inline-flex;
-}
-
-.annotation-row__edit-comment:hover,
-.annotation-row__edit-comment:focus-visible,
-.annotation-row__delete:hover,
-.annotation-row__delete:focus-visible {
-    border-color: var(--accent);
-    color: var(--text-secondary);
+.annotation-row__page-jump:focus-visible,
+.annotation-row__jump:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 1px;
 }
 
-.annotation-row__copy-link:hover,
-.annotation-row__copy-link:focus-visible {
-    border-color: var(--accent);
-    color: var(--text-secondary);
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 1px;
+@media (max-width: 900px), (any-pointer: coarse) {
+    .pdf-annotation-popup__actions > button,
+    .annotation-row__header .prks-btn,
+    .pdf-annotation-drawer__header .prks-btn,
+    .annotation-row__page-jump,
+    .annotation-row__jump { min-height: 44px; }
 }
 
 .annotation-row__comment {
@@ -8044,7 +8013,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     background: var(--surface);
     border-color: var(--accent);
     outline: 2px solid var(--focus-ring);
-    outline-offset: 0;
+    outline-offset: -2px;
 }
 
 /* Person links row reuses label styling (see pdf-person-anchor-row in works-pdf.js). */

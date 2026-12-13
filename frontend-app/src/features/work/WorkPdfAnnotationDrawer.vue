@@ -296,6 +296,7 @@ onBeforeUnmount(() => {
       <h3 class="pdf-annotation-drawer__title">{{ t('work.annotations.heading') }}</h3>
       <PrksButton
         size="sm"
+        :icon="actuallyPinned() ? 'pin-off' : 'pin'"
         :aria-pressed="actuallyPinned() ? 'true' : 'false'"
         :disabled="!actuallyPinned() && !state.pinEnabled"
         :title="actuallyPinned() ? t('work.annotations.unpinTitle') : (state.pinEnabled ? t('work.annotations.pinTitle') : t('work.annotations.pinNarrow'))"
@@ -306,10 +307,10 @@ onBeforeUnmount(() => {
       <PrksButton
         ref="closeRef"
         size="sm"
+        icon="x"
+        :compact-label="t('common.action.close')"
         @click="onClose(ticket())"
-      >
-        {{ t('common.action.close') }}
-      </PrksButton>
+      />
     </header>
     <div class="annotation-list-status">{{ state.status }}</div>
     <div class="pdf-annotation-drawer__list annotation-fallback-list" role="list">
@@ -327,18 +328,26 @@ onBeforeUnmount(() => {
           <button type="button" class="annotation-row__page-jump" @click="onJump(item.id, ticket())">
             {{ item.pageLabel }}
           </button>
-          <button
-            type="button"
+          <PrksButton
+            size="sm"
             class="annotation-row__copy-link"
             :title="t('work.annotations.copyLinkTitle')"
+            aria-live="polite"
             @click="copyLink($event, item.id)"
-          >{{ t('work.annotations.copyLink') }}</button>
-          <button type="button" class="annotation-row__edit-comment" @click="onEdit(item.id, ticket())">
-            {{ t('work.annotations.editComment') }}
-          </button>
-          <button type="button" class="annotation-row__delete" @click="deleteAnnotation($event, item.id)">
-            {{ t('work.annotations.delete') }}
-          </button>
+          >{{ t('work.annotations.copyLink') }}</PrksButton>
+          <PrksButton
+            class="annotation-row__edit-comment"
+            icon="message-square"
+            :compact-label="t('work.annotations.editComment')"
+            @click="onEdit(item.id, ticket())"
+          />
+          <PrksButton
+            class="annotation-row__delete"
+            variant="quiet-danger"
+            icon="trash"
+            :compact-label="t('work.annotations.delete')"
+            @click="deleteAnnotation($event, item.id)"
+          />
         </div>
         <button type="button" class="annotation-row__jump" @click="onJump(item.id, ticket())">
           <span class="annotation-row__text">{{ item.text }}</span>
