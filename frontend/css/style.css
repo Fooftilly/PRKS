@@ -9737,7 +9737,11 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     display: inline-flex;
     color: var(--accent);
 }
-.modal--create-record .modal-header .close-btn { flex: none; }
+.modal--create-record .modal-header .close-btn {
+    flex: none;
+    width: 44px;
+    height: 44px;
+}
 .modal--create-record .modal-helper { margin: 0; }
 .modal--create-record .form-grid-2 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -9756,7 +9760,10 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     outline-offset: 2px;
 }
 .modal--create-record :is(input, textarea, button) { scroll-margin-block: var(--space-sm); }
-.modal--create-record .prks-btn--primary { white-space: normal; }
+.modal--create-record .prks-btn--primary {
+    min-height: 44px;
+    white-space: normal;
+}
 @media (max-width: 640px) {
     .modal--create-record { max-width: 95vw; }
     .modal--create-record .modal-header { padding: var(--space-xs) var(--space-md); }
@@ -9768,8 +9775,6 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     }
 }
 @media (max-width: 900px), (any-pointer: coarse) {
-    .modal--create-record .close-btn { width: 44px; height: 44px; }
-    .modal--create-record .prks-btn--primary,
     .modal--create-record input { min-height: 44px; }
 }
 

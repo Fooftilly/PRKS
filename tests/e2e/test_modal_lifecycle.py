@@ -133,6 +133,10 @@ class ModalLifecycleTests(unittest.TestCase):
 
         self._open_menu_action(page, "new-folder")
         _wait_baseline(page, "folder-modal")
+        # The shared creation controls keep their target size on desktop too.
+        for selector in ("#folder-modal .close-btn", "#save-folder-btn"):
+            size = page.locator(selector).evaluate("el => Math.min(el.offsetWidth, el.offsetHeight)")
+            self.assertGreaterEqual(size, 44, selector)
         page.locator("#folder-description").press("Tab")
         # Leave room for the complete focus outline, including below the last control.
         self.assertTrue(page.locator("#save-folder-btn").evaluate("""button => {
