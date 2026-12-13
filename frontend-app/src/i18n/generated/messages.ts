@@ -527,16 +527,18 @@ export interface MessageParams {
   'createForms.tags.search': never
   'createForms.template.apply': never
   'createForms.template.applying': never
+  'createForms.template.back': never
   'createForms.template.bothCopied': never
   'createForms.template.bothCopyFailed': never
   'createForms.template.copyBoth': never
   'createForms.template.copyGuide': never
+  'createForms.template.editor': never
   'createForms.template.field': never
   'createForms.template.fieldMissing': { field: string | number }
+  'createForms.template.guide': never
   'createForms.template.guideCopied': never
   'createForms.template.guideCopyFailed': never
   'createForms.template.guideIntro': never
-  'createForms.template.howTo': never
   'createForms.template.intro': never
   'createForms.template.invalidJson': never
   'createForms.template.loaded': never
@@ -545,6 +547,7 @@ export interface MessageParams {
   'createForms.template.notString': { field: string | number }
   'createForms.template.placeholder': never
   'createForms.template.reload': never
+  'createForms.template.reloadHint': never
   'createForms.template.rule.about': never
   'createForms.template.rule.aliases': never
   'createForms.template.rule.dates': never
@@ -556,6 +559,7 @@ export interface MessageParams {
   'createForms.template.rule.names': never
   'createForms.template.rule.strings': never
   'createForms.template.unknownFields': { fields: string | number }
+  'createForms.template.view': never
   'createForms.title.newFile': never
   'createForms.title.newFolder': never
   'createForms.title.newGroup': never

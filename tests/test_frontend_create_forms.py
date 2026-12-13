@@ -19,7 +19,7 @@ class CreateFormVueContractTests(unittest.TestCase):
         ("saved-view-modal", ":title"),
         ("group-modal", "New people group"),
         ("person-modal", "New person"),
-        ("person-template-modal", "Edit Profile Using Template"),
+        ("person-template-modal", "Profile template"),
         ("role-modal", "Link Person to Work"),
     )
 
@@ -191,7 +191,7 @@ class CreateFormVueContractTests(unittest.TestCase):
         self.assertIn('id="save-role-btn"', with_english((FORMS / "RoleLinkForm.vue").read_text(encoding="utf-8")))
 
     def test_person_template_body_is_vue(self):
-        """Edit Profile Using Template is the Vue form's (#1036)."""
+        """Profile template is the Vue form's (#1036)."""
         index = INDEX.read_text(encoding="utf-8")
         shell = index
         self.assertNotIn('id="person-template-modal"', index)
@@ -230,7 +230,7 @@ class CreateFormVueContractTests(unittest.TestCase):
             self.assertNotIn(banned, form, banned)
             self.assertNotIn(banned, template, banned)
         host = with_english((FORMS / "CreateFormsHost.vue").read_text(encoding="utf-8"))
-        self.assertIn('<ModalDialog id="person-template-modal" title="Edit Profile Using Template">', host)
+        self.assertIn('<ModalDialog id="person-template-modal" dialog-class="modal--create-record" title-icon="file-text" title="Profile template">', host)
         ui = UI.read_text(encoding="utf-8")
         confirm = ui[ui.index("const PRKS_MODAL_UNSAVED_CONFIRM_IDS") : ui.index("]);", ui.index("const PRKS_MODAL_UNSAVED_CONFIRM_IDS"))]
         self.assertNotIn("person-template-modal", confirm)

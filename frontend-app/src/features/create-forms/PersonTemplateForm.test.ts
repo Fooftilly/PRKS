@@ -1,6 +1,7 @@
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import PrksButton from '../../components/PrksButton.vue'
 import PersonTemplateForm from './PersonTemplateForm.vue'
 import { PERSON_TEMPLATE_FIELDS, personTemplateHelpText } from './person-template/template'
 
@@ -82,7 +83,8 @@ afterEach(() => {
   wrapper = null
   document.body.innerHTML = ''
   for (const key of KEYS) delete stubs()[key]
-  vi.useRealTimers()  // The copy tests define these on the instances; drop them so the
+  vi.useRealTimers()
+  // The copy tests define these on the instances; drop them so the
   // jsdom originals (none) come back for the next test.
   delete (navigator as unknown as { clipboard?: unknown }).clipboard
   delete (document as unknown as { execCommand?: unknown }).execCommand
@@ -107,11 +109,32 @@ describe('Edit Profile Using Template form', () => {
     expect(stubs().openPersonProfileTemplateModal).toBeUndefined()
   })
 
+  it('retains the draft in the guide and starts fresh for the next profile', async () => {
+    stubs().openPersonProfileTemplateModal?.()
+    await nextTick()
+    const choose = (view: string) => wrapper!.get(`input[value="${view}"]`).setValue(true)
+    await typeTemplate('unfinished')
+    await choose('guide')
+    expect(wrapper!.findAll('.prks-guide-list li')).toHaveLength(10)
+    expect(wrapper!.get('textarea').isVisible()).toBe(false)
+    expect(button('Apply template')).toBeUndefined()
+    button('Back to JSON').click()
+    await flush()
+    expect(document.activeElement).toBe(area())
+    expect(area().value).toBe('unfinished')
+    await choose('guide')
+    person = { ...SIMONE, first_name: 'André' }
+    stubs().openPersonProfileTemplateModal?.()
+    await nextTick()
+    expect(wrapper!.get('textarea').isVisible()).toBe(true)
+    expect(JSON.parse(area().value).first_name).toBe('André')
+  })
+
   it('reloads from the profile and says so', async () => {
     stubs().openPersonProfileTemplateModal?.()
     await typeTemplate('scratch')
     person = { ...SIMONE, aliases: 'S. Weil' }
-    button('Reload template from profile').click()
+    button('Reload').click()
     await nextTick()
     expect(JSON.parse(area().value).aliases).toBe('S. Weil')
     expect(feedback().textContent).toBe('Template loaded from current profile values.')
@@ -172,22 +195,26 @@ describe('Edit Profile Using Template form', () => {
     await nextTick()
     const guide = document.querySelector<HTMLButtonElement>('[data-prks-copy="guide"]')!
     const both = document.querySelector<HTMLButtonElement>('[data-prks-copy="both"]')!
-    expect(guide.getAttribute('aria-label')).toBe('Copy template field guide')
+    expect(guide.textContent?.trim()).toBe('Copy guide')
     guide.click()
     await flush()
     expect(writeText).toHaveBeenLastCalledWith(personTemplateHelpText())
     expect(feedback().textContent).toBe('Template field guide copied.')
-    expect(guide.getAttribute('aria-label')).toBe('Copied')
-    expect(guide.classList.contains('inline-action-btn--copied')).toBe(true)
+    const icon = (kind: string) => wrapper!.findAllComponents(PrksButton)
+      .find((b) => b.attributes('data-prks-copy') === kind)?.props('icon')
+    expect(icon('guide')).toBe('check')
+    await typeTemplate('  {"first_name":"Edited"}  ')
+    await wrapper!.get('input[value="guide"]').setValue(true)
     both.click()
     await flush()
     expect(writeText).toHaveBeenLastCalledWith(`${area().value.trim()}\n\n${personTemplateHelpText()}`)
     expect(feedback().textContent).toBe('Template + field guide copied.')
-    expect(guide.getAttribute('aria-label')).toBe('Copy template field guide')
+    expect(icon('guide')).toBe('copy')
+    expect(icon('both')).toBe('check')
     vi.advanceTimersByTime(1500)
     await nextTick()
-    expect(both.getAttribute('aria-label')).toBe('Copy template and field guide')
-    expect(both.classList.contains('inline-action-btn--copied')).toBe(false)
+    expect(both.textContent?.trim()).toBe('Copy JSON + guide')
+    expect(icon('both')).toBe('copy')
   })
 
   it('reports a failed copy', async () => {
@@ -198,7 +225,9 @@ describe('Edit Profile Using Template form', () => {
     await flush()
     expect(feedback().textContent).toBe('Could not copy guide. Copy manually.')
     expect(feedback().classList.contains('prks-inline-message--error')).toBe(true)
-    expect(document.querySelector('[data-prks-copy="guide"]')!.getAttribute('aria-label')).toBe('Copy failed')
+    expect(feedback().getAttribute('role')).toBe('alert')
+    await typeTemplate('updated')
+    expect(feedback().textContent).toBe('')
   })
 
   it('focuses the template field', () => {
