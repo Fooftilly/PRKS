@@ -341,8 +341,8 @@ class DurablePersonGroupTests(unittest.TestCase):
         self.detail(page, child)
         self.open_editor(page)
         page.evaluate("""id => {
-            document.getElementById('gd-parent-id').value = id;
-            document.getElementById('gd-parent-search').value = 'Taken Group';
+            document.querySelector('[data-gd-parent-id]').value = id;
+            document.querySelector('[data-gd-parent-search]').value = 'Taken Group';
         }""", group)
         self.save_editor(page)
         wait_for_async(

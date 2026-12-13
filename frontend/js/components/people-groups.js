@@ -278,13 +278,13 @@ function prksBindGroupSearchComboboxElements(input, results, { hidden, excludedI
         input.onclick = () => {
             if (reopenOnClick) refresh();
         };
-        input.onkeydown = (event) => {
-            if (event.key === 'Escape') {
-                request++;
-                reopenOnClick = true;
-            }
-        };
     }
+    input.onkeydown = (event) => {
+        if (event.key === 'Escape') {
+            request++;
+            reopenOnClick = true;
+        }
+    };
     input.onblur = () => {
         request++;
         setTimeout(() => {
@@ -508,13 +508,14 @@ function renderPersonGroupSummarySidebarHtml(g, notice) {
     const nSub = Array.isArray(g.children) ? g.children.length : 0;
     const shown = notice && String(notice.groupId) === String(g.id) ? notice : null;
     return `
-        <div class="group-sidebar-pane">
+        <div class="group-sidebar-pane group-sidebar-summary">
             <p class="saved-view-detail__kicker">${escapeHtmlGroup(prksI18n.t('personGroups.index.fallbackName'))}</p>
+            <strong class="group-sidebar__name">${escapeHtmlGroup(g.name || '')}</strong>
             <ul class="person-sidebar__stats">
                 <li>${escapeHtmlGroup(prksI18n.t('personGroups.index.members', { count: nMem }))}</li>
                 <li>${escapeHtmlGroup(prksI18n.t('personGroups.index.subgroups', { count: nSub }))}</li>
             </ul>
-            <button type="button" class="prks-btn prks-btn--primary group-sidebar__primary-btn" data-prks-role="group-mutation-control" data-prks-action="person-group-edit">${escapeHtmlGroup(prksI18n.t('personGroups.detail.edit'))}</button>
+            <button type="button" class="prks-btn prks-btn--primary group-sidebar__primary-btn" data-prks-role="group-mutation-control" data-prks-action="person-group-edit">${typeof prksIcon === 'function' ? prksIcon('pencil', { size: 'sm' }) : ''}${escapeHtmlGroup(prksI18n.t('personGroups.detail.edit'))}</button>
             <div class="prks-edit-status" aria-live="polite" data-prks-group-edit-notice="${prksEscapeHtml(String(g.id))}">${prksPersonGroupEditNoticeHtml(shown)}</div>
             <p class="route-sidebar__action"><a href="#/people/groups" class="route-sidebar__link">${escapeHtmlGroup(prksI18n.t('personGroups.detail.all'))}</a></p>
         </div>`;
@@ -629,6 +630,23 @@ function openPersonGroupEdit(owner) {
     }
     prksRefreshPersonGroupMain(ctx);
     if (typeof updatePanelContent === 'function') updatePanelContent('details');
+    // The metadata editor lives in the page, underneath the mobile drawer.
+    if (typeof prksIsSmallScreen === 'function' && prksIsSmallScreen() &&
+        ctx === prksFocusedPersonGroupContext() && document.body.classList.contains('prks-right-panel-open')) {
+        const session = ctx.ui.personGroupEditSession;
+        const generation = ctx.generation;
+        const opener = document.activeElement;
+        prksToggleRightPanelOverlay(false);
+        requestAnimationFrame(() => {
+            if (ctx !== prksFocusedPersonGroupContext() || generation !== ctx.generation ||
+                !prksPersonGroupEditSessionStill(ctx, g.id, session) || prksAnyModalOpen()) return;
+            if (document.body.classList.contains('prks-right-panel-open')) return;
+            if (document.activeElement !== document.body && document.activeElement !== opener) return;
+            const name = ctx.root?.querySelector('#gd-name');
+            name?.scrollIntoView({ block: 'center' });
+            name?.focus({ preventScroll: true });
+        });
+    }
 }
 
 function closePersonGroupEdit(owner) {
@@ -790,17 +808,14 @@ async function prksBindPersonGroupParentSearch(editor, group, ownerCtx) {
     const live = () => editor.isConnected && ownerCtx.ui && ownerCtx.ui.personGroupEditing &&
         prksPersonGroupRouteStill(ownerCtx, group.id);
     prksBindGroupSearchComboboxElements(
-        editor.querySelector('#gd-parent-search'),
-        editor.querySelector('#gd-parent-results'),
-        { hidden: editor.querySelector('#gd-parent-id'), excludedIds: () => descendants, isLive: live }
+        editor.querySelector('[data-gd-parent-search]'),
+        editor.querySelector('[data-gd-parent-results]'),
+        { hidden: editor.querySelector('[data-gd-parent-id]'), excludedIds: () => descendants, isLive: live }
     );
-    const searchEl = editor.querySelector('#gd-parent-search');
-    const hidEl = editor.querySelector('#gd-parent-id');
-    if (group.parent && searchEl && hidEl && !searchEl.value && !hidEl.value) {
-        hidEl.value = group.parent.id;
-        const prow = all.find((x) => x.id === group.parent.id);
-        searchEl.value = prow ? prksGroupRowLabel(prow, all) : group.parent.name;
-    }
+    const searchEl = editor.querySelector('[data-gd-parent-search]');
+    // Vue already populated the baseline. Never restore the old parent over
+    // a clear or an edit made while the catalogue was loading.
+    if (searchEl && document.activeElement === searchEl) searchEl.onfocus();
 }
 
 function prksBindPersonGroupDetailChrome(ownerCtx) {
