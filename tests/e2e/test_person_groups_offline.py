@@ -366,7 +366,7 @@ class PersonGroupsOfflineTests(unittest.TestCase):
         page.wait_for_selector('.group-sidebar-pane--edit')
         page.evaluate('closePersonGroupEdit()')
         page.evaluate('prksTogglePersonGroupMembersEdit()')
-        page.wait_for_selector('#group-add-member-btn')
+        page.wait_for_selector('[data-group-add-member-btn]')
         for button in page.locator('[data-prks-role="group-mutation-control"]').all():
             self.assertFalse(button.is_disabled())
 
@@ -445,17 +445,17 @@ class PersonGroupsOfflineTests(unittest.TestCase):
         self.detail(page, server.ids['person_group'])
         o._wait_content_contains(page, 'Group description')
         page.evaluate('prksTogglePersonGroupMembersEdit()')
-        page.wait_for_function("() => !!document.querySelector('#group-add-member-btn')?.onclick")
-        page.locator('#group-add-member-search').fill('Unsaved search')
+        page.wait_for_function("() => !!document.querySelector('[data-group-add-member-btn]')?.onclick")
+        page.locator('[data-group-add-member-search]').fill('Unsaved search')
         self.offline(page, context)
-        for selector in ('#group-add-member-search', '#group-add-member-btn',
+        for selector in ('[data-group-add-member-search]', '[data-group-add-member-btn]',
                          '[data-remove-member]'):
             self.assertFalse(page.locator(selector).first.is_disabled(), selector)
         o._wait_content_contains(page, o.PERSON_DISPLAY)
-        self.assertEqual(page.locator('#group-add-member-search').input_value(),
+        self.assertEqual(page.locator('[data-group-add-member-search]').input_value(),
                          'Unsaved search')
         page.locator('[data-prks-group-members-toggle]').click()
-        self.assertEqual(page.locator('#group-add-member-btn').count(), 0)
+        self.assertEqual(page.locator('[data-group-add-member-btn]').count(), 0)
 
     def test_a_save_after_a_disconnect_records_an_intent_and_sends_no_patch(self):
         server, page, context = self.start()
@@ -660,7 +660,7 @@ class PersonGroupsOfflineTests(unittest.TestCase):
         page.evaluate("id => { void prksReadPersonGroupState(id); }", gid)
         o._wait_entity_cached(page, 'person-group-state', gid)
         page.evaluate('prksTogglePersonGroupMembersEdit()')
-        page.wait_for_function("() => !!document.querySelector('#group-add-member-btn')?.onclick")
+        page.wait_for_function("() => !!document.querySelector('[data-group-add-member-btn]')?.onclick")
         page.locator('[data-remove-member]').first.click()
         page.locator('#prks-modal-confirm:not(.hidden)').wait_for()
         self.offline(page, context)
@@ -681,12 +681,12 @@ class PersonGroupsOfflineTests(unittest.TestCase):
         page.evaluate("id => { void prksReadPersonGroupState(id); }", gid)
         o._wait_entity_cached(page, 'person-group-state', gid)
         page.evaluate('prksTogglePersonGroupMembersEdit()')
-        page.wait_for_function("() => !!document.querySelector('#group-add-member-btn')?.onclick")
-        page.evaluate("pid => { document.getElementById('group-add-member-id').value = pid; }",
+        page.wait_for_function("() => !!document.querySelector('[data-group-add-member-btn]')?.onclick")
+        page.evaluate("pid => { document.querySelector('[data-group-add-member-id]').value = pid; }",
                       server.ids['person_b'])
         self.offline(page, context)
         seen = self.watch(page, ('POST',))
-        page.locator('#group-add-member-btn').click()
+        page.locator('[data-group-add-member-btn]').click()
         wait_for_async(
             page,
             "() => prksSync.store.listOperations().then(rows => rows.some("

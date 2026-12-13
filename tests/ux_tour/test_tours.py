@@ -1029,18 +1029,18 @@ class PeopleGroupsTourTest(_UXTour):
 
             tour.step("Manage members: add and remove")
             page.locator(".group-detail__section-head button", has_text="Manage members").click()
-            page.locator("#group-add-member-search").wait_for()
+            page.locator("[data-group-add-member-search]").wait_for()
             tour.checkpoint(page, "manage-members")
-            page.locator("#group-add-member-search").fill(PERSON2_DISPLAY)
-            page.locator("#group-add-member-results .result-item--person-pick").first.click()
-            page.locator("#group-add-member-btn").click()
+            page.locator("[data-group-add-member-search]").fill(PERSON2_DISPLAY)
+            page.locator("[data-group-add-member-results] .result-item--person-pick").first.click()
+            page.locator("[data-group-add-member-btn]").click()
             page.locator(".prks-people-list__title", has_text=PERSON2_DISPLAY).wait_for()
             page.locator("[data-remove-member]").first.click()
             confirm = page.locator("#prks-modal-confirm")
             if confirm.is_visible():
                 page.locator("#prks-modal-confirm-ok").click()
             page.locator(".group-detail__section-head button", has_text="Done").click()
-            self.assertEqual(page.locator("#group-add-member-search").count(), 0)
+            self.assertEqual(page.locator("[data-group-add-member-search]").count(), 0)
 
             tour.step("Open the subgroup")
             page.locator(".route-sidebar__link, a", has_text=GROUP_CHILD_NAME).first.click()

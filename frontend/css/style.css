@@ -6241,10 +6241,6 @@ a.tag {
     background: var(--surface-muted);
 }
 
-.prks-people-list__row--removable .prks-people-list__body {
-    padding-right: 36px;
-}
-
 .prks-people-list__toggle-spacer {
     width: 28px;
     height: 28px;
@@ -6394,17 +6390,24 @@ a.tag {
     }
 }
 
+.group-detail__members .prks-people-list__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: var(--space-xs) var(--space-sm);
+}
+.group-detail__members .prks-people-list__body { grid-column: 1; }
+.group-detail__members .prks-people-list__link {
+    align-items: center;
+    min-height: var(--control-height-md);
+    padding-inline: var(--space-xs);
+}
 .prks-people-list__remove {
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    z-index: 2;
+    grid-area: 1 / 2;
     display: none;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    height: 28px;
-    margin: 0;
+    width: var(--control-height-md);
+    height: var(--control-height-md);
     padding: 0;
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
@@ -6413,11 +6416,9 @@ a.tag {
     font-size: var(--text-xl);
     line-height: 1;
     cursor: pointer;
-    font-family: inherit;
-    transition: var(--transition);
 }
 
-.document-view--group-detail.is-group-members-editing .prks-people-list__remove {
+.document-view--group-detail.is-group-members-editing .group-detail__members .prks-people-list__remove {
     display: inline-flex;
 }
 
@@ -10752,15 +10753,52 @@ textarea[data-prks-autosize="1"] {
 
 .group-detail__section-head {
     display: flex;
-    align-items: baseline;
+    align-items: center;
+    flex-wrap: wrap;
     gap: var(--space-sm);
     margin-bottom: var(--space-sm);
 }
-
 .group-detail__section-head h3 { margin: 0; }
-.group-detail__count { color: var(--text-tertiary); font-size: var(--text-sm); margin-right: auto; }
-.group-detail__member-add { margin: 0 0 var(--space-md); }
-.group-detail__member-add .prks-btn { margin-top: var(--space-sm); }
+.group-detail__count { color: var(--text-secondary); font-size: var(--text-sm); margin-right: auto; }
+.group-detail__member-add {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) fit-content(40%);
+    align-items: start;
+    gap: var(--space-sm);
+    margin-bottom: var(--space-md);
+}
+.group-detail__members .prks-btn {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding-inline: var(--space-sm);
+}
+.group-detail__member-add .tag-add-shell__field {
+    min-height: calc(var(--control-height-md) - 2px);
+    padding-inline: var(--space-sm);
+}
+.group-detail__member-add .tag-add-shell__input {
+    scroll-margin-block-end: clamp(var(--space-md), 100dvh - 16rem, 220px);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    min-height: calc(var(--control-height-md) - 2px);
+    outline: none;
+}
+.group-detail__member-add .tag-add-shell:focus-within {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+.group-detail__member-add .result-item { white-space: normal; overflow-wrap: anywhere; }
+.group-detail__member-add .combobox-results.combobox-results--tag-panel.is-open {
+    max-height: min(200px, 45dvh);
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+    .group-detail__members .prks-people-list__link,
+    .group-detail__members .prks-btn,
+    .group-detail__member-add .result-item { min-height: 44px; }
+    .group-detail__member-add .tag-add-shell__input { min-height: 42px; }
+    .group-detail__members .prks-people-list__remove { width: 44px; height: 44px; }
+}
 .combobox-results.combobox-results--elevated {
     z-index: 50;
 }

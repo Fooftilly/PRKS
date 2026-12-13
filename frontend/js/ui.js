@@ -6456,10 +6456,11 @@ function prksShowInlineComboboxResults(input, results) {
 }
 
 function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOptions = {}) {
-    const input = document.getElementById(inputId);
-    const results = document.getElementById(resultsId);
-    const hidden = document.getElementById(hiddenId);
-    if (!input || !results) return;
+    const lookup = comboboxOptions.lookup || ((id) => document.getElementById(id));
+    const input = lookup(inputId);
+    const results = lookup(resultsId);
+    const hidden = lookup(hiddenId);
+    if (!input || !results || !hidden) return;
 
     const excludePersonIds =
         comboboxOptions.excludePersonIds instanceof Set ? comboboxOptions.excludePersonIds : null;
@@ -6495,19 +6496,19 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
         const hostWorkInputId = comboboxOptions.hostWorkInputId;
         const hostWorkEl = hostWorkInputId ? document.getElementById(hostWorkInputId) : null;
         const hostWorkId = hostWorkEl && hostWorkEl.value ? String(hostWorkEl.value).trim() : '';
-        const filtered = data.filter(item => {
-            if (type === 'person' && excludePersonIds && excludePersonIds.has(String(item.id))) {
-                return false;
-            }
-            if (type === 'work' && hostWorkId && String(item.id) === hostWorkId) {
-                return false;
-            }
+        // Bound suggestions on focus. A typed query always searches the whole catalogue.
+        const limit = type === 'person' && !val.trim() ? comboboxOptions.initialPersonLimit : null;
+        const filtered = [];
+        for (const item of data) {
             if (type === 'person') {
-                return personMatchesComboboxQuery(item, val);
+                if (excludePersonIds?.has(String(item.id)) || !personMatchesComboboxQuery(item, val)) continue;
+            } else {
+                if (type === 'work' && hostWorkId && String(item.id) === hostWorkId) continue;
+                if (!(item.title || '').toLowerCase().includes(val)) continue;
             }
-            const label = item.title || '';
-            return label.toLowerCase().includes(val);
-        });
+            filtered.push(item);
+            if (limit && filtered.length >= limit) break;
+        }
 
         results.innerHTML = '';
         if (type === 'person' && valRaw.trim() && typeof comboboxOptions.onQuickCreate === 'function') {
@@ -6528,9 +6529,10 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
                 data.length > 0 &&
                 data.every((item) => excludePersonIds.has(String(item.id)));
             if (results.childElementCount === 0) {
-                results.innerHTML = `<div class="result-item no-results">${
-                    allExcluded ? 'Everyone is already in this group.' : 'No results found'
-                }</div>`;
+                const empty = document.createElement('div');
+                empty.className = 'result-item no-results';
+                empty.textContent = allExcluded ? prksI18n.t('personGroups.detail.allMembers') : prksI18n.t('common.noResults');
+                results.appendChild(empty);
             }
         } else {
             filtered.forEach(item => {

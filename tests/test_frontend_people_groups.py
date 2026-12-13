@@ -81,7 +81,7 @@ const owner = {
   ui: { personGroupMembersEditing: true },
   isCurrent: (generation) => generation === owner.generation,
   getEntity: () => group,
-  query: (selector) => selector === '#group-add-member-search' ? input : null,
+  query: (selector) => selector === '[data-group-add-member-search]' ? input : null,
 };
 const context = {
   allPersons: stale,

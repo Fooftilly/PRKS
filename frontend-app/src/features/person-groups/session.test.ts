@@ -69,6 +69,41 @@ function typeSearch(input: HTMLInputElement, value: string): void {
 }
 
 describe('Person Groups session', () => {
+  it('keeps each member picker label, list and active option in its own pane', async () => {
+    const nodeModule = 'node:module'
+    const { createRequire } = (await import(/* @vite-ignore */ nodeModule)) as {
+      createRequire: (url: string) => (id: string) => unknown
+    }
+    createRequire(import.meta.url)('../../../../frontend/js/combobox-keys.js')
+
+    const panes = [host(), host()]
+    const names = ['Ada Alpha', 'Bea Beta']
+    for (const [index, pane] of panes.entries()) {
+      const id = 'G' + index
+      const group = { id, name: id, parent: null, description: '', children: [], members: [] }
+      presentPersonGroupDetail({ owner: owner('tab-' + index), host: pane, group, membersEditing: true, generation: 1 })
+    }
+    await flushView()
+    for (const [index, pane] of panes.entries()) {
+      const list = pane.querySelector<HTMLElement>('[role="listbox"]')!
+      const row = document.createElement('div')
+      row.className = 'result-item'
+      row.textContent = names[index]
+      list.append(row)
+      list.classList.remove('hidden')
+      list.classList.add('is-open')
+    }
+    await flushView()
+    for (const [index, pane] of panes.entries()) {
+      const input = pane.querySelector<HTMLInputElement>('[role="combobox"]')!
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+      const active = document.getElementById(input.getAttribute('aria-activedescendant')!)
+      expect(active?.textContent).toBe(names[index])
+      expect(document.getElementById(input.getAttribute('aria-controls')!)).toBe(pane.querySelector('[role="listbox"]'))
+      expect(pane.querySelector('label')?.control).toBe(input)
+    }
+  })
+
   it('keeps hierarchy links and the member shortcut in the owning pane', async () => {
     const main = host()
     const side = host()
@@ -82,7 +117,7 @@ describe('Person Groups session', () => {
     expect(side.querySelector('a[href="#/people/groups/G2"]')?.textContent).toContain('Child Branch')
     side.querySelector<HTMLButtonElement>('.group-detail__jump')!.click()
     expect(document.activeElement).toBe(side.querySelector('[data-prks-group-members-toggle]'))
-    expect(side.querySelector('#group-add-member-search')).toBeNull()
+    expect(side.querySelector('[data-group-add-member-search]')).toBeNull()
   })
 
   it('counts and opens only direct matches and keeps collapsed branches out of the tab order', async () => {
@@ -232,7 +267,7 @@ describe('Person Groups session', () => {
     expect(save).toBeInstanceOf(HTMLButtonElement)
     expect((save as HTMLButtonElement).onclick).toEqual(expect.any(Function))
     expect(paneHost.querySelector('[data-prks-group-edit-cancel]')?.getAttribute('onclick')).toBeNull()
-    expect(paneHost.querySelector('#group-add-member-search')).toBeNull()
+    expect(paneHost.querySelector('[data-group-add-member-search]')).toBeNull()
     const remove = paneHost.querySelector('#gd-delete-btn')
     expect(remove).toBeInstanceOf(HTMLButtonElement)
     expect(remove?.textContent).toContain('Delete group')
