@@ -4,6 +4,7 @@ import { computed, inject, onMounted, onUpdated, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import type { EditStatus } from '../../components/edit-status'
+import PrksIcon from '../../components/PrksIcon.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { personGroupIntentsKey, type PersonGroupSaveResult } from './intents'
@@ -55,8 +56,10 @@ function groupHref(id: string): string {
   return `#/people/groups/${encodeURIComponent(id)}`
 }
 
-function headerIcon(): string {
-  return typeof window.prksPageHeaderIconHtml === 'function' ? window.prksPageHeaderIconHtml('folders') : ''
+function jumpToMembers(): void {
+  const toggle = rootEl.value?.querySelector<HTMLButtonElement>('[data-prks-group-members-toggle]')
+  toggle?.scrollIntoView?.({ block: 'center' })
+  toggle?.focus({ preventScroll: true })
 }
 
 function readDraft(root: HTMLElement): PersonGroupFieldDraft {
@@ -176,19 +179,29 @@ onUpdated(stampEditor)
       <p class="meta-row"><a href="#/people/groups" class="route-sidebar__link">{{ t('personGroups.detail.back') }}</a></p>
     </template>
     <template v-else-if="group">
-      <div class="prks-page-header page-header page-header--split">
-        <h2 class="prks-page-title">
-          <span v-if="headerIcon()" v-html="headerIcon()"></span>
-          {{ group.name }}
-        </h2>
+      <div class="prks-page-header page-header group-detail__header">
+        <div class="group-detail__title">
+          <h2 class="prks-page-title">
+            <PrksIcon name="folders" size="nav" />
+            <span>{{ group.name }}</span>
+          </h2>
+          <PrksButton
+            icon="users"
+            class="group-detail__jump"
+            :aria-label="t('personGroups.index.members', { count: group.members.length })"
+            :title="t('personGroups.detail.members')"
+            @click="jumpToMembers"
+          >{{ group.members.length }}</PrksButton>
+        </div>
       </div>
-      <p class="meta-row meta-row--lede">
+      <nav class="group-detail__path" :aria-label="t('personGroups.detail.hierarchy')">
         <a href="#/people/groups" class="route-sidebar__link">{{ t('personGroups.detail.all') }}</a>
-        <template v-if="group.parent">
-          <span aria-hidden="true"> › </span>
-          <a :href="groupHref(group.parent.id)" class="route-sidebar__link">{{ group.parent.name }}</a>
-        </template>
-      </p>
+        <a v-if="group.parent" :href="groupHref(group.parent.id)" class="route-sidebar__link">
+          <PrksIcon name="chevronRight" size="sm" />
+          <span><span class="sr-only">{{ t('personGroups.detail.parent') }} </span>{{ group.parent.name }}</span>
+        </a>
+        <span v-else>{{ t('personGroups.detail.topLevel') }}</span>
+      </nav>
       <div
         class="document-view document-view--person document-view--group-detail"
         :class="{ 'is-group-members-editing': membersEditing }"
@@ -255,24 +268,16 @@ onUpdated(stampEditor)
             <h3 id="group-description-heading">{{ t('personGroups.detail.description') }}</h3>
             <p class="group-detail__description">{{ description || t('personGroups.detail.noDescription') }}</p>
           </section>
-          <section class="group-detail__section" aria-labelledby="group-hierarchy-heading">
-            <h3 id="group-hierarchy-heading">{{ t('personGroups.detail.hierarchy') }}</h3>
-            <div class="group-detail__relationship">
-              <span>{{ t('personGroups.detail.parent') }}</span>
-              <span>
-                <a v-if="group.parent" :href="groupHref(group.parent.id)" class="route-sidebar__link">{{ group.parent.name }}</a>
-                <template v-else>{{ t('personGroups.detail.topLevel') }}</template>
-              </span>
-            </div>
-            <div class="group-detail__relationship">
-              <span>{{ t('personGroups.detail.subgroups', { count: group.children.length }) }}</span>
-              <ul v-if="group.children.length" class="person-link-list group-detail__relationship-list">
-                <li v-for="child in group.children" :key="child.id">
-                  <a :href="groupHref(child.id)" class="route-sidebar__link">{{ child.name }}</a>
-                </li>
-              </ul>
-              <span v-else class="meta-row">{{ t('personGroups.detail.noSubgroups') }}</span>
-            </div>
+          <section v-if="group.children.length" class="group-detail__section" aria-labelledby="group-hierarchy-heading">
+            <h3 id="group-hierarchy-heading">{{ t('personGroups.detail.subgroups', { count: group.children.length }) }}</h3>
+            <ul class="group-detail__children">
+              <li v-for="child in group.children" :key="child.id">
+                <a :href="groupHref(child.id)" class="route-sidebar__link">
+                  <PrksIcon name="folder" size="sm" />
+                  <span>{{ child.name }}</span>
+                </a>
+              </li>
+            </ul>
           </section>
           <section class="group-detail__section group-detail__members" aria-labelledby="group-members-heading">
             <div class="group-detail__section-head">
