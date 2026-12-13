@@ -222,13 +222,13 @@ class ModalLifecycleTests(unittest.TestCase):
         page.locator(".person-profile__summary").first.wait_for()
         page.set_viewport_size({"width": 320, "height": 720})
 
-        def assert_editor_uncovered():
+        def assert_editor_ready():
             field = page.locator("#pd-first-name")
             field.wait_for()
             self.assertFalse(page.evaluate("document.body.classList.contains('prks-right-panel-open')"))
             page.wait_for_function("""() => {
                 const el = document.getElementById('pd-first-name');
-                if (!el) return false;
+                if (!el || document.activeElement !== el) return false;
                 const box = el.getBoundingClientRect();
                 return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === el;
             }""")
@@ -236,8 +236,8 @@ class ModalLifecycleTests(unittest.TestCase):
         details = page.locator("#prks-mobile-details-btn")
         panel = page.locator(".person-sidebar-summary")
         details.click()
-        panel.get_by_role("button", name="Edit profile").click()
-        assert_editor_uncovered()
+        panel.get_by_role("button", name="Edit profile").press("Enter")
+        assert_editor_ready()
         page.locator(".person-panel-edit").get_by_role("button", name="Cancel").click()
         details.click()
         self.assertFalse(panel.locator("details").evaluate("el => el.open"))
@@ -278,9 +278,9 @@ class ModalLifecycleTests(unittest.TestCase):
         page.keyboard.press("ArrowLeft")
         field.wait_for()
         self.assertEqual(json.loads(field.input_value()), draft)
-        modal.get_by_role("button", name="Apply template").click()
+        modal.get_by_role("button", name="Apply template").press("Enter")
         modal.wait_for(state="hidden")
-        assert_editor_uncovered()
+        assert_editor_ready()
         self.assertEqual(page.locator("#pd-first-name").input_value(), "Revised")
 
     def test_link_person_starts_in_file_and_keeps_credit_with_the_selected_person(self):

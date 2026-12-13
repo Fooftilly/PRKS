@@ -596,12 +596,24 @@ function openPersonProfileEdit() {
         ctx.ui.personWorksEditing = false;
         ctx.ui.personDetailEditing = true;
     }
-    prksEnsurePersonProfileDraft(ctx, person);
+    const draft = prksEnsurePersonProfileDraft(ctx, person);
     // The mobile drawer would cover the editor and squeeze its fields to the
     // width of the backdrop. Keep the desktop and tiled panel behavior.
     if (typeof prksIsSmallScreen === 'function' && prksIsSmallScreen() &&
         document.body.classList.contains('prks-right-panel-open')) {
+        const generation = ctx.generation;
+        const opener = document.activeElement;
         prksToggleRightPanelOverlay(false);
+        // Vue mounts the editor and a successful template Apply closes its
+        // dialog before the next paint. Don't override a later focus choice.
+        requestAnimationFrame(() => {
+            if (prksGetFocusedTabContext() !== ctx || prksAnyModalOpen()) return;
+            if (document.body.classList.contains('prks-right-panel-open')) return;
+            if (document.activeElement !== document.body && document.activeElement !== opener) return;
+            const editor = ctx.root?.querySelector('.person-panel-edit');
+            if (!prksPersonProfileEditorCurrent(ctx, generation, person.id, draft, editor)) return;
+            editor.querySelector('#pd-first-name')?.focus();
+        });
     }
     /* Warm the membership revisions: opening the editor is the last moment
      * this device can reliably ask. A failed read changes nothing asked for. */
