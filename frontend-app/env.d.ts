@@ -208,7 +208,7 @@ interface PrksClassicGlobals {
       onOpen?: () => void
       onEscape?: () => void
     },
-  ) => void
+  ) => () => void
   prksComboboxRenderEpoch?: (input: HTMLInputElement) => number
   prksComboboxRendered?: (input: HTMLInputElement, epoch: number) => void
   prksTagMatchesQuery?: (tag: { name?: string; aliases?: string[] }, query: string) => boolean

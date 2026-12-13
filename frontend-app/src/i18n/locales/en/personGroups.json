@@ -87,6 +87,8 @@
   },
   "chips": {
     "empty": "No groups yet.",
+    "selected": "Already added.",
+    "noMatch": "No other groups found.",
     "remove": "Remove {{name}}",
     "pickOrType": "Search and pick a group, or type a new group name to create."
   }

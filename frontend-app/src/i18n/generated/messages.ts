@@ -1360,7 +1360,7 @@ export interface MessageParams {
   'people.detail.groupSearchLabel': never
   'people.detail.groups': never
   'people.detail.groupsAdd': never
-  'people.detail.groupsHelp': { add: string | number; browse: string | number }
+  'people.detail.groupsHelp': { add: string | number }
   'people.detail.identity': never
   'people.detail.iep': never
   'people.detail.lastName': never
@@ -1466,8 +1466,10 @@ export interface MessageParams {
   'personGroups.addMember.choose': never
   'personGroups.addMember.failed': never
   'personGroups.chips.empty': never
+  'personGroups.chips.noMatch': never
   'personGroups.chips.pickOrType': never
   'personGroups.chips.remove': { name: string | number }
+  'personGroups.chips.selected': never
   'personGroups.delete.message': never
   'personGroups.delete.title': { name: string | number }
   'personGroups.delete.titleUnnamed': never
