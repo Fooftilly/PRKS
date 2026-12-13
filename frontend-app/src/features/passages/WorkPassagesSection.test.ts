@@ -111,7 +111,8 @@ describe('Passages in the Work panel', () => {
     expect(rows[0].text()).toContain('Page iv (PDF 6)')
     expect(rows[1].text()).toContain('Transcription')
     expect(rows[1].text()).toContain('The file was replaced after this capture')
-    expect(rows[1].text()).not.toContain('Go to page')
+    expect(rows[0].get('.prks-work-passages__page').text()).toBe('Page iv (PDF 6)')
+    expect(rows[1].find('.prks-work-passages__page').exists()).toBe(false)
   })
 
   it('says how to capture when a PDF Work has no Passage, and shows nothing for another Work', async () => {
@@ -636,7 +637,7 @@ describe('Passages in the Work panel', () => {
     const view = open()
     await flushPromises()
     expect(view.find('button[aria-label="Capture the Passage “the quoted text” again"]').exists()).toBe(true)
-    expect(view.find('button[aria-label="Go to the page of the Passage “the quoted text”"]').exists()).toBe(false)
+    expect(view.find('button[aria-label^="Go to the page of the Passage “the quoted text”"]').exists()).toBe(false)
   })
 
   it('shows the page in the pane that owns the Work', async () => {
@@ -644,7 +645,7 @@ describe('Passages in the Work panel', () => {
     window.prksShowWorkPdfPage = vi.fn(() => true)
     const view = open()
     await flushPromises()
-    await view.get('button[aria-label="Go to the page of the Passage “the quoted text”"]').trigger('click')
+    await view.get('button[aria-label^="Go to the page of the Passage “the quoted text”"]').trigger('click')
     expect(window.prksShowWorkPdfPage).toHaveBeenCalledWith('main', 3, WORK, 'AS-1', 5, expect.any(Object))
     expect(view.find('[role="status"]').exists()).toBe(false)
   })
@@ -653,8 +654,8 @@ describe('Passages in the Work panel', () => {
     world([row(), row({ id: 'PS-2', asset_id: 'AS-2', quote: 'from the other file' })])
     const view = open()
     await flushPromises()
-    expect(view.find('button[aria-label="Go to the page of the Passage “the quoted text”"]').exists()).toBe(true)
-    expect(view.find('button[aria-label="Go to the page of the Passage “from the other file”"]').exists()).toBe(false)
+    expect(view.find('button[aria-label^="Go to the page of the Passage “the quoted text”"]').exists()).toBe(true)
+    expect(view.find('button[aria-label^="Go to the page of the Passage “from the other file”"]').exists()).toBe(false)
   })
 
   it('says so when the reader cannot show the page', async () => {
@@ -662,7 +663,7 @@ describe('Passages in the Work panel', () => {
     window.prksShowWorkPdfPage = vi.fn(() => false)
     const view = open()
     await flushPromises()
-    await view.get('button[aria-label="Go to the page of the Passage “the quoted text”"]').trigger('click')
+    await view.get('button[aria-label^="Go to the page of the Passage “the quoted text”"]').trigger('click')
     expect(view.get('[role="status"]').text()).toBe('The reader does not show this file now.')
   })
 
@@ -1144,8 +1145,8 @@ describe('Passages in the Work panel', () => {
       await view.get('[data-prks-role="work-passage-move-links"]').trigger('click')
       await flushPromises()
       const to = view.get('[data-prks-role="work-passage-move-to"]')
-      expect(to.findAll('option').map((option) => option.text())).toEqual(['Right', 'Better'])
-      await to.setValue('PS-3')
+      expect(to.findAll('label').map((label) => label.text())).toEqual(['Right', 'Better'])
+      await to.get('input[value="PS-3"]').setValue(true)
       await view.get('[data-prks-role="work-passage-move-choice"] input').setValue(true)
       await view.get('[data-prks-role="work-passage-move-confirm"]').trigger('click')
       await flushPromises()
