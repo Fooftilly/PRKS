@@ -784,7 +784,6 @@ interface PrksClassicGlobals {
   prksRestoreAnnotationDrawerWidth?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksRestoreResearchNotesRecovery?: unknown
   prksRestoreWorkPrivateNoteRecovery?: unknown
-  prksRoleTypeShortLabel?: (role: string) => string
   prksRouteSupportsTile?: (route: string) => boolean
   prksSetPersonCatalogue?: (persons: import('./src/features/create-forms/new-file/runtime').PersonRow[]) => void
   prksSetProcessingAttentionCount?: (count: number | null) => void

@@ -5,7 +5,7 @@ import os
 import unittest
 from urllib.parse import urlparse
 
-from tests.e2e.fixtures import PERSON_DISPLAY, seed_library
+from tests.e2e.fixtures import PERSON_DISPLAY, seed_library, seed_person_profile_draft_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.test_app import _open_details_drawer_if_tiled, _open_work_from_home
 
@@ -208,6 +208,41 @@ class ModalLifecycleTests(unittest.TestCase):
                 }""", first_field), "The first field should be focused and fully visible on reopen")
                 page.keyboard.press("Escape")
                 modal.wait_for(state="hidden")
+
+    def test_link_person_starts_in_file_and_keeps_credit_with_the_selected_person(self):
+        server = AppServer(seed_fn=seed_person_profile_draft_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin)
+        self.addCleanup(context.close)
+        self.addCleanup(collector.assert_clean)
+        page.wait_for_selector("#sidebar")
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.evaluate("id => { window.openModal('role-modal', { personId: id }); }", server.ids["person_a"])
+        _wait_baseline(page, "role-modal")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "role-work-search")
+        self.assertFalse(page.locator("#role-work-results").is_visible())
+        page.locator("#role-work-search").click()
+        page.locator("#role-work-results .result-item", has_text=server.ids["work_a_title"]).first.wait_for()
+        page.keyboard.press("Escape")
+        page.locator("#role-work-results").wait_for(state="hidden")
+        self.assertTrue(_modal_open(page, "role-modal"))
+        roles = page.locator('#role-modal [role="radio"]')
+        self.assertEqual(roles.count(), 8)
+        self.assertTrue(roles.evaluate_all("""buttons => buttons.every(b =>
+            b.offsetHeight >= 44 && b.scrollWidth <= b.clientWidth + 1
+        )"""))
+        credit = page.locator("#role-link-credit-input")
+        self.assertFalse(credit.is_visible())
+        page.locator('#role-link-credit-aliases [data-alias="A. Alpha"]').click()
+        self.assertTrue(credit.is_visible())
+        self.assertEqual(credit.input_value(), "A. Alpha")
+        page.locator("#role-person-search").fill("Bea")
+        self.assertFalse(page.locator("#role-link-credit-wrap").is_visible())
+        page.locator("#role-person-results .result-item--person-pick").first.click()
+        page.locator('label[for="role-link-credit-enable"]').click()
+        self.assertTrue(credit.is_visible())
+        self.assertEqual(credit.input_value(), "")
 
     def test_dirty_escape_confirms_and_does_not_fall_through(self):
         page = self._start()
