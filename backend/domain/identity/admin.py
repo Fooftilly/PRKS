@@ -322,13 +322,9 @@ def _issue_to_file(
     that fails deletes the file it just published, so a rerun starts clean.
     """
     token = bootstrap_tokens.new_token()
-    try:
-        bootstrap_tokens.write_token_file(token, path, data_root=root)
-    except RootPairingRefused as exc:
-        if exc.reason == "token_file_not_durable":
-            bootstrap_tokens.remove_token_file_if(path, token)
-        if exc.reason != "token_file_exists":
-            raise
+    with _refusal_recorded(Event.SETUP_TOKEN_ISSUE):
+        published = _publish_token_file(token, path, root)
+    if not published:
         return _register_token_file(path, ttl, db, io)
     faults(FAULT_TOKEN_FILE_PUBLISHED)
     try:
@@ -349,16 +345,30 @@ def _issue_to_file(
     return EXIT_OK
 
 
+def _publish_token_file(token: BootstrapToken, path: str, root: str) -> bool:
+    """Write the token file; False when a file is already there."""
+    try:
+        bootstrap_tokens.write_token_file(token, path, data_root=root)
+    except RootPairingRefused as exc:
+        if exc.reason == "token_file_not_durable":
+            bootstrap_tokens.remove_token_file_if(path, token)
+        if exc.reason != "token_file_exists":
+            raise
+        return False
+    return True
+
+
 def _register_token_file(path: str, ttl: timedelta, db: Database, io: _Io) -> int:
-    held = bootstrap_tokens.read_token_file(path)
-    if not bootstrap_tokens.issued_here(db, held):
-        raise RootPairingRefused(
-            "token_file_foreign",
-            f"The bootstrap token file {path} holds a token this database never issued: it "
-            "belongs to another deployment sharing the configuration directory, or to an "
-            "issue-token run that is still registering it or was interrupted. If none of "
-            "these is so, delete the file and run issue-token again.",
-        )
+    with _refusal_recorded(Event.SETUP_TOKEN_ISSUE):
+        held = bootstrap_tokens.read_token_file(path)
+        if not bootstrap_tokens.issued_here(db, held):
+            raise RootPairingRefused(
+                "token_file_foreign",
+                f"The bootstrap token file {path} holds a token this database never issued: it "
+                "belongs to another deployment sharing the configuration directory, or to an "
+                "issue-token run that is still registering it or was interrupted. If none of "
+                "these is so, delete the file and run issue-token again.",
+            )
     try:
         issued = bootstrap_tokens.issue_token(db, ttl=ttl, token=held)
     except RootPairingRefused as exc:

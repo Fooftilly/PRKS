@@ -181,6 +181,35 @@ class AdminBootstrapTests(RootPairingTestCase):
         self.assertEqual(self.events(), [("setup.token_issue", "refused", "already_ready"),
                                          ("setup.complete", "refused", "already_ready")])
 
+    def test_headless_token_file_refusals_are_recorded_once(self) -> None:
+        self.capture_events()
+        os.makedirs(os.path.dirname(self.token_file), exist_ok=True)
+        with open(self.token_file, "w", encoding="utf-8") as handle:
+            handle.write("not a token\n")
+        os.chmod(self.token_file, 0o600)
+        self.assertEqual(self.run_cli("issue-token", "--root", self.root).code, 1)
+        self.assertEqual(self.events(), [("setup.token_issue", "refused", "bootstrap_token_malformed")])
+        os.remove(self.token_file)
+        other = bootstrap_tokens.new_token()
+        self.secrets.append(other.reveal())
+        bootstrap_tokens.write_token_file(other, self.token_file, data_root=os.path.join(self.tmp, "other-root"))
+        self.assertEqual(self.run_cli("issue-token", "--root", self.root).code, 1)
+        self.assertEqual(self.events(), [("setup.token_issue", "refused", "token_file_foreign")])
+        unavailable = RootPairingRefused("database_unavailable", "Cannot read the bootstrap tokens.", retryable=True)
+        with mock.patch.object(bootstrap_tokens, "issued_here", side_effect=unavailable):
+            self.assertEqual(self.run_cli("issue-token", "--root", self.root).code, 1)
+        self.assertEqual(self.events(), [("setup.token_issue", "failure", "unavailable")])
+        os.remove(self.token_file)
+        self.assertEqual(self.run_cli("issue-token", "--root", self.root).code, 0)
+        self.secrets.append(bootstrap_tokens.read_token_file(self.token_file).reveal())
+        self.assertEqual(self.events(), [("setup.token_issue", "success", None)])
+        # A rerun registers the same file again: issue_token records it, once.
+        self.assertEqual(self.run_cli("issue-token", "--root", self.root).code, 0)
+        self.assertEqual(self.events(), [("setup.token_issue", "success", None)])
+        self.expire_tokens()
+        self.assertEqual(self.run_cli("issue-token", "--root", self.root).code, 1)
+        self.assertEqual(len(self.events()), 1)
+
     def test_a_setup_refused_by_another_instances_root_leaves_its_security_log_alone(self) -> None:
         other_name, other_root = self.database("other"), self.new_root("other")
         self.bootstrap(other_name, other_root)

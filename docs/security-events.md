@@ -86,6 +86,20 @@ copies. Each retained day and today get an equal share (the budget
 divided by `PRKS_SECURITY_LOG_RETENTION_DAYS` + 1), which must be at
 least 1 MiB; PRKS refuses to start otherwise.
 
+One policy holds for the whole data root. The web service stores its
+`PRKS_SECURITY_LOG_RETENTION_DAYS` and `PRKS_SECURITY_LOG_MAX_BYTES` in
+`prks-security.log.policy` (owner-only) each time it starts; a different
+value replaces the stored one and logs `security_event_log_policy_changed`.
+To change the policy, change the web service's settings and restart it. An
+`admin` command applies the stored policy on every write, so its own
+defaults never shorten the retention or raise the budget. When an `admin`
+command sets one of the two settings explicitly to another value, it does
+not write the file: its events reach stderr only, and it logs
+`security_event_log_policy_conflict` once. Before the web service first
+starts, an `admin` command uses its own settings. A damaged policy file
+also leaves events on stderr only. This holds for direct installations and
+for Compose, where both run with the same environment.
+
 Every process of a data root (`serve`, `admin`) writes the file under one
 lock, `prks-security.log.lock`: the day check, the budget check and the
 write are one step, so concurrent processes share one budget. The file

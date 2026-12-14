@@ -1121,7 +1121,7 @@ if __name__ == "__main__":
         except ValueError as exc:
             print(f"PRKS cannot keep its security event log: {exc}", file=sys.stderr)
             raise SystemExit(2) from None
-        security_events.configure("web")
+        security_events.configure("web", sets_log_policy=True)
         from backend.web.settings import HttpServerSettings, HttpSettingsError
 
         try:

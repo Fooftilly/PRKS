@@ -589,5 +589,94 @@ def _write_many(path: str, start: object) -> None:
         handler.handle(logging.makeLogRecord({"msg": text, "levelno": logging.INFO}))
 
 
+
+@unittest.skipUnless(os.name == "posix", "POSIX file types")
+class PolicyTests(_Isolated):
+    """Every writer of one root applies the policy the web service stored."""
+
+    DAYS = security_events.ENV_RETENTION_DAYS
+    BYTES = security_events.ENV_MAX_BYTES
+
+    def writer(self, process: str, root: str, environ: dict[str, str]) -> bool:
+        security_events.detach()
+        with mock.patch("sys.stderr", io.StringIO()):
+            security_events.configure(process, sets_log_policy=process == "web")
+        return security_events.attach_file(root, environ)
+
+    def old_copy(self, root: str, age: int) -> str:
+        day = (datetime.now(timezone.utc).date() - timedelta(days=age)).isoformat()
+        path = os.path.join(root, f"{security_events.FILE_NAME}.{day}")
+        _seed(path, day, 1)
+        return path
+
+    def test_a_cli_writer_with_default_settings_keeps_the_web_retention(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            copy = self.old_copy(root, 135)
+            self.assertTrue(self.writer("web", root, {self.DAYS: "365"}))
+            security_events.record(Event.SIGN_IN, Outcome.SUCCESS, actor="U-1")
+            self.assertTrue(self.writer("admin", root, {}))
+            security_events.record(Event.LOGIN_UNLOCK, Outcome.SUCCESS, actor="U-1")
+            self.assertTrue(os.path.exists(copy))
+            self.assertEqual(_events(os.path.join(root, security_events.FILE_NAME)),
+                             ["auth.sign_in", "auth.login_unlock"])
+
+    def test_a_cli_writer_with_default_settings_keeps_the_web_budget(self) -> None:
+        stored = {self.DAYS: "1", self.BYTES: str(2 << 20)}
+        with tempfile.TemporaryDirectory() as root:
+            self.assertTrue(self.writer("web", root, stored))
+            self.assertTrue(self.writer("admin", root, {}))
+            with self.assertLogs("prks.security_events", level="CRITICAL"):
+                for _ in range(12000):  # about 1.2 MB against the stored 1 MiB daily share
+                    security_events.record(Event.SIGN_IN, Outcome.REFUSED, reason="throttled_acct", actor="U-1")
+            self.assertLessEqual(os.path.getsize(os.path.join(root, security_events.FILE_NAME)), 1 << 20)
+
+    def test_an_explicit_conflicting_setting_records_to_stderr_only(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            copy = self.old_copy(root, 135)
+            self.assertTrue(self.writer("web", root, {self.DAYS: "365"}))
+            for environ in ({self.DAYS: "90"}, {self.BYTES: str(512 << 20)}):
+                with self.subTest(environ=environ):
+                    with self.assertLogs("prks.security_events", level="CRITICAL") as logs:
+                        self.assertFalse(self.writer("admin", root, environ))
+                    self.assertEqual(logs.output, [
+                        "CRITICAL:prks.security_events:security_event_log_policy_conflict "
+                        f"stored_days=365 stored_bytes={1 << 30}"])
+                    security_events.record(Event.LOGIN_UNLOCK, Outcome.SUCCESS, actor="U-1")
+                    self.assertTrue(os.path.exists(copy))
+                    self.assertEqual(_events(os.path.join(root, security_events.FILE_NAME)), [])
+            self.assertTrue(self.writer("admin", root, {self.DAYS: "365", self.BYTES: str(1 << 30)}))
+
+    def test_the_web_service_changes_the_stored_policy_and_says_so(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            copy = self.old_copy(root, 135)
+            self.assertTrue(self.writer("web", root, {self.DAYS: "365"}))
+            with self.assertLogs("prks.security_events", level="WARNING") as logs:
+                self.assertTrue(self.writer("web", root, {}))
+            self.assertEqual(logs.output, [
+                f"WARNING:prks.security_events:security_event_log_policy_changed days=365->90 "
+                f"bytes={1 << 30}->{1 << 30}"])
+            policy = os.path.join(root, security_events.FILE_NAME + ".policy")
+            self.assertEqual(stat.S_IMODE(os.stat(policy).st_mode), 0o600)
+            security_events.record(Event.SIGN_IN, Outcome.SUCCESS, actor="U-1")
+            self.assertFalse(os.path.exists(copy))
+
+    def test_without_a_stored_policy_a_cli_writer_uses_its_own(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            copy = self.old_copy(root, 135)
+            self.assertTrue(self.writer("admin", root, {}))
+            security_events.record(Event.LOGIN_UNLOCK, Outcome.SUCCESS, actor="U-1")
+            self.assertFalse(os.path.exists(copy))
+            self.assertFalse(os.path.exists(os.path.join(root, security_events.FILE_NAME + ".policy")))
+
+    def test_a_damaged_policy_file_records_to_stderr_only(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            policy = os.path.join(root, security_events.FILE_NAME + ".policy")
+            with open(policy, "w", encoding="utf-8") as handle:
+                handle.write('{"retention_days": 0, "max_bytes": 1}')
+            os.chmod(policy, 0o600)
+            with self.assertLogs("prks.security_events", level="CRITICAL"):
+                self.assertFalse(self.writer("admin", root, {}))
+
+
 if __name__ == "__main__":
     unittest.main()
