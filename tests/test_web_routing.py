@@ -109,6 +109,7 @@ _KEYED = frozenset({
     "POST /api/works", "POST /api/works/import", "POST /api/works/{work_id}/merge",
     "POST /api/persons/{person_id}/merge", "POST /api/projects", "POST /api/projects/{project_id}/questions",
     "POST /api/passages", "POST /api/saved-views", "POST /api/citation-styles", "POST /api/members",
+    "POST /api/members/{user_id}/setup-code",
 })
 
 

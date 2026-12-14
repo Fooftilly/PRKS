@@ -12,8 +12,10 @@ A code is 256 random bits. The database keeps only its SHA-256, one row per
 account (``prks.password_setup_codes``), so a new code replaces the old one.
 Setting the password deletes the row in the same transaction that writes the
 hash, ends every session and login device of the account and clears its
-limiter rows. Disabling the account, removing its last membership or adding it
-to another Library deletes the row too.
+limiter rows. A password change by the signed-in holder,
+disabling the account, adding it to another Library and removing its last
+membership delete the row too, each under the account's user row lock, so
+a code never outlives a password set another way.
 
 An unknown, expired or replaced code, and a code of a disabled account, are
 one refusal (``setup_code_invalid``). That check costs one indexed read and
@@ -121,11 +123,10 @@ SELECT u.id, u.login_name, u.login_key, u.display_name,
  GROUP BY u.id
 """
 
-# The account's sessions first, as every session writer locks them, then the
-# user row, then the code row, the order of every member command; the clock
-# is read after the waits.
-_LOCK_CODE_SQL = "SELECT expires_at FROM prks.password_setup_codes WHERE user_id = %s AND token_sha256 = %s FOR UPDATE"
+# The account's sessions, then its user row, then its code row: the order of
+# every password write and membership command. The clock is read after the waits.
 _LOCK_USER_SQL = "SELECT 1 FROM prks.users WHERE id = %s AND disabled_at IS NULL FOR UPDATE"
+_LOCK_CODE_SQL = "SELECT expires_at FROM prks.password_setup_codes WHERE user_id = %s AND token_sha256 = %s FOR UPDATE"
 
 
 @dataclass(frozen=True)

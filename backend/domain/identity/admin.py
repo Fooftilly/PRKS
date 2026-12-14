@@ -750,7 +750,8 @@ def _end_sessions(args: argparse.Namespace, db: Database, io: _Io) -> int:
 _MEMBER_REFUSALS = {
     "not_found": "No account has that login, or it is not a member of that Library.",
     "no_library": "No Library has that id.",
-    "last_owner": "That would leave the Library without an enabled owner; nothing was changed.",
+    "last_owner": "That would leave the Library without an owner who can sign in; nothing was changed.",
+    "membership_changed": "The account's memberships kept changing; nothing was changed. Run the command again.",
 }
 
 

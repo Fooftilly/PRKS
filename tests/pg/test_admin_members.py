@@ -21,7 +21,9 @@ class AdminMembersTests(RootPairingTestCase):
         self.name, self.root = self.database(), self.new_root("lib")
         self.bootstrap(self.name, self.root, owner=OwnerSpec("Owner", "Owner", "Library", OWNER.password_hash))
         self.lib = self.sql("SELECT library_id FROM prks.library_memberships")[0]
-        self.sql("INSERT INTO prks.users (id, login_name, display_name) VALUES ('U-' || repeat('A', 32), 'Ed', 'Ed') RETURNING id")
+        # Ed has set a password: an owner who can sign in keeps a Library.
+        self.sql("INSERT INTO prks.users (id, login_name, display_name, password_hash) "
+                 "VALUES ('U-' || repeat('A', 32), 'Ed', 'Ed', 'not a real hash') RETURNING id")
 
     def sql(self, query: str, *params: object) -> tuple:
         with psycopg.connect(self.harness.conninfo(self.name)) as conn:
@@ -49,7 +51,7 @@ class AdminMembersTests(RootPairingTestCase):
                              (admin.EXIT_OK, "Removed the member; their sessions in that Library ended.\n", ""))
             code, out, err = self.run_cli("disable-account", "Ed")
         self.assertEqual((code, out), (admin.EXIT_REFUSED, ""))
-        self.assertEqual(err, "disable-account: That would leave the Library without an enabled owner; "
+        self.assertEqual(err, "disable-account: That would leave the Library without an owner who can sign in; "
                               "nothing was changed.\n")
         self.assertEqual(self.sql("SELECT role FROM prks.library_memberships"), ("owner",))
         events = [(line["event"], line["outcome"]) for line in map(json.loads, (r.getMessage() for r in logs.records))]

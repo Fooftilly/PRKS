@@ -41,7 +41,7 @@ from argon2 import PasswordHasher
 from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
 from backend.db.library_isolation import InstanceScope, enter_instance_scope, enter_library
-from backend.domain.identity import login_limiter, password_policy, passwords, sessions
+from backend.domain.identity import login_limiter, password_policy, passwords, sessions, setup_codes
 from backend.domain.identity.authorization import Capability, authorize
 from backend.domain.identity.login import revoke_device_tokens
 from backend.domain.identity.login_limiter import LoginLimits
@@ -121,8 +121,9 @@ def _lock_account(tx: Transaction, account: _Account, *, expected_hash: Optional
 
 
 def _replace(tx: Transaction, account: _Account, new_hash: str) -> None:
-    """Write ``new_hash`` and end every session, login device and limiter row of the account."""
+    """Write ``new_hash``; end every session, login device, setup code and limiter row of the account."""
     tx.execute("UPDATE prks.users SET password_hash = %s WHERE id = %s", (new_hash, account.user_id))
+    setup_codes.revoke(tx.execute, account.user_id)
     revoke_user_sessions(tx, account.user_id)
     revoke_device_tokens(tx, account.user_id)
     login_limiter.reset(tx, login_limiter.account_key(account.login_key))

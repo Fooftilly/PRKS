@@ -395,6 +395,7 @@
     "disabledDone": "{{name}} was disabled and signed out.",
     "enabledDone": "{{name}} can sign in again.",
     "createdNoCode": "{{name}} was added. Issue a new setup code to see a code.",
+    "codeNotShown": "A code was issued for {{name}}, but its answer was lost. Issue a new code to see one.",
     "sessionsFailed": "PRKS could not read the member's sessions.",
     "noSessions": "No session is signed in.",
     "sessionsEnded_one": "{{count}} session was signed out.",

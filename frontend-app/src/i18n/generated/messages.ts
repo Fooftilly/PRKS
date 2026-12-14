@@ -2243,6 +2243,7 @@ export interface MessageParams {
   'settings.members.cancel': never
   'settings.members.codeHint': { name: string | number; time: string | number }
   'settings.members.codeLabel': never
+  'settings.members.codeNotShown': { name: string | number }
   'settings.members.confirmDisable': { name: string | number }
   'settings.members.confirmLabel': never
   'settings.members.confirmRemove': { name: string | number }

@@ -80,7 +80,7 @@ class ResetPasswordTests(RootPairingTestCase):
         self.assertEqual(self.sql("SELECT count(*) FROM prks.password_setup_codes")[0], 1)
 
     def test_a_database_failure_after_the_root_opened_is_one_refusal(self) -> None:
-        with mock.patch.object(members, "instance_command", side_effect=DatabaseUnavailableError()):
+        with mock.patch.object(members, "enter_instance_scope", side_effect=DatabaseUnavailableError()):
             code, out, err = self.run_cli("owner")
         self.assertEqual((code, out), (admin.EXIT_REFUSED, ""))
         self.assertIn("could not be reached", err)
