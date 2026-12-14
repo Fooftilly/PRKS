@@ -483,7 +483,6 @@ export interface MessageParams {
   'createForms.roleLink.busyTitle': never
   'createForms.roleLink.credit': never
   'createForms.roleLink.creditEnable': never
-  'createForms.roleLink.creditHint': never
   'createForms.roleLink.creditInput': never
   'createForms.roleLink.creditPlaceholder': never
   'createForms.roleLink.failedTitle': never

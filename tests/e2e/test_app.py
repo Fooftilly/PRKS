@@ -15028,6 +15028,19 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         self.assertEqual(
             page.locator("[data-upload-role-credit='1']").get_attribute("aria-expanded"), "true"
         )
+        # Tapping the visible label beside the checkbox must enable credit
+        # editing without changing which contributor owns the panel.
+        viewport = page.viewport_size
+        page.set_viewport_size({"width": 320, "height": 720})
+        row = rows.nth(1)
+        toggle = row.locator('label[for="upload-role-credit-enable"]')
+        self.assertTrue(row.evaluate("""row => row.scrollWidth <= row.clientWidth &&
+            [...row.querySelectorAll('select, button, label[for="upload-role-credit-enable"]')]
+                .filter(el => el.offsetWidth).every(el => el.offsetHeight >= 44)"""))
+        toggle.click(position={"x": 60, "y": 20})
+        self.assertTrue(page.locator("#upload-role-credit-enable").is_checked())
+        self.assertTrue(page.locator("#upload-role-credit-input").is_enabled())
+        page.set_viewport_size(viewport)
         page.locator(".prks-role-credit-picker__alias-chip", has_text="A. A. Lovelace").click()
         page.locator("#upload-role-credit-done").click()
         page.locator("#upload-role-credit-wrap").wait_for(state="hidden")
