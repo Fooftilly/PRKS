@@ -22,6 +22,8 @@ def _seed(path: str, day: str, count: int) -> None:
         for _ in range(count):
             handle.write(json.dumps({"time": f"{day}T08:00:00.000Z", "event": "auth.sign_in"}) + "\n")
     os.chmod(path, 0o600)
+    written = datetime.fromisoformat(day + "T08:00:00+00:00").timestamp()
+    os.utime(path, (written, written))
 
 
 def _events(path: str) -> list[str]:
@@ -29,8 +31,8 @@ def _events(path: str) -> list[str]:
         return [json.loads(line)["event"] for line in handle]
 
 
-def _handler(path: str, *, days: int, budget: int, today: str) -> "security_events._FileHandler":
-    moment = datetime.fromisoformat(today + "T12:00:00+00:00")
+def _handler(path: str, *, days: int, budget: int, today: str, at: str = "12:00:00") -> "security_events._FileHandler":
+    moment = datetime.fromisoformat(f"{today}T{at}+00:00")
     handler = security_events._FileHandler(path, days=days, budget=budget, clock=lambda: moment)
     handler.setFormatter(logging.Formatter("%(message)s"))
     return handler
@@ -130,6 +132,29 @@ class OutputTests(_Isolated):
             # A later write the same day stays in the file.
             _emit(handler, "auth.sign_out")
             self.assertEqual(_events(path), ["auth.sign_in", "auth.sign_out"])
+
+    def test_a_line_formatted_before_midnight_does_not_hold_the_next_file_on_its_day(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            _seed(path, "2026-12-11", 2)
+            late = _handler(path, days=5, budget=64 << 20, today="2026-12-12", at="00:00:01")
+            late.handle(logging.makeLogRecord({"msg": json.dumps(
+                {"time": "2026-12-11T23:59:59.999Z", "event": "auth.sign_out"}), "levelno": logging.INFO}))
+            self.assertEqual(_events(f"{path}.2026-12-11"), ["auth.sign_in", "auth.sign_in"])
+            self.assertEqual(_events(path), ["auth.sign_out"])
+            _emit(_handler(path, days=5, budget=64 << 20, today="2026-12-13"), "auth.sign_in")
+            self.assertEqual(_events(f"{path}.2026-12-12"), ["auth.sign_out"])
+            self.assertEqual(_events(path), ["auth.sign_in"])
+
+    def test_a_file_whose_day_is_already_archived_is_added_to_that_archive(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            _seed(f"{path}.2026-12-11", "2026-12-11", 2)
+            _seed(path, "2026-12-11", 1)  # written after the clock went back
+            _emit(_handler(path, days=5, budget=64 << 20, today="2026-12-12"), "auth.sign_out")
+            self.assertEqual(_events(f"{path}.2026-12-11"), ["auth.sign_in"] * 3)
+            self.assertEqual(_events(path), ["auth.sign_out"])
+            self.assertEqual(os.stat(f"{path}.2026-12-11").st_mode & 0o777, 0o600)
 
     def test_invalid_retention_is_refused(self) -> None:
         for raw in ("0", "3651", "-1", "7d", "1.5", "٣"):

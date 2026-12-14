@@ -194,8 +194,10 @@ class _FileHandler(logging.Handler):
     """``prks-security.log`` in one storage root, shared by every PRKS process of that root.
 
     One process-shared lock (``prks-security.log.lock``) covers the whole
-    write: the rollover, the budget check and the append. The current file
-    belongs to the UTC day of its first line; a later day archives it as
+    write: the rollover, the budget check and the append. Every write
+    stamps the file's modification time with the handler's clock, so the
+    current file belongs to the UTC day of its last write, whatever time
+    its lines carry. A later day archives it as
     ``prks-security.log.YYYY-MM-DD`` and deletes archives older than the
     retention. The budget counts the bytes the files hold now, archives
     included, so a lowered budget is honoured without deleting anything.
@@ -238,8 +240,8 @@ class _FileHandler(logging.Handler):
 
     def _append(self, data: bytes) -> bool:
         """Append ``data`` unless the budget is used; True when it was not written."""
-        today = self._clock().astimezone(timezone.utc).date().isoformat()
-        self._roll_over(today)
+        now = self._clock().astimezone(timezone.utc)
+        self._roll_over(now.date().isoformat())
         fd = _open_owner_only(self.path)
         try:
             size = os.fstat(fd).st_size
@@ -250,10 +252,13 @@ class _FileHandler(logging.Handler):
             room_total = self.budget - _CAPACITY_RESERVE - total
             if len(data) <= min(room_today, room_total):
                 _write_all(fd, data)
-                return False
-            reason = "daily_share_full" if room_total >= len(data) else "budget_full"
-            _write_all(fd, (line(Event.LOG_CAPACITY, Outcome.FAILURE, reason=reason) + "\n").encode("utf-8"))
-            return True
+                full = False
+            else:
+                reason = "daily_share_full" if room_total >= len(data) else "budget_full"
+                _write_all(fd, (line(Event.LOG_CAPACITY, Outcome.FAILURE, reason=reason) + "\n").encode("utf-8"))
+                full = True
+            os.utime(fd, (now.timestamp(), now.timestamp()))
+            return full
         finally:
             os.close(fd)
 
@@ -268,13 +273,17 @@ class _FileHandler(logging.Handler):
                 raise _Refused("the security event log is not a regular file")
             if st.st_size == 0:
                 return
-            day = _first_day(fd) or datetime.fromtimestamp(st.st_mtime, timezone.utc).date().isoformat()
+            day = datetime.fromtimestamp(st.st_mtime, timezone.utc).date().isoformat()
+            if day >= today:
+                return
+            dated = f"{self.path}.{day}"
+            if os.path.lexists(dated):
+                _append_to_archive(fd, dated)
         finally:
             os.close(fd)
-        if day >= today:
-            return
-        dated = f"{self.path}.{day}"
-        if not os.path.lexists(dated):
+        if os.path.lexists(dated):
+            os.unlink(self.path)
+        else:
             os.rename(self.path, dated)
         oldest = (date.fromisoformat(today) - timedelta(days=self.days)).isoformat()
         for name, archived in self._archives():
@@ -307,16 +316,17 @@ def _read_at(fd: int, size: int, offset: int) -> bytes:
     return os.read(fd, size)
 
 
-def _first_day(fd: int) -> Optional[str]:
-    """The UTC day of the file's first line; None when that line is not an event."""
-    head = _read_at(fd, 4096, 0)
-    first = head.split(b"\n", 1)[0]
+def _append_to_archive(fd: int, dated: str) -> None:
+    """Add the current file to an archive of its day that already exists (a clock that went back)."""
+    target = _open_owner_only(dated)
     try:
-        day = str(json.loads(first)["time"])[:10]
-        date.fromisoformat(day)
-    except (ValueError, KeyError, TypeError):
-        return None
-    return day
+        offset = 0
+        while chunk := _read_at(fd, 1 << 16, offset):
+            _write_all(target, chunk)
+            offset += len(chunk)
+        os.fsync(target)
+    finally:
+        os.close(target)
 
 
 def _last_line(fd: int, size: int) -> bytes:

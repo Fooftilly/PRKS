@@ -88,9 +88,13 @@ least 1 MiB; PRKS refuses to start otherwise.
 
 Every process of a data root (`serve`, `admin`) writes the file under one
 lock, `prks-security.log.lock`: the day check, the budget check and the
-write are one step, so concurrent processes share one budget. A new UTC
-day renames the file to `prks-security.log.YYYY-MM-DD` and deletes the
-copies older than the retention. The budget counts the bytes the file and
+write are one step, so concurrent processes share one budget. The file
+belongs to the UTC day of its last write (its modification time), not to
+the time in its lines: a line made just before midnight and written just
+after it starts the new day's file. A new UTC day renames the file to
+`prks-security.log.YYYY-MM-DD` and deletes the copies older than the
+retention. If a copy of that day already exists, because the clock went
+back, the file is added to the end of that copy. The budget counts the bytes the file and
 its copies hold now. So after the budget or the retention is lowered, the
 copies already kept count in full: PRKS deletes none of them early.
 
