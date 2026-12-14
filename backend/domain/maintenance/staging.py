@@ -43,7 +43,10 @@ data root does not have yet), so nothing it does is visible to the Library:
    restore (a live object is never overwritten).
 
 :func:`drop_staging` removes the schema; it is idempotent and is what every
-abort, and the startup and maintenance cleanup, call.
+abort, and the startup and maintenance cleanup, call. PRKS runs as a role
+that cannot create or drop schemas, so both go through the owner's
+``prks.create_restore_staging`` and ``prks.drop_restore_staging``
+(``850_runtime_privileges.sql``).
 """
 
 from __future__ import annotations
@@ -137,8 +140,11 @@ def _count(conn: psycopg.Connection[Any], query: sql.Composable) -> int:
 # -- 1. tables --------------------------------------------------------------------------------
 
 
-def _create_tables(conn: psycopg.Connection[Any], schema: str) -> None:
-    conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
+def _create_tables(conn: psycopg.Connection[Any], run_id: uuid.UUID, schema: str) -> None:
+    # The runtime role cannot create schemas: the owner's function makes this one.
+    row = conn.execute("SELECT prks.create_restore_staging(%s)", (run_id,)).fetchone()
+    if row is None or row[0] != schema:
+        raise RuntimeError("restore staging schema name mismatch")
     for table in tables.BACKUP_CONTENT_TABLES:
         live_schema, name = tables.split_name(table)
         conn.execute(sql.SQL(
@@ -471,7 +477,7 @@ def stage(conn: psycopg.Connection[Any], archive: Archive, *, run_id: uuid.UUID,
     schema = staging_schema(run_id)
     with conn.transaction(), enter_instance_scope(conn, InstanceScope.RESTORE):
         pin_interchange_settings(conn)
-        _create_tables(conn, schema)
+        _create_tables(conn, run_id, schema)
         for table in tables.BACKUP_CONTENT_TABLES:
             _load_table(conn, archive, schema, table, target_library_id, renew)
             renew()
@@ -490,4 +496,4 @@ def stage(conn: psycopg.Connection[Any], archive: Archive, *, run_id: uuid.UUID,
 
 def drop_staging(conn: psycopg.Connection[Any], run_id: uuid.UUID) -> None:
     """Drop ``restore_<run>`` if it exists; idempotent."""
-    conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(staging_schema(run_id))))
+    conn.execute("SELECT prks.drop_restore_staging(%s)", (run_id,))

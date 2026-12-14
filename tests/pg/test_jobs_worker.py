@@ -16,6 +16,7 @@ from typing import Any, Optional
 from unittest.mock import patch
 
 import psycopg
+from psycopg import sql
 
 from backend.db.config import DatabaseConfig
 from backend.db.database import Database
@@ -31,7 +32,7 @@ from backend.storage import root_binding, root_marker
 from backend.storage.config import StorageConfig
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, LocalFilesystemStorage, StorageKey
 from tests.pg.jobs_fixtures import LEASE, JobsTestCase
-from tests.pg.harness import fixture_rows
+from tests.pg.harness import fixture_rows, owner_execute
 from tests.pg.test_root_pairing import Crash, RootPairingTestCase, crash_at
 from tests.narrowing import require
 
@@ -51,7 +52,8 @@ def wait_until(predicate: Any, what: str, timeout: float = WAIT) -> None:
 class WorkerTestCase(JobsTestCase):
     def setUp(self) -> None:
         super().setUp()
-        self.run_sql("CREATE TABLE prks.instance_effects (note text NOT NULL)")
+        self.owner_sql("CREATE TABLE prks.instance_effects (note text NOT NULL); "
+                       "GRANT SELECT, INSERT, DELETE ON prks.instance_effects TO prks_runtime")
 
     def effects(self) -> list[str]:
         return [row["note"] for row in self.run_sql("SELECT note FROM prks.instance_effects ORDER BY note")]
@@ -706,7 +708,7 @@ class WorkerStartTests(RootPairingTestCase):
             self.assertFalse(state["worker"].started.is_set())
             self.assertEqual(self.job_state(name, job_id), "queued")
             self.assertEqual(self.db_state(name), before)  # no bump against the old schema
-            migrate(self.harness.conninfo(name), directory=directory)
+            migrate(self.harness.owner_conninfo(name), directory=directory)
             self.assertTrue(state["worker"].started.wait(WAIT))
         self.assertTrue(ran.wait(WAIT))
         self.assert_paired(name, root, before.generation + 1)
@@ -716,12 +718,9 @@ class WorkerStartTests(RootPairingTestCase):
         name, root = self.bootstrapped()
         before = self.db_state(name)
         job_id = self.enqueue(name)
-        self.db(name).command(
-            lambda tx: tx.execute(
-                "INSERT INTO prks.schema_migrations (version, name, sha256) VALUES (999, 'future', %s)",
-                ("0" * 64,),
-            )
-        )
+        owner_execute(self.harness, name, sql.SQL(
+            "INSERT INTO prks.schema_migrations (version, name, sha256) VALUES (999, 'future', {})"
+        ).format(sql.Literal("0" * 64)))
         registry, ran = self.counting_registry()
         state = self.worker_main(name, root, registry)
         state["thread"].join(WAIT)

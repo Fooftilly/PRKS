@@ -8,6 +8,8 @@ the next start reconciles the marker.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import http.client
 import os
 import signal
@@ -19,6 +21,7 @@ import time
 from typing import Any
 
 import psycopg
+from psycopg.conninfo import make_conninfo
 
 import prks_app
 
@@ -52,7 +55,9 @@ class ReadinessTests(RootPairingTestCase):
         return PostgresReadiness(self.db(self.name), instance_id=self.instance_id, root=root or self.root)
 
     def execute(self, sql: str) -> None:
-        with psycopg.connect(self.harness.fixture_conninfo(self.name), autocommit=True) as conn:
+        # The owner: these fixtures change the ledger and the schema, which web cannot.
+        owner = make_conninfo(self.harness.owner_conninfo(self.name), options="-c prks.scope=instance")
+        with psycopg.connect(owner, autocommit=True) as conn:
             conn.execute(sql)  # type: ignore[arg-type]  # fixed test statements
 
     def test_ready_after_this_process_started(self) -> None:
@@ -144,7 +149,7 @@ class WebProcessTests(RootPairingTestCase):
         self.addCleanup(self.harness.drop_database, name)
         from backend.db.migrate import migrate
 
-        migrate(self.harness.conninfo(name))
+        migrate(self.harness.owner_conninfo(name))
         return name
 
     def environment(self, name: str, auth: str = "loopback-owner") -> dict[str, str]:
@@ -152,6 +157,7 @@ class WebProcessTests(RootPairingTestCase):
         env.update({
             "PRKS_AUTH": auth,
             "PRKS_DATABASE_URL": self.harness.conninfo(name),
+            "PRKS_TESTING_OWNER_DATABASE_URL": self.harness.owner_conninfo(name),
             "PRKS_EMBEDDED_WORKER": "0",
         })
         return env
@@ -374,54 +380,55 @@ class WebProcessTests(RootPairingTestCase):
             self.stop(proc)
 
 
-class MigrateOnStartTests(RootPairingTestCase):
-    def empty(self) -> Database:
+class SchemaOnStartTests(RootPairingTestCase):
+    """web verifies the schema; only a --testing start with an owner connection applies it (#1789)."""
+
+    def empty(self) -> tuple[str, Database]:
         name = self.harness.create_database("mos", empty=True)
         self.addCleanup(self.harness.drop_database, name)
         db = Database(DatabaseConfig(conninfo=self.harness.conninfo(name), role="test", pool_min=0))
         self.addCleanup(db.close)
-        return db
+        return name, db
 
-    def applied(self, db: Database) -> bool:
-        row = db.query(lambda tx: tx.execute("SELECT to_regclass('prks.schema_migrations') IS NOT NULL AS t").fetchone())
-        return bool(row and row["t"])
+    def applied(self, name: str) -> bool:
+        with psycopg.connect(self.harness.owner_conninfo(name)) as conn:
+            row = conn.execute("SELECT to_regclass('prks.schema_migrations') IS NOT NULL").fetchone()
+        return bool(row and row[0])
 
-    def test_default_and_1_apply_the_schema(self) -> None:
-        for env in ({}, {"PRKS_MIGRATE_ON_START": "1"}):
-            with self.subTest(env=env):
-                db = self.empty()
-                prks_app.migrate_on_start(db, env)
-                self.assertTrue(self.applied(db))
-
-    def test_0_leaves_it_to_the_migrate_role_but_refuses_an_unmigrated_schema(self) -> None:
-        db = self.empty()
-        with self.assertRaises(SystemExit) as ctx:
-            prks_app.migrate_on_start(db, {"PRKS_MIGRATE_ON_START": "0"})
+    def test_a_start_never_applies_the_schema_without_an_owner_connection(self) -> None:
+        name, db = self.empty()
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as ctx:
+            prks_app.schema_on_start(db, None)
         self.assertEqual(ctx.exception.code, 2)
-        with psycopg.connect(db.config.conninfo) as conn:
-            row = conn.execute("SELECT to_regclass('prks.schema_migrations')").fetchone()
-        self.assertEqual(row, (None,))
+        self.assertIn("run migrate", err.getvalue())
+        self.assertFalse(self.applied(name))
 
-    def test_0_starts_on_exactly_this_codes_schema_only(self) -> None:
+    def test_a_testing_start_applies_the_schema_as_the_owner(self) -> None:
+        name, db = self.empty()
+        prks_app.schema_on_start(db, self.harness.owner_conninfo(name), testing=True)
+        self.assertTrue(self.applied(name))
+
+    def test_a_start_as_the_owner_is_refused(self) -> None:
+        name = self.database("mos")
+        db = Database(DatabaseConfig(conninfo=self.harness.owner_conninfo(name), role="test", pool_min=0))
+        self.addCleanup(db.close)
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as ctx:
+            prks_app.schema_on_start(db, None)
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertIn("prks_runtime", err.getvalue())
+
+    def test_a_start_runs_on_exactly_this_codes_schema_only(self) -> None:
         name = self.database("mos")
         db = self.db(name)
-        prks_app.migrate_on_start(db, {"PRKS_MIGRATE_ON_START": "0"})  # current: passes
-        with psycopg.connect(self.harness.fixture_conninfo(name), autocommit=True) as conn:
+        prks_app.schema_on_start(db, None)  # current: passes
+        with psycopg.connect(self.harness.owner_conninfo(name), autocommit=True) as conn:
             conn.execute(
                 "INSERT INTO prks.schema_migrations (version, name, sha256) "
                 "VALUES (999, 'future', repeat('a', 64))"
             )
-        with self.assertRaises(SystemExit) as ctx:
-            prks_app.migrate_on_start(db, {"PRKS_MIGRATE_ON_START": "0"})
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
+            prks_app.schema_on_start(db, None)
         self.assertEqual(ctx.exception.code, 2)
-
-    def test_anything_else_is_refused(self) -> None:
-        for value in ("true", "yes", "2"):
-            with self.subTest(value=value):
-                db = self.empty()
-                with self.assertRaises(SystemExit) as ctx:
-                    prks_app.migrate_on_start(db, {"PRKS_MIGRATE_ON_START": value})
-                self.assertEqual(ctx.exception.code, 2)
 
 
 def _free_port() -> int:

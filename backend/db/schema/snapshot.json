@@ -5,6 +5,18 @@
   },
   "format": 1,
   "functions": {
+    "prks.create_restore_staging(uuid)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.create_restore_staging(run uuid)\n RETURNS text\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE\n  name text := 'restore_' || replace(run::text, '-', '');\nBEGIN\n  EXECUTE format('CREATE SCHEMA %I', name);\n  EXECUTE format('GRANT USAGE, CREATE ON SCHEMA %I TO prks_runtime', name);\n  RETURN name;\nEND\n$function$\n",
+      "parallel": "u",
+      "strict": false,
+      "volatility": "v"
+    },
+    "prks.drop_restore_staging(uuid)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.drop_restore_staging(run uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nBEGIN\n  EXECUTE format('DROP SCHEMA IF EXISTS %I CASCADE', 'restore_' || replace(run::text, '-', ''));\nEND\n$function$\n",
+      "parallel": "u",
+      "strict": false,
+      "volatility": "v"
+    },
     "prks.identity_key(text)": {
       "definition": "CREATE OR REPLACE FUNCTION prks.identity_key(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT casefold((btrim(regexp_replace(NORMALIZE(s, NFC), '[\\x09-\\x0D\\x1C-\\x20\\x85\\xA0\\x1680\\x2000-\\x200A\\x2028\\x2029\\x202F\\x205F\\x3000]+'::text, ' '::text, 'g'::text), ' '::text) COLLATE pg_unicode_fast)) AS casefold;\nEND\n",
       "parallel": "s",
@@ -79,7 +91,8 @@
     "190_passages.sql",
     "195_passage_evidence.sql",
     "200_derived_search.sql",
-    "800_library_isolation.sql"
+    "800_library_isolation.sql",
+    "850_runtime_privileges.sql"
   ],
   "schemas": [
     "derived",

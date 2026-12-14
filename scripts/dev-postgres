@@ -10,10 +10,11 @@
 # the first `--testing` start bootstraps its owner and Library and pairs it
 # with data_testing/, and a non-testing process refuses it.
 #
-# PRKS connects as `prks`, the database owner, which has no SUPERUSER or
-# BYPASSRLS, so row-level security binds it (docs/postgresql-architecture.md
-# §9.4); the container's superuser is `postgres`. The role and its ownership
-# are made by docker/postgres/initdb, as in Compose, when the volume is new.
+# As in Compose, docker/postgres/initdb makes the roles when the volume is new
+# (docs/postgresql-architecture.md §9.4): `prks_owner` (password prks_owner)
+# owns the database and applies the schema (TESTING_OWNER_DATABASE_URL), and
+# `prks` (password prks), a member of prks_runtime, is the role --testing
+# serves as. Neither has SUPERUSER or BYPASSRLS; the superuser is `postgres`.
 #
 # Never use it for a real Library, and never point it at data/.
 #
@@ -48,6 +49,7 @@ case "${1:-start}" in
         -e POSTGRES_USER=postgres \
         -e POSTGRES_PASSWORD=postgres \
         -e PRKS_DB_PASSWORD=prks \
+        -e PRKS_DB_OWNER_PASSWORD=prks_owner \
         -e POSTGRES_DB=prks_testing \
         -v "${ROOT}/docker/postgres/initdb:/docker-entrypoint-initdb.d:ro" \
         -e POSTGRES_INITDB_ARGS="--locale-provider=builtin --builtin-locale=PG_UNICODE_FAST" \
@@ -61,14 +63,16 @@ case "${1:-start}" in
         # The testing mark --testing requires (backend/db/testing_guard.py).
         # This container exists only for --testing, so its database is
         # always marked; nothing else ever sets this comment.
-        privileged="$(docker exec "$CONTAINER" psql --no-psqlrc -qAt -v ON_ERROR_STOP=1 -U prks -d prks_testing \
-          -c "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user")"
-        if [[ "$privileged" != f ]]; then
-          echo "dev-postgres: the prks role of this server is a superuser or has BYPASSRLS, which PRKS refuses." >&2
+        roles="$(docker exec "$CONTAINER" psql --no-psqlrc -qAt -v ON_ERROR_STOP=1 -U postgres -d prks_testing \
+          -c "SELECT count(*) FILTER (WHERE rolname IN ('prks', 'prks_owner') AND NOT (rolsuper OR rolbypassrls))
+                     || ':' || (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = 'prks_testing')
+                FROM pg_roles")"
+        if [[ "$roles" != "2:prks_owner" ]]; then
+          echo "dev-postgres: this server lacks the prks_owner and prks roles, or one is privileged." >&2
           echo "Run scripts/dev-postgres reset, delete data_testing/, then start again." >&2
           exit 1
         fi
-        docker exec "$CONTAINER" psql --no-psqlrc -q -v ON_ERROR_STOP=1 -U prks -d prks_testing \
+        docker exec "$CONTAINER" psql --no-psqlrc -q -v ON_ERROR_STOP=1 -U prks_owner -d prks_testing \
           -c "COMMENT ON DATABASE prks_testing IS 'prks-testing'" >/dev/null
         echo "$URL"
         exit 0

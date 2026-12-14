@@ -80,10 +80,10 @@ choice refuses to serve and asks to be started again.
 
 ## Before you start
 
-- The database schema is applied (`python prks_app.py migrate`; a web
-  process with `PRKS_AUTH` also applies it at start unless
-  `PRKS_MIGRATE_ON_START=0`) and
-  `PRKS_DATABASE_URL` or `PRKS_DATABASE_URL_FILE` names the database.
+- The database schema is applied (`python prks_app.py migrate`, as the
+  schema owner) and `PRKS_DATABASE_URL` or `PRKS_DATABASE_URL_FILE` names
+  the database with the runtime role. The commands refuse a role that owns
+  the database or the schema.
 - The data root is already bound: it has a `prks-root.json`. Both commands
   check `--root` first and refuse a missing or unbound root before asking for
   any secret. A web process with `PRKS_AUTH` started on a new root binds it,

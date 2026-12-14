@@ -266,12 +266,12 @@ class TagIdentityTests(OrganizationTestCase):
     """
 
     def forbid_tag_deletion(self) -> None:
-        self.sql("""
+        self.owner_sql("""
             CREATE FUNCTION prks.test_forbid_tag_delete() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN RAISE EXCEPTION 'this path must not delete a tag'; END $$""")
-        self.sql("CREATE TRIGGER test_forbid_tag_delete BEFORE DELETE ON prks.tags "
-                 "FOR EACH ROW EXECUTE FUNCTION prks.test_forbid_tag_delete()")
-        self.addCleanup(self.sql, "DROP FUNCTION IF EXISTS prks.test_forbid_tag_delete() CASCADE")
+        self.owner_sql("CREATE TRIGGER test_forbid_tag_delete BEFORE DELETE ON prks.tags "
+                       "FOR EACH ROW EXECUTE FUNCTION prks.test_forbid_tag_delete()")
+        self.addCleanup(self.owner_sql, "DROP FUNCTION IF EXISTS prks.test_forbid_tag_delete() CASCADE")
 
     def test_the_guard_refuses_a_tag_delete(self) -> None:
         tag = self.tag("Guarded")

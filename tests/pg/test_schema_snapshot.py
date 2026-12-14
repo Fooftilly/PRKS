@@ -27,7 +27,7 @@ class SchemaSnapshotTests(unittest.TestCase):
         harness = get_harness()
         name = harness.create_database("snap", empty=True)
         self.addCleanup(harness.drop_database, name)
-        migrate(harness.conninfo(name))
+        migrate(harness.owner_conninfo(name))
         with psycopg.connect(harness.conninfo(name)) as conn:
             snapshot = catalog_snapshot(conn)
             self.assertEqual(search_norm_dependents(conn), [])

@@ -18,6 +18,7 @@ Output is fixed text: no connection string, path, token or driver message.
 
 from __future__ import annotations
 
+import functools
 import logging
 import os
 import sys
@@ -28,6 +29,7 @@ from backend.db.config import load_database_config
 from backend.db.database import Database
 from backend.db.errors import DatabaseConfigError, DatabaseError
 from backend.db.migrate import SCHEMA_DIR, MigrationError, migrate
+from backend.db.testing_guard import TestingDatabaseRefused, prove_owner_session, prove_testing_connection
 from backend.domain.identity import root_pairing
 from backend.domain.identity.errors import RootPairingRefused
 from backend.storage.errors import StorageRootError
@@ -112,11 +114,14 @@ def run_migrate(
     open_database: DatabaseFactory = _open_database,
     schema_dir: str = SCHEMA_DIR,
     faults: Faults = _no_faults,
+    testing_runtime_conninfo: Optional[str] = None,
 ) -> int:
     """``prks_app.py migrate``: apply the schema, then check and bump this start.
 
-    ``root`` is the real path of the selected storage root. Exit codes: 0
-    done, 1 refused (the schema or the root pairing), 2 configuration.
+    ``root`` is the real path of the selected storage root. The migration
+    session of a ``--testing`` run proves again that it writes to a testing
+    database: with the runtime URL, that both reach the same one. Exit codes: 0 done, 1 refused (the
+    schema, the testing proof or the root pairing), 2 configuration.
     """
     env = os.environ if environ is None else environ
     out = stdout or sys.stdout
@@ -130,9 +135,14 @@ def run_migrate(
         print("migrate: the database cannot be reached.", file=err)
         return EXIT_REFUSED
     with db:
+        prove_target = None
+        if testing_runtime_conninfo is not None:
+            prove_target = functools.partial(prove_owner_session, runtime_conninfo=testing_runtime_conninfo)
+        elif testing:
+            prove_target = prove_testing_connection
         try:
-            result = migrate(db.config.conninfo, directory=schema_dir)
-        except MigrationError as exc:
+            result = migrate(db.config.conninfo, directory=schema_dir, prove_target=prove_target)
+        except (MigrationError, TestingDatabaseRefused) as exc:
             print(f"migrate: {exc.message}", file=err)
             return EXIT_REFUSED
         for filename in result.applied:

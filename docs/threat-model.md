@@ -74,7 +74,7 @@ flowchart LR
   UI -- "HTTPS or loopback HTTP,\ncookie session (TB1)" --> WEB
   SW --> WEB
   UI <--> IDB
-  WEB -- "libpq, role prks (TB2)" --> PG
+  WEB -- "libpq, runtime role prks (TB2)" --> PG
   WRK --> PG
   ADM --> PG
   WEB -- "StorageBackend (TB3)" --> ROOT
@@ -90,7 +90,7 @@ Trust boundaries:
 | Id | Boundary | What crosses it |
 | --- | --- | --- |
 | TB1 | Browser to server (HTTP) | Every request. The server trusts nothing a client sends. |
-| TB2 | Server to PostgreSQL | SQL from the `prks` role. RLS separates Libraries inside the database. |
+| TB2 | Server to PostgreSQL | SQL from the runtime role `prks` (`serve`, `worker`, `admin`), which owns nothing, and DDL from the schema owner `prks_owner` (`migrate` only). RLS separates Libraries inside the database. |
 | TB3 | Server to data root | Managed bytes through `StorageBackend` and `resolved_child_path`. |
 | TB4 | Server to document parsers | Untrusted PDF and image bytes. Native code (MuPDF, qpdf, Pillow). |
 | TB5 | Server to the Internet | Outbound requests to fixed providers and to user-named public URLs. |
@@ -203,7 +203,7 @@ Status words: **Mitigated** (control in code, with a test that fails
 without it), **Partial**, **Open** (no control yet), **Proposed exception**
 (an exception in `asvs-verification.md` §4 that the maintainer has not
 accepted; the risk stays open), **Accepted** (the maintainer accepted the
-exception on a recorded date; none so far), **Planned** (feature not built).
+exception on a recorded date), **Planned** (feature not built).
 
 ### 6.1 Authentication, accounts and sessions (TB1)
 
@@ -231,7 +231,7 @@ exception on a recorded date; none so far), **Planned** (feature not built).
 | T-AUTHZ-2 | I, T | Cross-Library read or write (IDOR) | `LibraryScope.execute`, `%(library_id)s` predicates, forced RLS on 59 Library tables | `tests/pg/test_library_isolation.py`, `INV-RLS-001` | Mitigated | |
 | T-AUTHZ-3 | E | Revoked, demoted or removed member keeps acting | Membership, session and user rows locked `FOR SHARE` in the protected transaction; epoch fence | `tests/pg/test_authorization.py` | Mitigated | |
 | T-AUTHZ-4 | E | No way to administer members, so operators edit rows by hand | No account or membership commands | None | Open: revocation on disable and membership change (ASVS 7.4.2) transferred from #1783 on 2026-12-11 | #1791 |
-| T-AUTHZ-5 | E | Compromised web process or SQL flaw turns RLS off | The runtime role `prks` owns the schema: it can `ALTER TABLE … NO FORCE ROW LEVEL SECURITY` and run DDL (probe in `asvs-verification.md` §2.3) | Probe | Open | #1789 |
+| T-AUTHZ-5 | E | Compromised web process or SQL flaw turns RLS off | `prks_owner` owns every object; the runtime role is a `prks_runtime` member with DML only, so it cannot alter RLS, policies or the schema. Restore staging through owner `SECURITY DEFINER` functions. Start check refuses an owner role (`refuse_schema_owner`) | `tests/pg/test_runtime_privileges.py`, `tests/pg/test_migrate.py`, `scripts/ci/test_postgres_compose.sh` | Mitigated | |
 | T-AUTHZ-6 | I | Monitoring data to non-owners | `/api/docs`, `/api/diagnostics/jobs` are owner-only; `/api/diagnostics/performance` is readable by any member (route timings only) | Code review | Partial | #1780 |
 
 ### 6.3 PostgreSQL, privileges and storage (TB2, TB3)
@@ -241,7 +241,7 @@ exception on a recorded date; none so far), **Planned** (feature not built).
 | T-DB-1 | T, I | SQL injection | Bound parameters; `psycopg` query types checked by Pyright (typed slice covers `backend/`) | Pyright typed slice, Schemathesis | Mitigated | |
 | T-DB-2 | E | Superuser or `BYPASSRLS` connection skips RLS | `refuse_privileged_role` at start | `tests/pg/test_library_isolation.py` | Mitigated | |
 | T-DB-3 | I | Database traffic read on the network | None in PRKS; Compose keeps `db` on its own network | None | Proposed exception for D3 (E6); Open for a remote database | #1789 |
-| T-DB-4 | E | One credential for `migrate`, `serve` and `worker` | Compose gives `prks_db_admin_password` to `db` only; all PRKS roles share `prks` | Review | Open | #1789 |
+| T-DB-4 | E | One credential for `migrate`, `serve` and `worker` | Compose gives the superuser and role passwords to `db` only, the schema owner's URL to `migrate` only, and the runtime URL to `web` and `worker`; `migrate` refuses a non-owner, the others refuse an owner | `tests/test_postgres_compose_file.py`, `scripts/ci/test_postgres_compose.sh`, `tests/pg/test_migrate.py` | Mitigated | |
 | T-STO-1 | T, I | Path traversal into or out of the data root | `StorageKey`, `resolved_child_path`, no user path is identity | `INV-STORAGE-*` | Mitigated | |
 | T-STO-2 | T | Partial or torn writes of managed files | `INV-DURABILITY-*`, root lease and pairing | `INV-DURABILITY-*`, `tests/pg/test_restore_*` | Mitigated | |
 | T-STO-3 | I | Data at rest read from a stolen disk or backup | None (operator responsibility) | None | Proposed exception (E5) | |
@@ -281,7 +281,7 @@ exception on a recorded date; none so far), **Planned** (feature not built).
 | T-DOC-4 | T, D | Hostile backup archive (zip slip, bomb, link, duplicate) | Never extracted; name normalization; entry, size and ratio limits; manifest hashes | `tests/pg/test_restore_staging.py`, `INV-BACKUP-001` | Mitigated | |
 | T-DOC-5 | T | Restore of a backup that a third party altered | SHA-256 manifest detects accident only; owner-only restore | Review | Proposed exception (E7) | |
 | T-DOC-6 | E | XXE or entity expansion in CSL import | DTD declarations refused; stdlib parser resolves no external entity | Code review | Mitigated | |
-| T-DOC-7 | T | Known malware passed on to other members | Optional clamd scan of every stored PDF before adoption; `PRKS_MALWARE_SCAN=required` refuses any result except clean (`docs/malware-scanning.md`). Off by default | `tests/test_malware_scan.py`, `tests/pg/test_clamd_scan.py`, `tests/pg/test_http_processing.py` | Mitigated with `required`; proposed exception (E13) without it | #1785 |
+| T-DOC-7 | T | Known malware passed on to other members | Optional clamd scan of every stored PDF before adoption; `PRKS_MALWARE_SCAN=required` refuses any result except clean (`docs/malware-scanning.md`). Off by default | `tests/test_malware_scan.py`, `tests/pg/test_clamd_scan.py`, `tests/pg/test_http_processing.py` | Mitigated with `required`; Accepted (E13, 2026-12-11) without it | #1785 |
 
 ### 6.7 Planned OCR and LaTeX (TB4)
 
@@ -356,7 +356,7 @@ V9 and V10 become applicable then.
 | A6 | Next person at a library computer opens PRKS | T-OFF-1, T-SES-4 | Session may still be live (up to 7 days unused, 30 days at most) if nobody signed out; the owner can sign it out from another browser; offline copy present |
 | A7 | Malicious note markup with a script | T-WEB-1 | Sanitized; CSP blocks inline script |
 | A8 | Cross-site form posts to `/api/works` | T-SES-6 | Refused (403 `origin_not_allowed`) |
-| A9 | SQL flaw in a new query | T-DB-1, T-AUTHZ-5 | Bound parameters stop injection; if a flaw existed, the owner role could disable RLS |
+| A9 | SQL flaw in a new query | T-DB-1, T-AUTHZ-5 | Bound parameters stop injection; if a flaw existed, the runtime role could still not disable RLS or change the schema |
 | A10 | Caching reverse proxy configured by the operator | T-WEB-3 | Thumbnails may be stored and served to others |
 | A11 | Compromised parser child | T-DOC-2 | Holds no secret; cannot read other files, open sockets, start programs or signal other processes |
 | A12 | Crafted `.tex` project in a LaTeX compile | T-TEX-1, T-TEX-2 | Planned control |
@@ -373,7 +373,6 @@ supported one. The full ranked work list is `asvs-verification.md` §5.
    They run only in restricted children (T-DOC-1, T-DOC-2); OCR and LaTeX
    MUST use the same boundary (T-OCR-1, T-TEX-*).
 3. Session lifecycle on shared devices (T-SES-3, T-SES-4, T-OFF-1).
-4. Runtime database role can turn RLS off (T-AUTHZ-5).
-5. No security event trail (T-LOG-2).
-6. Shared-cache and raw-file response policy (T-WEB-3, T-WEB-4).
-7. No account administration for multi-user 1.0 (T-AUTHZ-4).
+4. No security event trail (T-LOG-2).
+5. Shared-cache and raw-file response policy (T-WEB-3, T-WEB-4).
+6. No account administration for multi-user 1.0 (T-AUTHZ-4).

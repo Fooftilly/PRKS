@@ -13,7 +13,10 @@ from __future__ import annotations
 import argparse
 import contextlib
 import io
+import os
+import shutil
 import signal
+import tempfile
 import unittest
 from datetime import timedelta
 from typing import Any, Iterator
@@ -23,6 +26,8 @@ import psycopg
 from psycopg import sql
 
 import prks_app
+from backend.db.migrate import SCHEMA_DIR, load_schema_files, migrate, verify_schema
+from backend.db.testing_guard import prove_testing_pair
 from backend.domain.identity import root_pairing, sessions
 from backend.domain.identity.login_limiter import LimiterConfigError
 from backend.domain.identity.sessions import SessionConfigError, SessionLifetime
@@ -267,7 +272,7 @@ class StartTests(WebStartTestCase):
     def test_a_testing_owner_never_sets_up_an_unmarked_database(self) -> None:
         name = self.database()
         root = self.new_root()
-        conninfo, marker = self.harness.conninfo(name), self.harness.marker_of(name)
+        conninfo, marker = self.harness.owner_conninfo(name), self.harness.marker_of(name)
         db = self.db(name)  # opened while the harness still owns it
 
         def comment(value: Any) -> None:
@@ -393,6 +398,66 @@ class AppStartTests(WebStartTestCase):
         self.bootstrap_and_release(name, root)
         other = self.new_root("other")
         self.exits({"PRKS_AUTH": "loopback-owner", **url}, other)  # not this database's root
+
+    def empty_database(self, label: str) -> str:
+        name = self.harness.create_database(label, empty=True)
+        self.addCleanup(self.harness.drop_database, name)
+        return name
+
+    def env_for_testing(self, runtime: str, owner: str) -> dict[str, str]:
+        return {"PRKS_AUTH": "loopback-owner", "PRKS_DATABASE_URL": self.harness.conninfo(runtime),
+                "PRKS_TESTING_OWNER_DATABASE_URL": self.harness.owner_conninfo(owner)}
+
+    def applied(self, name: str) -> list[int]:
+        with psycopg.connect(self.harness.owner_conninfo(name)) as conn:
+            if not require(conn.execute("SELECT to_regclass('prks.schema_migrations') IS NOT NULL").fetchone())[0]:
+                return []
+            return [int(row[0]) for row in conn.execute("SELECT version FROM prks.schema_migrations ORDER BY 1")]
+
+    def test_a_testing_start_resumes_a_migration_that_stopped_before_the_grants(self) -> None:
+        # The instance table is committed, the runtime grants are not: only the
+        # owner can read prks.instance, so it runs the testing proof.
+        name = self.empty_database("resume")
+        partial = tempfile.mkdtemp(prefix="prks-schema-")
+        self.addCleanup(shutil.rmtree, partial, True)
+        for schema in load_schema_files():
+            if schema.version < 850:
+                shutil.copy(os.path.join(SCHEMA_DIR, schema.filename), partial)
+        migrate(self.harness.owner_conninfo(name), directory=partial)
+        self.assertNotIn(850, self.applied(name))
+        db, _settings = prks_app.prepare_identity(self.args(), self.config(self.tmp), self.env_for_testing(name, name))
+        self.addCleanup(db.close)
+        self.assertEqual(self.applied(name), [schema.version for schema in load_schema_files()])
+        verify_schema(self.harness.conninfo(name))
+
+    def test_a_start_after_a_reset_serves_the_reset_database_whatever_the_urls_now_name(self) -> None:
+        reset, other = self.empty_database("reset"), self.empty_database("other")
+        target = prove_testing_pair(self.harness.conninfo(reset), self.harness.owner_conninfo(reset))
+        db, _settings = prks_app.prepare_identity(
+            self.args(), self.config(self.tmp), self.env_for_testing(other, other), target=target)
+        self.addCleanup(db.close)
+        self.assertEqual(self.applied(reset), [schema.version for schema in load_schema_files()])
+        self.assertEqual(self.applied(other), [])
+        self.assertEqual(db.config.conninfo, target.runtime_conninfo)
+
+    def test_a_testing_start_refuses_an_owner_url_of_another_database_before_any_write(self) -> None:
+        runtime, other = self.empty_database("runtime"), self.empty_database("other")
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as caught:
+            prks_app.prepare_identity(self.args(), self.config(self.tmp), self.env_for_testing(runtime, other))
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("name different databases", stderr.getvalue())
+        self.assertEqual((self.applied(runtime), self.applied(other)), ([], []))
+
+    def test_a_testing_start_refuses_one_role_for_both_urls(self) -> None:
+        name = self.empty_database("same")
+        env = {**self.env_for_testing(name, name), "PRKS_TESTING_OWNER_DATABASE_URL": self.harness.conninfo(name)}
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as caught:
+            prks_app.prepare_identity(self.args(), self.config(self.tmp), env)
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("same role", stderr.getvalue())
+        self.assertEqual(self.applied(name), [])
 
     def test_a_paired_start_returns_the_runtime(self) -> None:
         name = self.database()

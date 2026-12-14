@@ -24,9 +24,6 @@ x-prks: &prks
 x-prks-env: &prks-env
   PRKS_DATABASE_URL_FILE: /run/secrets/prks_database_url
   PRKS_STORAGE: /data
-  # The one-shot migrate service is the only schema runner. Every service
-  # still runs the start check and bumps the start generation once (§11.1).
-  PRKS_MIGRATE_ON_START: "0"
 
 services:
   db:
@@ -36,14 +33,16 @@ services:
     command: ["postgres"]
     environment:
       POSTGRES_DB: prks
-      # The superuser, for the operator only. PRKS connects as `prks`, the
-      # database owner without SUPERUSER or BYPASSRLS that the init script
-      # creates, so row-level security binds it (§9.4).
+      # The superuser, for the operator only. The init script creates
+      # prks_owner (owns the database; migrate only) and prks (web and
+      # worker, a member of prks_runtime), neither with SUPERUSER or
+      # BYPASSRLS, so row-level security binds both (§9.4).
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD_FILE: /run/secrets/prks_db_admin_password
       POSTGRES_INITDB_ARGS: "--locale-provider=builtin --builtin-locale=PG_UNICODE_FAST"
     secrets:
       - prks_db_admin_password
+      - prks_db_owner_password
       - prks_db_password
     volumes:
       # PostgreSQL 18 keeps a versioned PGDATA under /var/lib/postgresql.
@@ -59,13 +58,17 @@ services:
       start_period: 10s
     restart: unless-stopped
 
-  # Applies the schema, then (once setup is ready) runs the start check and
-  # bump under the data root's shared lease, beside a running web and worker.
+  # The only schema runner, as the schema owner. Then (once setup is ready)
+  # runs the start check and bump under the data root's shared lease, beside
+  # a running web and worker. Web and worker only verify the schema.
   migrate:
     <<: *prks
     command: ["migrate"]
+    secrets:
+      - prks_owner_database_url
     environment:
       <<: *prks-env
+      PRKS_DATABASE_URL_FILE: /run/secrets/prks_owner_database_url
     depends_on:
       db:
         condition: service_healthy
@@ -143,7 +146,11 @@ volumes:
 secrets:
   prks_db_admin_password:
     file: "${PRKS_DB_ADMIN_PASSWORD_FILE:-./secrets/db_admin_password}"
+  prks_db_owner_password:
+    file: "${PRKS_DB_OWNER_PASSWORD_FILE:-./secrets/db_owner_password}"
   prks_db_password:
     file: "${PRKS_DB_PASSWORD_FILE:-./secrets/db_password}"
+  prks_owner_database_url:
+    file: "${PRKS_DB_OWNER_URL_FILE:-./secrets/owner_database_url}"
   prks_database_url:
     file: "${PRKS_DB_URL_FILE:-./secrets/database_url}"

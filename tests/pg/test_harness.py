@@ -156,7 +156,7 @@ class HarnessTests(PostgresTestCase):
         second = self.harness.create_database("iso")
         self.addCleanup(self.harness.drop_database, first)
         self.addCleanup(self.harness.drop_database, second)
-        with psycopg.connect(self.harness.conninfo(first), autocommit=True) as conn:
+        with psycopg.connect(self.harness.owner_conninfo(first), autocommit=True) as conn:
             conn.execute("CREATE TABLE only_here (v int)")
         with psycopg.connect(self.harness.conninfo(second)) as conn:
             row = conn.execute("SELECT to_regclass('only_here') IS NULL").fetchone()

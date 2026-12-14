@@ -20,7 +20,7 @@ from collections.abc import Callable
 
 import psycopg
 from psycopg import sql
-from psycopg.conninfo import make_conninfo
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from backend.db.migrate import (
     MIGRATION_LOCK_KEY,
@@ -42,7 +42,9 @@ class EmptyDatabaseTestCase(unittest.TestCase):
         self.harness = get_harness()
         self.name = self.harness.create_database("mig", empty=True)
         self.addCleanup(self.harness.drop_database, self.name)
-        self.conninfo = self.harness.conninfo(self.name)
+        # migrate runs as the owner; web and worker verify as the runtime role.
+        self.conninfo = self.harness.owner_conninfo(self.name)
+        self.runtime_conninfo = self.harness.conninfo(self.name)
 
     def query(self, statement: str, params: tuple[object, ...] | None = None) -> list[tuple[object, ...]]:
         return self._query(self.conninfo, statement, params)
@@ -88,7 +90,7 @@ class MigrateTests(EmptyDatabaseTestCase):
         self.assertEqual(self.ledger(), [(f.version, f.name, f.sha256) for f in files])
         again = migrate(self.conninfo)
         self.assertEqual(again, MigrationResult(applied=(), current=len(files)))
-        verify_schema(self.conninfo)
+        verify_schema(self.runtime_conninfo)
 
     def test_core_tables_exist_and_no_instance_row_is_created(self) -> None:
         migrate(self.conninfo)
@@ -228,16 +230,16 @@ class MigrateTests(EmptyDatabaseTestCase):
         self.query("INSERT INTO prks.schema_migrations (version, name, sha256) VALUES (999, 'future', %s)", ("0" * 64,))
         error = self.assert_refused("newer_schema", migrate, self.conninfo)
         self.assertIn("999", error.message)
-        self.assert_refused("newer_schema", verify_schema, self.conninfo)
+        self.assert_refused("newer_schema", verify_schema, self.runtime_conninfo)
 
     def test_changed_applied_file_is_refused_with_the_recreate_message(self) -> None:
         directory = self.schema_copy()
         migrate(self.conninfo, directory=directory)
         with open(os.path.join(directory, "010_instance.sql"), "a", encoding="utf-8") as handle:
             handle.write("\n-- an in-place edit after this database applied the file\n")
-        for fn in (migrate, verify_schema):
+        for fn, conninfo in ((migrate, self.conninfo), (verify_schema, self.runtime_conninfo)):
             with self.subTest(fn.__name__):
-                error = self.assert_refused("schema_file_changed", fn, self.conninfo, directory=directory)
+                error = self.assert_refused("schema_file_changed", fn, conninfo, directory=directory)
                 self.assertIn("010_instance.sql", error.message)
                 self.assertIn("recreate this instance", error.message)
 
@@ -264,10 +266,10 @@ class MigrateTests(EmptyDatabaseTestCase):
         directory = self.schema_copy()
         migrate(self.conninfo, directory=directory)
         self.write(directory, "900_extra.sql", "CREATE TABLE prks.extra (id int);\n")
-        self.assert_refused("pending", verify_schema, self.conninfo, directory=directory)
+        self.assert_refused("pending", verify_schema, self.runtime_conninfo, directory=directory)
         result = migrate(self.conninfo, directory=directory)
         self.assertEqual(result.applied, ("900_extra.sql",))
-        verify_schema(self.conninfo, directory=directory)
+        verify_schema(self.runtime_conninfo, directory=directory)
 
     def test_failing_file_rolls_back_whole_and_stops(self) -> None:
         directory = self.schema_copy()
@@ -371,6 +373,10 @@ class MigrateTests(EmptyDatabaseTestCase):
             .as_string()
         )
         self.addCleanup(self.admin_query, sql.SQL("DROP ROLE {}").format(sql.Identifier(bypass)).as_string())
+        self.admin_query(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+            sql.Identifier(self.name), sql.Identifier(bypass)).as_string())
+        self.addCleanup(self.admin_query, sql.SQL("REVOKE CONNECT ON DATABASE {} FROM {}").format(
+            sql.Identifier(self.name), sql.Identifier(bypass)).as_string())
         for label, conninfo in (
             ("superuser", self.harness.admin_conninfo(self.name)),
             ("bypassrls", make_conninfo(self.conninfo, user=bypass, password=password)),
@@ -412,15 +418,173 @@ class MigrateTests(EmptyDatabaseTestCase):
         self.admin_query("DROP COLLATION public.foreign")
 
         self.assertEqual(len(migrate(owner).applied), len(load_schema_files()))
-        verify_schema(owner)
+        self.assert_refused("privileged_role", verify_schema, owner)
+        verify_schema(self.runtime_conninfo)
+
+    def test_only_the_owner_migrates_and_only_a_runtime_role_verifies(self) -> None:
+        self.assert_refused("privileged_role", migrate, self.runtime_conninfo)
+        self.assertEqual(self.query("SELECT to_regnamespace('prks') IS NULL"), [(True,)])
+        migrate(self.conninfo)
+        self.assert_refused("privileged_role", verify_schema, self.conninfo)
+        verify_schema(self.runtime_conninfo)
+
+    def test_migrate_refuses_until_the_runtime_group_exists(self) -> None:
+        from unittest import mock
+
+        with mock.patch("backend.db.library_isolation.RUNTIME_GROUP", f"prks_absent_{secrets.token_hex(4)}"):
+            error = self.assert_refused("privileged_role", migrate, self.conninfo)
+        self.assertIn("does not exist", error.message)
+        self.assertEqual(self.query("SELECT to_regnamespace('prks') IS NULL"), [(True,)])
+
+    def test_verify_refuses_a_role_outside_the_runtime_group(self) -> None:
+        migrate(self.conninfo)
+        role = f"prks_stray_{secrets.token_hex(4)}"
+        password = secrets.token_hex(16)
+        self.admin_query(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
+            sql.Identifier(role), sql.Literal(password)).as_string())
+        self.addCleanup(self.admin_query, sql.SQL("DROP ROLE {}").format(sql.Identifier(role)).as_string())
+        self.admin_query(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+            sql.Identifier(self.name), sql.Identifier(role)).as_string())
+        self.addCleanup(self.admin_query, sql.SQL("REVOKE CONNECT ON DATABASE {} FROM {}").format(
+            sql.Identifier(self.name), sql.Identifier(role)).as_string())
+        error = self.assert_refused(
+            "privileged_role", verify_schema, make_conninfo(self.conninfo, user=role, password=password))
+        self.assertIn("prks_runtime", error.message)
+
+    def test_verify_refuses_a_runtime_role_with_grants_beyond_data_access(self) -> None:
+        migrate(self.conninfo)
+        verify_schema(self.runtime_conninfo)
+        runtime = conninfo_to_dict(self.runtime_conninfo)["user"]
+        role = sql.Identifier(str(runtime))
+
+        def as_owner(statement: sql.Composed) -> None:
+            with psycopg.connect(self.conninfo, autocommit=True) as conn:
+                conn.execute(statement)
+
+        def as_admin(statement: sql.Composed) -> None:
+            self.admin_query(statement.as_string())
+
+        cases: list[tuple[str, Callable[[], None], Callable[[], None]]] = [
+            ("schema CREATE",
+             lambda: as_owner(sql.SQL("GRANT CREATE ON SCHEMA prks TO {}").format(role)),
+             lambda: as_owner(sql.SQL("REVOKE CREATE ON SCHEMA prks FROM {}").format(role))),
+            ("ledger write",
+             lambda: as_owner(sql.SQL("GRANT INSERT ON prks.schema_migrations TO {}").format(role)),
+             lambda: as_owner(sql.SQL("REVOKE INSERT ON prks.schema_migrations FROM {}").format(role))),
+            ("ledger column write",
+             lambda: as_owner(sql.SQL("GRANT UPDATE (sha256) ON prks.schema_migrations TO {}").format(role)),
+             lambda: as_owner(sql.SQL("REVOKE UPDATE (sha256) ON prks.schema_migrations FROM {}").format(role))),
+            ("TRUNCATE",
+             lambda: as_owner(sql.SQL("GRANT TRUNCATE ON prks.works TO {}").format(role)),
+             lambda: as_owner(sql.SQL("REVOKE TRUNCATE ON prks.works FROM {}").format(role))),
+            ("REFERENCES",
+             lambda: as_owner(sql.SQL("GRANT REFERENCES ON prks.works TO {}").format(role)),
+             lambda: as_owner(sql.SQL("REVOKE REFERENCES ON prks.works FROM {}").format(role))),
+            ("TRIGGER",
+             lambda: as_owner(sql.SQL("GRANT TRIGGER ON prks.works TO {}").format(role)),
+             lambda: as_owner(sql.SQL("REVOKE TRIGGER ON prks.works FROM {}").format(role))),
+            ("MAINTAIN",
+             lambda: as_owner(sql.SQL("GRANT MAINTAIN ON prks.works TO {}").format(role)),
+             lambda: as_owner(sql.SQL("REVOKE MAINTAIN ON prks.works FROM {}").format(role))),
+            ("column REFERENCES",
+             lambda: as_owner(sql.SQL("GRANT REFERENCES (id) ON prks.works TO {}").format(role)),
+             lambda: as_owner(sql.SQL("REVOKE REFERENCES (id) ON prks.works FROM {}").format(role))),
+            ("predefined pg_maintain",
+             lambda: as_admin(sql.SQL("GRANT pg_maintain TO {}").format(role)),
+             lambda: as_admin(sql.SQL("REVOKE pg_maintain FROM {}").format(role))),
+            ("predefined pg_write_all_data",
+             lambda: as_admin(sql.SQL("GRANT pg_write_all_data TO {}").format(role)),
+             lambda: as_admin(sql.SQL("REVOKE pg_write_all_data FROM {}").format(role))),
+        ]
+        for name, grant, revoke in cases:
+            with self.subTest(grant=name):
+                grant()
+                try:
+                    error = self.assert_refused("privileged_role", verify_schema, self.runtime_conninfo)
+                    self.assertIn("more than data access", error.message)
+                finally:
+                    revoke()
+        database = sql.Identifier(str(conninfo_to_dict(self.conninfo)["dbname"]))
+        as_owner(sql.SQL("GRANT CREATE ON DATABASE {} TO {}").format(database, role))
+        try:
+            error = self.assert_refused("privileged_role", verify_schema, self.runtime_conninfo)
+            self.assertIn("can create schemas", error.message)
+        finally:
+            as_owner(sql.SQL("REVOKE CREATE ON DATABASE {} FROM {}").format(database, role))
+        # A direct DML grant stays within the contract.
+        as_owner(sql.SQL("GRANT SELECT ON prks.works TO {}").format(role))
+        verify_schema(self.runtime_conninfo)
+
+    def test_verify_checks_every_role_the_login_can_switch_to(self) -> None:
+        migrate(self.conninfo)
+        runtime = sql.Identifier(str(conninfo_to_dict(self.runtime_conninfo)["user"]))
+        owner = sql.Identifier(str(conninfo_to_dict(self.conninfo)["user"]))
+        side = f"prks_side_{secrets.token_hex(4)}"
+        self.admin_query(sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(side)).as_string())
+        self.addCleanup(self.admin_query, sql.SQL("DROP ROLE {}").format(sql.Identifier(side)).as_string())
+
+        def as_owner(statement: sql.Composed) -> None:
+            with psycopg.connect(self.conninfo, autocommit=True) as conn:
+                conn.execute(statement)
+
+        as_owner(sql.SQL("GRANT CREATE ON SCHEMA prks TO {}").format(sql.Identifier(side)))
+        self.addCleanup(as_owner, sql.SQL("REVOKE CREATE ON SCHEMA prks FROM {}").format(sql.Identifier(side)))
+        bypass = f"prks_bypass_{secrets.token_hex(4)}"
+        self.admin_query(sql.SQL("CREATE ROLE {} NOLOGIN BYPASSRLS").format(sql.Identifier(bypass)).as_string())
+        self.addCleanup(self.admin_query, sql.SQL("DROP ROLE {}").format(sql.Identifier(bypass)).as_string())
+        cases = (
+            ("selectable role with CREATE", sql.Identifier(side), "more than data access"),
+            ("selectable owner role", owner, "owns"),
+            ("selectable predefined pg_maintain", sql.Identifier("pg_maintain"), "more than data access"),
+            ("selectable BYPASSRLS role", sql.Identifier(bypass), "BYPASSRLS"),
+        )
+        for name, granted, message in cases:
+            with self.subTest(name):
+                self.admin_query(sql.SQL("GRANT {} TO {} WITH INHERIT FALSE, SET TRUE").format(
+                    granted, runtime).as_string())
+                try:
+                    error = self.assert_refused("privileged_role", verify_schema, self.runtime_conninfo)
+                    self.assertIn(message, error.message)
+                finally:
+                    self.admin_query(sql.SQL("REVOKE {} FROM {}").format(granted, runtime).as_string())
+        # A role the login administers is one it can grant itself.
+        self.admin_query(sql.SQL("GRANT {} TO {} WITH ADMIN TRUE, INHERIT FALSE, SET FALSE").format(
+            sql.Identifier(bypass), runtime).as_string())
+        try:
+            error = self.assert_refused("privileged_role", verify_schema, self.runtime_conninfo)
+            self.assertIn("BYPASSRLS", error.message)
+        finally:
+            self.admin_query(sql.SQL("REVOKE {} FROM {}").format(sql.Identifier(bypass), runtime).as_string())
+        # A membership with neither INHERIT, SET nor ADMIN conveys no privilege.
+        side_role = sql.Identifier(side)
+        self.admin_query(sql.SQL("GRANT {} TO {} WITH INHERIT FALSE, SET FALSE").format(side_role, runtime).as_string())
+        self.addCleanup(self.admin_query, sql.SQL("REVOKE {} FROM {}").format(side_role, runtime).as_string())
+        verify_schema(self.runtime_conninfo)
+
+    def test_verify_refuses_a_privileged_login_behind_a_runtime_active_role(self) -> None:
+        migrate(self.conninfo)
+        runtime = str(conninfo_to_dict(self.runtime_conninfo)["user"])
+        login = f"prks_login_{secrets.token_hex(4)}"
+        password = secrets.token_hex(16)
+        self.admin_query(sql.SQL("CREATE ROLE {} LOGIN BYPASSRLS PASSWORD {} IN ROLE {}").format(
+            sql.Identifier(login), sql.Literal(password), sql.Identifier(runtime)).as_string())
+        self.addCleanup(self.admin_query, sql.SQL("DROP ROLE {}").format(sql.Identifier(login)).as_string())
+        switched = make_conninfo(self.runtime_conninfo, user=login, password=password, options=f"-c role={runtime}")
+        with psycopg.connect(switched) as conn:
+            self.assertEqual(conn.execute("SELECT current_user").fetchone(), (runtime,))
+        error = self.assert_refused("privileged_role", verify_schema, switched)
+        self.assertIn("BYPASSRLS", error.message)
+        self.admin_query(sql.SQL("ALTER ROLE {} NOBYPASSRLS").format(sql.Identifier(login)).as_string())
+        error = self.assert_refused("privileged_role", verify_schema, switched)
+        self.assertIn("another role than its login", error.message)
 
     def test_verify_refuses_an_empty_or_partial_database(self) -> None:
-        self.assert_refused("not_migrated", verify_schema, self.conninfo)
+        self.assert_refused("not_migrated", verify_schema, self.runtime_conninfo)
         directory = self.schema_copy()
         last = load_schema_files()[-1].filename
         os.remove(os.path.join(directory, last))
         migrate(self.conninfo, directory=directory)
-        error = self.assert_refused("pending", verify_schema, self.conninfo)
+        error = self.assert_refused("pending", verify_schema, self.runtime_conninfo)
         self.assertIn(last, error.message)
 
 
@@ -456,7 +620,7 @@ class SchemaFileLoadingTests(unittest.TestCase):
             ["000_extensions.sql", "010_instance.sql", "020_identity.sql", "030_jobs.sql", "040_sync.sql",
              "100_works.sql", "110_people.sql", "120_organization.sql", "130_research.sql",
              "140_annotations.sql", "145_page_labels.sql", "150_objects.sql", "160_processing.sql", "170_backup.sql", "180_research_projects.sql", "190_passages.sql", "195_passage_evidence.sql", "200_derived_search.sql",
-             "800_library_isolation.sql"],
+             "800_library_isolation.sql", "850_runtime_privileges.sql"],
         )
 
 

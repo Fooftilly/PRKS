@@ -17,9 +17,11 @@ from datetime import timedelta
 from typing import Any, Optional
 from unittest.mock import MagicMock, patch
 
+from psycopg import sql
+
 import prks_app
 from backend.api_contract.jobs import JobDiagnostics, JobWorkerCounters
-from backend.db.config import DatabaseConfig
+from backend.db.config import DEFAULT_POOL_MAX, DatabaseConfig
 from backend.db.database import Database
 from backend.db.errors import DatabaseUnavailableError
 from backend.db.migrate import SCHEMA_DIR, migrate
@@ -165,17 +167,16 @@ class LifecycleTests(EmbeddedWorkerTestCase):
         self.assertEqual(worker.status()["reason"], "pending")
         self.assertTrue(thread.is_alive())  # still serving
         self.assertEqual(self.state(job_id), "queued")  # type: ignore[arg-type]
-        migrate(self.harness.conninfo(self.name), directory=directory)
+        migrate(self.harness.owner_conninfo(self.name), directory=directory)
         self.assertTrue(ran.wait(WAIT))
         self.assertEqual(worker.status()["reason"], None)
         server.shutdown()
         thread.join(WAIT)
 
     def test_a_schema_newer_than_the_code_refuses_the_worker_not_the_server(self) -> None:
-        self.run_sql(
-            "INSERT INTO prks.schema_migrations (version, name, sha256) VALUES (999, 'future', %s)",
-            ("0" * 64,),
-        )
+        self.owner_sql(sql.SQL(
+            "INSERT INTO prks.schema_migrations (version, name, sha256) VALUES (999, 'future', {})"
+        ).format(sql.Literal("0" * 64)))
         job_id = self.enqueue_instance()
         worker = self.embedded()
         jobs = WebJobs(self.db, worker)
@@ -262,7 +263,7 @@ class SettingTests(EmbeddedWorkerTestCase):
     def factory(self) -> tuple[Any, list[int]]:
         opened: list[int] = []
 
-        def open_database(_env: Any) -> Database:
+        def open_database(_env: Any, _conninfo: str) -> Database:
             opened.append(1)
             return self.worker_db()
 
@@ -278,6 +279,15 @@ class SettingTests(EmbeddedWorkerTestCase):
                 self.assertEqual(opened, [1])
                 assert jobs.worker is not None
                 jobs.worker.db.close()
+
+    def test_the_worker_pool_uses_the_web_pools_connection_string(self) -> None:
+        env = {"PRKS_DATABASE_URL": "postgresql://prks:x@db:5432/elsewhere"}
+        jobs = web_jobs(self.db, env, registry=self.registry)
+        assert jobs.worker is not None
+        self.addCleanup(jobs.worker.db.close)
+        config = jobs.worker.db.config
+        self.assertEqual(config.conninfo, self.db.config.conninfo)
+        self.assertEqual((config.role, config.pool_max), ("worker", DEFAULT_POOL_MAX["worker"]))
 
     def test_0_runs_no_worker_and_opens_no_pool(self) -> None:
         open_database, opened = self.factory()

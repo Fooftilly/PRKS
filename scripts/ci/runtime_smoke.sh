@@ -40,12 +40,14 @@ trap cleanup EXIT
 # PostgreSQL 18 on a private network, reachable only by the image.
 docker network create "$network" >/dev/null
 db_secret="$(openssl rand -hex 32)"
+owner_secret_db="$(openssl rand -hex 32)"
 admin_secret="$(openssl rand -hex 32)"
-# PRKS connects as prks, the database owner without SUPERUSER or
-# BYPASSRLS that Compose's init script creates.
+# The roles Compose's init script creates: prks_owner applies the schema,
+# prks (a member of prks_runtime) serves. Neither has SUPERUSER or BYPASSRLS.
 docker run -d --name "$database" --network "$network" --network-alias db \
   --env POSTGRES_DB=prks --env POSTGRES_USER=postgres \
   --env POSTGRES_PASSWORD="$admin_secret" --env PRKS_DB_PASSWORD="$db_secret" \
+  --env PRKS_DB_OWNER_PASSWORD="$owner_secret_db" \
   --env POSTGRES_INITDB_ARGS="--locale-provider=builtin --builtin-locale=PG_UNICODE_FAST" \
   --volume "$PWD/docker/postgres/initdb:/docker-entrypoint-initdb.d:ro" \
   --tmpfs /var/lib/postgresql:rw,size=256m \
@@ -61,6 +63,12 @@ for attempt in $(seq 1 60); do
   sleep 1
 done
 
+# migrate is the only schema runner, as the schema owner.
+docker run --rm --network "$network" --tmpfs /data:rw,size=16m,uid=1000,gid=1000 \
+  --env PRKS_STORAGE=/data \
+  --env PRKS_DATABASE_URL="postgresql://prks_owner:${owner_secret_db}@db:5432/prks" \
+  "$image" migrate
+
 # Volatile isolated data; no host-mounted database or persistent secrets.
 # Publish only to loopback on the isolated GitHub-hosted runner.
 docker run -d --name "$container" --network "$network" --publish 127.0.0.1:18080:8080 \
@@ -71,7 +79,7 @@ docker run -d --name "$container" --network "$network" --publish 127.0.0.1:18080
   --env PRKS_DATABASE_URL="postgresql://prks:${db_secret}@db:5432/prks" \
   "$image"
 
-# First run: the web process applies the schema, binds the new root
+# First run: the web process verifies the schema, binds the new root
 # and waits for setup. Set up an owner as an operator would.
 for attempt in $(seq 1 60); do
   if ! docker inspect --format '{{.State.Running}}' "$container" | grep -qx true; then

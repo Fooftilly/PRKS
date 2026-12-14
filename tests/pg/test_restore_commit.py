@@ -463,7 +463,7 @@ class AbortTests(RestoreTestCase):
         def stage_until_full(conn: Any, *args: Any, **kwargs: Any) -> Any:
             # Leave a schema behind, as a crash between R1 statements could, to prove R5 drops it.
             run_id = kwargs["run_id"]
-            conn.execute(f"CREATE SCHEMA {staging_schema(run_id)}".encode())
+            conn.execute("SELECT prks.create_restore_staging(%s)", (run_id,))
             raise errors.DiskFull("could not extend file")
 
         with mock.patch.object(restore, "stage", stage_until_full):
@@ -544,12 +544,12 @@ class LeaseTests(RestoreTestCase):
                           "VALUES (%s, now() - interval '1 s') RETURNING id", (self.actor.library_id,))[0]["id"]
         self.sql("UPDATE prks.libraries SET maintenance = 'restore', maintenance_run = %s WHERE id = %s",
                  (run_id, self.actor.library_id))
-        self.sql(f"CREATE SCHEMA {staging_schema(run_id)}")
+        self.sql("SELECT prks.create_restore_staging(%s)", (run_id,))
         live = self.sql("INSERT INTO prks.restore_runs (library_id) VALUES (%s) RETURNING id",
                         (self.other_actor().library_id,))[0]["id"]
-        self.sql(f"CREATE SCHEMA {staging_schema(live)}")
+        self.sql("SELECT prks.create_restore_staging(%s)", (live,))
         orphan = uuid.uuid4()
-        self.sql(f"CREATE SCHEMA {staging_schema(orphan)}")
+        self.sql("SELECT prks.create_restore_staging(%s)", (orphan,))
         self.sql("INSERT INTO prks.backup_runs (library_id, locked_until) VALUES (%s, now() - interval '1 s')",
                  (self.actor.library_id,))
         result = self.recover()

@@ -80,7 +80,7 @@ class ValidationTests(unittest.TestCase):
     def test_valid_and_unset_values_pass(self) -> None:
         env = {
             "PRKS_LOG_LEVEL": "debug", "PRKS_LOG_RETENTION_DAYS": "30", "PRKS_PERF_SLOW_MS": "12.5",
-            "PRKS_PERF_LOG_SLOW": "on", "PRKS_PDF_LINEARIZE": "0", "PRKS_MIGRATE_ON_START": "0",
+            "PRKS_PERF_LOG_SLOW": "on", "PRKS_PDF_LINEARIZE": "0",
             "PRKS_EMBEDDED_WORKER": "1", "PRKS_BACKUP_MAX_UPLOAD_BYTES": "1024", "PRKS_LOG_FILE_LEVEL": "",
         }
         self.assertEqual(problems(env), [])
@@ -89,7 +89,7 @@ class ValidationTests(unittest.TestCase):
     def test_invalid_values_name_the_variable_never_the_value(self) -> None:
         bad = {
             "PRKS_LOG_LEVEL": "loud-secret", "PRKS_LOG_RETENTION_DAYS": "0", "PRKS_PERF_SLOW_MS": "nan",
-            "PRKS_PERF_LOG_SLOW": "maybe", "PRKS_PDF_LINEARIZE": "2", "PRKS_MIGRATE_ON_START": "always",
+            "PRKS_PERF_LOG_SLOW": "maybe", "PRKS_PDF_LINEARIZE": "2",
             "PRKS_BACKUP_MAX_UPLOAD_BYTES": "-1",
         }
         found = problems(bad)
@@ -256,21 +256,65 @@ class AppTests(unittest.TestCase):
                     self.assertRegex(text, r"PRKS_STORAGE +" + re.escape(root) + r" +\(selected by env\)")
             self.assertEqual(sorted(os.listdir(root)), before)
 
-    def test_reset_and_start_read_migrate_on_start_alike(self) -> None:
-        for raw, value in ((None, "1"), ("", "1"), ("  ", "1"), (" 1 ", "1"), ("0", "0"), ("yes", "yes")):
-            with self.subTest(raw=raw):
-                env = {} if raw is None else {"PRKS_MIGRATE_ON_START": raw}
-                self.assertEqual(prks_app._migrate_on_start_value(env), value)
-        # --reset-db goes on for a blank value and refuses 0, before touching anything.
+    def test_reset_needs_the_testing_owner_connection(self) -> None:
+        from backend.db.testing_guard import TestingTarget
+
+        # Dropping the schemas takes the owner; the runtime URL alone is refused before anything.
         config = type("Config", (), {"root": "/nonexistent-root"})()
         url = {"PRKS_DATABASE_URL": "postgresql://u:pw@db/prks_testing"}
+        owner = "postgresql://o:pw@db/prks_testing"
         with mock.patch("backend.runtime.testing_reset.main_reset") as main_reset:
-            prks_app.reset_testing_instance(config, {**url, "PRKS_MIGRATE_ON_START": "  "})
-            self.assertEqual(main_reset.call_count, 1)
-            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as refused:
-                prks_app.reset_testing_instance(config, {**url, "PRKS_MIGRATE_ON_START": "0"})
+            with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as refused:
+                prks_app.reset_testing_instance(config, url)
             self.assertEqual(refused.exception.code, 2)
-            self.assertEqual(main_reset.call_count, 1)
+            self.assertIn("PRKS_TESTING_OWNER_DATABASE_URL", err.getvalue())
+            self.assertEqual(main_reset.call_count, 0)
+            pinned = TestingTarget(runtime_conninfo="runtime-pinned", owner_conninfo="owner-pinned")
+            with mock.patch.object(prks_app, "refuse_untested_pair", return_value=pinned) as pair:
+                prks_app.reset_testing_instance(config, {**url, "PRKS_TESTING_OWNER_DATABASE_URL": owner})
+            pair.assert_called_once_with(url["PRKS_DATABASE_URL"], owner)
+            main_reset.assert_called_once_with("owner-pinned", "/nonexistent-root", runtime_conninfo="runtime-pinned")
+
+    def test_testing_default_names_the_local_owner_only_with_the_local_database(self) -> None:
+        from backend.db import config as db_config
+
+        env = db_config.with_testing_default({})
+        self.assertEqual(env["PRKS_DATABASE_URL"], db_config.TESTING_DEFAULT_DATABASE_URL)
+        self.assertEqual(db_config.testing_owner_conninfo(env), db_config.TESTING_OWNER_DATABASE_URL)
+        named = db_config.with_testing_default({"PRKS_DATABASE_URL": "postgresql://u:pw@db/x"})
+        self.assertIsNone(db_config.testing_owner_conninfo(named))
+        # The URL scripts/dev-postgres prints, exported: the documented alternative to unsetting.
+        printed = db_config.with_testing_default({"PRKS_DATABASE_URL": db_config.TESTING_DEFAULT_DATABASE_URL})
+        self.assertEqual(db_config.testing_owner_conninfo(printed), db_config.TESTING_OWNER_DATABASE_URL)
+        other_owner = "postgresql://o:pw@127.0.0.1:55433/prks_testing"
+        kept = db_config.with_testing_default({"PRKS_DATABASE_URL": db_config.TESTING_DEFAULT_DATABASE_URL,
+                                               "PRKS_TESTING_OWNER_DATABASE_URL": other_owner})
+        self.assertEqual(db_config.testing_owner_conninfo(kept), other_owner)
+        from_file = db_config.with_testing_default({"PRKS_DATABASE_URL_FILE": "/run/secrets/url"})
+        self.assertIsNone(db_config.testing_owner_conninfo(from_file))
+
+    def test_the_printed_dev_postgres_url_is_the_testing_default(self) -> None:
+        from backend.db import config as db_config
+
+        script = (ROOT / "scripts" / "dev-postgres").read_text(encoding="utf-8")
+        port = re.search(r"^PORT=(\d+)$", script, re.M)
+        url = re.search(r'^URL="(.*)"$', script, re.M)
+        assert port is not None and url is not None
+        self.assertEqual(url.group(1).replace("${PORT}", port.group(1)), db_config.TESTING_DEFAULT_DATABASE_URL)
+
+    def test_reset_with_the_printed_url_uses_the_local_owner(self) -> None:
+        from backend.db import config as db_config
+        from backend.db.testing_guard import TestingTarget
+
+        config = mock.Mock(root="/nonexistent-root")
+        env = {"PRKS_DATABASE_URL": db_config.TESTING_DEFAULT_DATABASE_URL}
+        prks_app.enter_testing_mode(env)
+        pinned = TestingTarget(runtime_conninfo="runtime-pinned", owner_conninfo="owner-pinned")
+        with mock.patch.object(prks_app, "refuse_untested_pair", return_value=pinned) as pair, \
+                mock.patch("backend.runtime.testing_reset.main_reset") as main_reset:
+            prks_app.reset_testing_instance(config, env)
+        pair.assert_called_once_with(db_config.TESTING_DEFAULT_DATABASE_URL, db_config.TESTING_OWNER_DATABASE_URL)
+        main_reset.assert_called_once()
 
     def test_config_check_accepts_a_safe_log_file_over_an_unsafe_default(self) -> None:
         # The root's default log is a link to its marker; a start uses the
@@ -353,6 +397,20 @@ class AppTests(unittest.TestCase):
     def test_config_check_testing_uses_the_testing_defaults(self) -> None:
         code, text = self.run_check({}, "--testing")
         self.assertEqual(code, 0, text)
+
+    def test_config_check_testing_parses_the_owner_url_as_a_start_does(self) -> None:
+        secret = "s3cr3t-owner-value"
+        bad = f"postgresql://o:{secret}@db/x?sslmode"  # a key without a value: libpq refuses it
+        url = {"PRKS_DATABASE_URL": "postgresql://u:pw@db/x"}
+        code, text = self.run_check({**url, "PRKS_TESTING_OWNER_DATABASE_URL": bad}, "--testing")
+        self.assertEqual(code, 2, text)
+        self.assertIn("PRKS_TESTING_OWNER_DATABASE_URL cannot be parsed", text)
+        self.assertNotIn(secret, text)
+        code, text = self.run_check(
+            {**url, "PRKS_TESTING_OWNER_DATABASE_URL": "postgresql://o:pw@db/x"}, "--testing")
+        self.assertEqual(code, 0, text)
+        code, text = self.run_check({**url, "PRKS_TESTING_OWNER_DATABASE_URL": bad})
+        self.assertEqual(code, 0, text)  # only --testing reads it
 
     def test_every_role_refuses_an_invalid_environment(self) -> None:
         stderr = io.StringIO()

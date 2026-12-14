@@ -36,15 +36,30 @@ The quickest way to start is Docker Compose: see [Docker](#docker). It runs the 
 
 ### From source
 
-PostgreSQL is the only Library backend. Create an empty PostgreSQL 18 database for PRKS, with the builtin locale (`CREATE DATABASE prks LOCALE_PROVIDER builtin BUILTIN_LOCALE 'PG_UNICODE_FAST' TEMPLATE template0`), then:
+PostgreSQL is the only Library backend. PRKS uses two roles, neither a superuser nor `BYPASSRLS`: `prks_owner` owns the database and applies the schema, and `prks`, a member of the `NOLOGIN` group `prks_runtime`, is the role the server, the worker and the admin commands connect as. Create them and an empty PostgreSQL 18 database with the builtin locale, as the PostgreSQL superuser (for example `psql -U postgres`):
+
+```sql
+CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD '<owner password>';
+CREATE ROLE prks_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+CREATE ROLE prks LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS IN ROLE prks_runtime PASSWORD '<password>';
+CREATE DATABASE prks OWNER prks_owner LOCALE_PROVIDER builtin BUILTIN_LOCALE 'PG_UNICODE_FAST' TEMPLATE template0;
+REVOKE CONNECT, TEMPORARY ON DATABASE prks FROM PUBLIC;
+GRANT CONNECT, TEMPORARY ON DATABASE prks TO prks;
+```
+
+Then install PRKS, apply the schema as `prks_owner`, and start the server as `prks`:
 
 ```bash
 python3 -m venv .venv
 ./.venv/bin/python -m pip install -r requirements.txt
 ./.venv/bin/python scripts/build_frontend.py   # Git checkout only; needs Node 24 and npm
+PRKS_DATABASE_URL='postgresql://prks_owner:<owner password>@127.0.0.1:5432/prks' \
+  ./.venv/bin/python prks_app.py migrate --storage-root data
 export PRKS_DATABASE_URL='postgresql://prks:<password>@127.0.0.1:5432/prks'
 ./.venv/bin/python prks_app.py
 ```
+
+Run the `migrate` line again after each update that changes the schema: the server refuses to start while a schema file is pending, and it refuses the owner role.
 
 Git holds the frontend sources, not the built files. `scripts/build_frontend.py` builds them from the lockfiles (about a minute the first time) and checks the result; run it again after a pull. The release archive `prks-<version>.tar.gz` already holds them ([`docs/releases.md`](docs/releases.md)).
 
@@ -57,7 +72,7 @@ uv pip install --python ./.venv/bin/python -r requirements.txt
 
 The dependency gate checks which installer the interpreter has (pip, `uv` on `PATH`, or `ensurepip` to bootstrap pip) and prints a command that works.
 
-`prks_app.py` validates the Python environment (minimum version + exact `requirements.txt` pins via `importlib.metadata`) **before** it touches the database, the storage root or the network. A mismatch exits non-zero with platform-aware remediation. It never auto-runs `pip` and never contacts PyPI. It then applies the database schema, binds the data root (`data/` by default) and, on a first run, **waits for setup**. While it waits it serves only a setup page. In a second terminal, with the same `PRKS_DATABASE_URL`, get a one-time setup token:
+`prks_app.py` validates the Python environment (minimum version + exact `requirements.txt` pins via `importlib.metadata`) **before** it touches the database, the storage root or the network. A mismatch exits non-zero with platform-aware remediation. It never auto-runs `pip` and never contacts PyPI. It then verifies the database schema, binds the data root (`data/` by default) and, on a first run, **waits for setup**. While it waits it serves only a setup page. In a second terminal, with the same `PRKS_DATABASE_URL`, get a one-time setup token:
 
 ```bash
 ./.venv/bin/python prks_app.py admin bootstrap issue-token --root data
@@ -91,7 +106,7 @@ python prks_app.py --testing
 
 Testing mode is a disposable instance for development and agents. It sets `PRKS_TESTING=1`, uses port **8070** by default (unless you pass `--port`) and, with `PRKS_STORAGE` unset, the `data_testing/` root, so the repository's `data/` is untouched. You may set `PRKS_STORAGE` to an explicit safe testing root. Testing mode refuses `/data` and the repository `data/` directory (and descendants), including via symlinks.
 
-Its database is `PRKS_DATABASE_URL`, or by default the one `scripts/dev-postgres` serves (`postgresql://prks:prks@127.0.0.1:55433/prks_testing`; `scripts/dev-postgres stop` stops it, `reset` deletes it, and then delete `data_testing/` too). **Before it writes anything, a testing process proves its database is a testing one**: the database must be marked for testing (`scripts/dev-postgres` and the test harness mark theirs) and hold no non-testing instance, or the process exits with status 2 and leaves it untouched. To use a database you created only for testing, mark it with `COMMENT ON DATABASE <name> IS 'prks-testing'`; never mark one that holds a real Library. On a fresh testing database the first start creates its owner and Library itself and every request acts as that owner (`PRKS_AUTH=loopback-owner`, loopback only); set `PRKS_AUTH=session` to sign in with a password instead.
+Its database is `PRKS_DATABASE_URL`, or by default the one `scripts/dev-postgres` serves (`postgresql://prks:prks@127.0.0.1:55433/prks_testing`; `scripts/dev-postgres stop` stops it, `reset` deletes it, and then delete `data_testing/` too). **Before it writes anything, a testing process proves its database is a testing one**: the database must be marked for testing (`scripts/dev-postgres` and the test harness mark theirs) and hold no non-testing instance, or the process exits with status 2 and leaves it untouched. To use a database you created only for testing, mark it with `COMMENT ON DATABASE <name> IS 'prks-testing'`; never mark one that holds a real Library. It needs the two roles of a deployment (see `docker/postgres/initdb`): an owner of the database, and a runtime role in the `NOLOGIN` group `prks_runtime` that owns nothing. Set `PRKS_DATABASE_URL` to the runtime role and `PRKS_TESTING_OWNER_DATABASE_URL` to the owner, so the first start applies the schema. When `prks_app.py migrate` applied the schema already, the runtime URL alone starts it; `--reset-db` always needs the owner URL. The owner defaults to `prks_owner` of `scripts/dev-postgres` only when `PRKS_DATABASE_URL` is unset or is exactly the URL that script prints. On a fresh testing database the first start creates its owner and Library itself and every request acts as that owner (`PRKS_AUTH=loopback-owner`, loopback only); set `PRKS_AUTH=session` to sign in with a password instead.
 
 **Start over on an empty testing instance** with `python prks_app.py --testing --reset-db`, for example when a schema file changed under the testing database ("Schema file … changed after this database applied it"). It shows the database and data root it would delete, says the deletion cannot be undone, and continues only when you type `RESET` at a terminal (never from a pipe). It then drops every schema in the testing database except `public` (the prompt lists them; the database, its testing mark and its owner stay) and deletes every file in the data root, and the start that follows sets the instance up as on a first start. It refuses, deleting nothing: a database that is not marked for testing; a data root that is not paired with that database (even `data_testing/`: after `scripts/dev-postgres reset` delete that folder yourself); a root holding a pre-0.8 SQLite Library, a link or a mount point; a root a running PRKS process holds; and a database that changed while the prompt was open. There is no way to keep the old testing data across a schema change: a backup restores only into the PRKS version that made it.
 
@@ -104,11 +119,11 @@ To run a published release image instead of a local build, follow [`docs/release
 | Service | What it does |
 | ------- | ------------ |
 | `db` | PostgreSQL 18; named volume `pgdata` at `/var/lib/postgresql` (the PostgreSQL 18 location, never `/var/lib/postgresql/data`); no host port |
-| `migrate` | One-shot: applies the schema, then, once setup is complete, runs the start check (below) and exits. `web` and `worker` start only after it succeeded |
+| `migrate` | One-shot: applies the schema as `prks_owner`, then, once setup is complete, runs the start check (below) and exits. `web` and `worker` start only after it succeeded |
 | `web` | `prks_app.py serve` with password sign-in (`PRKS_AUTH=session`); healthcheck on `/readyz` |
 | `worker` | `prks_app.py worker`: background jobs, beside `web` |
 
-Every service sets `PRKS_MIGRATE_ON_START=0`, so `migrate` is the only schema runner, and reads the database URL from the `prks_database_url` Compose secret (`PRKS_DATABASE_URL_FILE`). Only the services that list a secret can read it. The data directory (`./data` by default, `PRKS_DATA_DIR`) is mounted at `/data`, and the containers run as **`${UID:-1000}:${GID:-1000}`** so files on the bind mount match your user. Without Compose, the image itself runs as the unprivileged `prks` user (UID/GID 1000), never root: a host directory you mount at `/data` must be writable by that UID, or pass `--user` with your own.
+`migrate` is the only schema runner. It reads the schema owner's URL from the `prks_owner_database_url` Compose secret; `web` and `worker` read the runtime role's URL from `prks_database_url` (both through `PRKS_DATABASE_URL_FILE`) and only verify the schema. Only the services that list a secret can read it. The data directory (`./data` by default, `PRKS_DATA_DIR`) is mounted at `/data`, and the containers run as **`${UID:-1000}:${GID:-1000}`** so files on the bind mount match your user. Without Compose, the image itself runs as the unprivileged `prks` user (UID/GID 1000), never root: a host directory you mount at `/data` must be writable by that UID, or pass `--user` with your own.
 
 Docker images build the classic frontend into two ordered JavaScript bundles (rather than 84 separate requests); the raw Python source checkout remains unbundled. To rebuild the previous frontend without bundles, use `docker compose build --build-arg PRKS_CLASSIC_BUNDLES=0` followed by `docker compose up -d`. This affects packaged static assets only, not library files or the database. Build details, cache versioning and validation: [Classic-script distribution](docs/classic-script-distribution.md).
 
@@ -121,7 +136,9 @@ install -d -m 700 secrets data
 umask 077
 # Refuse an existing file: PostgreSQL reads the password only when it creates the database.
 ( set -C; openssl rand -hex 32 > secrets/db_admin_password ) || exit 1
+( set -C; openssl rand -hex 32 > secrets/db_owner_password ) || exit 1
 ( set -C; openssl rand -hex 32 > secrets/db_password ) || exit 1
+printf 'postgresql://prks_owner:%s@db:5432/prks\n' "$(cat secrets/db_owner_password)" > secrets/owner_database_url
 printf 'postgresql://prks:%s@db:5432/prks\n' "$(cat secrets/db_password)" > secrets/database_url
 cp .env.example .env   # then set UID/GID to `id -u`/`id -g`
 ```
@@ -136,9 +153,29 @@ mkcert -cert-file secrets/tls/cert.pem -key-file secrets/tls/key.pem localhost 1
 
 For other machines on your network, issue the certificate for the name they use. Behind an HTTPS reverse proxy instead, follow [HTTPS](docs/https.md) "Behind Caddy" and leave `secrets/tls/` empty.
 
-**Do not regenerate `secrets/db_password` on an initialized volume:** changing the file does not change the `prks` role's password. Rotate it with an authenticated `ALTER ROLE` and update both secret files together.
+**Do not regenerate `secrets/db_password` or `secrets/db_owner_password` on an initialized volume:** changing a file does not change the role's password. Rotate a password with an authenticated `ALTER ROLE` and update the password file and its URL file together.
 
-`secrets/db_admin_password` belongs to `postgres`, the database superuser, for your own maintenance only. On a new volume the `db` service creates `prks`, a role without `SUPERUSER` or `BYPASSRLS`, as the owner of the `prks` database, and every PRKS service connects as it: row-level security keeps each Library's rows apart only for such a role, so `migrate`, `web` and `worker` refuse a superuser. A volume created by a Compose file without `secrets/db_admin_password` has `prks` as its superuser, which PostgreSQL cannot demote: make a Library backup, then start on a new volume and a new data directory, set up, and restore the backup there ([Storage, Backup, and Restore](docs/wiki/Storage-Backup-and-Restore.md)).
+`secrets/db_admin_password` belongs to `postgres`, the database superuser, for your own maintenance only. On a new volume the `db` service creates two login roles without `SUPERUSER` or `BYPASSRLS`. `prks_owner` owns the `prks` database and its schema; only `migrate` connects as it. `prks` is a member of the `prks_runtime` group: it can read and write Library rows but owns nothing, so it cannot turn off row-level security, change policies or create objects outside the temporary schema of a restore run. `web` and `worker` connect as `prks` and refuse to start as a role that owns the database or the schema. Row-level security keeps each Library's rows apart only for such roles, so every service refuses a superuser. A volume created by a Compose file without `secrets/db_admin_password` has `prks` as its superuser, which PostgreSQL cannot demote: make a Library backup, then start on a new volume and a new data directory, set up, and restore the backup there ([Storage, Backup, and Restore](docs/wiki/Storage-Backup-and-Restore.md)).
+
+**Volumes created before the role split** have `prks` as the owner of the database and the schema. The new `migrate` refuses such a database, and the new `web` and `worker` refuse to connect as an owner. Split the roles once, as the superuser, before you start the new image. Create `secrets/db_owner_password` and `secrets/owner_database_url` as in step 1 first. The split runs in one transaction: if it stops, nothing changed, and you can run it again after you fix the cause.
+
+```bash
+docker compose stop web worker migrate
+docker compose up --detach --wait db
+docker compose exec -T db psql --no-psqlrc -v ON_ERROR_STOP=1 -U postgres -d prks \
+  --set=owner_password="$(cat secrets/db_owner_password)" <<'SQL'
+BEGIN;
+CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'owner_password';
+CREATE ROLE prks_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+REASSIGN OWNED BY prks TO prks_owner;
+GRANT prks_runtime TO prks;
+REVOKE CONNECT, TEMPORARY ON DATABASE prks FROM PUBLIC;
+GRANT CONNECT, TEMPORARY ON DATABASE prks TO prks;
+COMMIT;
+SQL
+```
+
+Then start the new image as usual: step 2 below, or step 4 of a release upgrade (`docs/releases.md`), which keeps `compose.release.yml` and its pinned digest. `migrate` then applies the schema file that grants `prks_runtime` its data access.
 
 **2. Start and set up.**
 
@@ -205,7 +242,7 @@ Person profile images (`GET /api/persons/{id}/profile-image`) are optional. `ima
 
 ## Database migrations
 
-Every start applies the PostgreSQL schema (`backend/db/schema/`) before it serves, unless `PRKS_MIGRATE_ON_START=0` leaves that to `python prks_app.py migrate` (Compose does). Each schema file is applied once, in order, inside a transaction, and its checksum is recorded. A process refuses a database whose applied files differ from its own or that a newer PRKS migrated, rather than downgrading it. Download a verified backup before installing a PRKS revision that announces a schema change.
+Only `python prks_app.py migrate` applies the PostgreSQL schema (`backend/db/schema/`). It MUST connect as the schema owner, the role that owns the database. `serve` and `worker` connect as a runtime role (a member of `prks_runtime` that owns nothing) and only verify the schema: they refuse to start while a file is pending. `--testing` applies the schema itself with the fixed local owner account `prks_owner` of the `scripts/dev-postgres` database (`PRKS_TESTING_OWNER_DATABASE_URL` names another). Each schema file is applied once, in order, inside a transaction, and its checksum is recorded. A process refuses a database whose applied files differ from its own or that a newer PRKS migrated, rather than downgrading it. Download a verified backup before installing a PRKS revision that announces a schema change.
 
 Before 1.0 there is no migration from a pre-0.8 SQLite Library: start PostgreSQL PRKS on a new data root.
 
