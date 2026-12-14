@@ -318,6 +318,59 @@ class TornWriteTests(_Isolated):
             self.assertEqual(_events(path), ["auth.sign_out"])
 
 
+    def test_short_reads_keep_every_complete_line_and_still_drop_a_torn_tail(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            _seed(path, "2026-12-12", 3)
+            real_pread = os.pread
+
+            def at_most_five(fd: int, size: int, offset: int) -> bytes:
+                return real_pread(fd, min(size, 5), offset)
+
+            with mock.patch("os.pread", side_effect=at_most_five):
+                _emit(_handler(path, days=5, budget=64 << 20, today="2026-12-12"), "auth.sign_out")
+            self.assertEqual(_events(path), ["auth.sign_in"] * 3 + ["auth.sign_out"])
+            with open(path, "ab") as handle:
+                handle.write(b'{"time":')
+            written = datetime.fromisoformat("2026-12-12T12:00:00+00:00").timestamp()
+            os.utime(path, (written, written))
+            with mock.patch("os.pread", side_effect=at_most_five):
+                _emit(_handler(path, days=5, budget=64 << 20, today="2026-12-12"), "auth.password_change")
+            self.assertEqual(_events(path), ["auth.sign_in"] * 3 + ["auth.sign_out", "auth.password_change"])
+
+    def test_a_read_that_ends_early_changes_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            _seed(path, "2026-12-12", 3)
+            with open(path, "rb") as handle:
+                before = handle.read()
+            real_pread = os.pread
+
+            def ends_early(fd: int, size: int, offset: int) -> bytes:
+                return real_pread(fd, min(size, 10), offset) if offset == 0 else b""
+
+            with mock.patch("os.pread", side_effect=ends_early), \
+                    self.assertLogs("prks.security_events", level="CRITICAL"):
+                _emit(_handler(path, days=5, budget=64 << 20, today="2026-12-12"), "auth.sign_out")
+            with open(path, "rb") as handle:
+                self.assertEqual(handle.read(), before)
+
+    def test_short_reads_still_find_the_capacity_line(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            handler = _handler(path, days=1, budget=8 << 20, today="2026-12-12")
+            _emit(handler, "auth.sign_in", pad=(8 << 20) // 2)
+            self.assertEqual(_events(path), ["log.capacity"])
+            real_pread = os.pread
+
+            def at_most_five(fd: int, size: int, offset: int) -> bytes:
+                return real_pread(fd, min(size, 5), offset)
+
+            with mock.patch("os.pread", side_effect=at_most_five):
+                _emit(handler, "auth.sign_out")
+            self.assertEqual(_events(path), ["log.capacity"])
+
+
 class DestinationTests(_Isolated):
     def refused(self, root: str) -> None:
         with self.assertLogs("prks.security_events", level="CRITICAL"):

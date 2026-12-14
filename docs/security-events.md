@@ -119,7 +119,8 @@ its retry never repeats a line. A file of a day after today (the clock
 went back) is moved the same way, so today starts a new file and does not
 inherit that day's `log.capacity` line. Before a write or a rollover,
 PRKS cuts the file after its last complete line: a write cut short by a
-crash or a full disk leaves no part of a line. The rollover opens the
+crash or a full disk leaves no part of a line. PRKS cuts only after it read every byte it
+checks; a read that ends early fails the write and changes nothing. The rollover opens the
 file with the same checks as a write. Every write also deletes the copies past the retention, so a delete that failed
 (reported once as `security_event_log_prune_failed`) is retried. The budget counts the bytes the file and
 its copies hold now. A copy of today (the clock went back) counts in today's share, and its `log.capacity`

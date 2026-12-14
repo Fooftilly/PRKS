@@ -316,10 +316,12 @@ class _FileHandler(logging.Handler):
         try:
             size = os.fstat(fd).st_size
             raw = _read_at(fd, size, 0) if size <= _POLICY_MAX_BYTES else b""
+        except _ShortRead:
+            raw = b""
         finally:
             os.close(fd)
         try:
-            if not raw or len(raw) != size:
+            if not raw:
                 raise ValueError("empty, too large or read short")
             return _parse_stored(raw)
         except ValueError as exc:
@@ -502,11 +504,25 @@ def _ends_with_capacity(path: str) -> bool:
         os.close(fd)
 
 
+class _ShortRead(OSError):
+    pass
+
+
 def _read_at(fd: int, size: int, offset: int) -> bytes:
-    if hasattr(os, "pread"):
-        return os.pread(fd, size, offset)
-    os.lseek(fd, offset, os.SEEK_SET)
-    return os.read(fd, size)
+    """Read exactly ``size`` bytes; a read may return fewer without an error."""
+    parts = []
+    while size:
+        if hasattr(os, "pread"):
+            part = os.pread(fd, size, offset)
+        else:
+            os.lseek(fd, offset, os.SEEK_SET)
+            part = os.read(fd, size)
+        if not part:
+            raise _ShortRead("the file ended before the bytes its size names")
+        parts.append(part)
+        size -= len(part)
+        offset += len(part)
+    return b"".join(parts)
 
 
 def _last_line(fd: int, size: int) -> bytes:
