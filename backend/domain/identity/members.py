@@ -52,8 +52,9 @@ take. The membership comes before authorization, because authorization
 locks the asker's user row and a sign-in locks the membership before the
 user row. A locked membership also stops new sign-ins, so the session set
 cannot grow before the user row lock. The operator's disable locks the
-row of every Library the account belongs to, then all its memberships,
-then all its sessions. Writers that end sessions across the
+row of every Library the account belongs to, then all its sessions, then
+the user row; a session or membership added before the user row lock
+makes it start again. Writers that end sessions across the
 instance lock them in id order too, so the asking session is never locked
 after a target session. The Library row lock makes membership changes of
 one Library run one at a time: two owners demoting each other never
@@ -104,7 +105,7 @@ from backend.runtime.security_events import Event, Outcome
 ROLES = ("owner", "editor", "reader")
 _RANK = {"reader": 0, "editor": 1, "owner": 2}
 MAX_NAME_CHARS = 200
-# The operator's disable starts again when the account joined a Library meanwhile.
+# The operator's disable starts again when the account joined a Library or signed in meanwhile.
 _DISABLE_ATTEMPTS = 3
 
 T = TypeVar("T")
@@ -222,8 +223,9 @@ _LOCK_LIBRARY_SESSIONS_SQL: LiteralString = (
     "AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE"
 )
 _LOCK_SESSIONS_SQL: LiteralString = (
-    "SELECT 1 FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE"
+    "SELECT id FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE"
 )
+_LIVE_SESSIONS_SQL: LiteralString = "SELECT id FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL"
 _MEMBER_SQL: LiteralString = """
 SELECT m.role, u.disabled_at IS NOT NULL AS disabled, u.password_hash IS NULL AS setup_pending
   FROM prks.library_memberships m JOIN prks.users u ON u.id = m.user_id
@@ -241,10 +243,6 @@ _OTHER_LIBRARIES_SQL: LiteralString = (
 )
 _MEMBER_OF_SQL: LiteralString = (
     "SELECT library_id FROM prks.library_memberships WHERE user_id = %s ORDER BY library_id"
-)
-# A sign-in takes its membership FOR KEY SHARE before it creates a session.
-_LOCK_MEMBERSHIPS_SQL: LiteralString = (
-    "SELECT 1 FROM prks.library_memberships WHERE user_id = %s ORDER BY library_id FOR UPDATE"
 )
 _OWNED_SQL: LiteralString = (
     "SELECT library_id FROM prks.library_memberships WHERE user_id = %s AND role = 'owner' ORDER BY library_id"
@@ -358,16 +356,17 @@ def _remove(rows: _Rows, library_id: str, user_id: str, audit: _Audit) -> None:
         setup_codes.revoke(rows.run, user_id)
 
 
-class _MembershipsGrew(Exception):
-    """The account joined a Library this transaction did not lock; start again."""
+class _LocksOutgrown(Exception):
+    """The account joined a Library or gained a session this transaction did not lock; start again."""
 
     def __init__(self, libraries: list[str]) -> None:
-        super().__init__("memberships changed")
+        super().__init__("memberships or sessions changed")
         self.libraries = libraries
 
 
-def _disable(rows: _Rows, user_id: str, locked: Collection[str], *, sole: Optional[tuple[str, str]] = None) -> bool:
-    """Disable ``user_id``; ``locked`` are the Library rows this transaction holds.
+def _disable(rows: _Rows, user_id: str, locked: Collection[str], *, sole: Optional[tuple[str, str]] = None,
+             locked_sessions: Collection[Any] = ()) -> bool:
+    """Disable ``user_id``; ``locked`` are the Library rows and ``locked_sessions`` the sessions this transaction holds.
 
     ``sole`` is ``(library_id, role)`` when the account belongs to that
     Library alone (an owner's request): the change stays inside it.
@@ -378,12 +377,14 @@ def _disable(rows: _Rows, user_id: str, locked: Collection[str], *, sole: Option
     if row["disabled"]:
         return False
     if sole is None:
-        # Under the user row lock the account's roles and memberships stay as they are.
+        # Under the user row lock the account's roles, memberships and sessions stay as they are:
+        # a sign-in and a password change take it before they add a session.
         with rows.across():
             libraries = [r["library_id"] for r in rows.run(_MEMBER_OF_SQL, (user_id,)).fetchall()]
             owned = [r["library_id"] for r in rows.run(_OWNED_SQL, (user_id,)).fetchall()]
-        if not set(libraries) <= set(locked):
-            raise _MembershipsGrew(libraries)
+            live = {r["id"] for r in rows.run(_LIVE_SESSIONS_SQL, (user_id,)).fetchall()}
+        if not set(libraries) <= set(locked) or not live <= set(locked_sessions):
+            raise _LocksOutgrown(libraries)
     else:
         owned = [sole[0]] if sole[1] == "owner" else []
     target = _Member("owner", False, bool(row["setup_pending"]))
@@ -718,16 +719,14 @@ def operator_set_disabled(db: Database, login: str, disabled: bool) -> bool:
         libraries = sorted({*known, *(row["library_id"] for row in tx.execute(_MEMBER_OF_SQL, (user_id,)))})
         for library_id in libraries:  # the Library rows first, in id order, as every membership command
             tx.execute(_LOCK_LIBRARY_SQL, {"library_id": library_id})
-        # No sign-in adds a session between the session lock and the user row lock.
-        tx.execute(_LOCK_MEMBERSHIPS_SQL, (user_id,))
-        tx.execute(_LOCK_SESSIONS_SQL, (user_id,))
-        return _disable(_operator_rows(tx), user_id, libraries)
+        locked_sessions = [row["id"] for row in tx.execute(_LOCK_SESSIONS_SQL, (user_id,))]
+        return _disable(_operator_rows(tx), user_id, libraries, locked_sessions=locked_sessions)
 
     event = Event.ACCOUNT_DISABLE if disabled else Event.ACCOUNT_ENABLE
     for _attempt in range(_DISABLE_ATTEMPTS):
         try:
             return _operator(db, event, run)
-        except _MembershipsGrew as grew:
+        except _LocksOutgrown as grew:
             known[:] = grew.libraries
 
     def gave_up() -> bool:
