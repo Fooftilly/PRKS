@@ -118,21 +118,35 @@ def configure(process: str) -> None:
             _add(_STATE.stderr)
 
 
-def attach_file(root: str, environ: Mapping[str, str] = os.environ) -> str:
-    """Also write events to ``root/prks-security.log``: owner-only, rotated daily. Idempotent."""
+def attach_file(root: str, environ: Mapping[str, str] = os.environ) -> bool:
+    """Also write events to ``root/prks-security.log``: owner-only, rotated daily. Idempotent.
+
+    A file that cannot be opened is reported like a failed write and leaves
+    stderr recording; the process goes on. Returns whether the file is attached.
+    """
     path = os.path.join(root, FILE_NAME)
     days = retention_days(environ)
     with _LOCK:
         if _STATE.file_path == path:
-            return path
+            return True
         if _STATE.file is not None:
             _LOGGER.removeHandler(_STATE.file)
             _STATE.file.close()
-        _STATE.file = _FileHandler(path, when="midnight", interval=1, utc=True, backupCount=days, encoding="utf-8")
-        _STATE.file_path = path
-        _add(_STATE.file)
+            _STATE.file = None
+            _STATE.file_path = None
+        try:
+            handler = _FileHandler(path, when="midnight", interval=1, utc=True, backupCount=days, encoding="utf-8")
+        except OSError:
+            handler = None
+        else:
+            _STATE.file = handler
+            _STATE.file_path = path
+            _add(handler)
+    if handler is None:
+        _write_failed()
+        return False
     chmod_owner_only(path, report=True)
-    return path
+    return True
 
 
 def detach() -> None:

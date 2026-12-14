@@ -62,6 +62,8 @@ A caller records an outcome after the decision that owns it is final:
 after the commit that applied a change, or after the refusal was
 decided. Recording never raises. A failed write is reported once on the
 error log (`security_event_not_recorded`), and the operation goes on.
+A `prks-security.log` that cannot be opened is reported the same way:
+the process starts, and its events still go to stderr.
 
 ## Collecting events
 

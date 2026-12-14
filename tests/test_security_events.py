@@ -79,8 +79,8 @@ class OutputTests(_Isolated):
 
     def test_the_file_is_owner_only_json_lines(self) -> None:
         with tempfile.TemporaryDirectory() as root:
-            path = security_events.attach_file(root, {})
-            self.assertEqual(path, os.path.join(root, security_events.FILE_NAME))
+            self.assertTrue(security_events.attach_file(root, {}))
+            path = os.path.join(root, security_events.FILE_NAME)
             security_events.record(Event.SIGN_IN, Outcome.SUCCESS, actor="U-1")
             security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-1")
             security_events.detach()
@@ -120,6 +120,22 @@ class FailureTests(_Isolated):
             security_events.record(Event.SIGN_IN, Outcome.SUCCESS)
             security_events.record(Event.SIGN_IN, Outcome.SUCCESS)
         self.assertEqual(logs.output, ["ERROR:prks.security_events:security_event_not_recorded"])
+
+    def test_a_file_that_cannot_be_opened_keeps_stderr_and_is_reported(self) -> None:
+        stream = io.StringIO()
+        with mock.patch("sys.stderr", stream):
+            security_events.configure("web")
+        with tempfile.TemporaryDirectory() as root:
+            blocker = os.path.join(root, security_events.FILE_NAME)
+            os.mkdir(blocker)
+            with self.assertLogs("prks.security_events", level="ERROR") as logs:
+                self.assertFalse(security_events.attach_file(root, {}))
+            self.assertEqual(logs.output, ["ERROR:prks.security_events:security_event_not_recorded"])
+            security_events.record(Event.SIGN_IN, Outcome.SUCCESS)
+            self.assertEqual(json.loads(stream.getvalue())["event"], "auth.sign_in")
+            os.rmdir(blocker)
+            self.assertTrue(security_events.attach_file(root, {}))
+            self.assertTrue(os.path.isfile(blocker))
 
 
 class InventoryTests(unittest.TestCase):
