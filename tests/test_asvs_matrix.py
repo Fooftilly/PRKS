@@ -58,7 +58,10 @@ def owner_tables(text: str) -> Work:
             work[key] = ("Adopt", known | {owner} | co_owners)
     for disposition, table in (("Optional", optional), ("Deferred", deferred)):
         for req, l3, owner in re.findall(r"^\| (\d+\.\d+\.\d+)( \(L3\))? \|.*\| ([^|]+) \|$", table, re.M):
-            work[(req, bool(l3))] = (disposition, _owners(owner))
+            key = (req, bool(l3))
+            if key in work:
+                raise ValueError(f"{req} is listed as {work[key][0]} and as {disposition}")
+            work[key] = (disposition, _owners(owner))
     return work
 
 
@@ -172,6 +175,17 @@ class AsvsMatrixTests(unittest.TestCase):
         rows = _owner_rows(**{"1.1.1": ("Verified", "L3 condition (keys; owner #9): **Adopt:** keys", "")})
         self.assertNotEqual(owner_tables(_OWNER_TABLES), open_level_3_work(rows))
 
+    def test_the_owner_table_check_refuses_a_row_in_two_tables(self) -> None:
+        collisions = {
+            "Adopt and Optional": _OWNER_TABLES.replace("| 3.1.4 | Four | #2 |", "| 3.1.4 | Four | #2 |\n| 3.1.1 | One | #1 |"),
+            "Optional and Deferred": _OWNER_TABLES.replace("| 3.1.5 | Five | None | Never | none |",
+                                                           "| 3.1.5 | Five | None | Never | none |\n| 3.1.4 | Four | None | Never | #2 |"),
+            "Optional twice": _OWNER_TABLES.replace("| 3.1.4 | Four | #2 |", "| 3.1.4 | Four | #2 |\n| 3.1.4 | Four | #3 |"),
+        }
+        for name, text in collisions.items():
+            with self.subTest(collision=name), self.assertRaisesRegex(ValueError, "3.1.[14] is listed as"):
+                owner_tables(text)
+
     def test_the_owner_table_check_accepts_finished_work(self) -> None:
         rows = _owner_rows(**{"3.1.2": ("Verified", "", "")})
         text = _OWNER_TABLES.replace("| #1 | 3.1.1, 3.1.2 |", "| #1 | 3.1.1 |")
@@ -192,6 +206,15 @@ class AsvsMatrixTests(unittest.TestCase):
                 assert match is not None
                 by_level = [counts[(status, level)] for level in (1, 2, 3)]
                 self.assertEqual([int(g) for g in match.groups()], [*by_level, sum(by_level)])
+
+    def test_the_review_only_count_matches_the_rows(self) -> None:
+        review = collections.Counter(row[1] for row in self.rows if row[2] == "Verified (review)")
+        match = re.search(r"Verified includes (\d+) rows verified by review only, with no test \((\d+) at\s+L1, "
+                          r"(\d+) at L2, (\d+) at L3;", self.summary())
+        self.assertIsNotNone(match)
+        assert match is not None
+        by_level = [review[level] for level in (1, 2, 3)]
+        self.assertEqual([int(g) for g in match.groups()], [sum(by_level), *by_level])
 
     def test_the_disposition_summary_matches_the_rows(self) -> None:
         rows = matrix_rows()
