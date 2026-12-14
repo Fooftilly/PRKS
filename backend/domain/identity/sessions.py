@@ -352,25 +352,28 @@ def lock_unrevoked_sessions(tx: Transaction, user_id: Optional[str]) -> None:
 
 
 LOCK_LIBRARY_SESSIONS_SQL: LiteralString = (
-    "SELECT 1 FROM prks.sessions WHERE user_id = %(user_id)s AND library_id = %(library_id)s"
+    "SELECT id FROM prks.sessions WHERE user_id = %(user_id)s AND library_id = %(library_id)s"
     " AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE"
 )
 
 
 def lock_library_sessions(tx: Transaction, user_id: str, library_id: str, *,
-                          asking: Optional[uuid.UUID] = None) -> None:
+                          asking: Optional[uuid.UUID] = None) -> set[uuid.UUID]:
     """Lock the unrevoked sessions of ``user_id`` in ``library_id``, with the ``asking`` session, in id order.
+
+    Returns the ids of the locked sessions of ``user_id``.
 
     A subset of ``lock_unrevoked_sessions`` in the same order, so the two never
     deadlock. Callers that act inside one Library use it to leave other
     Libraries' sessions unlocked. A command that authorizes after it locks
     passes its own session, so authorization never locks it out of order.
     """
-    tx.execute(
-        "SELECT 1 FROM prks.sessions WHERE library_id = %s AND revoked_at IS NULL AND (user_id = %s OR id = %s)"
-        " ORDER BY id FOR NO KEY UPDATE",
+    rows = tx.execute(
+        "SELECT id, user_id FROM prks.sessions WHERE library_id = %s AND revoked_at IS NULL"
+        " AND (user_id = %s OR id = %s) ORDER BY id FOR NO KEY UPDATE",
         (library_id, user_id, asking),
     )
+    return {row["id"] for row in rows if row["user_id"] == user_id}
 
 
 @dataclass(frozen=True)
