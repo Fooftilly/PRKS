@@ -79,7 +79,7 @@ import getpass
 import math
 import os
 import sys
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from datetime import timedelta
 from typing import Optional, TextIO
 
@@ -405,7 +405,7 @@ def _read_password_file(path: str) -> str:
 
 
 @contextlib.contextmanager
-def _refusal_recorded(event: Event) -> Iterator[None]:
+def _refusal_recorded(event: Event) -> Generator[None]:
     """Record a setup credential that is refused before the step that records its own refusals."""
     try:
         yield
