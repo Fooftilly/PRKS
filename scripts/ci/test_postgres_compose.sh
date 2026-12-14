@@ -353,11 +353,12 @@ printf 'postgresql://prks:%s@db:5432/prks\n' "$password" > "$temp/database_url"
 wait_settled 19
 [[ "$(as_runtime "SELECT current_user")" == prks ]] || fail "the new runtime password does not sign in"
 if refusal=$("${compose[@]}" exec -T db sh -c '
-  PGPASSWORD="$1" exec psql --no-psqlrc --set VERBOSITY=sqlstate --username prks --dbname prks --host db \
+  PGPASSWORD="$1" exec psql --no-psqlrc --username prks --dbname prks --host db \
     --command "SELECT 1"' sh "$old_password" 2>&1); then
   fail "the old runtime password still signs in"
 fi
-[[ "$refusal" == *28P01* ]] || fail "the old runtime password failed for another reason: $refusal"
+# psql prints no SQLSTATE for a refused connection, only the server's message.
+[[ "$refusal" == *'password authentication failed for user "prks"'* ]] || fail "the old runtime password failed for another reason: $refusal"
 pass "rotating the runtime password: web and worker use the new one; the old one is refused"
 
 # --- a verifying database connection: sslmode=verify-full -------------------------
