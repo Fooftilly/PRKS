@@ -230,7 +230,7 @@ updates this table.
 | JSON request body | Anyone on public identity routes; any signed-in member elsewhere | 50 MiB, 30 s idle, 60 s grace plus minimum rate 256 KiB/s, one object, finite numbers, no lone surrogates | `Content-Type` JSON | `dispatch.read_json_body`, `TimedBody`, typed contracts |
 | Request head | Anyone | 64 KiB, 100 headers, 15 s to arrive | h11 | `asgi.py` |
 | PDF upload (Processing, Work PDF) | Editor | 2 GiB, `Content-Length` required, idle 30 s, minimum rate 256 KiB/s | `application/pdf` and `%PDF-` | Stored as is; parsed later (below) |
-| Backup restore upload | Owner | 64 GiB (`PRKS_BACKUP_MAX_UPLOAD_BYTES`) | ZIP structure, manifest, hashes | `archive.py` `Limits`: entries, uncompressed size, ratio, free space; never extracted |
+| Backup restore upload | Owner | 64 GiB (`PRKS_BACKUP_MAX_UPLOAD_BYTES`) | ZIP structure, manifest, hashes; no type check of objects (T-DOC-9) | `archive.py` `Limits`: entries, uncompressed size, ratio, free space; never extracted |
 | CSL style import | Owner | 1 MiB, 50 styles | XML, DTD refused, CSL 1.0 | `custom_citation_styles.py` |
 | BibTeX and RIS import | Editor | Field limits (#370) | Parser | `backend/domain/works/` |
 | PDF text extraction | Worker | 300 s wall time, 2 M characters, 2 GiB address space | MuPDF | Restricted child (TB10) |
@@ -352,6 +352,7 @@ exception on a recorded date), **Planned** (feature not built).
 | T-DOC-6 | E | XXE or entity expansion in CSL import | DTD declarations refused; stdlib parser resolves no external entity | Code review | Mitigated | |
 | T-DOC-7 | T | Known malware passed on to other members | Optional clamd scan of every stored PDF before adoption; `PRKS_MALWARE_SCAN=required` refuses any result except clean (`docs/malware-scanning.md`). Off by default | `tests/test_malware_scan.py`, `tests/pg/test_clamd_scan.py`, `tests/pg/test_http_processing.py` | Mitigated with `required`; Accepted (E13, 2026-12-11) without it | #1785 |
 | T-DOC-8 | I | PDF metadata (author, software, edit history) reaches other members | Originals kept byte for byte for provenance; remote-fetched images re-encoded without metadata. Open: restore accepts portrait and remote-image objects byte for byte, metadata unchecked (14.2.8). Planned (#1801, regression with #1780): remove or validate metadata of restored images, or a justified retention policy; retention consent for originals and a metadata-removal choice for derived and export copies | Review | Accepted (E15, 2026-12-14) | #1801 |
+| T-DOC-9 | T, E | A restored object whose content does not match its type (a non-PDF under a PDF original key, a script or HTML under an image key) reaches members | Upload and fetch check type and content. Open: restore checks objects only by namespace, name, size and SHA-256 (5.2.2). Planned (#1780): type check before publish, refuse on mismatch | `tests/pg/test_http_processing.py`, `tests/test_person_image_fetch.py` (upload and fetch only) | Partial | #1780 |
 
 ### 6.7 Planned OCR and LaTeX (TB4)
 
