@@ -102,13 +102,15 @@ def _require_transaction(tx: Transaction | psycopg.Connection[Any]) -> None:
         raise RuntimeError("a Library or instance scope is entered inside an open transaction")
 
 
-# The login holds the privileges of each role it inherits and can SET ROLE to
-# each role it may select, so every check covers both. A membership with
-# neither option conveys nothing.
+# The login holds the privileges of each role it inherits, can SET ROLE to
+# each role it may select, and can grant itself any role it administers
+# (ADMIN option), so every check covers all three. A membership with none of
+# them conveys nothing.
 _REACHABLE = (
     "SELECT r.oid FROM pg_catalog.pg_roles r "
     "WHERE pg_catalog.pg_has_role(session_user, r.oid, 'USAGE') "
-    "OR pg_catalog.pg_has_role(session_user, r.oid, 'SET')"
+    "OR pg_catalog.pg_has_role(session_user, r.oid, 'SET') "
+    "OR pg_catalog.pg_has_role(session_user, r.oid, 'MEMBER WITH ADMIN OPTION')"
 )
 
 _ROLE_SQL = (

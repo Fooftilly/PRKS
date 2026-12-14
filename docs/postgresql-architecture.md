@@ -1482,7 +1482,8 @@ authenticated owner of a `ready` instance (§11.4).
     grant counts), or hold `TRUNCATE`, `REFERENCES`, `TRIGGER` or
     `MAINTAIN` on a PRKS table (predefined roles such as `pg_maintain` and
     `pg_write_all_data` included). Both checks cover the login and every
-    role it inherits or can select with `SET ROLE`, and a
+    role it inherits, can select with `SET ROLE` or administers (ADMIN
+    option: it can grant that role to itself), and a
     session whose active role differs from its login is refused. A `--testing` process that applies the
     schema or resets the instance first proves, read-only, that its owner
     and runtime URLs reach the same running database as two different

@@ -547,7 +547,15 @@ class MigrateTests(EmptyDatabaseTestCase):
                     self.assertIn(message, error.message)
                 finally:
                     self.admin_query(sql.SQL("REVOKE {} FROM {}").format(granted, runtime).as_string())
-        # A membership with neither INHERIT nor SET conveys no privilege.
+        # A role the login administers is one it can grant itself.
+        self.admin_query(sql.SQL("GRANT {} TO {} WITH ADMIN TRUE, INHERIT FALSE, SET FALSE").format(
+            sql.Identifier(bypass), runtime).as_string())
+        try:
+            error = self.assert_refused("privileged_role", verify_schema, self.runtime_conninfo)
+            self.assertIn("BYPASSRLS", error.message)
+        finally:
+            self.admin_query(sql.SQL("REVOKE {} FROM {}").format(sql.Identifier(bypass), runtime).as_string())
+        # A membership with neither INHERIT, SET nor ADMIN conveys no privilege.
         side_role = sql.Identifier(side)
         self.admin_query(sql.SQL("GRANT {} TO {} WITH INHERIT FALSE, SET FALSE").format(side_role, runtime).as_string())
         self.addCleanup(self.admin_query, sql.SQL("REVOKE {} FROM {}").format(side_role, runtime).as_string())

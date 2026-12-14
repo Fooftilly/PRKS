@@ -201,6 +201,39 @@ class GuardTests(unittest.TestCase):
         with psycopg.connect(admin) as conn:
             self.assertIsNone(fetch_one(conn.execute("SELECT to_regnamespace('prks')"))[0])
 
+    def test_a_database_error_during_the_single_url_proof_is_a_typed_refusal(self) -> None:
+        twin = self.harness.create_database("twin", empty=True)
+        self.addCleanup(self.harness.drop_database, twin)
+        admin = self.harness.admin_conninfo(twin)
+        with psycopg.connect(self.harness.admin_conninfo(self.name)) as conn:
+            mark = fetch_one(conn.execute(
+                "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()"))[0]
+        with psycopg.connect(admin, autocommit=True) as conn:
+            conn.execute(sql.SQL("COMMENT ON DATABASE {} IS {}").format(sql.Identifier(twin), sql.Literal(mark)))
+        real_connect = migrate_module._connect
+        real_prove = process_roles.prove_testing_connection
+
+        def elsewhere(conninfo: str, *args: Any, **kwargs: Any) -> psycopg.Connection[Any]:
+            return real_connect(make_conninfo(conninfo, dbname=twin), *args, **kwargs)
+
+        def disconnected(conn: psycopg.Connection[Any]) -> None:
+            with psycopg.connect(admin, autocommit=True) as killer:
+                killer.execute("SELECT pg_terminate_backend(%s)", (conn.info.backend_pid,))
+            real_prove(conn)
+
+        with mock.patch.object(migrate_module, "_connect", elsewhere), \
+                mock.patch.object(process_roles, "prove_testing_connection", disconnected), \
+                tempfile.TemporaryDirectory(prefix="prks-guard-") as root:
+            err = io.StringIO()
+            code = process_roles.run_migrate(
+                root=root, testing=True, environ={"PRKS_DATABASE_URL": self.conninfo},
+                stdout=io.StringIO(), stderr=err,
+            )
+        self.assertEqual(code, process_roles.EXIT_REFUSED, err.getvalue())
+        self.assertEqual(err.getvalue(), "migrate: Could not check that the migration targets the right database.\n")
+        with psycopg.connect(admin) as conn:
+            self.assertIsNone(fetch_one(conn.execute("SELECT to_regnamespace('prks')"))[0])
+
     def run_app(self, *args: str) -> subprocess.CompletedProcess[str]:
         env = {k: v for k, v in os.environ.items() if not k.startswith("PRKS_")}
         env["PRKS_DATABASE_URL"] = self.conninfo
