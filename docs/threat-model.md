@@ -259,7 +259,8 @@ impact**.
 | Risky component | DOMPurify, citeproc-js, legacy `innerHTML` writers | HTML built from Library content | DOMPurify allowlists; citeproc output as text; sink inventory | #1780 |
 | Risky component | Uvicorn and h11 | Parse every request | Head and body limits, timeouts (TM §5.4) | #1329 |
 | Dangerous function | Restore (`backend/domain/maintenance/`) | Replaces a Library; creates schemas | Owner only; archive checks (R0); DDL only through two owner functions | #1789 |
-| Dangerous function | Outbound fetch (`lookup.py`, `person_image.py`, oEmbed) | Server-side requests | Fixed hosts or public unicast, pinned address, no redirects, limits | #1788 |
+| Dangerous function | Outbound fetch, implemented policies (`lookup.py`, `person_image.py`) | Server-side requests | Lookup: fixed provider hosts, no redirects, body bound, total deadline. Remote images: public unicast only, pinned address, no redirects, byte and pixel limits | #1788 |
+| Dangerous function | Outbound fetch, open: oEmbed (`backend/api/works.py` `fetch_youtube_oembed`) | Server-side request through its own client | Fixed host only. Follows redirects, no body bound, no total deadline (T-OUT-3). One shared outbound policy is #1788 work | #1788 |
 | Dangerous function | Child processes (`restricted_process.py`) | Native code and a program run | Fixed argv, no shell, Landlock, seccomp, limits | #1785 |
 | Dangerous function | Admin CLI (`backend/domain/identity/admin.py`) | Host operator powers | Host account, root pairing check | #1791 |
 | Dangerous function | File serving (`static.py`, asset routes) | Serves bytes from disk | Resolved child paths; `nosniff`; extension allowlist (#1786) | #1786 |
@@ -350,7 +351,7 @@ exception on a recorded date), **Planned** (feature not built).
 | T-DOC-5 | T | Restore of a backup that a third party altered | SHA-256 manifest detects accident only; owner-only restore | Review | Proposed exception (E7) | |
 | T-DOC-6 | E | XXE or entity expansion in CSL import | DTD declarations refused; stdlib parser resolves no external entity | Code review | Mitigated | |
 | T-DOC-7 | T | Known malware passed on to other members | Optional clamd scan of every stored PDF before adoption; `PRKS_MALWARE_SCAN=required` refuses any result except clean (`docs/malware-scanning.md`). Off by default | `tests/test_malware_scan.py`, `tests/pg/test_clamd_scan.py`, `tests/pg/test_http_processing.py` | Mitigated with `required`; Accepted (E13, 2026-12-11) without it | #1785 |
-| T-DOC-8 | I | PDF metadata (author, software, edit history) reaches other members | Originals kept byte for byte for provenance; images re-encoded without metadata; derived and export copies MAY drop metadata (#1801) | Review | Accepted (E15, 2026-12-14) | #1801 |
+| T-DOC-8 | I | PDF metadata (author, software, edit history) reaches other members | Originals kept byte for byte for provenance; images re-encoded without metadata. Planned (#1801): retention consent for originals and a metadata-removal choice for derived and export copies | Review | Accepted (E15, 2026-12-14) | #1801 |
 
 ### 6.7 Planned OCR and LaTeX (TB4)
 

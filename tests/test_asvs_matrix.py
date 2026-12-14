@@ -7,6 +7,7 @@ The id and level list comes from ``docs/asvs-crosswalk.json``, which
 from __future__ import annotations
 
 import collections
+import dataclasses
 import json
 import re
 import tempfile
@@ -20,9 +21,46 @@ from scripts.asvs_report import (
     DISPOSITIONS,
     MATRIX,
     STATUSES,
+    Row,
     matrix_rows,
     report,
 )
+
+
+Work = dict[tuple[str, bool], tuple[str, frozenset[str]]]
+
+
+def _owners(text: str) -> frozenset[str]:
+    return frozenset(re.findall(r"#\d+", text))
+
+
+def open_level_3_work(rows: list[Row]) -> Work:
+    """Each open Level 3 row and condition: (id, is condition) -> (disposition, owners)."""
+    work: Work = {}
+    for row in rows:
+        if row.level == 3 and row.is_open:
+            work[(row.id, False)] = (row.disposition, _owners(row.owner))
+        if row.condition in DISPOSITIONS:
+            work[(row.id, True)] = (row.condition, _owners(row.condition_owner))
+    return work
+
+
+def owner_tables(text: str) -> Work:
+    """The same map as the \u00a75.4 Adopt, Optional and Deferred tables state it."""
+    section = text[text.index("### 5.4 Level 3"):text.index("## 6. Not tested")]
+    adopt, rest = section.split("**Optional** capabilities")
+    optional, deferred = rest.split("**Deferred** rows")
+    work: Work = {}
+    for owner, items in re.findall(r"^\| (#\d+) \| (\d.*) \|$", adopt, re.M):
+        for item in re.split(r", (?![^()]*\))", items):
+            key = (item.split()[0], "(L3 condition)" in item)
+            co_owners = _owners(item.partition("(with ")[2])
+            _, known = work.get(key, ("Adopt", frozenset()))
+            work[key] = ("Adopt", known | {owner} | co_owners)
+    for disposition, table in (("Optional", optional), ("Deferred", deferred)):
+        for req, l3, owner in re.findall(r"^\| (\d+\.\d+\.\d+)( \(L3\))? \|.*\| ([^|]+) \|$", table, re.M):
+            work[(req, bool(l3))] = (disposition, _owners(owner))
+    return work
 
 
 class AsvsMatrixTests(unittest.TestCase):
@@ -57,25 +95,29 @@ class AsvsMatrixTests(unittest.TestCase):
                 self.assertIn(condition, DISPOSITIONS + CONDITION_STATES)
 
     def test_the_level_3_owner_tables_match_the_rows(self) -> None:
-        rows = {row.id: row for row in matrix_rows()}
+        self.assertEqual(owner_tables(MATRIX.read_text(encoding="utf-8")), open_level_3_work(matrix_rows()))
+
+    def test_the_owner_table_check_finds_a_missing_assignment(self) -> None:
         text = MATRIX.read_text(encoding="utf-8")
-        section = text[text.index("### 5.4 Level 3"):text.index("## 6. Not tested")]
-        adopt, rest = section.split("**Optional** capabilities")
-        checked = 0
-        for owner, items in re.findall(r"^\| (#\d+) \| (\d.*) \|$", adopt, re.M):
-            for item in re.split(r", (?![^()]*\))", items):
-                row = rows[item.split()[0]]
-                found = row.condition_owner if "(L3 condition)" in item else row.owner
-                with self.subTest(row=item, owner=owner):
-                    self.assertIn(owner, found.split(", "))
-                    checked += 1
-        for req, l3, owner in re.findall(r"^\| (\d+\.\d+\.\d+)( \(L3\))? \|.*\| ([^|]+) \|$", rest, re.M):
-            row = rows[req]
-            found = row.condition_owner if l3 else row.owner
-            with self.subTest(row=req):
-                self.assertEqual(found or "none", owner.removesuffix(" (operator)"))
-                checked += 1
-        self.assertGreater(checked, 50)
+        self.assertIn("8.1.3, 8.1.4, ", text)
+        dropped = text.replace("8.1.3, 8.1.4, ", "8.1.3, ", 1)
+        self.assertNotEqual(owner_tables(dropped), open_level_3_work(matrix_rows()))
+
+    def test_the_owner_table_check_finds_a_dropped_co_owner(self) -> None:
+        text = MATRIX.read_text(encoding="utf-8")
+        self.assertIn("8.3.2 (with #1784)", text)
+        dropped = text.replace("8.3.2 (with #1784)", "8.3.2", 1)
+        self.assertNotEqual(owner_tables(dropped), open_level_3_work(matrix_rows()))
+
+    def test_the_owner_table_check_finds_a_wrong_disposition(self) -> None:
+        rows = [dataclasses.replace(row, remaining=row.remaining.replace("**Adopt:**", "**Deferred:**", 1))
+                if row.id == "1.5.3" else row for row in matrix_rows()]
+        self.assertNotEqual(owner_tables(MATRIX.read_text(encoding="utf-8")), open_level_3_work(rows))
+
+    def test_the_owner_table_check_accepts_finished_work(self) -> None:
+        rows = [dataclasses.replace(row, status="Verified") if row.id == "1.5.3" else row for row in matrix_rows()]
+        text = MATRIX.read_text(encoding="utf-8").replace("1.2.10 (E14), 1.5.3, ", "1.2.10 (E14), ", 1)
+        self.assertEqual(owner_tables(text), open_level_3_work(rows))
 
     def summary(self) -> str:
         text = MATRIX.read_text(encoding="utf-8")

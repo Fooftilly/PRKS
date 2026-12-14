@@ -170,7 +170,7 @@ def report(rows: list[Row], crosswalk: dict, *, standard: str = "", open_only: b
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
     parser.add_argument("--standard", default="", help="reference prefix, such as WSTG, CWE, CS, NIST-800-63")
     parser.add_argument("--open", action="store_true", help="list only references with open rows")
     parser.add_argument("--trace", default="", metavar="ROW", help="show which 4.0.3 row brings each reference")

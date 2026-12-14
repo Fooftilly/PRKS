@@ -120,8 +120,8 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 40 | 65 | 22 | 127 |
-| Partial | 14 | 43 | 29 | 86 |
+| Verified | 40 | 65 | 21 | 126 |
+| Partial | 14 | 43 | 30 | 87 |
 | Missing | 1 | 6 | 17 | 24 |
 | N/A | 13 | 63 | 18 | 94 |
 | Not verified | 2 | 1 | 3 | 6 |
@@ -129,7 +129,7 @@ the Compose acceptance run checks the deployed roles,
 | **Total** | **70** | **183** | **92** | **345** |
 
 Of the 177 applicable Level 1 and 2 rows, 105 are verified (59%). Of the 74
-applicable Level 3 rows, 22 are verified. N/A means only that the
+applicable Level 3 rows, 21 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
 stays Partial, Missing or Not verified and carries its disposition.
 
@@ -138,7 +138,7 @@ conditions on Level 1 and 2 rows:
 
 | Disposition | Open L3 rows | L3 conditions |
 | --- | --- | --- |
-| Adopt | 39 | 2 |
+| Adopt | 40 | 2 |
 | Optional | 5 | 1 |
 | Deferred | 8 | 2 |
 | holds | | 1 |
@@ -277,7 +277,7 @@ conditions start Remaining with their disposition (§1.3).
 | 5.2.3 | 2 | Verified | Entry count, declared uncompressed size, ratio and free space checked before any read (`archive.py` `Limits`). `tests/pg/test_restore_staging.py`, `INV-BACKUP-001` | | |
 | 5.2.4 | 3 | Missing | Per-upload limits only (TM §5.4) | **Adopt:** per-user storage quota and file count, with 15.2.2 | #1780 |
 | 5.2.5 | 3 | Verified | Backups are the only archive; a link or special entry is refused before any read and nothing is extracted (`archive.py` `_is_regular`). `tests/pg/test_restore_staging.py` `test_links_and_special_entries_are_refused` |  |  |
-| 5.2.6 | 3 | Verified | Remote images: at most 25 Mpx and 12 000 px per edge before decode, Pillow's bomb check fails closed (`person_image.py`). Uploads are PDFs, not images. `tests/test_person_image_fetch.py` `test_dimension_and_pixel_limits`, `test_decompression_bomb_fail_closed` |  |  |
+| 5.2.6 | 3 | Partial | Remote fetch: at most 25 Mpx and 12 000 px per edge before decode, Pillow's bomb check fails closed (`person_image.py`). `tests/test_person_image_fetch.py` `test_dimension_and_pixel_limits`, `test_decompression_bomb_fail_closed`. Not covered: a restored backup brings portrait and remote-image objects that staging checks only by recorded size and SHA-256; no pixel limit applies to them | **Adopt:** apply the same pixel and edge limits to image objects that restore accepts, keep valid backup contents, and add a synthetic restore regression with an oversized image. The archive byte limits are not a pixel limit | #1780 |
 | 5.3.1 | 1 | Verified | Managed files live in the data root, outside the static root; served only as data with `nosniff` | | |
 | 5.3.2 | 1 | Verified | `StorageKey` and `resolved_child_path`; user file names never build a path. `INV-STORAGE-*` | | |
 | 5.3.3 | 3 | Verified | Member names never build a path: R0 refuses unsafe names and staging streams members into `COPY` or the storage backend (`archive.py`). `tests/pg/test_restore_staging.py` `test_unsafe_member_names_are_refused` |  |  |
@@ -520,7 +520,7 @@ added; reassess them then.
 | 14.2.5 | 3 | Partial | Shared-cache rules for private responses are 14.2.2. An unknown path answers the application shell with `no-store` | **Adopt:** 404 for an unknown path that has a file extension (`static.serve_frontend` answers the shell for `/x.css`); plus 14.2.2 | #1786 |
 | 14.2.6 | 3 | Partial | No response carries a secret or hash (8.2.3); diagnostics are owner-only except performance (13.4.5) | **Adopt:** a DTO review for account and member data (who sees login names, session addresses) | #1780 |
 | 14.2.7 | 3 | Partial | Expired sessions and login devices pruned; log file kept 7 days; staging and scratch removed | **Adopt:** one retention table per data class (TM §4), with browser stores (#1784) and the sync ledger (#66); never prune research or pending intents | #1787 |
-| 14.2.8 | 3 | Partial (accepted exception) | Images are re-encoded without metadata (probe: EXIF dropped by `person_image` re-encode). PDFs are kept byte for byte, metadata included, as immutable originals | **Adopt:** a regression test for images; derived and export copies MAY drop PDF metadata. Originals: E15, accepted 2026-12-14 (§4.1) | #1801 |
+| 14.2.8 | 3 | Partial (accepted exception) | Images are re-encoded without metadata (probe: EXIF dropped by `person_image` re-encode). PDFs are kept byte for byte, metadata included, as immutable originals | **Adopt** (#1801 Level 3 scope): identify sensitive embedded metadata; an explicit retention policy and uploader consent for preservation originals; a safe metadata-removal choice for derived, shared and exported copies that never changes the original, its provenance, annotations or page labels; regression tests for each and for image re-encoding. E15 covers only that the original bytes keep their metadata (§4.1) | #1801 |
 | 14.3.1 | 1 | Missing | Offline stores keep Library data after sign-out by design | Restricted-device mode with cleanup; exception E3 for trusted devices | #1784 |
 | 14.3.2 | 2 | Partial | `no-store` on shell, PDFs, admission replies | ETag JSON `private, no-cache` stays in the browser cache | #1786 |
 | 14.3.3 | 2 | Missing | IndexedDB holds Library content by design (offline-first) | Exception E3 for trusted devices; restricted-device policy | #1784 |
@@ -538,7 +538,7 @@ added; reassess them then.
 | 15.2.2 | 2 | Partial | Wait queue, body limits, job queue; every document parse in a bounded restricted child, at most one per CPU per process (`tests/test_restricted_process.py`) | No per-user quotas | #1780 |
 | 15.2.3 | 2 | Verified | Tests, `run_tests.py` and dev tools excluded from the image (`.dockerignore`); testing reset needs `--testing` | | |
 | 15.2.4 | 3 | Verified | Python from PyPI only, `--require-hashes` (`Dockerfile`, enforced by `scripts/dependency_gate.py`); npm from `registry.npmjs.org` with lockfile integrity; Actions pinned by SHA (`tests/test_workflow_supply_chain.py`). PRKS publishes no package, so no internal name to confuse |  |  |
-| 15.2.5 | 3 | Partial | Native parsers in restricted children (TB10); outbound fetches through one pinned client; restore DDL only through two owner functions (#1789) | **Adopt:** Legacy `innerHTML` sinks (1.1.2) and oEmbed (1.3.6) | #1780, #1788 |
+| 15.2.5 | 3 | Partial | Native parsers in restricted children (TB10); restore DDL only through two owner functions (#1789). Outbound: metadata lookup refuses redirects and bounds body and time; remote images use a pinned public-unicast address. oEmbed uses its own client that follows redirects with no body bound (T-OUT-3) | **Adopt:** legacy `innerHTML` sinks (1.1.2); oEmbed under one shared outbound policy (1.3.6, #1788) | #1780, #1788 |
 | 15.3.1 | 1 | Verified (review) | Typed response DTOs; secrets never serialized | | |
 | 15.3.2 | 2 | Partial | Lookups and portrait fetches refuse redirects | oEmbed follows redirects | #1788 |
 | 15.3.3 | 2 | Verified (review) | Request DTOs and `*_rules.py` name the fields each action may set; 239 contract schemas set `additionalProperties: false` | | |
@@ -614,7 +614,7 @@ then, the row stays Partial or Missing. An accepted exception is recorded as
 | E12 | 12.3.1 | User-named `http` image URLs are fetched | Public unicast only, pinned address, no redirects, size, type and pixel limits, re-encode; the browser never loads the remote URL |
 | E13 | 5.4.3 | Deployment-specific: a deployment that runs without `PRKS_MALWARE_SCAN=required` and a current clamd (D1 to D3 by default), including `on`, where a failed or skipped scan does not refuse the file. Never covers a deployment that sets `required`. **Accepted 2026-12-11 by the maintainer** (§4.1) | Every parse in a restricted child (TB10); images re-encoded; PDFs served as data with `nosniff`; members are invited, not anonymous; `required` available to any operator |
 | E14 | 1.2.10 | The backup's `db/*.csv` members keep a leading `=`, `+`, `-`, `@`, tab or NUL: restore needs the exact value, and the archive is a restore format, not a spreadsheet export. **Accepted 2026-12-14 by the maintainer** (§4.1) | RFC 4180 quoting by PostgreSQL `COPY`; the archive is an owner download; the backup guide says not to open its CSV files in a spreadsheet; any future CSV or spreadsheet export MUST escape |
-| E15 | 14.2.8 | Stored PDFs keep their metadata: the original file is kept byte for byte for preservation and provenance (#1801). **Accepted 2026-12-14 by the maintainer** (§4.1) | Members already share the file; images are re-encoded without metadata; derived and export copies MAY drop metadata; a member who must hide metadata cleans the file before upload |
+| E15 | 14.2.8 | Stored PDFs keep their metadata: the original file is kept byte for byte for preservation and provenance (#1801). **Accepted 2026-12-14 by the maintainer** (§4.1) | Only Library members read the file; images are re-encoded without metadata. Retention consent and removal for derived and export copies stay #1801 work (row 14.2.8) |
 
 E13 evaluation. PRKS supports an operator's clamd as an optional scanner
 (`docs/malware-scanning.md`); it does not ship ClamAV. ClamAV needs about
@@ -686,15 +686,18 @@ backup archive's `db/*.csv` files are not escaped for spreadsheets.
 **E15, row 14.2.8** (accepted by the maintainer, 2026-12-14, #1823): stored
 PDF originals keep their metadata.
 
-- Scope: the original PDF as uploaded. Derived and export copies MAY drop
-  metadata (#1801). Images are re-encoded without metadata.
+- Scope: only that the original PDF as uploaded keeps its metadata. E15
+  does not establish consent. The retention policy and uploader consent for
+  originals, and the metadata-removal choice for derived, shared and
+  exported copies, stay Adopt work in #1801 with regression tests
+  (row 14.2.8).
 - Justification: the original is kept byte for byte for preservation and
   provenance; removing metadata changes the file and its hash.
-- Compensating controls: only members of the Library can read the file; the
-  uploader chose to share it.
+- Compensating controls: only members of the Library can read the file;
+  images are re-encoded without metadata.
 - Residual risk: author names, software versions or edit history in the PDF
-  reach the other members. A member who must hide them cleans the file
-  before upload.
+  reach the other members. Until #1801 adds the consent step, an uploader
+  is not told this at upload time.
 
 ## 5. Remaining work, ranked
 
@@ -771,7 +774,7 @@ criteria with negative tests. Where an owner is already in the order of
 
 | Owner | Rows |
 | --- | --- |
-| #1780 | 1.2.10 (E14), 1.5.3, 3.2.3, 5.2.4, 8.1.3, 8.1.4, 11.1.3, 11.1.4, 14.2.6, 15.2.5, 15.4.4 |
+| #1780 | 1.2.10 (E14), 1.5.3, 3.2.3, 5.2.4, 5.2.6, 8.1.3, 8.1.4, 11.1.3, 11.1.4, 14.2.6, 15.2.5, 15.4.4 |
 | #1782 | 6.5.6, 6.7.1, 6.7.2, 7.5.3 |
 | #1786 | 3.1.1, 3.4.8, 3.5.8, 3.7.5, 4.2.2, 4.2.3, 4.2.4, 12.1.2 (L3 condition), 13.4.7, 14.2.5 |
 | #1787 | 3.4.7, 6.3.5, 6.3.7, 14.2.7, 16.3.2 (L3 condition) |
@@ -846,7 +849,9 @@ personal.
   confirmed or changed in the same PR.
 - `tests/test_asvs_matrix.py` fails when a row of ASVS 5.0.0 is missing,
   has the wrong level, an unknown status, a Level 3 row without a
-  disposition, or when §2.4 does not match the rows.
+  disposition, when §2.4 does not match the rows, or when the §5.4 owner
+  tables do not state exactly the open Level 3 rows and conditions with
+  their dispositions and owners.
 
 ## 8. Cross-references (OpenCRE)
 
