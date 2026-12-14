@@ -19,7 +19,7 @@ Two callers reach it:
 - An owner acts only on members of their own Library. Any other account id
   is ``not_found``, the same answer as an id that exists nowhere.
 - An account belongs to one person across every Library, so the owner of
-  one Library does not disable, re-enable or issue a setup code for an
+  one Library does not disable, re-enable or issue a password code for an
   account that also belongs to another Library (``account_shared``); the
   host operator does. An owner never disables their own account
   (``own_account``).
@@ -27,6 +27,12 @@ Two callers reach it:
   setup code for it (:mod:`setup_codes`) and hands it over; only the holder
   chooses the password. The owner can replace an unused code. A code is
   never stored in the request ledger: a replayed create answers without it.
+- A member who forgot their password gets a new code the same way. Issuing
+  it changes nothing else: the current password, sessions and login devices
+  stay valid until the holder spends the code. The owner never issues a code
+  for their own account. Adding an account to another Library deletes its
+  outstanding code, so a code issued by one Library's owner never sets the
+  password of an account that a second Library shares.
 
 **Access shrinks in the same transaction.** A demotion revokes the member's
 sessions in this Library; a removal deletes the membership, and with it its
@@ -101,7 +107,6 @@ LOGIN_TAKEN = "login_taken"
 LAST_OWNER = "last_owner"
 OWN_ACCOUNT = "own_account"
 ACCOUNT_SHARED = "account_shared"
-ACCOUNT_HAS_PASSWORD = "account_has_password"
 ACCOUNT_DISABLED = "account_disabled"
 
 
@@ -362,19 +367,27 @@ def create_account(db: Database, ctx: RequestContext, data: object, key: Request
 
 
 def new_setup_code(db: Database, ctx: RequestContext, user_id: str) -> IssuedCode:
-    """Replace the setup code of a member that has no password yet."""
+    """Issue a member a new one-time code to choose a password, for a first password or a forgotten one."""
 
     def effect(scope: LibraryScope, run: Run) -> IssuedCode:
+        if user_id == ctx.user_id:
+            raise _refused(OWN_ACCOUNT)
         member = _lock_member(run, scope.library_id, user_id)
         if _other_libraries(run, scope.library_id, user_id):
             raise _refused(ACCOUNT_SHARED)
         if member.disabled:
             raise _refused(ACCOUNT_DISABLED)
-        if not member.setup_pending:
-            raise _refused(ACCOUNT_HAS_PASSWORD)
+        reason[:] = [] if member.setup_pending else ["reset"]
         return setup_codes.issue(run, user_id)
 
-    return _recorded(Event.SETUP_CODE_ISSUE, ctx, user_id, lambda: _command(db, ctx, effect))
+    reason: list[str] = []
+    try:
+        issued = _command(db, ctx, effect)
+    except MemberRefused as exc:
+        _record(Event.SETUP_CODE_ISSUE, ctx, user_id, reason=exc.code, outcome=Outcome.REFUSED)
+        raise
+    _record(Event.SETUP_CODE_ISSUE, ctx, user_id, reason=reason[0] if reason else None)
+    return issued
 
 
 def set_role(db: Database, ctx: RequestContext, user_id: str, data: object) -> dict[str, Any]:
@@ -415,6 +428,7 @@ def set_disabled(db: Database, ctx: RequestContext, user_id: str, disabled: bool
 
 # --- the host operator (``prks admin``) ---------------------------------------------------
 
+_IS_MEMBER_SQL: LiteralString = "SELECT 1 FROM prks.library_memberships WHERE library_id = %s AND user_id = %s"
 _ACCOUNT_SQL: LiteralString = "SELECT id FROM prks.users WHERE login_key = prks.identity_key(%s)"
 _OWNED_SQL: LiteralString = (
     "SELECT library_id FROM prks.library_memberships WHERE user_id = %s AND role = 'owner' ORDER BY library_id"
@@ -460,6 +474,10 @@ def operator_add_member(db: Database, login: str, library_id: str, role: str) ->
     def run(tx: Transaction) -> tuple[Optional[str], bool]:
         _library(tx, library_id)
         user_id = _account_id(tx, login)
+        if tx.execute(_IS_MEMBER_SQL, (library_id, user_id)).fetchone() is not None:
+            return user_id, False
+        # The code row before the membership's key lock on the user row: the order a code spend takes.
+        setup_codes.revoke(tx.execute, user_id)
         added = tx.execute(
             "INSERT INTO prks.library_memberships (library_id, user_id, role) VALUES (%s, %s, %s) "
             "ON CONFLICT DO NOTHING RETURNING user_id", (library_id, user_id, role)).fetchone()

@@ -124,8 +124,8 @@ the Compose acceptance run checks the deployed roles,
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
 | Verified | 41 | 70 | 22 | 133 |
-| Partial | 13 | 41 | 31 | 85 |
-| Missing | 1 | 3 | 15 | 19 |
+| Partial | 13 | 41 | 32 | 86 |
+| Missing | 1 | 3 | 14 | 18 |
 | N/A | 13 | 63 | 18 | 94 |
 | Not verified | 2 | 1 | 3 | 6 |
 | Planned | 0 | 5 | 3 | 8 |
@@ -322,7 +322,7 @@ conditions start Remaining with their disposition (§1.3).
 | 6.4.3 | 2 | Verified | Operator reset on the host (`admin reset-password`): policy check, all sessions and login devices ended, account limit cleared. No MFA exists to bypass. `tests/pg/test_admin_reset_password.py`, `tests/pg/test_password_change.py` | #1782 MUST keep reset from removing an enrolled factor | |
 | 6.4.4 | 2 | Planned | No MFA | | #1782 |
 | 6.4.5 | 3 | N/A | No authenticator expires: passwords do not (6.2.10); setup tokens are single-use and operator-issued | Reassess with #1782 if a factor expires | #1782 |
-| 6.4.6 | 3 | Missing | `admin reset-password` makes the operator type the new password (`admin.py`) | **Adopt:** the operator issues a single-use, expiring reset token; only the user chooses the password. Accounts span Libraries, so a Library owner MUST NOT hold a token that redeems an account: an owner-started reset is allowed only if the token goes to the account holder through a channel the owner cannot read | #1791 |
+| 6.4.6 | 3 | Partial | A Library owner starts a reset for a member who forgot their password: a one-time code (256 bits, 72 h, single use), and only the code holder chooses the password at `POST /api/account/setup`; the issue changes nothing until the code is spent (`members.new_setup_code`, `tests/pg/test_http_members.py` `test_the_owner_resets_a_forgotten_password_and_only_the_member_chooses_the_new_one`). Open: the owner can read the code (T-AUTHZ-7), and `admin reset-password` still makes the operator type the new password (`admin.py`) | **Adopt:** the operator issues a single-use, expiring reset token; only the user chooses the password. Accounts span Libraries, so a Library owner MUST NOT hold a token that redeems an account: an owner-started reset is allowed only if the token goes to the account holder through a channel the owner cannot read | #1791 |
 | 6.5.1 | 2 | Planned | No MFA | | #1782 |
 | 6.5.2 | 2 | Planned | No MFA | | #1782 |
 | 6.5.3 | 2 | Planned | No MFA | | #1782 |
@@ -737,7 +737,7 @@ implementation work.
 | 2 | Done: absolute lifetime, visible sign-out, session list and revocation, `__Host-` prefix, concurrency policy. 7.4.2 and 7.4.5 transferred to #1791 on 2026-12-11, not implemented | 3.3.1, 3.3.3, 7.1.1, 7.1.2, 7.3.1, 7.3.2, 7.4.4, 7.5.2 | T-SES-2 to T-SES-4 | #1783 | P1 |
 | 3 | Done: restricted child for MuPDF, qpdf and Pillow (thumbnails out of the web process, minimal environment, Landlock, seccomp, limits, fail closed). Optional clamd scan with an `off`, `on` or `required` policy; E13 accepted 2026-12-11 for deployments without it. OCR and LaTeX MUST use the restricted child | 1.4.1, 5.2.1, 13.3.1, 15.2.2, 5.4.3 (E13) | T-DOC-1, T-DOC-2, T-DOC-7, T-OCR-1, T-TEX-* | #1785 | P1 |
 | 4 | Done: database role separation (migration owner vs runtime), TLS pins and certificate key strength for D5, Compose capabilities, secret rotation, `verify-full` enforced beyond `db`, loopback and sockets (E6 accepted 2026-12-14), checkout runs refused (13.4.1). Open: long-lived database password (13.2.1) | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.2, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-SUP-3 | #1789 | P1 |
-| 5 | Done: account and membership commands, routes and CLI with session revocation (7.4.2), one-time setup codes. Open: owner ends another member's sessions (7.4.5), Settings UI, operator reset code (6.4.6), delegated job reauthorization (8.3.3) | 7.4.2, 7.4.5, 6.4.6, 8.3.3 | T-AUTHZ-4, T-AUTHZ-7 | #1791 | P1 |
+| 5 | Done: account and membership commands, routes and CLI with session revocation (7.4.2), one-time setup codes, owner reset of a forgotten password with the same code (6.4.6 Partial). Open: owner ends another member's sessions (7.4.5), Settings UI, operator reset code (6.4.6), delegated job reauthorization (8.3.3) | 7.4.2, 7.4.5, 6.4.6, 8.3.3 | T-AUTHZ-4, T-AUTHZ-7 | #1791 | P1 |
 | 6 | MFA (WebAuthn first) | 6.3.3, 6.4.4, 6.5.1 to 6.5.3, 7.5.1 | T-AUTH-4 | #1782 | P1 |
 | 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check | 3.2.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
 | 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, refusal, operator and setup events. Open: backup, restore, configuration and membership events, Origin and Host refusals, control failures, forwarding, the L3 16.3.2 condition | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |

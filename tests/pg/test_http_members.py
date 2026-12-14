@@ -132,6 +132,22 @@ class HttpMembersTests(HttpAuthTestCase):
         new = self.call("POST", SETUP, body={"code": res.body["setup_code"], "new_password": NEW_PASSWORD})
         self.assertEqual(new.status, 200)
 
+    def test_the_owner_resets_a_forgotten_password_and_only_the_member_chooses_the_new_one(self) -> None:
+        user_id = self.user("Editor", library=self.lib, role="editor")
+        editor = self.session_cookie("Editor")
+        res = self.send("POST", f"{MEMBERS}/{user_id}/setup-code")
+        self.assertEqual(res.status, 200)
+        self.assertTrue(self.alive(editor))
+        self.assertEqual(self.sign_in("Editor", PASSWORD).status, 200)
+
+        spent = self.call("POST", SETUP, body={"code": res.body["setup_code"], "new_password": NEW_PASSWORD})
+        self.assertEqual((spent.status, spent.body), (200, {"password_set": True}))
+        self.assertFalse(self.alive(editor))
+        self.assertEqual(self.sign_in("Editor", PASSWORD).status, 401)
+        self.assertEqual(self.sign_in("Editor", NEW_PASSWORD).status, 200)
+        listed = {m["login"]: m["setup_pending"] for m in self.send("GET", MEMBERS).body["members"]}
+        self.assertEqual(listed["Editor"], False)
+
     def test_a_malformed_setup_request_is_refused(self) -> None:
         for body, status in (([], 400), ({"code": "short", "new_password": NEW_PASSWORD}, 403),
                              ({"code": "A" * 43, "new_password": NEW_PASSWORD}, 403)):

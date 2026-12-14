@@ -329,6 +329,16 @@ The Library owner manages who may use the Library through `/api/members`
   `POST /api/account/setup`; the password policy applies. Only then can they sign in. A lost or expired code is replaced:
   the owner asks for a new one, and the old one stops working. An answer
   that a request key replays never shows the code again.
+- **Reset a forgotten password.** The owner issues the member a new
+  one-time code in the same way. The member spends it at
+  `POST /api/account/setup` and chooses the new password; the owner never
+  sees or chooses it. Until the code is spent, the current password,
+  sessions and login devices stay valid, so an issued code locks nobody
+  out. Spending it ends every session and login device of the account and
+  clears its sign-in limits. The owner never issues a code for their own
+  account: they change their password in Settings, and an owner who forgot
+  it needs another owner or the host operator. Adding the account to
+  another Library deletes its outstanding code.
 - **Change a role.** A lower role ends the member's sessions in this
   Library at once; they sign in again with the new role.
 - **Remove a member.** The membership and its sessions end. When the
@@ -340,7 +350,7 @@ The Library owner manages who may use the Library through `/api/members`
 Every change is refused when it would leave the Library without an enabled
 owner (`last_owner`). An owner never disables their own account
 (`own_account`). An account can belong to several Libraries, so one owner
-never disables, re-enables or issues a setup code for an account that also
+never disables, re-enables or issues a password code for an account that also
 belongs to another Library (`account_shared`); the host operator does.
 An owner never sees or reaches the members of another Library: any other
 account id answers `not_found`.

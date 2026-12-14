@@ -5157,7 +5157,7 @@
       ],
       "post": {
         "operationId": "newMemberSetupCode",
-        "summary": "Replace a member's setup code",
+        "summary": "Issue a member a one-time code to choose a password",
         "tags": [
           "members"
         ],
@@ -5178,7 +5178,7 @@
         ],
         "responses": {
           "200": {
-            "description": "A new code; the earlier one no longer works.",
+            "description": "A new code; the earlier one no longer works. Spending it sets a new password and ends every session and login device of the account.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5207,7 +5207,7 @@
             }
           },
           "409": {
-            "description": "The account has a password (account_has_password), is disabled (account_disabled) or belongs to another Library too (account_shared). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "It is your own account (own_account), it is disabled (account_disabled) or it belongs to another Library too (account_shared). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {

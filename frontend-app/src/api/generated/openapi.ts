@@ -907,7 +907,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Replace a member's setup code
+         * Issue a member a one-time code to choose a password
          * @description Needs the Library owner.
          */
         post: operations["newMemberSetupCode"];
@@ -12139,7 +12139,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A new code; the earlier one no longer works. */
+            /** @description A new code; the earlier one no longer works. Spending it sets a new password and ends every session and login device of the account. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12160,7 +12160,7 @@ export interface operations {
                     "application/json": components["schemas"]["MemberRefusal"];
                 };
             };
-            /** @description The account has a password (account_has_password), is disabled (account_disabled) or belongs to another Library too (account_shared). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description It is your own account (own_account), it is disabled (account_disabled) or it belongs to another Library too (account_shared). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

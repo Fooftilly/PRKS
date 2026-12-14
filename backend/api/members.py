@@ -12,14 +12,16 @@ left to the host operator.
   ``201`` with the member and its one-time ``setup_code``. The same key and
   body again answer ``200`` with the member only: the code is never
   recorded. A lost code is replaced with ``POST …/setup-code``.
-- ``POST /api/members/:id/setup-code``: a new code for an account that has
-  no password yet; the earlier code stops working.
+- ``POST /api/members/:id/setup-code``: a new one-time code with which the
+  member chooses a password: the first one, or a new one after they forgot
+  it. The earlier code stops working; the current password, sessions and
+  login devices stay valid until the code is spent.
 - ``PATCH /api/members/:id`` ``{"role"}``; ``DELETE /api/members/:id``;
   ``POST /api/members/:id/disable`` and ``…/enable``.
 
 Refusals are ``{"error": code}``: ``invalid_request`` (400, with ``field``),
 ``not_found`` (404), and ``login_taken``, ``last_owner``, ``own_account``,
-``account_shared``, ``account_has_password``, ``account_disabled`` (409).
+``account_shared``, ``account_disabled`` (409).
 """
 
 from __future__ import annotations
@@ -158,10 +160,11 @@ ROUTES = (
          409: _409("It would leave the Library without an enabled owner (last_owner).")},
         description=_OWNER)),
     route("POST", _ONE + "/setup-code", setup_code, Body.NONE, outcome=Outcome.IDEMPOTENT, contract=Operation(
-        "newMemberSetupCode", "Replace a member's setup code", _TAG,
-        {200: ok(SetupCodeIssued, "A new code; the earlier one no longer works."),
+        "newMemberSetupCode", "Issue a member a one-time code to choose a password", _TAG,
+        {200: ok(SetupCodeIssued, "A new code; the earlier one no longer works. Spending it sets a new password "
+                  "and ends every session and login device of the account."),
          404: _404,
-         409: _409("The account has a password (account_has_password), is disabled (account_disabled) or "
+         409: _409("It is your own account (own_account), it is disabled (account_disabled) or it "
                    "belongs to another Library too (account_shared).")},
         description=_OWNER)),
     route("POST", _ONE + "/disable", disable, Body.NONE, outcome=Outcome.IDEMPOTENT, contract=Operation(

@@ -55,7 +55,7 @@ A value that fails it is written as `invalid` (ids) or left out
 | `auth.login_unlock` | `admin unlock-login` | `success` (`cleared` or `not_set`) with `target`; `failure` (`no_account`, `unavailable`) |
 | `auth.password_setup` | `setup_codes.set_password` (`POST /api/account/setup`) | `success` with the account as `actor`; `refused` with the policy code (the code still works); `failure` with `setup_code_invalid` or `unavailable` |
 | `account.create` | `members.create_account` (`POST /api/members`) | `success` with `target`; `refused` with the refusal code (`login_taken`, `invalid_request`). A replayed request records nothing |
-| `account.setup_code` | `members.new_setup_code` | `success` with `target`; `refused` (`not_found`, `account_has_password`, `account_disabled`, `account_shared`) |
+| `account.setup_code` | `members.new_setup_code` | `success` with `target`, and `reason` `reset` when the account already has a password; `refused` (`not_found`, `own_account`, `account_disabled`, `account_shared`) |
 | `account.disable` | `members.set_disabled`, `admin disable-account` | `success` with `target` (also when it was already disabled); `refused` (`not_found`, `own_account`, `account_shared`, `last_owner`) |
 | `account.enable` | `members.set_disabled`, `admin enable-account` | `success` with `target`; `refused` (`not_found`, `account_shared`) |
 | `member.add` | `admin add-member` | `success` with `target`; `refused` (`not_found`, `no_library`) |

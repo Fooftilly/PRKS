@@ -135,7 +135,35 @@ class SetupCodeTests(MembersTestCase):
                          setup_codes.SetOutcome.CODE_INVALID)
         self.assertEqual(setup_codes.set_password(self.db, new.code.reveal(), NEW_PASSWORD).outcome,
                          setup_codes.SetOutcome.SET)
-        self.refused("account_has_password", lambda: members.new_setup_code(self.db, self.owner_ctx, user_id))
+
+    def test_a_member_who_forgot_their_password_gets_a_reset_code(self) -> None:
+        user_id, first = self.created()
+        setup_codes.set_password(self.db, first.code.reveal(), NEW_PASSWORD)
+        self.session_for(user_id)
+        self.devices(user_id)
+        password = self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (user_id,))
+
+        reset = members.new_setup_code(self.db, self.owner_ctx, user_id)
+        self.assertEqual(self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (user_id,)), password)
+        self.assertEqual((self.live(user_id), self.device_count(user_id)), (1, 1))
+
+        self.assertEqual(setup_codes.set_password(self.db, reset.code.reveal(), NEW_PASSWORD + " again").outcome,
+                         setup_codes.SetOutcome.SET)
+        self.assertNotEqual(self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (user_id,)), password)
+        self.assertEqual((self.live(user_id), self.device_count(user_id)), (0, 0))
+        self.assertEqual(setup_codes.set_password(self.db, reset.code.reveal(), NEW_PASSWORD).outcome,
+                         setup_codes.SetOutcome.CODE_INVALID)
+
+    def test_an_owner_issues_no_code_for_their_own_account(self) -> None:
+        before = self.state()
+        self.refused("own_account", lambda: members.new_setup_code(self.db, self.owner_ctx, self.owner_id))
+        self.assertEqual(self.state(), before)
+
+    def test_joining_another_library_deletes_the_outstanding_code(self) -> None:
+        _, issued = self.created()
+        self.assertTrue(members.operator_add_member(self.db, "Alice", self.lib_b, "reader"))
+        self.assertEqual(setup_codes.set_password(self.db, issued.code.reveal(), NEW_PASSWORD).outcome,
+                         setup_codes.SetOutcome.CODE_INVALID)
 
     def test_an_expired_code_and_a_refused_password(self) -> None:
         user_id, issued = self.created()

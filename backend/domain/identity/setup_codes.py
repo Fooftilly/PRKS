@@ -1,17 +1,19 @@
 """One-time password setup codes (#1791; ``docs/login-security.md`` "Accounts and members").
 
 A code lets its holder choose the password of one account, once, before it
-expires. The Library owner gets one for each account they create
-(:mod:`backend.domain.identity.members`) and hands it to the account's
+expires. The Library owner gets one for each account they create, and one
+for a member who forgot their password
+(:mod:`backend.domain.identity.members`), and hands it to the account's
 holder; only the holder chooses the password, with
-``POST /api/account/setup`` (:func:`set_password`).
+``POST /api/account/setup`` (:func:`set_password`). Until then the
+account's current password, sessions and login devices stay valid.
 
 A code is 256 random bits. The database keeps only its SHA-256, one row per
 account (``prks.password_setup_codes``), so a new code replaces the old one.
 Setting the password deletes the row in the same transaction that writes the
 hash, ends every session and login device of the account and clears its
-limiter rows. Disabling the account or removing its last membership deletes
-the row too.
+limiter rows. Disabling the account, removing its last membership or adding it
+to another Library deletes the row too.
 
 An unknown, expired or replaced code, and a code of a disabled account, are
 one refusal (``setup_code_invalid``). That check costs one indexed read and
