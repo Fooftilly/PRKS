@@ -26,6 +26,8 @@ It does **not** include thumbnails, the derived search and research-reference ro
 
 `.prks-backup` files hold private research data. Store them as carefully as the live library. The archive is ZIP-based, but restore it through PRKS (**Settings → Backup**) rather than unzipping it into `/data` by hand.
 
+Do not open the archive's CSV files in a spreadsheet program. They keep each value exactly as stored, so a value that starts with `=`, `+`, `-` or `@` can run as a formula there.
+
 Restore uploads the archive, verifies its structure, hashes, and schema compatibility, and stages its rows and objects, then asks you to type `RESTORE` before replacing the current Library. A malformed or corrupt backup cannot change live data. The replacement is one database transaction: if restore stops before it commits, the previous Library stays as it was.
 
 A backup reads one database snapshot and never blocks ordinary edits; objects that snapshot names are kept until the backup has copied them. During a restore the Library is in maintenance: requests to it are answered 503 `MAINTENANCE` until the replacement commits. The commit advances the Library epoch, so a client still holding the old epoch is answered 409 and must reload.

@@ -55,6 +55,39 @@ For each touched boundary, the author MUST:
    halfway through, a retry or replay, and a competing operation.
 4. Plan a negative test for each case that the change makes reachable
    (section 6).
+5. Find the governing requirements (section 2.1).
+
+### 2.1 Requirements and cross-references
+
+ASVS 5.0.0 is the authority. Level 2 is the 1.0 target; Level 3 rows with
+the disposition **Adopt** are 1.0 scope too (`asvs-verification.md` §1.3).
+
+- Cite a requirement with its version: `v5.0.0-<id>`, such as
+  `v5.0.0-8.2.2`. Check every level, not only 1 and 2: a Level 3 row the
+  change touches keeps or changes its disposition in the same PR.
+- For test ideas, look the row up in `docs/asvs-crosswalk.json`. It links
+  the row, through the ASVS 4.0.3 bridge, to OpenCRE ids and to CWE, WSTG,
+  OWASP Cheat Sheets and NIST sections (`asvs-verification.md` §8). Read
+  the linked source itself before you rely on it: a link can be broader or
+  narrower than the row, and 155 rows have none.
+- Name a requirement's state with one of four words, and never a stronger
+  one than the evidence shows:
+  - **mapped**: a cross-reference exists. It proves nothing about PRKS.
+  - **implemented**: the code has the control.
+  - **tested**: a test fails without the control.
+  - **verified**: the matrix row says Verified, with that test as evidence.
+
+  When none applies (no mapping, no control), say so and give the matrix
+  status, for example "not mapped, not implemented (Missing)". Mapping and
+  matrix status are independent: report both.
+- A mapping to another standard (CWE, WSTG, NIST, ISO) is not compliance
+  with it. Do not claim a level, "Level 2+" or another standard.
+- For AI, MCP, agent and connector features (#47, #62, #314), also read the
+  current OWASP guidance on AI and agent security at design time, mapped
+  or not.
+- This adds no checklist: the requirements go into **Security impact**
+  (section 7) and the matrix rows. Do not send Library content, secrets or
+  vulnerability details to OpenCRE or any other outside service.
 
 ## 3. Use the canonical controls
 
@@ -288,7 +321,9 @@ Dependabot PRs are exempt; their review follows `SECURITY.md`
 - `No material impact:` and one sentence with the reason (for example,
   "documentation only", "test-only change that weakens no assertion").
 - Or the touched boundaries, the canonical controls reused or changed, the
-  negative tests with their actual results, and the remaining risk.
+  negative tests with their actual results, and the remaining risk. Name
+  the ASVS rows (`v5.0.0-<id>`) with their state (section 2.1), and update
+  those rows in `asvs-verification.md`.
 
 The section MUST be privacy-safe. A suspected vulnerability MUST NOT be
 described in it (section 10).
@@ -344,6 +379,8 @@ write the change) MUST:
   the control;
 - treat a claim without evidence (a test name, a result, a revision) as
   unverified, and say so;
+- check that each ASVS row the PR names has the state its evidence supports
+  (section 2.1): a mapping or an implementation is not "verified";
 - flag a weakened control that the PR does not name and justify.
 
 ## 10. Reporting a vulnerability

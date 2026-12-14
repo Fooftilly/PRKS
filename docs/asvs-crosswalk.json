@@ -1,0 +1,6730 @@
+{
+ "note": "Leads for gap analysis and test planning, not evidence. Status lives in asvs-verification.md.",
+ "sources": {
+  "asvs": {
+   "version": "5.0.0",
+   "tag": "v5.0.0_release",
+   "url": "https://raw.githubusercontent.com/OWASP/ASVS/v5.0.0_release/5.0/docs_en/OWASP_Application_Security_Verification_Standard_5.0.0_en.json",
+   "sha256": "bcdbec214d70abcfad9284a31d4f9e5134305831d628aad3aa85d7e26626cb35"
+  },
+  "bridge": {
+   "tag": "v5.0.0_release",
+   "url": "https://raw.githubusercontent.com/OWASP/ASVS/v5.0.0_release/5.0/mappings/mapping_v5.0.0_to_v4.0.3.yml",
+   "sha256": "36178ed1c289b3f36c21bc1ae2647d29a1499b76cddfabe8fdcfe31fd114d46a"
+  },
+  "opencre": {
+   "api": "https://opencre.org/rest/v1",
+   "asvs_version_mapped": "v4.0.3",
+   "retrieved": "2026-12-14",
+   "license": "CC0-1.0",
+   "link_type": "Linked To"
+  }
+ },
+ "requirements": {
+  "1.1.1": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "1.1.2": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-1.5.4",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "1.5.4": {
+     "link": "moved",
+     "cre": [
+      "806-367"
+     ]
+    }
+   },
+   "cre": [
+    "806-367"
+   ]
+  },
+  "1.2.1": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-5.3.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "5.3.1": {
+     "link": "moved",
+     "cre": [
+      "620-101"
+     ]
+    }
+   },
+   "cre": [
+    "620-101"
+   ]
+  },
+  "1.2.2": {
+   "level": 1,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-5.3.1",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "5.3.1": {
+     "link": "split",
+     "cre": [
+      "620-101"
+     ]
+    }
+   },
+   "cre": [
+    "620-101"
+   ]
+  },
+  "1.2.3": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-5.3.3, COVERS v4.0.3-5.3.6",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "5.3.3": {
+     "link": "moved",
+     "cre": [
+      "366-835"
+     ]
+    },
+    "5.3.6": {
+     "link": "covers",
+     "cre": [
+      "607-671"
+     ]
+    }
+   },
+   "cre": [
+    "366-835",
+    "607-671"
+   ]
+  },
+  "1.2.4": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-5.3.4, COVERS v4.0.3-5.3.5",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "5.3.4": {
+     "link": "moved",
+     "cre": [
+      "732-873"
+     ]
+    },
+    "5.3.5": {
+     "link": "covers",
+     "cre": [
+      "064-808"
+     ]
+    }
+   },
+   "cre": [
+    "064-808",
+    "732-873"
+   ]
+  },
+  "1.2.5": {
+   "level": 1,
+   "bridge": "MOVED FROM v4.0.3-5.3.8, COVERS v4.0.3-12.3.5",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "5.3.8": {
+     "link": "moved",
+     "cre": [
+      "857-718"
+     ]
+    },
+    "12.3.5": {
+     "link": "covers",
+     "cre": [
+      "683-722"
+     ]
+    }
+   },
+   "cre": [
+    "683-722",
+    "857-718"
+   ]
+  },
+  "1.2.6": {
+   "level": 2,
+   "bridge": "MOVED FROM v4.0.3-5.3.7",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "5.3.7": {
+     "link": "moved",
+     "cre": [
+      "531-558"
+     ]
+    }
+   },
+   "cre": [
+    "531-558"
+   ]
+  },
+  "1.2.7": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-5.3.10",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "5.3.10": {
+     "link": "moved",
+     "cre": [
+      "134-207"
+     ]
+    }
+   },
+   "cre": [
+    "134-207"
+   ]
+  },
+  "1.2.8": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "1.2.9": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "1.2.10": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "1.3.1": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-5.2.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "5.2.1": {
+     "link": "moved",
+     "cre": [
+      "542-445"
+     ]
+    }
+   },
+   "cre": [
+    "542-445"
+   ]
+  },
+  "1.3.2": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-5.2.4, COVERS v4.0.3-5.5.4",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "5.2.4": {
+     "link": "moved",
+     "cre": [
+      "317-743"
+     ]
+    },
+    "5.5.4": {
+     "link": "covers",
+     "cre": [
+      "387-848"
+     ]
+    }
+   },
+   "cre": [
+    "317-743",
+    "387-848"
+   ]
+  },
+  "1.3.3": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-5.2.2",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "5.2.2": {
+     "link": "moved",
+     "cre": [
+      "538-446"
+     ]
+    }
+   },
+   "cre": [
+    "538-446"
+   ]
+  },
+  "1.3.4": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-5.2.7",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "5.2.7": {
+     "link": "moved",
+     "cre": [
+      "145-310"
+     ]
+    }
+   },
+   "cre": [
+    "145-310"
+   ]
+  },
+  "1.3.5": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-5.2.8",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "5.2.8": {
+     "link": "moved",
+     "cre": [
+      "646-462"
+     ]
+    }
+   },
+   "cre": [
+    "646-462"
+   ]
+  },
+  "1.3.6": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-5.2.6",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "5.2.6": {
+     "link": "moved",
+     "cre": [
+      "657-084"
+     ]
+    }
+   },
+   "cre": [
+    "657-084"
+   ]
+  },
+  "1.3.7": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-5.2.5",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "5.2.5": {
+     "link": "moved",
+     "cre": [
+      "422-005"
+     ]
+    }
+   },
+   "cre": [
+    "422-005"
+   ]
+  },
+  "1.3.8": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "1.3.9": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "1.3.10": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-5.4.2",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "5.4.2": {
+     "link": "moved",
+     "cre": [
+      "824-732"
+     ]
+    }
+   },
+   "cre": [
+    "824-732"
+   ]
+  },
+  "1.3.11": {
+   "level": 2,
+   "bridge": "MOVED FROM v4.0.3-5.2.3",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "5.2.3": {
+     "link": "moved",
+     "cre": [
+      "881-434"
+     ]
+    }
+   },
+   "cre": [
+    "881-434"
+   ]
+  },
+  "1.3.12": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "1.4.1": {
+   "level": 2,
+   "bridge": "MOVED FROM v4.0.3-5.4.1",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "5.4.1": {
+     "link": "moved",
+     "cre": [
+      "831-570"
+     ]
+    }
+   },
+   "cre": [
+    "831-570"
+   ]
+  },
+  "1.4.2": {
+   "level": 2,
+   "bridge": "MOVED FROM v4.0.3-5.4.3",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "5.4.3": {
+     "link": "moved",
+     "cre": [
+      "482-771"
+     ]
+    }
+   },
+   "cre": [
+    "482-771"
+   ]
+  },
+  "1.4.3": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "1.5.1": {
+   "level": 1,
+   "bridge": "GRAMMAR, MOVED FROM v4.0.3-5.5.2",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "5.5.2": {
+     "link": "moved",
+     "cre": [
+      "764-507"
+     ]
+    }
+   },
+   "cre": [
+    "764-507"
+   ]
+  },
+  "1.5.2": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-5.5.3, MERGED FROM v4.0.3-1.5.2",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "5.5.3": {
+     "link": "moved",
+     "cre": [
+      "831-563"
+     ]
+    },
+    "1.5.2": {
+     "link": "merged",
+     "cre": [
+      "736-554"
+     ]
+    }
+   },
+   "cre": [
+    "736-554",
+    "831-563"
+   ]
+  },
+  "1.5.3": {
+   "level": 3,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-13.1.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "13.1.1": {
+     "link": "moved",
+     "cre": [
+      "061-186"
+     ]
+    }
+   },
+   "cre": [
+    "061-186"
+   ]
+  },
+  "2.1.1": {
+   "level": 1,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-1.5.1",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "1.5.1": {
+     "link": "split",
+     "cre": [
+      "782-234"
+     ]
+    }
+   },
+   "cre": [
+    "782-234"
+   ]
+  },
+  "2.1.2": {
+   "level": 2,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-1.5.1",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "1.5.1": {
+     "link": "split",
+     "cre": [
+      "782-234"
+     ]
+    }
+   },
+   "cre": [
+    "782-234"
+   ]
+  },
+  "2.1.3": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "2.2.1": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-5.1.3, SPLIT FROM v4.0.3-5.1.4, MERGED FROM v4.0.3-11.1.5, COVERS v4.0.3-13.2.2, v4.0.3-13.3.1",
+   "relation": "mixed",
+   "asvs_4_0_3": {
+    "5.1.3": {
+     "link": "moved",
+     "cre": [
+      "031-447"
+     ]
+    },
+    "5.1.4": {
+     "link": "split",
+     "cre": [
+      "653-242"
+     ]
+    },
+    "11.1.5": {
+     "link": "merged",
+     "cre": [
+      "660-867"
+     ]
+    },
+    "13.2.2": {
+     "link": "covers",
+     "cre": [
+      "146-706"
+     ]
+    },
+    "13.3.1": {
+     "link": "covers",
+     "cre": [
+      "611-051"
+     ]
+    }
+   },
+   "cre": [
+    "031-447",
+    "146-706",
+    "611-051",
+    "653-242",
+    "660-867"
+   ]
+  },
+  "2.2.2": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-1.5.3",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "1.5.3": {
+     "link": "moved",
+     "cre": [
+      "848-711"
+     ]
+    }
+   },
+   "cre": [
+    "848-711"
+   ]
+  },
+  "2.2.3": {
+   "level": 2,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-5.1.4",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "5.1.4": {
+     "link": "split",
+     "cre": [
+      "653-242"
+     ]
+    }
+   },
+   "cre": [
+    "653-242"
+   ]
+  },
+  "2.3.1": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-11.1.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "11.1.1": {
+     "link": "moved",
+     "cre": [
+      "534-605"
+     ]
+    }
+   },
+   "cre": [
+    "534-605"
+   ]
+  },
+  "2.3.2": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-11.1.3",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "11.1.3": {
+     "link": "moved",
+     "cre": [
+      "746-705"
+     ]
+    }
+   },
+   "cre": [
+    "746-705"
+   ]
+  },
+  "2.3.3": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "2.3.4": {
+   "level": 2,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-11.1.6",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "11.1.6": {
+     "link": "split",
+     "cre": [
+      "134-412"
+     ]
+    }
+   },
+   "cre": [
+    "134-412"
+   ]
+  },
+  "2.3.5": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "2.4.1": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-11.1.4",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "11.1.4": {
+     "link": "moved",
+     "cre": [
+      "630-573"
+     ]
+    }
+   },
+   "cre": [
+    "630-573"
+   ]
+  },
+  "2.4.2": {
+   "level": 3,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-11.1.2",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "11.1.2": {
+     "link": "moved",
+     "cre": [
+      "456-535"
+     ]
+    }
+   },
+   "cre": [
+    "456-535"
+   ]
+  },
+  "3.1.1": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "3.2.1": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-12.5.2, MERGED FROM v4.0.3-1.12.2, v4.0.3-14.4.2",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "12.5.2": {
+     "link": "moved",
+     "cre": [
+      "545-243"
+     ]
+    },
+    "1.12.2": {
+     "link": "merged",
+     "cre": [
+      "384-344"
+     ]
+    },
+    "14.4.2": {
+     "link": "merged",
+     "cre": [
+      "736-237"
+     ]
+    }
+   },
+   "cre": [
+    "384-344",
+    "545-243",
+    "736-237"
+   ]
+  },
+  "3.2.2": {
+   "level": 1,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-5.3.3",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "5.3.3": {
+     "link": "split",
+     "cre": [
+      "366-835"
+     ]
+    }
+   },
+   "cre": [
+    "366-835"
+   ]
+  },
+  "3.2.3": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "3.3.1": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-3.4.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "3.4.1": {
+     "link": "moved",
+     "cre": [
+      "688-081"
+     ]
+    }
+   },
+   "cre": [
+    "688-081"
+   ]
+  },
+  "3.3.2": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-3.4.3",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "3.4.3": {
+     "link": "moved",
+     "cre": [
+      "342-055"
+     ]
+    }
+   },
+   "cre": [
+    "342-055"
+   ]
+  },
+  "3.3.3": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-3.4.4",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "3.4.4": {
+     "link": "moved",
+     "cre": [
+      "232-034"
+     ]
+    }
+   },
+   "cre": [
+    "232-034"
+   ]
+  },
+  "3.3.4": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-3.4.2",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "3.4.2": {
+     "link": "moved",
+     "cre": [
+      "804-220"
+     ]
+    }
+   },
+   "cre": [
+    "804-220"
+   ]
+  },
+  "3.3.5": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "3.4.1": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-14.4.5",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "14.4.5": {
+     "link": "moved",
+     "cre": [
+      "036-147"
+     ]
+    }
+   },
+   "cre": [
+    "036-147"
+   ]
+  },
+  "3.4.2": {
+   "level": 1,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-14.5.3",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "14.5.3": {
+     "link": "split",
+     "cre": [
+      "316-272"
+     ]
+    }
+   },
+   "cre": [
+    "316-272"
+   ]
+  },
+  "3.4.3": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-14.4.3",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "14.4.3": {
+     "link": "moved",
+     "cre": [
+      "257-668"
+     ]
+    }
+   },
+   "cre": [
+    "257-668"
+   ]
+  },
+  "3.4.4": {
+   "level": 2,
+   "bridge": "GRAMMAR, MOVED FROM v4.0.3-14.4.4",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "14.4.4": {
+     "link": "moved",
+     "cre": [
+      "065-388"
+     ]
+    }
+   },
+   "cre": [
+    "065-388"
+   ]
+  },
+  "3.4.5": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-14.4.6",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "14.4.6": {
+     "link": "moved",
+     "cre": [
+      "268-100"
+     ]
+    }
+   },
+   "cre": [
+    "268-100"
+   ]
+  },
+  "3.4.6": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-14.4.7",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "14.4.7": {
+     "link": "moved",
+     "cre": [
+      "480-071"
+     ]
+    }
+   },
+   "cre": [
+    "480-071"
+   ]
+  },
+  "3.4.7": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "3.4.8": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "3.5.1": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-4.2.2, COVERS v4.0.3-13.2.3",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "4.2.2": {
+     "link": "moved",
+     "cre": [
+      "060-472"
+     ]
+    },
+    "13.2.3": {
+     "link": "covers",
+     "cre": [
+      "464-084"
+     ]
+    }
+   },
+   "cre": [
+    "060-472",
+    "464-084"
+   ]
+  },
+  "3.5.2": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-13.2.5, SPLIT FROM v4.0.3-14.5.3, COVERS v4.0.3-13.2.3",
+   "relation": "mixed",
+   "asvs_4_0_3": {
+    "13.2.5": {
+     "link": "moved",
+     "cre": [
+      "543-512"
+     ]
+    },
+    "14.5.3": {
+     "link": "split",
+     "cre": [
+      "316-272"
+     ]
+    },
+    "13.2.3": {
+     "link": "covers",
+     "cre": [
+      "464-084"
+     ]
+    }
+   },
+   "cre": [
+    "316-272",
+    "464-084",
+    "543-512"
+   ]
+  },
+  "3.5.3": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-13.2.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "13.2.1": {
+     "link": "moved",
+     "cre": [
+      "532-878"
+     ]
+    }
+   },
+   "cre": [
+    "532-878"
+   ]
+  },
+  "3.5.4": {
+   "level": 2,
+   "bridge": "ADDED, DEPRECATES v4.0.3-3.4.5",
+   "relation": "deprecates",
+   "asvs_4_0_3": {
+    "3.4.5": {
+     "link": "deprecates",
+     "cre": [
+      "705-182"
+     ]
+    }
+   },
+   "cre": [
+    "705-182"
+   ]
+  },
+  "3.5.5": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "3.5.6": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "3.5.7": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "3.5.8": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "3.6.1": {
+   "level": 3,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-14.2.3",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "14.2.3": {
+     "link": "moved",
+     "cre": [
+      "577-260"
+     ]
+    }
+   },
+   "cre": [
+    "577-260"
+   ]
+  },
+  "3.7.1": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-1.14.6",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "1.14.6": {
+     "link": "moved",
+     "cre": [
+      "673-475"
+     ]
+    }
+   },
+   "cre": [
+    "673-475"
+   ]
+  },
+  "3.7.2": {
+   "level": 2,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-5.1.5",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "5.1.5": {
+     "link": "split",
+     "cre": [
+      "232-217"
+     ]
+    }
+   },
+   "cre": [
+    "232-217"
+   ]
+  },
+  "3.7.3": {
+   "level": 3,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-5.1.5",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "5.1.5": {
+     "link": "split",
+     "cre": [
+      "232-217"
+     ]
+    }
+   },
+   "cre": [
+    "232-217"
+   ]
+  },
+  "3.7.4": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "3.7.5": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "4.1.1": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-14.4.1, COVERS v4.0.3-5.3.2",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "14.4.1": {
+     "link": "moved",
+     "cre": [
+      "036-725"
+     ]
+    },
+    "5.3.2": {
+     "link": "covers",
+     "cre": [
+      "533-516"
+     ]
+    }
+   },
+   "cre": [
+    "036-725",
+    "533-516"
+   ]
+  },
+  "4.1.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "4.1.3": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "4.1.4": {
+   "level": 3,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-14.5.1",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "14.5.1": {
+     "link": "split",
+     "cre": [
+      "483-715"
+     ]
+    }
+   },
+   "cre": [
+    "483-715"
+   ]
+  },
+  "4.1.5": {
+   "level": 3,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-13.2.6, COVERS v4.0.3-13.3.2",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "13.2.6": {
+     "link": "moved",
+     "cre": [
+      "426-842"
+     ]
+    },
+    "13.3.2": {
+     "link": "covers",
+     "cre": [
+      "456-636"
+     ]
+    }
+   },
+   "cre": [
+    "426-842",
+    "456-636"
+   ]
+  },
+  "4.2.1": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "4.2.2": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "4.2.3": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "4.2.4": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "4.2.5": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "4.3.1": {
+   "level": 2,
+   "bridge": "GRAMMAR, MOVED FROM v4.0.3-13.4.1",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "13.4.1": {
+     "link": "moved",
+     "cre": [
+      "268-088"
+     ]
+    }
+   },
+   "cre": [
+    "268-088"
+   ]
+  },
+  "4.3.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "4.4.1": {
+   "level": 1,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "4.4.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "4.4.3": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "4.4.4": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "5.1.1": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "5.2.1": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-12.1.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "12.1.1": {
+     "link": "moved",
+     "cre": [
+      "660-052"
+     ]
+    }
+   },
+   "cre": [
+    "660-052"
+   ]
+  },
+  "5.2.2": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-12.2.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "12.2.1": {
+     "link": "moved",
+     "cre": [
+      "175-235"
+     ]
+    }
+   },
+   "cre": [
+    "175-235"
+   ]
+  },
+  "5.2.3": {
+   "level": 2,
+   "bridge": "GRAMMAR, MOVED FROM v4.0.3-12.1.2",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "12.1.2": {
+     "link": "moved",
+     "cre": [
+      "163-518"
+     ]
+    }
+   },
+   "cre": [
+    "163-518"
+   ]
+  },
+  "5.2.4": {
+   "level": 3,
+   "bridge": "GRAMMAR, MOVED FROM v4.0.3-12.1.3",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "12.1.3": {
+     "link": "moved",
+     "cre": [
+      "463-820"
+     ]
+    }
+   },
+   "cre": [
+    "463-820"
+   ]
+  },
+  "5.2.5": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "5.2.6": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "5.3.1": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-12.4.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "12.4.1": {
+     "link": "moved",
+     "cre": [
+      "307-111"
+     ]
+    }
+   },
+   "cre": [
+    "307-111"
+   ]
+  },
+  "5.3.2": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-12.3.1, MERGED FROM v4.0.3-12.3.2, v4.0.3-12.3.3, v4.0.3-5.3.9",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "12.3.1": {
+     "link": "moved",
+     "cre": [
+      "675-168"
+     ]
+    },
+    "12.3.2": {
+     "link": "merged",
+     "cre": [
+      "737-086"
+     ]
+    },
+    "12.3.3": {
+     "link": "merged",
+     "cre": [
+      "742-056"
+     ]
+    },
+    "5.3.9": {
+     "link": "merged",
+     "cre": [
+      "547-283"
+     ]
+    }
+   },
+   "cre": [
+    "547-283",
+    "675-168",
+    "737-086",
+    "742-056"
+   ]
+  },
+  "5.3.3": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "5.4.1": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-12.3.4",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "12.3.4": {
+     "link": "moved",
+     "cre": [
+      "421-513"
+     ]
+    }
+   },
+   "cre": [
+    "421-513"
+   ]
+  },
+  "5.4.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "5.4.3": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-12.4.2",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "12.4.2": {
+     "link": "moved",
+     "cre": [
+      "112-273"
+     ]
+    }
+   },
+   "cre": [
+    "112-273"
+   ]
+  },
+  "6.1.1": {
+   "level": 1,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-2.2.1",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "2.2.1": {
+     "link": "split",
+     "cre": [
+      "802-056"
+     ]
+    }
+   },
+   "cre": [
+    "802-056"
+   ]
+  },
+  "6.1.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "6.1.3": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-1.2.4, COVERS v4.0.3-1.2.3",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "1.2.4": {
+     "link": "moved",
+     "cre": [
+      "576-042"
+     ]
+    },
+    "1.2.3": {
+     "link": "covers",
+     "cre": [
+      "113-133"
+     ]
+    }
+   },
+   "cre": [
+    "113-133",
+    "576-042"
+   ]
+  },
+  "6.2.1": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.1.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "2.1.1": {
+     "link": "moved",
+     "cre": [
+      "027-555"
+     ]
+    }
+   },
+   "cre": [
+    "027-555"
+   ]
+  },
+  "6.2.2": {
+   "level": 1,
+   "bridge": "GRAMMAR, MOVED FROM v4.0.3-2.1.5",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "2.1.5": {
+     "link": "moved",
+     "cre": [
+      "751-176"
+     ]
+    }
+   },
+   "cre": [
+    "751-176"
+   ]
+  },
+  "6.2.3": {
+   "level": 1,
+   "bridge": "MOVED FROM v4.0.3-2.1.6",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "2.1.6": {
+     "link": "moved",
+     "cre": [
+      "327-505"
+     ]
+    }
+   },
+   "cre": [
+    "327-505"
+   ]
+  },
+  "6.2.4": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.1.7",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "2.1.7": {
+     "link": "moved",
+     "cre": [
+      "576-651"
+     ]
+    }
+   },
+   "cre": [
+    "576-651"
+   ]
+  },
+  "6.2.5": {
+   "level": 1,
+   "bridge": "GRAMMAR, MOVED FROM v4.0.3-2.1.9",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "2.1.9": {
+     "link": "moved",
+     "cre": [
+      "807-565"
+     ]
+    }
+   },
+   "cre": [
+    "807-565"
+   ]
+  },
+  "6.2.6": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.1.12",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "2.1.12": {
+     "link": "moved",
+     "cre": [
+      "487-305"
+     ]
+    }
+   },
+   "cre": [
+    "487-305"
+   ]
+  },
+  "6.2.7": {
+   "level": 1,
+   "bridge": "MOVED FROM v4.0.3-2.1.11",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "2.1.11": {
+     "link": "moved",
+     "cre": [
+      "630-577"
+     ]
+    }
+   },
+   "cre": [
+    "630-577"
+   ]
+  },
+  "6.2.8": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.1.3",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "2.1.3": {
+     "link": "moved",
+     "cre": [
+      "715-681"
+     ]
+    }
+   },
+   "cre": [
+    "715-681"
+   ]
+  },
+  "6.2.9": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.1.2",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "2.1.2": {
+     "link": "moved",
+     "cre": [
+      "158-874"
+     ]
+    }
+   },
+   "cre": [
+    "158-874"
+   ]
+  },
+  "6.2.10": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.1.10",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "2.1.10": {
+     "link": "moved",
+     "cre": [
+      "338-370"
+     ]
+    }
+   },
+   "cre": [
+    "338-370"
+   ]
+  },
+  "6.2.11": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "6.2.12": {
+   "level": 2,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-2.1.7",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "2.1.7": {
+     "link": "split",
+     "cre": [
+      "576-651"
+     ]
+    }
+   },
+   "cre": [
+    "576-651"
+   ]
+  },
+  "6.3.1": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.2.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "2.2.1": {
+     "link": "moved",
+     "cre": [
+      "802-056"
+     ]
+    }
+   },
+   "cre": [
+    "802-056"
+   ]
+  },
+  "6.3.2": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.5.4",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "2.5.4": {
+     "link": "moved",
+     "cre": [
+      "623-347"
+     ]
+    }
+   },
+   "cre": [
+    "623-347"
+   ]
+  },
+  "6.3.3": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.2.4, MERGED FROM v4.0.3-2.2.7, v4.0.3-2.3.2",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "2.2.4": {
+     "link": "moved",
+     "cre": [
+      "333-858"
+     ]
+    },
+    "2.2.7": {
+     "link": "merged",
+     "cre": [
+      "525-361"
+     ]
+    },
+    "2.3.2": {
+     "link": "merged",
+     "cre": [
+      "553-413"
+     ]
+    }
+   },
+   "cre": [
+    "333-858",
+    "525-361",
+    "553-413"
+   ]
+  },
+  "6.3.4": {
+   "level": 2,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-1.2.4",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "1.2.4": {
+     "link": "split",
+     "cre": [
+      "576-042"
+     ]
+    }
+   },
+   "cre": [
+    "576-042"
+   ]
+  },
+  "6.3.5": {
+   "level": 3,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-2.2.3",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "2.2.3": {
+     "link": "split",
+     "cre": [
+      "808-425"
+     ]
+    }
+   },
+   "cre": [
+    "808-425"
+   ]
+  },
+  "6.3.6": {
+   "level": 3,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.2.2",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "2.2.2": {
+     "link": "moved",
+     "cre": [
+      "354-752"
+     ]
+    }
+   },
+   "cre": [
+    "354-752"
+   ]
+  },
+  "6.3.7": {
+   "level": 3,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.2.3, COVERS v4.0.3-2.5.5",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "2.2.3": {
+     "link": "moved",
+     "cre": [
+      "808-425"
+     ]
+    },
+    "2.5.5": {
+     "link": "covers",
+     "cre": [
+      "235-658"
+     ]
+    }
+   },
+   "cre": [
+    "235-658",
+    "808-425"
+   ]
+  },
+  "6.3.8": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "6.4.1": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.3.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "2.3.1": {
+     "link": "moved",
+     "cre": [
+      "622-835"
+     ]
+    }
+   },
+   "cre": [
+    "622-835"
+   ]
+  },
+  "6.4.2": {
+   "level": 1,
+   "bridge": "GRAMMAR, MOVED FROM v4.0.3-2.5.2",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "2.5.2": {
+     "link": "moved",
+     "cre": [
+      "772-358"
+     ]
+    }
+   },
+   "cre": [
+    "772-358"
+   ]
+  },
+  "6.4.3": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.5.6",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "2.5.6": {
+     "link": "moved",
+     "cre": [
+      "581-525"
+     ]
+    }
+   },
+   "cre": [
+    "581-525"
+   ]
+  },
+  "6.4.4": {
+   "level": 2,
+   "bridge": "GRAMMAR, MOVED FROM v4.0.3-2.5.7",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "2.5.7": {
+     "link": "moved",
+     "cre": [
+      "358-860"
+     ]
+    }
+   },
+   "cre": [
+    "358-860"
+   ]
+  },
+  "6.4.5": {
+   "level": 3,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.3.3",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "2.3.3": {
+     "link": "moved",
+     "cre": [
+      "138-448"
+     ]
+    }
+   },
+   "cre": [
+    "138-448"
+   ]
+  },
+  "6.4.6": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "6.5.1": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.6.1, MERGED FROM v4.0.3-2.8.4, SPLIT FROM v4.0.3-2.7.3, COVERS v4.0.3-2.2.6",
+   "relation": "mixed",
+   "asvs_4_0_3": {
+    "2.6.1": {
+     "link": "moved",
+     "cre": [
+      "101-217"
+     ]
+    },
+    "2.8.4": {
+     "link": "merged",
+     "cre": [
+      "404-126"
+     ]
+    },
+    "2.7.3": {
+     "link": "split",
+     "cre": [
+      "168-186"
+     ]
+    },
+    "2.2.6": {
+     "link": "covers",
+     "cre": [
+      "524-446"
+     ]
+    }
+   },
+   "cre": [
+    "101-217",
+    "168-186",
+    "404-126",
+    "524-446"
+   ]
+  },
+  "6.5.2": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.6.2",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "2.6.2": {
+     "link": "moved",
+     "cre": [
+      "346-640"
+     ]
+    }
+   },
+   "cre": [
+    "346-640"
+   ]
+  },
+  "6.5.3": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.6.3, MERGED FROM v4.0.3-2.8.3, SPLIT FROM v4.0.3-2.7.6",
+   "relation": "mixed",
+   "asvs_4_0_3": {
+    "2.6.3": {
+     "link": "moved",
+     "cre": [
+      "513-845"
+     ]
+    },
+    "2.8.3": {
+     "link": "merged",
+     "cre": [
+      "841-757"
+     ]
+    },
+    "2.7.6": {
+     "link": "split",
+     "cre": [
+      "206-254"
+     ]
+    }
+   },
+   "cre": [
+    "206-254",
+    "513-845",
+    "841-757"
+   ]
+  },
+  "6.5.4": {
+   "level": 2,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-2.6.2, v4.0.3-2.7.6",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "2.6.2": {
+     "link": "split",
+     "cre": [
+      "346-640"
+     ]
+    },
+    "2.7.6": {
+     "link": "split",
+     "cre": [
+      "206-254"
+     ]
+    }
+   },
+   "cre": [
+    "206-254",
+    "346-640"
+   ]
+  },
+  "6.5.5": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.7.2, MERGED FROM v4.0.3-2.8.1",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "2.7.2": {
+     "link": "moved",
+     "cre": [
+      "816-631"
+     ]
+    },
+    "2.8.1": {
+     "link": "merged",
+     "cre": [
+      "681-823"
+     ]
+    }
+   },
+   "cre": [
+    "681-823",
+    "816-631"
+   ]
+  },
+  "6.5.6": {
+   "level": 3,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.8.6",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "2.8.6": {
+     "link": "moved",
+     "cre": [
+      "440-361"
+     ]
+    }
+   },
+   "cre": [
+    "440-361"
+   ]
+  },
+  "6.5.7": {
+   "level": 3,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.8.7",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "2.8.7": {
+     "link": "moved",
+     "cre": [
+      "076-470"
+     ]
+    }
+   },
+   "cre": [
+    "076-470"
+   ]
+  },
+  "6.5.8": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "6.6.1": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.7.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "2.7.1": {
+     "link": "moved",
+     "cre": [
+      "354-753"
+     ]
+    }
+   },
+   "cre": [
+    "354-753"
+   ]
+  },
+  "6.6.2": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.7.3",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "2.7.3": {
+     "link": "moved",
+     "cre": [
+      "168-186"
+     ]
+    }
+   },
+   "cre": [
+    "168-186"
+   ]
+  },
+  "6.6.3": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "6.6.4": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "6.7.1": {
+   "level": 3,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.9.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "2.9.1": {
+     "link": "moved",
+     "cre": [
+      "783-255"
+     ]
+    }
+   },
+   "cre": [
+    "783-255"
+   ]
+  },
+  "6.7.2": {
+   "level": 3,
+   "bridge": "MOVED FROM v4.0.3-2.9.2",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "2.9.2": {
+     "link": "moved",
+     "cre": [
+      "287-251"
+     ]
+    }
+   },
+   "cre": [
+    "287-251"
+   ]
+  },
+  "6.8.1": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "6.8.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "6.8.3": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "6.8.4": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "7.1.1": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "7.1.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "7.1.3": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "7.2.1": {
+   "level": 1,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "7.2.2": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-3.5.2",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "3.5.2": {
+     "link": "moved",
+     "cre": [
+      "551-054"
+     ]
+    }
+   },
+   "cre": [
+    "551-054"
+   ]
+  },
+  "7.2.3": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-3.2.2, MERGED FROM v4.0.3-3.2.4",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "3.2.2": {
+     "link": "moved",
+     "cre": [
+      "704-530"
+     ]
+    },
+    "3.2.4": {
+     "link": "merged",
+     "cre": [
+      "727-043"
+     ]
+    }
+   },
+   "cre": [
+    "704-530",
+    "727-043"
+   ]
+  },
+  "7.2.4": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-3.2.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "3.2.1": {
+     "link": "moved",
+     "cre": [
+      "002-630"
+     ]
+    }
+   },
+   "cre": [
+    "002-630"
+   ]
+  },
+  "7.3.1": {
+   "level": 2,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-3.3.2",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "3.3.2": {
+     "link": "split",
+     "cre": [
+      "065-782"
+     ]
+    }
+   },
+   "cre": [
+    "065-782"
+   ]
+  },
+  "7.3.2": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-3.3.2",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "3.3.2": {
+     "link": "moved",
+     "cre": [
+      "065-782"
+     ]
+    }
+   },
+   "cre": [
+    "065-782"
+   ]
+  },
+  "7.4.1": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-3.3.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "3.3.1": {
+     "link": "moved",
+     "cre": [
+      "457-165"
+     ]
+    }
+   },
+   "cre": [
+    "457-165"
+   ]
+  },
+  "7.4.2": {
+   "level": 1,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "7.4.3": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-3.3.3",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "3.3.3": {
+     "link": "moved",
+     "cre": [
+      "238-346"
+     ]
+    }
+   },
+   "cre": [
+    "238-346"
+   ]
+  },
+  "7.4.4": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "7.4.5": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "7.5.1": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-3.7.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "3.7.1": {
+     "link": "moved",
+     "cre": [
+      "582-541"
+     ]
+    }
+   },
+   "cre": [
+    "582-541"
+   ]
+  },
+  "7.5.2": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-3.3.4",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "3.3.4": {
+     "link": "moved",
+     "cre": [
+      "673-736"
+     ]
+    }
+   },
+   "cre": [
+    "673-736"
+   ]
+  },
+  "7.5.3": {
+   "level": 3,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-3.7.1",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "3.7.1": {
+     "link": "split",
+     "cre": [
+      "582-541"
+     ]
+    }
+   },
+   "cre": [
+    "582-541"
+   ]
+  },
+  "7.6.1": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-3.6.1, MERGED FROM v4.0.3-3.6.2",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "3.6.1": {
+     "link": "moved",
+     "cre": [
+      "618-403"
+     ]
+    },
+    "3.6.2": {
+     "link": "merged",
+     "cre": [
+      "052-821"
+     ]
+    }
+   },
+   "cre": [
+    "052-821",
+    "618-403"
+   ]
+  },
+  "7.6.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "8.1.1": {
+   "level": 1,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "8.1.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "8.1.3": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "8.1.4": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "8.2.1": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-4.1.3, COVERS v4.0.3-4.1.2",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "4.1.3": {
+     "link": "moved",
+     "cre": [
+      "368-633"
+     ]
+    },
+    "4.1.2": {
+     "link": "covers",
+     "cre": [
+      "524-603"
+     ]
+    }
+   },
+   "cre": [
+    "368-633",
+    "524-603"
+   ]
+  },
+  "8.2.2": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-4.2.1, COVERS v4.0.3-13.1.4",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "4.2.1": {
+     "link": "moved",
+     "cre": [
+      "304-667"
+     ]
+    },
+    "13.1.4": {
+     "link": "covers",
+     "cre": [
+      "664-080"
+     ]
+    }
+   },
+   "cre": [
+    "304-667",
+    "664-080"
+   ]
+  },
+  "8.2.3": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "8.2.4": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "8.3.1": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-4.1.1, COVERS v4.0.3-1.4.1, v4.0.3-14.5.2",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "4.1.1": {
+     "link": "moved",
+     "cre": [
+      "650-560"
+     ]
+    },
+    "1.4.1": {
+     "link": "covers",
+     "cre": [
+      "640-364"
+     ]
+    },
+    "14.5.2": {
+     "link": "covers",
+     "cre": [
+      "405-411"
+     ]
+    }
+   },
+   "cre": [
+    "405-411",
+    "640-364",
+    "650-560"
+   ]
+  },
+  "8.3.2": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "8.3.3": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "8.4.1": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "8.4.2": {
+   "level": 3,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-4.3.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "4.3.1": {
+     "link": "moved",
+     "cre": [
+      "201-246"
+     ]
+    }
+   },
+   "cre": [
+    "201-246"
+   ]
+  },
+  "9.1.1": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-3.5.3",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "3.5.3": {
+     "link": "moved",
+     "cre": [
+      "483-883"
+     ]
+    }
+   },
+   "cre": [
+    "483-883"
+   ]
+  },
+  "9.1.2": {
+   "level": 1,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "9.1.3": {
+   "level": 1,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "9.2.1": {
+   "level": 1,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "9.2.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "9.2.3": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "9.2.4": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.1.1": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.1.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.2.1": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.2.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.2.3": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.3.1": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.3.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.3.3": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.3.4": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.3.5": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.4.1": {
+   "level": 1,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.4.2": {
+   "level": 1,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.4.3": {
+   "level": 1,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.4.4": {
+   "level": 1,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.4.5": {
+   "level": 1,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.4.6": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.4.7": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.4.8": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.4.9": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-3.5.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "3.5.1": {
+     "link": "moved",
+     "cre": [
+      "551-400"
+     ]
+    }
+   },
+   "cre": [
+    "551-400"
+   ]
+  },
+  "10.4.10": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.4.11": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.4.12": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.4.13": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.4.14": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.4.15": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.4.16": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.5.1": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.5.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.5.3": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.5.4": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.5.5": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.6.1": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.6.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.7.1": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.7.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "10.7.3": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "11.1.1": {
+   "level": 2,
+   "bridge": "GRAMMAR, MOVED FROM v4.0.3-1.6.1",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "1.6.1": {
+     "link": "moved",
+     "cre": [
+      "287-305"
+     ]
+    }
+   },
+   "cre": [
+    "287-305"
+   ]
+  },
+  "11.1.2": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-1.6.4",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "1.6.4": {
+     "link": "moved",
+     "cre": [
+      "232-325"
+     ]
+    }
+   },
+   "cre": [
+    "232-325"
+   ]
+  },
+  "11.1.3": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "11.1.4": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "11.2.1": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-6.2.2",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "6.2.2": {
+     "link": "moved",
+     "cre": [
+      "742-431"
+     ]
+    }
+   },
+   "cre": [
+    "742-431"
+   ]
+  },
+  "11.2.2": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-6.2.4, MERGED FROM v4.0.3-1.6.3",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "6.2.4": {
+     "link": "moved",
+     "cre": [
+      "122-287"
+     ]
+    },
+    "1.6.3": {
+     "link": "merged",
+     "cre": [
+      "821-832"
+     ]
+    }
+   },
+   "cre": [
+    "122-287",
+    "821-832"
+   ]
+  },
+  "11.2.3": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "11.2.4": {
+   "level": 3,
+   "bridge": "MOVED FROM v4.0.3-6.2.8",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "6.2.8": {
+     "link": "moved",
+     "cre": [
+      "878-880"
+     ]
+    }
+   },
+   "cre": [
+    "878-880"
+   ]
+  },
+  "11.2.5": {
+   "level": 3,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-6.2.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "6.2.1": {
+     "link": "moved",
+     "cre": [
+      "036-810"
+     ]
+    }
+   },
+   "cre": [
+    "036-810"
+   ]
+  },
+  "11.3.1": {
+   "level": 1,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-6.2.2, v4.0.3-6.2.5, COVERS v4.0.3-6.2.3",
+   "relation": "mixed",
+   "asvs_4_0_3": {
+    "6.2.2": {
+     "link": "split",
+     "cre": [
+      "742-431"
+     ]
+    },
+    "6.2.5": {
+     "link": "split",
+     "cre": [
+      "441-132"
+     ]
+    },
+    "6.2.3": {
+     "link": "covers",
+     "cre": [
+      "674-425"
+     ]
+    }
+   },
+   "cre": [
+    "441-132",
+    "674-425",
+    "742-431"
+   ]
+  },
+  "11.3.2": {
+   "level": 1,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-6.2.2, v4.0.3-6.2.5, COVERS v4.0.3-6.2.3",
+   "relation": "mixed",
+   "asvs_4_0_3": {
+    "6.2.2": {
+     "link": "split",
+     "cre": [
+      "742-431"
+     ]
+    },
+    "6.2.5": {
+     "link": "split",
+     "cre": [
+      "441-132"
+     ]
+    },
+    "6.2.3": {
+     "link": "covers",
+     "cre": [
+      "674-425"
+     ]
+    }
+   },
+   "cre": [
+    "441-132",
+    "674-425",
+    "742-431"
+   ]
+  },
+  "11.3.3": {
+   "level": 2,
+   "bridge": "MODIFIED, SPLIT FROM v4.0.3-6.2.2, MOVED FROM v4.0.3-6.2.7",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "6.2.2": {
+     "link": "split",
+     "cre": [
+      "742-431"
+     ]
+    },
+    "6.2.7": {
+     "link": "moved",
+     "cre": [
+      "786-224"
+     ]
+    }
+   },
+   "cre": [
+    "742-431",
+    "786-224"
+   ]
+  },
+  "11.3.4": {
+   "level": 3,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-6.2.6",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "6.2.6": {
+     "link": "moved",
+     "cre": [
+      "433-122"
+     ]
+    }
+   },
+   "cre": [
+    "433-122"
+   ]
+  },
+  "11.3.5": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "11.4.1": {
+   "level": 1,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-6.2.2, v4.0.3-6.2.5, COVERS v4.0.3-6.2.3",
+   "relation": "mixed",
+   "asvs_4_0_3": {
+    "6.2.2": {
+     "link": "split",
+     "cre": [
+      "742-431"
+     ]
+    },
+    "6.2.5": {
+     "link": "split",
+     "cre": [
+      "441-132"
+     ]
+    },
+    "6.2.3": {
+     "link": "covers",
+     "cre": [
+      "674-425"
+     ]
+    }
+   },
+   "cre": [
+    "441-132",
+    "674-425",
+    "742-431"
+   ]
+  },
+  "11.4.2": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.4.1, MERGED FROM v4.0.3-2.4.3, v4.0.3-2.4.4, COVERS v4.0.3-2.5.3",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "2.4.1": {
+     "link": "moved",
+     "cre": [
+      "622-203"
+     ]
+    },
+    "2.4.3": {
+     "link": "merged",
+     "cre": [
+      "767-435"
+     ]
+    },
+    "2.4.4": {
+     "link": "merged",
+     "cre": [
+      "078-427"
+     ]
+    },
+    "2.5.3": {
+     "link": "covers",
+     "cre": [
+      "543-621"
+     ]
+    }
+   },
+   "cre": [
+    "078-427",
+    "543-621",
+    "622-203",
+    "767-435"
+   ]
+  },
+  "11.4.3": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "11.4.4": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "11.5.1": {
+   "level": 2,
+   "bridge": "GRAMMAR, MOVED FROM v4.0.3-6.3.1, COVERS v4.0.3-6.3.2",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "6.3.1": {
+     "link": "moved",
+     "cre": [
+      "542-488"
+     ]
+    },
+    "6.3.2": {
+     "link": "covers",
+     "cre": [
+      "027-210"
+     ]
+    }
+   },
+   "cre": [
+    "027-210",
+    "542-488"
+   ]
+  },
+  "11.5.2": {
+   "level": 3,
+   "bridge": "GRAMMAR, MOVED FROM v4.0.3-6.3.3",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "6.3.3": {
+     "link": "moved",
+     "cre": [
+      "664-571"
+     ]
+    }
+   },
+   "cre": [
+    "664-571"
+   ]
+  },
+  "11.6.1": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.9.3, SPLIT FROM v4.0.3-6.2.2",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "2.9.3": {
+     "link": "moved",
+     "cre": [
+      "002-801"
+     ]
+    },
+    "6.2.2": {
+     "link": "split",
+     "cre": [
+      "742-431"
+     ]
+    }
+   },
+   "cre": [
+    "002-801",
+    "742-431"
+   ]
+  },
+  "11.6.2": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "11.7.1": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "11.7.2": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "12.1.1": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-9.1.3",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "9.1.3": {
+     "link": "moved",
+     "cre": [
+      "248-646"
+     ]
+    }
+   },
+   "cre": [
+    "248-646"
+   ]
+  },
+  "12.1.2": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-9.1.2",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "9.1.2": {
+     "link": "moved",
+     "cre": [
+      "767-701"
+     ]
+    }
+   },
+   "cre": [
+    "767-701"
+   ]
+  },
+  "12.1.3": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "12.1.4": {
+   "level": 3,
+   "bridge": "MOVED FROM v4.0.3-9.2.4",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "9.2.4": {
+     "link": "moved",
+     "cre": [
+      "537-367"
+     ]
+    }
+   },
+   "cre": [
+    "537-367"
+   ]
+  },
+  "12.1.5": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "12.2.1": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-9.1.1, COVERS v4.0.3-1.9.1",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "9.1.1": {
+     "link": "moved",
+     "cre": [
+      "745-045"
+     ]
+    },
+    "1.9.1": {
+     "link": "covers",
+     "cre": [
+      "527-034"
+     ]
+    }
+   },
+   "cre": [
+    "527-034",
+    "745-045"
+   ]
+  },
+  "12.2.2": {
+   "level": 1,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "12.3.1": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-9.2.2, COVERS v4.0.3-1.9.1",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "9.2.2": {
+     "link": "moved",
+     "cre": [
+      "636-854"
+     ]
+    },
+    "1.9.1": {
+     "link": "covers",
+     "cre": [
+      "527-034"
+     ]
+    }
+   },
+   "cre": [
+    "527-034",
+    "636-854"
+   ]
+  },
+  "12.3.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "12.3.3": {
+   "level": 2,
+   "bridge": "ADDED, COVERS v4.0.3-1.9.1",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "1.9.1": {
+     "link": "covers",
+     "cre": [
+      "527-034"
+     ]
+    }
+   },
+   "cre": [
+    "527-034"
+   ]
+  },
+  "12.3.4": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-9.2.1, COVERS v4.0.3-1.9.2",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "9.2.1": {
+     "link": "moved",
+     "cre": [
+      "430-636"
+     ]
+    },
+    "1.9.2": {
+     "link": "covers",
+     "cre": [
+      "530-671"
+     ]
+    }
+   },
+   "cre": [
+    "430-636",
+    "530-671"
+   ]
+  },
+  "12.3.5": {
+   "level": 3,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.2.5",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "2.2.5": {
+     "link": "moved",
+     "cre": [
+      "558-807"
+     ]
+    }
+   },
+   "cre": [
+    "558-807"
+   ]
+  },
+  "13.1.1": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-1.1.5",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "1.1.5": {
+     "link": "moved",
+     "cre": [
+      "068-102"
+     ]
+    }
+   },
+   "cre": [
+    "068-102"
+   ]
+  },
+  "13.1.2": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "13.1.3": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "13.1.4": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "13.2.1": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-2.10.1, MERGED FROM v4.0.3-1.2.2",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "2.10.1": {
+     "link": "moved",
+     "cre": [
+      "813-610"
+     ]
+    },
+    "1.2.2": {
+     "link": "merged",
+     "cre": [
+      "278-413"
+     ]
+    }
+   },
+   "cre": [
+    "278-413",
+    "813-610"
+   ]
+  },
+  "13.2.2": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-1.2.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "1.2.1": {
+     "link": "moved",
+     "cre": [
+      "330-281"
+     ]
+    }
+   },
+   "cre": [
+    "330-281"
+   ]
+  },
+  "13.2.3": {
+   "level": 2,
+   "bridge": "GRAMMAR, MOVED FROM v4.0.3-2.10.2",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "2.10.2": {
+     "link": "moved",
+     "cre": [
+      "065-183"
+     ]
+    }
+   },
+   "cre": [
+    "065-183"
+   ]
+  },
+  "13.2.4": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-4.3.3",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "4.3.3": {
+     "link": "moved",
+     "cre": [
+      "284-521"
+     ]
+    }
+   },
+   "cre": [
+    "284-521"
+   ]
+  },
+  "13.2.5": {
+   "level": 2,
+   "bridge": "GRAMMAR, MOVED FROM v4.0.3-12.6.1",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "12.6.1": {
+     "link": "moved",
+     "cre": [
+      "814-322"
+     ]
+    }
+   },
+   "cre": [
+    "814-322"
+   ]
+  },
+  "13.2.6": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "13.3.1": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-6.4.1, MERGED FROM v4.0.3-1.6.2, v4.0.3-2.10.4, SPLIT FROM v4.0.3-2.9.1, COVERS v4.0.3-2.10.3, v4.0.3-2.8.2",
+   "relation": "mixed",
+   "asvs_4_0_3": {
+    "6.4.1": {
+     "link": "moved",
+     "cre": [
+      "340-375"
+     ]
+    },
+    "1.6.2": {
+     "link": "merged",
+     "cre": [
+      "508-702"
+     ]
+    },
+    "2.10.4": {
+     "link": "merged",
+     "cre": [
+      "774-888"
+     ]
+    },
+    "2.9.1": {
+     "link": "split",
+     "cre": [
+      "783-255"
+     ]
+    },
+    "2.10.3": {
+     "link": "covers",
+     "cre": [
+      "881-321"
+     ]
+    },
+    "2.8.2": {
+     "link": "covers",
+     "cre": [
+      "543-428"
+     ]
+    }
+   },
+   "cre": [
+    "340-375",
+    "508-702",
+    "543-428",
+    "774-888",
+    "783-255",
+    "881-321"
+   ]
+  },
+  "13.3.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "13.3.3": {
+   "level": 3,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-6.4.2",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "6.4.2": {
+     "link": "moved",
+     "cre": [
+      "032-213"
+     ]
+    }
+   },
+   "cre": [
+    "032-213"
+   ]
+  },
+  "13.3.4": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "13.4.1": {
+   "level": 1,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-4.3.2",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "4.3.2": {
+     "link": "split",
+     "cre": [
+      "615-744"
+     ]
+    }
+   },
+   "cre": [
+    "615-744"
+   ]
+  },
+  "13.4.2": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-14.3.2",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "14.3.2": {
+     "link": "moved",
+     "cre": [
+      "208-805"
+     ]
+    }
+   },
+   "cre": [
+    "208-805"
+   ]
+  },
+  "13.4.3": {
+   "level": 2,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-4.3.2",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "4.3.2": {
+     "link": "split",
+     "cre": [
+      "615-744"
+     ]
+    }
+   },
+   "cre": [
+    "615-744"
+   ]
+  },
+  "13.4.4": {
+   "level": 2,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-14.5.1",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "14.5.1": {
+     "link": "split",
+     "cre": [
+      "483-715"
+     ]
+    }
+   },
+   "cre": [
+    "483-715"
+   ]
+  },
+  "13.4.5": {
+   "level": 2,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-14.2.2",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "14.2.2": {
+     "link": "split",
+     "cre": [
+      "462-245"
+     ]
+    }
+   },
+   "cre": [
+    "462-245"
+   ]
+  },
+  "13.4.6": {
+   "level": 3,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-14.3.3",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "14.3.3": {
+     "link": "moved",
+     "cre": [
+      "743-110"
+     ]
+    }
+   },
+   "cre": [
+    "743-110"
+   ]
+  },
+  "13.4.7": {
+   "level": 3,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-12.5.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "12.5.1": {
+     "link": "moved",
+     "cre": [
+      "314-701"
+     ]
+    }
+   },
+   "cre": [
+    "314-701"
+   ]
+  },
+  "14.1.1": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-1.8.1, MERGED FROM v4.0.3-8.3.4, v4.0.3-6.1.1, v4.0.3-6.1.2, COVERS v4.0.3-6.1.3",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "1.8.1": {
+     "link": "moved",
+     "cre": [
+      "765-788"
+     ]
+    },
+    "8.3.4": {
+     "link": "merged",
+     "cre": [
+      "227-045"
+     ]
+    },
+    "6.1.1": {
+     "link": "merged",
+     "cre": [
+      "482-866"
+     ]
+    },
+    "6.1.2": {
+     "link": "merged",
+     "cre": [
+      "224-321"
+     ]
+    },
+    "6.1.3": {
+     "link": "covers",
+     "cre": [
+      "267-468"
+     ]
+    }
+   },
+   "cre": [
+    "224-321",
+    "227-045",
+    "267-468",
+    "482-866",
+    "765-788"
+   ]
+  },
+  "14.1.2": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-1.8.2, COVERS v4.0.3-8.3.7",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "1.8.2": {
+     "link": "moved",
+     "cre": [
+      "731-120"
+     ]
+    },
+    "8.3.7": {
+     "link": "covers",
+     "cre": [
+      "504-340"
+     ]
+    }
+   },
+   "cre": [
+    "504-340",
+    "731-120"
+   ]
+  },
+  "14.2.1": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-8.3.1, MERGED FROM v4.0.3-3.1.1, v4.0.3-13.1.3",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "8.3.1": {
+     "link": "moved",
+     "cre": [
+      "186-540"
+     ]
+    },
+    "3.1.1": {
+     "link": "merged",
+     "cre": [
+      "402-133"
+     ]
+    },
+    "13.1.3": {
+     "link": "merged",
+     "cre": [
+      "333-888"
+     ]
+    }
+   },
+   "cre": [
+    "186-540",
+    "333-888",
+    "402-133"
+   ]
+  },
+  "14.2.2": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-8.1.1, MERGED FROM v4.0.3-8.1.2",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "8.1.1": {
+     "link": "moved",
+     "cre": [
+      "846-302"
+     ]
+    },
+    "8.1.2": {
+     "link": "merged",
+     "cre": [
+      "157-430"
+     ]
+    }
+   },
+   "cre": [
+    "157-430",
+    "846-302"
+   ]
+  },
+  "14.2.3": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "14.2.4": {
+   "level": 2,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-1.8.2",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "1.8.2": {
+     "link": "split",
+     "cre": [
+      "731-120"
+     ]
+    }
+   },
+   "cre": [
+    "731-120"
+   ]
+  },
+  "14.2.5": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "14.2.6": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "14.2.7": {
+   "level": 3,
+   "bridge": "GRAMMAR, MOVED FROM v4.0.3-8.3.8",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "8.3.8": {
+     "link": "moved",
+     "cre": [
+      "268-272"
+     ]
+    }
+   },
+   "cre": [
+    "268-272"
+   ]
+  },
+  "14.2.8": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "14.3.1": {
+   "level": 1,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-8.2.3",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "8.2.3": {
+     "link": "moved",
+     "cre": [
+      "046-257"
+     ]
+    }
+   },
+   "cre": [
+    "046-257"
+   ]
+  },
+  "14.3.2": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-8.2.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "8.2.1": {
+     "link": "moved",
+     "cre": [
+      "473-758"
+     ]
+    }
+   },
+   "cre": [
+    "473-758"
+   ]
+  },
+  "14.3.3": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-8.2.2, MERGED FROM v4.0.3-3.2.3",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "8.2.2": {
+     "link": "moved",
+     "cre": [
+      "617-524"
+     ]
+    },
+    "3.2.3": {
+     "link": "merged",
+     "cre": [
+      "455-358"
+     ]
+    }
+   },
+   "cre": [
+    "455-358",
+    "617-524"
+   ]
+  },
+  "15.1.1": {
+   "level": 1,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-14.2.1, COVERS v4.0.3-1.14.3",
+   "relation": "mixed",
+   "asvs_4_0_3": {
+    "14.2.1": {
+     "link": "split",
+     "cre": [
+      "715-334"
+     ]
+    },
+    "1.14.3": {
+     "link": "covers",
+     "cre": [
+      "053-751"
+     ]
+    }
+   },
+   "cre": [
+    "053-751",
+    "715-334"
+   ]
+  },
+  "15.1.2": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-14.2.5, MERGED FROM v4.0.3-14.2.4, COVERS v4.0.3-12.3.6",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "14.2.5": {
+     "link": "moved",
+     "cre": [
+      "863-521"
+     ]
+    },
+    "14.2.4": {
+     "link": "merged",
+     "cre": [
+      "715-223"
+     ]
+    },
+    "12.3.6": {
+     "link": "covers",
+     "cre": [
+      "777-470"
+     ]
+    }
+   },
+   "cre": [
+    "715-223",
+    "777-470",
+    "863-521"
+   ]
+  },
+  "15.1.3": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "15.1.4": {
+   "level": 3,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-14.2.6",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "14.2.6": {
+     "link": "split",
+     "cre": [
+      "860-084"
+     ]
+    }
+   },
+   "cre": [
+    "860-084"
+   ]
+  },
+  "15.1.5": {
+   "level": 3,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-1.14.5",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "1.14.5": {
+     "link": "split",
+     "cre": [
+      "515-021"
+     ]
+    }
+   },
+   "cre": [
+    "515-021"
+   ]
+  },
+  "15.2.1": {
+   "level": 1,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-14.2.1, COVERS v4.0.3-1.14.3",
+   "relation": "mixed",
+   "asvs_4_0_3": {
+    "14.2.1": {
+     "link": "split",
+     "cre": [
+      "715-334"
+     ]
+    },
+    "1.14.3": {
+     "link": "covers",
+     "cre": [
+      "053-751"
+     ]
+    }
+   },
+   "cre": [
+    "053-751",
+    "715-334"
+   ]
+  },
+  "15.2.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "15.2.3": {
+   "level": 2,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-14.2.2",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "14.2.2": {
+     "link": "split",
+     "cre": [
+      "462-245"
+     ]
+    }
+   },
+   "cre": [
+    "462-245"
+   ]
+  },
+  "15.2.4": {
+   "level": 3,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-10.3.2",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "10.3.2": {
+     "link": "moved",
+     "cre": [
+      "307-507"
+     ]
+    }
+   },
+   "cre": [
+    "307-507"
+   ]
+  },
+  "15.2.5": {
+   "level": 3,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-1.14.5, v4.0.3-14.2.6",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "1.14.5": {
+     "link": "split",
+     "cre": [
+      "515-021"
+     ]
+    },
+    "14.2.6": {
+     "link": "split",
+     "cre": [
+      "860-084"
+     ]
+    }
+   },
+   "cre": [
+    "515-021",
+    "860-084"
+   ]
+  },
+  "15.3.1": {
+   "level": 1,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "15.3.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "15.3.3": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-5.1.2",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "5.1.2": {
+     "link": "moved",
+     "cre": [
+      "042-550"
+     ]
+    }
+   },
+   "cre": [
+    "042-550"
+   ]
+  },
+  "15.3.4": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "15.3.5": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "15.3.6": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "15.3.7": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-5.1.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "5.1.1": {
+     "link": "moved",
+     "cre": [
+      "743-237"
+     ]
+    }
+   },
+   "cre": [
+    "743-237"
+   ]
+  },
+  "15.4.1": {
+   "level": 3,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-1.11.3, MERGED FROM v4.0.3-1.11.2",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "1.11.3": {
+     "link": "moved",
+     "cre": [
+      "380-540"
+     ]
+    },
+    "1.11.2": {
+     "link": "merged",
+     "cre": [
+      "670-660"
+     ]
+    }
+   },
+   "cre": [
+    "380-540",
+    "670-660"
+   ]
+  },
+  "15.4.2": {
+   "level": 3,
+   "bridge": "ADDED, SPLIT FROM v4.0.3-11.1.6",
+   "relation": "narrower",
+   "asvs_4_0_3": {
+    "11.1.6": {
+     "link": "split",
+     "cre": [
+      "134-412"
+     ]
+    }
+   },
+   "cre": [
+    "134-412"
+   ]
+  },
+  "15.4.3": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "15.4.4": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "16.1.1": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "16.2.1": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-7.1.4",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "7.1.4": {
+     "link": "moved",
+     "cre": [
+      "555-048"
+     ]
+    }
+   },
+   "cre": [
+    "555-048"
+   ]
+  },
+  "16.2.2": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-7.3.4",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "7.3.4": {
+     "link": "moved",
+     "cre": [
+      "770-361"
+     ]
+    }
+   },
+   "cre": [
+    "770-361"
+   ]
+  },
+  "16.2.3": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "16.2.4": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-1.7.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "1.7.1": {
+     "link": "moved",
+     "cre": [
+      "260-200"
+     ]
+    }
+   },
+   "cre": [
+    "260-200"
+   ]
+  },
+  "16.2.5": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-7.1.1, MERGED FROM v4.0.3-7.1.2",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "7.1.1": {
+     "link": "moved",
+     "cre": [
+      "067-050"
+     ]
+    },
+    "7.1.2": {
+     "link": "merged",
+     "cre": [
+      "240-274"
+     ]
+    }
+   },
+   "cre": [
+    "067-050",
+    "240-274"
+   ]
+  },
+  "16.3.1": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-7.2.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "7.2.1": {
+     "link": "moved",
+     "cre": [
+      "841-710"
+     ]
+    }
+   },
+   "cre": [
+    "841-710"
+   ]
+  },
+  "16.3.2": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-7.2.2, MERGED FROM v4.0.3-8.3.5",
+   "relation": "broader",
+   "asvs_4_0_3": {
+    "7.2.2": {
+     "link": "moved",
+     "cre": [
+      "443-447"
+     ]
+    },
+    "8.3.5": {
+     "link": "merged",
+     "cre": [
+      "015-063"
+     ]
+    }
+   },
+   "cre": [
+    "015-063",
+    "443-447"
+   ]
+  },
+  "16.3.3": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-7.1.3",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "7.1.3": {
+     "link": "moved",
+     "cre": [
+      "184-284"
+     ]
+    }
+   },
+   "cre": [
+    "184-284"
+   ]
+  },
+  "16.3.4": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-9.2.5",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "9.2.5": {
+     "link": "moved",
+     "cre": [
+      "668-364"
+     ]
+    }
+   },
+   "cre": [
+    "668-364"
+   ]
+  },
+  "16.4.1": {
+   "level": 2,
+   "bridge": "MOVED FROM v4.0.3-7.3.1",
+   "relation": "same",
+   "asvs_4_0_3": {
+    "7.3.1": {
+     "link": "moved",
+     "cre": [
+      "048-612"
+     ]
+    }
+   },
+   "cre": [
+    "048-612"
+   ]
+  },
+  "16.4.2": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-7.3.3",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "7.3.3": {
+     "link": "moved",
+     "cre": [
+      "713-683"
+     ]
+    }
+   },
+   "cre": [
+    "713-683"
+   ]
+  },
+  "16.4.3": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-1.7.2",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "1.7.2": {
+     "link": "moved",
+     "cre": [
+      "026-280"
+     ]
+    }
+   },
+   "cre": [
+    "026-280"
+   ]
+  },
+  "16.5.1": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-7.4.1",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "7.4.1": {
+     "link": "moved",
+     "cre": [
+      "612-435"
+     ]
+    }
+   },
+   "cre": [
+    "612-435"
+   ]
+  },
+  "16.5.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "16.5.3": {
+   "level": 2,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-4.1.5",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "4.1.5": {
+     "link": "moved",
+     "cre": [
+      "166-151"
+     ]
+    }
+   },
+   "cre": [
+    "166-151"
+   ]
+  },
+  "16.5.4": {
+   "level": 3,
+   "bridge": "MODIFIED, MOVED FROM v4.0.3-7.4.3",
+   "relation": "modified",
+   "asvs_4_0_3": {
+    "7.4.3": {
+     "link": "moved",
+     "cre": [
+      "118-602"
+     ]
+    }
+   },
+   "cre": [
+    "118-602"
+   ]
+  },
+  "17.1.1": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "17.1.2": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "17.2.1": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "17.2.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "17.2.3": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "17.2.4": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "17.2.5": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "17.2.6": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "17.2.7": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "17.2.8": {
+   "level": 3,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "17.3.1": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  },
+  "17.3.2": {
+   "level": 2,
+   "bridge": "ADDED",
+   "relation": "unmapped",
+   "asvs_4_0_3": {},
+   "cre": []
+  }
+ },
+ "cres": {
+  "002-630": {
+   "name": "Generate a new session token after authentication",
+   "refs": [
+    "CS:Session Management Cheat Sheet",
+    "CWE-384",
+    "NIST-800-53:SC-23(3)",
+    "NIST-800-63:7.1",
+    "OPC:C6",
+    "WSTG-SESS-03"
+   ]
+  },
+  "002-801": {
+   "name": "Use approved cryptographic algorithms for generation, seeding and verification",
+   "refs": [
+    "CS:Cryptographic Storage Cheat Sheet",
+    "CS:Key Management Cheat Sheet",
+    "CWE-327",
+    "NIST-800-63:5.1.7.2"
+   ]
+  },
+  "015-063": {
+   "name": "Log access to sensitive data",
+   "refs": [
+    "CWE-532"
+   ]
+  },
+  "026-280": {
+   "name": "Securely transfer logs (remotely)",
+   "refs": [
+    "CS:Logging Cheat Sheet",
+    "OPC:C9"
+   ]
+  },
+  "027-210": {
+   "name": "Create random GUIDs with cryptographically secure random number generators",
+   "refs": [
+    "CWE-338",
+    "WSTG-CRYP-04"
+   ]
+  },
+  "027-555": {
+   "name": "Enforce user passwords are of sufficient minimum length",
+   "refs": [
+    "CWE-521",
+    "NIST-800-63:5.1.1.2",
+    "OPC:C6"
+   ]
+  },
+  "031-447": {
+   "name": "Whitelist all external (HTTP) input",
+   "refs": [
+    "CS:Mass Assignment Cheat Sheet",
+    "CWE-20",
+    "OPC:C5",
+    "WSTG-INPV-00"
+   ]
+  },
+  "032-213": {
+   "name": "Use an isolated security module for cryptographic operations",
+   "refs": [
+    "CS:Key Management Cheat Sheet",
+    "OPC:C8"
+   ]
+  },
+  "036-147": {
+   "name": "Configure HSTS configuration properly",
+   "refs": [
+    "CS:Content Security Policy Cheat Sheet",
+    "CWE-523",
+    "WSTG-CONF-07"
+   ]
+  },
+  "036-725": {
+   "name": "Set content HTTP response type",
+   "refs": [
+    "CS:Content Security Policy Cheat Sheet",
+    "CWE-173"
+   ]
+  },
+  "036-810": {
+   "name": "Let cryptographic modules fail securely",
+   "refs": [
+    "CS:Cryptographic Storage Cheat Sheet",
+    "CS:Key Management Cheat Sheet",
+    "WSTG-CRYP-02"
+   ]
+  },
+  "042-550": {
+   "name": "Protect against mass parameter assignment attack",
+   "refs": [
+    "CS:Mass Assignment Cheat Sheet",
+    "CWE-915",
+    "OPC:C5"
+   ]
+  },
+  "046-257": {
+   "name": "Clear authentication data from client storage",
+   "refs": [
+    "CWE-922",
+    "WSTG-CLNT-12"
+   ]
+  },
+  "048-612": {
+   "name": "Encode user input before logging",
+   "refs": [
+    "CS:Logging Cheat Sheet",
+    "CWE-117",
+    "OPC:C9",
+    "WSTG-BUSL-03"
+   ]
+  },
+  "052-821": {
+   "name": "When using an authentication third party (CSP), relay last authentication event to other parties in the chain",
+   "refs": [
+    "CWE-613",
+    "NIST-800-63:7.2.1"
+   ]
+  },
+  "053-751": {
+   "name": "Force build pipeline to check outdated/insecure components",
+   "refs": [
+    "CWE-1104"
+   ]
+  },
+  "060-472": {
+   "name": "Use CSRF protection against authenticated functionality, add anti-automation controls for unauthenticated functionality",
+   "refs": [
+    "CS:Authorization Testing Automation Cheat Sheet",
+    "CS:Cross-Site Request Forgery Prevention Cheat Sheet",
+    "CS:Insecure Direct Object Reference Prevention Cheat Sheet",
+    "CWE-352",
+    "WSTG-SESS-05"
+   ]
+  },
+  "061-186": {
+   "name": "Force uniform encoders and parsers throughout system",
+   "refs": [
+    "CS:Server Side Request Forgery Prevention Cheat Sheet",
+    "CS:Web Service Security Cheat Sheet",
+    "CWE-116"
+   ]
+  },
+  "064-808": {
+   "name": "Encode output context-specifically",
+   "refs": [
+    "CS:Bean Validation Cheat Sheet",
+    "CS:Cross Site Scripting Prevention Cheat Sheet",
+    "CS:DOM based XSS Prevention Cheat Sheet",
+    "CS:File Upload Cheat Sheet",
+    "CS:HTML5 Security Cheat Sheet",
+    "CS:Injection Prevention Cheat Sheet",
+    "CS:Injection Prevention in Java Cheat Sheet",
+    "CS:Input Validation Cheat Sheet",
+    "CS:LDAP Injection Prevention Cheat Sheet",
+    "CS:OS Command Injection Defense Cheat Sheet",
+    "CS:Query Parameterization Cheat Sheet",
+    "CS:SQL Injection Prevention Cheat Sheet",
+    "CS:Unvalidated Redirects and Forwards Cheat Sheet",
+    "CS:XML External Entity Prevention Cheat Sheet",
+    "CS:XML Security Cheat Sheet",
+    "CWE-89",
+    "OPC:C3",
+    "OPC:C4",
+    "WSTG-INPV-05"
+   ]
+  },
+  "065-183": {
+   "name": "Disallow default credentials",
+   "refs": [
+    "NIST-800-63:5.1.1.1"
+   ]
+  },
+  "065-388": {
+   "name": "Configure X-Content-Type-Options properly",
+   "refs": [
+    "CS:Content Security Policy Cheat Sheet",
+    "CWE-116",
+    "WSTG-CLNT-01",
+    "WSTG-INPV-01",
+    "WSTG-INPV-02"
+   ]
+  },
+  "065-782": {
+   "name": "Ensure session timeout (soft/hard)",
+   "refs": [
+    "CS:Session Management Cheat Sheet",
+    "CWE-613",
+    "NIST-800-63:7.2",
+    "OPC:C6",
+    "WSTG-SESS-07"
+   ]
+  },
+  "067-050": {
+   "name": "Do not log credentials or payment details",
+   "refs": [
+    "CWE-532",
+    "OPC:C10",
+    "OPC:C9"
+   ]
+  },
+  "068-102": {
+   "name": "Describe high-level system architecture and perform threat modeling on it every critical change and regularly",
+   "refs": [
+    "CS:Abuse Case Cheat Sheet",
+    "CS:Attack Surface Analysis Cheat Sheet",
+    "CS:Threat Modeling Cheat Sheet",
+    "NIST-800-53:SC-31 Covert Channel Analysis",
+    "NIST-SSDF:PW.1.1",
+    "OPC:C1"
+   ]
+  },
+  "076-470": {
+   "name": "Biometric authenticators only as secondary factors",
+   "refs": [
+    "CWE-308",
+    "NIST-800-63:5.2.3"
+   ]
+  },
+  "078-427": {
+   "name": "Set the highest feasible work factor for bcrypt",
+   "refs": [
+    "CS:Password Storage Cheat Sheet",
+    "CWE-916",
+    "NIST-800-63:5.1.1.2",
+    "OPC:C6"
+   ]
+  },
+  "101-217": {
+   "name": "Use lookup secrets only once",
+   "refs": [
+    "CWE-308",
+    "NIST-800-63:5.1.2.2"
+   ]
+  },
+  "112-273": {
+   "name": "Scan untrusted files for malware",
+   "refs": [
+    "CWE-509",
+    "WSTG-BUSL-09"
+   ]
+  },
+  "113-133": {
+   "name": "Use centralized authentication mechanism",
+   "refs": [
+    "CWE-306"
+   ]
+  },
+  "118-602": {
+   "name": "Use a standard last-resort error handler for unhandled errors",
+   "refs": [
+    "CWE-431",
+    "OPC:C10"
+   ]
+  },
+  "122-287": {
+   "name": "Ensure cryptographic elements can be upgraded or replaced",
+   "refs": [
+    "CS:Cryptographic Storage Cheat Sheet",
+    "CS:Key Management Cheat Sheet",
+    "CWE-326",
+    "OPC:C8"
+   ]
+  },
+  "134-207": {
+   "name": "Protect against XML/XPath injection",
+   "refs": [
+    "CS:Injection Prevention Cheat Sheet",
+    "CS:Injection Prevention in Java Cheat Sheet",
+    "CS:XML External Entity Prevention Cheat Sheet",
+    "CS:XML Security Cheat Sheet",
+    "CWE-643",
+    "OPC:C4",
+    "WSTG-INPV-07",
+    "WSTG-INPV-09"
+   ]
+  },
+  "134-412": {
+   "name": "Protect sensitive functionalities against race conditions",
+   "refs": [
+    "CS:Abuse Case Cheat Sheet",
+    "CWE-367"
+   ]
+  },
+  "138-448": {
+   "name": "Inform users for authentication renewal",
+   "refs": [
+    "CWE-287",
+    "NIST-800-63:6.1.4"
+   ]
+  },
+  "145-310": {
+   "name": "Sanitize, disable, or sandbox untrusted SVG scriptable content",
+   "refs": [
+    "CS:Cross Site Scripting Prevention Cheat Sheet",
+    "CS:DOM based XSS Prevention Cheat Sheet",
+    "CS:Server Side Request Forgery Prevention Cheat Sheet",
+    "CS:Unvalidated Redirects and Forwards Cheat Sheet",
+    "CWE-159"
+   ]
+  },
+  "146-706": {
+   "name": "Enforce JSON schema before processing",
+   "refs": [
+    "CS:Cross-Site Request Forgery Prevention Cheat Sheet",
+    "CS:REST Assessment Cheat Sheet",
+    "CS:REST Security Cheat Sheet",
+    "CWE-20"
+   ]
+  },
+  "157-430": {
+   "name": "Protect and clear cached sensitive data",
+   "refs": [
+    "CWE-524"
+   ]
+  },
+  "158-874": {
+   "name": "Allow long passwords",
+   "refs": [
+    "CWE-521",
+    "NIST-800-63:5.1.1.2",
+    "OPC:C6"
+   ]
+  },
+  "163-518": {
+   "name": "Check uploaded archives for decompression attacks (eg zip bombs)",
+   "refs": [
+    "CS:File Upload Cheat Sheet",
+    "CWE-409"
+   ]
+  },
+  "166-151": {
+   "name": "Ensure that secure fail-safe is in place for access control",
+   "refs": [
+    "CS:Access Control Cheat Sheet",
+    "CS:Authorization Testing Automation Cheat Sheet",
+    "CWE-285",
+    "OPC:C10",
+    "WSTG-ERRH-01"
+   ]
+  },
+  "168-186": {
+   "name": "Use out of band authentication requests, codes or tokens only once",
+   "refs": [
+    "CS:Forgot Password Cheat Sheet",
+    "CWE-287",
+    "NIST-800-63:5.1.3.2"
+   ]
+  },
+  "175-235": {
+   "name": "Validate file type of data from untrusted sources",
+   "refs": [
+    "CS:File Upload Cheat Sheet",
+    "CS:Third Party Javascript Management Cheat Sheet",
+    "CWE-434"
+   ]
+  },
+  "184-284": {
+   "name": "Log all security relevant events",
+   "refs": [
+    "CWE-778",
+    "OPC:C5",
+    "OPC:C7"
+   ]
+  },
+  "186-540": {
+   "name": "Do not expose data through HTTP verb",
+   "refs": [
+    "CWE-319",
+    "WSTG-CRYP-03"
+   ]
+  },
+  "201-246": {
+   "name": "Use multifactor authentication on administrative interfaces",
+   "refs": [
+    "CS:REST Assessment Cheat Sheet",
+    "CWE-419"
+   ]
+  },
+  "206-254": {
+   "name": "Use secure random to generate initial authentication codes",
+   "refs": [
+    "CS:Forgot Password Cheat Sheet",
+    "CWE-330",
+    "NIST-800-63:5.1.3.2"
+   ]
+  },
+  "208-805": {
+   "name": "Disable debug mode in production",
+   "refs": [
+    "CS:Error Handling Cheat Sheet",
+    "CWE-497"
+   ]
+  },
+  "224-321": {
+   "name": "Encrypt health data at rest",
+   "refs": [
+    "CS:Abuse Case Cheat Sheet",
+    "CS:User Privacy Protection Cheat Sheet",
+    "CWE-311",
+    "WSTG-CRYP-04"
+   ]
+  },
+  "227-045": {
+   "name": "Identify sensitive data and subject it to a policy",
+   "refs": [
+    "CWE-200",
+    "ISO-27001:5.32",
+    "ISO-27001:5.33",
+    "NIST-800-53:SI-12 Information Management and Retention",
+    "OPC:C8"
+   ]
+  },
+  "232-034": {
+   "name": "Set '_Host'  prefix for cookie-based session tokens",
+   "refs": [
+    "CS:Cross-Site Request Forgery Prevention Cheat Sheet",
+    "CS:Session Management Cheat Sheet",
+    "NIST-800-63:7.1.1",
+    "WSTG-SESS-02"
+   ]
+  },
+  "232-217": {
+   "name": "Whitelist redirected/forwarded URLs",
+   "refs": [
+    "CS:Mass Assignment Cheat Sheet",
+    "CWE-601",
+    "WSTG-CLNT-04"
+   ]
+  },
+  "232-325": {
+   "name": "Treat client-secrets as insecure",
+   "refs": []
+  },
+  "235-658": {
+   "name": "Notify user about credential change",
+   "refs": [
+    "CS:Choosing and Using Security Questions Cheat Sheet",
+    "CS:Forgot Password Cheat Sheet",
+    "CWE-304",
+    "NIST-800-63:6.1.2.3",
+    "WSTG-ATHN-02"
+   ]
+  },
+  "238-346": {
+   "name": "Terminate all sessions when password is changed",
+   "refs": [
+    "CS:Session Management Cheat Sheet",
+    "CWE-613",
+    "WSTG-SESS-06"
+   ]
+  },
+  "240-274": {
+   "name": "Log only non-sensitive data",
+   "refs": [
+    "CWE-532",
+    "OPC:C9"
+   ]
+  },
+  "248-646": {
+   "name": "Disable insecure SSL/TLS versions",
+   "refs": [
+    "CS:HTTP Strict Transport Security Cheat Sheet",
+    "CS:TLS Cipher String Cheat Sheet",
+    "CS:Transport Layer Protection Cheat Sheet",
+    "CWE-326",
+    "WSTG-CRYP-01"
+   ]
+  },
+  "257-668": {
+   "name": "Configure CSP configuration properly",
+   "refs": [
+    "CS:Content Security Policy Cheat Sheet",
+    "CWE-1021",
+    "WSTG-CLNT-01",
+    "WSTG-INPV-01",
+    "WSTG-INPV-02"
+   ]
+  },
+  "260-200": {
+   "name": "Log in consistent format across system",
+   "refs": [
+    "CS:Logging Cheat Sheet",
+    "OPC:C9"
+   ]
+  },
+  "267-468": {
+   "name": "Encrypt financial data at rest",
+   "refs": [
+    "CS:Abuse Case Cheat Sheet",
+    "CS:User Privacy Protection Cheat Sheet",
+    "CWE-311",
+    "WSTG-CRYP-04"
+   ]
+  },
+  "268-088": {
+   "name": "Limit query impact GraphQL/data layer expression DoS",
+   "refs": [
+    "CWE-770"
+   ]
+  },
+  "268-100": {
+   "name": "Configure Referrer-Policy properly",
+   "refs": [
+    "CS:Content Security Policy Cheat Sheet",
+    "CWE-116"
+   ]
+  },
+  "268-272": {
+   "name": "Classify personal data regarding retention so that old or outdated data is deleted",
+   "refs": [
+    "CWE-285"
+   ]
+  },
+  "278-413": {
+   "name": "Mutually authenticate application components. Minimize privileges",
+   "refs": [
+    "CWE-306",
+    "OPC:C3"
+   ]
+  },
+  "284-521": {
+   "name": "Enforce additional authorization and segregation of duties",
+   "refs": [
+    "CS:REST Assessment Cheat Sheet",
+    "CWE-732"
+   ]
+  },
+  "287-251": {
+   "name": "Use a unique challenge nonce of sufficient size",
+   "refs": [
+    "CS:Cryptographic Storage Cheat Sheet",
+    "CS:Key Management Cheat Sheet",
+    "CWE-330",
+    "NIST-800-63:5.1.7.2"
+   ]
+  },
+  "287-305": {
+   "name": "Document explicit key/secret management",
+   "refs": [
+    "CS:Cryptographic Storage Cheat Sheet",
+    "CS:Key Management Cheat Sheet"
+   ]
+  },
+  "304-667": {
+   "name": "Protect API against unauthorized access/modification (IDOR)",
+   "refs": [
+    "CS:Authorization Testing Automation Cheat Sheet",
+    "CS:Cross-Site Request Forgery Prevention Cheat Sheet",
+    "CS:Insecure Direct Object Reference Prevention Cheat Sheet",
+    "CWE-639",
+    "WSTG-ATHZ-04"
+   ]
+  },
+  "307-111": {
+   "name": "Securely store files with untrusted origin",
+   "refs": [
+    "CWE-552",
+    "WSTG-BUSL-09"
+   ]
+  },
+  "307-507": {
+   "name": "Allow only trusted sources both build time and runtime; therefore perform integrity checks on all resources and code",
+   "refs": [
+    "CS:Docker Security Cheat Sheet",
+    "CWE-353",
+    "NIST-SSDF:PS.2.1"
+   ]
+  },
+  "314-701": {
+   "name": "Whitelist file extensions served by web tier",
+   "refs": [
+    "CWE-552",
+    "WSTG-BUSL-08"
+   ]
+  },
+  "316-272": {
+   "name": "Whitelist CORS resources",
+   "refs": [
+    "CWE-346",
+    "WSTG-CLNT-07"
+   ]
+  },
+  "317-743": {
+   "name": "Do not use eval or dynamic code execution functions",
+   "refs": [
+    "CS:Cross Site Scripting Prevention Cheat Sheet",
+    "CS:DOM based XSS Prevention Cheat Sheet",
+    "CS:Server Side Request Forgery Prevention Cheat Sheet",
+    "CS:Unvalidated Redirects and Forwards Cheat Sheet",
+    "CWE-95",
+    "WSTG-CLNT-02"
+   ]
+  },
+  "327-505": {
+   "name": "Change password with presence of old and new password",
+   "refs": [
+    "CS:Choosing and Using Security Questions Cheat Sheet",
+    "CS:Credential Stuffing Prevention Cheat Sheet",
+    "CS:Forgot Password Cheat Sheet",
+    "CWE-620",
+    "NIST-800-63:5.1.1.2",
+    "WSTG-ATHN-07"
+   ]
+  },
+  "330-281": {
+   "name": "Use least privilege OS accounts for system (components)",
+   "refs": [
+    "CWE-250",
+    "OPC:C3"
+   ]
+  },
+  "333-858": {
+   "name": "Resist stolen credentials",
+   "refs": [
+    "CS:Authentication Cheat Sheet",
+    "CS:TLS Cipher String Cheat Sheet",
+    "CS:Transport Layer Protection Cheat Sheet",
+    "CWE-308",
+    "NIST-800-63:5.2.5"
+   ]
+  },
+  "333-888": {
+   "name": "Do not expose data through API URLs",
+   "refs": [
+    "CS:Server Side Request Forgery Prevention Cheat Sheet",
+    "CS:Web Service Security Cheat Sheet",
+    "CWE-598",
+    "WSTG-SESS-04"
+   ]
+  },
+  "338-370": {
+   "name": "Do not enforce password rotation rules or history requirements",
+   "refs": [
+    "CWE-263",
+    "NIST-800-63:5.1.1.2"
+   ]
+  },
+  "340-375": {
+   "name": "Use a dedicated secrets management solution",
+   "refs": [
+    "CS:Key Management Cheat Sheet",
+    "CWE-798",
+    "OPC:C8"
+   ]
+  },
+  "342-055": {
+   "name": "Set \"samesite\" attribute for cookie-based session tokens",
+   "refs": [
+    "CS:Cross-Site Request Forgery Prevention Cheat Sheet",
+    "CS:Session Management Cheat Sheet",
+    "CWE-1275",
+    "NIST-800-63:are g",
+    "OPC:C6",
+    "WSTG-SESS-02"
+   ]
+  },
+  "346-640": {
+   "name": "Generate multi-factor lookup secrets with sufficient entropy",
+   "refs": [
+    "CWE-330",
+    "NIST-800-63:5.1.2.2"
+   ]
+  },
+  "354-752": {
+   "name": "Prioritize strong multi-factor authenticators  (e.g. NOT SMS/mail) for critical access",
+   "refs": [
+    "CS:Authentication Cheat Sheet",
+    "CS:TLS Cipher String Cheat Sheet",
+    "CS:Transport Layer Protection Cheat Sheet",
+    "CWE-304",
+    "NIST-800-63:5.2.10"
+   ]
+  },
+  "354-753": {
+   "name": "Do not offer weak (clear text) multi-factor authenticators by default",
+   "refs": [
+    "CS:Forgot Password Cheat Sheet",
+    "CWE-287",
+    "NIST-800-63:5.1.3.2"
+   ]
+  },
+  "358-860": {
+   "name": "Require proof of identity of the same level as during enrollment when recovering OTP or MFA",
+   "refs": [
+    "CS:Choosing and Using Security Questions Cheat Sheet",
+    "CS:Forgot Password Cheat Sheet",
+    "CWE-308",
+    "NIST-800-63:6.1.2.3"
+   ]
+  },
+  "366-835": {
+   "name": "Escape output against XSS",
+   "refs": [
+    "CS:Cross Site Scripting Prevention Cheat Sheet",
+    "CS:DOM based XSS Prevention Cheat Sheet",
+    "CS:Injection Prevention Cheat Sheet",
+    "CWE-79",
+    "OPC:C4",
+    "WSTG-INPV-01"
+   ]
+  },
+  "368-633": {
+   "name": "Enforce least privilege",
+   "refs": [
+    "CS:Access Control Cheat Sheet",
+    "CS:Authorization Testing Automation Cheat Sheet",
+    "CWE-285",
+    "ISO-27001:8.2",
+    "OPC:C7",
+    "WSTG-IDNT-01"
+   ]
+  },
+  "380-540": {
+   "name": "Ensure business flows' thread safety/resistance to race conditions",
+   "refs": [
+    "CS:Abuse Case Cheat Sheet",
+    "CWE-367"
+   ]
+  },
+  "384-344": {
+   "name": "Store and serve user-uploaded files such that they cannot execute/damage server or client",
+   "refs": [
+    "CWE-646"
+   ]
+  },
+  "387-848": {
+   "name": "Parse JSON safely",
+   "refs": [
+    "CS:Deserialization Cheat Sheet",
+    "CS:XML External Entity Prevention Cheat Sheet",
+    "CS:XML Security Cheat Sheet",
+    "CWE-95",
+    "WSTG-CLNT-02"
+   ]
+  },
+  "402-133": {
+   "name": "Do not expose session token in URL",
+   "refs": [
+    "CWE-598",
+    "WSTG-SESS-04"
+   ]
+  },
+  "404-126": {
+   "name": "Use time-based OTP only once",
+   "refs": [
+    "CWE-287",
+    "NIST-800-63:5.1.4.2",
+    "NIST-800-63:5.1.5.2"
+   ]
+  },
+  "405-411": {
+   "name": "Avoid using of Origin header for authentication of access control",
+   "refs": [
+    "CWE-346"
+   ]
+  },
+  "421-513": {
+   "name": "Ignore/at least validate filenames from untrusted origin (against RFD)",
+   "refs": [
+    "CWE-641"
+   ]
+  },
+  "422-005": {
+   "name": "Sanitize/sandbox user input where template-injection is a threat",
+   "refs": [
+    "CS:Cross Site Scripting Prevention Cheat Sheet",
+    "CS:DOM based XSS Prevention Cheat Sheet",
+    "CS:Server Side Request Forgery Prevention Cheat Sheet",
+    "CS:Unvalidated Redirects and Forwards Cheat Sheet",
+    "CWE-94",
+    "WSTG-INPV-18"
+   ]
+  },
+  "426-842": {
+   "name": "Verify the authenticity of both headers and payload",
+   "refs": [
+    "CS:Cross-Site Request Forgery Prevention Cheat Sheet",
+    "CS:REST Assessment Cheat Sheet",
+    "CS:REST Security Cheat Sheet",
+    "CWE-345"
+   ]
+  },
+  "430-636": {
+   "name": "Verify TLS certificates and trust chain",
+   "refs": [
+    "CWE-295"
+   ]
+  },
+  "433-122": {
+   "name": "Use nonces and initialization vectors only once",
+   "refs": [
+    "CS:Cryptographic Storage Cheat Sheet",
+    "CS:Key Management Cheat Sheet",
+    "CWE-326",
+    "WSTG-CRYP-04"
+   ]
+  },
+  "440-361": {
+   "name": "Ensure that physical single factor OTP generator can be revoked fully immediately when lost",
+   "refs": [
+    "CWE-613",
+    "NIST-800-63:5.2.1"
+   ]
+  },
+  "441-132": {
+   "name": "Use weak crypto only for backwards compatibility",
+   "refs": [
+    "CS:Cryptographic Storage Cheat Sheet",
+    "CS:Key Management Cheat Sheet",
+    "CWE-326",
+    "WSTG-CRYP-04"
+   ]
+  },
+  "443-447": {
+   "name": "Log access control decisions",
+   "refs": [
+    "CWE-285"
+   ]
+  },
+  "455-358": {
+   "name": "When storing session tokens in browser, use secure methods only",
+   "refs": [
+    "CS:Session Management Cheat Sheet",
+    "CWE-539",
+    "NIST-800-63:7.1",
+    "WSTG-CLNT-12",
+    "WSTG-SESS-02"
+   ]
+  },
+  "456-535": {
+   "name": "Monitor for realistic \"human time\" business logic flows",
+   "refs": [
+    "CWE-799"
+   ]
+  },
+  "456-636": {
+   "name": "Add integrity check to SOAP payload",
+   "refs": [
+    "CS:XML Security Cheat Sheet",
+    "CWE-345"
+   ]
+  },
+  "457-165": {
+   "name": "Terminate session after logout",
+   "refs": [
+    "CS:Session Management Cheat Sheet",
+    "CWE-613",
+    "NIST-800-53:SC-23(1)",
+    "NIST-800-63:7.1",
+    "OPC:C6",
+    "WSTG-SESS-06"
+   ]
+  },
+  "462-245": {
+   "name": "Remove unnecessary elements from external components (e.g. features, documentation, configuration)",
+   "refs": [
+    "CS:Docker Security Cheat Sheet",
+    "CS:Vulnerable Dependency Management Cheat Sheet",
+    "WSTG-CONF-04"
+   ]
+  },
+  "463-820": {
+   "name": "Limit size and number of uploaded files",
+   "refs": [
+    "CS:File Upload Cheat Sheet",
+    "CWE-770"
+   ]
+  },
+  "464-084": {
+   "name": "Add CSRF protection for cookie based REST services",
+   "refs": [
+    "CS:Cross-Site Request Forgery Prevention Cheat Sheet",
+    "CS:REST Assessment Cheat Sheet",
+    "CS:REST Security Cheat Sheet",
+    "CWE-352",
+    "WSTG-SESS-05"
+   ]
+  },
+  "473-758": {
+   "name": "Set sufficient anti-caching headers",
+   "refs": [
+    "CWE-525",
+    "WSTG-ATHN-06"
+   ]
+  },
+  "480-071": {
+   "name": "Prevent Click jacking through X-Frame-Options or CSP",
+   "refs": [
+    "CS:Content Security Policy Cheat Sheet",
+    "CWE-1021",
+    "WSTG-CLNT-09"
+   ]
+  },
+  "482-771": {
+   "name": "Check boundaries against integer overflow weaknesses",
+   "refs": [
+    "CWE-190"
+   ]
+  },
+  "482-866": {
+   "name": "Encrypt personal data at rest",
+   "refs": [
+    "CS:Abuse Case Cheat Sheet",
+    "CS:User Privacy Protection Cheat Sheet",
+    "CWE-311",
+    "WSTG-CRYP-04"
+   ]
+  },
+  "483-715": {
+   "name": "White-list HTTP methods",
+   "refs": [
+    "CWE-749",
+    "WSTG-CONF-06"
+   ]
+  },
+  "483-883": {
+   "name": "When using stateless tokens, ensure cryptographically secure characteristics",
+   "refs": [
+    "CS:JSON Web Token for Java Cheat Sheet",
+    "CS:REST Security Cheat Sheet",
+    "CWE-345",
+    "WSTG-CRYP-04"
+   ]
+  },
+  "487-305": {
+   "name": "Provide options to view entire password or last typed character",
+   "refs": [
+    "CS:Choosing and Using Security Questions Cheat Sheet",
+    "CS:Credential Stuffing Prevention Cheat Sheet",
+    "CS:Forgot Password Cheat Sheet",
+    "CWE-521",
+    "NIST-800-63:5.1.1.2",
+    "WSTG-ATHN-07"
+   ]
+  },
+  "504-340": {
+   "name": "Encrypt sensitive data with algorithms that provide both confidentiality and integrity",
+   "refs": [
+    "CWE-327",
+    "OPC:C8"
+   ]
+  },
+  "508-702": {
+   "name": "Use key vaults",
+   "refs": [
+    "CS:Cryptographic Storage Cheat Sheet",
+    "CS:Key Management Cheat Sheet"
+   ]
+  },
+  "513-845": {
+   "name": "Use unpredictable multi-factor lookup secrets",
+   "refs": [
+    "NIST-800-63:5.1.2.2"
+   ]
+  },
+  "515-021": {
+   "name": "Sandbox, containerize and/or isolate applications at the network level",
+   "refs": [
+    "CWE-250",
+    "ISO-27001:8.22",
+    "OPC:C5"
+   ]
+  },
+  "524-446": {
+   "name": "Mandate using multi factor authentication",
+   "refs": [
+    "CS:Authentication Cheat Sheet",
+    "CS:TLS Cipher String Cheat Sheet",
+    "CS:Transport Layer Protection Cheat Sheet",
+    "CWE-308",
+    "NIST-800-63:5.2.8"
+   ]
+  },
+  "524-603": {
+   "name": "Limit modification of access controls to specifically authorized actors/users",
+   "refs": [
+    "CS:Access Control Cheat Sheet",
+    "CS:Authorization Testing Automation Cheat Sheet",
+    "CWE-639",
+    "WSTG-ATHZ-02"
+   ]
+  },
+  "525-361": {
+   "name": "Authenticate by OTP token entry or user-initiated action on multi factor device",
+   "refs": [
+    "CS:Authentication Cheat Sheet",
+    "CS:TLS Cipher String Cheat Sheet",
+    "CS:Transport Layer Protection Cheat Sheet",
+    "CWE-308",
+    "NIST-800-63:5.2.9"
+   ]
+  },
+  "527-034": {
+   "name": "Protect communication between application components",
+   "refs": [
+    "CS:TLS Cipher String Cheat Sheet",
+    "CS:Transport Layer Protection Cheat Sheet",
+    "CWE-319",
+    "OPC:C3"
+   ]
+  },
+  "530-671": {
+   "name": "Mutually authenticate application components",
+   "refs": [
+    "CS:TLS Cipher String Cheat Sheet",
+    "CS:Transport Layer Protection Cheat Sheet",
+    "CWE-295"
+   ]
+  },
+  "531-558": {
+   "name": "Protect against LDAP injection",
+   "refs": [
+    "CS:LDAP Injection Prevention Cheat Sheet",
+    "CWE-90",
+    "OPC:C4",
+    "WSTG-INPV-06"
+   ]
+  },
+  "532-878": {
+   "name": "Limit REST HTTP methods",
+   "refs": [
+    "CS:Cross-Site Request Forgery Prevention Cheat Sheet",
+    "CS:REST Assessment Cheat Sheet",
+    "CS:REST Security Cheat Sheet",
+    "CWE-650",
+    "WSTG-INPV-03"
+   ]
+  },
+  "533-516": {
+   "name": "Encode output while preserving user input formatting",
+   "refs": [
+    "CS:Bean Validation Cheat Sheet",
+    "CS:Cross Site Scripting Prevention Cheat Sheet",
+    "CS:DOM based XSS Prevention Cheat Sheet",
+    "CS:File Upload Cheat Sheet",
+    "CS:HTML5 Security Cheat Sheet",
+    "CS:Injection Prevention Cheat Sheet",
+    "CS:Injection Prevention in Java Cheat Sheet",
+    "CS:Input Validation Cheat Sheet",
+    "CS:LDAP Injection Prevention Cheat Sheet",
+    "CS:OS Command Injection Defense Cheat Sheet",
+    "CS:Query Parameterization Cheat Sheet",
+    "CS:SQL Injection Prevention Cheat Sheet",
+    "CS:Unvalidated Redirects and Forwards Cheat Sheet",
+    "CS:XML External Entity Prevention Cheat Sheet",
+    "CS:XML Security Cheat Sheet",
+    "CWE-176",
+    "OPC:C4",
+    "WSTG-APPE-D"
+   ]
+  },
+  "534-605": {
+   "name": "Enforce natural sequence of business flows to avoid abuse",
+   "refs": [
+    "CWE-841"
+   ]
+  },
+  "537-367": {
+   "name": "Enable certification revocation",
+   "refs": [
+    "CWE-299"
+   ]
+  },
+  "538-446": {
+   "name": "Sanitize unstructured data",
+   "refs": [
+    "CS:Cross Site Scripting Prevention Cheat Sheet",
+    "CS:DOM based XSS Prevention Cheat Sheet",
+    "CS:Server Side Request Forgery Prevention Cheat Sheet",
+    "CS:Unvalidated Redirects and Forwards Cheat Sheet",
+    "CWE-138",
+    "WSTG-INPV-00"
+   ]
+  },
+  "542-445": {
+   "name": "Sanitize untrusted HTML input",
+   "refs": [
+    "CS:Cross Site Scripting Prevention Cheat Sheet",
+    "CS:DOM based XSS Prevention Cheat Sheet",
+    "CS:Server Side Request Forgery Prevention Cheat Sheet",
+    "CS:Unvalidated Redirects and Forwards Cheat Sheet",
+    "CWE-116",
+    "OPC:C5",
+    "WSTG-CLNT-03"
+   ]
+  },
+  "542-488": {
+   "name": "Use cryptographically secure random number generators",
+   "refs": [
+    "CWE-338",
+    "WSTG-CRYP-04"
+   ]
+  },
+  "543-428": {
+   "name": "Use security module to store one-time password verification keys",
+   "refs": [
+    "NIST-800-63:5.1.4.2",
+    "NIST-800-63:5.1.5.2"
+   ]
+  },
+  "543-512": {
+   "name": "Verify content-type for REST services",
+   "refs": [
+    "CS:Cross-Site Request Forgery Prevention Cheat Sheet",
+    "CS:REST Assessment Cheat Sheet",
+    "CS:REST Security Cheat Sheet",
+    "CWE-436"
+   ]
+  },
+  "543-621": {
+   "name": "Do not reveal the current password during password recovery",
+   "refs": [
+    "CS:Choosing and Using Security Questions Cheat Sheet",
+    "CS:Forgot Password Cheat Sheet",
+    "CWE-640",
+    "NIST-800-63:5.1.1.2",
+    "OPC:C6"
+   ]
+  },
+  "545-243": {
+   "name": "Block execution/output of uploaded files",
+   "refs": [
+    "CWE-434",
+    "WSTG-BUSL-09"
+   ]
+  },
+  "547-283": {
+   "name": "Protect against LFI / RFI",
+   "refs": [
+    "CS:File Upload Cheat Sheet",
+    "CS:Injection Prevention Cheat Sheet",
+    "CS:Injection Prevention in Java Cheat Sheet",
+    "CWE-829",
+    "WSTG-INPV-11"
+   ]
+  },
+  "551-054": {
+   "name": "Use ephemeral secrets rather than static secrets",
+   "refs": [
+    "CS:JSON Web Token for Java Cheat Sheet",
+    "CS:REST Security Cheat Sheet",
+    "CWE-798",
+    "WSTG-SESS-01"
+   ]
+  },
+  "551-400": {
+   "name": "Allow user revocation of Oauth tokens",
+   "refs": [
+    "CS:JSON Web Token for Java Cheat Sheet",
+    "CS:REST Security Cheat Sheet",
+    "CWE-290",
+    "NIST-800-63:7.1.2"
+   ]
+  },
+  "553-413": {
+   "name": "Support subscriber-provided authentication devices",
+   "refs": [
+    "CWE-308",
+    "NIST-800-63:6.1.3"
+   ]
+  },
+  "555-048": {
+   "name": "Log events sufficiently to recreate their order",
+   "refs": [
+    "CWE-778",
+    "OPC:C9"
+   ]
+  },
+  "558-807": {
+   "name": "Mutually authenticate application and credential service provider",
+   "refs": [
+    "CS:Authentication Cheat Sheet",
+    "CS:TLS Cipher String Cheat Sheet",
+    "CS:Transport Layer Protection Cheat Sheet",
+    "CWE-319",
+    "NIST-800-63:5.2.6"
+   ]
+  },
+  "576-042": {
+   "name": "Consistently apply authentication strength",
+   "refs": [
+    "CWE-306"
+   ]
+  },
+  "576-651": {
+   "name": "Validate new passwords are not in commonly breached passwords list",
+   "refs": [
+    "CWE-521",
+    "NIST-800-63:5.1.1.2",
+    "OPC:C6"
+   ]
+  },
+  "577-260": {
+   "name": "Enforce integrity check for externally hosted assets (eg SRI)",
+   "refs": [
+    "CS:Docker Security Cheat Sheet",
+    "CS:Vulnerable Dependency Management Cheat Sheet",
+    "CWE-829"
+   ]
+  },
+  "581-525": {
+   "name": "Use secure recovery mechanisms for forgotten passwords",
+   "refs": [
+    "CS:Choosing and Using Security Questions Cheat Sheet",
+    "CS:Forgot Password Cheat Sheet",
+    "CWE-640",
+    "NIST-800-63:5.1.1.2",
+    "OPC:C6",
+    "WSTG-ATHN-09"
+   ]
+  },
+  "582-541": {
+   "name": "Re-authenticate before sensitive transactions",
+   "refs": [
+    "CS:Session Management Cheat Sheet",
+    "CS:Transaction Authorization Cheat Sheet",
+    "CWE-306",
+    "WSTG-SESS-01"
+   ]
+  },
+  "607-671": {
+   "name": "Protect against JS or JSON injection attacks",
+   "refs": [
+    "CS:Bean Validation Cheat Sheet",
+    "CS:Cross Site Scripting Prevention Cheat Sheet",
+    "CS:DOM based XSS Prevention Cheat Sheet",
+    "CS:File Upload Cheat Sheet",
+    "CS:HTML5 Security Cheat Sheet",
+    "CS:Injection Prevention Cheat Sheet",
+    "CS:Injection Prevention in Java Cheat Sheet",
+    "CS:Input Validation Cheat Sheet",
+    "CS:LDAP Injection Prevention Cheat Sheet",
+    "CS:OS Command Injection Defense Cheat Sheet",
+    "CS:Query Parameterization Cheat Sheet",
+    "CS:SQL Injection Prevention Cheat Sheet",
+    "CS:Unvalidated Redirects and Forwards Cheat Sheet",
+    "CS:XML External Entity Prevention Cheat Sheet",
+    "CS:XML Security Cheat Sheet",
+    "CWE-830",
+    "OPC:C4",
+    "WSTG-CLNT-01"
+   ]
+  },
+  "611-051": {
+   "name": "Enforce schema on XML structure/field",
+   "refs": [
+    "CS:XML Security Cheat Sheet",
+    "CWE-20",
+    "WSTG-INPV-07"
+   ]
+  },
+  "612-435": {
+   "name": "Show generic message for security exceptions or unanticipated exceptions",
+   "refs": [
+    "CWE-210",
+    "OPC:C10"
+   ]
+  },
+  "615-744": {
+   "name": "Protect against directory browsing/discovery attacks",
+   "refs": [
+    "CS:REST Assessment Cheat Sheet",
+    "CWE-548",
+    "WSTG-CONF-03"
+   ]
+  },
+  "617-524": {
+   "name": "Do not store sensitive data on client (browser) storage",
+   "refs": [
+    "CWE-922",
+    "WSTG-CLNT-12"
+   ]
+  },
+  "618-403": {
+   "name": "Enforce authentication timeout when dealing with an authentication third party (CSP)",
+   "refs": [
+    "CWE-613",
+    "NIST-800-63:7.2.1",
+    "WSTG-SESS-01"
+   ]
+  },
+  "620-101": {
+   "name": "Force output encoding for specific interpreter's context",
+   "refs": [
+    "CS:Bean Validation Cheat Sheet",
+    "CS:Cross Site Scripting Prevention Cheat Sheet",
+    "CS:DOM based XSS Prevention Cheat Sheet",
+    "CS:File Upload Cheat Sheet",
+    "CS:HTML5 Security Cheat Sheet",
+    "CS:Injection Prevention Cheat Sheet",
+    "CS:Injection Prevention in Java Cheat Sheet",
+    "CS:Input Validation Cheat Sheet",
+    "CS:LDAP Injection Prevention Cheat Sheet",
+    "CS:OS Command Injection Defense Cheat Sheet",
+    "CS:Query Parameterization Cheat Sheet",
+    "CS:SQL Injection Prevention Cheat Sheet",
+    "CS:Unvalidated Redirects and Forwards Cheat Sheet",
+    "CS:XML External Entity Prevention Cheat Sheet",
+    "CS:XML Security Cheat Sheet",
+    "CWE-116",
+    "OPC:C4",
+    "WSTG-APPE-D"
+   ]
+  },
+  "622-203": {
+   "name": "Store passwords salted and hashed",
+   "refs": [
+    "CS:Password Storage Cheat Sheet",
+    "CWE-916",
+    "NIST-800-63:5.1.1.2",
+    "OPC:C6"
+   ]
+  },
+  "622-835": {
+   "name": "Generate initial passwords with sufficient secure random, short expiration time and do not allow to reuse the initial password.",
+   "refs": [
+    "CWE-330",
+    "NIST-800-63:5.1.1.2",
+    "NIST-800-63:A.3"
+   ]
+  },
+  "623-347": {
+   "name": "Disallow shared high privileged accounts",
+   "refs": [
+    "CS:Choosing and Using Security Questions Cheat Sheet",
+    "CS:Forgot Password Cheat Sheet",
+    "NIST-800-63:5.1.1.2",
+    "NIST-800-63:A.3"
+   ]
+  },
+  "630-573": {
+   "name": "Detect and protect against automation abuse",
+   "refs": [
+    "CS:Abuse Case Cheat Sheet",
+    "CWE-770",
+    "WSTG-BUSL-$$"
+   ]
+  },
+  "630-577": {
+   "name": "Allow password helpers, including paste functionality",
+   "refs": [
+    "CS:Choosing and Using Security Questions Cheat Sheet",
+    "CS:Credential Stuffing Prevention Cheat Sheet",
+    "CS:Forgot Password Cheat Sheet",
+    "CWE-521",
+    "NIST-800-63:5.1.1.2",
+    "WSTG-ATHN-07"
+   ]
+  },
+  "636-854": {
+   "name": "Encrypt all communications",
+   "refs": [
+    "CWE-319"
+   ]
+  },
+  "640-364": {
+   "name": "Enforce access control on trusted parts/serverside",
+   "refs": [
+    "CS:Docker Security Cheat Sheet",
+    "CWE-602"
+   ]
+  },
+  "646-462": {
+   "name": "Sanitize, disable, or sandbox untrusted scriptable or template language content",
+   "refs": [
+    "CS:Cross Site Scripting Prevention Cheat Sheet",
+    "CS:DOM based XSS Prevention Cheat Sheet",
+    "CS:Server Side Request Forgery Prevention Cheat Sheet",
+    "CS:Unvalidated Redirects and Forwards Cheat Sheet",
+    "CWE-94",
+    "WSTG-CLNT-05"
+   ]
+  },
+  "650-560": {
+   "name": "Enforce access control on trusted service layer",
+   "refs": [
+    "CS:Access Control Cheat Sheet",
+    "CS:Authorization Testing Automation Cheat Sheet",
+    "CWE-602",
+    "WSTG-ATHZ-02"
+   ]
+  },
+  "653-242": {
+   "name": "Enforce schema on type/contents of structured data",
+   "refs": [
+    "CS:Mass Assignment Cheat Sheet",
+    "CWE-20",
+    "OPC:C5",
+    "WSTG-INPV-00"
+   ]
+  },
+  "657-084": {
+   "name": "(SSRF) When depending on internal server input, use validation sanitization and whitelisting",
+   "refs": [
+    "CS:Cross Site Scripting Prevention Cheat Sheet",
+    "CS:DOM based XSS Prevention Cheat Sheet",
+    "CS:Server Side Request Forgery Prevention Cheat Sheet",
+    "CS:Unvalidated Redirects and Forwards Cheat Sheet",
+    "CWE-918",
+    "WSTG-INPV-11"
+   ]
+  },
+  "660-052": {
+   "name": "Validate max input/file sizes",
+   "refs": [
+    "CS:File Upload Cheat Sheet",
+    "CWE-400",
+    "WSTG-BUSL-09"
+   ]
+  },
+  "660-867": {
+   "name": "Implement business logic limits against identified business risks",
+   "refs": [
+    "CWE-841"
+   ]
+  },
+  "664-080": {
+   "name": "Enforce model-based authorization both at URI and final resource",
+   "refs": [
+    "CS:Server Side Request Forgery Prevention Cheat Sheet",
+    "CS:Web Service Security Cheat Sheet",
+    "CWE-285"
+   ]
+  },
+  "664-571": {
+   "name": "Ensure proper generation of secure random",
+   "refs": [
+    "CWE-338",
+    "WSTG-CRYP-04"
+   ]
+  },
+  "668-364": {
+   "name": "Log TLS connection failures",
+   "refs": [
+    "CWE-544",
+    "NIST-800-53:SC-28 PROTECTION OF INFORMATION AT REST"
+   ]
+  },
+  "670-660": {
+   "name": "Do not share unsynchronized state on high-value logic flows",
+   "refs": [
+    "CS:Abuse Case Cheat Sheet",
+    "CWE-362"
+   ]
+  },
+  "673-475": {
+   "name": "Disallow unsupported/deprecated client-side technologies",
+   "refs": [
+    "CWE-477"
+   ]
+  },
+  "673-736": {
+   "name": "Enable option to log out from all active session",
+   "refs": [
+    "CS:Session Management Cheat Sheet",
+    "CWE-613",
+    "NIST-800-63:7.1",
+    "WSTG-SESS-06"
+   ]
+  },
+  "674-425": {
+   "name": "Use state of the art cryptographic configuration",
+   "refs": [
+    "CS:Cryptographic Storage Cheat Sheet",
+    "CS:Key Management Cheat Sheet",
+    "CWE-326",
+    "WSTG-CRYP-04"
+   ]
+  },
+  "675-168": {
+   "name": "Sanitize filename metadata from untrusted origin if processing is required",
+   "refs": [
+    "CWE-22",
+    "WSTG-ATHZ-01"
+   ]
+  },
+  "681-823": {
+   "name": "Defined lifetime of time-based one-time password",
+   "refs": [
+    "CWE-613",
+    "NIST-800-63:5.1.4.2",
+    "NIST-800-63:5.1.5.2"
+   ]
+  },
+  "683-722": {
+   "name": "Block direct execution of file metadata from untrusted origin",
+   "refs": [
+    "CWE-78",
+    "WSTG-INPV-12"
+   ]
+  },
+  "688-081": {
+   "name": "Set \"secure\" attribute for cookie-based session tokens",
+   "refs": [
+    "CS:Cross-Site Request Forgery Prevention Cheat Sheet",
+    "CS:Session Management Cheat Sheet",
+    "CWE-614",
+    "NIST-800-63:7.1.1",
+    "OPC:C6",
+    "WSTG-SESS-02"
+   ]
+  },
+  "704-530": {
+   "name": "Enforce high entropy session tokens",
+   "refs": [
+    "CS:Session Management Cheat Sheet",
+    "CWE-331",
+    "NIST-800-63:7.1",
+    "OPC:C6",
+    "WSTG-SESS-01"
+   ]
+  },
+  "705-182": {
+   "name": "Set path attribute in cookie-based session tokens as precise as possible",
+   "refs": [
+    "CS:Cross-Site Request Forgery Prevention Cheat Sheet",
+    "CS:Session Management Cheat Sheet",
+    "NIST-800-63:7.1.1",
+    "OPC:C6",
+    "WSTG-SESS-02"
+   ]
+  },
+  "713-683": {
+   "name": "Protect logs against unauthorized access",
+   "refs": [
+    "CS:Logging Cheat Sheet",
+    "CWE-200",
+    "OPC:C9",
+    "WSTG-ATHZ-03"
+   ]
+  },
+  "715-223": {
+   "name": "Ensure trusted origin of third party resources",
+   "refs": [
+    "CS:Docker Security Cheat Sheet",
+    "CS:Vulnerable Dependency Management Cheat Sheet",
+    "CWE-829",
+    "OPC:C2"
+   ]
+  },
+  "715-334": {
+   "name": "Update third party components build- or compile time",
+   "refs": [
+    "CS:Docker Security Cheat Sheet",
+    "CS:Vulnerable Dependency Management Cheat Sheet",
+    "OPC:C2"
+   ]
+  },
+  "715-681": {
+   "name": "Avoid password truncation, with exception of consecutive spaces",
+   "refs": [
+    "CWE-521",
+    "NIST-800-63:5.1.1.2",
+    "OPC:C6"
+   ]
+  },
+  "727-043": {
+   "name": "Ensure secure algorithms for generating session tokens",
+   "refs": [
+    "CS:Session Management Cheat Sheet",
+    "CWE-331",
+    "NIST-800-63:7.1",
+    "OPC:C6",
+    "WSTG-SESS-01"
+   ]
+  },
+  "731-120": {
+   "name": "Document requirements for (data) protection levels",
+   "refs": [
+    "CS:Abuse Case Cheat Sheet",
+    "CS:User Privacy Protection Cheat Sheet",
+    "ISO-27001:5.13"
+   ]
+  },
+  "732-873": {
+   "name": "Lock/precompile queries (parameterization) to avoid injection attacks",
+   "refs": [
+    "CS:Query Parameterization Cheat Sheet",
+    "CWE-89",
+    "OPC:C3",
+    "WSTG-INPV-05"
+   ]
+  },
+  "736-237": {
+   "name": "Set metadata/content-Disposition for API responses",
+   "refs": [
+    "CS:Content Security Policy Cheat Sheet",
+    "CWE-116"
+   ]
+  },
+  "736-554": {
+   "name": "Block serialization of content from untrusted clients",
+   "refs": [
+    "CS:Abuse Case Cheat Sheet",
+    "CS:Deserialization Cheat Sheet",
+    "CWE-502"
+   ]
+  },
+  "737-086": {
+   "name": "Ignore/at least validate  filename metadata from untrusted origin (local file context, eg LFI)",
+   "refs": [
+    "CWE-73",
+    "WSTG-ATHZ-01"
+   ]
+  },
+  "742-056": {
+   "name": "Ignore/at least validate  filename metadata from untrusted origin (remote file context, eg RFI)",
+   "refs": [
+    "CWE-98",
+    "WSTG-ATHZ-01"
+   ]
+  },
+  "742-431": {
+   "name": "Use approved cryptographic algorithms",
+   "refs": [
+    "CS:Cryptographic Storage Cheat Sheet",
+    "CS:Key Management Cheat Sheet",
+    "CWE-327",
+    "OPC:C8",
+    "WSTG-CRYP-04"
+   ]
+  },
+  "743-110": {
+   "name": "Do not disclose technical information in HTTP header or response",
+   "refs": [
+    "CS:Error Handling Cheat Sheet",
+    "CWE-200",
+    "WSTG-INFO-##"
+   ]
+  },
+  "743-237": {
+   "name": "Validatie/enforce HTTP inputs (against HTTP parameter pollution attacks)",
+   "refs": [
+    "CS:Mass Assignment Cheat Sheet",
+    "CWE-235",
+    "WSTG-INPV-04"
+   ]
+  },
+  "745-045": {
+   "name": "Do not fall back to insecure protocols in TCP",
+   "refs": [
+    "CS:HTTP Strict Transport Security Cheat Sheet",
+    "CS:TLS Cipher String Cheat Sheet",
+    "CS:Transport Layer Protection Cheat Sheet",
+    "CWE-319",
+    "OPC:C8",
+    "WSTG-CRYP-01"
+   ]
+  },
+  "746-705": {
+   "name": "Limit/authorize user's access to functionality",
+   "refs": [
+    "CS:Abuse Case Cheat Sheet",
+    "CWE-770",
+    "WSTG-BUSL-$$"
+   ]
+  },
+  "751-176": {
+   "name": "Offer password changing functionality",
+   "refs": [
+    "CS:Choosing and Using Security Questions Cheat Sheet",
+    "CS:Credential Stuffing Prevention Cheat Sheet",
+    "CS:Forgot Password Cheat Sheet",
+    "CWE-620",
+    "NIST-800-63:5.1.1.2",
+    "WSTG-ATHN-07"
+   ]
+  },
+  "764-507": {
+   "name": "Restrict XML parsing (against XXE)",
+   "refs": [
+    "CS:Deserialization Cheat Sheet",
+    "CS:XML External Entity Prevention Cheat Sheet",
+    "CS:XML Security Cheat Sheet",
+    "CWE-611",
+    "WSTG-INPV-07"
+   ]
+  },
+  "765-788": {
+   "name": "Classify sensitive data in protection levels",
+   "refs": [
+    "CS:Abuse Case Cheat Sheet",
+    "CS:User Privacy Protection Cheat Sheet",
+    "ISO-27001:5.12"
+   ]
+  },
+  "767-435": {
+   "name": "Set the highest feasible iteration count for PBKDF2",
+   "refs": [
+    "CS:Password Storage Cheat Sheet",
+    "CWE-916",
+    "NIST-800-63:5.1.1.2",
+    "OPC:C6"
+   ]
+  },
+  "767-701": {
+   "name": "Verify strong TLS algorithms by testing",
+   "refs": [
+    "CS:HTTP Strict Transport Security Cheat Sheet",
+    "CS:TLS Cipher String Cheat Sheet",
+    "CS:Transport Layer Protection Cheat Sheet",
+    "CWE-326",
+    "WSTG-CRYP-01"
+   ]
+  },
+  "770-361": {
+   "name": "Synchronize time zones for logs",
+   "refs": [
+    "CS:Logging Cheat Sheet",
+    "OPC:C9"
+   ]
+  },
+  "772-358": {
+   "name": "Do not use password hints or secret questions",
+   "refs": [
+    "CS:Choosing and Using Security Questions Cheat Sheet",
+    "CS:Forgot Password Cheat Sheet",
+    "CWE-640",
+    "NIST-800-63:5.1.1.2",
+    "WSTG-ATHN-08"
+   ]
+  },
+  "774-888": {
+   "name": "Do not store secrets in the code",
+   "refs": [
+    "CWE-798"
+   ]
+  },
+  "777-470": {
+   "name": "Ignore/block execution logic from untrusted sources",
+   "refs": [
+    "CWE-829"
+   ]
+  },
+  "782-234": {
+   "name": "Clear policy compliant I/O requirements",
+   "refs": [
+    "CS:Abuse Case Cheat Sheet",
+    "CS:Deserialization Cheat Sheet",
+    "CWE-707",
+    "ISO-27001:5.31"
+   ]
+  },
+  "783-255": {
+   "name": "Store cryptographic keys securely",
+   "refs": [
+    "CS:Cryptographic Storage Cheat Sheet",
+    "CS:Key Management Cheat Sheet",
+    "NIST-800-63:5.1.7.2"
+   ]
+  },
+  "786-224": {
+   "name": "Authenticate encrypted data",
+   "refs": [
+    "CS:Cryptographic Storage Cheat Sheet",
+    "CS:Key Management Cheat Sheet",
+    "CWE-326",
+    "WSTG-CRYP-04"
+   ]
+  },
+  "802-056": {
+   "name": "Restrict excessive authentication",
+   "refs": [
+    "CS:Authentication Cheat Sheet",
+    "CS:TLS Cipher String Cheat Sheet",
+    "CS:Transport Layer Protection Cheat Sheet",
+    "CWE-307",
+    "NIST-800-63:5.1.1.2",
+    "NIST-800-63:5.1.4.2",
+    "NIST-800-63:5.1.5.2",
+    "NIST-800-63:5.2.2",
+    "WSTG-ATHN-03"
+   ]
+  },
+  "804-220": {
+   "name": "Set httponly attribute for cookie-based session tokens",
+   "refs": [
+    "CS:Cross-Site Request Forgery Prevention Cheat Sheet",
+    "CS:Session Management Cheat Sheet",
+    "CWE-1004",
+    "NIST-800-63:7.1.1",
+    "OPC:C6",
+    "WSTG-SESS-02"
+   ]
+  },
+  "806-367": {
+   "name": "Encode output near the consuming interpreter",
+   "refs": [
+    "CS:Abuse Case Cheat Sheet",
+    "CS:Deserialization Cheat Sheet",
+    "CWE-116",
+    "OPC:C4"
+   ]
+  },
+  "807-565": {
+   "name": "Do not limit character types for password composition",
+   "refs": [
+    "CWE-521",
+    "NIST-800-63:5.1.1.2",
+    "OPC:C6"
+   ]
+  },
+  "808-425": {
+   "name": "Notify users about anomalies in their usage patterns",
+   "refs": [
+    "CS:Authentication Cheat Sheet",
+    "CS:TLS Cipher String Cheat Sheet",
+    "CS:Transport Layer Protection Cheat Sheet",
+    "CWE-620"
+   ]
+  },
+  "813-610": {
+   "name": "Do not use static secrets",
+   "refs": [
+    "CWE-287",
+    "NIST-800-63:5.1.1.1"
+   ]
+  },
+  "814-322": {
+   "name": "Whitelist data sources and sinks",
+   "refs": [
+    "CS:Server Side Request Forgery Prevention Cheat Sheet",
+    "CS:Unvalidated Redirects and Forwards Cheat Sheet",
+    "CWE-918",
+    "WSTG-BUSL-09"
+   ]
+  },
+  "816-631": {
+   "name": "Ensure timely expiration of out of band authentication request, code, or tokens",
+   "refs": [
+    "CS:Forgot Password Cheat Sheet",
+    "CWE-287",
+    "NIST-800-63:5.1.3.2"
+   ]
+  },
+  "821-832": {
+   "name": "Ensure keys and passwords are replaceable",
+   "refs": [
+    "CS:Cryptographic Storage Cheat Sheet",
+    "CS:Key Management Cheat Sheet"
+   ]
+  },
+  "824-732": {
+   "name": "Force format strings as constants",
+   "refs": [
+    "CWE-134"
+   ]
+  },
+  "831-563": {
+   "name": "Avoid deserialization logic",
+   "refs": [
+    "CS:Deserialization Cheat Sheet",
+    "CS:XML External Entity Prevention Cheat Sheet",
+    "CS:XML Security Cheat Sheet",
+    "CWE-502"
+   ]
+  },
+  "831-570": {
+   "name": "Use memory-safe functions exclusively",
+   "refs": [
+    "CWE-120",
+    "WSTG-INPV-13"
+   ]
+  },
+  "841-710": {
+   "name": "Log authentication decisions without exposing sensitive data",
+   "refs": [
+    "CWE-778"
+   ]
+  },
+  "841-757": {
+   "name": "Use approved cryptographic algorithms in generation, seeding and verification of OTPs",
+   "refs": [
+    "CWE-326",
+    "NIST-800-63:5.1.4.2",
+    "NIST-800-63:5.1.5.2"
+   ]
+  },
+  "846-302": {
+   "name": "Prevent caching of sensitive data in server components",
+   "refs": [
+    "CWE-524"
+   ]
+  },
+  "848-711": {
+   "name": "Enforce input validation on a trusted service layer",
+   "refs": [
+    "CS:Abuse Case Cheat Sheet",
+    "CS:Deserialization Cheat Sheet",
+    "CWE-602",
+    "OPC:C5"
+   ]
+  },
+  "857-718": {
+   "name": "Protect against OS command injection attack",
+   "refs": [
+    "CS:Injection Prevention Cheat Sheet",
+    "CS:Injection Prevention in Java Cheat Sheet",
+    "CS:OS Command Injection Defense Cheat Sheet",
+    "CWE-78",
+    "OPC:C4",
+    "WSTG-INPV-12"
+   ]
+  },
+  "860-084": {
+   "name": "Sandbox third party libraries",
+   "refs": [
+    "CS:Docker Security Cheat Sheet",
+    "CS:Vulnerable Dependency Management Cheat Sheet",
+    "CWE-250",
+    "OPC:C2"
+   ]
+  },
+  "863-521": {
+   "name": "Maintain/manage inventory of third party components",
+   "refs": [
+    "CS:Docker Security Cheat Sheet",
+    "CS:Vulnerable Dependency Management Cheat Sheet",
+    "NIST-SSDF:PS.3.2",
+    "OPC:C2"
+   ]
+  },
+  "878-880": {
+   "name": "Perform cryptographic operations in constant time",
+   "refs": [
+    "CS:Cryptographic Storage Cheat Sheet",
+    "CS:Key Management Cheat Sheet",
+    "CWE-385"
+   ]
+  },
+  "881-321": {
+   "name": "Store credentials securely",
+   "refs": [
+    "CWE-522",
+    "NIST-800-63:5.1.1.1"
+   ]
+  },
+  "881-434": {
+   "name": "Sanitize user input before passing content to mail systems (SMTP/IMAP injection)",
+   "refs": [
+    "CS:Cross Site Scripting Prevention Cheat Sheet",
+    "CS:DOM based XSS Prevention Cheat Sheet",
+    "CS:Server Side Request Forgery Prevention Cheat Sheet",
+    "CS:Unvalidated Redirects and Forwards Cheat Sheet",
+    "CWE-147",
+    "WSTG-INPV-10"
+   ]
+  }
+ },
+ "hyperlinks": {
+  "CS:Abuse Case Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Abuse_Case_Cheat_Sheet.html",
+  "CS:Access Control Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Access_Control_Cheat_Sheet.html",
+  "CS:Attack Surface Analysis Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Attack_Surface_Analysis_Cheat_Sheet.html",
+  "CS:Authentication Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html",
+  "CS:Authorization Testing Automation Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Testing_Automation_Cheat_Sheet.html",
+  "CS:Bean Validation Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Bean_Validation_Cheat_Sheet.html",
+  "CS:Choosing and Using Security Questions Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Choosing_and_Using_Security_Questions_Cheat_Sheet.html",
+  "CS:Content Security Policy Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Content_Security_Policy_Cheat_Sheet.html",
+  "CS:Credential Stuffing Prevention Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Credential_Stuffing_Prevention_Cheat_Sheet.html",
+  "CS:Cross Site Scripting Prevention Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html",
+  "CS:Cross-Site Request Forgery Prevention Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html",
+  "CS:Cryptographic Storage Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html",
+  "CS:DOM based XSS Prevention Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/DOM_based_XSS_Prevention_Cheat_Sheet.html",
+  "CS:Deserialization Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html",
+  "CS:Docker Security Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html",
+  "CS:Error Handling Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Error_Handling_Cheat_Sheet.html",
+  "CS:File Upload Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html",
+  "CS:Forgot Password Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html",
+  "CS:HTML5 Security Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html",
+  "CS:HTTP Strict Transport Security Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Strict_Transport_Security_Cheat_Sheet.html",
+  "CS:Injection Prevention Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_Cheat_Sheet.html",
+  "CS:Injection Prevention in Java Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_in_Java_Cheat_Sheet.html",
+  "CS:Input Validation Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html",
+  "CS:Insecure Direct Object Reference Prevention Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Insecure_Direct_Object_Reference_Prevention_Cheat_Sheet.html",
+  "CS:JSON Web Token for Java Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html",
+  "CS:Key Management Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Key_Management_Cheat_Sheet.html",
+  "CS:LDAP Injection Prevention Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html",
+  "CS:Logging Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html",
+  "CS:Mass Assignment Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html",
+  "CS:OS Command Injection Defense Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html",
+  "CS:Password Storage Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html",
+  "CS:Query Parameterization Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Query_Parameterization_Cheat_Sheet.html",
+  "CS:REST Assessment Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/REST_Assessment_Cheat_Sheet.html",
+  "CS:REST Security Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html",
+  "CS:SQL Injection Prevention Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html",
+  "CS:Server Side Request Forgery Prevention Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html",
+  "CS:Session Management Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html",
+  "CS:TLS Cipher String Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/TLS_Cipher_String_Cheat_Sheet.html",
+  "CS:Third Party Javascript Management Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Third_Party_Javascript_Management_Cheat_Sheet.html",
+  "CS:Threat Modeling Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Threat_Modeling_Cheat_Sheet.html",
+  "CS:Transaction Authorization Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Transaction_Authorization_Cheat_Sheet.html",
+  "CS:Transport Layer Protection Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Protection_Cheat_Sheet.html",
+  "CS:Unvalidated Redirects and Forwards Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html",
+  "CS:User Privacy Protection Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/User_Privacy_Protection_Cheat_Sheet.html",
+  "CS:Vulnerable Dependency Management Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Vulnerable_Dependency_Management_Cheat_Sheet.html",
+  "CS:Web Service Security Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/Web_Service_Security_Cheat_Sheet.html",
+  "CS:XML External Entity Prevention Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html",
+  "CS:XML Security Cheat Sheet": "https://cheatsheetseries.owasp.org/cheatsheets/XML_Security_Cheat_Sheet.html",
+  "WSTG-APPE-D": "https://owasp.org/www-project-web-security-testing-guide/v42/6-Appendix/D-Encoded_Injection.html",
+  "WSTG-ATHN-02": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/04-Authentication_Testing/02-Testing_for_Default_Credentials.html",
+  "WSTG-ATHN-03": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/04-Authentication_Testing/03-Testing_for_Weak_Lock_Out_Mechanism.html",
+  "WSTG-ATHN-06": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/04-Authentication_Testing/06-Testing_for_Browser_Cache_Weaknesses.html",
+  "WSTG-ATHN-07": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/04-Authentication_Testing/07-Testing_for_Weak_Password_Policy.html",
+  "WSTG-ATHN-08": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/04-Authentication_Testing/08-Testing_for_Weak_Security_Question_Answer.html",
+  "WSTG-ATHN-09": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/04-Authentication_Testing/09-Testing_for_Weak_Password_Change_or_Reset_Functionalities.html",
+  "WSTG-ATHZ-01": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/05-Authorization_Testing/01-Testing_Directory_Traversal_File_Include.html",
+  "WSTG-ATHZ-02": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/05-Authorization_Testing/02-Testing_for_Bypassing_Authorization_Schema.html",
+  "WSTG-ATHZ-03": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/05-Authorization_Testing/03-Testing_for_Privilege_Escalation.html",
+  "WSTG-ATHZ-04": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/05-Authorization_Testing/04-Testing_for_Insecure_Direct_Object_References.html",
+  "WSTG-BUSL-$$": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/10-Business_Logic_Testing/README.html",
+  "WSTG-BUSL-03": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/10-Business_Logic_Testing/03-Test_Integrity_Checks.html",
+  "WSTG-BUSL-08": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/10-Business_Logic_Testing/08-Test_Upload_of_Unexpected_File_Types.html",
+  "WSTG-BUSL-09": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/10-Business_Logic_Testing/09-Test_Upload_of_Malicious_Files.html",
+  "WSTG-CLNT-01": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/11-Client_Side_Testing/01-Testing_for_DOM-based_Cross_Site_Scripting.html",
+  "WSTG-CLNT-02": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/11-Client_Side_Testing/02-Testing_for_JavaScript_Execution.html",
+  "WSTG-CLNT-03": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/11-Client_Side_Testing/03-Testing_for_HTML_Injection.html",
+  "WSTG-CLNT-04": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/11-Client_Side_Testing/04-Testing_for_Client_Side_URL_Redirect.html",
+  "WSTG-CLNT-05": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/11-Client_Side_Testing/05-Testing_for_CSS_Injection.html",
+  "WSTG-CLNT-07": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/11-Client_Side_Testing/07-Testing_Cross_Origin_Resource_Sharing.html",
+  "WSTG-CLNT-09": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/11-Client_Side_Testing/09-Testing_for_Clickjacking.html",
+  "WSTG-CLNT-12": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/11-Client_Side_Testing/12-Testing_Browser_Storage.html",
+  "WSTG-CONF-03": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/03-Test_File_Extensions_Handling_for_Sensitive_Information.html",
+  "WSTG-CONF-04": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/04-Review_Old_Backup_and_Unreferenced_Files_for_Sensitive_Information.html",
+  "WSTG-CONF-06": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/06-Test_HTTP_Methods.html",
+  "WSTG-CONF-07": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/07-Test_HTTP_Strict_Transport_Security.html",
+  "WSTG-CRYP-01": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/09-Testing_for_Weak_Cryptography/01-Testing_for_Weak_SSL_TLS_Ciphers_Insufficient_Transport_Layer_Protection.html",
+  "WSTG-CRYP-02": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/09-Testing_for_Weak_Cryptography/02-Testing_for_Padding_Oracle.html",
+  "WSTG-CRYP-03": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/09-Testing_for_Weak_Cryptography/03-Testing_for_Sensitive_Information_Sent_via_Unencrypted_Channels.html",
+  "WSTG-CRYP-04": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/09-Testing_for_Weak_Cryptography/04-Testing_for_Weak_Encryption.html",
+  "WSTG-ERRH-01": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/08-Testing_for_Error_Handling/01-Testing_for_Error_Code.html",
+  "WSTG-IDNT-01": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/03-Identity_Management_Testing/01-Test_Role_Definitions.html",
+  "WSTG-INFO-##": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/01-Information_Gathering/README.html",
+  "WSTG-INPV-00": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/",
+  "WSTG-INPV-01": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/01-Testing_for_Reflected_Cross_Site_Scripting.html",
+  "WSTG-INPV-02": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/02-Testing_for_Stored_Cross_Site_Scripting.html",
+  "WSTG-INPV-03": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/03-Testing_for_HTTP_Verb_Tampering.html",
+  "WSTG-INPV-04": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/04-Testing_for_HTTP_Parameter_Pollution.html",
+  "WSTG-INPV-05": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/05-Testing_for_SQL_Injection.html",
+  "WSTG-INPV-06": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/06-Testing_for_LDAP_Injection.html",
+  "WSTG-INPV-07": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/07-Testing_for_XML_Injection.html",
+  "WSTG-INPV-09": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/09-Testing_for_XPath_Injection.html",
+  "WSTG-INPV-10": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/10-Testing_for_IMAP_SMTP_Injection.html",
+  "WSTG-INPV-11": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/11-Testing_for_Code_Injection.html",
+  "WSTG-INPV-12": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/12-Testing_for_Command_Injection.html",
+  "WSTG-INPV-13": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/13-Testing_for_Buffer_Overflow.html",
+  "WSTG-INPV-18": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/18-Testing_for_Server_Side_Template_Injection.html",
+  "WSTG-SESS-01": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/06-Session_Management_Testing/01-Testing_for_Session_Management_Schema.html",
+  "WSTG-SESS-02": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/06-Session_Management_Testing/02-Testing_for_Cookies_Attributes.html#host-prefix",
+  "WSTG-SESS-03": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/06-Session_Management_Testing/03-Testing_for_Session_Fixation.html",
+  "WSTG-SESS-04": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/06-Session_Management_Testing/04-Testing_for_Exposed_Session_Variables.html",
+  "WSTG-SESS-05": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/06-Session_Management_Testing/05-Testing_for_Cross_Site_Request_Forgery.html",
+  "WSTG-SESS-06": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/06-Session_Management_Testing/06-Testing_for_Logout_Functionality.html#testing-for-log-out-user-interface",
+  "WSTG-SESS-07": "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/06-Session_Management_Testing/07-Testing_Session_Timeout.html"
+ }
+}
