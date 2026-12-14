@@ -1458,15 +1458,16 @@ authenticated owner of a `ready` instance (§11.4).
     and `DELETE` on the tables, sequence usage and only `SELECT` on
     `prks.schema_migrations` (`850_runtime_privileges.sql`). Without
     ownership the runtime role cannot turn off or alter row-level security,
-    change a policy, run DDL or write the migration ledger
-    (`tests/pg/test_runtime_privileges.py`). `CONNECT` and `TEMPORARY` on
+    change a policy, run DDL in the `prks` schemas or write the migration
+    ledger (`tests/pg/test_runtime_privileges.py`). `CONNECT` and `TEMPORARY` on
     the database are revoked from `PUBLIC` and granted to the runtime login.
   - Restore stages rows in a `restore_<run>` schema per run. The runtime
     role cannot create schemas, so two `SECURITY DEFINER` functions owned by
     the schema owner, `prks.create_restore_staging(run)` and
     `prks.drop_restore_staging(run)`, create and drop exactly that schema
-    with a fixed `search_path`, and grant `prks_runtime` use of it. Only
-    `prks_runtime` may execute them.
+    with a fixed `search_path`, and grant `prks_runtime` `USAGE` and
+    `CREATE` on it. The runtime role creates its staging tables there, and
+    nowhere else. Only `prks_runtime` may execute them.
   - Every process refuses to start as a superuser or `BYPASSRLS` role, or
     when the role, database or connection string sets `prks.scope` or
     `prks.library_id` for the session (`refuse_privileged_role`). The

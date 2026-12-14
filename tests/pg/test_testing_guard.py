@@ -37,7 +37,7 @@ from backend.db.testing_guard import (
     prove_testing_database,
     prove_testing_pair,
 )
-from tests.pg.harness import get_harness
+from tests.pg.harness import fetch_one, get_harness
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -164,7 +164,7 @@ class GuardTests(unittest.TestCase):
                 self.assertIn("name different databases", err.getvalue())
         self.assertEqual(self.schemas(), [])
         with psycopg.connect(twin_owner) as conn:
-            self.assertIsNone(conn.execute("SELECT to_regnamespace('prks')").fetchone()[0])
+            self.assertIsNone(fetch_one(conn.execute("SELECT to_regnamespace('prks')"))[0])
 
     def run_app(self, *args: str) -> subprocess.CompletedProcess[str]:
         env = {k: v for k, v in os.environ.items() if not k.startswith("PRKS_")}
