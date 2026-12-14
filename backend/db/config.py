@@ -189,7 +189,12 @@ def testing_owner_conninfo(environ: Mapping[str, str]) -> str | None:
     owner = (environ.get(ENV_TESTING_OWNER_DATABASE_URL) or "").strip()
     if not owner:
         return None
-    _validate_conninfo(owner)
+    try:
+        _validate_conninfo(owner)
+    except DatabaseConfigError:
+        raise DatabaseConfigError(
+            "invalid_owner_url", f"{ENV_TESTING_OWNER_DATABASE_URL} cannot be parsed."
+        ) from None
     return owner
 
 

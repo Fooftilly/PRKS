@@ -20,7 +20,7 @@ from collections.abc import Callable
 
 import psycopg
 from psycopg import sql
-from psycopg.conninfo import make_conninfo
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from backend.db.migrate import (
     MIGRATION_LOCK_KEY,
@@ -450,6 +450,48 @@ class MigrateTests(EmptyDatabaseTestCase):
         error = self.assert_refused(
             "privileged_role", verify_schema, make_conninfo(self.conninfo, user=role, password=password))
         self.assertIn("prks_runtime", error.message)
+
+    def test_verify_refuses_a_runtime_role_with_grants_beyond_data_access(self) -> None:
+        migrate(self.conninfo)
+        verify_schema(self.runtime_conninfo)
+        runtime = conninfo_to_dict(self.runtime_conninfo)["user"]
+        role = sql.Identifier(str(runtime))
+
+        def as_owner(statement: sql.Composed) -> None:
+            with psycopg.connect(self.conninfo, autocommit=True) as conn:
+                conn.execute(statement)
+
+        def as_admin(statement: sql.Composed) -> None:
+            self.admin_query(statement.as_string())
+
+        cases: list[tuple[str, Callable[[], None], Callable[[], None]]] = [
+            ("schema CREATE",
+             lambda: as_owner(sql.SQL("GRANT CREATE ON SCHEMA prks TO {}").format(role)),
+             lambda: as_owner(sql.SQL("REVOKE CREATE ON SCHEMA prks FROM {}").format(role))),
+            ("ledger write",
+             lambda: as_owner(sql.SQL("GRANT INSERT ON prks.schema_migrations TO {}").format(role)),
+             lambda: as_owner(sql.SQL("REVOKE INSERT ON prks.schema_migrations FROM {}").format(role))),
+            ("TRUNCATE",
+             lambda: as_owner(sql.SQL("GRANT TRUNCATE ON prks.works TO {}").format(role)),
+             lambda: as_owner(sql.SQL("REVOKE TRUNCATE ON prks.works FROM {}").format(role))),
+            ("predefined pg_maintain",
+             lambda: as_admin(sql.SQL("GRANT pg_maintain TO {}").format(role)),
+             lambda: as_admin(sql.SQL("REVOKE pg_maintain FROM {}").format(role))),
+            ("predefined pg_write_all_data",
+             lambda: as_admin(sql.SQL("GRANT pg_write_all_data TO {}").format(role)),
+             lambda: as_admin(sql.SQL("REVOKE pg_write_all_data FROM {}").format(role))),
+        ]
+        for name, grant, revoke in cases:
+            with self.subTest(grant=name):
+                grant()
+                try:
+                    error = self.assert_refused("privileged_role", verify_schema, self.runtime_conninfo)
+                    self.assertIn("more than data access", error.message)
+                finally:
+                    revoke()
+        # A direct DML grant stays within the contract.
+        as_owner(sql.SQL("GRANT SELECT ON prks.works TO {}").format(role))
+        verify_schema(self.runtime_conninfo)
 
     def test_verify_refuses_an_empty_or_partial_database(self) -> None:
         self.assert_refused("not_migrated", verify_schema, self.runtime_conninfo)

@@ -28,7 +28,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from enum import Enum
-from typing import Any
+from typing import Any, NamedTuple
 
 import psycopg
 
@@ -147,43 +147,73 @@ SELECT pg_catalog.pg_has_role(current_user, d.datdba, 'MEMBER') AS database_owne
          AS schema_owner,
        EXISTS (SELECT 1 FROM pg_catalog.pg_roles g
                 WHERE g.rolname = %(group)s
-                  AND pg_catalog.pg_has_role(current_user, g.oid, 'USAGE')) AS runtime_member
+                  AND pg_catalog.pg_has_role(current_user, g.oid, 'USAGE')) AS runtime_member,
+       EXISTS (SELECT 1 FROM pg_catalog.pg_namespace n
+                WHERE n.nspname IN ('prks', 'derived', 'ext')
+                  AND pg_catalog.has_schema_privilege(current_user, n.oid, 'CREATE')) AS creates_objects,
+       EXISTS (SELECT 1 FROM pg_catalog.pg_class c
+                 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname = 'prks' AND c.relname = 'schema_migrations'
+                  AND pg_catalog.has_table_privilege(current_user, c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE'))
+         AS writes_ledger,
+       EXISTS (SELECT 1 FROM pg_catalog.pg_class c
+                 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname IN ('prks', 'derived', 'ext') AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+                  AND pg_catalog.has_table_privilege(current_user, c.oid, 'TRUNCATE, REFERENCES, TRIGGER, MAINTAIN'))
+         AS beyond_dml
   FROM pg_catalog.pg_database d
  WHERE d.datname = pg_catalog.current_database()
 """
 
 
-def _ownership(conn: psycopg.Connection[Any]) -> tuple[bool, bool, bool, bool]:
+class _Role(NamedTuple):
+    database_owner: bool
+    creates_schemas: bool
+    schema_owner: bool
+    runtime_member: bool
+    creates_objects: bool
+    writes_ledger: bool
+    beyond_dml: bool
+
+
+def _role(conn: psycopg.Connection[Any]) -> _Role:
     row = conn.execute(_OWNERSHIP_SQL, {"group": RUNTIME_GROUP}).fetchone()
     if row is None:
         raise PrivilegedRoleError("PRKS cannot read its database role.")
     values = tuple(row.values()) if isinstance(row, dict) else tuple(row)
-    database_owner, creates_schemas, schema_owner, runtime_member = (bool(v) for v in values)
-    return database_owner, creates_schemas, schema_owner, runtime_member
+    return _Role(*(bool(v) for v in values))
 
 
 def refuse_schema_owner(conn: psycopg.Connection[Any]) -> None:
     """Raise :class:`PrivilegedRoleError` unless this is a runtime role.
 
     A runtime role is a member of :data:`RUNTIME_GROUP`, is not a member of
-    the database owner or of the owner of any PRKS schema object, and
-    cannot create schemas.
+    the database owner or of the owner of any PRKS schema object, and cannot
+    create schemas. Grants beside ownership count too, from any source: it
+    cannot create objects in a PRKS schema, write the migration ledger, or
+    hold more than DML on a PRKS table. Restore staging schemas are not PRKS
+    schemas.
     """
-    database_owner, creates_schemas, schema_owner, runtime_member = _ownership(conn)
-    if database_owner or schema_owner or creates_schemas:
+    role = _role(conn)
+    if role.database_owner or role.schema_owner or role.creates_schemas:
         raise PrivilegedRoleError(
             "The database role owns the database or the PRKS schema, or can create schemas, so it "
             "could turn off Library isolation. Web, worker and admin commands connect as a member "
             f"of {RUNTIME_GROUP}; only migrate connects as the owner."
         )
-    if not runtime_member:
+    if not role.runtime_member:
         raise PrivilegedRoleError(f"The database role is not a member of {RUNTIME_GROUP}.")
+    if role.creates_objects or role.writes_ledger or role.beyond_dml:
+        raise PrivilegedRoleError(
+            "The database role holds more than data access: CREATE on a PRKS schema, a write on "
+            "prks.schema_migrations, or TRUNCATE, REFERENCES, TRIGGER or MAINTAIN on a PRKS table. "
+            "Revoke the extra grants."
+        )
 
 
 def require_schema_owner(conn: psycopg.Connection[Any]) -> None:
     """Raise :class:`PrivilegedRoleError` unless this role owns the database and the group exists."""
-    database_owner, _, _, _ = _ownership(conn)
-    if not database_owner:
+    if not _role(conn).database_owner:
         raise PrivilegedRoleError(
             "migrate connects as the owner of the database. Web, worker and admin commands "
             f"connect as a member of {RUNTIME_GROUP}."

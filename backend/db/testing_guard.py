@@ -58,28 +58,86 @@ def prove_testing_database(conninfo: str) -> None:
 
     Runs read-only statements on one short connection and writes nothing.
     """
-    try:
-        conn = psycopg.connect(conninfo, application_name=_APPLICATION_NAME)
-    except psycopg.Error:
-        raise TestingDatabaseRefused(
-            "database_unavailable",
-            "Cannot connect to the database. For --testing, start the local database with "
-            "scripts/dev-postgres, or set PRKS_DATABASE_URL to a database marked for testing.",
-        ) from None
-    try:
-        # One read-only transaction, rolled back: the proof cannot write.
-        conn.read_only = True
-        prove_testing_connection(conn)
-    except psycopg.Error:
-        raise TestingDatabaseRefused(
-            "database_unavailable", "Could not check that the database is a testing database."
-        ) from None
-    finally:
+    with _read_only(conninfo) as conn:
         try:
-            conn.rollback()
+            prove_testing_connection(conn)
         except psycopg.Error:
-            pass
-        conn.close()
+            raise TestingDatabaseRefused(
+                "database_unavailable", "Could not check that the database is a testing database."
+            ) from None
+
+
+_TARGET_SQL = (
+    "SELECT (SELECT system_identifier FROM pg_catalog.pg_control_system()), d.oid, current_user "
+    "FROM pg_catalog.pg_database d WHERE d.datname = pg_catalog.current_database()"
+)
+
+
+def prove_testing_pair(runtime_conninfo: str, owner_conninfo: str) -> None:
+    """:func:`prove_testing_database` for a ``--testing`` process that applies the schema itself.
+
+    Before the schema step or a reset writes anything, both connections must
+    reach one database, as two different roles: the owner and a runtime
+    role (``backend.db.library_isolation``). The owner runs the testing
+    proof: a runtime role cannot read ``prks.instance`` until the schema
+    grants it, so its proof would refuse a migration that stopped part way.
+    Raises :class:`TestingDatabaseRefused`; writes nothing.
+    """
+    from backend.db.library_isolation import PrivilegedRoleError, refuse_schema_owner, require_schema_owner
+
+    with _read_only(owner_conninfo) as owner, _read_only(runtime_conninfo) as runtime:
+        try:
+            owner_target = owner.execute(_TARGET_SQL).fetchone()
+            runtime_target = runtime.execute(_TARGET_SQL).fetchone()
+            if owner_target is None or runtime_target is None or owner_target[:2] != runtime_target[:2]:
+                raise TestingDatabaseRefused(
+                    "different_databases",
+                    "PRKS_TESTING_OWNER_DATABASE_URL and PRKS_DATABASE_URL name different databases. "
+                    "Both must name the same testing database. Nothing was changed.",
+                )
+            if owner_target[2] == runtime_target[2]:
+                raise TestingDatabaseRefused(
+                    "roles_not_separated",
+                    "PRKS_TESTING_OWNER_DATABASE_URL and PRKS_DATABASE_URL connect as the same role. "
+                    "The owner URL names the database owner; the database URL names a runtime role.",
+                )
+            prove_testing_connection(owner)
+            require_schema_owner(owner)
+            refuse_schema_owner(runtime)
+        except PrivilegedRoleError as exc:
+            raise TestingDatabaseRefused("roles_not_separated", str(exc)) from None
+        except psycopg.Error:
+            raise TestingDatabaseRefused(
+                "database_unavailable", "Could not check that the database is a testing database."
+            ) from None
+
+
+class _read_only:
+    """One read-only connection for a proof, rolled back and closed on exit."""
+
+    def __init__(self, conninfo: str) -> None:
+        self.conninfo = conninfo
+        self.conn: psycopg.Connection[Any] | None = None
+
+    def __enter__(self) -> psycopg.Connection[Any]:
+        try:
+            self.conn = psycopg.connect(self.conninfo, application_name=_APPLICATION_NAME)
+        except psycopg.Error:
+            raise TestingDatabaseRefused(
+                "database_unavailable",
+                "Cannot connect to the database. For --testing, start the local database with "
+                "scripts/dev-postgres, or set PRKS_DATABASE_URL to a database marked for testing.",
+            ) from None
+        self.conn.read_only = True
+        return self.conn
+
+    def __exit__(self, *exc: object) -> None:
+        if self.conn is not None:
+            try:
+                self.conn.rollback()
+            except psycopg.Error:
+                pass
+            self.conn.close()
 
 
 def prove_testing_connection(conn: psycopg.Connection[Any]) -> None:

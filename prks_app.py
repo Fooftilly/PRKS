@@ -185,11 +185,19 @@ def prepare_identity(args, config, environ=None):
     if config.mode == "testing":
         # A testing root never meets a real Library: prove the database is a
         # testing one before the schema step or a bootstrap writes to it.
-        refuse_untested_database(db_config.conninfo)
-        if owner_conninfo is not None:
-            refuse_untested_database(owner_conninfo)
+        if owner_conninfo is None:
+            refuse_untested_database(db_config.conninfo)
+        else:
+            refuse_untested_pair(db_config.conninfo, owner_conninfo)
     db = Database(db_config)
     schema_on_start(db, owner_conninfo, testing=testing)
+    if owner_conninfo is not None:
+        # Now that the schema grants the runtime role its reads, it proves the instance too.
+        try:
+            refuse_untested_database(db_config.conninfo)
+        except SystemExit:
+            db.close()
+            raise
     return db, settings
 
 
@@ -203,13 +211,14 @@ def reset_testing_instance(config, environ=None):
     could not apply the schema again, so the reset is refused before anything
     is deleted.
     """
-    from backend.db.config import testing_owner_conninfo
+    from backend.db.config import load_database_config, testing_owner_conninfo
     from backend.db.errors import DatabaseConfigError
     from backend.runtime.testing_reset import main_reset
 
     env = os.environ if environ is None else environ
     try:
         conninfo = testing_owner_conninfo(env)
+        runtime_conninfo = load_database_config(env, role="web").conninfo
     except DatabaseConfigError as exc:
         print(f"PRKS cannot start: {exc.message}", file=sys.stderr)
         raise SystemExit(2) from None
@@ -221,7 +230,24 @@ def reset_testing_instance(config, environ=None):
             file=sys.stderr,
         )
         raise SystemExit(2)
+    # Before the confirmation: the reset must empty the database this process then serves.
+    refuse_untested_pair(runtime_conninfo, conninfo)
     main_reset(conninfo, config.root)
+
+
+def refuse_untested_pair(runtime_conninfo, owner_conninfo):
+    """Exit with status 2 unless both URLs reach one testing database as owner and runtime role.
+
+    A testing process that applies the schema or resets the instance runs it
+    before it writes (``backend.db.testing_guard.prove_testing_pair``).
+    """
+    from backend.db.testing_guard import TestingDatabaseRefused, prove_testing_pair
+
+    try:
+        prove_testing_pair(runtime_conninfo, owner_conninfo)
+    except TestingDatabaseRefused as exc:
+        print(f"PRKS refuses to start: {exc.message}", file=sys.stderr)
+        raise SystemExit(2) from None
 
 
 def refuse_untested_database(conninfo):
@@ -559,6 +585,11 @@ def run_role(role, argv):
         )
         from backend.db.errors import DatabaseConfigError
 
+        try:
+            conninfo = load_database_config(os.environ, role="web").conninfo
+        except DatabaseConfigError:
+            conninfo = None  # the role reports the configuration error itself
+        owner = None
         if role == "migrate":
             # migrate connects as the owner; a testing process names it apart.
             try:
@@ -566,14 +597,11 @@ def run_role(role, argv):
             except DatabaseConfigError as exc:
                 print(f"migrate: {exc.message}", file=sys.stderr)
                 return 2
-            if owner is not None:
-                os.environ.pop(ENV_DATABASE_URL_FILE, None)
-                os.environ[ENV_DATABASE_URL] = owner
-        try:
-            conninfo = load_database_config(os.environ, role="web").conninfo
-        except DatabaseConfigError:
-            conninfo = None  # the role reports the configuration error itself
-        if conninfo is not None:
+        if conninfo is not None and owner is not None:
+            refuse_untested_pair(conninfo, owner)
+            os.environ.pop(ENV_DATABASE_URL_FILE, None)
+            os.environ[ENV_DATABASE_URL] = owner
+        elif conninfo is not None:
             refuse_untested_database(conninfo)
     from backend.runtime import process_roles
 
@@ -879,7 +907,7 @@ def _parser_problems(environ, args, *, log_file=True):
     sees only part of the environment, so its log path may not be the one a
     start would use.
     """
-    from backend.db.config import load_database_config, with_testing_default
+    from backend.db.config import load_database_config, testing_owner_conninfo, with_testing_default
     from backend.db.errors import DatabaseConfigError
     from backend.domain.identity.login_limiter import LimiterConfigError
     from backend.domain.identity.sessions import SessionConfigError
@@ -918,7 +946,10 @@ def _parser_problems(environ, args, *, log_file=True):
     except EmbeddedWorkerConfigError as exc:
         found["worker"] = str(exc)
     try:
-        load_database_config(with_testing_default(environ) if testing else environ, role="web")
+        database_env = with_testing_default(environ) if testing else environ
+        load_database_config(database_env, role="web")
+        if testing:
+            testing_owner_conninfo(database_env)
     except DatabaseConfigError as exc:
         found["database"] = exc.message
     try:

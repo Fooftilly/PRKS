@@ -11,16 +11,20 @@ PRKS currently requires Python 3.14 or newer, the exact Python package versions 
 
 Use a project-local virtual environment. On distributions that enforce PEP 668, do not bypass the package manager with `sudo pip` or `--break-system-packages`.
 
+The database needs two roles: `prks_owner` owns it and applies the schema, and `prks`, a member of `prks_runtime`, runs the server. The README's [From source](https://github.com/Fooftilly/PRKS/blob/master/README.md#from-source) section has the SQL that creates them and the database. Then:
+
 ```bash
 python3 -m venv .venv
 ./.venv/bin/python -m pip install -r requirements.txt
+PRKS_DATABASE_URL='postgresql://prks_owner:<owner password>@127.0.0.1:5432/prks' \
+  ./.venv/bin/python prks_app.py migrate --storage-root data
 export PRKS_DATABASE_URL='postgresql://prks:<password>@127.0.0.1:5432/prks'
 ./.venv/bin/python prks_app.py
 ```
 
 If the venv has no pip (for example one made by `uv venv`, or on Arch Linux), install with [uv](https://docs.astral.sh/uv/) instead: `uv pip install --python ./.venv/bin/python -r requirements.txt`. The dependency gate prints the right command for your interpreter.
 
-On a first run the server applies the schema and waits for setup, serving only a setup page. Get a one-time setup token with `./.venv/bin/python prks_app.py admin bootstrap issue-token --root data` (the server prints the exact command), open `http://127.0.0.1:8080`, enter the token and create the owner account and the Library. PRKS then opens the Library, signed in. To keep the Library's files somewhere other than `data/`, choose the folder before setup: on the setup page (*Use a different folder for the Library's files*) while PRKS runs, or with `prks_app.py storage choose PATH` while PRKS is stopped (the command refuses while the server holds the current folder). Then start PRKS again. [admin bootstrap](https://github.com/Fooftilly/PRKS/blob/master/docs/admin-bootstrap.md) also covers terminal-only and unattended setup.
+On a first run the server verifies the schema and waits for setup, serving only a setup page. Get a one-time setup token with `./.venv/bin/python prks_app.py admin bootstrap issue-token --root data` (the server prints the exact command), open `http://127.0.0.1:8080`, enter the token and create the owner account and the Library. PRKS then opens the Library, signed in. To keep the Library's files somewhere other than `data/`, choose the folder before setup: on the setup page (*Use a different folder for the Library's files*) while PRKS runs, or with `prks_app.py storage choose PATH` while PRKS is stopped (the command refuses while the server holds the current folder). Then start PRKS again. [admin bootstrap](https://github.com/Fooftilly/PRKS/blob/master/docs/admin-bootstrap.md) also covers terminal-only and unattended setup.
 
 A different loopback port can be selected with `--port`. To make PRKS reachable on another interface, pass an explicit host such as `--host 0.0.0.0`. Every account signs in with its password, but do not expose PRKS to an untrusted network without an HTTPS reverse proxy; see [Security and Operations](Security-and-Operations.md).
 

@@ -267,7 +267,9 @@ class AppTests(unittest.TestCase):
             self.assertEqual(refused.exception.code, 2)
             self.assertIn("PRKS_TESTING_OWNER_DATABASE_URL", err.getvalue())
             self.assertEqual(main_reset.call_count, 0)
-            prks_app.reset_testing_instance(config, {**url, "PRKS_TESTING_OWNER_DATABASE_URL": owner})
+            with mock.patch.object(prks_app, "refuse_untested_pair") as pair:
+                prks_app.reset_testing_instance(config, {**url, "PRKS_TESTING_OWNER_DATABASE_URL": owner})
+            pair.assert_called_once_with(url["PRKS_DATABASE_URL"], owner)
             main_reset.assert_called_once_with(owner, "/nonexistent-root")
 
     def test_testing_default_names_the_local_owner_only_with_the_local_database(self) -> None:
@@ -360,6 +362,20 @@ class AppTests(unittest.TestCase):
     def test_config_check_testing_uses_the_testing_defaults(self) -> None:
         code, text = self.run_check({}, "--testing")
         self.assertEqual(code, 0, text)
+
+    def test_config_check_testing_parses_the_owner_url_as_a_start_does(self) -> None:
+        secret = "s3cr3t-owner-value"
+        bad = f"postgresql://o:{secret}@db/x?sslmode"  # a key without a value: libpq refuses it
+        url = {"PRKS_DATABASE_URL": "postgresql://u:pw@db/x"}
+        code, text = self.run_check({**url, "PRKS_TESTING_OWNER_DATABASE_URL": bad}, "--testing")
+        self.assertEqual(code, 2, text)
+        self.assertIn("PRKS_TESTING_OWNER_DATABASE_URL cannot be parsed", text)
+        self.assertNotIn(secret, text)
+        code, text = self.run_check(
+            {**url, "PRKS_TESTING_OWNER_DATABASE_URL": "postgresql://o:pw@db/x"}, "--testing")
+        self.assertEqual(code, 0, text)
+        code, text = self.run_check({**url, "PRKS_TESTING_OWNER_DATABASE_URL": bad})
+        self.assertEqual(code, 0, text)  # only --testing reads it
 
     def test_every_role_refuses_an_invalid_environment(self) -> None:
         stderr = io.StringIO()

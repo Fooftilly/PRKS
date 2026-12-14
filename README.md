@@ -36,15 +36,30 @@ The quickest way to start is Docker Compose: see [Docker](#docker). It runs the 
 
 ### From source
 
-PostgreSQL is the only Library backend. Create an empty PostgreSQL 18 database for PRKS, with the builtin locale (`CREATE DATABASE prks LOCALE_PROVIDER builtin BUILTIN_LOCALE 'PG_UNICODE_FAST' TEMPLATE template0`), then:
+PostgreSQL is the only Library backend. PRKS uses two roles, neither a superuser nor `BYPASSRLS`: `prks_owner` owns the database and applies the schema, and `prks`, a member of the `NOLOGIN` group `prks_runtime`, is the role the server, the worker and the admin commands connect as. Create them and an empty PostgreSQL 18 database with the builtin locale, as the PostgreSQL superuser (for example `psql -U postgres`):
+
+```sql
+CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD '<owner password>';
+CREATE ROLE prks_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+CREATE ROLE prks LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS IN ROLE prks_runtime PASSWORD '<password>';
+CREATE DATABASE prks OWNER prks_owner LOCALE_PROVIDER builtin BUILTIN_LOCALE 'PG_UNICODE_FAST' TEMPLATE template0;
+REVOKE CONNECT, TEMPORARY ON DATABASE prks FROM PUBLIC;
+GRANT CONNECT, TEMPORARY ON DATABASE prks TO prks;
+```
+
+Then install PRKS, apply the schema as `prks_owner`, and start the server as `prks`:
 
 ```bash
 python3 -m venv .venv
 ./.venv/bin/python -m pip install -r requirements.txt
 ./.venv/bin/python scripts/build_frontend.py   # Git checkout only; needs Node 24 and npm
+PRKS_DATABASE_URL='postgresql://prks_owner:<owner password>@127.0.0.1:5432/prks' \
+  ./.venv/bin/python prks_app.py migrate --storage-root data
 export PRKS_DATABASE_URL='postgresql://prks:<password>@127.0.0.1:5432/prks'
 ./.venv/bin/python prks_app.py
 ```
+
+Run the `migrate` line again after each update that changes the schema: the server refuses to start while a schema file is pending, and it refuses the owner role.
 
 Git holds the frontend sources, not the built files. `scripts/build_frontend.py` builds them from the lockfiles (about a minute the first time) and checks the result; run it again after a pull. The release archive `prks-<version>.tar.gz` already holds them ([`docs/releases.md`](docs/releases.md)).
 
@@ -57,7 +72,7 @@ uv pip install --python ./.venv/bin/python -r requirements.txt
 
 The dependency gate checks which installer the interpreter has (pip, `uv` on `PATH`, or `ensurepip` to bootstrap pip) and prints a command that works.
 
-`prks_app.py` validates the Python environment (minimum version + exact `requirements.txt` pins via `importlib.metadata`) **before** it touches the database, the storage root or the network. A mismatch exits non-zero with platform-aware remediation. It never auto-runs `pip` and never contacts PyPI. It then applies the database schema, binds the data root (`data/` by default) and, on a first run, **waits for setup**. While it waits it serves only a setup page. In a second terminal, with the same `PRKS_DATABASE_URL`, get a one-time setup token:
+`prks_app.py` validates the Python environment (minimum version + exact `requirements.txt` pins via `importlib.metadata`) **before** it touches the database, the storage root or the network. A mismatch exits non-zero with platform-aware remediation. It never auto-runs `pip` and never contacts PyPI. It then verifies the database schema, binds the data root (`data/` by default) and, on a first run, **waits for setup**. While it waits it serves only a setup page. In a second terminal, with the same `PRKS_DATABASE_URL`, get a one-time setup token:
 
 ```bash
 ./.venv/bin/python prks_app.py admin bootstrap issue-token --root data

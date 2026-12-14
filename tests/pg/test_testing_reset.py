@@ -9,6 +9,7 @@ process on the root) deletes nothing.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -23,6 +24,7 @@ from unittest import mock
 import psycopg
 from psycopg import sql
 
+import prks_app
 from backend.db.migrate import is_empty_database, migrate, verify_schema
 from backend.storage.file_lock import ExclusiveFileLock, LockBusy, SharedFileLock
 from backend.storage.root_marker import (
@@ -467,6 +469,31 @@ class TestingResetTests(unittest.TestCase):
         self.assertEqual(done.returncode, 2, done.stderr)
         self.assertIn("PRKS_TESTING_OWNER_DATABASE_URL", done.stderr)
         self.assert_untouched()
+
+    def test_a_reset_refuses_an_owner_url_of_another_database_before_asking(self) -> None:
+        # Both marked for testing: the owner URL alone would empty a database
+        # this process then never serves.
+        other = self.harness.create_database("other", empty=True)
+        self.addCleanup(self.harness.drop_database, other)
+        migrate(self.harness.owner_conninfo(other))
+        env = {"PRKS_DATABASE_URL": self.harness.conninfo(self.name),
+               "PRKS_TESTING_OWNER_DATABASE_URL": self.harness.owner_conninfo(other)}
+        empty = os.path.join(os.path.dirname(self.root), "empty")
+        os.mkdir(empty)
+        for root in (os.path.join(os.path.dirname(self.root), "missing"), empty, self.root):
+            with self.subTest(root=root):
+                config = type("Config", (), {"root": root})()
+                stderr = io.StringIO()
+                with mock.patch.object(testing_reset, "main_reset") as main_reset, \
+                        contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as caught:
+                    prks_app.reset_testing_instance(config, env)
+                self.assertEqual(caught.exception.code, 2)
+                self.assertIn("name different databases", stderr.getvalue())
+                main_reset.assert_not_called()
+                self.assert_untouched()
+                with psycopg.connect(self.harness.owner_conninfo(other)) as conn:
+                    row = conn.execute("SELECT to_regclass('prks.instance')").fetchone()
+                    self.assertIsNotNone(row and row[0])
 
     def test_the_app_never_reads_the_confirmation_from_a_pipe(self) -> None:
         done = self.run_app("--testing", "--reset-db", stdin=CONFIRM_WORD + "\n")
