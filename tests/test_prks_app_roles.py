@@ -64,6 +64,7 @@ class SplitRoleTests(unittest.TestCase):
                     patch.object(prks_app, "refuse_source_checkout"), \
                     patch.object(prks_app, "refuse_untested_database", return_value=pinned), \
                     patch.object(prks_app, "configure_malware_scan"), \
+                    patch("logging.basicConfig"), \
                     patch("backend.db.config.testing_owner_conninfo", return_value=None), \
                     patch(f"backend.runtime.process_roles.{runner}", return_value=0) as run, \
                     patch("backend.db.database.Database", side_effect=lambda config: config):
