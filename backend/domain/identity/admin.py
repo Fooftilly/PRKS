@@ -931,7 +931,8 @@ def _backup(args: argparse.Namespace, db: Database, io: _Io) -> int:
     def run() -> int:
         storage = _maintenance_storage(_real_root(args.root))
         try:
-            result = backup.write_backup(db.config.conninfo, storage, args.library, out, prks_version=PRKS_VERSION)
+            result = backup.write_backup(db.config.conninfo, storage, args.library, out, prks_version=PRKS_VERSION,
+                                         originator=None)
         except ValueError:
             io.refuse("That is not a Library id.")
             return EXIT_REFUSED

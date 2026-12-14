@@ -123,8 +123,8 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 41 | 71 | 22 | 134 |
-| Partial | 13 | 40 | 32 | 85 |
+| Verified | 41 | 71 | 23 | 135 |
+| Partial | 13 | 40 | 31 | 84 |
 | Missing | 1 | 3 | 14 | 18 |
 | N/A | 13 | 63 | 18 | 94 |
 | Not verified | 2 | 1 | 3 | 6 |
@@ -134,7 +134,7 @@ the Compose acceptance run checks the deployed roles,
 Verified includes 28 rows verified by review only, with no test (5 at
 L1, 13 at L2, 10 at L3; §1.2). Of the 177 applicable Level 1 and 2 rows,
 112 are verified (63%). Of the 74
-applicable Level 3 rows, 22 are verified. N/A means only that the
+applicable Level 3 rows, 23 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
 stays Partial, Missing or Not verified and carries its disposition.
 
@@ -143,7 +143,7 @@ conditions on Level 1 and 2 rows:
 
 | Disposition | Open L3 rows | L3 conditions |
 | --- | --- | --- |
-| Adopt | 39 | 2 |
+| Adopt | 38 | 2 |
 | Optional | 5 | 1 |
 | Deferred | 8 | 2 |
 | holds | | 1 |
@@ -380,7 +380,7 @@ conditions start Remaining with their disposition (§1.3).
 | 8.2.4 | 3 | Partial | Attempt limits by account, address and login device; transport and origin checks. No location, time-of-day or device-posture decisions | **Deferred:** no mandatory risk scoring (maintainer direction, #1823). Reassess for Internet-facing institutional deployments once MFA exists (#1782) | #1782 |
 | 8.3.1 | 1 | Verified | Server decides from `RequestContext` in the transaction | | |
 | 8.3.2 | 3 | Partial | Server: every request reads membership and role in its transaction; a demotion refuses the next write, a removal the next request. The owner's role, removal and disable commands revoke the affected sessions in the same transaction, wait for a command in flight and refuse its next one. `tests/pg/test_authorization.py`, `tests/pg/test_http_route_failures.py`, `tests/pg/test_members.py` | **Adopt:** Offline copies stay readable on the device after a removal (14.3.x) | #1784 |
-| 8.3.3 | 3 | Partial | Browser requests act with the user's own current role. Derivation jobs (text, thumbnails, labels, search) only finish state that the requesting user's command committed (`authorization._worker_capabilities`); their results are read through the reader's own authorization | **Adopt:** a privileged delegated job runs later with job authority and does not reauthorize its originating user. `backup.create` checks `ADMIN_LIBRARY` at request time only (`maintenance/jobs.request_backup`); `BackupMaintenance.backup` then reads the whole Library. Policy: a job that only finishes committed state MAY continue; a job that reads or exports Library state with elevated authority, or applies a new user intent (#62), MUST check at claim and before it publishes its result that `created_by` is enabled and still holds the capability, else fail with no output. Negative tests: demoted, removed and disabled originator | #1791 |
+| 8.3.3 | 3 | Verified | Browser requests act with the user's own current role. Derivation jobs (text extraction, search rebuild and repair, page-label materialization, object cleanup and sweep) only finish state that a user's command already committed (`authorization._worker_capabilities`); their results are read through the reader's own authorization. The one delegated job that reads the Library with more authority than a job has, `backup.create`, acts for `created_by`: `backup.write_backup` checks at the start of the run and in the transaction that publishes it that this account is still an enabled owner (`authorization.ORIGINATOR_ROLE_SQL`, shared row locks, so a demotion waits for the publish or refuses it), else the run fails with `originator_refused` and no archive; a job without an originator runs nothing. `tests/pg/test_backup_entry_points.py` (`test_an_originator_who_lost_ownership_before_the_claim_gets_no_archive`: demoted, disabled, removed; `test_a_demotion_during_the_backup_stops_its_publication`; `test_a_backup_job_without_an_originator_runs_nothing`) | A new job that reads or exports Library state with more authority, or applies a new user intent (#62), MUST check its originator the same way | |
 | 8.4.1 | 2 | Verified | Library = tenant: forced RLS, `refuse_privileged_role`, one served Library per process. The runtime role owns nothing and cannot alter RLS or policies; the start check refuses an owner (`refuse_schema_owner`). `tests/pg/test_library_isolation.py`, `tests/pg/test_runtime_privileges.py`, `tests/pg/test_migrate.py` | | |
 | 8.4.2 | 3 | Partial | Two layers: the host CLI needs a host account and the database credential; owner-only routes need a live session, and password and session changes need the current password. No device posture or contextual risk analysis | **Deferred:** device posture and contextual risk (§5.4) |  |
 
@@ -737,7 +737,7 @@ implementation work.
 | 2 | Done: absolute lifetime, visible sign-out, session list and revocation, `__Host-` prefix, concurrency policy. 7.4.2 and 7.4.5 transferred to #1791 on 2026-12-11, not implemented | 3.3.1, 3.3.3, 7.1.1, 7.1.2, 7.3.1, 7.3.2, 7.4.4, 7.5.2 | T-SES-2 to T-SES-4 | #1783 | P1 |
 | 3 | Done: restricted child for MuPDF, qpdf and Pillow (thumbnails out of the web process, minimal environment, Landlock, seccomp, limits, fail closed). Optional clamd scan with an `off`, `on` or `required` policy; E13 accepted 2026-12-11 for deployments without it. OCR and LaTeX MUST use the restricted child | 1.4.1, 5.2.1, 13.3.1, 15.2.2, 5.4.3 (E13) | T-DOC-1, T-DOC-2, T-DOC-7, T-OCR-1, T-TEX-* | #1785 | P1 |
 | 4 | Done: database role separation (migration owner vs runtime), TLS pins and certificate key strength for D5, Compose capabilities, secret rotation, `verify-full` enforced beyond `db`, loopback and sockets (E6 accepted 2026-12-14), checkout runs refused (13.4.1). Open: long-lived database password (13.2.1) | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.2, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-SUP-3 | #1789 | P1 |
-| 5 | Done: account and membership commands, routes and CLI with session revocation (7.4.2), one-time setup codes, owner reset of a forgotten password with the same code (6.4.6 Partial), Settings > Members and the sign-in code form, owner ends a member's sessions (7.4.5). Open: operator reset code (6.4.6), delegated job reauthorization (8.3.3) | 7.4.2, 7.4.5, 6.4.6, 8.3.3 | T-AUTHZ-4, T-AUTHZ-7 | #1791 | P1 |
+| 5 | Done: account and membership commands, routes and CLI with session revocation (7.4.2), one-time setup codes, owner reset of a forgotten password with the same code (6.4.6 Partial), Settings > Members and the sign-in code form, owner ends a member's sessions (7.4.5). the operator reset prints a one-time code (6.4.6 Partial: the issuer can read it until SMTP), `backup.create` rechecks its originator at start and publish (8.3.3) | 7.4.2, 7.4.5, 6.4.6, 8.3.3 | T-AUTHZ-4, T-AUTHZ-7 | #1791 | P1 |
 | 6 | MFA (WebAuthn first) | 6.3.3, 6.4.4, 6.5.1 to 6.5.3, 7.5.1 | T-AUTH-4 | #1782 | P1 |
 | 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check | 3.2.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
 | 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, refusal, operator and setup events. Open: backup, restore, configuration and membership events, Origin and Host refusals, control failures, forwarding, the L3 16.3.2 condition | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
@@ -808,7 +808,7 @@ criteria with negative tests. Where an owner is already in the order of
 | #1787 | 3.4.7, 6.3.5, 6.3.7, 14.2.7, 16.3.2 (L3 condition) |
 | #1788 | 4.2.5, 13.1.2, 13.1.3, 13.2.6, 15.2.5 |
 | #1789 | 13.3.4 |
-| #1791 | 6.4.6, 8.3.3 |
+| #1791 | 6.4.6 |
 | #1801 | 14.2.8 (E15) |
 
 **Optional** capabilities. None is counted as Verified.

@@ -30,7 +30,7 @@ from backend.db.errors import DatabaseError
 from backend.domain.identity import admin
 from backend.domain.identity.authorization import AccessRefused
 from backend.domain.maintenance import jobs as backup_jobs
-from backend.domain.maintenance import restore
+from backend.domain.maintenance import backup, restore
 from backend.domain.objects import jobs as object_jobs
 from backend.jobs import queue
 from backend.jobs.handlers import HandlerRegistry
@@ -67,6 +67,65 @@ class BackupJobTests(BackupTestCase):
         self.assertEqual(os.listdir(directory), [name])
         progress = self.sql("SELECT progress FROM prks.jobs WHERE id = %s", (first,))[0]["progress"]
         self.assertEqual(progress["backup_run"], str(published["id"]))
+
+    def assert_refused_with_no_archive(self, run: JobRun) -> None:
+        with self.assertRaises(backup.BackupFailed) as caught:
+            self.lane.backup(run)
+        self.assertEqual(caught.exception.reason, "originator_refused")
+        self.assertEqual([(r["state"], r["error_code"]) for r in self.runs()], [("failed", "originator_refused")])
+        self.assertEqual(os.listdir(backup_jobs.archive_dir(self.storage.root)), [])
+
+    def test_an_originator_who_lost_ownership_before_the_claim_gets_no_archive(self) -> None:
+        owner = self.actor.context.user_id
+        changes = {
+            "demoted": "UPDATE prks.library_memberships SET role = 'editor' WHERE user_id = %s",
+            "disabled": "UPDATE prks.users SET disabled_at = now() WHERE id = %s",
+            # Last: the removal ends the actor's session with the membership.
+            "removed": "DELETE FROM prks.library_memberships WHERE user_id = %s",
+        }
+        for name, change in changes.items():
+            with self.subTest(change=name):
+                self.sql("DELETE FROM prks.backup_runs")
+                self.assertIsNotNone(backup_jobs.request_backup(self.db, self.actor.context))
+                run = self.claim_backup_job()
+                self.sql(change, (owner,))
+                try:
+                    with mock.patch.object(run, "heartbeat") as beat:
+                        self.assert_refused_with_no_archive(run)
+                    beat.assert_not_called()  # refused before the backup read anything
+                finally:
+                    self.sql("DELETE FROM prks.jobs")
+                    self.sql("UPDATE prks.users SET disabled_at = NULL WHERE id = %s", (owner,))
+                    self.sql("INSERT INTO prks.library_memberships (library_id, user_id, role) VALUES (%s, %s, 'owner') "
+                             "ON CONFLICT (library_id, user_id) DO UPDATE SET role = 'owner'",
+                             (self.actor.library_id, owner))
+
+    def test_a_demotion_during_the_backup_stops_its_publication(self) -> None:
+        self.create(self.put(b"%PDF read before the demotion"))
+        self.assertIsNotNone(backup_jobs.request_backup(self.db, self.actor.context))
+        run = self.claim_backup_job()
+        real = run.heartbeat
+        owner = self.actor.context.user_id
+        # Another owner keeps the Library administered, so only the originator's authority changes.
+        other = "U-" + "B" * 32
+        self.sql("INSERT INTO prks.users (id, login_name, display_name) VALUES (%s, 'other', 'Other')", (other,))
+        self.sql("INSERT INTO prks.library_memberships (library_id, user_id, role) VALUES (%s, %s, 'owner')",
+                 (self.actor.library_id, other))
+
+        def demote_once(*args: Any) -> None:
+            self.sql("UPDATE prks.library_memberships SET role = 'reader' WHERE user_id = %s", (owner,))
+            real(*args)
+
+        with mock.patch.object(run, "heartbeat", side_effect=demote_once):
+            self.assert_refused_with_no_archive(run)
+
+    def test_a_backup_job_without_an_originator_runs_nothing(self) -> None:
+        self.assertIsNotNone(backup_jobs.request_backup(self.db, self.actor.context))
+        self.sql("UPDATE prks.jobs SET created_by = NULL")
+        run = self.claim_backup_job()
+        with self.assertRaises(ValueError):
+            self.lane.backup(run)
+        self.assertEqual(self.runs(), [])
 
     def test_a_backup_requested_while_one_runs_is_not_queued_again(self) -> None:
         first = backup_jobs.request_backup(self.db, self.actor.context)
