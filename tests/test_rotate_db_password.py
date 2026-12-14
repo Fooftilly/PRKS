@@ -205,8 +205,10 @@ class RotateHelperTests(unittest.TestCase):
 # reads its URL file from FAKE_URL_FILE_<SERVICE>.
 # Every call is logged to FAKE_LOG. The password transaction exits with
 # FAKE_ALTER_EXIT; when it succeeds, pg_authid answers the verifier it sent,
-# unless FAKE_VERIFIER_FAIL makes that read fail. FAKE_PGHOSTADDR_<SERVICE>
-# sets PGHOSTADDR in one service's environment.
+# unless FAKE_VERIFIER_FAIL makes that read fail. A VALID UNTIL renewal
+# alone exits with FAKE_RENEW_EXIT and, when it succeeds, the role is no
+# longer FAKE_EXPIRED. FAKE_PGHOSTADDR_<SERVICE> sets PGHOSTADDR in one
+# service's environment.
 FAKE_DOCKER = """#!/usr/bin/env bash
 for arg; do
   case "$arg" in
@@ -245,8 +247,16 @@ for arg; do
         [[ -n "${FAKE_RACE:-}" ]] && echo other > "$FAKE_RACE"
         echo "$FAKE_ITERATIONS"; exit 0
       fi
-      [[ -n "$sql" ]] && { echo "$FAKE_EXPIRED"; exit 0; }
+      if [[ -n "$sql" ]]; then
+        if [[ -e "$FAKE_LOG.renewed" ]]; then echo f; else echo "$FAKE_EXPIRED"; fi
+        exit 0
+      fi
       script="$(cat)"
+      if [[ "$script" == *"ALTER ROLE"* && "$script" != *PASSWORD* ]]; then
+        printf '%s\\n' "$script" >> "$FAKE_LOG.sql"
+        [[ "${FAKE_RENEW_EXIT:-0}" == 0 ]] && : > "$FAKE_LOG.renewed"
+        exit "${FAKE_RENEW_EXIT:-0}"
+      fi
       if [[ "$script" == *"ALTER ROLE"* ]]; then
         printf '%s\\n' "$script" >> "$FAKE_LOG.sql"
         [[ "$FAKE_ALTER_EXIT" == 0 ]] && grep -o "SCRAM-SHA-256[^']*" <<<"$script" > "$FAKE_LOG.stored"
@@ -530,6 +540,61 @@ class RotateRunTests(unittest.TestCase):
         self.assertNotIn("db_password.new", self.secrets())
         self.assertNotIn("database_url.new", self.secrets())
         self.assertEqual(self.password.read_text(encoding="utf-8"), staged)
+
+    def expire_after_the_change(self, *, up_exit: str = "0") -> str:
+        self.env["FAKE_ALTER_EXIT"] = "0"
+        if up_exit == "0":
+            self.env["FAKE_VERIFIER_FAIL"] = "1"
+        self.env["FAKE_UP_EXIT"] = up_exit
+        self.assertNotEqual(self.rotate().returncode, 0)
+        self.env.pop("FAKE_VERIFIER_FAIL", None)
+        self.env["FAKE_UP_EXIT"] = "0"
+        self.env["FAKE_EXPIRED"] = "t"
+        staged = (self.dir / "db_password.new").read_text(encoding="utf-8")
+        done = self.rotate("prks", "--finish")
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("passed after its password changed", done.stderr)
+        self.assertIn("--finish --valid-until TIME", done.stderr)
+        self.assertIn("db_password.new", self.secrets())
+        self.assertIn("database_url.new", self.secrets())
+        self.assertNotIn("VALID UNTIL", self.transactions().split("COMMIT;")[-1])
+        return staged
+
+    def test_finish_renews_a_role_that_expired_after_the_password_change(self) -> None:
+        staged = self.expire_after_the_change()
+        self.assertEqual(self.password.read_text(encoding="utf-8"), "old\n")
+        done = self.rotate("prks", "--finish", "--valid-until", "2030-01-01")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("ALTER ROLE prks VALID UNTIL :'valid_until';", self.transactions())
+        self.assertIn("synchronous_commit", self.transactions().split("ALTER ROLE prks VALID UNTIL")[0].rsplit("BEGIN;", 1)[-1])
+        self.assertIn("valid_until=2030-01-01", self.log.read_text(encoding="utf-8"))
+        self.assertEqual(self.password.read_text(encoding="utf-8"), staged)
+        self.assertNotIn("db_password.new", self.secrets())
+
+    def test_finish_renews_a_role_that_expired_during_an_interrupted_installation(self) -> None:
+        staged = self.expire_after_the_change(up_exit="1")
+        self.assertEqual(self.password.read_text(encoding="utf-8"), staged)
+        done = self.rotate("prks", "--finish", "--valid-until", "infinity")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("ALTER ROLE prks VALID UNTIL :'valid_until';", self.transactions())
+        self.assertEqual(self.log.read_text(encoding="utf-8").count("--force-recreate --no-deps web worker"), 2)
+        self.assertNotIn("db_password.new", self.secrets())
+
+    def test_finish_renews_nothing_the_server_does_not_hold(self) -> None:
+        self.expire_after_the_change()
+        self.env["FAKE_STORED"] = stored_verifier("other")
+        Path(f"{self.log}.stored").unlink()
+        done = self.rotate("prks", "--finish", "--valid-until", "2030-01-01")
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("does not hold the staged password", done.stderr)
+        self.assertNotIn("ALTER ROLE prks VALID UNTIL", self.transactions())
+
+    def test_finish_takes_only_a_validity_and_never_for_postgres(self) -> None:
+        for args in (("prks", "--finish", "--current-password-unknown"),
+                     ("postgres", "--finish", "--valid-until", "2030-01-01")):
+            with self.subTest(args=args):
+                self.assertEqual(self.rotate(*args).returncode, 2)
+        self.assertFalse(self.log.exists())
 
     def test_an_unreadable_verifier_keeps_the_staged_files_and_finish_recovers(self) -> None:
         self.env["FAKE_ALTER_EXIT"] = "0"

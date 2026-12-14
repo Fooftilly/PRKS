@@ -1015,7 +1015,9 @@ class TlsTransportTests(unittest.TestCase):
             context.set_ciphers(ciphers)
             raw = socket.create_connection(("127.0.0.1", self.port), timeout=10)
             with context.wrap_socket(raw, server_hostname="127.0.0.1") as sock:
-                return sock.cipher()[0]
+                negotiated = sock.cipher()
+                assert negotiated is not None
+                return negotiated[0]
 
         self.assertEqual(tls12("ECDHE-RSA-AES128-GCM-SHA256"), "ECDHE-RSA-AES128-GCM-SHA256")
         for refused in ("AES128-GCM-SHA256", "AES256-GCM-SHA384"):
