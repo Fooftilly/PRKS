@@ -515,6 +515,53 @@ class MigrateTests(EmptyDatabaseTestCase):
         as_owner(sql.SQL("GRANT SELECT ON prks.works TO {}").format(role))
         verify_schema(self.runtime_conninfo)
 
+    def test_verify_checks_every_role_the_login_can_switch_to(self) -> None:
+        migrate(self.conninfo)
+        runtime = sql.Identifier(str(conninfo_to_dict(self.runtime_conninfo)["user"]))
+        owner = sql.Identifier(str(conninfo_to_dict(self.conninfo)["user"]))
+        side = f"prks_side_{secrets.token_hex(4)}"
+        self.admin_query(sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(side)).as_string())
+        self.addCleanup(self.admin_query, sql.SQL("DROP ROLE {}").format(sql.Identifier(side)).as_string())
+
+        def as_owner(statement: sql.Composed) -> None:
+            with psycopg.connect(self.conninfo, autocommit=True) as conn:
+                conn.execute(statement)
+
+        as_owner(sql.SQL("GRANT CREATE ON SCHEMA prks TO {}").format(sql.Identifier(side)))
+        self.addCleanup(as_owner, sql.SQL("REVOKE CREATE ON SCHEMA prks FROM {}").format(sql.Identifier(side)))
+        cases = (
+            ("selectable role with CREATE", sql.Identifier(side), "more than data access"),
+            ("selectable owner role", owner, "owns"),
+            ("selectable predefined pg_maintain", sql.Identifier("pg_maintain"), "more than data access"),
+        )
+        for name, granted, message in cases:
+            with self.subTest(name):
+                self.admin_query(sql.SQL("GRANT {} TO {} WITH INHERIT FALSE, SET TRUE").format(
+                    granted, runtime).as_string())
+                try:
+                    error = self.assert_refused("privileged_role", verify_schema, self.runtime_conninfo)
+                    self.assertIn(message, error.message)
+                finally:
+                    self.admin_query(sql.SQL("REVOKE {} FROM {}").format(granted, runtime).as_string())
+        verify_schema(self.runtime_conninfo)
+
+    def test_verify_refuses_a_privileged_login_behind_a_runtime_active_role(self) -> None:
+        migrate(self.conninfo)
+        runtime = str(conninfo_to_dict(self.runtime_conninfo)["user"])
+        login = f"prks_login_{secrets.token_hex(4)}"
+        password = secrets.token_hex(16)
+        self.admin_query(sql.SQL("CREATE ROLE {} LOGIN BYPASSRLS PASSWORD {} IN ROLE {}").format(
+            sql.Identifier(login), sql.Literal(password), sql.Identifier(runtime)).as_string())
+        self.addCleanup(self.admin_query, sql.SQL("DROP ROLE {}").format(sql.Identifier(login)).as_string())
+        switched = make_conninfo(self.runtime_conninfo, user=login, password=password, options=f"-c role={runtime}")
+        with psycopg.connect(switched) as conn:
+            self.assertEqual(conn.execute("SELECT current_user").fetchone(), (runtime,))
+        error = self.assert_refused("privileged_role", verify_schema, switched)
+        self.assertIn("BYPASSRLS", error.message)
+        self.admin_query(sql.SQL("ALTER ROLE {} NOBYPASSRLS").format(sql.Identifier(login)).as_string())
+        error = self.assert_refused("privileged_role", verify_schema, switched)
+        self.assertIn("another role than its login", error.message)
+
     def test_verify_refuses_an_empty_or_partial_database(self) -> None:
         self.assert_refused("not_migrated", verify_schema, self.runtime_conninfo)
         directory = self.schema_copy()

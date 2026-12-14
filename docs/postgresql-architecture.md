@@ -1479,7 +1479,9 @@ authenticated owner of a `ready` instance (§11.4).
     objects in a PRKS schema, write `prks.schema_migrations` (a column
     grant counts), or hold `TRUNCATE`, `REFERENCES`, `TRIGGER` or
     `MAINTAIN` on a PRKS table (predefined roles such as `pg_maintain` and
-    `pg_write_all_data` included). A `--testing` process that applies the
+    `pg_write_all_data` included). Both checks cover the login and every
+    role it reaches by membership, inherited or only by `SET ROLE`, and a
+    session whose active role differs from its login is refused. A `--testing` process that applies the
     schema or resets the instance first proves, read-only, that its owner
     and runtime URLs reach the same running database as two different
     roles: same system identifier and database oid, and an advisory lock
