@@ -9,6 +9,7 @@ from unittest import mock
 
 from backend.db.errors import DatabaseError, DatabaseUnavailableError
 from backend.domain.identity import credentials, members, setup_codes
+from backend.domain.identity import login as login_module
 from backend.domain.identity.authorization import Capability, Refusal
 from backend.domain.identity.library_scope import library_command
 from backend.domain.identity.members import MemberRefused
@@ -425,6 +426,24 @@ class RemoveAndDisableTests(MembersTestCase):
             other.join(30)
         self.assertEqual((self.role(editor), self.role(editor, self.lib_b)), (None, None))
         self.assertEqual(self.device_count(editor), 0)
+
+    def test_a_removal_and_a_sign_in_of_the_member_run_one_at_a_time(self) -> None:
+        editor = self.member("Editor", "editor")
+        original = login_module.create_session
+        removal = threading.Thread(target=lambda: members.remove_member(self.db, self.owner_ctx, editor))
+
+        def wait_then_create(tx: Any, **kwargs: Any) -> Any:
+            # The login holds the user row here; the removal starts and waits on it.
+            removal.start()
+            self.wait_until(lambda: not removal.is_alive() or self.lock_waiters(), "the removal")
+            return original(tx, **kwargs)
+
+        with mock.patch.object(login_module, "create_session", side_effect=wait_then_create):
+            signed_in = self.login("Editor")
+            removal.join(30)
+        self.assertEqual(signed_in.outcome, login_module.LoginOutcome.SUCCEEDED)
+        self.assertIsNone(self.role(editor))
+        self.assertEqual(self.live(editor), 0)
 
     def test_disable_ends_every_session_and_device_and_enable_revives_none(self) -> None:
         editor = self.member("Editor", "editor")

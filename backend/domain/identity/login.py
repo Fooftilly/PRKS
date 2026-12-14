@@ -295,7 +295,12 @@ def _throttled_account(db: Database, login_key: str) -> Optional[str]:
 
 
 def _library_of(tx: Transaction, user_id: str, library_id: Optional[str]) -> Optional[str]:
-    """The Library to sign in to: ``library_id`` if a member, else the only membership."""
+    """The Library to sign in to: ``library_id`` if a member, else the only membership.
+
+    The membership stays locked against removal until the session that
+    references it exists. Membership changes lock a membership before its
+    user, so a login takes this lock before the user row too.
+    """
     with enter_instance_scope(tx, InstanceScope.SESSION):
         return _membership(tx, user_id, library_id)
 
@@ -303,12 +308,13 @@ def _library_of(tx: Transaction, user_id: str, library_id: Optional[str]) -> Opt
 def _membership(tx: Transaction, user_id: str, library_id: Optional[str]) -> Optional[str]:
     if library_id is not None:
         row = tx.execute(
-            "SELECT library_id FROM prks.library_memberships WHERE user_id = %s AND library_id = %s",
+            "SELECT library_id FROM prks.library_memberships WHERE user_id = %s AND library_id = %s FOR KEY SHARE",
             (user_id, library_id),
         ).fetchone()
         return None if row is None else row["library_id"]
     rows = tx.execute(
-        "SELECT library_id FROM prks.library_memberships WHERE user_id = %s LIMIT 2",
+        "SELECT library_id FROM prks.library_memberships WHERE user_id = %s ORDER BY library_id LIMIT 2"
+        " FOR KEY SHARE",
         (user_id,),
     ).fetchall()
     return rows[0]["library_id"] if len(rows) == 1 else None
@@ -337,6 +343,7 @@ def _succeed(
     library_id: Optional[str],
     lifetime: SessionLifetime,
 ) -> Union[LoginResult, _HashChanged]:
+    library = _library_of(tx, account.user_id, library_id)
     current = tx.execute(
         "SELECT password_hash FROM prks.users WHERE id = %s AND disabled_at IS NULL FOR UPDATE",
         (account.user_id,),
@@ -348,7 +355,6 @@ def _succeed(
         # A concurrent login rehashed it, or the password was changed: the
         # caller checks the password against the new hash, outside this lock.
         return _HashChanged(current["password_hash"])
-    library = _library_of(tx, account.user_id, library_id)
     if library is None:
         # No session, so nothing a correct password earns: the count stays,
         # no device token is issued, and callers see invalid_credentials.
