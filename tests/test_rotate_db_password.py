@@ -158,7 +158,9 @@ class RotateHelperTests(unittest.TestCase):
 FAKE_DOCKER = """#!/usr/bin/env bash
 for arg; do
   case "$arg" in
-    config) [[ " $* " == *" --images "* ]] && { echo isolated; exit 0; }; printf '%s' "$FAKE_CONFIG"; exit 0 ;;
+    config) printf '%s' "$FAKE_CONFIG"; exit 0 ;;
+    ps) echo web-container; exit 0 ;;
+    inspect) echo isolated; exit 0 ;;
     up) echo "up $*" >> "$FAKE_LOG"; exit "${FAKE_UP_EXIT:-0}" ;;
     run)
       while [[ "$1" != -I ]]; do service="$1"; shift; done
