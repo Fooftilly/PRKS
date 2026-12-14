@@ -8,7 +8,7 @@ from typing import Any
 from unittest import mock
 
 from backend.db.errors import DatabaseUnavailableError
-from backend.domain.identity import credentials, sessions
+from backend.domain.identity import sessions
 from backend.domain.identity.login_limiter import LoginLimits
 from backend.runtime.security_events import LOGGER_NAME
 from tests.pg.http_fixtures import HttpAuthTestCase
@@ -151,12 +151,6 @@ class SecurityEventWiringTests(HttpAuthTestCase):
         self.events.lines.clear()
         self.assertEqual(self.add_tag(cookies, epoch=self.library_epoch() + 1).status, 409)
         self.assertEqual(self.taken("access.refused"), [])
-
-    def test_operator_reset_names_its_target(self) -> None:
-        self.assertIsNotNone(credentials.reset_password(self.db, "Owner", NEW, hasher=self.hasher))
-        self.assert_one("auth.password_reset", outcome="success", target=self.owner)
-        self.assertIsNone(credentials.reset_password(self.db, "Nobody", NEW, hasher=self.hasher))
-        self.assert_one("auth.password_reset", outcome="failure", reason="no_account")
 
     def test_revoke_session_reports_whose_session_ended(self) -> None:
         cookies = self.session_cookie()

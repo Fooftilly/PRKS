@@ -3,7 +3,7 @@
 Every path that sets a password gets a :class:`NewPassword` from
 :func:`check_new_password` and hashes it with :func:`hash_new_password`:
 browser setup, ``admin bootstrap complete``, the signed-in password change
-and ``admin reset-password``. ``tests/test_password_policy.py`` fails when
+and a one-time setup or reset code. ``tests/test_password_policy.py`` fails when
 any other call hashes a password.
 
 Verifying a password (sign-in, the current password of a change) never

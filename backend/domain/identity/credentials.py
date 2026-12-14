@@ -1,11 +1,12 @@
-"""Password change and reset, and ending one's own sessions (#1781, #1783; ``docs/login-security.md``).
+"""Password change, and ending one's own and members' sessions (#1781, #1783; ``docs/login-security.md``).
 
-Both set a new password through :func:`password_policy.check_new_password`
+A change sets the new password through :func:`password_policy.check_new_password`
 and :func:`_replace`, which in one transaction writes the hash and ends
 every way back in with the old password: every session of the user is
 revoked, every login device is forgotten and the account's limiter rows
-are deleted. Both refuse the password the account already has
-(``password_unchanged``), so a success always ends the old credential.
+are deleted. It refuses the password the account already has
+(``password_unchanged``), so a success always ends the old credential. A
+forgotten password is reset with a one-time code (:mod:`setup_codes`).
 
 - :func:`change_password` is ``POST /api/account/password``. The signed-in
   user gives the current password; the attempt is counted under the
@@ -23,9 +24,6 @@ are deleted. Both refuse the password the account already has
   lists and, after proving the current password the same way, ends one or
   every session of a member in the owner's Library. The owner's own session
   is never ended there.
-- :func:`reset_password` is ``prks admin reset-password``: the host
-  operator's recovery for a forgotten password. It needs no old password.
-  It still works when the stored hash is not usable.
 
 Nothing here logs; no result, exception or ``repr`` carries a password,
 hash or token.
@@ -69,7 +67,6 @@ SELECT u.id, u.login_name, u.login_key, u.display_name, u.password_hash,
   LEFT JOIN prks.libraries l ON l.id = m.library_id
  WHERE u.disabled_at IS NULL AND """
 _BY_ID_SQL = _ACCOUNT_SELECT + "u.id = %s GROUP BY u.id"
-_BY_LOGIN_SQL = _ACCOUNT_SELECT + "u.login_key = prks.identity_key(%s) GROUP BY u.id"
 
 
 @dataclass(frozen=True)
@@ -80,11 +77,8 @@ class _Account:
     context: tuple[str, ...]
 
 
-def _account(tx: Transaction, *, user_id: Optional[str] = None, login_name: Optional[str] = None) -> Optional[_Account]:
-    if user_id is not None:
-        row = tx.execute(_BY_ID_SQL, (user_id,)).fetchone()
-    else:
-        row = tx.execute(_BY_LOGIN_SQL, (login_name,)).fetchone()
+def _account(tx: Transaction, user_id: str) -> Optional[_Account]:
+    row = tx.execute(_BY_ID_SQL, (user_id,)).fetchone()
     if row is None:
         return None
     context = password_policy.context_words(row["login_name"], row["display_name"], *row["library_names"])
@@ -192,7 +186,7 @@ def _reauthenticate(
 
     def read(tx: Transaction) -> Optional[_Account]:
         with enter_instance_scope(tx, InstanceScope.SESSION):
-            return _account(tx, user_id=session.user_id)
+            return _account(tx, session.user_id)
 
     try:
         account = db.query(read)
@@ -295,71 +289,6 @@ def _is_current(stored: Optional[str], password: password_policy.NewPassword, ha
         return passwords.verify_password(stored, password.text, hasher=hasher)
     except passwords.PasswordHashInvalid:
         return False
-
-
-def reset_context(db: Database, login_name: str) -> Optional[tuple[str, ...]]:
-    """The context words of the enabled account named ``login_name``; ``None`` when there is none."""
-
-    def read(tx: Transaction) -> Optional[_Account]:
-        with enter_instance_scope(tx, InstanceScope.IDENTITY_ADMIN):
-            return _account(tx, login_name=login_name)
-
-    account = db.query(read)
-    return None if account is None else account.context
-
-
-def reset_password(
-    db: Database, login_name: str, new_password: str, *, hasher: Optional[PasswordHasher] = None
-) -> Optional[int]:
-    """Set the password of the enabled account ``login_name`` (operator recovery).
-
-    Returns ``None`` when no enabled account has that login, otherwise the
-    number of sessions it ended. Raises :class:`PasswordRefused`.
-    """
-    try:
-        done = _reset_password(db, login_name, new_password, hasher=hasher or passwords.default_hasher())
-    except PasswordRefused as exc:
-        security_events.record(Event.PASSWORD_RESET, Outcome.REFUSED, reason=exc.reason)
-        raise
-    except DatabaseError:
-        security_events.record(Event.PASSWORD_RESET, Outcome.FAILURE, reason="unavailable")
-        raise
-    if done is None:
-        security_events.record(Event.PASSWORD_RESET, Outcome.FAILURE, reason="no_account")
-        return None
-    user_id, ended = done
-    security_events.record(Event.PASSWORD_RESET, Outcome.SUCCESS, target=user_id)
-    return ended
-
-
-def _reset_password(
-    db: Database, login_name: str, new_password: str, *, hasher: PasswordHasher
-) -> Optional[tuple[str, int]]:
-    context = reset_context(db, login_name)
-    if context is None:
-        return None
-    accepted = password_policy.check_new_password(new_password, context=context)
-    new_hash = password_policy.hash_new_password(accepted, hasher=hasher)
-
-    def write(tx: Transaction) -> Optional[tuple[str, int]]:
-        with enter_instance_scope(tx, InstanceScope.IDENTITY_ADMIN):
-            account = _account(tx, login_name=login_name)
-            if account is None:
-                return None
-            if _is_current(account.password_hash, accepted, hasher):
-                raise PasswordRefused(password_policy.UNCHANGED)
-            _lock_sessions(tx, account.user_id)
-            ended = tx.execute(
-                "SELECT count(*) AS n FROM prks.sessions "
-                "WHERE user_id = %s AND revoked_at IS NULL AND expires_at > now()",
-                (account.user_id,),
-            ).fetchone()
-            if not _lock_account(tx, account, expected_hash=account.password_hash):
-                return None
-            _replace(tx, account, new_hash)
-            return account.user_id, int(ended["n"]) if ended else 0
-
-    return db.command(write)
 
 
 class EndOutcome(Enum):

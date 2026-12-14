@@ -9,8 +9,8 @@ process signs requests in (PG-C2 #641): `PRKS_AUTH` chooses how (see
 ## Password policy
 
 One policy applies to every new password: browser setup, `admin bootstrap
-complete`, a password change and `admin reset-password`
-(`backend/domain/identity/password_policy.py`). A password set before this
+complete`, a password change and a one-time code spent at
+`POST /api/account/setup` (`backend/domain/identity/password_policy.py`). A password set before this
 policy still signs in; the policy applies only when a password is set.
 
 A new password MUST:
@@ -84,22 +84,28 @@ refused new one (400 `password_refused`) changes nothing. When two changes
 race, the first to commit wins and the other gets 409 `password_changed`
 without any write.
 
-**Reset (forgotten password).** PRKS sends no e-mail. The host operator
-resets a password on the host:
+**Reset (forgotten password).** PRKS sends no e-mail yet. The person gets
+a one-time code (72 h, single use; a new code replaces the earlier one)
+and chooses the new password with it on the sign-in page (**Set a
+password with a code**). Two people can issue a code: the Library owner in
+Settings > Members, for an account that belongs to that Library alone
+("Accounts and members"), and the host operator, for any enabled account:
 
 ```bash
 python -m backend.domain.identity.admin reset-password <login> --root /path/to/data-root
 ```
 
-It asks for the new password twice on a terminal, or reads it from an
-owner-only file (`--password-file`). It refuses a password the policy
-refuses, the account's current password, an unknown login and a disabled
-account. A stored hash that is not usable never blocks a reset. Like `unlock-login`, it
-first checks that the database is the one paired with that data root. On
-success it ends every session and login device of the account and clears
-its `acct:` and `reauth:` counts, then prints how many sessions it ended. Access to the
-host is the proof of identity; once MFA exists (#1782) a reset MUST NOT
-remove an enrolled factor.
+The command prints the code once and refuses an unknown login and a
+disabled account. Like `unlock-login`, it first checks that the database
+is the one paired with that data root. Issuing a code changes nothing
+else: the current password, sessions and login devices stay valid, so a
+code never locks anyone out. For a suspected compromise, also run
+`end-sessions`. Spending the code writes the new password (the policy
+applies), ends every session and login device of the account and clears
+its `acct:` and `reauth:` counts. The code is not a password and no
+session starts on it. Access to the host is the operator's proof of
+identity; once MFA exists (#1782) a reset MUST NOT remove an enrolled
+factor.
 
 ## Attempt limits
 

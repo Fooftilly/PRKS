@@ -100,7 +100,6 @@ class Event(Enum):
     SIGN_IN = "auth.sign_in"
     SIGN_OUT = "auth.sign_out"
     PASSWORD_CHANGE = "auth.password_change"
-    PASSWORD_RESET = "auth.password_reset"
     SESSIONS_END = "auth.sessions_end"
     LOGIN_UNLOCK = "auth.login_unlock"
     PASSWORD_SETUP = "auth.password_setup"

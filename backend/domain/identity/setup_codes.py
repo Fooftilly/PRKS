@@ -121,8 +121,9 @@ SELECT u.id, u.login_name, u.login_key, u.display_name,
  GROUP BY u.id
 """
 
-# The code row is locked after the account's sessions, as every session
-# writer locks them, then the user row; the clock is read after both waits.
+# The account's sessions first, as every session writer locks them, then the
+# user row, then the code row, the order of every member command; the clock
+# is read after the waits.
 _LOCK_CODE_SQL = "SELECT expires_at FROM prks.password_setup_codes WHERE user_id = %s AND token_sha256 = %s FOR UPDATE"
 _LOCK_USER_SQL = "SELECT 1 FROM prks.users WHERE id = %s AND disabled_at IS NULL FOR UPDATE"
 
@@ -181,8 +182,10 @@ def _set_password(
     def write(tx: Transaction) -> SetOutcome:
         with enter_instance_scope(tx, InstanceScope.SESSION):
             lock_unrevoked_sessions(tx, holder.user_id)
+            if tx.execute(_LOCK_USER_SQL, (holder.user_id,)).fetchone() is None:
+                return SetOutcome.CODE_INVALID
             locked = tx.execute(_LOCK_CODE_SQL, (holder.user_id, code.digest)).fetchone()
-            if locked is None or tx.execute(_LOCK_USER_SQL, (holder.user_id,)).fetchone() is None:
+            if locked is None:
                 return SetOutcome.CODE_INVALID
             live = tx.execute("SELECT %s > clock_timestamp() AS live", (locked["expires_at"],)).fetchone()
             if live is None or not live["live"]:

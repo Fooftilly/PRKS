@@ -46,7 +46,8 @@ is refused, and one that holds its locks makes the change wait for it.
 
 **Lock order.** Every command locks the Library row (``FOR NO KEY UPDATE``)
 first, then the target account's unrevoked sessions in id order, then its
-membership rows, then its user row. The Library row lock makes membership
+membership rows, then its user row, then its password code row, the order
+a code spend takes (:mod:`setup_codes`). The Library row lock makes membership
 changes of one Library run one at a time: two owners demoting each other
 never deadlock, and the last-owner count cannot race. Content commands share
 the Library row, so they wait only for this short transaction.
@@ -428,6 +429,7 @@ def set_disabled(db: Database, ctx: RequestContext, user_id: str, disabled: bool
 
 # --- the host operator (``prks admin``) ---------------------------------------------------
 
+_LOCK_USER_SQL: LiteralString = "SELECT disabled_at IS NOT NULL AS disabled FROM prks.users WHERE id = %s FOR UPDATE"
 _IS_MEMBER_SQL: LiteralString = "SELECT 1 FROM prks.library_memberships WHERE library_id = %s AND user_id = %s"
 _ACCOUNT_SQL: LiteralString = "SELECT id FROM prks.users WHERE login_key = prks.identity_key(%s)"
 _OWNED_SQL: LiteralString = (
@@ -450,7 +452,7 @@ def _library(tx: Transaction, library_id: str) -> None:
 
 
 def _operator(db: Database, event: Event, fn: Callable[[Transaction], tuple[Optional[str], Any]],
-              *, library_id: Optional[str] = None) -> Any:
+              *, library_id: Optional[str] = None, reason: Optional[str] = None) -> Any:
     target: list[Optional[str]] = [None]
 
     def run(tx: Transaction) -> Any:
@@ -463,7 +465,7 @@ def _operator(db: Database, event: Event, fn: Callable[[Transaction], tuple[Opti
     except MemberRefused as exc:
         security_events.record(event, Outcome.REFUSED, reason=exc.code, library=library_id)
         raise
-    security_events.record(event, Outcome.SUCCESS, target=target[0], library=library_id)
+    security_events.record(event, Outcome.SUCCESS, reason=reason, target=target[0], library=library_id)
     return result
 
 
@@ -476,7 +478,7 @@ def operator_add_member(db: Database, login: str, library_id: str, role: str) ->
         user_id = _account_id(tx, login)
         if tx.execute(_IS_MEMBER_SQL, (library_id, user_id)).fetchone() is not None:
             return user_id, False
-        # The code row before the membership's key lock on the user row: the order a code spend takes.
+        tx.execute(_LOCK_USER_SQL, (user_id,))
         setup_codes.revoke(tx.execute, user_id)
         added = tx.execute(
             "INSERT INTO prks.library_memberships (library_id, user_id, role) VALUES (%s, %s, %s) "
@@ -508,6 +510,20 @@ def operator_remove_member(db: Database, login: str, library_id: str) -> None:
         return user_id, None
 
     _operator(db, Event.MEMBER_REMOVE, run, library_id=library_id)
+
+
+def operator_issue_code(db: Database, login: str) -> IssuedCode:
+    """``prks admin reset-password``: a one-time code with which the account's holder chooses a new password."""
+
+    def run(tx: Transaction) -> tuple[Optional[str], IssuedCode]:
+        user_id = _account_id(tx, login)
+        tx.execute(_LOCK_SESSIONS_SQL, (user_id,))
+        row = tx.execute(_LOCK_USER_SQL, (user_id,)).fetchone()
+        if row is not None and row["disabled"]:
+            raise _refused(ACCOUNT_DISABLED)
+        return user_id, setup_codes.issue(tx.execute, user_id)
+
+    return _operator(db, Event.SETUP_CODE_ISSUE, run, reason="operator")
 
 
 def operator_set_disabled(db: Database, login: str, disabled: bool) -> bool:

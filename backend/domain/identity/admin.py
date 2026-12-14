@@ -11,11 +11,13 @@ are left alone. An unknown login is refused. Like every data-changing
 command it first runs the start check and bump against the bound data root
 (§11.1) and refuses a database that is not paired with it.
 
-``reset-password LOGIN --root ROOT [--password-file FILE]`` is the host
-operator's recovery for a forgotten password: it reads the new password
-(the file, else a hidden prompt typed twice), checks it against the password
-policy, stores it and ends every session and login device of the account
-(:func:`credentials.reset_password`). An unknown or disabled login is refused.
+``reset-password LOGIN --root ROOT`` is the host operator's recovery for a
+forgotten password: it prints a one-time code (72 h, single use) that
+replaces any earlier one (:func:`members.operator_issue_code`). The operator
+hands it over; only its holder chooses the new password, on the sign-in
+page. The current password, sessions and login devices stay valid until
+the code is spent; ``end-sessions`` signs the account out at once. An
+unknown or disabled login is refused.
 
 ``end-sessions (LOGIN | --all) --root ROOT`` signs out every browser of one
 account, or of every account, at once: a lost or shared device, or a
@@ -97,7 +99,6 @@ from backend.db.errors import DatabaseConfigError, DatabaseError
 from backend.db.migrate import MigrationError, verify_schema
 from backend.domain.identity import (
     bootstrap_tokens,
-    credentials,
     login_limiter,
     password_policy,
     passwords,
@@ -106,6 +107,7 @@ from backend.domain.identity import (
 )
 from backend.domain.identity.bootstrap_tokens import BootstrapToken
 from backend.domain.identity.errors import RootPairingRefused
+from backend.domain.identity.setup_codes import IssuedCode
 from backend.domain.text_identity import UnsupportedTextError, identity_key
 from backend.runtime import security_events
 from backend.runtime.security_events import Event, Outcome
@@ -174,11 +176,10 @@ def _parser() -> argparse.ArgumentParser:
     unlock.add_argument("--testing", action="store_true", help="a disposable testing instance")
 
     reset = commands.add_parser(
-        "reset-password", help="set a new password for one account and end all of its sessions"
+        "reset-password", help="print a one-time code with which the account's holder chooses a new password"
     )
     reset.add_argument("login", help="the account's login name")
     reset.add_argument("--root", required=True, help="the bound PRKS data root")
-    reset.add_argument("--password-file", help="owner-only file holding the new password")
     reset.add_argument("--testing", action="store_true", help="a disposable testing instance")
 
     end = commands.add_parser("end-sessions", help="sign out every browser of one account, or of all")
@@ -668,17 +669,17 @@ def _unlock_login(args: argparse.Namespace, db: Database, io: _Io) -> int:
 
 
 def _reset_password(args: argparse.Namespace, db: Database, io: _Io) -> int:
-    try:
-        identity_key(args.login)
-    except UnsupportedTextError:  # no stored login holds such text
-        io.refuse("No enabled account has that login.")
-        return EXIT_REFUSED
-    password = _new_password(args, io, "New password")
-    ended: list[Optional[int]] = []
+    from backend.domain.identity import members
+
+    issued: list[IssuedCode] = []
 
     def reset() -> int:
         try:
-            ended.append(credentials.reset_password(db, args.login, password))
+            issued.append(members.operator_issue_code(db, args.login))
+        except members.MemberRefused as exc:
+            io.refuse("The account is disabled; enable it first." if exc.code == members.ACCOUNT_DISABLED
+                      else "No account has that login.")
+            return EXIT_REFUSED
         except DatabaseError:
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
@@ -694,10 +695,11 @@ def _reset_password(args: argparse.Namespace, db: Database, io: _Io) -> int:
         raise
     if code != EXIT_OK:
         return code
-    if ended[0] is None:
-        io.refuse("No enabled account has that login.")
-        return EXIT_REFUSED
-    io.say(f"Set the new password and signed out {_sessions(ended[0])}.")
+    done = issued[0]
+    io.say(f"One-time code: {done.code.reveal()}")
+    io.say(f"It works once, until {done.expires_at.isoformat(timespec='minutes')}. Give it to the account's holder: "
+           "they choose the new password on the sign-in page (Set a password with a code). Until then the "
+           "current password and sessions stay valid; end-sessions signs the account out now.")
     return EXIT_OK
 
 
