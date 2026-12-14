@@ -498,7 +498,7 @@
             "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "503": {
-            "description": "The database is unavailable (unavailable).",
+            "description": "The database is unavailable (unavailable), or the server is still in first-run setup (setup_pending).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4488,7 +4488,7 @@
             }
           },
           "400": {
-            "description": "A field is missing or refused (invalid_request, with field). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "A field is missing or refused (invalid_request, with field), or the PRKS-Request-Key header is not one UUID (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4610,7 +4610,7 @@
             }
           },
           "409": {
-            "description": "It would leave the Library without an enabled owner (last_owner). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "It would leave the Library without an enabled owner who has a password (last_owner). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4715,7 +4715,7 @@
             }
           },
           "409": {
-            "description": "It would leave the Library without an enabled owner (last_owner), or a loopback-owner testing instance grants no other owner (one_owner). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "It would leave the Library without an enabled owner who has a password (last_owner), or a loopback-owner testing instance grants no other owner (one_owner). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4814,7 +4814,7 @@
             }
           },
           "409": {
-            "description": "It is your own account (own_account), it would leave the Library without an enabled owner (last_owner), or it belongs to another Library too (account_shared). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "It is your own account (own_account), it would leave the Library without an enabled owner who has a password (last_owner), or it belongs to another Library too (account_shared). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5001,7 +5001,21 @@
             }
           },
           "400": {
-            "$ref": "#/components/responses/EpochRequired"
+            "description": "The PRKS-Request-Key header is not one UUID (invalid_request). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MemberRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/NotAuthenticated"

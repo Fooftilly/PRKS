@@ -105,7 +105,7 @@ IDENTITY_ROUTES = (
          403: error("The code is unknown, used, replaced or expired, or the account is disabled "
                     "(setup_code_invalid); or the Origin is not allowed (origin_not_allowed)."),
          404: error("The server acts as its owner without sign-in (loopback-owner mode)."),
-         503: _UNAVAILABLE},
+         503: _SIGN_IN_UNAVAILABLE},
         request=body(PasswordSetupRequest), session="none",
         description="A used code refuses a repeat.")),
     route("POST", "/api/account/password", _answered_by_admission, outcome=Outcome.IDEMPOTENT,

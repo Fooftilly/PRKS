@@ -146,6 +146,8 @@ def enable(req: Request) -> Response:
 _TAG = "members"
 _OWNER = "Needs the Library owner."
 _400 = error("A field is missing or refused (invalid_request, with field).", MemberRefusal)
+_400_KEYED = error("A field is missing or refused (invalid_request, with field), or the PRKS-Request-Key header "
+                   "is not one UUID (invalid_request).", MemberRefusal)
 _404 = error("No member of this Library has that id (not_found).", MemberRefusal)
 
 
@@ -161,7 +163,7 @@ ROUTES = (
         "createMember", "Create an account in this Library", _TAG,
         {201: ok(MemberCreated, "Created, without a password; the setup code is shown once."),
          200: ok(MemberAnswer, "The same request key and body again: the member, without a code; nothing changed."),
-         400: _400,
+         400: _400_KEYED,
          409: _409("Another account has that login (login_taken), a loopback-owner testing instance grants no "
                    "other owner (one_owner), or the request key was used for another request (REQUEST_KEY_REUSED) "
                    "or closed (REQUEST_CLOSED).")},
@@ -171,19 +173,20 @@ ROUTES = (
         "setMemberRole", "Change a member's role", _TAG,
         {200: ok(MemberAnswer, "The member now; a lower role ended their sessions in this Library."),
          400: _400, 404: _404,
-         409: _409("It would leave the Library without an enabled owner (last_owner), or a loopback-owner "
-                   "testing instance grants no other owner (one_owner).")},
+         409: _409("It would leave the Library without an enabled owner who has a password (last_owner), "
+                   "or a loopback-owner testing instance grants no other owner (one_owner).")},
         request=body(SetRoleRequest), description=_OWNER)),
     route("DELETE", _ONE, remove, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "removeMember", "Remove a member from this Library", _TAG,
         {200: ok(MemberRemoved, "Removed; their sessions in this Library ended."),
          404: _404,
-         409: _409("It would leave the Library without an enabled owner (last_owner).")},
+         409: _409("It would leave the Library without an enabled owner who has a password (last_owner).")},
         description=_OWNER)),
     route("POST", _ONE + "/setup-code", setup_code, Body.NONE, outcome=Outcome.KEYED, contract=Operation(
         "newMemberSetupCode", "Replace a member's setup code", _TAG,
         {201: ok(SetupCodeIssued, "A new code; the earlier one no longer works."),
          200: ok(SetupCodeAnswer, "The same request key again: the expiry, without a code; nothing changed."),
+         400: error("The PRKS-Request-Key header is not one UUID (invalid_request).", MemberRefusal),
          404: _404,
          409: _409("The account has a password (account_has_password), is disabled (account_disabled) or "
                    "belongs to another Library too (account_shared); or the request key was used for another "
@@ -194,7 +197,7 @@ ROUTES = (
         {200: ok(MemberAnswer, "Disabled: every session and login device of the account ended."),
          404: _404,
          409: _409("It is your own account (own_account), it would leave the Library without an enabled "
-                   "owner (last_owner), or it belongs to another Library too (account_shared).")},
+                   "owner who has a password (last_owner), or it belongs to another Library too (account_shared).")},
         description=_OWNER)),
     route("POST", _ONE + "/enable", enable, Body.NONE, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "enableMember", "Re-enable a member's account", _TAG,
