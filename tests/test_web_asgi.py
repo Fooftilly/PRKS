@@ -10,6 +10,7 @@ import contextlib
 import http.client
 import logging
 import os
+import shutil
 import socket
 import ssl
 import sys
@@ -38,7 +39,13 @@ from backend.web.settings import (  # noqa: E402
     HttpServerSettings,
     HttpSettingsError,
 )
-from tests.tls_certificate import client_context, encrypted_key, temporary_pair  # noqa: E402
+from tests.tls_certificate import (  # noqa: E402
+    ca_signed_chain,
+    client_context,
+    encrypted_key,
+    rsa_self_signed,
+    temporary_pair,
+)
 
 
 def _app(**fields):
@@ -82,6 +89,27 @@ class HttpSettingsTests(unittest.TestCase):
         self.assertEqual((got.tls, got.tls_cert_file, got.tls_key_file), (True, cert, key))
         self.assertFalse(HttpServerSettings.from_env({}).tls)
         self.assertFalse(HttpServerSettings.from_env({ENV_TLS_CERT_FILE: " ", ENV_TLS_KEY_FILE: ""}).tls)
+
+    def test_a_certificate_key_below_128_bits_refuses_to_start(self):
+        directory = tempfile.mkdtemp(prefix="prks-tls-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        weak = rsa_self_signed(directory, 2048)
+        weak_leaf_strong_ca = ca_signed_chain(directory, "rsa:4096", "rsa:2048")
+        for cert, key in (weak, weak_leaf_strong_ca):
+            with self.subTest(cert=os.path.basename(cert)), self.assertRaises(HttpSettingsError) as caught:
+                HttpServerSettings.from_env({ENV_TLS_CERT_FILE: cert, ENV_TLS_KEY_FILE: key})
+            self.assertIn(ENV_TLS_CERT_FILE, caught.exception.message)
+            self.assertIn("3072", caught.exception.message)
+            self.assertNotIn(directory, caught.exception.message)
+
+    def test_a_strong_leaf_is_accepted_whatever_its_ca_key(self):
+        # Public CAs still sign from 2048-bit RSA intermediates.
+        directory = tempfile.mkdtemp(prefix="prks-tls-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        for cert, key in (rsa_self_signed(directory, 3072), ca_signed_chain(directory, "rsa:2048", "ec")):
+            with self.subTest(cert=os.path.basename(cert)):
+                got = HttpServerSettings.from_env({ENV_TLS_CERT_FILE: cert, ENV_TLS_KEY_FILE: key})
+                self.assertEqual((got.tls_cert_file, got.tls_key_file), (cert, key))
 
     def test_unusable_tls_settings_refuse_and_name_the_variable(self):
         cert, key = temporary_pair(self)
@@ -911,6 +939,30 @@ class TlsTransportTests(unittest.TestCase):
             self.assertEqual(peer["subject"], ((("commonName", "127.0.0.1"),),))
         finally:
             conn.close()
+
+    def test_only_tls_1_2_and_1_3_with_forward_secret_aead_suites_are_served(self):
+        def handshake(context):
+            raw = socket.create_connection(("127.0.0.1", self.port), timeout=10)
+            with context.wrap_socket(raw, server_hostname="127.0.0.1") as sock:
+                return sock.version(), sock.cipher()[0]
+
+        modern = client_context(self.cert)
+        version, _ = handshake(modern)
+        self.assertEqual(version, "TLSv1.3")
+
+        tls12 = client_context(self.cert)
+        tls12.maximum_version = ssl.TLSVersion.TLSv1_2
+        version, cipher = handshake(tls12)
+        self.assertEqual(version, "TLSv1.2")
+        self.assertTrue(cipher.startswith("ECDHE-"), cipher)
+        self.assertTrue("GCM" in cipher or "CHACHA20" in cipher, cipher)
+
+        for refused in ("ECDHE-ECDSA-AES128-SHA256", "ECDHE-ECDSA-AES256-SHA384", "ECDHE-ECDSA-AES128-SHA"):
+            context = client_context(self.cert)
+            context.maximum_version = ssl.TLSVersion.TLSv1_2
+            context.set_ciphers(refused)
+            with self.subTest(cipher=refused), self.assertRaises(ssl.SSLError):
+                handshake(context)
 
     def test_plain_http_to_the_tls_port_is_not_served(self):
         with socket.create_connection(("127.0.0.1", self.port), timeout=10) as sock:

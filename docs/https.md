@@ -11,6 +11,11 @@ PRKS can be reached over HTTPS in two ways:
   manage (an internal CA, or one your router or `mkcert` issues). PRKS does
   not obtain or renew certificates.
 
+An instance reachable from the internet MUST present a certificate from a
+publicly trusted CA, such as the one Caddy obtains. An instance reached only
+on a private network or a VPN MAY use an internal CA whose root its users
+install (`mkcert`, a router, an organisation CA).
+
 Password sign-in requires one of these two, or a direct run bound to a
 loopback address with no proxy (`docs/login-security.md`, "HTTPS is required
 beyond loopback"). PRKS refuses to start otherwise, and Docker Compose always
@@ -29,6 +34,15 @@ They must be set together. At start PRKS loads the pair once; a missing,
 unreadable or mismatched file, a file that is not PEM, or only one of the two
 variables refuses to start (exit status 2). The error names the variable, never
 the path or the file's contents.
+
+The server certificate's key MUST give at least 128-bit security: an EC key of
+256 bits or more (P-256) or an RSA key of 3072 bits or more. A weaker key, such
+as RSA 2048 (the `mkcert` default without `-ecdsa`), refuses to start. Only the
+server certificate is checked, not the intermediates after it.
+
+PRKS speaks TLS 1.2 and TLS 1.3 only. TLS 1.3 uses its standard suites. TLS 1.2
+offers only ECDHE key exchange with AES-GCM or ChaCha20-Poly1305, so every
+connection has forward secrecy. The server picks the suite in its own order.
 
 With TLS on, PRKS treats the site as HTTPS:
 

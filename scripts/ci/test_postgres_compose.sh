@@ -7,8 +7,9 @@
 # stack, database copies refused after the original moved on (by migrate, web
 # and worker), a simulated migrate killed between its database bump and its
 # marker write (set with psql: no fault hooks in the image), and a recreated
-# database volume that bootstrap refuses. web serves HTTPS from a disposable
-# certificate, as Compose requires; without one it refuses to start.
+# database volume that bootstrap refuses; a runtime password rotation and a
+# verify-full connection to a disposable TLS database. web serves HTTPS from a
+# disposable certificate, as Compose requires; without one it refuses to start.
 #
 # Environment: PRKS_COMPOSE_SKIP_BUILD=1 reuses an existing prks:latest;
 # PRKS_COMPOSE_EXTRA_FILE adds one more Compose file (a local image override).
@@ -332,6 +333,78 @@ refuses_stale web prks_before_bump serve --host 0.0.0.0
 "${compose[@]}" up --detach --no-deps web
 wait_settled 17
 pass "a copy taken before the interrupted bump is refused by migrate, worker and web"
+
+# --- rotating the runtime password (docs/wiki/Configuration-and-Operations.md) ----
+
+old_password="$password"
+password="$(openssl rand -hex 32)"
+"${compose[@]}" exec -T db sh -eu -c '
+  PGPASSWORD="$(cat /run/secrets/prks_db_admin_password)"
+  export PGPASSWORD
+  exec psql --no-psqlrc -v ON_ERROR_STOP=1 --username postgres --dbname prks --host db \
+    --set=password="$1"
+' sh "$password" >/dev/null <<'SQL'
+ALTER ROLE prks PASSWORD :'password';
+SQL
+printf '%s\n' "$password" > "$temp/db_password"
+printf 'postgresql://prks:%s@db:5432/prks\n' "$password" > "$temp/database_url"
+"${compose[@]}" up --detach --force-recreate --no-deps web worker
+# web and worker each start with the new password and bump once.
+wait_settled 19
+[[ "$(as_runtime "SELECT current_user")" == prks ]] || fail "the new runtime password does not sign in"
+if refusal=$("${compose[@]}" exec -T db sh -c '
+  PGPASSWORD="$1" exec psql --no-psqlrc --set VERBOSITY=sqlstate --username prks --dbname prks --host db \
+    --command "SELECT 1"' sh "$old_password" 2>&1); then
+  fail "the old runtime password still signs in"
+fi
+[[ "$refusal" == *28P01* ]] || fail "the old runtime password failed for another reason: $refusal"
+pass "rotating the runtime password: web and worker use the new one; the old one is refused"
+
+# --- a verifying database connection: sslmode=verify-full -------------------------
+
+# A disposable server certificate for the service name, and a CA that did not sign it.
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj "/CN=db" \
+  -addext "subjectAltName=DNS:db" -keyout "$temp/db-key.pem" -out "$temp/db-cert.pem" 2>/dev/null
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj "/CN=other" \
+  -keyout "$temp/other-key.pem" -out "$temp/other-ca.pem" 2>/dev/null
+for name in key cert; do
+  "${compose[@]}" exec -T -u postgres db sh -c 'umask 077; cat > "$PGDATA/prks-test-server.$1"' sh "$name" \
+    < "$temp/db-$name.pem"
+done
+query "ALTER SYSTEM SET ssl_cert_file = 'prks-test-server.cert'" >/dev/null
+query "ALTER SYSTEM SET ssl_key_file = 'prks-test-server.key'" >/dev/null
+query "ALTER SYSTEM SET ssl = on" >/dev/null
+query "SELECT pg_reload_conf()" >/dev/null
+ssl_on() { [[ "$(query "SHOW ssl")" == on ]]; }
+wait_for 30 "the database to serve TLS" ssl_on
+for name in db-cert other-ca; do
+  "${compose[@]}" exec -T web sh -c 'cat > "/tmp/$1.pem"' sh "$name" < "$temp/$name.pem"
+done
+verify=$("${compose[@]}" exec -T web python -c '
+import socket
+import psycopg
+from psycopg.conninfo import make_conninfo
+from backend.db.config import load_database_config
+
+base = load_database_config(role="web").conninfo
+
+def attempt(**params):
+    conninfo = load_database_config({"PRKS_DATABASE_URL": make_conninfo(base, **params)}, role="web").conninfo
+    try:
+        with psycopg.connect(conninfo, connect_timeout=10) as conn:
+            row = conn.execute("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()").fetchone()
+            return "tls" if row and row[0] else "plain"
+    except psycopg.OperationalError:
+        return "refused"
+
+print(attempt(sslmode="verify-full", sslrootcert="/tmp/db-cert.pem"),
+      attempt(sslmode="verify-full", sslrootcert="/tmp/other-ca.pem"),
+      attempt(sslmode="verify-full", sslrootcert="/tmp/db-cert.pem",
+              host="wrong.invalid", hostaddr=socket.gethostbyname("db")))
+')
+[[ "$verify" == "tls refused refused" ]] \
+  || fail "verify-full did not connect only to the certified server (right CA, wrong CA, wrong name): $verify"
+pass "the runtime role connects with sslmode=verify-full; a wrong CA or host name is refused"
 
 # --- a recreated database volume: bootstrap refuses the used root -------------------
 

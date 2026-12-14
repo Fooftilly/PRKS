@@ -35,6 +35,7 @@ import contextlib
 import logging
 import queue
 import socket
+import ssl
 import threading
 import uuid
 from types import TracebackType
@@ -46,6 +47,7 @@ from uvicorn.protocols.http.h11_impl import H11Protocol
 from backend.web.app import App
 from backend.web.dispatch import HSTS_VALUE, SECURITY_HEADERS, begin, dispatch, finalize, finish
 from backend.web.http import Headers, Request, Response, error_response
+from backend.web.settings import server_tls_context
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 
 LOGGER = logging.getLogger(__name__)
@@ -677,9 +679,12 @@ class UvicornServing:
             timeout_keep_alive=KEEP_ALIVE_SECONDS,
             h11_max_incomplete_event_size=H11_HEAD_BUFFER_BYTES,
             timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
-            ssl_certfile=self._tls_cert_file,
-            ssl_keyfile=self._tls_key_file,
+            ssl_context_factory=self._tls_context if self._tls_cert_file else None,
         )
+
+    def _tls_context(self, _config: uvicorn.Config, _default: Callable[[], ssl.SSLContext]) -> ssl.SSLContext:
+        assert self._tls_cert_file is not None and self._tls_key_file is not None
+        return server_tls_context(self._tls_cert_file, self._tls_key_file)
 
     def serve_forever(self, poll_interval: float = 0.5) -> None:  # noqa: ARG002 - Serving protocol
         with self._lock:

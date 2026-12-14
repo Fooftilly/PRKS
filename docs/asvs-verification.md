@@ -84,7 +84,8 @@ scripts/build_frontend.py`); without it, one static-file test fails.
 | TLS server defaults (`uvicorn.config.create_ssl_context` with PRKS's arguments, OpenSSL 3 in the build container) | Minimum TLS 1.2; 17 suites, all TLS 1.2 AEAD or TLS 1.3; no CBC or SHA-1 suites. PRKS sets no explicit minimum or cipher list, so the result depends on the image's OpenSSL. |
 | h11 framing with both `Content-Length` and `Transfer-Encoding: chunked` | h11 frames the message by `Transfer-Encoding`. PRKS closes the connection when body bytes stay unread (`dispatch.finalize`). PDF uploads refuse `Transfer-Encoding`. |
 | Sign-out control in the browser UI | At the assessed commit `browser-scope.js` had `signOut()` and no UI code called it. #1783 added the controls (row 7.4.4). |
-| TLS 1.2 suites, Level 3 probe (2026-12-14; Uvicorn 0.54 `create_ssl_context` defaults, Python 3.14, OpenSSL 3.5.9; `openssl s_client -tls1_2` offering one suite at a time) | Accepted: ECDHE with AES-GCM, and ECDHE with AES-CBC-SHA256/384. Refused: RSA key exchange, DHE, CBC-SHA1, NULL and anonymous suites; TLS 1.1. So forward secrecy held, but CBC suites were accepted on this OpenSSL. The result depends on the OpenSSL build (12.1.1, 12.1.2, #1789) |
+| TLS 1.2 suites, Level 3 probe (2026-12-14; Uvicorn 0.54 `create_ssl_context` defaults, Python 3.14, OpenSSL 3.5.9; `openssl s_client -tls1_2` offering one suite at a time) | Accepted: ECDHE with AES-GCM, and ECDHE with AES-CBC-SHA256/384. Refused: RSA key exchange, DHE, CBC-SHA1, NULL and anonymous suites; TLS 1.1. So forward secrecy held, but CBC suites were accepted on this OpenSSL. The result depended on the OpenSSL build. Since #1789 the server context is pinned (next row) |
+| PRKS TLS pin (#1789; `settings.server_tls_context`) | Minimum TLS 1.2; TLS 1.2 suites `ECDHE+AESGCM:ECDHE+CHACHA20`; the server certificate's key needs 128-bit security (OpenSSL security level 3 on the leaf only). `tests/test_web_asgi.py`: a TLS 1.3 handshake, a TLS 1.2 handshake that picks an ECDHE AEAD suite, ECDHE CBC-SHA256/384 and CBC-SHA1 refused, RSA 2048 refused (self-signed and CA-signed), RSA 3072 and a P-256 leaf under an RSA 2048 CA accepted |
 | Static search for dangerous sinks | 89 `innerHTML`/`insertAdjacentHTML` writes in `frontend/js`, 63 `v-html` slots in `frontend-app/src` (`vue/no-v-html` is off). No `eval` or `new Function` outside tests and vendored code. No `window` `message` listener. No user-built regular expression. |
 
 ### 2.3 Database privilege probe
@@ -114,17 +115,17 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 40 | 65 | 25 | 130 |
-| Partial | 14 | 43 | 24 | 81 |
-| Missing | 1 | 6 | 11 | 18 |
+| Verified | 40 | 66 | 26 | 132 |
+| Partial | 14 | 42 | 25 | 81 |
+| Missing | 1 | 6 | 9 | 16 |
 | N/A | 13 | 63 | 29 | 105 |
 | Not verified | 2 | 1 | 0 | 3 |
 | Planned | 0 | 5 | 3 | 8 |
 | **Total** | **70** | **183** | **92** | **345** |
 
-Of the 177 applicable Level 1 and 2 rows, 105 are verified (59%). Of the 63
-applicable Level 3 rows, 25 are verified. Level 3 dispositions (§1.3): 33
-Adopt, 6 Optional, 8 Deferred; 25 hold today; the other 20 are N/A without a
+Of the 177 applicable Level 1 and 2 rows, 106 are verified (60%). Of the 63
+applicable Level 3 rows, 26 are verified. Level 3 dispositions (§1.3): 32
+Adopt, 6 Optional, 8 Deferred; 26 hold today; the other 20 are N/A without a
 disposition. `tests/test_asvs_matrix.py` checks these counts against the
 rows. The counts include the
 rows that later changes closed or reopened (§7); the evidence runs in §2.1
@@ -420,13 +421,13 @@ added; reassess them then.
 
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
-| 11.1.1 | 2 | Partial | Key handling in TM §5.3 | Formal lifecycle for the TLS key and database credentials (rotation, scope) | #1789 |
+| 11.1.1 | 2 | Verified | Key handling in TM §5.3: PRKS generates no long-term key. Lifecycle of each operator secret (generation, per-service distribution, rotation schedule, deletion of the old value) in `docs/wiki/Configuration-and-Operations.md` "Rotating secrets"; Compose gives each secret only to the services that use it (13.3.2); the runtime password rotation runs in `scripts/ci/test_postgres_compose.sh` | | |
 | 11.1.2 | 2 | Verified | Inventory in TM §5.3 | | |
 | 11.1.3 | 3 | Partial | Inventory by review (TM §5.3); CodeQL flags weak hashing and TLS settings | **Adopt:** a guard test that fails on a cryptographic import or call outside the inventoried modules | #1780 |
 | 11.1.4 | 3 | Verified (review) | TM §5.3 inventory with its migration plan, post-quantum included |  |  |
 | 11.2.1 | 2 | Verified | `argon2-cffi`, `hashlib`, `secrets`, `hmac`, OpenSSL through `ssl` | | |
 | 11.2.2 | 2 | Partial | Argon2id parameters in each hash; rehash on login. A parameter change needs the timing review in `docs/login-security.md` "Before changing the Argon2id parameters" | Token digests (SHA-256) carry no algorithm tag, so changing the digest needs a migration | #1780 |
-| 11.2.3 | 2 | Partial | 256-bit tokens, SHA-256, AEAD-only TLS suites in the build container (§2.2) | The certificate key is the operator's: a PEM for D5, the proxy's for D4. PRKS does not check its strength, and RSA 2048 gives 112 bits. Require at least 128-bit keys (RSA 3072, P-256), refuse a weaker D5 key at start, and check the D4 chain on a disposable deployment | #1789 |
+| 11.2.3 | 2 | Partial | 256-bit tokens, SHA-256. D5: TLS 1.2 limited to ECDHE AEAD suites, and a server certificate key below 128 bits (such as RSA 2048) refuses to start (§2.2 TLS pin, `tests/test_web_asgi.py`) | D4: the certificate and suites are the proxy's. Check the documented Caddy chain on a disposable deployment | #1786 |
 | 11.2.4 | 3 | Verified (review) | Token checks compare SHA-256 digests (`hmac.compare_digest` in `secret_tokens.py`, `bootstrap_tokens.py`; database lookups by digest, which reveals nothing of the token); Argon2id verification is constant-time in libargon2 |  |  |
 | 11.2.5 | 3 | Verified (review) | A malformed token parses to `None`; an Argon2 error is a failed sign-in; TLS errors refuse the connection. No application encryption, so no padding oracle (11.3.x) |  |  |
 | 11.3.1 | 1 | N/A | No application-level encryption; TLS is OpenSSL's | | |
@@ -441,7 +442,7 @@ added; reassess them then.
 | 11.5.1 | 2 | Verified | Secrets from `secrets` with 256 bits. UUIDs are identifiers, not secrets | | |
 | 11.5.2 | 3 | Verified (review) | `secrets` reads the kernel CSPRNG (`getrandom`), which does not block or degrade under load once seeded |  |  |
 | 11.6.1 | 2 | N/A | PRKS generates no key pairs and signs nothing; TLS keys come from the operator | | |
-| 11.6.2 | 3 | Partial | TLS key exchange is OpenSSL's: only ECDHE suites in TLS 1.2 and TLS 1.3 groups were negotiated (§2.2) | **Adopt:** Not pinned in code: same work as 12.1.1 | #1789 |
+| 11.6.2 | 3 | Partial | D5: TLS 1.2 key exchange pinned to ECDHE; TLS 1.3 uses OpenSSL's default groups (§2.2 TLS pin, `tests/test_web_asgi.py`) | **Adopt:** D4: the proxy's key exchange, checked with the disposable Caddy chain | #1786 |
 | 11.7.1 | 3 | N/A | Needs confidential-computing hardware the operator controls | **Deferred:** reassess for a hosted deployment on untrusted infrastructure |  |
 | 11.7.2 | 3 | Partial | Each parser child gets only its inputs and returns only its result (TB10); logs carry metadata only (16.2.5) | **Deferred:** encryption at rest is E5. Reassess with E5 | #1784 |
 
@@ -449,15 +450,15 @@ added; reassess them then.
 
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
-| 12.1.1 | 1 | Partial | TLS 1.2 and 1.3 only (§2.2) | Not pinned in code: set an explicit minimum so a base-image change cannot lower it | #1789 |
-| 12.1.2 | 2 | Partial | AEAD suites only (§2.2) | Same: pin explicitly. L3 condition (forward secrecy only): holds in the §2.2 probe (ECDHE or TLS 1.3 only); pin it with 12.1.1 | #1789 |
+| 12.1.1 | 1 | Partial | D5: minimum TLS 1.2 pinned in `settings.server_tls_context`; a client that offers TLS 1.3 gets it (§2.2 TLS pin, `tests/test_web_asgi.py`) | D4: the proxy's versions (Caddy defaults to TLS 1.2 and 1.3). Check on the disposable Caddy chain | #1786 |
+| 12.1.2 | 2 | Partial | D5: TLS 1.2 suites pinned to ECDHE with AES-GCM or ChaCha20-Poly1305, server order; CBC suites refused (§2.2 TLS pin, `tests/test_web_asgi.py`) | L3 condition (forward secrecy only): holds for D5, ECDHE or TLS 1.3 only. D4: the proxy's suites. Check on the disposable Caddy chain | #1786 |
 | 12.1.3 | 2 | N/A | No mTLS | | |
 | 12.1.4 | 3 | N/A | Revocation checking is the operator's CA and proxy (D4) or certificate (D5). Let's Encrypt ended OCSP in 2025 and relies on short-lived certificates and CRLs | **Optional:** `docs/https.md` MAY describe stapling for a CA that offers OCSP | #1786 |
 | 12.1.5 | 3 | N/A | ECH is a D4 proxy setting (Caddy supports it); Uvicorn has none | **Optional:** document ECH for Internet-facing D4 | #1786 |
 | 12.2.1 | 1 | Partial | Password sign-in starts only over HTTPS (PRKS's own TLS, or an https public origin with a trusted proxy), or over plain HTTP on a loopback bind with no proxy; each request is checked again, and forwarded headers only refuse (`web_start._check_transport`, `session.transport_allowed`). `tests/pg/test_web_start.py`, `tests/pg/test_http_admission.py`, `scripts/ci/test_postgres_compose.sh` | Loopback plain HTTP: E1, accepted 2026-12-10 (§4.1). Plain HTTP from the proxy to PRKS: proposed E11 | #1786 |
-| 12.2.2 | 1 | Not verified | Operator supplies the certificate (`docs/https.md`): the D4 Caddy example obtains a public certificate; D5 takes any PEM | Applies to an Internet-facing instance; an instance reached only on a private network or VPN may use an internal CA. State this in `docs/https.md` and verify the public trust chain of the documented D4 configuration on a disposable deployment | #1789 |
-| 12.3.1 | 2 | Partial | Outbound HTTPS for lookups and oEmbed | Three plain connections: the database (E6; `sslmode` guidance for a remote database, #1789), the D4 proxy-to-PRKS hop (E11, #1789) and user image URLs with `http` (E12, #1788) | #1789, #1788 |
-| 12.3.2 | 2 | Partial | HTTP clients: `ssl.create_default_context()` and urllib defaults verify certificates and host names. `tests/test_person_image_fetch.py` | Database client: `backend/db/config.py` passes the operator's URL to libpq. The default `sslmode=prefer` may use TLS but falls back to plain; `require` guarantees encryption without verification (unless a root CA file exists); `verify-ca` checks the chain only; `verify-full` checks the chain and the host name. Document a verifying remote-database configuration (`sslmode=verify-full`, `sslrootcert`) and test it on a disposable TLS PostgreSQL | #1789 |
+| 12.2.2 | 1 | Not verified | Operator supplies the certificate. `docs/https.md`: an Internet-facing instance MUST use a publicly trusted CA; a private network or VPN MAY use an internal CA. The D4 Caddy example obtains a public certificate; D5 takes any PEM of at least 128-bit strength | Verify the public trust chain of the documented D4 configuration on a disposable deployment | #1786 |
+| 12.3.1 | 2 | Partial | Outbound HTTPS for lookups and oEmbed | Three plain connections: the database on the Compose network (E6; a remote database MUST use `sslmode=verify-full`, 12.3.2), the D4 proxy-to-PRKS hop (E11) and user image URLs with `http` (E12, #1788) | #1789, #1788 |
+| 12.3.2 | 2 | Partial | HTTP clients: `ssl.create_default_context()` and urllib defaults verify certificates and host names. `tests/test_person_image_fetch.py` | Database client: `backend/db/config.py` passes the operator's URL to libpq. The default `sslmode=prefer` may use TLS but falls back to plain; `require` guarantees encryption without verification (unless a root CA file exists); `verify-ca` checks the chain only; `verify-full` checks the chain and the host name. Documented (`docs/wiki/Configuration-and-Operations.md`, "A database on another host"): a remote database MUST use `sslmode=verify-full` with `sslrootcert`. `scripts/ci/test_postgres_compose.sh` checks it on a disposable TLS PostgreSQL: TLS with the right CA, refused with a wrong CA or a wrong host name. Not enforced: a URL with `prefer` or `require` still connects without verification. A start check that refuses it for a remote host depends on E6 | #1789 |
 | 12.3.3 | 2 | N/A | No internal HTTP services (GROBID #1705 would add one) | | |
 | 12.3.4 | 2 | N/A | Same | | |
 | 12.3.5 | 3 | Partial | Database: password (SCRAM) over a Compose network or a socket; clamd: socket, loopback TCP or TLS with server verification | **Optional:** document certificate client authentication (`sslcert`, `sslmode=verify-full`) for a remote database | #1789 |
@@ -469,7 +470,7 @@ added; reassess them then.
 | 13.1.1 | 2 | Verified | TM §5.2 | | |
 | 13.1.2 | 3 | Partial | PostgreSQL pool limits, wait and 503 (`docs/postgresql-architecture.md` §4.3); HTTP threads and wait queue (`docs/http-server.md`); restricted-child slots and memory budget (TM TB10) | **Adopt:** outbound services (lookups, oEmbed, images, clamd) in the same table: concurrency, timeouts, behavior at the limit | #1788 |
 | 13.1.3 | 3 | Partial | Same documents: release, timeouts, bounded retries for SERIALIZABLE and jobs (exponential backoff), no retry on lookups | **Adopt:** same table, with retry limits and back-off per outbound service | #1788 |
-| 13.1.4 | 3 | Missing | Secrets are listed (TM §4 S1, §5.3); rotation is "replace the file and restart" | **Adopt:** a rotation schedule and procedure per secret (database passwords, TLS key, clamd CA) | #1789 |
+| 13.1.4 | 3 | Verified | Schedule and procedure per secret (database passwords, TLS key, clamd CA, tokens, sessions) in `docs/wiki/Configuration-and-Operations.md` "Rotating secrets". The runtime password procedure runs in `scripts/ci/test_postgres_compose.sh`: web and worker restart with the new password, and the old one is refused (SQLSTATE 28P01) | | |
 | 13.2.1 | 2 | Partial | Database password role from a secrets file | Exception E6 for a long-lived database password on a self-hosted instance, or certificate or short-lived credentials | #1789 |
 | 13.2.2 | 2 | Verified | Database: `migrate` connects as the schema owner; `serve`, `worker` and the admin commands as a `prks_runtime` member with DML only, no DDL, no RLS change, read-only migration ledger; restore staging through two owner `SECURITY DEFINER` functions; each start check refuses the wrong role, including effective grants beyond DML from any source (§2.3). `tests/pg/test_runtime_privileges.py`, `tests/pg/test_migrate.py`, `scripts/ci/test_postgres_compose.sh`. Parser children run with no credential (`tests/test_restricted_process.py`) | | |
 | 13.2.3 | 2 | Verified (review) | Compose needs operator-made secrets; no default password | | |
@@ -479,8 +480,8 @@ added; reassess them then.
 | 13.3.1 | 2 | Partial | Secrets by `*_FILE` and Compose secrets; secret scanning on the repository. Parser children get a minimal environment with no PRKS setting and cannot read `/proc` or files outside their inputs and the read-only Python code directories (`restricted_process.child_environment`, `tests/test_restricted_process.py`) | Secret files, not a secrets manager: rotation and destruction of the database passwords are manual steps (11.1.1). L3 condition (HSM-backed secrets): **Deferred:** reassess with 13.3.3 | #1789 |
 | 13.3.2 | 2 | Verified | Compose gives the superuser and role passwords only to `db`, the schema owner's URL only to `migrate`, the runtime URL only to `web` and `worker` (`tests/test_postgres_compose_file.py`, `scripts/ci/test_postgres_compose.sh`); parser children hold no credential (`tests/test_restricted_process.py`) | | |
 | 13.3.3 | 3 | N/A | PRKS does not encrypt or sign with long-term keys; the TLS key is the operator's | **Optional:** a D4 proxy MAY keep its key in an HSM or KMS. Reassess if PRKS signs or encrypts |  |
-| 13.3.4 | 3 | Missing | Database passwords do not expire | **Optional:** an operator MAY set `VALID UNTIL` and rotate; the 13.1.4 procedure covers it | #1789 |
-| 13.4.1 | 1 | Partial | Image: `.dockerignore` excludes `.git`. Release archive: built by `git archive` (`.github/workflows/release.yml`), so no `.git`. HTTP: static root is `frontend/` | A run from a Git checkout (`README.md`) keeps `.git` readable by the application process. Require the image or the release archive for a deployed instance, or propose an exception for checkout runs | #1789 |
+| 13.3.4 | 3 | Partial | Database passwords do not expire by default. `docs/wiki/Configuration-and-Operations.md` documents `VALID UNTIL` with the rotation schedule (13.1.4) | **Optional:** an operator MAY set `VALID UNTIL`; not counted Verified | none (operator) |
+| 13.4.1 | 1 | Partial | Image: `.dockerignore` excludes `.git`. Release archive: built by `git archive` (`.github/workflows/release.yml`), so no `.git`. HTTP: static root is `frontend/` | `README.md` says to run the release archive or the image for a Library with real data. Not enforced: a run from a Git checkout keeps `.git` readable by the application process. Maintainer decision: refuse to serve from a checkout, or an exception for checkout runs | #1789 |
 | 13.4.2 | 2 | Verified | No debug mode; testing paths need `--testing` and a testing database (`web_start.py`, `testing_guard.py`) | | |
 | 13.4.3 | 2 | Verified (review) | `static.serve_frontend` serves a file or the shell, never a listing | | |
 | 13.4.4 | 2 | Verified | `TRACE` is not in `dispatch.METHODS`: 501 | | |
@@ -665,7 +666,7 @@ implementation work.
 | 1 | Done: password policy (15 characters, bundled breached list, context words), change with the current password, operator reset, sessions ended on change | 6.1.2, 6.2.1 to 6.2.4, 6.2.11, 6.2.12, 6.4.3, 7.4.3 | T-AUTH-3, T-AUTH-7 | #1781 | P1 |
 | 2 | Done: absolute lifetime, visible sign-out, session list and revocation, `__Host-` prefix, concurrency policy. 7.4.2 and 7.4.5 transferred to #1791 on 2026-12-11, not implemented | 3.3.1, 3.3.3, 7.1.1, 7.1.2, 7.3.1, 7.3.2, 7.4.4, 7.5.2 | T-SES-2 to T-SES-4 | #1783 | P1 |
 | 3 | Done: restricted child for MuPDF, qpdf and Pillow (thumbnails out of the web process, minimal environment, Landlock, seccomp, limits, fail closed). Optional clamd scan with an `off`, `on` or `required` policy; E13 accepted 2026-12-11 for deployments without it. OCR and LaTeX MUST use the restricted child | 1.4.1, 5.2.1, 13.3.1, 15.2.2, 5.4.3 (E13) | T-DOC-1, T-DOC-2, T-DOC-7, T-OCR-1, T-TEX-* | #1785 | P1 |
-| 4 | Done: database role separation (migration owner vs runtime). Open: explicit TLS pins, certificate key strength, verifying database TLS, Compose hardening, credential lifecycle | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.2, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-SUP-3 | #1789 | P1 |
+| 4 | Done: database role separation (migration owner vs runtime), TLS pins and certificate key strength for D5. Open: verifying database TLS, Compose hardening, credential lifecycle | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.2, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-SUP-3 | #1789 | P1 |
 | 5 | Account and membership administration with session revocation; owner ends another member's sessions (7.4.2 and 7.4.5, transferred from #1783) | 7.4.2, 7.4.5 | T-AUTHZ-4 | #1791 | P1 |
 | 6 | MFA (WebAuthn first) | 6.3.3, 6.4.4, 6.5.1 to 6.5.3, 7.5.1 | T-AUTH-4 | #1782 | P1 |
 | 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check | 3.2.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
@@ -728,10 +729,10 @@ criteria with negative tests. Where an owner is already in the order of
 | --- | --- |
 | #1780 | 1.2.10 (E14), 1.5.3, 3.2.3, 5.2.4, 8.1.3, 8.1.4, 11.1.3, 14.2.6, 15.2.5 |
 | #1782 | 6.5.6, 6.7.1, 6.7.2, 7.5.3 |
-| #1786 | 3.1.1, 3.4.8, 3.5.8, 3.7.5, 4.2.2, 13.4.7, 14.2.5 |
+| #1786 | 3.1.1, 3.4.8, 3.5.8, 3.7.5, 4.2.2, 11.6.2 (D4), 13.4.7, 14.2.5 |
 | #1787 | 3.4.7, 6.3.5, 6.3.7, 14.2.7, 16.3.2 (L3 condition) |
 | #1788 | 4.2.5, 13.1.2, 13.1.3, 13.2.6, 15.2.5 |
-| #1789 | 11.6.2, 13.1.4 |
+| #1789 | 13.1.4 |
 | #1791 | 6.4.6, 8.3.2 (with #1784) |
 | #1801 | 14.2.8 (E15) |
 
@@ -745,7 +746,7 @@ criteria with negative tests. Where an owner is already in the order of
 | 12.1.5 | Encrypted Client Hello at the D4 proxy | #1786 |
 | 12.3.5 | Certificate client authentication to a remote database | #1789 |
 | 13.3.3 | Proxy key in an HSM or KMS | none (operator) |
-| 13.3.4 | Expiring database passwords (`VALID UNTIL`) | #1789 |
+| 13.3.4 | Expiring database passwords (`VALID UNTIL`), documented | none (operator) |
 
 **Deferred** rows: the complete future Level 3 gap list.
 
@@ -774,7 +775,7 @@ personal.
   Not verified; the others stay Partial. These rows stay Partial until a disposable
   D4 deployment is checked end to end.
 - TLS results (§2.2) are from the build container's OpenSSL, not the
-  release image.
+  release image. The pin tests run in CI on the runner's OpenSSL.
 - The 89 legacy `innerHTML` writes and 63 `v-html` slots were counted, not
   each reviewed. No exploitable case was found in the ones read; the rest
   are unverified (1.1.2, 1.2.1, 3.2.2).

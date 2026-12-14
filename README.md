@@ -61,6 +61,8 @@ export PRKS_DATABASE_URL='postgresql://prks:<password>@127.0.0.1:5432/prks'
 
 Run the `migrate` line again after each update that changes the schema: the server refuses to start while a schema file is pending, and it refuses the owner role.
 
+A Git checkout keeps `.git` readable by the PRKS process. For a Library with real data, run the release archive or the Docker image instead; both leave out `.git`.
+
 Git holds the frontend sources, not the built files. `scripts/build_frontend.py` builds them from the lockfiles (about a minute the first time) and checks the result; run it again after a pull. The release archive `prks-<version>.tar.gz` already holds them ([`docs/releases.md`](docs/releases.md)).
 
 The venv needs pip for that second command. Some setups have none: `uv venv` and `python -m venv --without-pip` create venvs without it, and Arch Linux does not ship pip for its system Python. With [uv](https://docs.astral.sh/uv/) on `PATH`, use it instead:
@@ -148,7 +150,7 @@ cp .env.example .env   # then set UID/GID to `id -u`/`id -g`
 ```bash
 install -d -m 700 secrets/tls
 mkcert -install
-mkcert -cert-file secrets/tls/cert.pem -key-file secrets/tls/key.pem localhost 127.0.0.1
+mkcert -ecdsa -cert-file secrets/tls/cert.pem -key-file secrets/tls/key.pem localhost 127.0.0.1
 ```
 
 For other machines on your network, issue the certificate for the name they use. Behind an HTTPS reverse proxy instead, follow [HTTPS](docs/https.md) "Behind Caddy" and leave `secrets/tls/` empty.

@@ -4,14 +4,18 @@ PRKS serves HTTP with Uvicorn only. ``PRKS_HTTP_THREADS`` bounds the threads
 that run PRKS request work. ``PRKS_TLS_CERT_FILE`` and ``PRKS_TLS_KEY_FILE``
 (set together) make the server speak HTTPS itself (#1339); the pair is loaded
 once here, so an unusable pair refuses to start, and a renewed certificate
-takes effect only after a restart. Invalid values refuse to start; nothing
+takes effect only after a restart. The server accepts TLS 1.2 and 1.3 only,
+with forward-secret AEAD suites, and refuses a certificate whose key is
+weaker than 128 bits. Invalid values refuse to start; nothing
 falls back silently. Errors name the variable, never a path or file contents.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import ssl
+import tempfile
 from dataclasses import dataclass
 from typing import Mapping, Optional
 
@@ -22,6 +26,11 @@ ENV_TLS_KEY_FILE = "PRKS_TLS_KEY_FILE"
 DEFAULT_THREADS = 16
 MIN_THREADS = 1
 MAX_THREADS = 256
+
+# TLS 1.2 only; TLS 1.3 suites are all forward-secret AEAD and are not set here.
+TLS12_CIPHERS = "ECDHE+AESGCM:ECDHE+CHACHA20"
+
+_PEM_CERTIFICATE = re.compile(rb"-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----", re.S)
 
 
 class HttpSettingsError(ValueError):
@@ -68,15 +77,48 @@ def _tls_files(env: Mapping[str, str]) -> tuple[Optional[str], Optional[str]]:
     _readable(ENV_TLS_CERT_FILE, cert)
     _readable(ENV_TLS_KEY_FILE, key)
     try:
-        ssl.create_default_context(ssl.Purpose.CLIENT_AUTH).load_cert_chain(
-            cert, key, password=_no_passphrase
-        )
+        server_tls_context(cert, key)
     except (ssl.SSLError, OSError, ValueError):
         raise HttpSettingsError(
             f"{ENV_TLS_CERT_FILE} and {ENV_TLS_KEY_FILE} are not a matching PEM certificate "
             "and unencrypted private key."
         ) from None
+    if not _leaf_key_is_strong(cert, key):
+        raise HttpSettingsError(
+            f"{ENV_TLS_CERT_FILE} names a certificate with a key weaker than 128 bits. "
+            "Use an RSA key of at least 3072 bits or an EC key of at least 256 bits (P-256)."
+        )
     return cert, key
+
+
+def server_tls_context(cert: str, key: str) -> ssl.SSLContext:
+    """The context PRKS serves HTTPS with: TLS 1.2 or 1.3, forward-secret AEAD suites only."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.set_ciphers(TLS12_CIPHERS)
+    context.load_cert_chain(cert, key, password=_no_passphrase)
+    return context
+
+
+def _leaf_key_is_strong(cert: str, key: str) -> bool:
+    # OpenSSL security level 3 refuses an end-entity key below 128-bit
+    # strength. Only the leaf is loaded: the level also refuses a 2048-bit RSA
+    # intermediate, which public CAs still issue from.
+    with open(cert, "rb") as handle:
+        leaf = _PEM_CERTIFICATE.search(handle.read())
+    if leaf is None:
+        return False
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.set_ciphers("DEFAULT:@SECLEVEL=3")
+    with tempfile.TemporaryDirectory(prefix="prks-tls-leaf-") as directory:
+        leaf_file = os.path.join(directory, "leaf.pem")
+        with open(leaf_file, "wb") as handle:
+            handle.write(leaf.group(0) + b"\n")
+        try:
+            context.load_cert_chain(leaf_file, key, password=_no_passphrase)
+        except ssl.SSLError:
+            return False
+    return True
 
 
 @dataclass(frozen=True)

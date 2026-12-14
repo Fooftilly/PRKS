@@ -153,7 +153,7 @@ fails when an `/api/` route family has no row.
 | `www.youtube.com/oembed` (HTTPS) | `backend/api/works.py` `fetch_youtube_oembed` | New File YouTube autofill | Fixed host and canonical URL. Follows redirects. 6 s per socket operation, no total deadline, no body bound (T-OUT-3, #1788) |
 | User-named public image URL (HTTP or HTTPS) | `backend/media/person_image.py` | Person portrait miss, saved remote image miss (`/api/remote-images`, only URLs that Library content names) | Public unicast only, address pinned, no redirects, 6 s total deadline, 8 MiB body, content type and format allowlist, pixel limits, re-encode. HTTPS verifies certificate and host name; `http` has neither encryption nor server identity (E12) |
 | `www.youtube.com` player frame | Browser | User opens a video Work | CSP `frame-src` |
-| PostgreSQL | All process roles | Always | `PRKS_DATABASE_URL`. Default `sslmode=prefer`: TLS if the server offers it, else plain. Guaranteed encryption from `require`; certificate chain from `verify-ca`; chain and host name verification only from `verify-full` (T-DB-3, #1789) |
+| PostgreSQL | All process roles | Always | `PRKS_DATABASE_URL`. Default `sslmode=prefer`: TLS if the server offers it, else plain. Guaranteed encryption from `require`; certificate chain from `verify-ca`; chain and host name verification only from `verify-full`. A remote database MUST use `verify-full` (`docs/wiki/Configuration-and-Operations.md`) (T-DB-3, #1789) |
 
 No other outbound request exists. CSP `connect-src` and `img-src` keep the
 browser to the same origin (and YouTube for oEmbed and the player).
@@ -165,13 +165,14 @@ browser to the same origin (and YouTube for oEmbed and the player).
 | Password storage | Argon2id, RFC 9106 low-memory profile (t=3, 64 MiB, p=4, 16-byte salt) | `argon2-cffi` via `passwords.py` | Per-hash random salt | Password verification only |
 | Session, login-device, setup and bootstrap tokens | 256-bit `secrets.token_*`; SHA-256 digest at rest; `hmac.compare_digest` | `secret_tokens.py`, `bootstrap_tokens.py` | The token itself | Its own purpose only (typed token classes) |
 | Backup and object integrity | SHA-256 | `hashlib` | None | Integrity against accident, not against a malicious archive author |
-| HTTPS server | TLS 1.2 and 1.3 (Python `ssl`, OpenSSL defaults; no explicit pin) | Uvicorn | Operator's certificate and key (`PRKS_TLS_*`) | Server authentication |
+| HTTPS server | TLS 1.2 and 1.3 pinned; TLS 1.2 suites ECDHE with AES-GCM or ChaCha20-Poly1305; TLS 1.3 suites and groups are OpenSSL's defaults (`settings.server_tls_context`) | Uvicorn | Operator's certificate and key (`PRKS_TLS_*`); a key below 128-bit security refuses to start | Server authentication |
 | HTTPS client | TLS with certificate and host name checks | `ssl.create_default_context()` | System trust store | Outbound requests in §5.2 |
 | Content addresses, ETags, identity keys | SHA-256, `md5()` in one SQL index expression | PostgreSQL, `hashlib` | None | Not security: lookup and cache keys only |
 
 Key handling: PRKS generates no long-term keys. The operator owns the TLS
 key, the database password and the setup token file: owner-only files,
-passed by path (`*_FILE`). Rotation: replace the file and restart. Tokens
+passed by path (`*_FILE`). Rotation schedule and procedure per secret:
+`docs/wiki/Configuration-and-Operations.md`, "Rotating secrets". Tokens
 are revoked by sign-out, expiry, account disable or membership removal.
 Argon2id parameter changes need the timing review in
 `docs/login-security.md`.
@@ -184,7 +185,7 @@ Migration plan, including post-quantum (ASVS 11.1.4):
 
 | Primitive | Exposure to a quantum attacker | Plan |
 | --- | --- | --- |
-| TLS key exchange | Recorded traffic can be decrypted later ("harvest now") | Follow OpenSSL: from 3.5 its default TLS 1.3 groups start with the hybrid X25519MLKEM768 (release notes; not probed on the release image). When #1789 pins the TLS settings, keep the hybrid group first. A D4 proxy follows its own TLS library |
+| TLS key exchange | Recorded traffic can be decrypted later ("harvest now") | Follow OpenSSL: from 3.5 its default TLS 1.3 groups start with the hybrid X25519MLKEM768 (release notes; not probed on the release image). The #1789 pin sets the TLS 1.2 suites only and leaves the groups to OpenSSL, so the hybrid group stays first. A D4 proxy follows its own TLS library |
 | TLS certificates (signatures) | Forgery needs a quantum computer at connection time | The operator's CA decides. PRKS needs no change to accept ML-DSA certificates once OpenSSL and browsers do |
 | SHA-256 (token digests, integrity) | Grover's algorithm halves the strength to 128 bits | Enough. Token digests have no algorithm tag (11.2.2, #1780): add one before any change |
 | Argon2id | Not affected beyond the hash | Parameter review only |
@@ -278,7 +279,7 @@ exception on a recorded date), **Planned** (feature not built).
 | --- | --- | --- | --- | --- | --- | --- |
 | T-DB-1 | T, I | SQL injection | Bound parameters; `psycopg` query types checked by Pyright (typed slice covers `backend/`) | Pyright typed slice, Schemathesis | Mitigated | |
 | T-DB-2 | E | Superuser or `BYPASSRLS` connection skips RLS | `refuse_privileged_role` at start | `tests/pg/test_library_isolation.py` | Mitigated | |
-| T-DB-3 | I | Database traffic read on the network | None in PRKS; Compose keeps `db` on its own network | None | Proposed exception for D3 (E6); Open for a remote database | #1789 |
+| T-DB-3 | I | Database traffic read on the network | Compose keeps `db` on its own network. A remote database MUST use `sslmode=verify-full` (documented; not enforced) | `scripts/ci/test_postgres_compose.sh` (verify-full on a disposable TLS server; wrong CA and wrong host refused) | Proposed exception for D3 (E6); Partial for a remote database: the URL decides | #1789 |
 | T-DB-4 | E | One credential for `migrate`, `serve` and `worker` | Compose gives the superuser and role passwords to `db` only, the schema owner's URL to `migrate` only, and the runtime URL to `web` and `worker`; `migrate` refuses a non-owner, the others refuse an owner | `tests/test_postgres_compose_file.py`, `scripts/ci/test_postgres_compose.sh`, `tests/pg/test_migrate.py` | Mitigated | |
 | T-STO-1 | T, I | Path traversal into or out of the data root | `StorageKey`, `resolved_child_path`, no user path is identity | `INV-STORAGE-*` | Mitigated | |
 | T-STO-2 | T | Partial or torn writes of managed files | `INV-DURABILITY-*`, root lease and pairing | `INV-DURABILITY-*`, `tests/pg/test_restore_*` | Mitigated | |

@@ -86,6 +86,16 @@ Every `serve`, `migrate` and `worker` start checks that the database and the dat
 
 `PRKS_STORAGE` selects the data root, as above. In Compose it is `/data`.
 
+### A database on another host
+
+PRKS passes the database URL to libpq unchanged, so its `sslmode` decides how the connection is protected. The default, `prefer`, uses TLS only if the server offers it and falls back to plain text. `require` encrypts but does not check the server. A database that is not on the same host or the private Compose network MUST use `sslmode=verify-full` with `sslrootcert` naming the CA file that signed the server certificate. Then libpq refuses the connection unless the certificate chains to that CA and names the host in the URL:
+
+```text
+postgresql://prks:<password>@db.example.internal:5432/prks?sslmode=verify-full&sslrootcert=/run/secrets/prks_db_ca.pem
+```
+
+Set the same parameters in both URLs, the owner's for `migrate` and the runtime role's for `serve` and `worker`. The Compose acceptance test (`scripts/ci/test_postgres_compose.sh`) checks this on a disposable TLS server: the runtime role connects over TLS with `verify-full`, and a wrong CA or a wrong host name is refused.
+
 ### Compose variables (`.env`)
 
 `docker-compose.postgres.yml` reads these from `.env`. `.env.example` lists them with their defaults. Never put a password or a database URL in `.env`.
@@ -103,6 +113,37 @@ Every `serve`, `migrate` and `worker` start checks that the database and the dat
 | `PRKS_PUBLISH_PORT` | `8080` | Host port the web port is published on. |
 | `PRKS_PUBLIC_ORIGIN`, `PRKS_TRUSTED_PROXIES`, `PRKS_TRUSTED_HOSTS`, `PRKS_HTTP_THREADS` | empty | Passed to `web` (above). |
 | `PRKS_TLS_CERT_FILE`, `PRKS_TLS_KEY_FILE` | empty | Passed to `web` (above): paths inside the container. Mount the files with an override file ([HTTPS](https://github.com/Fooftilly/PRKS/blob/master/docs/https.md)); the `web` health check then probes over `https`. |
+
+### Rotating secrets
+
+Rotate each secret on this schedule, and at once when it may have leaked or when someone who knew it no longer needs it. Shorten the intervals if your own threat model asks for it.
+
+| Secret | Rotate | How |
+| ------ | ------ | --- |
+| Runtime role password (`prks`) | At least once a year | The procedure below. |
+| Schema owner password (`prks_owner`) | At least once a year | The same procedure with `prks_owner`, `secrets/db_owner_password` and `secrets/owner_database_url`. Only `migrate` uses it: the next `docker compose up -d` starts it with the new URL. |
+| Superuser password (`postgres`) | At least once a year | `ALTER ROLE postgres PASSWORD` as below, then update `secrets/db_admin_password`. PRKS never connects with it. |
+| TLS key (`PRKS_TLS_KEY_FILE`) | With every certificate renewal | Make a new key with each new certificate, replace both files, then `docker compose restart web` ([HTTPS](https://github.com/Fooftilly/PRKS/blob/master/docs/https.md)). |
+| clamd CA file (`PRKS_CLAMD_CA_FILE`) | When the clamd server's CA changes | Replace the file, then restart `web` and `worker`. |
+| Setup and bootstrap tokens | Never reused | Each is single use and expires. |
+| Sessions | Expire by themselves | After a suspected leak, end them with `docker compose exec web python /app/prks_app.py admin end-sessions --all --root /data`. |
+
+To rotate the runtime role password in Compose:
+
+```bash
+new="$(openssl rand -hex 32)"
+docker compose exec -T db psql --no-psqlrc -v ON_ERROR_STOP=1 -U postgres -d prks \
+  --set=password="$new" <<'SQL'
+ALTER ROLE prks PASSWORD :'password';
+SQL
+printf '%s\n' "$new" > secrets/db_password
+printf 'postgresql://prks:%s@db:5432/prks\n' "$new" > secrets/database_url
+docker compose up --detach --force-recreate --no-deps web worker
+```
+
+Each secret reaches only the services that use it (`docker-compose.yml` secrets). After a rotation, delete the old value: overwrite the files as above, and delete a replaced TLS key. PostgreSQL stores only the SCRAM verifier of the new password. Connections already open keep working, but new ones need the new password, so recreate `web` and `worker` at once. `secrets/db_password` matters again only if the database volume is created anew. The Compose acceptance test (`scripts/ci/test_postgres_compose.sh`) runs this procedure and checks that the old password is refused.
+
+A password can also expire on its own: `ALTER ROLE prks VALID UNTIL '2027-12-31'` makes PostgreSQL refuse it after that date, so a missed rotation stops PRKS instead of keeping an old password in use. Set the date again at each rotation.
 
 ### Health endpoints
 
