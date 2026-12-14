@@ -125,7 +125,7 @@ SELECT u.id, u.login_name, u.login_key, u.display_name, u.password_hash,
 
 # The account's sessions, then its user row, then its code row: the order of
 # every password write and membership command. The clock is read after the waits.
-_LOCK_USER_SQL = "SELECT password_hash FROM prks.users WHERE id = %s AND disabled_at IS NULL FOR UPDATE"
+_LOCK_USER_SQL = "SELECT 1 FROM prks.users WHERE id = %s AND disabled_at IS NULL FOR UPDATE"
 _LOCK_CODE_SQL = "SELECT expires_at FROM prks.account_setup_codes WHERE user_id = %s AND token_sha256 = %s FOR UPDATE"
 
 
@@ -187,10 +187,10 @@ def _set_password(
     def write(tx: Transaction) -> SetOutcome:
         with enter_instance_scope(tx, InstanceScope.SESSION):
             lock_unrevoked_sessions(tx, holder.user_id)
-            account = tx.execute(_LOCK_USER_SQL, (holder.user_id,)).fetchone()
-            # Every other password write deletes the code, so a moved hash means a spent code.
-            if account is None or account["password_hash"] != holder.password_hash:
+            if tx.execute(_LOCK_USER_SQL, (holder.user_id,)).fetchone() is None:
                 return SetOutcome.CODE_INVALID
+            # Every password change deletes the code, so a code still here means the
+            # password checked above is still current; a sign-in may only rehash it.
             locked = tx.execute(_LOCK_CODE_SQL, (holder.user_id, code.digest)).fetchone()
             if locked is None:
                 return SetOutcome.CODE_INVALID
