@@ -43,7 +43,7 @@ def _resolve_retention_days() -> int:
     return max(1, days)
 
 
-def _chmod_owner_only(path: str, *, report: bool = False) -> None:
+def chmod_owner_only(path: str, *, report: bool = False) -> None:
     if os.name != "posix":
         return
     try:
@@ -75,7 +75,7 @@ def _log_target(filename) -> str:
     return os.path.realpath(configured) if stat.S_ISREG(kind) else configured
 
 
-class _OwnerOnlyTimedRotatingFileHandler(TimedRotatingFileHandler):
+class OwnerOnlyTimedRotatingFileHandler(TimedRotatingFileHandler):
     """The error log: owner-only, rotated at midnight, shared by processes.
 
     Several PRKS processes on one root (web processes, ``worker``) write the
@@ -163,7 +163,7 @@ class _OwnerOnlyTimedRotatingFileHandler(TimedRotatingFileHandler):
         if not self.delay:
             self.stream = self._open()
         self.rolloverAt = self.computeRollover(current)
-        _chmod_owner_only(self.baseFilename, report=True)
+        chmod_owner_only(self.baseFilename, report=True)
 
     def _rotate_once(self, dated: str, held: "os.stat_result | None") -> bool:
         """Give the current log its dated name, under a rotation lock; True when this process did.
@@ -235,9 +235,22 @@ class _OwnerOnlyTimedRotatingFileHandler(TimedRotatingFileHandler):
             except Exception:
                 os.close(fd)
                 raise
-            _chmod_owner_only(self.baseFilename)
+            chmod_owner_only(self.baseFilename)
             return stream
         return super()._open()
+
+
+def _formatter() -> PrivacySafeFormatter:
+    formatter = PrivacySafeFormatter("%(asctime)s %(levelname)s %(name)s %(message)s", datefmt="%Y-%m-%dT%H:%M:%SZ")
+    formatter.converter = time.gmtime
+    return formatter
+
+
+def stderr_handler() -> logging.Handler:
+    """The stderr handler of a process without a log file (``worker``): UTC times, privacy-safe tracebacks."""
+    handler = logging.StreamHandler()
+    handler.setFormatter(_formatter())
+    return handler
 
 
 def setup_logging(config: StorageConfig) -> None:
@@ -252,12 +265,9 @@ def setup_logging(config: StorageConfig) -> None:
     parent = os.path.dirname(log_file) or "."
     os.makedirs(parent, exist_ok=True)
 
-    formatter = PrivacySafeFormatter(
-        "%(asctime)s %(levelname)s %(name)s %(message)s",
-        datefmt="%Y-%m-%dT%H:%M:%S",
-    )
+    formatter = _formatter()
 
-    file_handler = _OwnerOnlyTimedRotatingFileHandler(
+    file_handler = OwnerOnlyTimedRotatingFileHandler(
         log_file,
         when=_DEFAULT_ROTATE_WHEN,
         interval=_DEFAULT_ROTATE_INTERVAL,
@@ -276,7 +286,7 @@ def setup_logging(config: StorageConfig) -> None:
     # A marker on the root logger survives module reloads; Logger has no such attribute.
     setattr(root, "_prks_logging_configured", True)
 
-    _chmod_owner_only(log_file, report=True)
+    chmod_owner_only(log_file, report=True)
 
     LOGGER.info(
         "logging_initialized level=%s file_level=%s retention_days=%s",

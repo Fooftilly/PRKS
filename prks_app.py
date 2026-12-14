@@ -628,9 +628,9 @@ def run_role(role, argv):
     configure_malware_scan()
     import logging
 
-    from backend.runtime.log_config import stderr_log_level
+    from backend.runtime.log_config import stderr_handler, stderr_log_level
 
-    logging.basicConfig(level=stderr_log_level(), format="%(asctime)s %(levelname)s %(message)s")
+    logging.basicConfig(level=stderr_log_level(), handlers=[stderr_handler()])
     return process_roles.run_worker(root=root, testing=testing)
 
 
@@ -977,6 +977,13 @@ def _parser_problems(environ, args, *, log_file=True):
     return found, storage
 
 
+def attach_security_log(root):
+    """Write security events to the leased root's ``prks-security.log`` too."""
+    from backend.runtime import security_events
+
+    security_events.attach_file(root)
+
+
 def select_config(args):
     """The storage root of a ``migrate`` or ``worker`` role; serve selects its own inline below."""
     try:
@@ -1005,6 +1012,7 @@ def serve_identity(args, config, identity, http_settings):
         with startup_phase("startup_storage_open"):
             bound_root = open_storage(config, paired=True)
             refuse_sqlite_catalogue(library_database, bound_root)
+            attach_security_log(bound_root.root_real)
         port = args.port if args.port is not None else (8070 if args.testing else PORT)
         testing = config.mode == "testing"
         # The start check and bump under that shared lease; a first run waits
@@ -1075,6 +1083,9 @@ if __name__ == "__main__":
             print(f"PRKS cannot select its storage root: {exc.message}", file=sys.stderr)
             raise SystemExit(2) from None
         refuse_source_checkout(config.mode == "testing")
+        from backend.runtime import security_events
+
+        security_events.configure("web")
         from backend.web.settings import HttpServerSettings, HttpSettingsError
 
         try:

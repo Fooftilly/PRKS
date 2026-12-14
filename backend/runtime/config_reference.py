@@ -190,6 +190,9 @@ SETTINGS: tuple[Setting, ...] = (
             check=integer(1, 3650), owner="backend.runtime.log_config"),
     Setting("PRKS_LOG_FILE", _D, "Path of the rotating error log.", "<data root>/prks-errors.log", ("serve",),
             owner="backend.storage.config", host_path=True),
+    Setting("PRKS_SECURITY_LOG_RETENTION_DAYS", _D, "Daily security event log copies to keep "
+            "(<data root>/prks-security.log), 1 to 3650.", "90", ("serve", "admin"),
+            check=integer(1, 3650), owner="backend.runtime.security_events"),
     Setting("PRKS_PERF_SLOW_MS", _D, "API request duration counted as slow, 10 to 60000 ms.", "250", ("serve",),
             check=number(10, 60000), owner="backend.runtime.performance"),
     Setting("PRKS_PERF_LOG_SLOW", _D, "Log a privacy-safe slow_request line for slow API requests.", "off",

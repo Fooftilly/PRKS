@@ -33,6 +33,7 @@ import re
 from typing import TYPE_CHECKING, Any, NoReturn, Optional, Union
 from urllib.parse import unquote
 
+from backend.runtime import security_events
 from backend.runtime.log_safety import safe_error_type, safe_log_id, safe_log_label, safe_route
 from backend.runtime.performance import (
     begin_request,
@@ -225,7 +226,8 @@ def read_json_object(request: Request) -> None:
 
 
 def begin(request: Request) -> None:
-    """Start the request's performance record (``/api/`` requests only)."""
+    """Start the request's performance record (``/api/`` requests only) and its security event scope."""
+    security_events.begin_request(request.request_id or "")
     try:
         path = request.path or "/"
         if path.startswith("/api/"):
@@ -246,6 +248,7 @@ def finish(request: Request) -> None:
         clear_request()
     except Exception:
         pass
+    security_events.end_request()
 
 
 def _rejected(request: Request, status: int, error: str, reason: str) -> Response:

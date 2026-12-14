@@ -39,6 +39,8 @@ except ImportError:  # pragma: no cover - Windows has no token files
 from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
 from backend.domain.identity.errors import RootPairingRefused
+from backend.runtime import security_events
+from backend.runtime.security_events import Event, Outcome
 from backend.storage.fs_durability import fsync_directory, fsync_open_file
 from backend.storage.resolver import bootstrap_config_path
 
@@ -170,12 +172,18 @@ def issue_token(
         return IssuedToken(issued, row["expires_at"])
 
     try:
-        return db.command(step)
-    except DatabaseError as exc:
-        raise RootPairingRefused(
-            "database_unavailable", "The database could not record the bootstrap token.",
-            retryable=True,
-        ) from exc
+        try:
+            result = db.command(step)
+        except DatabaseError as exc:
+            raise RootPairingRefused(
+                "database_unavailable", "The database could not record the bootstrap token.",
+                retryable=True,
+            ) from exc
+    except RootPairingRefused as exc:
+        security_events.record(Event.SETUP_TOKEN_ISSUE, Outcome.REFUSED, reason=exc.reason)
+        raise
+    security_events.record(Event.SETUP_TOKEN_ISSUE, Outcome.SUCCESS)
+    return result
 
 
 def issued_here(db: Database, token: BootstrapToken) -> bool:

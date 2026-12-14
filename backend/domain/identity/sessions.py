@@ -90,6 +90,12 @@ class NewSession:
 
 
 @dataclass(frozen=True)
+class RevokedSession:
+    user_id: str
+    library_id: str
+
+
+@dataclass(frozen=True)
 class ValidSession:
     session_id: uuid.UUID
     user_id: str
@@ -250,20 +256,21 @@ def apply_lifetime(db: Database, lifetime: SessionLifetime) -> int:
     return db.command(run)
 
 
-def revoke_session(db: Database, cookie: object) -> bool:
-    """Sign out: revoke the session a cookie value names. True if a live one was revoked."""
+def revoke_session(db: Database, cookie: object) -> Optional[RevokedSession]:
+    """Sign out: revoke the session a cookie value names. ``None`` unless a live one was revoked."""
     token = SessionToken.parse(cookie)
     if token is None:
-        return False
+        return None
     def run(tx: Transaction) -> Any:
         with enter_instance_scope(tx, InstanceScope.SESSION):
             return tx.execute(
                 "UPDATE prks.sessions SET revoked_at = now() "
-                "WHERE token_sha256 = %s AND revoked_at IS NULL RETURNING id",
+                "WHERE token_sha256 = %s AND revoked_at IS NULL RETURNING user_id, library_id",
                 (token.digest,),
             ).fetchone()
 
-    return db.command(run) is not None
+    row = db.command(run)
+    return None if row is None else RevokedSession(row["user_id"], row["library_id"])
 
 
 def revoke_user_sessions(tx: Transaction, user_id: str) -> int:

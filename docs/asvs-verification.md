@@ -115,15 +115,15 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 41 | 66 | 26 | 133 |
-| Partial | 13 | 42 | 25 | 80 |
-| Missing | 1 | 6 | 9 | 16 |
+| Verified | 41 | 70 | 26 | 137 |
+| Partial | 13 | 41 | 25 | 79 |
+| Missing | 1 | 3 | 9 | 13 |
 | N/A | 13 | 63 | 29 | 105 |
 | Not verified | 2 | 1 | 0 | 3 |
 | Planned | 0 | 5 | 3 | 8 |
 | **Total** | **70** | **183** | **92** | **345** |
 
-Of the 177 applicable Level 1 and 2 rows, 107 are verified (60%). Of the 63
+Of the 177 applicable Level 1 and 2 rows, 111 are verified (63%). Of the 63
 applicable Level 3 rows, 26 are verified. Level 3 dispositions (§1.3): 32
 Adopt, 6 Optional, 8 Deferred; 26 hold today; the other 20 are N/A without a
 disposition. `tests/test_asvs_matrix.py` checks these counts against the
@@ -537,15 +537,15 @@ added; reassess them then.
 
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
-| 16.1.1 | 2 | Missing | Logging rules in `backend/AGENTS.md`; no inventory of events, stores and retention | | #1787 |
-| 16.2.1 | 2 | Partial | Request id, route, method, status, error type | No actor or outcome fields for security events | #1787 |
-| 16.2.2 | 2 | Missing | File log uses local time without an offset (`log_config.py`) | UTC or explicit offset | #1787 |
-| 16.2.3 | 2 | Partial | stderr and the optional rotated file | Documented in the #1787 inventory | #1787 |
-| 16.2.4 | 2 | Partial | `key=value` lines | Common format for security events | #1787 |
+| 16.1.1 | 2 | Verified | `docs/security-events.md`: every log store (security events, error log, process log, diagnostics), its content, place, access and retention, and the event inventory. `tests/test_security_events.py` checks that every event and outcome is documented | | |
+| 16.2.1 | 2 | Partial | Security events: UTC time, event, outcome, process, actor, target, Library, request id (`backend/runtime/security_events.py`). `tests/test_security_events.py`, `tests/pg/test_security_event_wiring.py`. Operational lines: request id, route, method, status, error type | Operational lines carry the request id, not the actor | #1787 |
+| 16.2.2 | 2 | Verified | Error, process and security logs write UTC with `Z` (`log_config.py`, `security_events.py`). `tests/test_log_config.py` (`test_times_are_utc_with_a_zone`), `tests/test_security_events.py` | | |
+| 16.2.3 | 2 | Verified | The stores are listed in `docs/security-events.md`; PRKS writes nowhere else (stderr, `PRKS_LOG_FILE`, `<data root>/prks-security.log`, memory-only diagnostics) | | |
+| 16.2.4 | 2 | Partial | Security events: one JSON object per line with fixed fields (`docs/security-events.md`). `tests/test_security_events.py` | Operational lines stay `key=value` | #1787 |
 | 16.2.5 | 2 | Verified | Tokens, passwords and content never logged (`log_safety.py`). `tests/test_logging_privacy.py` | | |
-| 16.3.1 | 2 | Missing | Sign-in outcomes are not logged (`session.py`: "Nothing here logs") | | #1787 |
-| 16.3.2 | 2 | Partial | Admission refusals logged with reason and request id | Route-level `AccessRefused` and actor. L3 condition (log every authorization decision and sensitive access): **Adopt** in #1787 | #1787 |
-| 16.3.3 | 2 | Partial | Body and Host refusals logged | Limiter trips, Origin refusals with actor | #1787 |
+| 16.3.1 | 2 | Verified | `auth.sign_in` for every sign-in outcome (success, failure, throttled), `auth.password_change`, `auth.password_reset`, `auth.sessions_end`, `auth.sign_out`. `tests/pg/test_security_event_wiring.py` | | |
+| 16.3.2 | 2 | Partial | `access.refused` with actor and Library for every `forbidden` or `not_authenticated` admission refusal of a signed-in request (`backend/api/session.py`). `tests/pg/test_security_event_wiring.py` | A refusal inside a route after admission (a concurrent membership change). L3 condition (log every authorization decision and sensitive access): **Adopt** in #1787 | #1787 |
+| 16.3.3 | 2 | Partial | Throttled sign-ins and re-authentications are `refused` events. Body and Host refusals logged as process lines | Origin and Host refusals as security events | #1787 |
 | 16.3.4 | 2 | Partial | Unhandled errors logged by type and route | Security control failures (TLS to providers, RLS refusal) as events | #1787 |
 | 16.4.1 | 2 | Verified | Labels restricted to `[A-Za-z0-9_-]`. `tests/test_logging_privacy.py` | | |
 | 16.4.2 | 2 | Partial | Log file mode 0600 (`log_config.py`) | Integrity and access policy | #1787 |
@@ -713,7 +713,7 @@ implementation work.
 | 5 | Account and membership administration with session revocation; owner ends another member's sessions (7.4.2 and 7.4.5, transferred from #1783) | 7.4.2, 7.4.5 | T-AUTHZ-4 | #1791 | P1 |
 | 6 | MFA (WebAuthn first) | 6.3.3, 6.4.4, 6.5.1 to 6.5.3, 7.5.1 | T-AUTH-4 | #1782 | P1 |
 | 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check | 3.2.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
-| 8 | Security events: taxonomy, sign-in and refusal events, UTC, inventory, forwarding | 16.1.1 to 16.4.3 | T-LOG-2, T-LOG-4 | #1787 | P2 |
+| 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, refusal, operator and setup events. Open: backup, restore, configuration and membership events, Origin and Host refusals, control failures, forwarding, the L3 16.3.2 condition | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
 | 9 | Offline data protection: trusted and restricted device modes | 14.3.1, 14.3.3, 14.1.2 | T-OFF-1, T-OFF-4 | #1784 | P2 |
 | 10 | oEmbed on the shared outbound client; boundary for Web ingestion | 1.3.6, 12.3.1 (E12), 13.2.4, 15.3.2 | T-OUT-3, T-OUT-4 | #1788 | P2 |
 | 11 | Remediation time frames for vulnerable components | 15.1.1, 15.2.1 | T-SUP-1 | #861 | P3 |
@@ -749,12 +749,13 @@ parallel; none of them waits for this whole list.
    `db`, loopback and sockets (E6), and checkout runs refused (13.4.1).
    Open in #1789: the long-lived database password (13.2.1).
 5. **#1791 account administration**, after #1781 (password rules) and
-   #1789. It emits events through #1787 once that exists; it does not wait
-   for it.
+   #1789. It records its events through `security_events.record`
+   (#1787).
 6. **#1782 MFA**, after #1781 and #1783 (it needs re-authentication and
    session revocation).
-7. **#1787 security events** can start at any time; early events (sign-in,
-   refusals) help steps 5 and 6.
+7. **#1787 security events**: the interface and the sign-in, account,
+   refusal, operator and setup events are done. Backup, restore,
+   configuration and membership events follow.
 8. **#1786, #1784, #1788, #1780** in any order. #1788 goes before
    Web ingestion (#1705, #1706).
 

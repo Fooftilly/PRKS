@@ -145,6 +145,7 @@ class ServeIdentityClosesThePoolTests(unittest.TestCase):
     def test_a_start_check_refusal_closes_the_pool(self) -> None:
         db, code = self.run_serve(
             open_storage=MagicMock(return_value=MagicMock(root_real="/srv/prks")), refuse_sqlite_catalogue=MagicMock(),
+            attach_security_log=MagicMock(),
             start_identity=MagicMock(side_effect=SystemExit(2)),
         )
         self.assertEqual(code, 2)
@@ -155,6 +156,7 @@ class ServeIdentityClosesThePoolTests(unittest.TestCase):
         args = SimpleNamespace(port=None, testing=True, host="127.0.0.1")
         with patch.multiple(
             prks_app, open_storage=MagicMock(return_value=MagicMock(root_real="/srv/prks")), refuse_sqlite_catalogue=MagicMock(),
+            attach_security_log=MagicMock(),
             start_identity=MagicMock(), start_jobs=MagicMock(side_effect=RuntimeError("jobs")),
         ), self.assertRaises(RuntimeError):
             prks_app.serve_identity(args, SimpleNamespace(mode="testing"), (db, _SETTINGS), http_settings=_HTTP)
@@ -162,7 +164,8 @@ class ServeIdentityClosesThePoolTests(unittest.TestCase):
 
     def test_a_normal_stop_closes_the_pool(self) -> None:
         db, code = self.run_serve(
-            open_storage=MagicMock(return_value=MagicMock(root_real="/srv/prks")), refuse_sqlite_catalogue=MagicMock(), start_identity=MagicMock(),
+            open_storage=MagicMock(return_value=MagicMock(root_real="/srv/prks")), refuse_sqlite_catalogue=MagicMock(),
+            attach_security_log=MagicMock(), start_identity=MagicMock(),
             start_jobs=MagicMock(return_value=None), bind_storage=MagicMock(),
             setup_logging=MagicMock(), readiness_for=MagicMock(), run_server=MagicMock(),
         )

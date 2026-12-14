@@ -98,6 +98,8 @@ from backend.domain.identity import (
 from backend.domain.identity.bootstrap_tokens import BootstrapToken
 from backend.domain.identity.errors import RootPairingRefused
 from backend.domain.text_identity import UnsupportedTextError, identity_key
+from backend.runtime import security_events
+from backend.runtime.security_events import Event, Outcome
 from backend.storage.errors import StorageRootError
 from backend.storage.objects import StorageBackend
 from backend.storage.root_binding import acquire_shared_root_lease
@@ -566,6 +568,8 @@ def _started_root(args: argparse.Namespace, db: Database, fn: Callable[[], int],
         )
         if started.status is not root_pairing.StartStatus.READY:
             raise RootPairingRefused("setup_pending", "Setup is not complete; there is nothing to change yet.")
+        if bump:
+            security_events.attach_file(root)
         return fn()
     finally:
         lease.release()
@@ -598,8 +602,10 @@ def _unlock_login(args: argparse.Namespace, db: Database, io: _Io) -> int:
     if code != EXIT_OK:
         return code
     if unlocked[0] is None:
+        security_events.record(Event.LOGIN_UNLOCK, Outcome.FAILURE, reason="no_account")
         io.refuse("No account has that login.")
         return EXIT_REFUSED
+    security_events.record(Event.LOGIN_UNLOCK, Outcome.SUCCESS, reason="cleared" if unlocked[0] else "not_set")
     if unlocked[0]:
         io.say("Cleared the account-wide login limit.")
     else:
@@ -670,8 +676,10 @@ def _end_sessions(args: argparse.Namespace, db: Database, io: _Io) -> int:
     if code != EXIT_OK:
         return code
     if ended[0] is None:
+        security_events.record(Event.SESSIONS_END, Outcome.FAILURE, reason="no_account")
         io.refuse("No account has that login.")
         return EXIT_REFUSED
+    security_events.record(Event.SESSIONS_END, Outcome.SUCCESS, reason="all_accounts" if args.all else "one_account")
     io.say(f"Signed out {_sessions(ended[0])}.")
     return EXIT_OK
 
@@ -875,6 +883,7 @@ def main(
     faults: Faults = _no_faults,
 ) -> int:
     env = os.environ if environ is None else environ
+    security_events.configure("admin")
     io = _Io(stdin or sys.stdin, stdout or sys.stdout, stderr or sys.stderr, prompt)
     try:
         args = _parser().parse_args(list(sys.argv[1:] if argv is None else argv))

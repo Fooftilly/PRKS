@@ -108,6 +108,9 @@ from backend.domain.identity.secret_tokens import (
 )
 from backend.domain.identity.sessions import ValidSession
 from backend.domain.identity.web_start import AuthMode, Origin, OriginParser, WebAuth, WebAuthSettings
+from backend.runtime import security_events
+from backend.runtime.security_events import Event
+from backend.runtime.security_events import Outcome as SecurityOutcome
 
 EPOCH_HEADER = "PRKS-Library-Epoch"
 LOGIN_PATH = "/api/login"
@@ -224,6 +227,14 @@ def _refused(refusal: Refusal) -> Reply:
 
 
 _UNAVAILABLE = _error(503, "unavailable")
+
+
+def _access_refused(refusal: Refusal, session: Optional[ValidSession]) -> Reply:
+    """An authorization refusal of a signed-in user is a security event; epoch and maintenance answers are not."""
+    if session is not None and refusal in (Refusal.FORBIDDEN, Refusal.NOT_AUTHENTICATED):
+        security_events.record(Event.ACCESS_REFUSED, SecurityOutcome.REFUSED, reason=refusal.code,
+                               actor=session.user_id, library=session.library_id)
+    return _refused(refusal)
 
 
 def _secure(settings: WebAuthSettings, request: HttpRequest) -> bool:
@@ -516,9 +527,12 @@ def _logout(auth: WebAuth, request: HttpRequest) -> Reply:
     presented = _read_cookie(auth, request, SESSION_COOKIE)
     if presented is not None:
         try:
-            sessions.revoke_session(auth.db, presented)
+            revoked = sessions.revoke_session(auth.db, presented)
         except DatabaseError:
             return _UNAVAILABLE
+        if revoked is not None:
+            security_events.record(Event.SIGN_OUT, SecurityOutcome.SUCCESS, actor=revoked.user_id,
+                                   library=revoked.library_id)
     return Reply(200, {"signed_out": True}, (_cleared_session_cookie(auth, request),))
 
 
@@ -546,6 +560,7 @@ def _change_password(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answe
 
 
 def _member_session(auth: WebAuth, request: HttpRequest) -> Union[Reply, ValidSession]:
+    session: Optional[ValidSession] = None
     try:
         session = _principal(auth, request)
         if session is None:
@@ -553,7 +568,7 @@ def _member_session(auth: WebAuth, request: HttpRequest) -> Union[Reply, ValidSe
         # A member of the served Library, as for any other route.
         library_query(auth.db, RequestContext.for_session(session), _current_epoch)
     except AccessRefused as exc:
-        return _refused(exc.refusal)
+        return _access_refused(exc.refusal, session)
     except DatabaseError:
         return _UNAVAILABLE
     return session
@@ -640,6 +655,7 @@ def _admit(auth: WebAuth, request: HttpRequest) -> Union[Reply, Admitted]:
     capability = route_capability(method, path)
     fenced = epoch_fenced(method, path)
     epoch = _epoch_claim(request) if fenced else None
+    session: Optional[ValidSession] = None
     try:
         session = _principal(auth, request)
         if session is None:
@@ -662,7 +678,7 @@ def _admit(auth: WebAuth, request: HttpRequest) -> Union[Reply, Admitted]:
         ctx = RequestContext.for_session(session, epoch=epoch)
         return Admitted(library_command(auth.db, ctx, capability, _current_epoch), ctx)
     except AccessRefused as exc:
-        return _refused(exc.refusal)
+        return _access_refused(exc.refusal, session)
     except DatabaseError:
         return _UNAVAILABLE
 
