@@ -8155,6 +8155,16 @@ class TabContextHostRootTests(_BrowserE2E):
             self.assertIsNone(save_btn.get_attribute("aria-busy"))
             self.assertEqual(save_btn.inner_text(), "Save changes")
 
+            # A restored HTML snapshot can look correct until Vue translates
+            # the existing button. Keep the same node through both changes.
+            button = save_btn.element_handle()
+            page.evaluate("() => window.prksI18n.setPreference('en-XA')")
+            page.wait_for_function("""button => button.isConnected &&
+                button.innerText !== 'Save changes' &&
+                button.innerText === window.prksI18n.t('personGroups.detail.saveChanges')""", arg=button)
+            page.evaluate("() => window.prksI18n.setPreference('en')")
+            page.wait_for_function("button => button.isConnected && button.innerText === 'Save changes'", arg=button)
+
             save_btn.click()
             page.wait_for_selector("#gd-save-btn", state="hidden")
             page.locator("#panel-content button", has_text="Edit group").wait_for()
