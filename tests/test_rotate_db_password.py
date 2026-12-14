@@ -82,7 +82,7 @@ exit 1
 """
 
 
-class RotateLockTests(unittest.TestCase):
+class RotateRunTests(unittest.TestCase):
     def setUp(self) -> None:
         self.dir = Path(tempfile.mkdtemp(prefix="prks-rotate-"))
         self.addCleanup(subprocess.run, ["rm", "-rf", str(self.dir)], check=True)
@@ -114,11 +114,20 @@ class RotateLockTests(unittest.TestCase):
         self.assertEqual(self.secrets(), ["database_url", "db_password", "db_password.lock"])
         self.assertEqual(self.password.read_text(encoding="utf-8"), "old\n")
 
-    def test_a_failed_rotation_removes_its_staged_files_and_its_lock(self) -> None:
+    def test_a_rotation_stopped_before_the_database_removes_its_staged_files_and_its_lock(self) -> None:
+        self.url.write_text("postgresql://prks_owner:old@db:5432/prks\n", encoding="utf-8")
         done = self.rotate()
         self.assertEqual(done.returncode, 1)
         self.assertIn("Nothing was changed.", done.stderr)
         self.assertEqual(self.secrets(), ["database_url", "db_password"])
+        self.assertEqual(self.password.read_text(encoding="utf-8"), "old\n")
+
+    def test_an_unconfirmed_password_change_keeps_the_staged_files(self) -> None:
+        done = self.rotate()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("It may have been applied.", done.stderr)
+        self.assertNotIn("Nothing was changed.", done.stderr)
+        self.assertEqual(self.secrets(), ["database_url", "database_url.new", "db_password", "db_password.new"])
         self.assertEqual(self.password.read_text(encoding="utf-8"), "old\n")
 
 
