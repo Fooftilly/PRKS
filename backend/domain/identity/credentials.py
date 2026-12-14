@@ -506,15 +506,18 @@ def end_member_sessions(
     The owner's own session that asked is never ended. Raises ``AccessRefused``
     when ``session`` is not an owner of its Library; the write checks that again.
     """
-    result = _end_member_sessions(db, session, current_password, member_id, target=target, limits=limits,
+    member: list[str] = []
+    result = _end_member_sessions(db, session, current_password, member_id, member, target=target, limits=limits,
                                   lifetime=lifetime, hasher=hasher or passwords.default_hasher())
+    # Only a member found in this Library is named; a refused path segment may be anything.
+    named = member[0] if member else None
     if result.outcome is EndOutcome.ENDED:
         security_events.record(Event.SESSIONS_END, Outcome.SUCCESS, reason="member", actor=session.user_id,
-                               target=member_id, library=session.library_id)
+                               target=named, library=session.library_id)
     else:
         security_events.record(Event.SESSIONS_END,
                                Outcome.REFUSED if result.outcome.value in _REFUSALS else Outcome.FAILURE,
-                               reason=result.outcome.value, actor=session.user_id, target=member_id,
+                               reason=result.outcome.value, actor=session.user_id, target=named,
                                library=session.library_id)
     return result
 
@@ -524,6 +527,7 @@ def _end_member_sessions(
     session: ValidSession,
     current_password: object,
     member_id: str,
+    found: list[str],
     *,
     target: Optional[uuid.UUID],
     limits: Optional[LoginLimits],
@@ -551,6 +555,7 @@ def _end_member_sessions(
         _as_owner(tx, session)
         if tx.execute(_IS_MEMBER_SQL, (session.library_id, member_id)).fetchone() is None:
             return EndResult(EndOutcome.NOT_FOUND)
+        found[:] = [member_id]
         row = tx.execute(
             "WITH ended AS (UPDATE prks.sessions SET revoked_at = now()"
             " WHERE user_id = %(user_id)s AND library_id = %(library_id)s AND revoked_at IS NULL"

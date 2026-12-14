@@ -619,7 +619,7 @@ class AuditTests(MembersTestCase):
 
 
 class MemberSessionLockTests(MembersTestCase):
-    """The owner's sign-out of a member locks only that Library's sessions (ASVS 7.4.5)."""
+    """The owner's sign-out of a member: locks in one Library, and what its event names (ASVS 7.4.5)."""
 
     def write_call_pauses(self, pause: Any) -> Any:
         """Patch the owner check so the second call in a thread, the one inside the write, runs ``pause``."""
@@ -695,3 +695,21 @@ class MemberSessionLockTests(MembersTestCase):
         watcher.join(10)
         self.assertEqual(ended.outcome, credentials.EndOutcome.ENDED)
         self.assertNotEqual(changed.outcome, credentials.ChangeOutcome.UNAVAILABLE)
+
+    def test_the_sign_out_event_names_only_a_member_found_in_the_library(self) -> None:
+        editor = self.member("Editor", "editor")
+        outsider = self.member("Outsider", "editor", self.lib_b)
+        asking = self.session_for(self.owner_id)
+        cases = (
+            (outsider, PASSWORD, "session_not_found", None),
+            ("x", PASSWORD, "session_not_found", None),
+            (editor, "not the passphrase at all", "current_password_invalid", None),
+            (editor, PASSWORD, "ended", editor),
+        )
+        for member_id, current, reason, target in cases:
+            with self.subTest(reason=reason, member=member_id):
+                with mock.patch.object(credentials.security_events, "record") as record:
+                    credentials.end_member_sessions(self.db, asking, current, member_id, target=None)
+                (call,) = record.call_args_list
+                self.assertEqual((call.kwargs["reason"], call.kwargs["target"]),
+                                 ("member" if reason == "ended" else reason, target))

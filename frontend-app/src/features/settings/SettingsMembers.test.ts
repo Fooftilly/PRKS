@@ -26,12 +26,13 @@ afterEach(() => {
 type Answer = { status: number; body: unknown }
 type Route = (method: string, url: string, body: unknown) => Answer | undefined | Promise<Answer | undefined>
 
-function serve(route: Route, members: unknown[] = [OWNER, EDITOR]): ReturnType<typeof vi.fn> {
+function serve(route: Route, members: unknown[] = [OWNER, EDITOR], authMode = 'session'): ReturnType<typeof vi.fn> {
   const handler = vi.fn(async (url: string, init?: RequestInit) => {
     const method = (init?.method ?? 'GET').toUpperCase()
     const body = init?.body ? JSON.parse(String(init.body)) as unknown : null
     const answer = (await route(method, String(url), body))
       ?? (method === 'GET' && String(url).endsWith('/api/members') ? { status: 200, body: { members } } : undefined)
+      ?? (method === 'GET' && String(url).endsWith('/api/session') ? { status: 200, body: { auth_mode: authMode } } : undefined)
       ?? { status: 500, body: {} }
     return new Response(JSON.stringify(answer.body), { status: answer.status, headers: { 'Content-Type': 'application/json' } })
   })
@@ -215,6 +216,31 @@ describe('SettingsMembers', () => {
     await flushPromises()
     expect(calls(handler, 'GET').filter((call) => call.url.endsWith('/U-ED/sessions'))).toHaveLength(2)
     expect(row(wrapper, 'alice').findAll('.prks-account-sessions__row')).toHaveLength(1)
+  })
+
+  it('offers no member sessions to a loopback owner', async () => {
+    serve(() => undefined, [OWNER, EDITOR], 'loopback-owner')
+    const wrapper = await mountPanel()
+    expect(row(wrapper, 'alice').find('select').exists()).toBe(true)
+    expect(row(wrapper, 'alice').find('[data-prks-member-action="sessions"]').exists()).toBe(false)
+  })
+
+  it('forgets the owner’s password when Settings reopens', async () => {
+    const handler = serve((method, url) => (
+      method === 'GET' && url.endsWith('/U-ED/sessions')
+        ? { status: 200, body: { sessions: [{ id: 's1', created_at: '2026-12-01T10:00:00+00:00',
+          last_used_at: '2026-12-02T10:00:00+00:00', expires_at: '2026-12-09T10:00:00+00:00' }] } }
+        : undefined))
+    const wrapper = await mountPanel()
+    await row(wrapper, 'alice').get('[data-prks-member-action="sessions"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('#prks-member-sessions-current').setValue('the owner passphrase here')
+    settingsOpenCount.value += 1
+    await flushPromises()
+    expect((wrapper.get('#prks-member-sessions-current').element as HTMLInputElement).value).toBe('')
+    await row(wrapper, 'alice').get('form').trigger('submit')
+    await flushPromises()
+    expect(calls(handler, 'POST')).toEqual([])
   })
 
   it('shows no code that answers after Settings reopened, for a new code or a new account', async () => {

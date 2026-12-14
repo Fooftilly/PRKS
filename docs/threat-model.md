@@ -426,7 +426,7 @@ V9 and V10 become applicable then.
 | Id | Abuse case | Threats | Outcome today |
 | --- | --- | --- | --- |
 | A1 | Internet attacker sprays common passwords at a D4 instance | T-AUTH-1, T-AUTH-3 | Slowed by limits; new passwords are 15 or more characters and not on the breached list. A password set before the policy stays until changed |
-| A2 | Former editor keeps using an old browser tab | T-AUTHZ-3 | Refused at the next command once the membership is gone; no UI to remove it (#1791) |
+| A2 | Former editor keeps using an old browser tab | T-AUTHZ-3 | Refused at the next command once the membership is gone; Settings > Members removes the member and ends their sessions in that Library at once (#1791) |
 | A3 | Editor uploads a PDF that loops MuPDF in the thumbnail renderer | T-DOC-1 | The child is killed at 20 s; the card shows no thumbnail; concurrent renders wait for a free child slot |
 | A4 | Editor names `http://169.254.169.254/` as a portrait URL | T-OUT-1 | Refused |
 | A5 | Owner restores a backup received from someone else | T-BAK-2, T-DOC-5 | No accounts injected; content is trusted as the owner's choice |
@@ -453,4 +453,4 @@ supported one. The full ranked work list is `asvs-verification.md` §5.
 4. Incomplete security event trail: authentication and authorization refusals are
    recorded; backup, restore and configuration changes are not yet (T-LOG-2).
 5. Shared-cache and raw-file response policy (T-WEB-3, T-WEB-4).
-6. Account administration has no Settings UI and no per-member session control yet (T-AUTHZ-4).
+6. Delegated background jobs are not reauthorized at execution and publication yet (T-AUTHZ-4).

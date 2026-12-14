@@ -198,6 +198,9 @@ class MemberSessionsTests(HttpAuthTestCase):
         self.join(self.editor, other_lib, "editor")
         self.run_sql("INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at) "
                      "VALUES (%s, %s, %s, now() + interval '1 day')", (uuid.uuid4().bytes * 2, self.editor, other_lib))
+        here = self.run_sql("SELECT id::text FROM prks.sessions WHERE user_id = %s AND library_id = %s",
+                            (self.editor, self.lib))
+        self.assertEqual([row["id"] for row in self.listed(self.editor).body["sessions"]], [here[0]["id"]])
         res = self.end(self.editor, all=True)
         self.assertEqual((res.status, res.body), (200, {"ended": 1}))
         self.assertFalse(self.alive(member))

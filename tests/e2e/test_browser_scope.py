@@ -420,7 +420,8 @@ class BrowserScopeTests(unittest.TestCase):
         page.fill("#prks-sign-in-new-again", password)
         held = []
         page.route("**/api/account/setup", lambda route: held.append(route))
-        page.locator("#prks-sign-in-code-form button[type=submit]").click()
+        with page.expect_request("**/api/account/setup"):
+            page.locator("#prks-sign-in-code-form button[type=submit]").click()
         page.wait_for_function("() => document.querySelector('#prks-sign-in-back').disabled")
         self.assertEqual(len(held), 1)
         held[0].continue_()
@@ -816,7 +817,8 @@ class BrowserScopeTests(unittest.TestCase):
         page.fill("#prks-sign-in-password", "not the password")
         held = []
         page.route("**/api/login", lambda route: held.append(route))
-        page.keyboard.press("Enter")
+        with page.expect_request("**/api/login"):
+            page.keyboard.press("Enter")
         button = page.locator("#prks-sign-in button[type=submit]")
         page.wait_for_function(
             "() => document.querySelector('#prks-sign-in button[type=submit]').getAttribute('aria-busy') === 'true'")
@@ -842,7 +844,8 @@ class BrowserScopeTests(unittest.TestCase):
         page.fill("#prks-sign-in-new-password", "a long new passphrase here")
         page.fill("#prks-sign-in-new-again", "a long new passphrase here")
         page.route("**/api/account/setup", lambda route: held.append(route))
-        page.locator("#prks-sign-in-code-form button[type=submit]").click()
+        with page.expect_request("**/api/account/setup"):
+            page.locator("#prks-sign-in-code-form button[type=submit]").click()
         page.wait_for_function("() => document.querySelector('#prks-sign-in-back').disabled")
         self.assertEqual(len(held), 2)
         held[1].continue_()
