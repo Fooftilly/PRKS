@@ -42,6 +42,12 @@
         common: 'common', context: 'context', unchanged: 'unchanged',
     };
 
+    /** The request coordinator (request-coordinator.js) owns the network, as for sign-in itself. */
+    function coordinatedFetch(url, init) {
+        if (typeof root.prksRequest !== 'function') return Promise.reject(new Error('the request coordinator is unavailable'));
+        return root.prksRequest(url, init, { dedupe: false });
+    }
+
     /** The fixed message for a refused sign-in (`result` from `prksBrowserScope.signIn`). */
     function messageFor(result) {
         if (!result || result.ok) return '';
@@ -268,9 +274,17 @@
             login.focus();
         }
 
-        let setting = false;
+        // One request at a time in the whole dialog, and no form switch while
+        // it runs: its answer always lands in the form that sent it.
+        let pending = false;
+        function setPending(value) {
+            pending = value;
+            toCode.disabled = value;
+            back.disabled = value;
+        }
+
         function submitCode() {
-            if (setting) return Promise.resolve(null);
+            if (pending) return Promise.resolve(null);
             if (!code.value.trim()) {
                 showCodeError(T('signIn.codeMissing'), code);
                 return Promise.resolve(null);
@@ -287,12 +301,11 @@
                 showCodeError(T('signIn.passwordsDiffer'), again);
                 return Promise.resolve(null);
             }
-            setting = true;
+            setPending(true);
             setBusy(true, codeButton, T('signIn.settingPassword'));
             showCodeError('');
-            const fetchImpl = (win && win.fetch && win.fetch.bind(win)) || root.fetch;
-            return setPasswordWithCode(fetchImpl, code.value, newPassword.value).then(function (result) {
-                setting = false;
+            return setPasswordWithCode(coordinatedFetch, code.value, newPassword.value).then(function (result) {
+                setPending(false);
                 setBusy(false, codeButton);
                 if (result.ok) {
                     showSignInForm(T('signIn.passwordSet'));
@@ -308,10 +321,9 @@
             event.preventDefault();
             submitCode();
         });
-        toCode.addEventListener('click', showCodeForm);
-        back.addEventListener('click', function () { showSignInForm(''); });
+        toCode.addEventListener('click', function () { if (!pending) showCodeForm(); });
+        back.addEventListener('click', function () { if (!pending) showSignInForm(''); });
 
-        let pending = false;
         function submit() {
             if (pending) return Promise.resolve(null);
             if (!login.value || !password.value) {
@@ -319,7 +331,7 @@
                 (login.value ? password : login).focus();
                 return Promise.resolve(null);
             }
-            pending = true;
+            setPending(true);
             setBusy(true);
             showError('');
             showNotice('');
@@ -332,7 +344,7 @@
                         reload();
                         return result;
                     }
-                    pending = false;
+                    setPending(false);
                     setBusy(false);
                     password.value = '';
                     showError(messageFor(result));

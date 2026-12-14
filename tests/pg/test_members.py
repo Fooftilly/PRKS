@@ -159,6 +159,39 @@ class SetupCodeTests(MembersTestCase):
         self.assertEqual(setup_codes.set_password(self.db, reset.code.reveal(), NEW_PASSWORD).outcome,
                          setup_codes.SetOutcome.CODE_INVALID)
 
+    def test_a_reset_code_refuses_the_current_password_and_stays_usable(self) -> None:
+        user_id, first = self.created()
+        setup_codes.set_password(self.db, first.code.reveal(), NEW_PASSWORD, hasher=self.hasher)
+        reset = members.new_setup_code(self.db, self.owner_ctx, user_id, _key()).code
+        assert reset is not None
+        same = setup_codes.set_password(self.db, reset.code.reveal(), NEW_PASSWORD, hasher=self.hasher)
+        self.assertEqual((same.outcome, same.refusal),
+                         (setup_codes.SetOutcome.PASSWORD_REFUSED, "password_unchanged"))
+        self.run_sql("UPDATE prks.users SET password_hash = 'not an argon2 hash' WHERE id = %s", (user_id,))
+        recovered = setup_codes.set_password(self.db, reset.code.reveal(), NEW_PASSWORD, hasher=self.hasher)
+        self.assertEqual(recovered.outcome, setup_codes.SetOutcome.SET)
+        self.assertEqual(self.login("Alice", NEW_PASSWORD).outcome.value, "succeeded")
+
+    def test_adding_the_account_to_another_library_waits_for_a_code_being_issued(self) -> None:
+        user_id, _ = self.created()
+        original = setup_codes.issue
+        added: list[bool] = []
+        adder = threading.Thread(
+            target=lambda: added.append(members.operator_add_member(self.db, "Alice", self.lib_b, "reader")))
+
+        def held(*args: Any, **kwargs: Any) -> Any:
+            adder.start()
+            self.wait_until(self.lock_waiters, "the new membership to wait")
+            return original(*args, **kwargs)
+
+        with mock.patch.object(setup_codes, "issue", side_effect=held):
+            issued = members.new_setup_code(self.db, self.owner_ctx, user_id, _key()).code
+        adder.join(30)
+        assert issued is not None
+        self.assertEqual(added, [True])
+        self.assertEqual(setup_codes.set_password(self.db, issued.code.reveal(), NEW_PASSWORD).outcome,
+                         setup_codes.SetOutcome.CODE_INVALID)
+
     def test_an_owner_issues_no_code_for_their_own_account(self) -> None:
         before = self.state()
         self.refused("own_account", lambda: members.new_setup_code(self.db, self.owner_ctx, self.owner_id, _key()))

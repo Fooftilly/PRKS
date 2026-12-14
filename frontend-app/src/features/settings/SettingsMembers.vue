@@ -51,7 +51,10 @@ function readBefore(): boolean {
 watch(settingsActiveCategory, (now, before) => {
   if (now === 'members' && before !== 'members' && readBefore()) void list.refetch()
 })
+// A code answered after Settings closed and reopened is not shown: it belongs to the earlier opening.
+let opening = 0
 watch(settingsOpenCount, () => {
+  opening += 1
   forgetCode()
   if (settingsActiveCategory.value === 'members' && readBefore()) void list.refetch()
 })
@@ -122,6 +125,7 @@ async function create(): Promise<void> {
   // One key per filled form, so a retry after a lost answer cannot add a second account.
   createKey ??= newRequestId()
   const key = createKey
+  const at = opening
   await act('create', async () => {
     forgetCode()
     const { member, code } = await createMember(newLogin.value.trim(), newName.value.trim(), newRole.value, key)
@@ -129,8 +133,8 @@ async function create(): Promise<void> {
     newLogin.value = ''
     newName.value = ''
     newRole.value = 'editor'
-    if (code) shownCode.value = { userId: member.userId, name: nameOf(member), issued: code }
-    return code ? '' : t('settings.members.createdNoCode', { name: nameOf(member) })
+    if (!code || at !== opening) return t('settings.members.createdNoCode', { name: nameOf(member) })
+    shownCode.value = { userId: member.userId, name: nameOf(member), issued: code }
   })
 }
 watch([newLogin, newName, newRole], () => { createKey = null })
@@ -146,10 +150,11 @@ function changeRole(member: Member, event: Event): void {
 }
 
 function issueCode(member: Member): void {
+  const at = opening
   void act(`code:${member.userId}`, async () => {
     forgetCode()
     const issued = await issueMemberCode(member.userId)
-    if (!issued) return t('settings.members.codeNotShown', { name: nameOf(member) })
+    if (!issued || at !== opening) return t('settings.members.codeNotShown', { name: nameOf(member) })
     shownCode.value = { userId: member.userId, name: nameOf(member), issued }
   })
 }
@@ -290,6 +295,7 @@ async function end(target: string | 'all'): Promise<void> {
             variant="secondary"
             data-prks-member-action="sessions"
             :aria-expanded="sessionsOf?.userId === member.userId ? 'true' : 'false'"
+            :disabled="ending !== null"
             @click="toggleSessions(member)"
           >
             {{ t('settings.members.sessions') }}
@@ -426,19 +432,19 @@ async function end(target: string | 'all'): Promise<void> {
         <template #default="{ labelledBy, describedBy }">
           <input id="prks-member-login" v-model="newLogin" class="prks-input" type="text" autocomplete="off"
             autocapitalize="none" spellcheck="false" :aria-labelledby="labelledBy" :aria-describedby="describedBy"
-            :aria-invalid="loginError ? 'true' : 'false'" />
+            :aria-invalid="loginError ? 'true' : 'false'" :disabled="busy === 'create'" />
         </template>
       </PrksField>
       <PrksField :label="t('settings.members.displayName')" for-id="prks-member-name">
         <template #default="{ labelledBy, describedBy }">
           <input id="prks-member-name" v-model="newName" class="prks-input" type="text" autocomplete="off"
-            :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
+            :aria-labelledby="labelledBy" :aria-describedby="describedBy" :disabled="busy === 'create'" />
         </template>
       </PrksField>
       <PrksField :label="t('settings.members.roleLabel')" for-id="prks-member-new-role">
         <template #default="{ labelledBy, describedBy }">
           <select id="prks-member-new-role" v-model="newRole" class="prks-input"
-            :aria-labelledby="labelledBy" :aria-describedby="describedBy">
+            :aria-labelledby="labelledBy" :aria-describedby="describedBy" :disabled="busy === 'create'">
             <option v-for="role in MEMBER_ROLES" :key="role" :value="role">{{ roleLabel(role) }}</option>
           </select>
         </template>

@@ -418,7 +418,13 @@ class BrowserScopeTests(unittest.TestCase):
         page.fill("#prks-sign-in-code", code)
         page.fill("#prks-sign-in-new-password", password)
         page.fill("#prks-sign-in-new-again", password)
+        held = []
+        page.route("**/api/account/setup", lambda route: held.append(route))
         page.locator("#prks-sign-in-code-form button[type=submit]").click()
+        page.wait_for_function("() => document.querySelector('#prks-sign-in-back').disabled")
+        self.assertEqual(len(held), 1)
+        held[0].continue_()
+        page.unroute("**/api/account/setup")
         notice = page.locator("#prks-sign-in-notice")
         notice.wait_for(state="visible")
         self.assertEqual(notice.inner_text(), "Password set. Sign in with your login and new password.")
@@ -815,6 +821,7 @@ class BrowserScopeTests(unittest.TestCase):
         page.wait_for_function(
             "() => document.querySelector('#prks-sign-in button[type=submit]').getAttribute('aria-busy') === 'true'")
         self.assertTrue(button.is_disabled())
+        self.assertTrue(page.locator("#prks-sign-in-use-code").is_disabled(), "the form switched during sign-in")
         self.assertEqual(button.inner_text().strip(), "Signing in…")
         self.assertEqual(len(held), 1)
         held[0].continue_()
@@ -827,7 +834,26 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertIsNone(button.get_attribute("aria-busy"))
         self.assertTrue(button.is_enabled())
         self.assertEqual(button.inner_text().strip(), "Sign in")
+        self.assertTrue(page.locator("#prks-sign-in-use-code").is_enabled())
 
+        # A refused code answers in the code form, which stays until the answer came.
+        page.locator("#prks-sign-in-use-code").click()
+        page.fill("#prks-sign-in-code", "A" * 43)
+        page.fill("#prks-sign-in-new-password", "a long new passphrase here")
+        page.fill("#prks-sign-in-new-again", "a long new passphrase here")
+        page.route("**/api/account/setup", lambda route: held.append(route))
+        page.locator("#prks-sign-in-code-form button[type=submit]").click()
+        page.wait_for_function("() => document.querySelector('#prks-sign-in-back').disabled")
+        self.assertEqual(len(held), 2)
+        held[1].continue_()
+        page.unroute("**/api/account/setup")
+        code_error = page.locator("#prks-sign-in-code-error")
+        code_error.wait_for(state="visible")
+        self.assertTrue(code_error.inner_text().startswith("This code does not work."))
+        self.assertTrue(page.locator("#prks-sign-in-back").is_enabled())
+        page.locator("#prks-sign-in-back").click()
+
+        page.fill("#prks-sign-in-login", OWNER_LOGIN)
         page.fill("#prks-sign-in-password", PASSWORD)
         with page.expect_navigation(wait_until="domcontentloaded"):
             page.click("#prks-sign-in button[type=submit]")

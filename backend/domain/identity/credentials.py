@@ -289,15 +289,6 @@ def _change_password(
         return ChangeResult(ChangeOutcome.UNAVAILABLE)
 
 
-def _is_current(stored: Optional[str], password: password_policy.NewPassword, hasher: PasswordHasher) -> bool:
-    if stored is None:
-        return False
-    try:
-        return passwords.verify_password(stored, password.text, hasher=hasher)
-    except passwords.PasswordHashInvalid:
-        return False
-
-
 def reset_context(db: Database, login_name: str) -> Optional[tuple[str, ...]]:
     """The context words of the enabled account named ``login_name``; ``None`` when there is none."""
 
@@ -347,7 +338,7 @@ def _reset_password(
             account = _account(tx, login_name=login_name)
             if account is None:
                 return None
-            if _is_current(account.password_hash, accepted, hasher):
+            if password_policy.is_current(account.password_hash, accepted, hasher=hasher):
                 raise PasswordRefused(password_policy.UNCHANGED)
             _lock_sessions(tx, account.user_id)
             ended = tx.execute(
