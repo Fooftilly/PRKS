@@ -75,7 +75,7 @@ class LineTests(_Isolated):
     def test_free_values_cannot_inject_text(self) -> None:
         hostile = 'x"}\n{"event":"auth.sign_in","outcome":"success'
         text = security_events.line(Event.ACCESS_REFUSED, Outcome.REFUSED, reason=hostile, actor=hostile,
-                                    target="a b", library="‮")
+                                    target="a b", library="\u202e")
         self.assertEqual(text.count("\n"), 0)
         fields = json.loads(text)
         self.assertEqual(fields["reason"], "unknown")
