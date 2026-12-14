@@ -186,6 +186,33 @@ class LoopbackOwnerTests(HttpAuthTestCase):
         assert auth is not None
         self.assertIsNotNone(auth.loopback_session())
 
+    def test_no_disabled_owner_is_re_enabled(self) -> None:
+        from backend.domain.identity.web_start import AuthMode
+
+        auth = self.serve(self.settings(mode=AuthMode.LOOPBACK_OWNER))
+        old = self.user("Old", library=self.lib, role="owner", disabled=True)
+        reader = self.user("Reader", library=self.lib, role="reader", disabled=True)
+
+        def send(method: str, path: str, body: Any = None) -> Any:
+            return self.call(method, path, body=body, epoch=self.library_epoch())
+
+        res = send("POST", f"{MEMBERS}/{old}/enable")
+        self.assertEqual((res.status, res.body), (409, {"error": "one_owner"}))
+        self.assertEqual(self.run_sql("SELECT disabled_at IS NOT NULL AS d FROM prks.users WHERE id = %s",
+                                      (old,)), [{"d": True}])
+        self.assertEqual(send("POST", f"{MEMBERS}/{reader}/enable").status, 200)
+        assert auth is not None
+        self.assertIsNotNone(auth.loopback_session())
+
+    def test_an_unchanged_owner_role_and_an_unknown_member_get_their_own_answers(self) -> None:
+        from backend.domain.identity.web_start import AuthMode
+
+        self.serve(self.settings(mode=AuthMode.LOOPBACK_OWNER))
+        me = next(m["user_id"] for m in self.call("GET", MEMBERS).body["members"] if m["you"])
+        res = self.call("PATCH", f"{MEMBERS}/{me}", body={"role": "owner"}, epoch=self.library_epoch())
+        self.assertEqual((res.status, res.body["member"]["role"]), (200, "owner"))
+        res = self.call("PATCH", f"{MEMBERS}/U-NOBODY", body={"role": "owner"}, epoch=self.library_epoch())
+        self.assertEqual((res.status, res.body), (404, {"error": "not_found"}))
 
 class MemberSessionsTests(HttpAuthTestCase):
     """The owner lists and ends a member's sessions (ASVS 7.4.5)."""

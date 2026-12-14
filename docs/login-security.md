@@ -366,7 +366,8 @@ belongs to another Library (`account_shared`); the host operator does.
 An owner never sees or reaches the members of another Library: any other
 account id answers `not_found`. A `loopback-owner` testing instance acts as
 its one owner and does not start with several, so there the owner grants
-no other account the owner role (`one_owner`).
+no other account the owner role and does not re-enable another owner
+(`one_owner`).
 
 The host operator's commands are the recovery path, for example when the
 only owner lost access:
