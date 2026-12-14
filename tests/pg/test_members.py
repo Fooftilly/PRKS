@@ -12,6 +12,7 @@ from backend.domain.identity import credentials, members, sessions, setup_codes
 from backend.domain.identity import login as login_module
 from backend.domain.identity.authorization import Capability, Refusal
 from backend.domain.identity.library_scope import library_command
+from backend.domain.identity.login_limiter import ClientAddress
 from backend.domain.identity.members import MemberRefused
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.request_outcomes import RequestKey
@@ -19,6 +20,7 @@ from tests.pg.identity_fixtures import PASSWORD
 from tests.pg.scope_fixtures import Paused, ScopeTestCase, bump
 
 NEW_PASSWORD = "a long unremarkable sentence of words"
+OTHER_CLIENT = ClientAddress.resolve("198.51.100.7")
 
 
 def _key() -> RequestKey:
@@ -415,6 +417,41 @@ class RemoveAndDisableTests(MembersTestCase):
         self.assertEqual(self.state(), before)
 
 
+class LoginDeviceAfterAccessEndsTests(MembersTestCase):
+    """A login device issued before a disable or a last removal never skips the account limit again."""
+
+    def throttled_device(self, login: str) -> str:
+        result = self.login(login)
+        assert result.device_token is not None
+        for _ in range(6):
+            self.login(login, password="wrong", client=OTHER_CLIENT)
+        self.assertIs(self.login(login, client=OTHER_CLIENT).outcome, login_module.LoginOutcome.THROTTLED)
+        return result.device_token.reveal()
+
+    def assert_refused_without_issuing(self, login: str, user_id: str, device: str) -> None:
+        before = (self.live(user_id), self.device_count(user_id))
+        result = self.login(login, device_cookie=device)
+        self.assertIs(result.outcome, login_module.LoginOutcome.THROTTLED)
+        self.assertEqual(result.throttled_kind, "acct")
+        self.assertIsNone(result.session)
+        self.assertIsNone(result.device_token)
+        self.assertEqual((self.live(user_id), self.device_count(user_id)), before)
+
+    def test_a_disable_and_re_enable_leaves_the_old_device_under_the_account_limit(self) -> None:
+        editor = self.member("Editor", "editor")
+        device = self.throttled_device("Editor")
+        members.set_disabled(self.db, self.owner_ctx, editor, True)
+        members.set_disabled(self.db, self.owner_ctx, editor, False)
+        self.assert_refused_without_issuing("Editor", editor, device)
+
+    def test_a_last_removal_and_re_adding_leaves_the_old_device_under_the_account_limit(self) -> None:
+        editor = self.member("Editor", "editor")
+        device = self.throttled_device("Editor")
+        members.operator_remove_member(self.db, "Editor", self.lib_a)
+        self.assertTrue(members.operator_add_member(self.db, "Editor", self.lib_a, "editor"))
+        self.assert_refused_without_issuing("Editor", editor, device)
+
+
 class CrossLibraryTests(MembersTestCase):
     def test_every_command_refuses_a_member_of_another_library_only(self) -> None:
         other = self.member("Other", "editor", self.lib_b)
@@ -779,9 +816,11 @@ class OwnerLockOrderTests(MembersTestCase):
         self.assertEqual(self.live(editor), 0)
 
     def _change_password(self, token: str, changed: list[Any], errors: list[BaseException]) -> None:
+        valid = sessions.resolve_session(self.db, token)
+        if valid is None:
+            errors.append(LookupError("the signed-in session is not live"))
+            return
         try:
-            valid = sessions.resolve_session(self.db, token)
-            assert valid is not None
             changed.append(credentials.change_password(self.db, valid, PASSWORD, NEW_PASSWORD, hasher=self.hasher))
         except BaseException as exc:  # noqa: BLE001 - asserted by the caller
             errors.append(exc)

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import uuid
 from typing import Any
+from unittest import mock
+
+from backend.domain.identity import members
 
 from tests.pg.http_fixtures import HttpAuthTestCase
 from tests.pg.identity_fixtures import PASSWORD
@@ -124,6 +127,29 @@ class HttpMembersTests(HttpAuthTestCase):
                 self.assertEqual((res.status, res.body["error"]), (status, code))
                 self.assertNotIn(other, res.raw.decode())
         self.assertEqual(self.run_sql("SELECT t::text AS r FROM prks.library_memberships t ORDER BY 1"), before)
+
+    def test_a_command_that_keeps_losing_its_locks_changes_nothing_and_can_be_sent_again(self) -> None:
+        user_id = self.create()["member"]["user_id"]
+        state = "SELECT (SELECT array_agg(t::text ORDER BY t::text) FROM prks.library_memberships t) AS m, " \
+                "(SELECT array_agg(t::text ORDER BY t::text) FROM prks.account_setup_codes t) AS c, " \
+                "(SELECT count(*) FROM prks.request_outcomes) AS k"
+        before = self.run_sql(state)
+        key = [("PRKS-Request-Key", str(uuid.uuid4()))]
+        sends = (("PATCH", f"{MEMBERS}/{user_id}", {"role": "reader"}, None),
+                 ("POST", f"{MEMBERS}/{user_id}/setup-code", None, key))
+        with mock.patch.object(members, "_lock_membership", side_effect=members._LocksOutgrown()) as outgrown:
+            for method, path, body, headers in sends:
+                with self.subTest(method=method, path=path):
+                    res = self.send(method, path, body, headers=headers)
+                    self.assertEqual((res.status, res.body), (409, {"error": "membership_changed"}))
+        self.assertEqual(outgrown.call_count, 2 * members._ATTEMPTS)
+        self.assertEqual(self.run_sql(state), before)
+        role = self.send("PATCH", f"{MEMBERS}/{user_id}", {"role": "reader"})
+        self.assertEqual((role.status, role.body["member"]["role"]), (200, "reader"))
+        code = self.send("POST", f"{MEMBERS}/{user_id}/setup-code", headers=key)
+        self.assertEqual(code.status, 201, code.raw)
+        self.assertEqual(self.call("POST", SETUP, body={"code": code.body["setup_code"],
+                                                        "new_password": NEW_PASSWORD}).status, 200)
 
     def test_a_new_setup_code_replaces_the_old_one(self) -> None:
         created = self.create()
