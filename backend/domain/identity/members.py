@@ -50,11 +50,13 @@ row, then authorizes, then locks the user row, the login devices and the
 setup code row: the order a password write, a sign-in and a code spend
 take. The membership comes before authorization, because authorization
 locks the asker's user row and a sign-in locks the membership before the
-user row. A locked membership also stops new sign-ins, so the session set
-cannot grow before the user row lock. The operator's disable locks the
-row of every Library the account belongs to, then all its sessions, then
-the user row; a session or membership added before the user row lock
-makes it start again. Writers that end sessions across the
+user row. A sign-in and a password change take the membership
+``FOR KEY SHARE`` to add a session, so a locked membership closes the
+session set of its Library: right after that lock a command checks that
+no session was added since it locked them, and starts again if one was.
+The operator's disable locks the row of every Library the account belongs
+to, then all its sessions, then the user row; a session or membership
+added before the user row lock makes it start again. Writers that end sessions across the
 instance lock them in id order too, so the asking session is never locked
 after a target session. The Library row lock makes membership changes of
 one Library run one at a time: two owners demoting each other never
@@ -105,8 +107,8 @@ from backend.runtime.security_events import Event, Outcome
 ROLES = ("owner", "editor", "reader")
 _RANK = {"reader": 0, "editor": 1, "owner": 2}
 MAX_NAME_CHARS = 200
-# The operator's disable starts again when the account joined a Library or signed in meanwhile.
-_DISABLE_ATTEMPTS = 3
+# A membership command starts again when the account joined a Library or gained a session meanwhile.
+_ATTEMPTS = 3
 
 T = TypeVar("T")
 Run = Callable[..., psycopg.Cursor[DictRow]]
@@ -219,8 +221,14 @@ class _Rows:
 
 _LOCK_LIBRARY_SQL: LiteralString = "SELECT 1 FROM prks.libraries WHERE id = %(library_id)s FOR NO KEY UPDATE"
 _LOCK_LIBRARY_SESSIONS_SQL: LiteralString = (
-    "SELECT 1 FROM prks.sessions WHERE user_id = %(user_id)s AND library_id = %(library_id)s "
+    "SELECT id FROM prks.sessions WHERE user_id = %(user_id)s AND library_id = %(library_id)s "
     "AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE"
+)
+_LIVE_LIBRARY_SESSIONS_SQL: LiteralString = (
+    "SELECT id FROM prks.sessions WHERE user_id = %(user_id)s AND library_id = %(library_id)s AND revoked_at IS NULL"
+)
+_LOCK_MEMBERSHIP_SQL: LiteralString = (
+    "SELECT 1 FROM prks.library_memberships WHERE library_id = %(library_id)s AND user_id = %(user_id)s FOR UPDATE"
 )
 _LOCK_SESSIONS_SQL: LiteralString = (
     "SELECT id FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE"
@@ -233,7 +241,7 @@ SELECT m.role, u.disabled_at IS NOT NULL AS disabled, u.password_hash IS NULL AS
 """
 # A share lock on the user row lets the account's requests in other Libraries
 # go on; a change that can reach the account itself takes it for update.
-_FOR_MEMBERSHIP: LiteralString = " FOR UPDATE OF m FOR SHARE OF u"
+_FOR_MEMBERSHIP: LiteralString = " FOR SHARE OF u"
 _LOCK_USER_SQL: LiteralString = """
 SELECT disabled_at IS NOT NULL AS disabled, password_hash IS NULL AS setup_pending
   FROM prks.users WHERE id = %s FOR UPDATE
@@ -266,11 +274,8 @@ _LOCK_DEVICES_SQL: LiteralString = (
 )
 _LOCK_CODE_SQL: LiteralString = "SELECT 1 FROM prks.account_setup_codes WHERE user_id = %s FOR UPDATE"
 _LOCK_ASKING_AND_TARGET_SQL: LiteralString = (
-    "SELECT 1 FROM prks.sessions WHERE library_id = %s AND revoked_at IS NULL AND (user_id = %s OR id = %s) "
+    "SELECT id, user_id FROM prks.sessions WHERE library_id = %s AND revoked_at IS NULL AND (user_id = %s OR id = %s) "
     "ORDER BY id FOR NO KEY UPDATE"
-)
-_LOCK_TARGET_MEMBERSHIP_SQL: LiteralString = (
-    "SELECT 1 FROM prks.library_memberships WHERE library_id = %s AND user_id = %s FOR UPDATE"
 )
 
 
@@ -281,12 +286,46 @@ class _Member:
     setup_pending: bool
 
 
+class _LocksOutgrown(Exception):
+    """The account joined a Library or gained a session this transaction did not lock; start again."""
+
+
+def _until_locks_hold(fn: Callable[[], T]) -> T:
+    for _attempt in range(_ATTEMPTS):
+        try:
+            return fn()
+        except _LocksOutgrown:
+            pass
+    raise _refused(MEMBERSHIP_CHANGED)
+
+
+def _lock_target_sessions(run: InLibrary, library_id: str, user_id: str) -> set[Any]:
+    """Lock the account's unrevoked sessions in ``library_id``; their ids."""
+    return {row["id"] for row in run(_LOCK_LIBRARY_SESSIONS_SQL, {"user_id": user_id}, library_id)}
+
+
+def _lock_membership(run: InLibrary, library_id: str, user_id: str, locked_sessions: set[Any]) -> bool:
+    """Lock the membership; ``_LocksOutgrown`` when a session was added after ``locked_sessions`` were locked.
+
+    A sign-in and a password change take the membership ``FOR KEY SHARE`` to
+    add a session, so under this lock the session set is closed. The check
+    comes before any wait on another session or the user row.
+    """
+    who = {"user_id": user_id}
+    if run(_LOCK_MEMBERSHIP_SQL, who, library_id).fetchone() is None:
+        return False
+    if not {row["id"] for row in run(_LIVE_LIBRARY_SESSIONS_SQL, who, library_id)} <= locked_sessions:
+        raise _LocksOutgrown()
+    return True
+
+
 def _lock_member(rows: _Rows, library_id: str, user_id: str, audit: _Audit) -> _Member:
     """Lock the Library row, the account's sessions there, its membership and (shared) its user row."""
-    who = {"user_id": user_id}
     rows.in_library(_LOCK_LIBRARY_SQL, {}, library_id)
-    rows.in_library(_LOCK_LIBRARY_SESSIONS_SQL, who, library_id)
-    row = rows.in_library(_MEMBER_SQL + _FOR_MEMBERSHIP, who, library_id).fetchone()
+    locked = _lock_target_sessions(rows.in_library, library_id, user_id)
+    if not _lock_membership(rows.in_library, library_id, user_id, locked):
+        raise _refused(NOT_FOUND)
+    row = rows.in_library(_MEMBER_SQL + _FOR_MEMBERSHIP, {"user_id": user_id}, library_id).fetchone()
     if row is None:
         raise _refused(NOT_FOUND)
     audit.target = user_id
@@ -356,14 +395,6 @@ def _remove(rows: _Rows, library_id: str, user_id: str, audit: _Audit) -> None:
         setup_codes.revoke(rows.run, user_id)
 
 
-class _LocksOutgrown(Exception):
-    """The account joined a Library or gained a session this transaction did not lock; start again."""
-
-    def __init__(self, libraries: list[str]) -> None:
-        super().__init__("memberships or sessions changed")
-        self.libraries = libraries
-
-
 def _disable(rows: _Rows, user_id: str, locked: Collection[str], *, sole: Optional[tuple[str, str]] = None,
              locked_sessions: Collection[Any] = ()) -> bool:
     """Disable ``user_id``; ``locked`` are the Library rows and ``locked_sessions`` the sessions this transaction holds.
@@ -384,7 +415,7 @@ def _disable(rows: _Rows, user_id: str, locked: Collection[str], *, sole: Option
             owned = [r["library_id"] for r in rows.run(_OWNED_SQL, (user_id,)).fetchall()]
             live = {r["id"] for r in rows.run(_LIVE_SESSIONS_SQL, (user_id,)).fetchall()}
         if not set(libraries) <= set(locked) or not live <= set(locked_sessions):
-            raise _LocksOutgrown(libraries)
+            raise _LocksOutgrown()
     else:
         owned = [sole[0]] if sole[1] == "owner" else []
     target = _Member("owner", False, bool(row["setup_pending"]))
@@ -474,14 +505,22 @@ def _command(db: Database, ctx: RequestContext, fn: Callable[[LibraryScope, _Row
     library_id, asking = ctx.library_id, ctx.session_id
 
     def lock_first(tx: Transaction) -> None:
-        tx.execute(_LOCK_ASKING_AND_TARGET_SQL, (library_id, target, asking))
+        if target is None or library_id is None:  # authorization refuses a request without a Library
+            return
+
+        def run(query: LiteralString, params: Mapping[str, Any], library: str) -> psycopg.Cursor[DictRow]:
+            return tx.execute(query, {**params, "library_id": library})
+
+        locked = {row["id"] for row in tx.execute(_LOCK_ASKING_AND_TARGET_SQL, (library_id, target, asking))
+                  if row["user_id"] == target}
         # Before authorization takes the asker's user row: a sign-in locks the
         # membership, then the user row, so a change to one's own membership
         # must hold the membership first.
-        tx.execute(_LOCK_TARGET_MEMBERSHIP_SQL, (library_id, target))
+        _lock_membership(run, library_id, target, locked)
 
-    return library_command(db, ctx, Capability.ADMIN_LIBRARY, lambda scope: fn(scope, _owner_rows(scope)),
-                           updates_library=True, lock_first=None if target is None else lock_first)
+    return _until_locks_hold(lambda: library_command(
+        db, ctx, Capability.ADMIN_LIBRARY, lambda scope: fn(scope, _owner_rows(scope)),
+        updates_library=True, lock_first=None if target is None else lock_first))
 
 
 def _owner_audited(event: Event, ctx: RequestContext, fn: Callable[[_Audit], T], *,
@@ -665,7 +704,7 @@ def _operator(db: Database, event: Event, fn: Callable[[Transaction, _Audit], T]
         with enter_instance_scope(tx, InstanceScope.IDENTITY_ADMIN):
             return fn(tx, audit)
 
-    return _audited(event, None, audit, lambda: db.command(run))
+    return _audited(event, None, audit, lambda: _until_locks_hold(lambda: db.command(run)))
 
 
 def operator_add_member(db: Database, login: str, library_id: str, role: str) -> bool:
@@ -710,26 +749,15 @@ def operator_remove_member(db: Database, login: str, library_id: str) -> None:
 
 def operator_set_disabled(db: Database, login: str, disabled: bool) -> bool:
     """``prks admin disable-account`` / ``enable-account``; False when nothing changed."""
-    known: list[str] = []
 
     def run(tx: Transaction, audit: _Audit) -> bool:
         user_id = _account_id(tx, login, audit)
         if not disabled:
             return _enable(tx.execute, user_id)
-        libraries = sorted({*known, *(row["library_id"] for row in tx.execute(_MEMBER_OF_SQL, (user_id,)))})
+        libraries = sorted(row["library_id"] for row in tx.execute(_MEMBER_OF_SQL, (user_id,)))
         for library_id in libraries:  # the Library rows first, in id order, as every membership command
             tx.execute(_LOCK_LIBRARY_SQL, {"library_id": library_id})
         locked_sessions = [row["id"] for row in tx.execute(_LOCK_SESSIONS_SQL, (user_id,))]
         return _disable(_operator_rows(tx), user_id, libraries, locked_sessions=locked_sessions)
 
-    event = Event.ACCOUNT_DISABLE if disabled else Event.ACCOUNT_ENABLE
-    for _attempt in range(_DISABLE_ATTEMPTS):
-        try:
-            return _operator(db, event, run)
-        except _LocksOutgrown as grew:
-            known[:] = grew.libraries
-
-    def gave_up() -> bool:
-        raise _refused(MEMBERSHIP_CHANGED)
-
-    return _audited(event, None, _Audit(), gave_up)
+    return _operator(db, Event.ACCOUNT_DISABLE if disabled else Event.ACCOUNT_ENABLE, run)

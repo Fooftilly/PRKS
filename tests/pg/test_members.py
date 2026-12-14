@@ -470,7 +470,7 @@ class OperatorTests(MembersTestCase):
 
     def test_a_disable_refuses_when_the_memberships_keep_changing(self) -> None:
         self.member("Editor", "editor")
-        with mock.patch.object(members, "_disable", side_effect=members._LocksOutgrown(["LIB-X"])):
+        with mock.patch.object(members, "_disable", side_effect=members._LocksOutgrown()):
             self.refused("membership_changed", lambda: members.operator_set_disabled(self.db, "Editor", True))
 
 
@@ -776,6 +776,103 @@ class OwnerLockOrderTests(MembersTestCase):
         self.assertEqual(errors, [])
         self.assertEqual(disabled, [True])
         self.assertEqual([result.outcome for result in changed], [credentials.ChangeOutcome.CHANGED])
+        self.assertEqual(self.live(editor), 0)
+
+    def _change_password(self, token: str, changed: list[Any], errors: list[BaseException]) -> None:
+        try:
+            valid = sessions.resolve_session(self.db, token)
+            assert valid is not None
+            changed.append(credentials.change_password(self.db, valid, PASSWORD, NEW_PASSWORD, hasher=self.hasher))
+        except BaseException as exc:  # noqa: BLE001 - asserted by the caller
+            errors.append(exc)
+
+    def test_an_owner_change_ends_a_session_signed_in_after_its_session_lock(self) -> None:
+        changes = {
+            "demote": lambda target: members.set_role(self.db, self.owner_ctx, target, {"role": "reader"}),
+            "disable": lambda target: members.set_disabled(self.db, self.owner_ctx, target, True),
+            "remove": lambda target: members.remove_member(self.db, self.owner_ctx, target),
+        }
+        original_membership = members._lock_membership
+        original_sessions = members._lock_target_sessions
+        for number, (name, change) in enumerate(changes.items()):
+            with self.subTest(change=name):
+                editor = self.member(f"Editor{number}", "editor")
+                tokens: list[str] = []
+                changed: list[Any] = []
+                errors: list[BaseException] = []
+                changing: list[threading.Thread] = []
+
+                def sign_in_then_lock(*args: Any, editor: str = editor, number: int = number) -> Any:
+                    # The owner holds the target's sessions here, not yet the membership.
+                    if not tokens:
+                        result = self.login(f"Editor{number}")
+                        assert result.session is not None
+                        tokens.append(result.session.token.reveal())
+                    return original_membership(*args)
+
+                def change_then_lock(*args: Any) -> Any:
+                    # The owner holds the membership here, not yet the target's sessions again.
+                    if tokens and not changing:
+                        changing.append(threading.Thread(target=self._change_password,
+                                                         args=(tokens[0], changed, errors)))
+                        changing[0].start()
+                        self.wait_until(lambda: not changing[0].is_alive() or self.lock_waiters(),
+                                        "the password change")
+                    return original_sessions(*args)
+
+                with mock.patch.object(members, "_lock_membership", side_effect=sign_in_then_lock), \
+                        mock.patch.object(members, "_lock_target_sessions", side_effect=change_then_lock):
+                    try:
+                        change(editor)
+                    except BaseException as exc:  # noqa: BLE001 - asserted below
+                        errors.append(exc)
+                    for thread in changing:
+                        thread.join(30)
+                self.assertEqual(errors, [])
+                # A deadlock aborts the password change, which answers unavailable.
+                self.assertNotIn(credentials.ChangeOutcome.UNAVAILABLE, [result.outcome for result in changed])
+                self.assertEqual(self.live(editor), 0)
+
+    def test_an_operator_removal_ends_a_session_signed_in_after_its_session_lock(self) -> None:
+        editor = self.member("Editor", "editor")
+        tokens: list[str] = []
+        changed: list[Any] = []
+        errors: list[BaseException] = []
+        changing: list[threading.Thread] = []
+        original_sessions = members._lock_target_sessions
+        original_create = credentials.create_session
+
+        def sign_in_and_change(*args: Any) -> Any:
+            locked = original_sessions(*args)
+            # The operator holds the target's sessions here, not yet the membership.
+            if not tokens:
+                result = self.login("Editor")
+                assert result.session is not None
+                tokens.append(result.session.token.reveal())
+                changing.append(threading.Thread(target=self._change_password, args=(tokens[0], changed, errors)))
+                changing[0].start()
+                self.assertTrue(holding.wait(10))
+            return locked
+
+        holding = threading.Event()
+
+        def create_after_the_operator_waits(*args: Any, **kwargs: Any) -> Any:
+            # The password change holds the new session and the user row here.
+            holding.set()
+            self.wait_until(self.lock_waiters, "the removal")
+            return original_create(*args, **kwargs)
+
+        with mock.patch.object(members, "_lock_target_sessions", side_effect=sign_in_and_change), \
+                mock.patch.object(credentials, "create_session", side_effect=create_after_the_operator_waits):
+            try:
+                members.operator_remove_member(self.db, "Editor", self.lib_a)
+            except BaseException as exc:  # noqa: BLE001 - asserted below
+                errors.append(exc)
+            for thread in changing:
+                thread.join(30)
+        self.assertEqual(errors, [])
+        self.assertNotIn(credentials.ChangeOutcome.UNAVAILABLE, [result.outcome for result in changed])
+        self.assertIsNone(self.role(editor))
         self.assertEqual(self.live(editor), 0)
 
     def test_a_removal_and_an_instance_wide_sign_out_run_one_at_a_time(self) -> None:
