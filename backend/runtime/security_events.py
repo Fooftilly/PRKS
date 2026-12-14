@@ -235,6 +235,19 @@ class _Refused(OSError):
     """The file exists but is not a safe destination."""
 
 
+class _PolicyConflict(Exception):
+    """The stored policy differs from a setting this writer gave explicitly."""
+
+    def __init__(self, stored: "Policy") -> None:
+        super().__init__()
+        self.stored = stored
+
+
+def _conflicts(explicit: tuple[Optional[int], Optional[int]], stored: "Policy") -> bool:
+    days, budget = explicit
+    return (days is not None and days != stored.days) or (budget is not None and budget != stored.budget)
+
+
 # O_NONBLOCK: a FIFO without a reader fails at once instead of blocking.
 _SAFE_FLAGS = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
 _OPEN_FLAGS = os.O_RDWR | os.O_APPEND | os.O_CREAT | _SAFE_FLAGS
@@ -320,6 +333,8 @@ class _FileHandler(logging.Handler):
         self.policy_path = path + _POLICY_SUFFIX
         self._apply(Policy(days, budget))
         self._clock = clock
+        # A writer that does not set the policy: its explicit settings, checked against the stored policy on every write.
+        self._explicit: tuple[Optional[int], Optional[int]] = (None, None)
 
     def _apply(self, policy: Policy) -> None:
         self.days, self.budget = policy
@@ -391,6 +406,7 @@ class _FileHandler(logging.Handler):
                         replaced.days, own.days, replaced.budget, own.budget,
                     )
             else:
+                self._explicit = (days, budget)
                 stored = self.stored_policy()
                 if stored is None:
                     try:
@@ -398,7 +414,7 @@ class _FileHandler(logging.Handler):
                     except ValueError as exc:
                         raise _Refused("the security event log settings are not valid") from exc
                 else:
-                    if (days is not None and days != stored.days) or (budget is not None and budget != stored.budget):
+                    if _conflicts(self._explicit, stored):
                         conflict = stored
                     self._apply(stored)
             os.close(_open_owner_only(self.path))
@@ -441,6 +457,9 @@ class _FileHandler(logging.Handler):
             data = (self.format(record) + "\n").encode("utf-8")
             with self._locked(deadline):
                 full = self._append(data)
+        except _PolicyConflict as exc:
+            _policy_conflict(exc.stored)
+            return
         except Exception:
             _write_failed()
             return
@@ -454,6 +473,8 @@ class _FileHandler(logging.Handler):
         """Append ``data`` unless the budget is used; True when it was not written."""
         stored = self.stored_policy()
         if stored is not None:
+            if _conflicts(self._explicit, stored):
+                raise _PolicyConflict(stored)
             self._apply(stored)
         now = self._clock().astimezone(timezone.utc)
         today = now.date().isoformat()

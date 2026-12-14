@@ -879,6 +879,34 @@ class PolicyTests(_Isolated):
                     self.assertEqual(_events(os.path.join(root, security_events.FILE_NAME)), [])
             self.assertTrue(self.writer("admin", root, {self.DAYS: "365", self.BYTES: str(1 << 30)}))
 
+    def test_an_attached_writer_checks_its_explicit_setting_against_a_policy_stored_later(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            copy = self.old_copy(root, 135)
+            self.assertTrue(self.writer("web", root, {self.DAYS: "365"}))
+            self.assertTrue(self.writer("admin", root, {self.DAYS: "365"}))
+            peer = security_events._FileHandler(path, days=1, budget=1)
+            peer.store_policy(security_events.Policy(90, 1 << 30))
+            with self.assertLogs("prks.security_events", level="CRITICAL") as logs:
+                security_events.record(Event.LOGIN_UNLOCK, Outcome.SUCCESS, actor="U-1")
+            self.assertEqual(logs.output, [
+                "CRITICAL:prks.security_events:security_event_log_policy_conflict "
+                f"stored_days=90 stored_bytes={1 << 30}"])
+            self.assertTrue(os.path.exists(copy))
+            self.assertEqual(_events(path), [])
+
+    def test_an_attached_writer_without_settings_follows_a_policy_stored_later(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            copy = self.old_copy(root, 135)
+            self.assertTrue(self.writer("web", root, {self.DAYS: "365"}))
+            self.assertTrue(self.writer("admin", root, {}))
+            peer = security_events._FileHandler(path, days=1, budget=1)
+            peer.store_policy(security_events.Policy(90, 1 << 30))
+            security_events.record(Event.LOGIN_UNLOCK, Outcome.SUCCESS, actor="U-1")
+            self.assertFalse(os.path.exists(copy))
+            self.assertEqual(_events(path), ["auth.login_unlock"])
+
     def test_the_web_service_changes_the_stored_policy_and_says_so(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             copy = self.old_copy(root, 135)

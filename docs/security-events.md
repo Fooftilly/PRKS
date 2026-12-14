@@ -102,7 +102,9 @@ To change the policy, change the web service's settings and restart it. An
 defaults never shorten the retention or raise the budget. When an `admin`
 command sets one of the two settings explicitly to another value, it does
 not write the file: its events reach stderr only, and it logs
-`security_event_log_policy_conflict` once. An `admin` command checks each
+`security_event_log_policy_conflict` once. It checks this on every write,
+so a policy the web service stores after the command started has the
+same effect. An `admin` command checks each
 setting alone when it starts; a setting it leaves unset comes from the
 stored policy, so the pair it uses is the stored one. Before the web
 service first starts, an `admin` command uses its own settings and their
