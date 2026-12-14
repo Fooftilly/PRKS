@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import secrets
 import unittest
+from typing import LiteralString, cast
 
 import psycopg
 from psycopg import sql
@@ -71,7 +72,7 @@ class StoredVerifierTests(unittest.TestCase):
         text = SCRIPT.read_text(encoding="utf-8")
         match = re.search(r"read -r -d '' durable_commit <<'SQL' \|\| true\n(.*?)\nSQL\n", text, re.S)
         assert match is not None
-        durable = match.group(1)
+        durable = cast(LiteralString, match.group(1))
         harness = get_harness()
         name = harness.create_database("rotate", empty=True)
         self.addCleanup(harness.drop_database, name)

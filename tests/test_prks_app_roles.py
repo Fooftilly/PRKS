@@ -51,6 +51,34 @@ class SplitRoleTests(unittest.TestCase):
                     with self.assertRaises(Gate):
                         prks_app.run_role(role, ["--help"] if role != "admin" else ["bootstrap", "--help"])
 
+    def test_a_proven_compose_connection_pinned_to_its_bridge_address_reaches_the_role(self) -> None:
+        # The proof pins host=db to the address it reached; on a Compose bridge that is not loopback.
+        named = "postgresql://prks:pw@db:5432/prks_testing"
+        pinned = "host=db port=5432 hostaddr=172.18.0.5 user=prks password=pw dbname=prks_testing"
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PRKS_")}
+        env["PRKS_DATABASE_URL"] = named
+        for role, runner in (("migrate", "run_migrate"), ("worker", "run_worker")):
+            with self.subTest(role=role), tempfile.TemporaryDirectory() as root, \
+                    patch.dict(os.environ, env, clear=True), \
+                    patch("backend.runtime.dependency_check.ensure_runtime_or_exit"), \
+                    patch.object(prks_app, "refuse_source_checkout"), \
+                    patch.object(prks_app, "refuse_untested_database", return_value=pinned), \
+                    patch.object(prks_app, "configure_malware_scan"), \
+                    patch("backend.db.config.testing_owner_conninfo", return_value=None), \
+                    patch(f"backend.runtime.process_roles.{runner}", return_value=0) as run, \
+                    patch("backend.db.database.Database", side_effect=lambda config: config):
+                self.assertEqual(prks_app.run_role(role, ["--testing", "--storage-root", root]), 0)
+                self.assertEqual(os.environ["PRKS_DATABASE_URL"], named)
+                config = run.call_args.kwargs["open_database"](os.environ)
+                self.assertEqual(config.conninfo, pinned)
+        # An operator-supplied bridge address is still refused.
+        from backend.db.config import load_database_config
+        from backend.db.errors import DatabaseConfigError
+
+        with self.assertRaises(DatabaseConfigError) as refused:
+            load_database_config({"PRKS_DATABASE_URL": pinned}, role="worker")
+        self.assertEqual(refused.exception.reason, "tls_unverified")
+
     def test_migrate_without_a_database_url_exits_2(self) -> None:
         env = {k: v for k, v in os.environ.items() if not k.startswith("PRKS_")}
         proc = subprocess.run(

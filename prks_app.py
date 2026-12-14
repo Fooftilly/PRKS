@@ -621,13 +621,9 @@ def run_role(role, argv):
     testing = config.mode == "testing"
     refuse_source_checkout(testing)
     testing_runtime = None
+    database = {}
     if testing:
-        from backend.db.config import (
-            ENV_DATABASE_URL,
-            ENV_DATABASE_URL_FILE,
-            load_database_config,
-            testing_owner_conninfo,
-        )
+        from backend.db.config import load_database_config, testing_owner_conninfo
         from backend.db.errors import DatabaseConfigError
 
         try:
@@ -650,19 +646,37 @@ def run_role(role, argv):
         elif conninfo is not None:
             proven = refuse_untested_database(conninfo)
         if proven is not None:
-            os.environ.pop(ENV_DATABASE_URL_FILE, None)
-            os.environ[ENV_DATABASE_URL] = proven
+            database = {"open_database": proven_database(proven, "web" if role == "migrate" else "worker")}
     from backend.runtime import process_roles
 
     if role == "migrate":
-        return process_roles.run_migrate(root=root, testing=testing, testing_runtime_conninfo=testing_runtime)
+        return process_roles.run_migrate(
+            root=root, testing=testing, testing_runtime_conninfo=testing_runtime, **database
+        )
     configure_malware_scan()
     import logging
 
     from backend.runtime.log_config import stderr_log_level
 
     logging.basicConfig(level=stderr_log_level(), format="%(asctime)s %(levelname)s %(message)s")
-    return process_roles.run_worker(root=root, testing=testing)
+    return process_roles.run_worker(root=root, testing=testing, **database)
+
+
+def proven_database(conninfo, role):
+    """A database factory for a role: its settings from the environment, on the proven connection.
+
+    The proof pins the URL to the address it reached. That pin is not
+    operator input, so it is not checked again as a new URL: the
+    environment's URL was checked before the proof.
+    """
+
+    def open_database(environ):
+        from backend.db.config import load_database_config
+        from backend.db.database import Database
+
+        return Database(dataclasses.replace(load_database_config(environ, role=role), conninfo=conninfo))
+
+    return open_database
 
 
 def enter_testing_mode(environ=None):
