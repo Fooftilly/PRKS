@@ -543,6 +543,10 @@ class MigrateTests(EmptyDatabaseTestCase):
                     self.assertIn(message, error.message)
                 finally:
                     self.admin_query(sql.SQL("REVOKE {} FROM {}").format(granted, runtime).as_string())
+        # A membership with neither INHERIT nor SET conveys no privilege.
+        side_role = sql.Identifier(side)
+        self.admin_query(sql.SQL("GRANT {} TO {} WITH INHERIT FALSE, SET FALSE").format(side_role, runtime).as_string())
+        self.addCleanup(self.admin_query, sql.SQL("REVOKE {} FROM {}").format(side_role, runtime).as_string())
         verify_schema(self.runtime_conninfo)
 
     def test_verify_refuses_a_privileged_login_behind_a_runtime_active_role(self) -> None:

@@ -84,7 +84,9 @@ class GuardTests(unittest.TestCase):
                 "SELECT nspname FROM pg_namespace WHERE nspname = 'prks'").fetchall()]
 
     def test_a_harness_or_dev_postgres_database_is_accepted(self) -> None:
-        prove_testing_database(self.conninfo)
+        proven = conninfo_to_dict(prove_testing_database(self.conninfo))
+        self.assertEqual(proven["dbname"], self.name)
+        self.assertIn("host", proven)
         with self.marked(TESTING_MARK):
             prove_testing_database(self.conninfo)
 
@@ -93,7 +95,8 @@ class GuardTests(unittest.TestCase):
             with self.subTest(comment=comment), self.marked(comment):
                 message = self.refused("not_a_testing_database").message
                 self.assertIn("scripts/dev-postgres", message)
-                self.assertIn(f"COMMENT ON DATABASE \"{self.name}\" IS '{TESTING_MARK}'", message)
+                self.assertIn(f"COMMENT ON DATABASE <name> IS '{TESTING_MARK}'", message)
+                self.assertNotIn(self.name, message)
 
     def test_a_marked_database_with_a_real_instance_is_refused(self) -> None:
         migrate(self.conninfo)
@@ -164,6 +167,38 @@ class GuardTests(unittest.TestCase):
                 self.assertIn("name different databases", err.getvalue())
         self.assertEqual(self.schemas(), [])
         with psycopg.connect(twin_owner) as conn:
+            self.assertIsNone(fetch_one(conn.execute("SELECT to_regnamespace('prks')"))[0])
+
+    def test_a_single_url_migration_session_that_reaches_an_unmarked_database_writes_nothing(self) -> None:
+        twin = self.harness.create_database("twin", empty=True)
+        self.addCleanup(self.harness.drop_database, twin)
+        admin = self.harness.admin_conninfo(twin)
+
+        def comment(value: Any) -> None:
+            with psycopg.connect(admin, autocommit=True) as conn:
+                conn.execute(sql.SQL("COMMENT ON DATABASE {} IS {}").format(sql.Identifier(twin), sql.Literal(value)))
+
+        with psycopg.connect(admin) as conn:
+            mark = fetch_one(conn.execute(
+                "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()"))[0]
+        comment("the team's Library")
+        self.addCleanup(comment, mark)
+        real_connect = migrate_module._connect
+
+        def elsewhere(conninfo: str, *args: Any, **kwargs: Any) -> psycopg.Connection[Any]:
+            return real_connect(make_conninfo(conninfo, dbname=twin), *args, **kwargs)
+
+        with mock.patch.object(migrate_module, "_connect", elsewhere), \
+                tempfile.TemporaryDirectory(prefix="prks-guard-") as root:
+            err = io.StringIO()
+            code = process_roles.run_migrate(
+                root=root, testing=True, environ={"PRKS_DATABASE_URL": self.conninfo},
+                stdout=io.StringIO(), stderr=err,
+            )
+        self.assertEqual(code, process_roles.EXIT_REFUSED, err.getvalue())
+        self.assertIn("marked for testing", err.getvalue())
+        self.assertNotIn(twin, err.getvalue())
+        with psycopg.connect(admin) as conn:
             self.assertIsNone(fetch_one(conn.execute("SELECT to_regnamespace('prks')"))[0])
 
     def run_app(self, *args: str) -> subprocess.CompletedProcess[str]:

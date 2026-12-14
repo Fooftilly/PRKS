@@ -102,11 +102,13 @@ def _require_transaction(tx: Transaction | psycopg.Connection[Any]) -> None:
         raise RuntimeError("a Library or instance scope is entered inside an open transaction")
 
 
-# A login can switch to any role it is a member of (SET ROLE), whatever the
-# INHERIT option, so every check covers each role the login reaches.
+# The login holds the privileges of each role it inherits and can SET ROLE to
+# each role it may select, so every check covers both. A membership with
+# neither option conveys nothing.
 _REACHABLE = (
     "SELECT r.oid FROM pg_catalog.pg_roles r "
-    "WHERE pg_catalog.pg_has_role(session_user, r.oid, 'MEMBER')"
+    "WHERE pg_catalog.pg_has_role(session_user, r.oid, 'USAGE') "
+    "OR pg_catalog.pg_has_role(session_user, r.oid, 'SET')"
 )
 
 _ROLE_SQL = (
@@ -207,7 +209,7 @@ def refuse_schema_owner(conn: psycopg.Connection[Any]) -> None:
     """Raise :class:`PrivilegedRoleError` unless this is a runtime role.
 
     A runtime role is a member of :data:`RUNTIME_GROUP`. No role its login
-    reaches, inherited or only by ``SET ROLE``, owns the database or any PRKS
+    inherits or can select with ``SET ROLE`` owns the database or any PRKS
     schema object or can create schemas. Grants beside ownership count too,
     from any source: no such role can create objects in a PRKS schema, write
     the migration ledger (a column grant counts), or hold more than DML on a
