@@ -1151,6 +1151,28 @@ async function testSignIn() {
     record('an unknown refusal never echoes the code', m({ ok: false, error: '<b>x</b>', status: 400 }) === 'PRKS could not sign you in. Try again.');
     record('success has no message', m({ ok: true }) === '');
 
+    const sm = signInApi.prksSetupMessage;
+    record('a spent or wrong code has a fixed message', sm({ ok: false, error: 'setup_code_invalid' }).startsWith('This code does not work.'));
+    record('a refused password names the policy rule', sm({ ok: false, error: 'password_refused', reason: 'password_too_short' }) === 'Use at least 15 characters.');
+    record('an unknown policy reason never echoes it', sm({ ok: false, error: 'password_refused', reason: '<b>x</b>' }).startsWith('This password cannot contain'));
+    record('an unknown code refusal never echoes it', sm({ ok: false, error: '<b>x</b>' }) === 'PRKS could not set the password. Try again.');
+    const setupSent = [];
+    const setupFetch = (status, body) => (url, init) => {
+        setupSent.push({ url, body: JSON.parse(init.body), credentials: init.credentials });
+        return Promise.resolve(json(body, status));
+    };
+    const set = await signInApi.prksSetPasswordWithCode(setupFetch(200, { password_set: true }), ' CODE ', 'a new long passphrase');
+    record('a spent code answers ok', set.ok === true);
+    record('the code is trimmed and sent with the new password to /api/account/setup',
+        setupSent[0].url === '/api/account/setup' && setupSent[0].body.code === 'CODE'
+        && setupSent[0].body.new_password === 'a new long passphrase' && setupSent[0].credentials === 'same-origin');
+    const refused = await signInApi.prksSetPasswordWithCode(
+        setupFetch(400, { error: 'password_refused', reason: 'password_common' }), 'CODE', 'password');
+    record('a policy refusal carries its reason', refused.ok === false && refused.error === 'password_refused'
+        && refused.reason === 'password_common');
+    const lost = await signInApi.prksSetPasswordWithCode(() => Promise.reject(new TypeError('down')), 'CODE', 'x');
+    record('a code request the server never answers is unreachable', lost.error === 'unreachable');
+
     const fakeScope = (needs) => ({ resolve: () => Promise.resolve(null), needsSignIn: () => needs });
     record('startSignIn without a scope shows nothing', (await signInApi.prksStartSignIn(null, {}, () => {})) === false);
     record('startSignIn with a session shows nothing', (await signInApi.prksStartSignIn(fakeScope(false), {}, () => {})) === false);

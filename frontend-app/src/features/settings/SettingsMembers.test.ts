@@ -1,0 +1,197 @@
+import { VueQueryPlugin } from '@tanstack/vue-query'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createPrksQueryClient } from '../../query/client'
+import { activateSettingsCategory, resetSettingsNavigationForTests, settingsOpenCount } from './navigation'
+import SettingsMembers from './SettingsMembers.vue'
+
+const CODE = 'Zm9vYmFyYmF6cXV4cXV1eHF1dXhxdXV4cXV1eHF1dXg'
+const OWNER = {
+  user_id: 'U-OWNER', login: 'Owner', display_name: 'Owner', role: 'owner', disabled: false,
+  setup_pending: false, setup_code_expires_at: null, created_at: null, you: true,
+}
+const EDITOR = {
+  user_id: 'U-ED', login: 'alice', display_name: 'Alice', role: 'editor', disabled: false,
+  setup_pending: false, setup_code_expires_at: null, created_at: null, you: false,
+}
+
+const mounted: VueWrapper[] = []
+
+afterEach(() => {
+  for (const wrapper of mounted.splice(0)) wrapper.unmount()
+  resetSettingsNavigationForTests()
+  vi.unstubAllGlobals()
+})
+
+type Answer = { status: number; body: unknown }
+type Route = (method: string, url: string, body: unknown) => Answer | undefined
+
+function serve(route: Route, members: unknown[] = [OWNER, EDITOR]): ReturnType<typeof vi.fn> {
+  const handler = vi.fn(async (url: string, init?: RequestInit) => {
+    const method = (init?.method ?? 'GET').toUpperCase()
+    const body = init?.body ? JSON.parse(String(init.body)) as unknown : null
+    const answer = route(method, String(url), body)
+      ?? (method === 'GET' && String(url).endsWith('/api/members') ? { status: 200, body: { members } } : undefined)
+      ?? { status: 500, body: {} }
+    return new Response(JSON.stringify(answer.body), { status: answer.status, headers: { 'Content-Type': 'application/json' } })
+  })
+  vi.stubGlobal('fetch', handler)
+  vi.stubGlobal('prksRequest', handler)
+  return handler
+}
+
+function calls(handler: ReturnType<typeof vi.fn>, method: string): Array<{ url: string; body: unknown; headers: unknown }> {
+  return handler.mock.calls
+    .filter(([, init]) => ((init as RequestInit | undefined)?.method ?? 'GET').toUpperCase() === method)
+    .map(([url, init]) => ({
+      url: String(url),
+      body: (init as RequestInit).body ? JSON.parse(String((init as RequestInit).body)) as unknown : null,
+      headers: (init as RequestInit).headers,
+    }))
+}
+
+async function mountPanel(): Promise<VueWrapper> {
+  activateSettingsCategory('members')
+  const wrapper = mount(SettingsMembers, {
+    global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
+  })
+  mounted.push(wrapper)
+  await flushPromises()
+  return wrapper
+}
+
+function row(wrapper: VueWrapper, login: string) {
+  return wrapper.get(`[data-prks-member="${login}"]`)
+}
+
+describe('SettingsMembers', () => {
+  it('reads nothing until the category is open', async () => {
+    const handler = serve(() => undefined)
+    activateSettingsCategory('general')
+    mounted.push(mount(SettingsMembers, {
+      global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
+    }))
+    await flushPromises()
+    expect(handler).not.toHaveBeenCalled()
+  })
+
+  it('lists members and offers no action on the owner’s own account but the role', async () => {
+    serve(() => undefined)
+    const wrapper = await mountPanel()
+    const own = row(wrapper, 'Owner')
+    expect(own.text()).toContain('You')
+    expect(own.find('[data-prks-member-action]').exists()).toBe(false)
+    const alice = row(wrapper, 'alice')
+    expect(alice.text()).toContain('Alice (alice)')
+    expect(alice.get('[data-prks-member-action="code"]').text()).toBe('Reset password')
+    expect((alice.get('select').element as HTMLSelectElement).value).toBe('editor')
+  })
+
+  it('shows the reset code once and forgets it when Settings reopens', async () => {
+    const handler = serve((method, url) => method === 'POST' && url.endsWith('/U-ED/setup-code')
+      ? { status: 200, body: { setup_code: CODE, expires_at: '2026-12-17T10:00:00+00:00' } }
+      : undefined)
+    const wrapper = await mountPanel()
+    await row(wrapper, 'alice').get('[data-prks-member-action="code"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('#prks-member-code').text()).toBe(CODE)
+    expect(wrapper.text()).toContain('Give this code to Alice (alice)')
+    expect(calls(handler, 'POST').map((call) => call.url)).toEqual(['/api/members/U-ED/setup-code'])
+    settingsOpenCount.value += 1
+    await flushPromises()
+    expect(wrapper.find('#prks-member-code').exists()).toBe(false)
+  })
+
+  it('creates an account with one request key and shows its code', async () => {
+    const created = { ...EDITOR, user_id: 'U-NEW', login: 'bob', display_name: 'bob', setup_pending: true,
+      setup_code_expires_at: '2026-12-17T10:00:00+00:00' }
+    let lost = true
+    const handler = serve((method, url) => {
+      if (method !== 'POST' || !url.endsWith('/api/members')) return undefined
+      if (lost) {
+        lost = false
+        return { status: 503, body: {} }
+      }
+      return { status: 201, body: { member: created, setup_code: CODE } }
+    }, [OWNER, EDITOR])
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-member-login').setValue('bob')
+    await wrapper.get('#prks-member-new-role').setValue('reader')
+    await wrapper.get('#prks-members-add').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('PRKS could not change the member.')
+    await wrapper.get('#prks-members-add').trigger('submit')
+    await flushPromises()
+    const posts = calls(handler, 'POST')
+    expect(posts.map((call) => call.body)).toEqual([
+      { login: 'bob', display_name: null, role: 'reader' },
+      { login: 'bob', display_name: null, role: 'reader' },
+    ])
+    const keys = posts.map((call) => (call.headers as Record<string, string>)['PRKS-Request-Key'])
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/)
+    expect(keys[1]).toBe(keys[0])
+    expect((wrapper.get('#prks-member-login').element as HTMLInputElement).value).toBe('')
+  })
+
+  it('refuses an empty login before sending', async () => {
+    const handler = serve(() => undefined)
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-members-add').trigger('submit')
+    expect(wrapper.get('#prks-member-login-error').text()).toBe('Enter a login.')
+    expect(calls(handler, 'POST')).toEqual([])
+  })
+
+  it('asks before removing and shows the server’s refusal', async () => {
+    const handler = serve((method) => method === 'DELETE' ? { status: 409, body: { error: 'last_owner' } } : undefined)
+    const wrapper = await mountPanel()
+    await row(wrapper, 'alice').get('[data-prks-member-action="remove"]').trigger('click')
+    expect(calls(handler, 'DELETE')).toEqual([])
+    expect(row(wrapper, 'alice').text()).toContain('Remove Alice (alice) from this Library?')
+    await row(wrapper, 'alice').get('[data-prks-member-action="confirm"]').trigger('click')
+    await flushPromises()
+    expect(calls(handler, 'DELETE').map((call) => call.url)).toEqual(['/api/members/U-ED'])
+    expect(wrapper.text()).toContain('The Library needs at least one enabled owner.')
+  })
+
+  it('changes a role through PATCH', async () => {
+    const handler = serve((method) => method === 'PATCH'
+      ? { status: 200, body: { member: { ...EDITOR, role: 'reader' } } } : undefined)
+    const wrapper = await mountPanel()
+    await row(wrapper, 'alice').get('select').setValue('reader')
+    await flushPromises()
+    expect(calls(handler, 'PATCH').map((call) => [call.url, call.body])).toEqual([['/api/members/U-ED', { role: 'reader' }]])
+    expect(wrapper.text()).toContain('Alice (alice) is now Reader.')
+  })
+
+  it('signs out a member’s sessions after the owner’s password and clears it', async () => {
+    const handler = serve((method, url) => {
+      if (method === 'GET' && url.endsWith('/U-ED/sessions')) {
+        return { status: 200, body: { sessions: [{ id: 's1', created_at: '2026-12-01T10:00:00+00:00',
+          last_used_at: '2026-12-02T10:00:00+00:00', expires_at: '2026-12-09T10:00:00+00:00' }] } }
+      }
+      if (method === 'POST' && url.endsWith('/U-ED/sessions/end')) return { status: 200, body: { ended: 1 } }
+      return undefined
+    })
+    const wrapper = await mountPanel()
+    await row(wrapper, 'alice').get('[data-prks-member-action="sessions"]').trigger('click')
+    await flushPromises()
+    const form = row(wrapper, 'alice').get('form')
+    await form.trigger('submit')
+    expect(wrapper.get('#prks-member-sessions-current-error').text()).toBe('Enter your current password.')
+    await wrapper.get('#prks-member-sessions-current').setValue('the owner passphrase here')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(calls(handler, 'POST').map((call) => call.body))
+      .toEqual([{ current_password: 'the owner passphrase here', all: true }])
+    expect((wrapper.get('#prks-member-sessions-current').element as HTMLInputElement).value).toBe('')
+    expect(wrapper.text()).toContain('1 session was signed out.')
+  })
+
+  it('tells a non-owner that only the owner manages members', async () => {
+    serve((method, url) => method === 'GET' && url.endsWith('/api/members')
+      ? { status: 403, body: { error: 'forbidden' } } : undefined)
+    const wrapper = await mountPanel()
+    expect(wrapper.text()).toContain('Only the Library owner manages members.')
+    expect(wrapper.find('#prks-members-add').exists()).toBe(false)
+  })
+})

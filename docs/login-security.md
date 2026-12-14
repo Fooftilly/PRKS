@@ -339,6 +339,13 @@ The Library owner manages who may use the Library through `/api/members`
   account: they change their password in Settings, and an owner who forgot
   it needs another owner or the host operator. Adding the account to
   another Library deletes its outstanding code.
+- **Where the code goes.** PRKS has no mail delivery yet, so the owner
+  sees the code once in Settings > Members and hands it over. The person
+  enters it on the sign-in page (**Set a password with a code**) together
+  with the new password, in one step: the code is never a password and no
+  session starts on it. When SMTP delivery exists, a code will go to the
+  account's address by email and the owner will not see it; without SMTP
+  the shown code stays the method.
 - **Change a role.** A lower role ends the member's sessions in this
   Library at once; they sign in again with the new role.
 - **Remove a member.** The membership and its sessions end. When the
