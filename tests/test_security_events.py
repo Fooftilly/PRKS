@@ -11,6 +11,7 @@ import os
 import stat
 import tempfile
 import threading
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from typing import Iterator
@@ -646,6 +647,39 @@ def _write_many(path: str, start: object) -> None:
 
 
 @unittest.skipUnless(os.name == "posix", "POSIX file types")
+class ContentionTests(_Isolated):
+    """Writers that wait for a held file lock all finish within one wait."""
+
+    def test_concurrent_events_share_one_bound_while_another_process_holds_the_lock(self) -> None:
+        wait = 0.5
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(security_events, "_LOCK_WAIT_SECONDS", wait), \
+                mock.patch("sys.stderr", io.StringIO()) as stderr:
+            path = os.path.join(root, security_events.FILE_NAME)
+            security_events.configure("web", sets_log_policy=True)
+            self.assertTrue(security_events.attach_file(root, {}))
+            held = ExclusiveFileLock.acquire(path + ".lock", timeout=1)
+            took: list[float] = []
+
+            def sign_in(actor: str) -> None:
+                started = time.monotonic()
+                security_events.record(Event.SIGN_IN, Outcome.SUCCESS, actor=actor)
+                took.append(time.monotonic() - started)
+
+            threads = [threading.Thread(target=sign_in, args=(f"U-{n}",)) for n in range(4)]
+            with self.assertLogs("prks.security_events", level="CRITICAL"):
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join(10)
+            self.assertEqual(len(took), 4)
+            self.assertLess(max(took), 2 * wait)
+            self.assertEqual(stderr.getvalue().count('"event":"auth.sign_in"'), 4)
+            held.release()
+            security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-0")
+            self.assertEqual(_events(path), ["auth.sign_out"])
+
+
 class RetryTests(_Isolated):
     """A file kept from a process by a passing failure is attached on a later event."""
 
@@ -752,9 +786,9 @@ class RetryTests(_Isolated):
             waiting = threading.Event()
             real_locked = security_events._FileHandler._locked
 
-            def locked(handler: "security_events._FileHandler") -> object:
+            def locked(handler: "security_events._FileHandler", deadline: "float | None" = None) -> object:
                 waiting.set()
-                return real_locked(handler)
+                return real_locked(handler, deadline)
 
             lock = os.path.join(root, security_events.FILE_NAME + ".lock")
             held = ExclusiveFileLock.acquire(lock, timeout=1)

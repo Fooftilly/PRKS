@@ -116,7 +116,10 @@ environment.
 
 Every process of a data root (`serve`, `admin`) writes the file under one
 lock, `prks-security.log.lock`: the day check, the budget check and the
-write are one step, so concurrent processes share one budget. The file
+write are one step, so concurrent processes share one budget. An event
+waits at most 2 seconds in total for this lock and for the other threads of
+its process; after that it reaches stderr only, and the write failure is
+reported. The file
 belongs to the UTC day of its last write (its modification time), not to
 the time in its lines: a line made just before midnight and written just
 after it starts the new day's file. A file of another UTC day is renamed to

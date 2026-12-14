@@ -32,6 +32,7 @@ import re
 import stat
 import sys
 import threading
+import time
 from datetime import date, datetime, timedelta, timezone
 from enum import Enum
 from time import monotonic as _monotonic
@@ -335,6 +336,7 @@ class _FileHandler(logging.Handler):
             fd = _open_owner_only(self.policy_path, os.O_RDONLY | _SAFE_FLAGS)
         except FileNotFoundError:
             return None
+        identity = (0, 0, 0, 0, 0)
         try:
             st = os.fstat(fd)
             # Every store renames a new file into place, so a new store changes this.
@@ -402,16 +404,42 @@ class _FileHandler(logging.Handler):
             os.close(_open_owner_only(self.path))
         return conflict
 
-    def _locked(self) -> ExclusiveFileLock:
+    def _locked(self, deadline: Optional[float] = None) -> ExclusiveFileLock:
+        wait = _LOCK_WAIT_SECONDS if deadline is None else max(0.0, deadline - time.monotonic())
         try:
-            return ExclusiveFileLock.acquire(self.path + _LOCK_SUFFIX, timeout=_LOCK_WAIT_SECONDS)
+            return ExclusiveFileLock.acquire(self.path + _LOCK_SUFFIX, timeout=wait)
         except (LockBusy, LockUnavailable) as exc:
             raise OSError("the security event log lock is not available") from exc
 
+    def handle(self, record: logging.LogRecord) -> bool:
+        """Like ``logging.Handler.handle``, but one deadline bounds both lock waits.
+
+        Each caller queued on the handler lock would otherwise start its own
+        full wait for the file lock only after the caller before it gave up.
+        """
+        checked = self.filter(record)
+        if not checked:
+            return False
+        if isinstance(checked, logging.LogRecord):
+            record = checked
+        deadline = time.monotonic() + _LOCK_WAIT_SECONDS
+        lock = self.lock
+        if lock is None or not lock.acquire(timeout=_LOCK_WAIT_SECONDS):
+            _write_failed()
+            return True
+        try:
+            self._emit_until(record, deadline)
+        finally:
+            lock.release()
+        return True
+
     def emit(self, record: logging.LogRecord) -> None:
+        self._emit_until(record, time.monotonic() + _LOCK_WAIT_SECONDS)
+
+    def _emit_until(self, record: logging.LogRecord, deadline: float) -> None:
         try:
             data = (self.format(record) + "\n").encode("utf-8")
-            with self._locked():
+            with self._locked(deadline):
                 full = self._append(data)
         except Exception:
             _write_failed()
