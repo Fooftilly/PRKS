@@ -4937,6 +4937,213 @@
         ]
       }
     },
+    "/api/members/{user_id}/sessions": {
+      "parameters": [
+        {
+          "name": "user_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "listMemberSessions",
+        "summary": "A member's live sessions in this Library",
+        "tags": [
+          "members"
+        ],
+        "description": "Needs the Library owner.",
+        "responses": {
+          "200": {
+            "description": "Most recently used first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberSessions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No live session (not_authenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The signed-in user is not the Library owner (forbidden).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No member of this Library has that id (not_found), or the server acts as its owner without sign-in (loopback-owner mode).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/members/{user_id}/sessions/end": {
+      "parameters": [
+        {
+          "name": "user_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "endMemberSessions",
+        "summary": "Sign out one or every session of a member in this Library",
+        "tags": [
+          "members"
+        ],
+        "description": "Needs the Library owner and their current password.",
+        "x-prks-outcome": "idempotent",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndMemberSessionsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The live sessions that ended. The owner's own session never ends here.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberSessionsEnded"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not an object or names neither one session nor all (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No live session (not_authenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The owner's current password is wrong (current_password_invalid), the signed-in user is not the Library owner (forbidden), or the Origin is not allowed (origin_not_allowed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No member of this Library has that id, or the session is not live (not_found, session_not_found); or loopback-owner mode.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "description": "Too many attempts (too_many_attempts).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/members/{user_id}/setup-code": {
       "parameters": [
         {
@@ -18817,6 +19024,45 @@
         ],
         "type": "object"
       },
+      "EndMemberSessionsRequest": {
+        "properties": {
+          "current_password": {
+            "description": "The owner's own current password.",
+            "title": "Current Password",
+            "type": "string"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The session to end. Omit with all=true.",
+            "title": "Session Id"
+          },
+          "all": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "True ends every session of the member here.",
+            "title": "All"
+          }
+        },
+        "required": [
+          "current_password"
+        ],
+        "type": "object"
+      },
       "EndSessionsRequest": {
         "properties": {
           "current_password": {
@@ -20892,6 +21138,65 @@
         },
         "required": [
           "removed"
+        ],
+        "type": "object"
+      },
+      "MemberSession": {
+        "additionalProperties": false,
+        "description": "One live session of a member in the owner's Library.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "last_used_at": {
+            "title": "Last Used At",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "last_used_at",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "MemberSessions": {
+        "additionalProperties": false,
+        "description": "``GET /api/members/{user_id}/sessions``: most recently used first.",
+        "properties": {
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/MemberSession"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sessions"
+        ],
+        "type": "object"
+      },
+      "MemberSessionsEnded": {
+        "additionalProperties": false,
+        "properties": {
+          "ended": {
+            "title": "Ended",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ended"
         ],
         "type": "object"
       },

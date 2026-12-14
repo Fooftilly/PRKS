@@ -18,6 +18,11 @@ are deleted. Both refuse the password the account already has
 - :func:`end_own_sessions` is ``POST /api/account/sessions/end``: the
   signed-in user proves the current password the same way, then signs out
   one of their sessions or every other one.
+- :func:`list_member_sessions` and :func:`end_member_sessions` are
+  ``/api/members/:id/sessions`` and ``…/sessions/end``: the Library owner
+  lists and, after proving the current password the same way, ends one or
+  every session of a member in the owner's Library. The owner's own session
+  is never ended there.
 - :func:`reset_password` is ``prks admin reset-password``: the host
   operator's recovery for a forgotten password. It needs no old password.
   It still works when the stored hash is not usable.
@@ -37,11 +42,13 @@ from argon2 import PasswordHasher
 
 from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
-from backend.db.library_isolation import InstanceScope, enter_instance_scope
+from backend.db.library_isolation import InstanceScope, enter_instance_scope, enter_library
 from backend.domain.identity import login_limiter, password_policy, passwords, sessions
+from backend.domain.identity.authorization import Capability, authorize
 from backend.domain.identity.login import revoke_device_tokens
 from backend.domain.identity.login_limiter import LoginLimits
 from backend.domain.identity.password_policy import PasswordRefused
+from backend.domain.identity.request_context import RequestContext
 from backend.runtime import security_events
 from backend.runtime.security_events import Event, Outcome
 from backend.domain.identity.sessions import (
@@ -445,6 +452,124 @@ def _end_own_sessions(
             if not ended:
                 return EndResult(EndOutcome.NOT_FOUND)
             return EndResult(EndOutcome.ENDED, ended=1, ended_current=target == session.session_id)
+
+    try:
+        return db.command(write)
+    except DatabaseError:
+        return EndResult(EndOutcome.UNAVAILABLE)
+
+
+# --- a member's sessions, for the Library owner (#1791, ASVS 7.4.5) ---------------------------
+
+_MEMBER_SESSIONS_SQL = f"""
+SELECT id, created_at, last_used_at, deadline AS expires_at
+  FROM (SELECT id, created_at, last_used_at, {sessions.DEADLINE_SQL} AS deadline
+          FROM prks.sessions
+         WHERE user_id = %(user_id)s AND library_id = %(library_id)s AND revoked_at IS NULL) AS listed
+ WHERE deadline > clock_timestamp()
+ ORDER BY last_used_at DESC, id
+"""
+_IS_MEMBER_SQL = "SELECT 1 FROM prks.library_memberships WHERE library_id = %s AND user_id = %s"
+
+
+def _as_owner(tx: Transaction, session: ValidSession) -> None:
+    """Enter the owner's Library and authorize ``ADMIN_LIBRARY`` there; raises ``AccessRefused``."""
+    enter_library(tx, session.library_id)
+    authorize(tx, RequestContext.for_session(session), Capability.ADMIN_LIBRARY)
+
+
+def list_member_sessions(
+    db: Database, session: ValidSession, member_id: str, *, lifetime: SessionLifetime = DEFAULT_LIFETIME
+) -> Optional[list[sessions.SessionInfo]]:
+    """The live sessions of ``member_id`` in the owner's Library; ``None`` when it has no such member.
+
+    Raises ``AccessRefused`` when ``session`` is not an owner of its Library.
+    """
+
+    def read(tx: Transaction) -> Optional[list[sessions.SessionInfo]]:
+        _as_owner(tx, session)
+        if tx.execute(_IS_MEMBER_SQL, (session.library_id, member_id)).fetchone() is None:
+            return None
+        rows = tx.execute(_MEMBER_SESSIONS_SQL, {"user_id": member_id, "library_id": session.library_id,
+                                                 **sessions.limit_params(lifetime)}).fetchall()
+        return [sessions.SessionInfo(r["id"], r["created_at"], r["last_used_at"], r["expires_at"]) for r in rows]
+
+    return db.query(read)
+
+
+def end_member_sessions(
+    db: Database,
+    session: ValidSession,
+    current_password: object,
+    member_id: str,
+    *,
+    target: Optional[uuid.UUID],
+    limits: Optional[LoginLimits] = None,
+    lifetime: SessionLifetime = DEFAULT_LIFETIME,
+    hasher: Optional[PasswordHasher] = None,
+) -> EndResult:
+    """The owner signs out one session (``target``) or every session of a member in the owner's Library.
+
+    The owner proves the current password first, as for their own sessions.
+    The owner's own session that asked is never ended. Raises ``AccessRefused``
+    when ``session`` is not an owner of its Library; the write checks that again.
+    """
+    result = _end_member_sessions(db, session, current_password, member_id, target=target, limits=limits,
+                                  lifetime=lifetime, hasher=hasher or passwords.default_hasher())
+    if result.outcome is EndOutcome.ENDED:
+        security_events.record(Event.SESSIONS_END, Outcome.SUCCESS, reason="member", actor=session.user_id,
+                               target=member_id, library=session.library_id)
+    else:
+        security_events.record(Event.SESSIONS_END,
+                               Outcome.REFUSED if result.outcome.value in _REFUSALS else Outcome.FAILURE,
+                               reason=result.outcome.value, actor=session.user_id, target=member_id,
+                               library=session.library_id)
+    return result
+
+
+def _end_member_sessions(
+    db: Database,
+    session: ValidSession,
+    current_password: object,
+    member_id: str,
+    *,
+    target: Optional[uuid.UUID],
+    limits: Optional[LoginLimits],
+    lifetime: SessionLifetime,
+    hasher: PasswordHasher,
+) -> EndResult:
+    # Only an owner reaches the password check, so a reader cannot use this
+    # route to test the password or to spend the owner's limiter window.
+    try:
+        db.query(lambda tx: _as_owner(tx, session))
+    except DatabaseError:
+        return EndResult(EndOutcome.UNAVAILABLE)
+    try:
+        _reauthenticate(db, session, current_password, limits=limits, hasher=hasher)
+    except _ReauthRefused as exc:
+        return EndResult(EndOutcome(exc.outcome), retry_after_seconds=exc.retry_after_seconds)
+
+    def write(tx: Transaction) -> EndResult:
+        # The Library row first, as every membership change locks it, then the sessions.
+        enter_library(tx, session.library_id)
+        tx.execute("SELECT 1 FROM prks.libraries WHERE id = %s FOR NO KEY UPDATE", (session.library_id,))
+        _as_owner(tx, session)
+        if tx.execute(_IS_MEMBER_SQL, (session.library_id, member_id)).fetchone() is None:
+            return EndResult(EndOutcome.NOT_FOUND)
+        _lock_sessions(tx, member_id)
+        row = tx.execute(
+            "WITH ended AS (UPDATE prks.sessions SET revoked_at = now()"
+            " WHERE user_id = %(user_id)s AND library_id = %(library_id)s AND revoked_at IS NULL"
+            " AND id <> %(own)s AND (%(target)s::uuid IS NULL OR id = %(target)s)"
+            f" RETURNING {sessions.DEADLINE_SQL} > clock_timestamp() AS live)"
+            " SELECT count(*) FILTER (WHERE live) AS n FROM ended",
+            {"user_id": member_id, "library_id": session.library_id, "target": target,
+             "own": session.session_id, **sessions.limit_params(lifetime)},
+        ).fetchone()
+        ended = int(row["n"]) if row else 0
+        if target is not None and not ended:
+            return EndResult(EndOutcome.NOT_FOUND)
+        return EndResult(EndOutcome.ENDED, ended=ended)
 
     try:
         return db.command(write)

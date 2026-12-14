@@ -851,6 +851,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/members/{user_id}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * A member's live sessions in this Library
+         * @description Needs the Library owner.
+         */
+        get: operations["listMemberSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/members/{user_id}/sessions/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign out one or every session of a member in this Library
+         * @description Needs the Library owner and their current password.
+         */
+        post: operations["endMemberSessions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/members/{user_id}/setup-code": {
         parameters: {
             query?: never;
@@ -3770,6 +3814,25 @@ export interface components {
              */
             state: "starting" | "waiting" | "running" | "stopping" | "stopped" | "refused";
         };
+        EndMemberSessionsRequest: {
+            /**
+             * All
+             * @description True ends every session of the member here.
+             * @default null
+             */
+            all?: boolean | null;
+            /**
+             * Current Password
+             * @description The owner's own current password.
+             */
+            current_password: string;
+            /**
+             * Session Id
+             * @description The session to end. Omit with all=true.
+             * @default null
+             */
+            session_id?: string | null;
+        };
         EndSessionsRequest: {
             /** Current Password */
             current_password: string;
@@ -4596,6 +4659,26 @@ export interface components {
         MemberRemoved: {
             /** Removed */
             removed: string;
+        };
+        /** @description One live session of a member in the owner's Library. */
+        MemberSession: {
+            /** Created At */
+            created_at: string;
+            /** Expires At */
+            expires_at: string;
+            /** Id */
+            id: string;
+            /** Last Used At */
+            last_used_at: string;
+        };
+        /** @description ``GET /api/members/{user_id}/sessions``: most recently used first. */
+        MemberSessions: {
+            /** Sessions */
+            sessions: components["schemas"]["MemberSession"][];
+        };
+        MemberSessionsEnded: {
+            /** Ended */
+            ended: number;
         };
         /** @description A Work whose Research Note names the record, with each occurrence in note order. */
         Mention: {
@@ -8857,6 +8940,7 @@ export type Done = components['schemas']['Done'];
 export type DuplicateItem = components['schemas']['DuplicateItem'];
 export type DuplicateWork = components['schemas']['DuplicateWork'];
 export type EmbeddedJobWorker = components['schemas']['EmbeddedJobWorker'];
+export type EndMemberSessionsRequest = components['schemas']['EndMemberSessionsRequest'];
 export type EndSessionsRequest = components['schemas']['EndSessionsRequest'];
 export type FileWorkRequest = components['schemas']['FileWorkRequest'];
 export type Folder = components['schemas']['Folder'];
@@ -8910,6 +8994,9 @@ export type MemberCreated = components['schemas']['MemberCreated'];
 export type MemberList = components['schemas']['MemberList'];
 export type MemberRefusal = components['schemas']['MemberRefusal'];
 export type MemberRemoved = components['schemas']['MemberRemoved'];
+export type MemberSession = components['schemas']['MemberSession'];
+export type MemberSessions = components['schemas']['MemberSessions'];
+export type MemberSessionsEnded = components['schemas']['MemberSessionsEnded'];
 export type Mention = components['schemas']['Mention'];
 export type MentionOccurrence = components['schemas']['MentionOccurrence'];
 export type MergeAliases = components['schemas']['MergeAliases'];
@@ -11894,6 +11981,148 @@ export interface operations {
                 };
             };
             503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    listMemberSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Most recently used first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberSessions"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The signed-in user is not the Library owner (forbidden). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No member of this Library has that id (not_found), or the server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    endMemberSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EndMemberSessionsRequest"];
+            };
+        };
+        responses: {
+            /** @description The live sessions that ended. The owner's own session never ends here. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberSessionsEnded"];
+                };
+            };
+            /** @description The body is not an object or names neither one session nor all (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The owner's current password is wrong (current_password_invalid), the signed-in user is not the Library owner (forbidden), or the Origin is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No member of this Library has that id, or the session is not live (not_found, session_not_found); or loopback-owner mode. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description Too many attempts (too_many_attempts). */
+            429: {
+                headers: {
+                    /** @description Seconds to wait. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
         };
     };
     newMemberSetupCode: {

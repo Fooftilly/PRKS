@@ -107,6 +107,35 @@ class AccountSessions(BaseModel):
     sessions: list[AccountSession]
 
 
+class MemberSession(BaseModel):
+    """One live session of a member in the owner's Library."""
+
+    model_config = _FORBID
+    id: str
+    created_at: str
+    last_used_at: str
+    expires_at: str
+
+
+class MemberSessions(BaseModel):
+    """``GET /api/members/{user_id}/sessions``: most recently used first."""
+
+    model_config = _FORBID
+    sessions: list[MemberSession]
+
+
+class EndMemberSessionsRequest(BaseModel):
+    model_config = _IGNORE
+    current_password: str = Field(description="The owner's own current password.")
+    session_id: Optional[str] = Field(default=None, description="The session to end. Omit with all=true.")
+    all: Optional[bool] = Field(default=None, description="True ends every session of the member here.")
+
+
+class MemberSessionsEnded(BaseModel):
+    model_config = _FORBID
+    ended: int
+
+
 class EndSessionsRequest(BaseModel):
     model_config = _IGNORE
     current_password: str
