@@ -1,7 +1,8 @@
 import type { StorybookConfig } from '@storybook/vue3-vite'
 
 // Maintainer catalog. Output stays in frontend-app/storybook-static and is
-// not served by PRKS. Docgen stays off. vue-docgen-api is deprecated.
+// not served by PRKS. Docgen stays off: both the server (default on since
+// Storybook 11) and the builder. vue-docgen-api is deprecated.
 // vue-component-meta (already present via vue-tsc) extracts the real props,
 // then also emits Vue internals (key, ref, onVue:* hooks) and leaves local
 // aliases such as Variant/Size unresolved. That table would mislead Autodocs.
@@ -16,6 +17,9 @@ const config: StorybookConfig = {
     },
   },
   staticDirs: [{ from: '../../frontend/vendor/inter', to: '/vendor/inter' }],
+  features: {
+    docgenServer: false,
+  },
   core: {
     disableTelemetry: true,
   },
