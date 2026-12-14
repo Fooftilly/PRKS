@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +33,39 @@ def helper_source() -> str:
 def run_helper(*args: str, stdin: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, "-I", "-c", helper_source(), *args], input=stdin,
                           capture_output=True, text=True, timeout=60)
+
+
+def clean_pg_environment() -> dict[str, str]:
+    return {key: value for key, value in os.environ.items() if not key.startswith("PG")}
+
+
+@contextlib.contextmanager
+def refusing_server() -> Iterator[tuple[int, list[str]]]:
+    """A server that asks for a cleartext password and refuses it (SQLSTATE 28P01)."""
+    listener = socket.create_server(("127.0.0.1", 0))
+    startups: list[str] = []
+
+    def serve() -> None:
+        conn, _ = listener.accept()
+        with listener, conn:
+            while True:
+                length = int.from_bytes(conn.recv(4, socket.MSG_WAITALL), "big")
+                packet = conn.recv(length - 4, socket.MSG_WAITALL)
+                if packet[:4] != (80877103).to_bytes(4, "big"):
+                    break
+                conn.sendall(b"N")  # SSLRequest: no TLS here
+            startups.append(packet.decode(errors="replace"))
+            conn.sendall(b"R" + (8).to_bytes(4, "big") + (3).to_bytes(4, "big"))
+            conn.recv(1024)
+            fields = b"SFATAL\0C28P01\0Mpassword authentication failed\0\0"
+            conn.sendall(b"E" + (len(fields) + 4).to_bytes(4, "big") + fields)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    try:
+        yield listener.getsockname()[1], startups
+    finally:
+        thread.join(timeout=10)
 
 
 class RotateHelperTests(unittest.TestCase):
@@ -65,6 +101,18 @@ class RotateHelperTests(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0)
         self.assertEqual(done.stdout, "")
         self.assertIn("does not reach the database", done.stderr)
+
+    def test_a_refused_password_names_the_database_libpq_opened(self) -> None:
+        for url, env, database in (
+                ("postgresql://prks_owner:x@127.0.0.1:{port}/prks", {}, "prks"),
+                ("postgresql://prks_owner:x@127.0.0.1:{port}", {"PGDATABASE": "prks"}, "prks"),
+                ("postgresql://prks_owner:x@127.0.0.1:{port}", {}, "prks_owner")):
+            with self.subTest(url=url, env=env), refusing_server() as (port, startups):
+                done = subprocess.run([sys.executable, "-I", "-c", helper_source(), "check"],
+                                      input=url.format(port=port) + "\n", capture_output=True, text=True,
+                                      timeout=60, env={**clean_pg_environment(), **env})
+                self.assertEqual(done.stdout, f"auth {database}\n", done.stderr)
+                self.assertIn(f"database\0{database}\0", startups[0])
 
     def test_matches_compares_the_url_password_with_the_stored_verifier(self) -> None:
         verifier = run_helper("verifier", "4096", stdin=f"{NEW}\n").stdout.strip()
@@ -573,6 +621,28 @@ class RotateRunTests(unittest.TestCase):
         self.rotate("prks", "--valid-until", "2030-01-01")
         self.assertIn("VALID UNTIL :'valid_until';", self.transactions())
 
+    def test_an_owner_url_without_a_database_renews_an_expired_role(self) -> None:
+        self.owner_url.write_text("postgresql://prks_owner:old@db:5432?sslrootcert=/run/owner-ca.pem\n",
+                                  encoding="utf-8")
+        self.env["FAKE_EXPIRED"] = "t"
+        self.env["FAKE_CHECK"] = "auth prks"  # the database PGDATABASE selects in the migrate service
+        self.rotate("prks_owner", "--valid-until", "infinity")
+        self.assertIn("database=prks", self.log.read_text(encoding="utf-8"))
+        self.assertIn("ALTER ROLE prks_owner PASSWORD :'verifier' VALID UNTIL :'valid_until';", self.transactions())
+
+    def test_an_installed_file_this_user_cannot_write_changes_nothing(self) -> None:
+        if os.geteuid() == 0:
+            self.skipTest("root writes a read-only file")
+        for path in (self.password, self.url):
+            with self.subTest(path=path.name):
+                path.chmod(0o400)
+                try:
+                    done = self.rotate()
+                finally:
+                    path.chmod(0o600)
+                self.assert_nothing_changed(done)
+                self.assertIn(f"{path} is not writable by this user", done.stderr)
+
     def test_the_password_change_commits_durably(self) -> None:
         self.rotate()
         text = self.transactions()
@@ -656,7 +726,7 @@ class RotateRunTests(unittest.TestCase):
         for name, change in bindings.items():
             with self.subTest(binding=name):
                 original = self.env["FAKE_CONFIG"]
-                self.configure(lambda config: change(config["services"]["db"]))
+                self.configure(lambda config, change=change: change(config["services"]["db"]))
                 done = self.rotate()
                 self.assertEqual(done.returncode, 1, done.stderr)
                 self.assertIn("Nothing was changed.", done.stderr)
@@ -672,7 +742,7 @@ class RotateRunTests(unittest.TestCase):
         for name, change in superuser.items():
             with self.subTest(superuser=name):
                 original = self.env["FAKE_CONFIG"]
-                self.configure(lambda config: change(config["services"]["db"]["environment"]))
+                self.configure(lambda config, change=change: change(config["services"]["db"]["environment"]))
                 done = self.rotate("postgres")
                 self.assertEqual(done.returncode, 1, done.stderr)
                 self.assertIn("The db service does not read the password from the secret prks_db_admin_password",
