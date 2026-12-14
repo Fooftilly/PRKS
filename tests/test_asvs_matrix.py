@@ -10,40 +10,15 @@ import collections
 import json
 import re
 import unittest
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-MATRIX = ROOT / "docs" / "asvs-verification.md"
-CROSSWALK = ROOT / "docs" / "asvs-crosswalk.json"
+from scripts.asvs_report import CROSSWALK, DISPOSITIONS, MATRIX, STATUSES, matrix_rows, report
 
-STATUSES = {
-    "Verified": "Verified",
-    "Verified (review)": "Verified",
-    "Partial": "Partial",
-    "Partial (accepted exception)": "Partial",
-    "Missing": "Missing",
-    "N/A": "N/A",
-    "Not verified": "Not verified",
-    "Planned": "Planned",
-}
-DISPOSITIONS = ("**Adopt:**", "**Optional:**", "**Deferred:**")
-_ROW = re.compile(r"^\| (\d+\.\d+\.\d+) \| ([123]) \|(.*)\|$")
 _CONDITION = re.compile(r"L3 condition \([^)]*\): (\S+)")
-
-
-def matrix_rows() -> list[tuple[str, int, str, str]]:
-    rows = []
-    for line in MATRIX.read_text(encoding="utf-8").splitlines():
-        match = _ROW.match(line)
-        if match:
-            status, _evidence, remaining, _owner = (cell.strip() for cell in match.group(3).split("|"))
-            rows.append((match.group(1), int(match.group(2)), status, remaining))
-    return rows
 
 
 class AsvsMatrixTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.rows = matrix_rows()
+        self.rows = [(row.id, row.level, row.status, row.remaining) for row in matrix_rows()]
         self.crosswalk = json.loads(CROSSWALK.read_text(encoding="utf-8"))
 
     def test_the_crosswalk_is_the_pinned_asvs_5_release(self) -> None:
@@ -64,7 +39,7 @@ class AsvsMatrixTests(unittest.TestCase):
     def test_open_level_3_rows_carry_a_disposition(self) -> None:
         missing = [
             row[0] for row in self.rows
-            if row[1] == 3 and STATUSES[row[2]] not in ("Verified", "N/A") and not row[3].startswith(DISPOSITIONS)
+            if row[1] == 3 and STATUSES[row[2]] not in ("Verified", "N/A") and not row[3].startswith(tuple(f"**{d}:**" for d in DISPOSITIONS))
         ]
         self.assertEqual(missing, [])
 
@@ -89,6 +64,13 @@ class AsvsMatrixTests(unittest.TestCase):
                 assert match is not None
                 by_level = [counts[(status, level)] for level in (1, 2, 3)]
                 self.assertEqual([int(g) for g in match.groups()], [*by_level, sum(by_level)])
+
+    def test_the_report_counts_mapped_standards_only_through_row_status(self) -> None:
+        text = report(matrix_rows(), self.crosswalk, standard="CWE")
+        self.assertIn("| Verified | 40 | 65 | 25 |", text)
+        line = next(line for line in text.splitlines() if line.startswith("| CWE-384 |"))
+        rows, verified = (int(cell) for cell in line.split("|")[2:4])
+        self.assertLessEqual(verified, rows)
 
 
 if __name__ == "__main__":

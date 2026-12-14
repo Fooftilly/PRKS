@@ -54,6 +54,10 @@ Pyreverse UML, offline Swagger UI, existing Storybook and Gource viewers, and
 the maintained Structurizr C4 workspace.
 The launcher uses the current checkout's committed revision and stores optional tools
 and reports in .repo-viz/; it can run from the existing Python virtual environment.
+
+Run `python scripts/asvs_report.py --standard WSTG --open` for an offline security
+traceability report derived from the ASVS matrix and its OpenCRE crosswalk
+(`docs/asvs-verification.md` §8).
 These tools are not runtime or CI dependencies. Setup and model maintenance:
 [repository visualization guide](https://github.com/Fooftilly/PRKS/blob/master/docs/architecture/structurizr/README.md).
 

@@ -851,3 +851,13 @@ Result: the crosswalk found no new gap in these four. Its value is the
 test vocabulary (WSTG ids, CWE classes) for focused negative tests. Its
 limits: one in two 5.0.0 rows has no mapping, and links can be broader than
 the row. No other mapped standard was taken as satisfied.
+
+### 8.3 Optional report
+
+`python scripts/asvs_report.py [--standard WSTG] [--open]` prints status by
+level, open rows by owner and disposition, and, for one linked standard,
+which references reach open rows. It reads this file and the crosswalk,
+keeps no data of its own, runs offline and is no CI gate (#651). A
+reference counts as covered only through the status of the rows that link
+it. OpenCRE data has some odd ids (such as `WSTG-BUSL-$$`); the report
+shows them as recorded.
