@@ -922,7 +922,7 @@ def main(
     faults: Faults = _no_faults,
 ) -> int:
     env = os.environ if environ is None else environ
-    security_events.configure("admin")
+    security_events.configure("admin", environ=env)
     io = _Io(stdin or sys.stdin, stdout or sys.stdout, stderr or sys.stderr, prompt)
     try:
         args = _parser().parse_args(list(sys.argv[1:] if argv is None else argv))
@@ -930,7 +930,7 @@ def main(
         return EXIT_USAGE if exc.code else EXIT_OK
     io.command = args.command
     try:
-        security_events.check_settings(env)
+        security_events.check_settings(env, combined=False)
     except ValueError as exc:
         io.refuse(str(exc))
         return EXIT_USAGE

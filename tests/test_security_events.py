@@ -669,13 +669,45 @@ class PolicyTests(_Isolated):
             self.assertFalse(os.path.exists(os.path.join(root, security_events.FILE_NAME + ".policy")))
 
     def test_a_damaged_policy_file_records_to_stderr_only(self) -> None:
-        with tempfile.TemporaryDirectory() as root:
-            policy = os.path.join(root, security_events.FILE_NAME + ".policy")
-            with open(policy, "w", encoding="utf-8") as handle:
-                handle.write('{"retention_days": 0, "max_bytes": 1}')
-            os.chmod(policy, 0o600)
-            with self.assertLogs("prks.security_events", level="CRITICAL"):
-                self.assertFalse(self.writer("admin", root, {}))
+        damaged = (
+            '{"retention_days": 0, "max_bytes": 1}',
+            '{"retention_days": "", "max_bytes": 1073741824}',
+            '{"retention_days": "365", "max_bytes": 1073741824}',
+            '{"retention_days": true, "max_bytes": 1073741824}',
+            '{"retention_days": 365.0, "max_bytes": 1073741824}',
+            '{"max_bytes": 1073741824}',
+            '{"retention_days": 365, "max_bytes": 1073741824, "extra": 1}',
+            '{"retention_days": 365, "max_bytes": 2097152}',
+            '{"retention_days": 365, "max_bytes": 1073741824}' + " " * 300 + "garbage",
+            "",
+        )
+        for text in damaged:
+            with self.subTest(text=text[:60]), tempfile.TemporaryDirectory() as root:
+                copy = self.old_copy(root, 135)
+                policy = os.path.join(root, security_events.FILE_NAME + ".policy")
+                with open(policy, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+                os.chmod(policy, 0o600)
+                with self.assertLogs("prks.security_events", level="CRITICAL"):
+                    self.assertFalse(self.writer("admin", root, {}))
+                security_events.record(Event.LOGIN_UNLOCK, Outcome.SUCCESS, actor="U-1")
+                self.assertTrue(os.path.exists(copy))
+                self.assertFalse(os.path.exists(os.path.join(root, security_events.FILE_NAME)))
+                with open(policy, encoding="utf-8") as handle:
+                    self.assertEqual(handle.read(), text)
+
+    def test_a_partial_setting_that_matches_the_stored_policy_is_used(self) -> None:
+        stored = {self.DAYS: "1", self.BYTES: str(2 << 20)}
+        for environ, attached in (({self.BYTES: str(2 << 20)}, True), ({self.DAYS: "1"}, True),
+                                  ({self.BYTES: str(4 << 20)}, False), ({self.DAYS: "2"}, False)):
+            with self.subTest(environ=environ), tempfile.TemporaryDirectory() as root:
+                self.assertTrue(self.writer("web", root, stored))
+                security_events.check_settings(environ, combined=False)
+                self.assertEqual(self.writer("admin", root, environ), attached)
+        with self.assertRaises(ValueError):
+            security_events.check_settings({self.BYTES: str(2 << 20)})
+        with self.assertRaises(ValueError):
+            security_events.check_settings({self.BYTES: "1"}, combined=False)
 
 
 if __name__ == "__main__":

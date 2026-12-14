@@ -95,9 +95,14 @@ To change the policy, change the web service's settings and restart it. An
 defaults never shorten the retention or raise the budget. When an `admin`
 command sets one of the two settings explicitly to another value, it does
 not write the file: its events reach stderr only, and it logs
-`security_event_log_policy_conflict` once. Before the web service first
-starts, an `admin` command uses its own settings. A damaged policy file
-also leaves events on stderr only. This holds for direct installations and
+`security_event_log_policy_conflict` once. An `admin` command checks each
+setting alone when it starts; a setting it leaves unset comes from the
+stored policy, so the pair it uses is the stored one. Before the web
+service first starts, an `admin` command uses its own settings and their
+defaults, checked as a pair when it opens the file. The policy file must
+hold exactly the two fields as whole numbers in range; any other content
+(a string, an empty value, an extra field, trailing bytes) is damaged and
+leaves events on stderr only, with no pruning. This holds for direct installations and
 for Compose, where both run with the same environment.
 
 Every process of a data root (`serve`, `admin`) writes the file under one

@@ -57,12 +57,12 @@ class UnlockLoginTests(RootPairingTestCase):
         return Database(DatabaseConfig(conninfo=self.harness.conninfo(name), role="test", pool_min=0))
 
     def run_cli(self, *argv: str, name: Optional[str] = None, root: Optional[str] = None,
-                open_database: Any = None) -> tuple[int, str, str]:
+                open_database: Any = None, environ: Optional[dict[str, str]] = None) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         target = name or self.name
         code = admin.main(
             ["unlock-login", *argv, "--root", root or self.root, "--testing"],
-            environ={},
+            environ=environ or {},
             stdout=out,
             stderr=err,
             open_database=open_database or (lambda _env: self.open_db(target)),
@@ -138,6 +138,27 @@ class UnlockLoginTests(RootPairingTestCase):
         self.assertEqual([(line["event"], line["reason"], line["target"]) for line in lines],
                          [("auth.login_unlock", "cleared", owner_id)])
         self.assertNotIn("Owner", json.dumps(lines))
+
+    def test_a_partial_setting_is_checked_against_the_stored_log_policy(self) -> None:
+        log = os.path.join(self.root, security_events.FILE_NAME)
+        policy = log + ".policy"
+        with open(policy, "w", encoding="utf-8") as handle:
+            json.dump({"retention_days": 1, "max_bytes": 2 << 20}, handle)
+        os.chmod(policy, 0o600)
+        os.remove(log)
+        days, budget = security_events.ENV_RETENTION_DAYS, security_events.ENV_MAX_BYTES
+        cases = (({budget: str(2 << 20)}, True), ({days: "1"}, True), ({budget: str(4 << 20)}, False))
+        for environ, attached in cases:
+            with self.subTest(environ=environ):
+                security_events.detach()
+                self.addCleanup(security_events.detach)
+                written = len(open(log, encoding="utf-8").readlines()) if os.path.exists(log) else 0
+                with self.assertNoLogs("prks.security_events", level="CRITICAL") if attached else \
+                        self.assertLogs("prks.security_events", level="CRITICAL"):
+                    code, _out, err = self.run_cli("Straße Owner", environ=environ)
+                self.assertEqual((code, err), (admin.EXIT_OK, ""))
+                now = len(open(log, encoding="utf-8").readlines()) if os.path.exists(log) else 0
+                self.assertEqual(now, written + (1 if attached else 0))
 
     def test_the_event_is_recorded_before_the_root_lease_is_released(self) -> None:
         order: list[str] = []

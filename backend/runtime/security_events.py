@@ -53,6 +53,7 @@ MAX_MAX_BYTES = 1 << 40
 _CAPACITY_RESERVE = 1024
 _LOCK_SUFFIX = ".lock"
 _POLICY_SUFFIX = ".policy"
+_POLICY_MAX_BYTES = 256
 _LOCK_WAIT_SECONDS = 2.0
 
 _LOGGER = logging.getLogger(LOGGER_NAME)
@@ -64,6 +65,7 @@ _LOCK = threading.Lock()
 class _State:
     process = "unknown"
     sets_policy = False
+    environ: Mapping[str, str] = os.environ
     stderr: Optional[logging.Handler] = None
     file: Optional[logging.Handler] = None
     file_path: Optional[str] = None
@@ -96,44 +98,73 @@ class Outcome(Enum):
     REFUSED = "refused"  # a control refused it before it ran
 
 
-def retention_days(environ: Mapping[str, str]) -> int:
-    raw = (environ.get(ENV_RETENTION_DAYS) or "").strip()
-    if not raw:
-        return DEFAULT_RETENTION_DAYS
-    if not (raw.isascii() and raw.isdigit()) or not 1 <= int(raw) <= MAX_RETENTION_DAYS:
-        raise ValueError(f"{ENV_RETENTION_DAYS} must be a whole number of days from 1 to {MAX_RETENTION_DAYS}.")
-    return int(raw)
-
-
-def max_bytes(environ: Mapping[str, str], days: int) -> int:
-    raw = (environ.get(ENV_MAX_BYTES) or "").strip()
-    if not raw:
-        value = DEFAULT_MAX_BYTES
-    elif raw.isascii() and raw.isdigit() and int(raw) <= MAX_MAX_BYTES:
-        value = int(raw)
-    else:
-        raise ValueError(f"{ENV_MAX_BYTES} must be a whole number of bytes up to {MAX_MAX_BYTES}.")
-    if value // (days + 1) < MIN_DAILY_BYTES:
-        raise ValueError(
-            f"{ENV_MAX_BYTES} must give each of the {ENV_RETENTION_DAYS} days and today at least "
-            f"{MIN_DAILY_BYTES} bytes."
-        )
-    return value
-
-
 class Policy(NamedTuple):
     days: int
     budget: int
 
 
-def _policy(environ: Mapping[str, str]) -> Policy:
-    days = retention_days(environ)
-    return Policy(days, max_bytes(environ, days))
+def _explicit_days(environ: Mapping[str, str]) -> Optional[int]:
+    raw = (environ.get(ENV_RETENTION_DAYS) or "").strip()
+    if not raw:
+        return None
+    if not (raw.isascii() and raw.isdigit()) or not 1 <= int(raw) <= MAX_RETENTION_DAYS:
+        raise ValueError(f"{ENV_RETENTION_DAYS} must be a whole number of days from 1 to {MAX_RETENTION_DAYS}.")
+    return int(raw)
 
 
-def check_settings(environ: Mapping[str, str]) -> None:
-    """Raise ``ValueError`` with the fix when the retention settings are invalid."""
-    max_bytes(environ, retention_days(environ))
+def _explicit_bytes(environ: Mapping[str, str]) -> Optional[int]:
+    raw = (environ.get(ENV_MAX_BYTES) or "").strip()
+    if not raw:
+        return None
+    if not (raw.isascii() and raw.isdigit()) or not 2 * MIN_DAILY_BYTES <= int(raw) <= MAX_MAX_BYTES:
+        raise ValueError(f"{ENV_MAX_BYTES} must be a whole number of bytes from {2 * MIN_DAILY_BYTES} to {MAX_MAX_BYTES}.")
+    return int(raw)
+
+
+def _checked(days: int, budget: int) -> Policy:
+    if budget // (days + 1) < MIN_DAILY_BYTES:
+        raise ValueError(
+            f"{ENV_MAX_BYTES} must give each of the {ENV_RETENTION_DAYS} days and today at least "
+            f"{MIN_DAILY_BYTES} bytes."
+        )
+    return Policy(days, budget)
+
+
+def _own_policy(days: Optional[int], budget: Optional[int]) -> Policy:
+    return _checked(DEFAULT_RETENTION_DAYS if days is None else days, DEFAULT_MAX_BYTES if budget is None else budget)
+
+
+def retention_days(environ: Mapping[str, str]) -> int:
+    days = _explicit_days(environ)
+    return DEFAULT_RETENTION_DAYS if days is None else days
+
+
+def max_bytes(environ: Mapping[str, str], days: int) -> int:
+    budget = _explicit_bytes(environ)
+    return _checked(days, DEFAULT_MAX_BYTES if budget is None else budget).budget
+
+
+def check_settings(environ: Mapping[str, str], *, combined: bool = True) -> None:
+    """Raise ``ValueError`` with the fix when the retention settings are invalid.
+
+    ``combined=False`` checks each setting alone: a process that applies the
+    root's stored policy checks the pair it uses when it attaches the file.
+    """
+    days, budget = _explicit_days(environ), _explicit_bytes(environ)
+    if combined:
+        _own_policy(days, budget)
+
+
+def _parse_stored(raw: bytes) -> Policy:
+    found = json.loads(raw)
+    if not isinstance(found, dict) or set(found) != {"retention_days", "max_bytes"}:
+        raise ValueError("unknown fields")
+    days, budget = found["retention_days"], found["max_bytes"]
+    if type(days) is not int or type(budget) is not int:
+        raise ValueError("not whole numbers")
+    if not (1 <= days <= MAX_RETENTION_DAYS and 2 * MIN_DAILY_BYTES <= budget <= MAX_MAX_BYTES):
+        raise ValueError("out of range")
+    return _checked(days, budget)
 
 
 # CRITICAL, the highest level PRKS_LOG_LEVEL accepts: no log level setting hides
@@ -283,13 +314,15 @@ class _FileHandler(logging.Handler):
         except FileNotFoundError:
             return None
         try:
-            raw = _read_at(fd, 256, 0)
+            size = os.fstat(fd).st_size
+            raw = _read_at(fd, size, 0) if size <= _POLICY_MAX_BYTES else b""
         finally:
             os.close(fd)
         try:
-            found = json.loads(raw)
-            return _policy({ENV_RETENTION_DAYS: str(found["retention_days"]), ENV_MAX_BYTES: str(found["max_bytes"])})
-        except (ValueError, TypeError, KeyError) as exc:
+            if not raw or len(raw) != size:
+                raise ValueError("empty, too large or read short")
+            return _parse_stored(raw)
+        except ValueError as exc:
             raise _Refused("the security event log policy is not valid") from exc
 
     def store_policy(self, policy: Policy) -> Optional[Policy]:
@@ -301,14 +334,19 @@ class _FileHandler(logging.Handler):
                 raise OSError("the security event log policy is not durable")
         return stored
 
-    def open_with_policy(self, own: Policy, explicit: Mapping[str, bool], sets_policy: bool) -> Optional[Policy]:
-        """Settle the policy and check the file opens; return the stored policy when ``own`` conflicts with it.
+    def open_with_policy(self, days: Optional[int], budget: Optional[int], sets_policy: bool) -> Optional[Policy]:
+        """Settle the policy and check the file opens; return the stored policy when an explicit setting conflicts.
 
-        Raises ``OSError`` unless an event could be written now.
+        ``days`` and ``budget`` are this process's explicit settings (None: not
+        set). Raises ``OSError`` unless an event could be written now.
         """
         conflict = None
         with self._locked():
             if sets_policy:
+                try:
+                    own = _own_policy(days, budget)
+                except ValueError as exc:
+                    raise _Refused("the security event log settings are not valid") from exc
                 replaced = self.store_policy(own)
                 if replaced is not None and replaced != own:
                     _ERRORS.warning(
@@ -317,9 +355,13 @@ class _FileHandler(logging.Handler):
                     )
             else:
                 stored = self.stored_policy()
-                if stored is not None:
-                    if (explicit[ENV_RETENTION_DAYS] and own.days != stored.days) or (
-                            explicit[ENV_MAX_BYTES] and own.budget != stored.budget):
+                if stored is None:
+                    try:
+                        self._apply(_own_policy(days, budget))
+                    except ValueError as exc:
+                        raise _Refused("the security event log settings are not valid") from exc
+                else:
+                    if (days is not None and days != stored.days) or (budget is not None and budget != stored.budget):
                         conflict = stored
                     self._apply(stored)
             os.close(_open_owner_only(self.path))
@@ -479,21 +521,23 @@ def _add(handler: logging.Handler) -> None:
     _LOGGER.propagate = False
 
 
-def configure(process: str, *, sets_log_policy: bool = False) -> None:
+def configure(process: str, *, sets_log_policy: bool = False, environ: Mapping[str, str] = os.environ) -> None:
     """Name this process in every event and send events to stderr. Idempotent.
 
-    ``sets_log_policy``: this process's retention settings become the root's
-    stored policy when it attaches the file (the web service).
+    ``environ`` holds this process's retention settings. ``sets_log_policy``:
+    they become the root's stored policy when it attaches the file (the web
+    service).
     """
     with _LOCK:
         _STATE.process = safe_log_label(process)
         _STATE.sets_policy = sets_log_policy
+        _STATE.environ = environ
         if _STATE.stderr is None:
             _STATE.stderr = _StderrHandler(sys.stderr)
             _add(_STATE.stderr)
 
 
-def attach_file(root: str, environ: Mapping[str, str] = os.environ) -> bool:
+def attach_file(root: str, environ: Optional[Mapping[str, str]] = None) -> bool:
     """Also write events to ``root/prks-security.log``: owner-only, rotated daily. Idempotent.
 
     A file that cannot be opened is reported like a failed write and leaves
@@ -502,8 +546,12 @@ def attach_file(root: str, environ: Mapping[str, str] = os.environ) -> bool:
     explicit setting differs, the file is not attached.
     """
     path = os.path.join(root, FILE_NAME)
-    own = _policy(environ)
-    explicit = {name: bool((environ.get(name) or "").strip()) for name in (ENV_RETENTION_DAYS, ENV_MAX_BYTES)}
+    settings = _STATE.environ if environ is None else environ
+    try:
+        days, budget = _explicit_days(settings), _explicit_bytes(settings)
+    except ValueError:
+        _write_failed()
+        return False
     conflict: Optional[Policy] = None
     with _LOCK:
         if _STATE.file_path == path:
@@ -513,9 +561,9 @@ def attach_file(root: str, environ: Mapping[str, str] = os.environ) -> bool:
             _STATE.file.close()
             _STATE.file = None
             _STATE.file_path = None
-        handler = _FileHandler(path, days=own.days, budget=own.budget)
+        handler = _FileHandler(path, days=DEFAULT_RETENTION_DAYS, budget=DEFAULT_MAX_BYTES)
         try:
-            conflict = handler.open_with_policy(own, explicit, _STATE.sets_policy)
+            conflict = handler.open_with_policy(days, budget, _STATE.sets_policy)
         except OSError:
             attached = False
         else:
@@ -547,6 +595,7 @@ def detach() -> None:
         _STATE.prune_failed = False
         _STATE.policy_conflict = False
         _STATE.sets_policy = False
+        _STATE.environ = os.environ
 
 
 def begin_request(request_id: str) -> None:
