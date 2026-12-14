@@ -55,6 +55,12 @@ class RotateHelperTests(unittest.TestCase):
                 self.assertNotIn(sentinel, done.stderr + done.stdout)
                 self.assertIn("not a valid connection string", done.stderr)
 
+    def test_a_connection_that_fails_before_the_password_is_not_a_password_failure(self) -> None:
+        done = run_helper("check", stdin="postgresql://prks:x@127.0.0.1:1/prks?connect_timeout=2\n")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(done.stdout, "")
+        self.assertIn("does not reach the database", done.stderr)
+
     def test_the_secret_paths_come_from_the_compose_configuration(self) -> None:
         config = {"secrets": {"prks_db_password": {"file": "/srv/a"}, "prks_database_url": {"file": "/srv/b"}}}
         done = run_helper("paths", "prks_db_password", "prks_database_url", stdin=json.dumps(config))
@@ -102,6 +108,7 @@ for arg; do
       for word; do [[ "$word" == -c ]] && { echo "$FAKE_EXPIRED"; exit 0; }; done
       script="$(cat)"
       if [[ "$script" == *"ALTER ROLE"* ]]; then printf '%s\\n' "$script" >> "$FAKE_LOG.sql"; exit 2; fi
+      [[ "$script" == *has_database_privilege* ]] && { echo "$FAKE_CONNECTABLE"; exit 0; }
       echo t; exit 0 ;;
   esac
 done
@@ -132,7 +139,7 @@ class RotateRunTests(unittest.TestCase):
             "prks_owner_database_url": {"file": str(self.owner_url)}}}
         self.env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_CONFIG": json.dumps(config),
                     "FAKE_PYTHON": sys.executable, "FAKE_LOG": str(self.log), "FAKE_CHECK": "prks",
-                    "FAKE_EXPIRED": "f"}
+                    "FAKE_EXPIRED": "f", "FAKE_CONNECTABLE": "t"}
 
     def rotate(self, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(["bash", str(SCRIPT), *(args or ("prks",))], env=self.env, capture_output=True,
@@ -177,12 +184,19 @@ class RotateRunTests(unittest.TestCase):
         self.env["FAKE_CHECK"] = "fail"
         self.assert_nothing_changed(self.rotate())
 
+    def test_a_refused_password_for_a_database_the_role_cannot_reach_changes_nothing(self) -> None:
+        self.env["FAKE_CHECK"] = "auth prks"
+        self.env["FAKE_CONNECTABLE"] = "f"
+        done = self.rotate()
+        self.assert_nothing_changed(done)
+        self.assertIn("database that prks cannot connect to", done.stderr)
+
     def test_an_expired_role_needs_a_new_validity_and_gets_it_in_the_same_transaction(self) -> None:
         self.env["FAKE_EXPIRED"] = "t"
         done = self.rotate()
         self.assert_nothing_changed(done)
         self.assertIn("--valid-until", done.stderr)
-        self.env["FAKE_CHECK"] = "auth"
+        self.env["FAKE_CHECK"] = "auth prks"
         done = self.rotate("prks", "--valid-until", "infinity")
         self.assertIn("ALTER ROLE prks PASSWORD :'verifier' VALID UNTIL :'valid_until';", self.transactions())
         self.assertIn("valid_until=infinity", self.log.read_text(encoding="utf-8"))
