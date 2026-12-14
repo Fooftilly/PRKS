@@ -806,6 +806,36 @@ class OwnerLockOrderTests(MembersTestCase):
         self.assertEqual(errors, [])
         self.assertEqual((self.role(other), self.role(self.owner_id, self.lib_b)), (None, None))
 
+    def test_an_owner_demotes_themselves_while_they_sign_in_elsewhere(self) -> None:
+        self.member("Second", "owner")
+        original = members._lock_member
+        outcomes: list[Any] = []
+        errors: list[BaseException] = []
+
+        def sign_in() -> None:
+            try:
+                outcomes.append(self.login("Owner").outcome)
+            except BaseException as exc:  # noqa: BLE001 - asserted below
+                errors.append(exc)
+
+        login = threading.Thread(target=sign_in)
+
+        def start_sign_in_then_lock(*args: Any, **kwargs: Any) -> Any:
+            # Authorization holds the owner's user row here.
+            login.start()
+            self.wait_until(lambda: not login.is_alive() or self.lock_waiters(), "the sign-in")
+            return original(*args, **kwargs)
+
+        with mock.patch.object(members, "_lock_member", side_effect=start_sign_in_then_lock):
+            try:
+                members.set_role(self.db, self.owner_ctx, self.owner_id, {"role": "editor"})
+            except BaseException as exc:  # noqa: BLE001 - asserted below
+                errors.append(exc)
+            login.join(30)
+        self.assertEqual(errors, [])
+        self.assertEqual(outcomes, [login_module.LoginOutcome.SUCCEEDED])
+        self.assertEqual(self.role(self.owner_id), "editor")
+
     def test_a_removal_and_an_instance_wide_sign_out_run_one_at_a_time(self) -> None:
         editor = self.member("Editor", "editor")
         target = self.session_for(editor)
