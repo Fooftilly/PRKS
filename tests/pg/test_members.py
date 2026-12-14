@@ -8,7 +8,7 @@ from typing import Any
 from unittest import mock
 
 from backend.db.errors import DatabaseError, DatabaseUnavailableError
-from backend.domain.identity import credentials, members, setup_codes
+from backend.domain.identity import credentials, members, sessions, setup_codes
 from backend.domain.identity import login as login_module
 from backend.domain.identity.authorization import Capability, Refusal
 from backend.domain.identity.library_scope import library_command
@@ -580,3 +580,69 @@ class AuditTests(MembersTestCase):
             found = self.recorded(lambda: members.operator_set_disabled(self.db, "Editor", True))
         self.assertEqual([(e["event"], e["outcome"], e["reason"], e["target"]) for e in found],
                          [("account.disable", "failure", "unavailable", None)])
+
+
+class OwnerLockOrderTests(MembersTestCase):
+    """Owner commands lock the asking session with the target's sessions, before authorization."""
+
+    def test_owners_of_two_libraries_remove_each_other_at_once(self) -> None:
+        other = self.member("Other", "editor")
+        self.join(other, self.lib_b, "owner")
+        self.join(self.owner_id, self.lib_b, "editor")
+        other_ctx = self.ctx(other, self.lib_b)
+        both_inside = threading.Barrier(2, timeout=10)
+        original = members._remove
+
+        def meet_then_remove(*args: Any) -> None:
+            both_inside.wait()
+            original(*args)
+
+        errors: list[BaseException] = []
+
+        def run(fn: Any) -> None:
+            try:
+                fn()
+            except BaseException as exc:  # noqa: BLE001 - asserted below
+                errors.append(exc)
+
+        with mock.patch.object(members, "_remove", side_effect=meet_then_remove):
+            threads = [threading.Thread(target=run, args=(fn,)) for fn in (
+                lambda: members.remove_member(self.db, self.owner_ctx, other),
+                lambda: members.remove_member(self.db, other_ctx, self.owner_id))]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(30)
+        self.assertEqual(errors, [])
+        self.assertEqual((self.role(other), self.role(self.owner_id, self.lib_b)), (None, None))
+
+    def test_a_removal_and_an_instance_wide_sign_out_run_one_at_a_time(self) -> None:
+        editor = self.member("Editor", "editor")
+        target = self.session_for(editor)
+        self.run_sql("UPDATE prks.sessions SET id = %s WHERE id = %s", (uuid.UUID(int=0), target.session_id))
+        original = members._remove
+        errors: list[BaseException] = []
+
+        def end_all() -> None:
+            try:
+                sessions.end_sessions(self.db, None)
+            except BaseException as exc:  # noqa: BLE001 - asserted below
+                errors.append(exc)
+
+        ending = threading.Thread(target=end_all)
+
+        def wait_then_remove(*args: Any) -> None:
+            # Authorization holds the asking session; the sign-out locks the older target session first.
+            ending.start()
+            self.wait_until(lambda: not ending.is_alive() or self.lock_waiters(), "the instance-wide sign-out")
+            original(*args)
+
+        with mock.patch.object(members, "_remove", side_effect=wait_then_remove):
+            try:
+                members.remove_member(self.db, self.owner_ctx, editor)
+            except BaseException as exc:  # noqa: BLE001 - asserted below
+                errors.append(exc)
+            ending.join(30)
+        self.assertEqual(errors, [])
+        self.assertIsNone(self.role(editor))
+        self.assertEqual(self.live(self.owner_id), 0)

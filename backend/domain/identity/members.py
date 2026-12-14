@@ -44,19 +44,23 @@ transaction (:mod:`authorization`), so a request that runs after the commit
 is refused, and one that holds its locks makes the change wait for it.
 
 **Lock order.** Every command locks the Library row (``FOR NO KEY UPDATE``)
-first, then the target account's unrevoked sessions in that Library (every
-Library, for the operator's disable) in id order, then its membership row,
-then its user row, then its setup code row: the order a password write and
-a code spend take. The Library row lock makes membership changes of one
-Library run one at a time: two owners demoting each other never deadlock,
-and the last-owner count cannot race. Content commands share the Library
-row, so they wait only for this short transaction. A role change takes a
-share lock on the user row, so the account's requests in other Libraries
-go on; a change that can reach the account itself (disable, enable, a
-setup code, a new membership, a removal that may leave no Library) takes it
-for update. So a command that holds
-the user row for update sees the account's roles and memberships stay as
-they are.
+first, then, in one id-ordered set, the asking session and the target
+account's unrevoked sessions in that Library (every Library, for the
+operator's disable), then authorizes, then locks the membership row, the
+user row, the login devices and the setup code row: the order a password
+write, a sign-in and a code spend take. Writers that end sessions across the
+instance lock them in id order too, so the asking session is never locked
+after a target session. The Library row lock makes membership changes of
+one Library run one at a time: two owners demoting each other never
+deadlock, and the last-owner count cannot race. Content commands share the
+Library row, so they wait only for this short transaction. A role change
+and a removal take a share lock on the user row, the lock authorization
+takes for the acting owner, so owners of two Libraries acting on each other
+never wait on each other's account. Two removals of one account lock its
+login devices and setup code, which the last of them deletes. A change that
+reaches the account itself (disable, enable, a setup code, a new
+membership) takes the user row for update, so it sees the account's roles
+and memberships stay as they are.
 
 Nothing here logs. Security events go through :mod:`backend.runtime.security_events`
 after the transaction: the outcome, the fixed reason, and only the ids the
@@ -239,6 +243,14 @@ _REVOKE_SESSIONS_SQL: LiteralString = (
     "UPDATE prks.sessions SET revoked_at = now() WHERE user_id = %s AND revoked_at IS NULL"
 )
 _FORGET_DEVICES_SQL: LiteralString = "DELETE FROM prks.login_device_tokens WHERE user_id = %s"
+_LOCK_DEVICES_SQL: LiteralString = (
+    "SELECT 1 FROM prks.login_device_tokens WHERE user_id = %s ORDER BY token_sha256 FOR UPDATE"
+)
+_LOCK_CODE_SQL: LiteralString = "SELECT 1 FROM prks.password_setup_codes WHERE user_id = %s FOR UPDATE"
+_LOCK_ASKING_AND_TARGET_SQL: LiteralString = (
+    "SELECT 1 FROM prks.sessions WHERE library_id = %s AND revoked_at IS NULL AND (user_id = %s OR id = %s) "
+    "ORDER BY id FOR NO KEY UPDATE"
+)
 
 
 @dataclass(frozen=True)
@@ -292,9 +304,13 @@ def _change_role(rows: _Rows, library_id: str, user_id: str, role: str, audit: _
 
 
 def _remove(rows: _Rows, library_id: str, user_id: str, audit: _Audit) -> None:
-    # It may end the account's last membership: two removals of one account run one at a time.
-    member = _lock_member(rows, library_id, user_id, audit, account=True)
+    member = _lock_member(rows, library_id, user_id, audit)
     _check_keeps_owner(rows.run, library_id, user_id, member)
+    # Two removals of one account from two Libraries each see the other membership until it commits.
+    # Locking what the last removal forgets makes them run one at a time without a user-row lock
+    # that conflicts with the acting owners' authorization.
+    rows.run(_LOCK_DEVICES_SQL, (user_id,))
+    rows.run(_LOCK_CODE_SQL, (user_id,))
     # The membership's sessions go with it (ON DELETE CASCADE).
     rows.run("DELETE FROM prks.library_memberships WHERE library_id = %s AND user_id = %s", (library_id, user_id))
     if not _other_libraries(rows, library_id, user_id):
@@ -390,9 +406,21 @@ def _owner_rows(scope: LibraryScope) -> _Rows:
     return _Rows(scope.execute_unscoped, lambda: scope.instance_scope(InstanceScope.MEMBERSHIP))
 
 
-def _command(db: Database, ctx: RequestContext, fn: Callable[[LibraryScope, _Rows], T]) -> T:
+def _command(db: Database, ctx: RequestContext, fn: Callable[[LibraryScope, _Rows], T], *,
+             target: Optional[str] = None) -> T:
+    """``fn`` as an owner command; ``target`` locks that account's sessions here before authorization.
+
+    Authorization locks the asking session. Writers that end sessions across
+    the instance lock them in id order, so the asking session and the
+    target's sessions are locked together, in that order, first.
+    """
+    library_id, asking = ctx.library_id, ctx.session_id
+
+    def lock_first(tx: Transaction) -> None:
+        tx.execute(_LOCK_ASKING_AND_TARGET_SQL, (library_id, target, asking))
+
     return library_command(db, ctx, Capability.ADMIN_LIBRARY, lambda scope: fn(scope, _owner_rows(scope)),
-                           updates_library=True)
+                           updates_library=True, lock_first=None if target is None else lock_first)
 
 
 def _owner_audited(event: Event, ctx: RequestContext, fn: Callable[[_Audit], T], *,
@@ -484,7 +512,7 @@ def new_setup_code(db: Database, ctx: RequestContext, user_id: str, key: Request
 
             return keyed(scope, ctx, key, make)
 
-        return _command(db, ctx, effect)
+        return _command(db, ctx, effect, target=user_id)
 
     answer = _owner_audited(Event.SETUP_CODE_ISSUE, ctx, attempt, quiet=lambda: key.replayed)
     return Issued(answer, None if key.replayed else issued[0])
@@ -504,7 +532,7 @@ def set_role(db: Database, ctx: RequestContext, user_id: str, data: object, *,
             _change_role(rows, scope.library_id, user_id, role, audit)
             return _one(scope, ctx, user_id)
 
-        return _command(db, ctx, effect)
+        return _command(db, ctx, effect, target=user_id)
 
     return _owner_audited(Event.MEMBER_ROLE, ctx, attempt)
 
@@ -512,7 +540,7 @@ def set_role(db: Database, ctx: RequestContext, user_id: str, data: object, *,
 def remove_member(db: Database, ctx: RequestContext, user_id: str) -> None:
     """Remove a member from this Library; their sessions here end with the membership."""
     _owner_audited(Event.MEMBER_REMOVE, ctx, lambda audit: _command(
-        db, ctx, lambda scope, rows: _remove(rows, scope.library_id, user_id, audit)))
+        db, ctx, lambda scope, rows: _remove(rows, scope.library_id, user_id, audit), target=user_id))
 
 
 def set_disabled(db: Database, ctx: RequestContext, user_id: str, disabled: bool) -> dict[str, Any]:
@@ -533,7 +561,7 @@ def set_disabled(db: Database, ctx: RequestContext, user_id: str, disabled: bool
                 _enable(rows.run, user_id)
             return _one(scope, ctx, user_id)
 
-        return _command(db, ctx, effect)
+        return _command(db, ctx, effect, target=user_id)
 
     return _owner_audited(Event.ACCOUNT_DISABLE if disabled else Event.ACCOUNT_ENABLE, ctx, attempt)
 
