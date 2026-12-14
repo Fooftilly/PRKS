@@ -201,6 +201,9 @@ export function endMemberSessionsError(error: unknown): { field: 'current' | 'fo
       return { field: 'form', message: t('settings.members.notFound'), memberGone: true }
     }
     if (error.status === 404) return { field: 'form', message: t('settings.account.sessionGone') }
+    if (error.status === 409 && error.message === 'membership_changed') {
+      return { field: 'form', message: t('settings.members.membershipChanged') }
+    }
     if (error.status === 429) return { field: 'form', message: t('settings.account.tooMany') }
     if (error.status === 401) return { field: 'form', message: t('settings.account.sessionsSignedOut') }
   }

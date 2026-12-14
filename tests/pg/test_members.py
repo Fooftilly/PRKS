@@ -10,7 +10,7 @@ from unittest import mock
 from backend.db.errors import DatabaseError, DatabaseUnavailableError
 from backend.domain.identity import credentials, members, sessions, setup_codes
 from backend.domain.identity import login as login_module
-from backend.domain.identity.authorization import Capability, Refusal
+from backend.domain.identity.authorization import AccessRefused, Capability, Refusal
 from backend.domain.identity.library_scope import library_command
 from backend.domain.identity.login_limiter import ClientAddress
 from backend.domain.identity.members import MemberRefused
@@ -808,6 +808,67 @@ class MemberSessionLockTests(MembersTestCase):
             ending.join(30)
         self.assertEqual((ended.outcome, errors), (credentials.EndOutcome.ENDED, []))
         self.assertEqual(self.live(editor), 0)
+
+    def sign_in_after_the_session_lock(self, member: str, then: Any, *, times: int) -> Any:
+        """Patch the session lock so the member signs in, with a session that sorts first, right after it."""
+        original = sessions.lock_library_sessions
+        calls: list[int] = []
+
+        def wrapped(tx: Any, *args: Any, **kwargs: Any) -> Any:
+            locked = original(tx, *args, **kwargs)
+            calls.append(1)
+            if len(calls) > times:
+                return locked
+            added = self.session_for(member)
+            self.run_sql("UPDATE prks.sessions SET id = %s WHERE id = %s", (uuid.UUID(int=1), added.session_id))
+            then()
+            return locked
+
+        return mock.patch.object(sessions, "lock_library_sessions", side_effect=wrapped)
+
+    def test_a_sign_in_after_the_session_lock_meets_no_instance_wide_sign_out(self) -> None:
+        editor = self.member("Editor", "editor")
+        self.session_for(editor)
+        asking = self.session_for(self.owner_id)
+        errors: list[BaseException] = []
+
+        def end_all() -> None:
+            try:
+                sessions.end_sessions(self.db, None)
+            except BaseException as exc:  # noqa: BLE001 - asserted below
+                errors.append(exc)
+
+        ending = threading.Thread(target=end_all)
+
+        def start_ending() -> None:
+            # It locks the new, lowest session first, then waits on the sessions the write holds.
+            ending.start()
+            self.wait_until(lambda: not ending.is_alive() or self.lock_waiters(), "the instance-wide sign-out")
+
+        # The write steps back instead of waiting on the new session; the instance-wide sign-out
+        # then ends every session, the owner's that asked too.
+        with self.sign_in_after_the_session_lock(editor, start_ending, times=1), \
+                self.assertRaises(AccessRefused) as refused:
+            credentials.end_member_sessions(self.db, asking, PASSWORD, editor, target=None)
+        ending.join(30)
+        self.assertEqual((refused.exception.refusal, errors), (Refusal.NOT_AUTHENTICATED, []))
+        self.assertEqual((self.live(editor), self.live(self.owner_id)), (0, 0))
+
+    def test_a_member_who_keeps_signing_in_is_refused_and_nothing_ends(self) -> None:
+        editor = self.member("Editor", "editor")
+        self.session_for(editor)
+        asking = self.session_for(self.owner_id)
+        added: list[int] = []
+
+        def count() -> None:
+            added.append(1)
+            self.run_sql("UPDATE prks.sessions SET id = gen_random_uuid() WHERE id = %s", (uuid.UUID(int=1),))
+
+        with self.sign_in_after_the_session_lock(editor, count, times=credentials._SESSION_SET_ATTEMPTS):
+            refused = credentials.end_member_sessions(self.db, asking, PASSWORD, editor, target=None)
+        self.assertEqual((refused.outcome, refused.http_status), (credentials.EndOutcome.MEMBERSHIP_CHANGED, 409))
+        self.assertEqual(len(added), credentials._SESSION_SET_ATTEMPTS)
+        self.assertEqual(self.live(editor), 1 + len(added))
 
     def test_the_sign_out_event_names_only_a_member_found_in_the_library(self) -> None:
         editor = self.member("Editor", "editor")
