@@ -76,48 +76,60 @@ def _tls_files(env: Mapping[str, str]) -> tuple[Optional[str], Optional[str]]:
         )
     _readable(ENV_TLS_CERT_FILE, cert)
     _readable(ENV_TLS_KEY_FILE, key)
-    try:
-        server_tls_context(cert, key)
-    except (ssl.SSLError, OSError, ValueError):
-        raise HttpSettingsError(
-            f"{ENV_TLS_CERT_FILE} and {ENV_TLS_KEY_FILE} are not a matching PEM certificate "
-            "and unencrypted private key."
-        ) from None
-    if not _leaf_key_is_strong(cert, key):
-        raise HttpSettingsError(
-            f"{ENV_TLS_CERT_FILE} names a certificate with a key weaker than 128 bits. "
-            "Use an RSA key of at least 3072 bits or an EC key of at least 256 bits (P-256)."
-        )
+    server_tls_context(cert, key)
     return cert, key
 
 
 def server_tls_context(cert: str, key: str) -> ssl.SSLContext:
-    """The context PRKS serves HTTPS with: TLS 1.2 or 1.3, forward-secret AEAD suites only."""
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.minimum_version = ssl.TLSVersion.TLSv1_2
-    context.set_ciphers(TLS12_CIPHERS)
-    context.load_cert_chain(cert, key, password=_no_passphrase)
+    """The context PRKS serves HTTPS with: TLS 1.2 or 1.3, forward-secret AEAD suites only.
+
+    The certificate file is read once; the key strength is checked on the
+    same bytes the context serves, and the key must match them. Each listener
+    calls this, so a renewed certificate is checked when it is loaded.
+    Raises :class:`HttpSettingsError`, which names no path.
+    """
+    try:
+        with open(cert, "rb") as handle:
+            chain = handle.read()
+    except OSError:
+        raise HttpSettingsError(f"{ENV_TLS_CERT_FILE} cannot be read.") from None
+    leaf = _PEM_CERTIFICATE.search(chain)
+    with tempfile.TemporaryDirectory(prefix="prks-tls-") as directory:
+        chain_file = os.path.join(directory, "chain.pem")
+        leaf_file = os.path.join(directory, "leaf.pem")
+        try:
+            with open(chain_file, "wb") as handle:
+                handle.write(chain)
+            with open(leaf_file, "wb") as handle:
+                handle.write(leaf.group(0) + b"\n" if leaf else b"")
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
+            context.set_ciphers(TLS12_CIPHERS)
+            context.load_cert_chain(chain_file, key, password=_no_passphrase)
+            strong = leaf is not None and _leaf_key_is_strong(leaf_file, key)
+        except (ssl.SSLError, OSError, ValueError):
+            raise HttpSettingsError(
+                f"{ENV_TLS_CERT_FILE} and {ENV_TLS_KEY_FILE} are not a matching PEM certificate "
+                "and unencrypted private key."
+            ) from None
+    if not strong:
+        raise HttpSettingsError(
+            f"{ENV_TLS_CERT_FILE} names a certificate with a key weaker than 128 bits. "
+            "Use an RSA key of at least 3072 bits or an EC key of at least 256 bits (P-256)."
+        )
     return context
 
 
-def _leaf_key_is_strong(cert: str, key: str) -> bool:
+def _leaf_key_is_strong(leaf_file: str, key: str) -> bool:
     # OpenSSL security level 3 refuses an end-entity key below 128-bit
     # strength. Only the leaf is loaded: the level also refuses a 2048-bit RSA
     # intermediate, which public CAs still issue from.
-    with open(cert, "rb") as handle:
-        leaf = _PEM_CERTIFICATE.search(handle.read())
-    if leaf is None:
-        return False
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.set_ciphers("DEFAULT:@SECLEVEL=3")
-    with tempfile.TemporaryDirectory(prefix="prks-tls-leaf-") as directory:
-        leaf_file = os.path.join(directory, "leaf.pem")
-        with open(leaf_file, "wb") as handle:
-            handle.write(leaf.group(0) + b"\n")
-        try:
-            context.load_cert_chain(leaf_file, key, password=_no_passphrase)
-        except ssl.SSLError:
-            return False
+    try:
+        context.load_cert_chain(leaf_file, key, password=_no_passphrase)
+    except ssl.SSLError:
+        return False
     return True
 
 
