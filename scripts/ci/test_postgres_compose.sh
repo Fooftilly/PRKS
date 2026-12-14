@@ -334,33 +334,6 @@ refuses_stale web prks_before_bump serve --host 0.0.0.0
 wait_settled 17
 pass "a copy taken before the interrupted bump is refused by migrate, worker and web"
 
-# --- rotating the runtime password (docs/wiki/Configuration-and-Operations.md) ----
-
-old_password="$password"
-password="$(openssl rand -hex 32)"
-"${compose[@]}" exec -T db sh -eu -c '
-  PGPASSWORD="$(cat /run/secrets/prks_db_admin_password)"
-  export PGPASSWORD
-  exec psql --no-psqlrc -v ON_ERROR_STOP=1 --username postgres --dbname prks --host db \
-    --set=password="$1"
-' sh "$password" >/dev/null <<'SQL'
-ALTER ROLE prks PASSWORD :'password';
-SQL
-printf '%s\n' "$password" > "$temp/db_password"
-printf 'postgresql://prks:%s@db:5432/prks\n' "$password" > "$temp/database_url"
-"${compose[@]}" up --detach --force-recreate --no-deps web worker
-# web and worker each start with the new password and bump once.
-wait_settled 19
-[[ "$(as_runtime "SELECT current_user")" == prks ]] || fail "the new runtime password does not sign in"
-if refusal=$("${compose[@]}" exec -T db sh -c '
-  PGPASSWORD="$1" exec psql --no-psqlrc --username prks --dbname prks --host db \
-    --command "SELECT 1"' sh "$old_password" 2>&1); then
-  fail "the old runtime password still signs in"
-fi
-# psql prints no SQLSTATE for a refused connection, only the server's message.
-[[ "$refusal" == *'password authentication failed for user "prks"'* ]] || fail "the old runtime password failed for another reason: $refusal"
-pass "rotating the runtime password: web and worker use the new one; the old one is refused"
-
 # --- a verifying database connection: sslmode=verify-full -------------------------
 
 # A disposable server certificate for the service name, and a CA that did not sign it.
@@ -406,6 +379,55 @@ print(attempt(sslmode="verify-full", sslrootcert="/tmp/db-cert.pem"),
 [[ "$verify" == "tls refused refused" ]] \
   || fail "verify-full did not connect only to the certified server (right CA, wrong CA, wrong name): $verify"
 pass "the runtime role connects with sslmode=verify-full; a wrong CA or host name is refused"
+
+# --- rotating passwords (scripts/rotate-db-password) over a verifying URL ---------
+
+cat > "$temp/db-ca.yml" <<YAML
+services:
+  web:
+    volumes: ["$temp/db-cert.pem:/run/prks-db-ca.pem:ro"]
+  worker:
+    volumes: ["$temp/db-cert.pem:/run/prks-db-ca.pem:ro"]
+YAML
+chmod 644 "$temp/db-cert.pem"
+compose_ca=("${compose[@]:2}" --file "$temp/db-ca.yml")
+printf 'postgresql://prks:%s@db:5432/prks?sslmode=verify-full&sslrootcert=/run/prks-db-ca.pem\n' "$password" \
+  > "$temp/database_url"
+docker compose "${compose_ca[@]}" up --detach --force-recreate --no-deps web worker
+wait_settled 19
+old_password="$password"
+"$root/scripts/rotate-db-password" prks "${compose_ca[@]}" \
+  || fail "scripts/rotate-db-password prks failed"
+password="$(cat "$temp/db_password")"
+[[ "$password" != "$old_password" && ! -e "$temp/db_password.new" && ! -e "$temp/database_url.new" ]] \
+  || fail "the rotation did not install its staged files"
+grep -q "sslmode=verify-full" "$temp/database_url" && grep -q "sslrootcert=/run/prks-db-ca.pem" "$temp/database_url" \
+  || fail "the rotated URL lost its TLS settings"
+# web and worker each start with the new password and bump once.
+wait_settled 21
+transport=$(docker compose "${compose_ca[@]}" exec -T web python -c '
+import psycopg
+from backend.db.config import load_database_config
+with psycopg.connect(load_database_config(role="web").conninfo) as conn:
+    print(conn.execute("SELECT current_user, ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()").fetchone())
+')
+[[ "$transport" == "('prks', True)" ]] || fail "web does not connect as prks over TLS after the rotation: $transport"
+[[ "$(as_runtime "SELECT current_user")" == prks ]] || fail "the new runtime password does not sign in"
+if refusal=$("${compose[@]}" exec -T db sh -c '
+  PGPASSWORD="$1" exec psql --no-psqlrc --username prks --dbname prks --host db \
+    --command "SELECT 1"' sh "$old_password" 2>&1); then
+  fail "the old runtime password still signs in"
+fi
+# psql prints no SQLSTATE for a refused connection, only the server's message.
+[[ "$refusal" == *'password authentication failed for user "prks"'* ]] || fail "the old runtime password failed for another reason: $refusal"
+old_owner_url="$(cat "$temp/owner_database_url")"
+"$root/scripts/rotate-db-password" prks_owner "${compose_ca[@]}" \
+  || fail "scripts/rotate-db-password prks_owner failed"
+[[ "$(cat "$temp/owner_database_url")" != "$old_owner_url" ]] || fail "the owner URL did not change"
+out=$(docker compose "${compose_ca[@]}" run --rm --no-deps migrate) || fail "migrate does not start with the new owner password"
+grep -q "start generation 22" <<<"$out" || fail "migrate with the new owner password did not bump: $out"
+wait_settled 22
+pass "rotating the runtime and owner passwords: the URL keeps verify-full, services use the new ones, the old one is refused"
 
 # --- a recreated database volume: bootstrap refuses the used root -------------------
 
