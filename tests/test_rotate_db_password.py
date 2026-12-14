@@ -36,23 +36,26 @@ class RotateHelperTests(unittest.TestCase):
     def test_the_url_keeps_every_parameter_but_the_password(self) -> None:
         old = ("postgresql://prks:old@db:5432/prks?sslmode=verify-full&sslrootcert=/run/ca.pem"
                "&sslcert=/run/client.pem&connect_timeout=5")
-        done = run_helper("url", "prks", stdin=f"{NEW}\n{old}\n")
+        checked = run_helper("url", "prks", stdin=f"{old}\n")
+        self.assertEqual((checked.returncode, checked.stdout), (0, ""), checked.stderr)
+        done = run_helper("rebuild", stdin=f"{NEW}\n{old}\n")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(conninfo_to_dict(done.stdout.strip()), {**conninfo_to_dict(old), "password": NEW})
+        for url, carried in ((done.stdout, "same"), (old, "different")):
+            self.assertEqual(run_helper("carries", stdin=f"{NEW}\n{url}").stdout.strip(), carried)
 
     def test_a_url_for_another_role_or_without_a_password_is_refused(self) -> None:
         for old in ("postgresql://prks_owner:x@db/prks", "postgresql://prks@db/prks"):
             with self.subTest(url=old):
-                done = run_helper("url", "prks", stdin=f"{NEW}\n{old}\n")
+                done = run_helper("url", "prks", stdin=f"{old}\n")
                 self.assertNotEqual(done.returncode, 0)
                 self.assertEqual(done.stdout, "")
-                self.assertNotIn(NEW, done.stderr)
 
     def test_an_invalid_connection_string_is_refused_without_its_text(self) -> None:
         sentinel = "SENTINEL-c0ffee"
         for old in (f"postgresql://prks:x@db/prks?{sentinel}=1", f"host=db password={sentinel} x='"):
             with self.subTest(url=old):
-                done = run_helper("url", "prks", stdin=f"{NEW}\n{old}\n")
+                done = run_helper("url", "prks", stdin=f"{old}\n")
                 self.assertNotEqual(done.returncode, 0)
                 self.assertNotIn(sentinel, done.stderr + done.stdout)
                 self.assertIn("not a valid connection string", done.stderr)
@@ -180,6 +183,8 @@ for arg; do
         echo "$answer"
         exit 0
       fi
+      # What a service container prints, which its logging driver could keep.
+      [[ "$service" == isolated ]] || { "$FAKE_PYTHON" -I -c "$@" | tee -a "$FAKE_LOG.logged"; exit "${PIPESTATUS[0]}"; }
       exec "$FAKE_PYTHON" -I -c "$@" ;;
     exec)
       echo "exec $*" >> "$FAKE_LOG"
@@ -733,8 +738,8 @@ class RotateRunTests(unittest.TestCase):
         for role, check, services in (("prks", "prks", {"web", "worker"}), ("prks_owner", "prks_owner", {"migrate"}),
                                       ("postgres", "", set())):
             with self.subTest(role=role):
-                self.log.unlink(missing_ok=True)
-                Path(f"{self.log}.stored").unlink(missing_ok=True)
+                for suffix in ("", ".stored", ".logged"):
+                    Path(f"{self.log}{suffix}").unlink(missing_ok=True)
                 self.env["FAKE_CHECK"] = check
                 done = self.rotate(role)
                 self.assertEqual(done.returncode, 0, done.stderr)
@@ -743,7 +748,12 @@ class RotateRunTests(unittest.TestCase):
                 self.assertIn("run isolated verifier", runs)
                 self.assertIn("run isolated matches", runs)
                 self.assertEqual([line for line in runs if line.split()[1] != "isolated"
-                                  and line.split()[2] in ("verifier", "matches", "paths")], [])
+                                  and line.split()[2] in ("verifier", "matches", "paths", "rebuild", "carries")], [])
+                if role != "postgres":
+                    self.assertIn("run isolated rebuild", runs)
+                    new = (self.password if role == "prks" else self.owner_password).read_text(encoding="utf-8")
+                    logged = Path(f"{self.log}.logged")
+                    self.assertNotIn(new.strip(), logged.read_text(encoding="utf-8") if logged.exists() else "")
         text = SCRIPT.read_text(encoding="utf-8")
         isolated = text[text.index("isolated() {"):text.index("\n}\n", text.index("isolated() {"))]
         for flag in ("--network none", "--read-only", "--cap-drop ALL", "--log-driver none"):
