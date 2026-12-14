@@ -80,6 +80,7 @@ INSTANCE_SCOPE_CALLERS: dict[str, set[InstanceScope]] = {
 FORWARDERS = {"backend/domain/identity/library_scope.py"}
 # Host work bound to one Library outside the Library helpers.
 ENTER_LIBRARY_CALLERS = {
+    "backend/domain/identity/credentials.py",
     "backend/domain/identity/library_scope.py",
     "backend/domain/maintenance/backup.py",
     "backend/domain/maintenance/consistency.py",
