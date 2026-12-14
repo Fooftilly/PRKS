@@ -10,6 +10,7 @@ import logging.handlers
 import os
 import stat
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 from typing import Iterator
@@ -659,7 +660,8 @@ class RetryTests(_Isolated):
         self.addCleanup(wait.stop)
 
     def start_web(self, root: str, environ: dict[str, str]) -> bool:
-        with mock.patch("sys.stderr", io.StringIO()):
+        self.stderr = io.StringIO()
+        with mock.patch("sys.stderr", self.stderr):
             security_events.configure("web", sets_log_policy=True)
         lock = os.path.join(root, security_events.FILE_NAME + ".lock")
         with ExclusiveFileLock.acquire(lock, timeout=1), \
@@ -706,6 +708,47 @@ class RetryTests(_Isolated):
             self.assertEqual(other.stored_policy(), security_events.Policy(365, 1 << 30))
             self.assertFalse(os.path.exists(path))
             self.assertIsNone(security_events._STATE.pending)
+
+    def test_a_retry_replaces_the_policy_stored_before_the_start(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            older = security_events._FileHandler(path, days=1, budget=1)
+            older.store_policy(security_events.Policy(365, 1 << 30))
+            self.assertFalse(self.start_web(root, {security_events.ENV_RETENTION_DAYS: "90"}))
+            self.now += security_events._RETRY_FIRST_SECONDS
+            with self.assertLogs("prks.security_events", level="WARNING") as logs:
+                security_events.record(Event.SIGN_IN, Outcome.SUCCESS, actor="U-1")
+            self.assertEqual(logs.output, ["WARNING:prks.security_events:security_event_log_policy_changed "
+                                           f"days=365->90 bytes={1 << 30}->{1 << 30}"])
+            self.assertEqual(older.stored_policy(), security_events.Policy(90, 1 << 30))
+            self.assertEqual(_events(path), ["auth.sign_in"])
+
+    def test_other_events_reach_stderr_while_a_retry_waits_for_the_lock(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            self.assertFalse(self.start_web(root, {}))
+            self.now += security_events._RETRY_FIRST_SECONDS
+            waiting = threading.Event()
+            real_locked = security_events._FileHandler._locked
+
+            def locked(handler: "security_events._FileHandler") -> object:
+                waiting.set()
+                return real_locked(handler)
+
+            lock = os.path.join(root, security_events.FILE_NAME + ".lock")
+            held = ExclusiveFileLock.acquire(lock, timeout=1)
+            with mock.patch.object(security_events, "_LOCK_WAIT_SECONDS", 30), \
+                    mock.patch.object(security_events._FileHandler, "_locked", locked):
+                retry = threading.Thread(
+                    target=security_events.record, args=(Event.SIGN_IN, Outcome.SUCCESS), kwargs={"actor": "U-1"})
+                retry.start()
+                self.assertTrue(waiting.wait(10))
+                security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-2")
+                self.assertIn('"event":"auth.sign_out"', self.stderr.getvalue())
+                self.assertTrue(retry.is_alive())
+                held.release()
+                retry.join(10)
+            self.assertFalse(retry.is_alive())
+            self.assertEqual(_events(os.path.join(root, security_events.FILE_NAME)), ["auth.sign_in"])
 
     def test_a_retry_stores_the_policy_when_none_is_stored(self) -> None:
         with tempfile.TemporaryDirectory() as root:

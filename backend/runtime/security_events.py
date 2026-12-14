@@ -60,6 +60,8 @@ _LOCK_WAIT_SECONDS = 2.0
 # later event, after this delay; each failure doubles it up to the cap.
 _RETRY_FIRST_SECONDS = 1.0
 _RETRY_MAX_SECONDS = 60.0
+_ANY_POLICY = object()
+_UNREAD_POLICY = object()
 
 _LOGGER = logging.getLogger(LOGGER_NAME)
 _ERRORS = logging.getLogger("prks.security_events")
@@ -78,9 +80,11 @@ class _State:
     full_reported = False
     prune_failed = False
     policy_conflict = False
-    pending: Optional[tuple[str, Mapping[str, str]]] = None
+    # (root, settings, the stored policy seen when the first attach failed)
+    pending: Optional[tuple[str, Mapping[str, str], object]] = None
     retry_at = 0.0
     retry_delay = _RETRY_FIRST_SECONDS
+    attempt = 0
 
 
 _STATE = _State()
@@ -345,14 +349,14 @@ class _FileHandler(logging.Handler):
         return stored
 
     def open_with_policy(
-        self, days: Optional[int], budget: Optional[int], sets_policy: bool, *, replace: bool = True,
+        self, days: Optional[int], budget: Optional[int], sets_policy: bool, *, replaces: object = _ANY_POLICY,
     ) -> Optional[Policy]:
         """Settle the policy and check the file opens; return the stored policy when an explicit setting conflicts.
 
         ``days`` and ``budget`` are this process's explicit settings (None: not
-        set). Without ``replace``, a setter stores its policy only where none
-        is stored; another stored policy is a conflict. Raises ``OSError``
-        unless an event could be written now.
+        set). A setter replaces only the stored policy ``replaces`` names
+        (any by default); another one was stored since and is a conflict.
+        Raises ``OSError`` unless an event could be written now.
         """
         conflict = None
         with self._locked():
@@ -361,9 +365,9 @@ class _FileHandler(logging.Handler):
                     own = _own_policy(days, budget)
                 except ValueError as exc:
                     raise _Refused("the security event log settings are not valid") from exc
-                if not replace:
+                if replaces is not _ANY_POLICY:
                     stored = self.stored_policy()
-                    if stored is not None and stored != own:
+                    if stored not in (None, own, replaces):
                         return stored
                 replaced = self.store_policy(own)
                 if replaced is not None and replaced != own:
@@ -580,20 +584,15 @@ def attach_file(root: str, environ: Optional[Mapping[str, str]] = None) -> bool:
     growing delay; a refusal or a conflict is not.
     """
     settings = _STATE.environ if environ is None else environ
-    return _attach(root, settings, replace=True)
+    return _attach(root, settings)
 
 
-def _attach(root: str, settings: Mapping[str, str], *, replace: bool) -> bool:
+def _attach(root: str, settings: Mapping[str, str], *, replaces: object = _ANY_POLICY) -> bool:
+    """Open the file outside ``_LOCK``; publish it only while this attempt is still the newest one."""
     path = os.path.join(root, FILE_NAME)
-    try:
-        days, budget = _explicit_days(settings), _explicit_bytes(settings)
-    except ValueError:
-        with _LOCK:
-            _STATE.pending = None
-        _write_failed()
-        return False
-    conflict: Optional[Policy] = None
     with _LOCK:
+        _STATE.attempt += 1
+        attempt = _STATE.attempt
         if _STATE.file_path == path:
             _STATE.pending = None
             return True
@@ -602,24 +601,36 @@ def _attach(root: str, settings: Mapping[str, str], *, replace: bool) -> bool:
             _STATE.file.close()
             _STATE.file = None
             _STATE.file_path = None
-        handler = _FileHandler(path, days=DEFAULT_RETENTION_DAYS, budget=DEFAULT_MAX_BYTES)
-        passing = False
-        try:
-            conflict = handler.open_with_policy(days, budget, _STATE.sets_policy, replace=replace)
-        except _Refused:
-            attached = False
-        except OSError:
-            attached = False
-            passing = True
-        else:
-            attached = conflict is None
+        sets_policy = _STATE.sets_policy
+    conflict: Optional[Policy] = None
+    attached = passing = False
+    handler = _FileHandler(path, days=DEFAULT_RETENTION_DAYS, budget=DEFAULT_MAX_BYTES)
+    try:
+        days, budget = _explicit_days(settings), _explicit_bytes(settings)
+        conflict = handler.open_with_policy(days, budget, sets_policy, replaces=replaces)
+    except (ValueError, _Refused):
+        pass
+    except OSError:
+        passing = True
+    else:
+        attached = conflict is None
+    seen: object = _UNREAD_POLICY
+    if passing and sets_policy:
+        with contextlib.suppress(OSError):
+            seen = handler.stored_policy()
+    with _LOCK:
+        if attempt != _STATE.attempt:
+            handler.close()
+            return False
         if attached:
             _STATE.file = handler
             _STATE.file_path = path
             _add(handler)
         if passing:
-            delay = _STATE.retry_delay if _STATE.pending is not None and _STATE.pending[0] == root else _RETRY_FIRST_SECONDS
-            _STATE.pending = (root, settings)
+            again = _STATE.pending is not None and _STATE.pending[0] == root
+            delay = _STATE.retry_delay if again else _RETRY_FIRST_SECONDS
+            first_seen = _STATE.pending[2] if _STATE.pending is not None and again else seen
+            _STATE.pending = (root, settings, first_seen)
             _STATE.retry_at = _monotonic() + delay
             _STATE.retry_delay = min(delay * 2, _RETRY_MAX_SECONDS)
         else:
@@ -635,8 +646,9 @@ def _attach(root: str, settings: Mapping[str, str], *, replace: bool) -> bool:
 def _retry_attach() -> None:
     """Attach the file a passing failure kept from this process, once its delay is over.
 
-    A setter does not replace a policy stored since its start: the retry
-    stores only where no policy is stored, and another one is a conflict.
+    The file is opened outside ``_LOCK``, so other events go on to stderr
+    meanwhile. A setter replaces only the policy it saw stored when its
+    first attach failed; a policy stored since is a conflict.
     """
     with _LOCK:
         pending = _STATE.pending
@@ -644,7 +656,8 @@ def _retry_attach() -> None:
             return
         # One thread retries; the others record to stderr meanwhile.
         _STATE.retry_at = float("inf")
-    _attach(*pending, replace=False)
+    root, settings, seen = pending
+    _attach(root, settings, replaces=seen)
 
 
 def detach() -> None:
@@ -667,6 +680,7 @@ def detach() -> None:
         _STATE.pending = None
         _STATE.retry_at = 0.0
         _STATE.retry_delay = _RETRY_FIRST_SECONDS
+        _STATE.attempt += 1
 
 
 def begin_request(request_id: str) -> None:

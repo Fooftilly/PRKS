@@ -70,9 +70,10 @@ error log (`security_event_not_recorded`) at `CRITICAL`, so no
 process starts, and its events still go to stderr. When the cause can pass
 (the lock is busy, an I/O error), a later event tries the file again: after
 1 second, then twice as long after each failure, up to 60 seconds. A
-refused file, invalid settings or a policy conflict are not tried again. A
-retry by the web service stores its policy only where none is stored;
-another stored policy is a conflict. PRKS opens the file
+refused file, invalid settings or a policy conflict are not tried again.
+The retry opens the file without holding up other events: they go on to
+stderr. A retry by the web service replaces only the policy it found when
+its first attach failed; a policy stored since then is a conflict. PRKS opens the file
 for every event, only as a regular file with one name that the PRKS user
 owns: a symlink, a hard link, a FIFO, a directory or another user's file at
 that name is refused. A file readable by others is made owner-only first;
