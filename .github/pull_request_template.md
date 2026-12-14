@@ -31,6 +31,7 @@ or:
   Boundaries: <touched boundaries and entry points>
   Controls: <canonical controls reused or changed; any weakened control>
   Negative tests: <tests and their actual results>
+  Requirements: <v5.0.0-<id> rows, each mapped, implemented, tested or verified>
   Remaining risk: <what is not covered>
 Never describe a suspected vulnerability here: follow SECURITY.md.
 -->

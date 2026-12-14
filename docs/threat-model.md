@@ -9,7 +9,7 @@ code are in [`secure-coding.md`](secure-coding.md). This document does not
 repeat either of them.
 
 - Assessed commit: `c52979e3d9692fdd8525cc6cb019be13829a90b6` (master,
-  2026-12-10).
+  2026-12-10); Level 3 additions at `1c92d569` (2026-12-14).
 - Method: [OWASP Threat Modeling Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Threat_Modeling_Cheat_Sheet.html),
   STRIDE per trust boundary, and abuse cases.
 - Each threat has an id (`T-<AREA>-<n>`). The ASVS matrix and issues use
@@ -176,6 +176,23 @@ are revoked by sign-out, expiry, account disable or membership removal.
 Argon2id parameter changes need the timing review in
 `docs/login-security.md`.
 
+Discovery: this table is kept by review. CodeQL flags weak hashes and
+insecure TLS settings in Python and JavaScript. ASVS 11.1.3 adds a guard
+test that fails on cryptographic code outside the modules above (#1780).
+
+Migration plan, including post-quantum (ASVS 11.1.4):
+
+| Primitive | Exposure to a quantum attacker | Plan |
+| --- | --- | --- |
+| TLS key exchange | Recorded traffic can be decrypted later ("harvest now") | Follow OpenSSL: from 3.5 its default TLS 1.3 groups start with the hybrid X25519MLKEM768 (release notes; not probed on the release image). When #1789 pins the TLS settings, keep the hybrid group first. A D4 proxy follows its own TLS library |
+| TLS certificates (signatures) | Forgery needs a quantum computer at connection time | The operator's CA decides. PRKS needs no change to accept ML-DSA certificates once OpenSSL and browsers do |
+| SHA-256 (token digests, integrity) | Grover's algorithm halves the strength to 128 bits | Enough. Token digests have no algorithm tag (11.2.2, #1780): add one before any change |
+| Argon2id | Not affected beyond the hash | Parameter review only |
+| `secrets` tokens (256 bits) | 128 bits after Grover | Enough |
+
+Trigger to act: a new OpenSSL default, a NIST deprecation date, or a
+browser change. The PR that changes a primitive updates this table.
+
 ### 5.4 Uploads, parsers and resource limits
 
 | Input | Who | Limit | Type check | Processing |
@@ -196,6 +213,27 @@ Argon2id parameter changes need the timing review in
 
 Expensive work that is not bounded per user: search, thumbnail rendering,
 remote image fills and client error reports (T-API-4, #1780).
+
+### 5.5 Risky components and dangerous functionality
+
+ASVS 15.1.4 and 15.1.5. These are the parts that most need the extra
+protections of 15.2.5. A PR that touches one names it in **Security
+impact**.
+
+| Kind | Component or function | Why it is risky | Protection | Owner |
+| --- | --- | --- | --- | --- |
+| Risky component | MuPDF (PyMuPDF) | C parser of untrusted PDFs | Restricted child (TB10) | #1785 |
+| Risky component | qpdf | C++ parser and writer of untrusted PDFs | Restricted child; the only program a child may run | #1785 |
+| Risky component | Pillow | C decoders of untrusted images | Restricted child; format allowlist; pixel limits; re-encode | #1785 |
+| Risky component | EmbedPDF / PDFium (WebAssembly) | Browser-side PDF parser | Browser sandbox; CSP `wasm-unsafe-eval` only | #1762 |
+| Risky component | DOMPurify, citeproc-js, legacy `innerHTML` writers | HTML built from Library content | DOMPurify allowlists; citeproc output as text; sink inventory | #1780 |
+| Risky component | Uvicorn and h11 | Parse every request | Head and body limits, timeouts (TM §5.4) | #1329 |
+| Dangerous function | Restore (`backend/domain/maintenance/`) | Replaces a Library; creates schemas | Owner only; archive checks (R0); DDL only through two owner functions | #1789 |
+| Dangerous function | Outbound fetch (`lookup.py`, `person_image.py`, oEmbed) | Server-side requests | Fixed hosts or public unicast, pinned address, no redirects, limits | #1788 |
+| Dangerous function | Child processes (`restricted_process.py`) | Native code and a program run | Fixed argv, no shell, Landlock, seccomp, limits | #1785 |
+| Dangerous function | Admin CLI (`backend/domain/identity/admin.py`) | Host operator powers | Host account, root pairing check | #1791 |
+| Dangerous function | File serving (`static.py`, asset routes) | Serves bytes from disk | Resolved child paths; `nosniff`; extension allowlist (#1786) | #1786 |
+| Dangerous function | Testing reset (`--testing --reset-db`) | Empties a database and a data root | Testing mark, pair proof, typed confirmation | #1789 |
 
 ## 6. Threats by area
 

@@ -11,7 +11,7 @@ Where things are documented:
 - `docs/local-first-rollout-status.md`: current offline/sync status.
 - `docs/architecture/structurizr/`: optional curated architecture views. Update the affected model and reference summaries when a documented process or ownership boundary changes; existing architecture docs remain authoritative.
 - `docs/postgresql-architecture.md`, `docs/storage-architecture.md`: design authority for persistence and storage.
-- `docs/threat-model.md`, `docs/asvs-verification.md`: threat model and ASVS 5.0.0 matrix; update the rows a security-relevant change affects.
+- `docs/threat-model.md`, `docs/asvs-verification.md`: threat model and ASVS 5.0.0 matrix (Levels 1 to 3); update the rows a security-relevant change affects. `docs/asvs-crosswalk.json`: OpenCRE, CWE, WSTG and NIST cross-references for test ideas, never evidence (`docs/secure-coding.md` §2.1).
 - Roadmap issues #179, #310 and #311: accepted long-term direction.
 - This file: repository-wide rules.
 
