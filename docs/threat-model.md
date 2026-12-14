@@ -320,6 +320,7 @@ exception on a recorded date), **Planned** (feature not built).
 | T-DOC-5 | T | Restore of a backup that a third party altered | SHA-256 manifest detects accident only; owner-only restore | Review | Proposed exception (E7) | |
 | T-DOC-6 | E | XXE or entity expansion in CSL import | DTD declarations refused; stdlib parser resolves no external entity | Code review | Mitigated | |
 | T-DOC-7 | T | Known malware passed on to other members | Optional clamd scan of every stored PDF before adoption; `PRKS_MALWARE_SCAN=required` refuses any result except clean (`docs/malware-scanning.md`). Off by default | `tests/test_malware_scan.py`, `tests/pg/test_clamd_scan.py`, `tests/pg/test_http_processing.py` | Mitigated with `required`; Accepted (E13, 2026-12-11) without it | #1785 |
+| T-DOC-8 | I | PDF metadata (author, software, edit history) reaches other members | Originals kept byte for byte for provenance; images re-encoded without metadata; derived and export copies MAY drop metadata (#1801) | Review | Accepted (E15, 2026-12-14) | #1801 |
 
 ### 6.7 Planned OCR and LaTeX (TB4)
 
@@ -354,6 +355,7 @@ exception on a recorded date), **Planned** (feature not built).
 | T-BAK-1 | E | Non-owner creates or downloads a backup | `ADMIN_LIBRARY` for `/api/backups*` | `tests/pg/test_http_authorization_matrix.py` | Mitigated | |
 | T-BAK-2 | E | Restore injects accounts or sessions | Identity and access tables excluded; users mapped | `tests/pg/test_backup_tables.py` | Mitigated | |
 | T-BAK-3 | D | Restore upload larger than the disk | Free-space check; size limit. An unparsable `PRKS_BACKUP_MAX_UPLOAD_BYTES` falls back to 64 GiB instead of refusing | Review | Partial | #1780 |
+| T-BAK-4 | T | A formula in a member's field runs when the owner opens a backup CSV file in a spreadsheet | RFC 4180 quoting; owner-only download; backup guide says not to open the CSV files in a spreadsheet; any CSV export MUST escape | Review | Accepted (E14, 2026-12-14) | #1780 |
 | T-MIG-1 | T | Migration against the wrong database or root | Root pairing, start check, testing flag | `tests/pg/test_root_pairing.py`, `test_postgres_library_start.py` | Mitigated | |
 
 ### 6.11 Security logging and privacy
