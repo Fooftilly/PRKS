@@ -126,6 +126,19 @@ class HttpSettingsTests(unittest.TestCase):
         self.assertIn(ENV_TLS_CERT_FILE, caught.exception.message)
         self.assertNotIn(directory, caught.exception.message)
 
+    def test_a_temporary_directory_that_fails_refuses_without_its_path(self):
+        directory = tempfile.mkdtemp(prefix="prks-tls-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        cert, key = rsa_self_signed(directory, 3072)
+        denied = PermissionError(13, "Permission denied", os.path.join(directory, "staging"))
+        for step in ("create", "remove"):
+            patched = (mock.patch("tempfile.mkdtemp", side_effect=denied) if step == "create"
+                       else mock.patch("shutil.rmtree", side_effect=denied))
+            with self.subTest(step=step), patched, self.assertRaises(HttpSettingsError) as caught:
+                server_tls_context(cert, key)
+            self.assertIn("temporary directory", caught.exception.message)
+            self.assertNotIn(directory, caught.exception.message)
+
     def test_a_strong_leaf_is_accepted_whatever_its_ca_key(self):
         # Public CAs still sign from 2048-bit RSA intermediates.
         directory = tempfile.mkdtemp(prefix="prks-tls-")
