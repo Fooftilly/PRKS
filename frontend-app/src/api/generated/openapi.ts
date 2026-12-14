@@ -9507,7 +9507,7 @@ export interface operations {
             };
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
-            /** @description The database is unavailable (unavailable). */
+            /** @description The database is unavailable (unavailable), or the server is still in first-run setup (setup_pending). */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -11761,7 +11761,7 @@ export interface operations {
                     "application/json": components["schemas"]["MemberCreated"];
                 };
             };
-            /** @description A field is missing or refused (invalid_request, with field). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description A field is missing or refused (invalid_request, with field), or the PRKS-Request-Key header is not one UUID (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -11821,7 +11821,7 @@ export interface operations {
                     "application/json": components["schemas"]["MemberRefusal"];
                 };
             };
-            /** @description It would leave the Library without an enabled owner (last_owner). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description It would leave the Library without an enabled owner who has a password (last_owner). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11880,7 +11880,7 @@ export interface operations {
                     "application/json": components["schemas"]["MemberRefusal"];
                 };
             };
-            /** @description It would leave the Library without an enabled owner (last_owner), or a loopback-owner testing instance grants no other owner (one_owner). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description It would leave the Library without an enabled owner who has a password (last_owner), or a loopback-owner testing instance grants no other owner (one_owner). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11929,7 +11929,7 @@ export interface operations {
                     "application/json": components["schemas"]["MemberRefusal"];
                 };
             };
-            /** @description It is your own account (own_account), it would leave the Library without an enabled owner (last_owner), or it belongs to another Library too (account_shared). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description It is your own account (own_account), it would leave the Library without an enabled owner who has a password (last_owner), or it belongs to another Library too (account_shared). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12164,7 +12164,15 @@ export interface operations {
                     "application/json": components["schemas"]["SetupCodeIssued"];
                 };
             };
-            400: components["responses"]["EpochRequired"];
+            /** @description The PRKS-Request-Key header is not one UUID (invalid_request). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
             /** @description No member of this Library has that id (not_found). */

@@ -341,7 +341,9 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "DELETE /api/members/{user_id}": Case(path={"user_id": "@member"}),
     "POST /api/members/{user_id}/setup-code": Case(path={"user_id": "@member"}, ok=(201,)),
     "POST /api/members/{user_id}/disable": Case(path={"user_id": "@member"}),
-    "POST /api/members/{user_id}/enable": Case(path={"user_id": "@member"}),
+    # Disabled first in both Libraries, so a crossed enable that went through would show.
+    "POST /api/members/{user_id}/enable": Case(path={"user_id": "@member"},
+                                               setup=_link("POST", "/api/members/@member/disable")),
     "DELETE /api/works/{work_id}": Case(path={"work_id": "@work"}),
     "POST /api/works/{work_id}/opened": Case(path={"work_id": "@work"}, body={}),
     "POST /api/works/{work_id}/merge-preview": Case(path={"work_id": "@work"},
@@ -869,6 +871,18 @@ _WORLD: tuple[tuple[str, str, Any], ...] = (
                                                                          "manifestation_id": None}]}),
     ("PUT", "/api/arguments/@argument/targets", {"targets": [_POSITION_TARGET]}),
 )
+# The members' account state that no table with a library_id holds: a refused member command
+# MUST NOT enable, disable, set a password, issue or delete a code, forget devices or end sessions.
+_ACCOUNTS_SQL = (
+    "SELECT 'accounts', count(*), md5(coalesce(string_agg(a.v, ',' ORDER BY a.v), '')) FROM ("
+    " SELECT concat_ws('|', u.id, u.disabled_at IS NULL, u.password_hash,"
+    "  (SELECT string_agg(encode(c.token_sha256, 'hex'), ',') FROM prks.password_setup_codes c"
+    "   WHERE c.user_id = u.id),"
+    "  (SELECT count(*) FROM prks.login_device_tokens d WHERE d.user_id = u.id),"
+    "  (SELECT string_agg(s.id::text || ':' || (s.revoked_at IS NULL)::text, ',' ORDER BY s.id)"
+    "   FROM prks.sessions s WHERE s.user_id = u.id AND s.library_id = %(library)s)) AS v"
+    " FROM prks.users u JOIN prks.library_memberships m ON m.user_id = u.id AND m.library_id = %(library)s) a"
+)
 _WORLD_KINDS = ("video", "portrait", "view", "style", "item", "backup", "work", "link", "passage", "member")
 
 
@@ -1054,7 +1068,10 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         return {**NOT_LIBRARY_INPUTS["*"], **NOT_LIBRARY_INPUTS.get(name, {})}
 
     def fingerprint(self) -> dict[tuple[str, str], tuple[int, str]]:
-        """Each Library-scoped table's rows, per Library (sessions record each request, so they are left out)."""
+        """Each Library-scoped table's rows, and its members' accounts, per Library.
+
+        Sessions record each request, so only which of them are revoked counts.
+        """
         out = {}
         for side in (A, B):
             library = self.sides[side].library
@@ -1063,6 +1080,7 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
                      for table in self._library_tables if table != "prks.sessions"]
             parts.append("SELECT 'prks.libraries', count(*), md5(string_agg(x::text, ',')) FROM prks.libraries x"
                          " WHERE x.id = %(library)s")
+            parts.append(_ACCOUNTS_SQL)
             for row in self.run_sql(" UNION ALL ".join(parts), {"library": library}):
                 out[(library, row["t"])] = (row["n"], row["h"])
         return out
