@@ -54,18 +54,31 @@ class ResetPasswordTests(RootPairingTestCase):
         assert match is not None, out
         return match.group(1)
 
+    def limiter_keys(self) -> list[str]:
+        with psycopg.connect(self.harness.conninfo(self.name)) as conn:
+            return [row[0] for row in conn.execute("SELECT key FROM prks.login_attempts ORDER BY key").fetchall()]
+
     def test_prints_a_code_that_changes_nothing_until_its_holder_spends_it(self) -> None:
         self.open_session()
         before = self.sql("SELECT password_hash FROM prks.users")[0]
+        user_id = self.sql("SELECT id FROM prks.users")[0]
+        seeded = sorted(["acct:owner", f"reauth:{user_id}", "ip:192.0.2.0/24"])
+        with psycopg.connect(self.harness.conninfo(self.name)) as conn:
+            for key in seeded:
+                conn.execute("INSERT INTO prks.login_attempts (key, attempts, window_start) VALUES (%s, 5, now())",
+                             (key,))
         code, out, err = self.run_cli("owner")
         self.assertEqual((code, err), (admin.EXIT_OK, ""))
         printed = self.printed_code(out)
         self.assertIn("Set a password with a code", out)
         self.assertEqual(self.sql("SELECT password_hash FROM prks.users")[0], before)
         self.assertEqual(self.sql("SELECT count(*) FROM prks.sessions WHERE revoked_at IS NULL")[0], 1)
+        self.assertEqual(self.limiter_keys(), seeded)
 
         result = setup_codes.set_password(self.open_db(), printed, NEW)
         self.assertEqual(result.outcome, setup_codes.SetOutcome.SET)
+        # The spend clears this account's sign-in and reauthentication counts, not another client's.
+        self.assertEqual(self.limiter_keys(), ["ip:192.0.2.0/24"])
         self.assertTrue(passwords.verify_password(self.sql("SELECT password_hash FROM prks.users")[0], NEW))
         self.assertEqual(self.sql("SELECT count(*) FROM prks.sessions WHERE revoked_at IS NULL")[0], 0)
         self.assertEqual(setup_codes.set_password(self.open_db(), printed, NEW + " again").outcome,

@@ -453,4 +453,3 @@ supported one. The full ranked work list is `asvs-verification.md` §5.
 4. Incomplete security event trail: authentication and authorization refusals are
    recorded; backup, restore and configuration changes are not yet (T-LOG-2).
 5. Shared-cache and raw-file response policy (T-WEB-3, T-WEB-4).
-6. Delegated background jobs are not reauthorized at execution and publication yet (T-AUTHZ-4).
