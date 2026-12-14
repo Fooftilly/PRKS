@@ -143,10 +143,10 @@ conditions on Level 1 and 2 rows:
 
 | Disposition | Open L3 rows | L3 conditions |
 | --- | --- | --- |
-| Adopt | 39 | 1 |
+| Adopt | 39 | 2 |
 | Optional | 5 | 1 |
 | Deferred | 8 | 2 |
-| holds | | 2 |
+| holds | | 1 |
 | N/A | | 1 |
 
 `tests/test_asvs_matrix.py` checks both tables against the rows. The
@@ -474,7 +474,7 @@ added; reassess them then.
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
 | 12.1.1 | 1 | Partial | D5: minimum TLS 1.2 pinned in `settings.server_tls_context`; a client that offers TLS 1.3 gets it (§2.2 TLS pin, `tests/test_web_asgi.py`) | D4: the proxy's versions (Caddy defaults to TLS 1.2 and 1.3). Check on the disposable Caddy chain | #1786 |
-| 12.1.2 | 2 | Partial | D5: TLS 1.2 suites pinned to ECDHE with AES-GCM or ChaCha20-Poly1305, server order; CBC suites refused (§2.2 TLS pin, `tests/test_web_asgi.py`) | L3 condition (forward secrecy only): holds for D5, ECDHE or TLS 1.3 only. D4: the proxy's suites. Check on the disposable Caddy chain | #1786 |
+| 12.1.2 | 2 | Partial | D5: TLS 1.2 suites pinned to ECDHE with AES-GCM or ChaCha20-Poly1305, server order; CBC suites refused (§2.2 TLS pin, `tests/test_web_asgi.py`) | D4: the proxy's suites. Check on the disposable Caddy chain. L3 condition (forward secrecy only): **Adopt:** D4 proxy forward-secret configuration and an end-to-end negative test on the disposable Caddy chain (#1786). D5 evidence: ECDHE or TLS 1.3 only (§2.2 TLS pin) | #1786 |
 | 12.1.3 | 2 | N/A | No mTLS | | |
 | 12.1.4 | 3 | Missing | PRKS's own TLS (D5) has no OCSP stapling: Uvicorn offers none. In D4 revocation is the proxy's. Let's Encrypt ended OCSP in 2025 and relies on short-lived certificates and CRLs | **Optional:** `docs/https.md` MAY describe stapling at the D4 proxy for a CA that offers OCSP | #1786 |
 | 12.1.5 | 3 | Missing | PRKS's own TLS (D5) has no ECH: Uvicorn offers none. In D4 ECH is a proxy setting (Caddy supports it) | **Optional:** document ECH for Internet-facing D4 | #1786 |
@@ -802,7 +802,7 @@ criteria with negative tests. Where an owner is already in the order of
 | --- | --- |
 | #1780 | 1.2.10 (E14), 1.5.3, 3.2.3, 4.2.5, 5.2.4, 5.2.6, 8.1.3, 8.1.4, 11.1.3, 11.1.4, 14.2.6, 15.2.5, 15.4.4 |
 | #1782 | 6.5.6, 6.7.1, 6.7.2, 7.5.3 |
-| #1786 | 3.1.1, 3.4.8, 3.5.8, 3.7.5, 4.2.2, 4.2.3, 4.2.4, 11.6.2 (D4), 13.4.7, 14.2.5 |
+| #1786 | 3.1.1, 3.4.8, 3.5.8, 3.7.5, 4.2.2, 4.2.3, 4.2.4, 11.6.2 (D4), 12.1.2 (L3 condition), 13.4.7, 14.2.5 |
 | #1787 | 3.4.7, 6.3.5, 6.3.7, 14.2.7, 16.3.2 (L3 condition) |
 | #1788 | 4.2.5, 13.1.2, 13.1.3, 13.2.6, 15.2.5 |
 | #1789 | 13.3.4 |
