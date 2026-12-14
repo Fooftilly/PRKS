@@ -174,15 +174,18 @@ def _is_loopback_address(text: str) -> bool:
         return False
 
 
-def require_verified_tls(conninfo: str, variable: str = ENV_DATABASE_URL) -> None:
-    """Refuse a connection beyond ``db``, loopback or a socket without ``sslmode=verify-full``.
+def require_verified_tls(conninfo: str, variable: str = ENV_DATABASE_URL) -> str:
+    """``conninfo`` as PRKS connects with it; refuse a connection beyond ``db``, loopback or a socket without ``sslmode=verify-full``.
 
     libpq fills a parameter the URL leaves out from ``PG*`` variables, so the
     check reads its defaults too. A connection service is refused: its file
-    can change the host and the TLS mode after this check.
+    can change the host and the TLS mode after this check. Beyond those
+    hosts the result sets ``gssencmode=disable``: libpq prefers GSSAPI
+    encryption over TLS whatever ``sslmode`` says, and that transport skips
+    the certificate check.
     """
     from psycopg import pq
-    from psycopg.conninfo import conninfo_to_dict
+    from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
     given = {key: str(value) for key, value in conninfo_to_dict(conninfo).items() if value is not None}
     defaults = {
@@ -205,12 +208,21 @@ def require_verified_tls(conninfo: str, variable: str = ENV_DATABASE_URL) -> Non
     local = len(hostaddrs) == len(hosts) and all(
         _is_local_host(host.strip(), hostaddr.strip()) for host, hostaddr in zip(hosts, hostaddrs)
     )
-    if not local and effective.get("sslmode") != "verify-full":
+    if local:
+        return conninfo
+    if effective.get("sslmode") != "verify-full":
         raise DatabaseConfigError(
             "tls_unverified",
             f"{variable} names a database host other than {COMPOSE_DATABASE_HOST}, loopback or a "
             "Unix socket. Add sslmode=verify-full and the server's CA (sslrootcert).",
         )
+    if effective.get("gssencmode") == "require":
+        raise DatabaseConfigError(
+            "gss_unsupported",
+            f"{variable} requires GSSAPI encryption. PRKS connects to a database on another host "
+            "only over TLS with sslmode=verify-full; remove gssencmode=require.",
+        )
+    return make_conninfo(conninfo, gssencmode="disable")
 
 
 def _pool_max(environ: Mapping[str, str], role: str) -> int:
@@ -257,8 +269,7 @@ def testing_owner_conninfo(environ: Mapping[str, str]) -> str | None:
         raise DatabaseConfigError(
             "invalid_owner_url", f"{ENV_TESTING_OWNER_DATABASE_URL} cannot be parsed."
         ) from None
-    require_verified_tls(owner, ENV_TESTING_OWNER_DATABASE_URL)
-    return owner
+    return require_verified_tls(owner, ENV_TESTING_OWNER_DATABASE_URL)
 
 
 def load_database_config(
@@ -291,7 +302,7 @@ def load_database_config(
     if not conninfo:
         raise DatabaseConfigError("empty_url", "The database URL is empty.")
     _validate_conninfo(conninfo)
-    require_verified_tls(conninfo, ENV_DATABASE_URL_FILE if has_file else ENV_DATABASE_URL)
+    conninfo = require_verified_tls(conninfo, ENV_DATABASE_URL_FILE if has_file else ENV_DATABASE_URL)
     # PRKS_DB_POOL_MAX sizes the web pool only; the worker keeps its own
     # ceiling (§4.3).
     pool_max = _pool_max(env, role) if role == "web" else DEFAULT_POOL_MAX[role]
