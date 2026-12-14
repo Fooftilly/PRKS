@@ -9,6 +9,7 @@ nothing is created in it.
 
 from __future__ import annotations
 
+import io
 import os
 import subprocess
 import sys
@@ -16,14 +17,19 @@ import tempfile
 import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager
+from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
 import psycopg
 from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
+import prks_app
+from backend.db import migrate as migrate_module
 from backend.db import testing_guard
 from backend.db.migrate import migrate
+from backend.runtime import process_roles
 from backend.db.testing_guard import (
     TESTING_MARK,
     TestingDatabaseRefused,
@@ -119,6 +125,46 @@ class GuardTests(unittest.TestCase):
             prove_testing_pair(self.harness.conninfo(self.name), self.harness.owner_conninfo(copy))
         self.assertEqual(caught.exception.reason, "different_databases")
         self.assertIn("its copy", caught.exception.message)
+
+    def test_the_pair_names_only_the_server_its_proof_reached(self) -> None:
+        runtime = self.harness.conninfo(self.name)
+        with psycopg.connect(runtime) as conn:
+            reached = conn.info.host
+        host_list = make_conninfo(runtime, host="/nonexistent-prks-socket," + reached)
+        target = prove_testing_pair(host_list, self.conninfo)
+        self.assertEqual(conninfo_to_dict(target.runtime_conninfo)["host"], reached)
+        self.assertEqual(conninfo_to_dict(target.owner_conninfo)["host"], reached)
+
+    def test_a_migration_session_that_reaches_another_database_writes_nothing(self) -> None:
+        # The preflight proves this database; the migration's own session then
+        # reaches another marked one, as after a failover between host-list entries.
+        twin = self.harness.create_database("twin", empty=True)
+        self.addCleanup(self.harness.drop_database, twin)
+        twin_owner = self.harness.owner_conninfo(twin)
+        target = prove_testing_pair(self.harness.conninfo(self.name), self.conninfo)
+        real_connect = migrate_module._connect
+
+        def elsewhere(conninfo: str, *args: Any, **kwargs: Any) -> psycopg.Connection[Any]:
+            return real_connect(make_conninfo(conninfo, dbname=twin), *args, **kwargs)
+
+        with mock.patch.object(migrate_module, "_connect", elsewhere):
+            with self.subTest("serve"), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                db = SimpleNamespace(config=SimpleNamespace(conninfo=target.runtime_conninfo), close=lambda: None)
+                with self.assertRaises(SystemExit) as caught:
+                    prks_app.schema_on_start(db, target.owner_conninfo, testing=True)
+                self.assertEqual(caught.exception.code, 2)
+                self.assertIn("name different databases", err.getvalue())
+            with self.subTest("migrate"), tempfile.TemporaryDirectory(prefix="prks-guard-") as root:
+                err = io.StringIO()
+                code = process_roles.run_migrate(
+                    root=root, testing=True, environ={"PRKS_DATABASE_URL": target.owner_conninfo},
+                    testing_runtime_conninfo=target.runtime_conninfo, stdout=io.StringIO(), stderr=err,
+                )
+                self.assertEqual(code, process_roles.EXIT_REFUSED, err.getvalue())
+                self.assertIn("name different databases", err.getvalue())
+        self.assertEqual(self.schemas(), [])
+        with psycopg.connect(twin_owner) as conn:
+            self.assertIsNone(conn.execute("SELECT to_regnamespace('prks')").fetchone()[0])
 
     def run_app(self, *args: str) -> subprocess.CompletedProcess[str]:
         env = {k: v for k, v in os.environ.items() if not k.startswith("PRKS_")}
