@@ -61,6 +61,7 @@ class Event(Enum):
     ACCESS_REFUSED = "access.refused"
     SETUP_TOKEN_ISSUE = "setup.token_issue"
     SETUP_COMPLETE = "setup.complete"
+    SETUP_CHOOSE_FOLDER = "setup.choose_folder"
 
 
 class Outcome(Enum):

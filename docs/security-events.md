@@ -55,7 +55,8 @@ A value that fails it is written as `invalid` (ids) or left out
 | `auth.login_unlock` | `admin unlock-login` | `success` (`cleared` or `not_set`); `failure` (`no_account`) |
 | `access.refused` | request admission | `refused` with `forbidden` or `not_authenticated`, for a request that holds a session. Epoch and maintenance answers are not events. A request without a session is a sign-in matter, not an event |
 | `setup.token_issue` | `bootstrap_tokens.issue_token` | `success`; `refused` with the setup refusal code |
-| `setup.complete` | `root_pairing.bootstrap` | `success` with the owner as `actor`; `refused` with the setup refusal code |
+| `setup.complete` | `root_pairing.bootstrap`; browser setup (`web_setup`) for a refused token or too many attempts | `success` with the owner as `actor`; `refused` with the setup refusal code or `too_many_attempts` |
+| `setup.choose_folder` | Browser setup (`web_setup`), choosing the Library folder | `refused` with the token refusal code or `too_many_attempts` |
 
 A caller records an outcome after the decision that owns it is final:
 after the commit that applied a change, or after the refusal was

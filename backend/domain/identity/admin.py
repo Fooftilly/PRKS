@@ -486,6 +486,7 @@ def _complete(args: argparse.Namespace, environ: Mapping[str, str], db: Database
         # claim (storage-architecture §8.1). The root is named explicitly here,
         # so it need not be the one the bootstrap file selects.
         env = {**environ, "PRKS_TESTING": "1"} if args.testing else environ
+        security_events.attach_file(root, environ)
         with selection_fence(env, root, require_selected=False):
             result = root_pairing.bootstrap(
                 db, owner, token=token, root=root, lease=lease, testing=bool(args.testing)

@@ -194,6 +194,26 @@ class SetupPhaseTests(SetupTestCase):
         self.assertIsNone(self.instance(name))
         self.assertFalse(phase.done.is_set())
 
+    def test_setup_refusals_before_bootstrap_are_security_events(self) -> None:
+        name, root = self.database(), self.new_root()
+        self.issue(name)
+        phase = self.phase(name, root, attempts=TokenAttempts(limit=1))
+        other = bootstrap_tokens.new_token().reveal()
+        with self.assertLogs("prks.security", level="INFO") as logs:
+            self.refused("bootstrap_token_invalid", phase.complete, parse_request(body(other)))
+            with self.assertRaises(TooManyAttempts):
+                phase.complete(parse_request(body(other)))
+            with self.assertRaises(TooManyAttempts):
+                phase.choose_folder(bootstrap_tokens.BootstrapToken(other), os.path.join(self.tmp, "x"))
+        lines = [json.loads(record.getMessage()) for record in logs.records]
+        self.assertEqual(
+            [(line["event"], line["outcome"], line["reason"]) for line in lines],
+            [("setup.complete", "refused", "bootstrap_token_invalid"),
+             ("setup.complete", "refused", "too_many_attempts"),
+             ("setup.choose_folder", "refused", "too_many_attempts")],
+        )
+        self.assertNotIn(other, "\n".join(logs.output))
+
     def test_an_expired_token_is_refused(self) -> None:
         name, root = self.database(), self.new_root()
         token = self.issue(name)

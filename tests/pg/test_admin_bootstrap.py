@@ -24,6 +24,7 @@ from backend.db.database import Database
 from backend.domain.identity import admin, bootstrap_tokens, passwords
 from backend.domain.identity.bootstrap_tokens import BootstrapToken
 from backend.domain.identity.errors import RootPairingRefused
+from backend.runtime import security_events
 from backend.storage.errors import StorageRootInUse, StorageRootRefused
 from backend.storage.root_marker import MARKER_FILENAME
 from tests.pg.harness import fetch_one
@@ -54,6 +55,7 @@ class AdminBootstrapTests(RootPairingTestCase):
         }
         self.token_file = os.path.join(self.config_dir, "prks", bootstrap_tokens.TOKEN_FILE_NAME)
         self.password_file = self.secret_file("password", PASSWORD + "\n")
+        self.addCleanup(security_events.detach)
         self.logs = io.StringIO()
         handler = logging.StreamHandler(self.logs)
         handler.setLevel(logging.DEBUG)
@@ -117,6 +119,17 @@ class AdminBootstrapTests(RootPairingTestCase):
                 self.assertNotIn(secret, run.out)
 
     # -- non-interactive: file in the configuration directory ----------------
+
+    def test_cli_setup_records_its_security_event_in_the_root(self) -> None:
+        issued = self.run_cli("issue-token", "--root", self.root)
+        self.assertEqual(issued.code, 0, issued.err)
+        self.secrets.append(bootstrap_tokens.read_token_file(self.token_file).reveal())
+        env = dict(self.env, PRKS_BOOTSTRAP_TOKEN_FILE=self.token_file)
+        done = self.complete("--password-file", self.password_file, env=env)
+        self.assertEqual(done.code, 0, done.err)
+        with open(os.path.join(self.root, security_events.FILE_NAME), encoding="utf-8") as handle:
+            lines = [json.loads(line) for line in handle]
+        self.assertEqual([(line["event"], line["outcome"]) for line in lines], [("setup.complete", "success")])
 
     def test_headless_install_issues_to_the_config_file_then_completes(self) -> None:
         issued = self.run_cli("issue-token", "--root", self.root)
