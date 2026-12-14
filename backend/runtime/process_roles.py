@@ -111,7 +111,7 @@ def run_migrate(
     environ: Optional[Mapping[str, str]] = None,
     stdout: Optional[TextIO] = None,
     stderr: Optional[TextIO] = None,
-    open_database: DatabaseFactory = _open_database,
+    open_database: Optional[DatabaseFactory] = None,
     schema_dir: str = SCHEMA_DIR,
     faults: Faults = _no_faults,
     testing_runtime_conninfo: Optional[str] = None,
@@ -127,7 +127,7 @@ def run_migrate(
     out = stdout or sys.stdout
     err = stderr or sys.stderr
     try:
-        db = open_database(env)
+        db = (open_database or _open_database)(env)
     except DatabaseConfigError as exc:
         print(f"migrate: {exc.message}", file=err)
         return EXIT_USAGE

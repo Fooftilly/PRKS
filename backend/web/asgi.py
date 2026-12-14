@@ -35,6 +35,7 @@ import contextlib
 import logging
 import queue
 import socket
+import ssl
 import threading
 import uuid
 from types import TracebackType
@@ -46,6 +47,7 @@ from uvicorn.protocols.http.h11_impl import H11Protocol
 from backend.web.app import App
 from backend.web.dispatch import HSTS_VALUE, SECURITY_HEADERS, begin, dispatch, finalize, finish
 from backend.web.http import Headers, Request, Response, error_response
+from backend.web.settings import server_tls_context
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 
 LOGGER = logging.getLogger(__name__)
@@ -647,12 +649,11 @@ class UvicornServing:
         tls_key_file: Optional[str] = None,
     ) -> None:
         self.prks_app = prks_app
+        # Built before the bind, so a certificate that fails its checks refuses here, in the caller's thread.
+        self._tls = server_tls_context(tls_cert_file, tls_key_file) if tls_cert_file and tls_key_file else None
         self._socket = socket.create_server(address, family=socket.AF_INET, backlog=128)
         self.server_address: tuple[str, int] = self._socket.getsockname()[:2]
         self._threads = threads
-        # Uvicorn wraps each accepted connection in TLS when these are set.
-        self._tls_cert_file = tls_cert_file
-        self._tls_key_file = tls_key_file
         self._server: Optional[_Server] = None
         self.app: Optional[PrksAsgiApp] = None
         self._lock = threading.Lock()
@@ -677,9 +678,12 @@ class UvicornServing:
             timeout_keep_alive=KEEP_ALIVE_SECONDS,
             h11_max_incomplete_event_size=H11_HEAD_BUFFER_BYTES,
             timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
-            ssl_certfile=self._tls_cert_file,
-            ssl_keyfile=self._tls_key_file,
+            ssl_context_factory=self._tls_context if self._tls is not None else None,
         )
+
+    def _tls_context(self, _config: uvicorn.Config, _default: Callable[[], ssl.SSLContext]) -> ssl.SSLContext:
+        assert self._tls is not None
+        return self._tls
 
     def serve_forever(self, poll_interval: float = 0.5) -> None:  # noqa: ARG002 - Serving protocol
         with self._lock:

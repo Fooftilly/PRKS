@@ -132,6 +132,22 @@ class PostgresComposeFileTests(unittest.TestCase):
             with self.subTest(variable=name):
                 self.assertIn(f'{name}: "${{{name}:-}}"', worker)
 
+    def test_containers_drop_capabilities_and_cannot_gain_privileges(self) -> None:
+        anchor = self.text[self.text.index("x-prks: &prks"):self.text.index("x-prks-env:")]
+        self.assertIn("  cap_drop: [ALL]\n", anchor)
+        self.assertIn('  security_opt: ["no-new-privileges:true"]\n', anchor)
+        for name in ("migrate", "web", "worker"):
+            with self.subTest(service=name):
+                block = _service(self.text, name)
+                self.assertIn("<<: *prks", block)
+                self.assertNotIn("cap_add", block)
+                self.assertNotIn("security_opt", block)
+        db = _service(self.text, "db")
+        self.assertIn("    cap_drop: [ALL]\n", db)
+        self.assertIn("    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]\n", db)
+        self.assertIn('    security_opt: ["no-new-privileges:true"]\n', db)
+        self.assertNotIn("privileged", self.text)
+
     def test_roles_run_through_prks_app(self) -> None:
         self.assertIn('entrypoint: ["python", "/app/prks_app.py"]', self.text)
         self.assertIn('command: ["serve", "--host", "0.0.0.0"]', _service(self.text, "web"))

@@ -41,6 +41,7 @@ from tests.e2e.policy import (
     env_flag_enabled,
 )
 from tests.e2e import coverage_map, server_zygote
+from tests.install_tree import install_tree
 from tests.e2e.postgres_identity import provision_library, provision_unconfigured, seed_postgres_library
 from backend.runtime.startup_profile import PROFILE_ENV as CHILD_STARTUP_PROFILE_ENV, parse_records
 
@@ -1324,15 +1325,18 @@ class AppServer:
         # the server is still starting still tears it down.
         if self not in _LIVE_SERVERS:
             _LIVE_SERVERS.append(self)
+        # A start without --testing refuses a Git checkout, so a choosable
+        # server runs from a tree without Git metadata, outside the zygote.
+        tree = install_tree(os.path.join(self._tmpdir.name, "prks")) if self._choosable else REPO
         argv = [
-            str(REPO / "prks_app.py"),
+            str(tree / "prks_app.py"),
             *(() if self._choosable else ("--testing",)),
             "--host",
             HOST,
             "--port",
             str(self.port),
         ]
-        zygote = None if coverage_map.enabled() else _server_zygote()
+        zygote = None if coverage_map.enabled() or self._choosable else _server_zygote()
         if zygote is not None:
             self.proc = zygote.spawn(argv, env, self._stdout_path, self._stderr_path, str(REPO))
             return
@@ -1347,7 +1351,7 @@ class AppServer:
         )
         self.proc = subprocess.Popen(
             [*interpreter, *argv],
-            cwd=str(REPO),
+            cwd=str(tree),
             env=env,
             stdout=self._stdout,
             stderr=self._stderr,

@@ -7,8 +7,12 @@ import tempfile
 import threading
 import unittest
 from typing import Any
+from unittest import mock
+
+from psycopg.conninfo import conninfo_to_dict
 
 from backend.db.config import (
+    ENV_TESTING_OWNER_DATABASE_URL,
     DEFAULT_POOL_MAX,
     ENV_DATABASE_URL,
     ENV_DATABASE_URL_FILE,
@@ -16,11 +20,12 @@ from backend.db.config import (
     DatabaseConfig,
     load_database_config,
 )
+from backend.db import config as db_config
 from backend.db.errors import DatabaseConfigError
 
 # Stands in for a password; it must never reach repr or an error message.
 SENTINEL = "sentinel-pw-x9q"
-URL = f"postgresql://prks:{SENTINEL}@db.invalid:5432/prks"
+URL = f"postgresql://prks:{SENTINEL}@db.invalid:5432/prks?sslmode=verify-full"
 
 
 class DatabaseConfigTests(unittest.TestCase):
@@ -41,7 +46,7 @@ class DatabaseConfigTests(unittest.TestCase):
 
     def test_url_from_environment(self) -> None:
         config = load_database_config({ENV_DATABASE_URL: f"  {URL}\n"})
-        self.assertEqual(config.conninfo, URL)
+        self.assertEqual(conninfo_to_dict(config.conninfo), {**conninfo_to_dict(URL), "gssencmode": "disable"})
         self.assertEqual(config.role, "web")
         self.assertEqual(config.application_name, "prks-web")
         self.assertEqual(config.pool_max, DEFAULT_POOL_MAX["web"])
@@ -49,10 +54,10 @@ class DatabaseConfigTests(unittest.TestCase):
     def test_url_from_file_strips_trailing_newline(self) -> None:
         path = self._secret_file(f"{URL}\n".encode())
         config = load_database_config({ENV_DATABASE_URL_FILE: path})
-        self.assertEqual(config.conninfo, URL)
+        self.assertEqual(conninfo_to_dict(config.conninfo), {**conninfo_to_dict(URL), "gssencmode": "disable"})
 
     def test_key_value_conninfo_is_accepted(self) -> None:
-        config = load_database_config({ENV_DATABASE_URL: f"host=db.invalid dbname=prks password={SENTINEL}"})
+        config = load_database_config({ENV_DATABASE_URL: f"host=db.invalid dbname=prks password={SENTINEL} sslmode=verify-full"})
         self.assertIn("dbname=prks", config.conninfo)
 
     def test_both_sources_refused(self) -> None:
@@ -170,6 +175,102 @@ class DatabaseConfigTests(unittest.TestCase):
         for kwargs in cases:
             with self.subTest(kwargs=kwargs), self.assertRaises(DatabaseConfigError):
                 DatabaseConfig(conninfo=URL, **kwargs)
+
+
+class DatabaseTransportTests(unittest.TestCase):
+    """Exception E6: plain or unverified TLS only to ``db``, loopback or a socket."""
+
+    def setUp(self) -> None:
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for name in ("PGHOST", "PGHOSTADDR", "PGSSLMODE", "PGSERVICE", "PGGSSENCMODE"):
+            os.environ.pop(name, None)
+
+    def refused(self, url: str) -> str:
+        with self.assertRaises(DatabaseConfigError) as caught:
+            load_database_config({ENV_DATABASE_URL: url})
+        self.assertNotIn(SENTINEL, str(caught.exception))
+        return caught.exception.reason
+
+    def test_local_hosts_need_no_tls(self) -> None:
+        for url in (
+            f"postgresql://prks:{SENTINEL}@db:5432/prks",
+            f"postgresql://prks:{SENTINEL}@DB/prks",
+            f"postgresql://prks:{SENTINEL}@127.0.0.1:5432/prks",
+            f"postgresql://prks:{SENTINEL}@127.8.9.10/prks",
+            f"postgresql://prks:{SENTINEL}@[::1]/prks",
+            f"postgresql://prks:{SENTINEL}@localhost/prks",
+            "postgresql:///prks?host=/var/run/postgresql",
+            "postgresql:///prks",
+            f"host=db.invalid hostaddr=127.0.0.1 dbname=prks password={SENTINEL}",
+            "host=/tmp,127.0.0.1 dbname=prks",
+        ):
+            with self.subTest(url=url.replace(SENTINEL, "*")):
+                load_database_config({ENV_DATABASE_URL: url})
+
+    def test_any_other_host_needs_verify_full(self) -> None:
+        for mode in ("", "?sslmode=disable", "?sslmode=prefer", "?sslmode=require", "?sslmode=verify-ca"):
+            for host in ("db.invalid", "10.0.0.5", "[fd00::5]", "db.example", "localhost.example"):
+                url = f"postgresql://prks:{SENTINEL}@{host}:5432/prks{mode}"
+                with self.subTest(host=host, mode=mode):
+                    self.assertEqual(self.refused(url), "tls_unverified")
+        load_database_config({ENV_DATABASE_URL: f"postgresql://prks:{SENTINEL}@10.0.0.5/prks?sslmode=verify-full"})
+
+    def test_a_remote_address_behind_a_local_name_needs_verify_full(self) -> None:
+        self.assertEqual(self.refused(f"host=db hostaddr=10.0.0.5 dbname=prks password={SENTINEL}"), "tls_unverified")
+
+    def test_one_remote_host_in_a_list_needs_verify_full(self) -> None:
+        self.assertEqual(self.refused(f"postgresql://prks:{SENTINEL}@db,10.0.0.5/prks"), "tls_unverified")
+
+    def test_libpq_environment_defaults_are_checked(self) -> None:
+        os.environ["PGHOST"] = "10.0.0.5"
+        self.assertEqual(self.refused("dbname=prks"), "tls_unverified")
+        os.environ["PGSSLMODE"] = "verify-full"
+        load_database_config({ENV_DATABASE_URL: "dbname=prks"})
+        self.assertEqual(self.refused("dbname=prks sslmode=require"), "tls_unverified")
+        del os.environ["PGHOST"], os.environ["PGSSLMODE"]
+        os.environ["PGHOSTADDR"] = "10.0.0.5"
+        self.assertEqual(self.refused("host=db dbname=prks"), "tls_unverified")
+
+    def test_a_remote_connection_never_uses_gssapi_encryption(self) -> None:
+        # libpq prefers GSSAPI encryption over TLS whatever sslmode says.
+        remote = f"postgresql://prks:{SENTINEL}@10.0.0.5/prks?sslmode=verify-full"
+        for url, env in ((remote, None), (remote + "&gssencmode=prefer", None), (remote, "prefer")):
+            with self.subTest(url=url.replace(SENTINEL, "*"), env=env):
+                if env:
+                    os.environ["PGGSSENCMODE"] = env
+                conninfo = load_database_config({ENV_DATABASE_URL: url}).conninfo
+                self.assertEqual(conninfo_to_dict(conninfo)["gssencmode"], "disable")
+                self.assertEqual(conninfo_to_dict(conninfo)["sslmode"], "verify-full")
+        self.assertEqual(self.refused(remote + "&gssencmode=require"), "gss_unsupported")
+        os.environ["PGGSSENCMODE"] = "require"
+        self.assertEqual(self.refused(remote), "gss_unsupported")
+        del os.environ["PGGSSENCMODE"]
+        owner = db_config.testing_owner_conninfo({ENV_TESTING_OWNER_DATABASE_URL: remote.replace("prks:", "o:", 1)})
+        assert owner is not None
+        self.assertEqual(conninfo_to_dict(owner)["gssencmode"], "disable")
+        local = f"postgresql://prks:{SENTINEL}@db/prks"
+        self.assertEqual(load_database_config({ENV_DATABASE_URL: local}).conninfo, local)
+
+    def test_a_connection_service_is_refused(self) -> None:
+        self.assertEqual(self.refused("service=prks"), "service_unsupported")
+        os.environ["PGSERVICE"] = "prks"
+        self.assertEqual(self.refused("host=db dbname=prks"), "service_unsupported")
+
+    def test_the_file_variable_is_named(self) -> None:
+        handle = tempfile.NamedTemporaryFile(delete=False)
+        self.addCleanup(os.unlink, handle.name)
+        with handle:
+            handle.write(f"postgresql://prks:{SENTINEL}@10.0.0.5/prks".encode())
+        with self.assertRaises(DatabaseConfigError) as caught:
+            load_database_config({ENV_DATABASE_URL_FILE: handle.name})
+        self.assertIn(ENV_DATABASE_URL_FILE, str(caught.exception))
+
+    def test_the_testing_owner_url_is_checked(self) -> None:
+        with self.assertRaises(DatabaseConfigError) as caught:
+            db_config.testing_owner_conninfo({ENV_TESTING_OWNER_DATABASE_URL: f"postgresql://o:{SENTINEL}@10.0.0.5/prks"})
+        self.assertEqual(caught.exception.reason, "tls_unverified")
 
 
 if __name__ == "__main__":

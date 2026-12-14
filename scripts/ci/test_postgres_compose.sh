@@ -7,8 +7,9 @@
 # stack, database copies refused after the original moved on (by migrate, web
 # and worker), a simulated migrate killed between its database bump and its
 # marker write (set with psql: no fault hooks in the image), and a recreated
-# database volume that bootstrap refuses. web serves HTTPS from a disposable
-# certificate, as Compose requires; without one it refuses to start.
+# database volume that bootstrap refuses; a runtime password rotation and a
+# verify-full connection to a disposable TLS database. web serves HTTPS from a
+# disposable certificate, as Compose requires; without one it refuses to start.
 #
 # Environment: PRKS_COMPOSE_SKIP_BUILD=1 reuses an existing prks:latest;
 # PRKS_COMPOSE_EXTRA_FILE adds one more Compose file (a local image override).
@@ -332,6 +333,150 @@ refuses_stale web prks_before_bump serve --host 0.0.0.0
 "${compose[@]}" up --detach --no-deps web
 wait_settled 17
 pass "a copy taken before the interrupted bump is refused by migrate, worker and web"
+
+# --- a verifying database connection: sslmode=verify-full -------------------------
+
+# A disposable server certificate for the service name, and a CA that did not sign it.
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj "/CN=db" \
+  -addext "subjectAltName=DNS:db" -keyout "$temp/db-key.pem" -out "$temp/db-cert.pem" 2>/dev/null
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj "/CN=other" \
+  -keyout "$temp/other-key.pem" -out "$temp/other-ca.pem" 2>/dev/null
+for name in key cert; do
+  "${compose[@]}" exec -T -u postgres db sh -c 'umask 077; cat > "$PGDATA/prks-test-server.$1"' sh "$name" \
+    < "$temp/db-$name.pem"
+done
+query "ALTER SYSTEM SET ssl_cert_file = 'prks-test-server.cert'" >/dev/null
+query "ALTER SYSTEM SET ssl_key_file = 'prks-test-server.key'" >/dev/null
+query "ALTER SYSTEM SET ssl = on" >/dev/null
+query "SELECT pg_reload_conf()" >/dev/null
+ssl_on() { [[ "$(query "SHOW ssl")" == on ]]; }
+wait_for 30 "the database to serve TLS" ssl_on
+for name in db-cert other-ca; do
+  "${compose[@]}" exec -T web sh -c 'cat > "/tmp/$1.pem"' sh "$name" < "$temp/$name.pem"
+done
+verify=$("${compose[@]}" exec -T web python -c '
+import socket
+import psycopg
+from psycopg.conninfo import make_conninfo
+from backend.db.config import load_database_config
+
+base = load_database_config(role="web").conninfo
+
+def attempt(**params):
+    conninfo = load_database_config({"PRKS_DATABASE_URL": make_conninfo(base, **params)}, role="web").conninfo
+    try:
+        with psycopg.connect(conninfo, connect_timeout=10) as conn:
+            row = conn.execute("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()").fetchone()
+            return "tls" if row and row[0] else "plain"
+    except psycopg.OperationalError:
+        return "refused"
+
+print(attempt(sslmode="verify-full", sslrootcert="/tmp/db-cert.pem"),
+      attempt(sslmode="verify-full", sslrootcert="/tmp/other-ca.pem"),
+      attempt(sslmode="verify-full", sslrootcert="/tmp/db-cert.pem",
+              host="wrong.invalid", hostaddr=socket.gethostbyname("db")))
+')
+[[ "$verify" == "tls refused refused" ]] \
+  || fail "verify-full did not connect only to the certified server (right CA, wrong CA, wrong name): $verify"
+pass "the runtime role connects with sslmode=verify-full; a wrong CA or host name is refused"
+
+# --- rotating passwords (scripts/rotate-db-password) over a verifying URL ---------
+
+cat > "$temp/db-ca.yml" <<YAML
+services:
+  web:
+    volumes: ["$temp/db-cert.pem:/run/prks-db-ca.pem:ro"]
+  worker:
+    volumes: ["$temp/db-cert.pem:/run/prks-db-ca.pem:ro"]
+  migrate:
+    volumes: ["$temp/db-cert.pem:/run/prks-owner-ca.pem:ro"]
+YAML
+chmod 644 "$temp/db-cert.pem"
+compose_ca=("${compose[@]:2}" --file "$temp/db-ca.yml")
+printf 'postgresql://prks:%s@db:5432/prks?sslmode=verify-full&sslrootcert=/run/prks-db-ca.pem\n' "$password" \
+  > "$temp/database_url"
+docker compose "${compose_ca[@]}" up --detach --force-recreate --no-deps web worker
+wait_settled 19
+old_password="$password"
+# The new verifier keeps the server's SCRAM work factor, and the change commits
+# durably even when the server commits asynchronously.
+query "ALTER SYSTEM SET scram_iterations = 8192" >/dev/null
+query "ALTER SYSTEM SET synchronous_commit = off" >/dev/null
+query "SELECT pg_reload_conf()" >/dev/null
+"$root/scripts/rotate-db-password" prks "${compose_ca[@]}" \
+  || fail "scripts/rotate-db-password prks failed"
+password="$(cat "$temp/db_password")"
+[[ "$(query "SELECT rolpassword FROM pg_authid WHERE rolname = 'prks'")" == 'SCRAM-SHA-256$8192:'* ]] \
+  || fail "the rotation did not use the server's scram_iterations"
+query "ALTER SYSTEM RESET scram_iterations" >/dev/null
+query "ALTER SYSTEM RESET synchronous_commit" >/dev/null
+query "SELECT pg_reload_conf()" >/dev/null
+[[ "$password" != "$old_password" && ! -e "$temp/db_password.new" && ! -e "$temp/database_url.new" ]] \
+  || fail "the rotation did not install its staged files"
+grep -q "sslmode=verify-full" "$temp/database_url" && grep -q "sslrootcert=/run/prks-db-ca.pem" "$temp/database_url" \
+  || fail "the rotated URL lost its TLS settings"
+# web and worker each start with the new password and bump once.
+wait_settled 21
+transport=$(docker compose "${compose_ca[@]}" exec -T web python -c '
+import psycopg
+from backend.db.config import load_database_config
+with psycopg.connect(load_database_config(role="web").conninfo) as conn:
+    print(conn.execute("SELECT current_user, ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()").fetchone())
+')
+[[ "$transport" == "('prks', True)" ]] || fail "web does not connect as prks over TLS after the rotation: $transport"
+[[ "$(as_runtime "SELECT current_user")" == prks ]] || fail "the new runtime password does not sign in"
+if refusal=$("${compose[@]}" exec -T db sh -c '
+  PGPASSWORD="$1" exec psql --no-psqlrc --username prks --dbname prks --host db \
+    --command "SELECT 1"' sh "$old_password" 2>&1); then
+  fail "the old runtime password still signs in"
+fi
+# psql prints no SQLSTATE for a refused connection, only the server's message.
+[[ "$refusal" == *'password authentication failed for user "prks"'* ]] || fail "the old runtime password failed for another reason: $refusal"
+# A refusal after a right password (here a startup option the server rejects
+# once it has checked the password) is not a password problem: the rotation
+# stops before it changes anything.
+verifier_before="$(query "SELECT rolpassword FROM pg_authid WHERE rolname = 'prks'")"
+cp "$temp/database_url" "$temp/database_url.kept"
+sed -i 's|sslmode=verify-full|options=-c%20lock_timeout%3Dnot-a-time\&sslmode=verify-full|' "$temp/database_url"
+if out=$("$root/scripts/rotate-db-password" prks "${compose_ca[@]}" 2>&1); then
+  fail "the rotation went on although the current password is right"
+fi
+cat "$temp/database_url.kept" > "$temp/database_url"
+rm "$temp/database_url.kept"
+[[ "$out" == *"reason other than its password"* && "$(cat "$temp/db_password")" == "$password" \
+  && ! -e "$temp/db_password.new" \
+  && "$(query "SELECT rolpassword FROM pg_authid WHERE rolname = 'prks'")" == "$verifier_before" ]] \
+  || fail "the rotation refused after a right password changed something: $out"
+# An expired role signs in with no password: the rotation refuses until it
+# gets a new VALID UNTIL, which it sets in the password's transaction.
+query "ALTER ROLE prks VALID UNTIL '2000-01-01'" >/dev/null
+if out=$("$root/scripts/rotate-db-password" prks "${compose_ca[@]}" 2>&1); then
+  fail "the rotation of an expired role did not ask for --valid-until"
+fi
+[[ "$out" == *"--valid-until"* && "$(cat "$temp/db_password")" == "$password" && ! -e "$temp/db_password.new" ]] \
+  || fail "the refused rotation of an expired role changed something: $out"
+"$root/scripts/rotate-db-password" prks --valid-until infinity "${compose_ca[@]}" \
+  || fail "scripts/rotate-db-password prks --valid-until infinity failed"
+password="$(cat "$temp/db_password")"
+[[ "$(query "SELECT rolvaliduntil FROM pg_roles WHERE rolname = 'prks'")" == infinity ]] \
+  || fail "the rotation did not renew VALID UNTIL"
+wait_settled 23
+[[ "$(as_runtime "SELECT current_user")" == prks ]] || fail "the renewed runtime role does not sign in"
+# The owner URL names a CA that only migrate mounts: the rotation checks it there.
+printf 'postgresql://prks_owner:%s@db:5432/prks?sslmode=verify-full&sslrootcert=/run/prks-owner-ca.pem\n' \
+  "$owner_password" > "$temp/owner_database_url"
+"$root/scripts/rotate-db-password" prks_owner "${compose_ca[@]}" \
+  || fail "scripts/rotate-db-password prks_owner failed"
+owner_password="$(cat "$temp/db_owner_password")"
+grep -q "sslrootcert=/run/prks-owner-ca.pem" "$temp/owner_database_url" && grep -q "$owner_password" "$temp/owner_database_url" \
+  || fail "the rotated owner URL lost its TLS settings or did not change"
+out=$(docker compose "${compose_ca[@]}" run --rm --no-deps migrate) || fail "migrate does not start with the new owner password"
+grep -q "start generation 24" <<<"$out" || fail "migrate with the new owner password did not bump: $out"
+wait_settled 24
+pass "rotating passwords: URLs keep verify-full, each is checked in its own service, an expired role is renewed, the old password is refused"
+# The next volume has no server certificate.
+printf 'postgresql://prks:%s@db:5432/prks\n' "$password" > "$temp/database_url"
+printf 'postgresql://prks_owner:%s@db:5432/prks\n' "$owner_password" > "$temp/owner_database_url"
 
 # --- a recreated database volume: bootstrap refuses the used root -------------------
 

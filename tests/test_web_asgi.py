@@ -10,6 +10,7 @@ import contextlib
 import http.client
 import logging
 import os
+import shutil
 import socket
 import ssl
 import sys
@@ -37,8 +38,15 @@ from backend.web.settings import (  # noqa: E402
     ENV_TLS_KEY_FILE,
     HttpServerSettings,
     HttpSettingsError,
+    server_tls_context,
 )
-from tests.tls_certificate import client_context, encrypted_key, temporary_pair  # noqa: E402
+from tests.tls_certificate import (  # noqa: E402
+    ca_signed_chain,
+    client_context,
+    encrypted_key,
+    rsa_self_signed,
+    temporary_pair,
+)
 
 
 def _app(**fields):
@@ -82,6 +90,63 @@ class HttpSettingsTests(unittest.TestCase):
         self.assertEqual((got.tls, got.tls_cert_file, got.tls_key_file), (True, cert, key))
         self.assertFalse(HttpServerSettings.from_env({}).tls)
         self.assertFalse(HttpServerSettings.from_env({ENV_TLS_CERT_FILE: " ", ENV_TLS_KEY_FILE: ""}).tls)
+
+    def test_a_certificate_key_below_128_bits_refuses_to_start(self):
+        directory = tempfile.mkdtemp(prefix="prks-tls-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        weak = rsa_self_signed(directory, 2048)
+        weak_leaf_strong_ca = ca_signed_chain(directory, "rsa:4096", "rsa:2048")
+        for cert, key in (weak, weak_leaf_strong_ca):
+            with self.subTest(cert=os.path.basename(cert)), self.assertRaises(HttpSettingsError) as caught:
+                HttpServerSettings.from_env({ENV_TLS_CERT_FILE: cert, ENV_TLS_KEY_FILE: key})
+            self.assertIn(ENV_TLS_CERT_FILE, caught.exception.message)
+            self.assertIn("3072", caught.exception.message)
+            self.assertNotIn(directory, caught.exception.message)
+
+    def test_a_certificate_replaced_after_start_is_checked_when_a_listener_loads_it(self):
+        directory = tempfile.mkdtemp(prefix="prks-tls-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        cert, key = rsa_self_signed(directory, 3072)
+        HttpServerSettings.from_env({ENV_TLS_CERT_FILE: cert, ENV_TLS_KEY_FILE: key})
+        weak_cert, weak_key = rsa_self_signed(directory, 2048)
+        shutil.copyfile(weak_cert, cert)
+        shutil.copyfile(weak_key, key)
+        with self.assertRaises(HttpSettingsError) as caught:
+            server_tls_context(cert, key)
+        self.assertIn("weaker than 128 bits", caught.exception.message)
+
+    def test_a_certificate_that_vanished_refuses_without_its_path(self):
+        directory = tempfile.mkdtemp(prefix="prks-tls-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        cert, key = rsa_self_signed(directory, 3072)
+        HttpServerSettings.from_env({ENV_TLS_CERT_FILE: cert, ENV_TLS_KEY_FILE: key})
+        os.unlink(cert)
+        with self.assertRaises(HttpSettingsError) as caught:
+            server_tls_context(cert, key)
+        self.assertIn(ENV_TLS_CERT_FILE, caught.exception.message)
+        self.assertNotIn(directory, caught.exception.message)
+
+    def test_a_temporary_directory_that_fails_refuses_without_its_path(self):
+        directory = tempfile.mkdtemp(prefix="prks-tls-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        cert, key = rsa_self_signed(directory, 3072)
+        denied = PermissionError(13, "Permission denied", os.path.join(directory, "staging"))
+        for step in ("create", "remove"):
+            patched = (mock.patch("tempfile.mkdtemp", side_effect=denied) if step == "create"
+                       else mock.patch("shutil.rmtree", side_effect=denied))
+            with self.subTest(step=step), patched, self.assertRaises(HttpSettingsError) as caught:
+                server_tls_context(cert, key)
+            self.assertIn("temporary directory", caught.exception.message)
+            self.assertNotIn(directory, caught.exception.message)
+
+    def test_a_strong_leaf_is_accepted_whatever_its_ca_key(self):
+        # Public CAs still sign from 2048-bit RSA intermediates.
+        directory = tempfile.mkdtemp(prefix="prks-tls-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        for cert, key in (rsa_self_signed(directory, 3072), ca_signed_chain(directory, "rsa:2048", "ec")):
+            with self.subTest(cert=os.path.basename(cert)):
+                got = HttpServerSettings.from_env({ENV_TLS_CERT_FILE: cert, ENV_TLS_KEY_FILE: key})
+                self.assertEqual((got.tls_cert_file, got.tls_key_file), (cert, key))
 
     def test_unusable_tls_settings_refuse_and_name_the_variable(self):
         cert, key = temporary_pair(self)
@@ -827,9 +892,12 @@ class TlsTransportTests(unittest.TestCase):
     """PRKS's own TLS over a real socket, with a throwaway self-signed pair (#1339)."""
 
     def setUp(self):
-        self.cert, key = temporary_pair(self)
+        self.serve(*temporary_pair(self))
+
+    def serve(self, cert, key):
+        self.cert = cert
         self.httpd = server_module.make_server(
-            ("127.0.0.1", 0), _app(), HttpServerSettings(2, tls_cert_file=self.cert, tls_key_file=key)
+            ("127.0.0.1", 0), _app(), HttpServerSettings(2, tls_cert_file=cert, tls_key_file=key)
         )
         thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         thread.start()
@@ -911,6 +979,50 @@ class TlsTransportTests(unittest.TestCase):
             self.assertEqual(peer["subject"], ((("commonName", "127.0.0.1"),),))
         finally:
             conn.close()
+
+    def test_only_tls_1_2_and_1_3_with_forward_secret_aead_suites_are_served(self):
+        def handshake(context):
+            raw = socket.create_connection(("127.0.0.1", self.port), timeout=10)
+            with context.wrap_socket(raw, server_hostname="127.0.0.1") as sock:
+                return sock.version(), sock.cipher()[0]
+
+        modern = client_context(self.cert)
+        version, _ = handshake(modern)
+        self.assertEqual(version, "TLSv1.3")
+
+        tls12 = client_context(self.cert)
+        tls12.maximum_version = ssl.TLSVersion.TLSv1_2
+        version, cipher = handshake(tls12)
+        self.assertEqual(version, "TLSv1.2")
+        self.assertTrue(cipher.startswith("ECDHE-"), cipher)
+        self.assertTrue("GCM" in cipher or "CHACHA20" in cipher, cipher)
+
+        for refused in ("ECDHE-ECDSA-AES128-SHA256", "ECDHE-ECDSA-AES256-SHA384", "ECDHE-ECDSA-AES128-SHA"):
+            context = client_context(self.cert)
+            context.maximum_version = ssl.TLSVersion.TLSv1_2
+            context.set_ciphers(refused)
+            with self.subTest(cipher=refused), self.assertRaises(ssl.SSLError):
+                handshake(context)
+
+    def test_an_rsa_certificate_serves_ecdhe_and_refuses_static_rsa_key_exchange(self):
+        directory = tempfile.mkdtemp(prefix="prks-tls-rsa-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        self.serve(*rsa_self_signed(directory, 3072))
+
+        def tls12(ciphers):
+            context = client_context(self.cert)
+            context.maximum_version = ssl.TLSVersion.TLSv1_2
+            context.set_ciphers(ciphers)
+            raw = socket.create_connection(("127.0.0.1", self.port), timeout=10)
+            with context.wrap_socket(raw, server_hostname="127.0.0.1") as sock:
+                negotiated = sock.cipher()
+                assert negotiated is not None
+                return negotiated[0]
+
+        self.assertEqual(tls12("ECDHE-RSA-AES128-GCM-SHA256"), "ECDHE-RSA-AES128-GCM-SHA256")
+        for refused in ("AES128-GCM-SHA256", "AES256-GCM-SHA384"):
+            with self.subTest(cipher=refused), self.assertRaises(ssl.SSLError):
+                tls12(refused)
 
     def test_plain_http_to_the_tls_port_is_not_served(self):
         with socket.create_connection(("127.0.0.1", self.port), timeout=10) as sock:

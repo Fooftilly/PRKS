@@ -334,8 +334,13 @@ class SetupWait:
         print(text, file=self._stderr or sys.stderr)
 
     def _start_setup(self, setup):
+        from backend.web.settings import HttpSettingsError
+
         try:
             self._server, self._phase = setup()
+        except HttpSettingsError as exc:
+            print(f"PRKS cannot start its HTTP server: {exc.message}", file=sys.stderr)
+            raise SystemExit(2) from None
         except OSError as exc:
             self._say(
                 f"PRKS cannot serve its setup page ({exc.strerror or 'bind failed'}); "
@@ -546,6 +551,25 @@ def start_jobs(auth, environ=None):
     raise SystemExit(2)
 
 
+def refuse_source_checkout(testing, app_file=__file__):
+    """Stop ``serve``, ``worker`` and ``migrate`` from a Git checkout unless the run is a testing one.
+
+    A deployment runs a release archive or the container image, which carry
+    no source control metadata (ASVS 13.4.1). The check looks beside the
+    resolved ``prks_app.py``, the directory Python imports PRKS from, so a
+    symlinked launcher does not hide a checkout.
+    """
+    if testing:
+        return
+    if os.path.lexists(os.path.join(os.path.dirname(os.path.realpath(app_file)), ".git")):
+        print(
+            "PRKS refuses to run a Library from a Git checkout. Run a release archive or the "
+            "container image, or use --testing for development.",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+
+
 def refuse_unbuilt_frontend():
     """Stop ``serve`` when the frontend is not a valid build.
 
@@ -595,14 +619,11 @@ def run_role(role, argv):
     config = select_config(args)
     root = os.path.realpath(config.root)
     testing = config.mode == "testing"
+    refuse_source_checkout(testing)
     testing_runtime = None
+    open_database = None
     if testing:
-        from backend.db.config import (
-            ENV_DATABASE_URL,
-            ENV_DATABASE_URL_FILE,
-            load_database_config,
-            testing_owner_conninfo,
-        )
+        from backend.db.config import load_database_config, testing_owner_conninfo
         from backend.db.errors import DatabaseConfigError
 
         try:
@@ -625,19 +646,37 @@ def run_role(role, argv):
         elif conninfo is not None:
             proven = refuse_untested_database(conninfo)
         if proven is not None:
-            os.environ.pop(ENV_DATABASE_URL_FILE, None)
-            os.environ[ENV_DATABASE_URL] = proven
+            open_database = proven_database(proven, "web" if role == "migrate" else "worker")
     from backend.runtime import process_roles
 
     if role == "migrate":
-        return process_roles.run_migrate(root=root, testing=testing, testing_runtime_conninfo=testing_runtime)
+        return process_roles.run_migrate(
+            root=root, testing=testing, testing_runtime_conninfo=testing_runtime, open_database=open_database
+        )
     configure_malware_scan()
     import logging
 
     from backend.runtime.log_config import stderr_log_level
 
     logging.basicConfig(level=stderr_log_level(), format="%(asctime)s %(levelname)s %(message)s")
-    return process_roles.run_worker(root=root, testing=testing)
+    return process_roles.run_worker(root=root, testing=testing, open_database=open_database)
+
+
+def proven_database(conninfo, role):
+    """A database factory for a role: its settings from the environment, on the proven connection.
+
+    The proof pins the URL to the address it reached. That pin is not
+    operator input, so it is not checked again as a new URL: the
+    environment's URL was checked before the proof.
+    """
+
+    def open_database(environ):
+        from backend.db.config import load_database_config
+        from backend.db.database import Database
+
+        return Database(dataclasses.replace(load_database_config(environ, role=role), conninfo=conninfo))
+
+    return open_database
 
 
 def enter_testing_mode(environ=None):
@@ -1042,8 +1081,14 @@ def serve_identity(args, config, identity, http_settings):
             with startup_phase("startup_worker_bind"):
                 jobs.bind_root(config.root)
 
-        run_server(app, port=port, host=args.host, auth=auth, jobs=jobs,
-                   readiness=readiness_for(auth, config.root), http=http_settings)
+        from backend.web.settings import HttpSettingsError
+
+        try:
+            run_server(app, port=port, host=args.host, auth=auth, jobs=jobs,
+                       readiness=readiness_for(auth, config.root), http=http_settings)
+        except HttpSettingsError as exc:
+            print(f"PRKS cannot start its HTTP server: {exc.message}", file=sys.stderr)
+            raise SystemExit(2) from None
     finally:
         library_database.close()
 
@@ -1080,6 +1125,7 @@ if __name__ == "__main__":
         except StorageRootError as exc:
             print(f"PRKS cannot select its storage root: {exc.message}", file=sys.stderr)
             raise SystemExit(2) from None
+        refuse_source_checkout(config.mode == "testing")
         from backend.web.settings import HttpServerSettings, HttpSettingsError
 
         try:

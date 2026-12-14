@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import os
 import subprocess
 import sys
@@ -11,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import prks_app
+from tests.install_tree import install_tree
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -49,6 +51,35 @@ class SplitRoleTests(unittest.TestCase):
                     with self.assertRaises(Gate):
                         prks_app.run_role(role, ["--help"] if role != "admin" else ["bootstrap", "--help"])
 
+    def test_a_proven_compose_connection_pinned_to_its_bridge_address_reaches_the_role(self) -> None:
+        # The proof pins host=db to the address it reached; on a Compose bridge that is not loopback.
+        named = "postgresql://prks:pw@db:5432/prks_testing"
+        pinned = "host=db port=5432 hostaddr=172.18.0.5 user=prks password=pw dbname=prks_testing"
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PRKS_")}
+        env["PRKS_DATABASE_URL"] = named
+        for role, runner in (("migrate", "run_migrate"), ("worker", "run_worker")):
+            with self.subTest(role=role), tempfile.TemporaryDirectory() as root, \
+                    patch.dict(os.environ, env, clear=True), \
+                    patch("backend.runtime.dependency_check.ensure_runtime_or_exit"), \
+                    patch.object(prks_app, "refuse_source_checkout"), \
+                    patch.object(prks_app, "refuse_untested_database", return_value=pinned), \
+                    patch.object(prks_app, "configure_malware_scan"), \
+                    patch("logging.basicConfig"), \
+                    patch("backend.db.config.testing_owner_conninfo", return_value=None), \
+                    patch(f"backend.runtime.process_roles.{runner}", return_value=0) as run, \
+                    patch("backend.db.database.Database", side_effect=lambda config: config):
+                self.assertEqual(prks_app.run_role(role, ["--testing", "--storage-root", root]), 0)
+                self.assertEqual(os.environ["PRKS_DATABASE_URL"], named)
+                config = run.call_args.kwargs["open_database"](os.environ)
+                self.assertEqual(config.conninfo, pinned)
+        # An operator-supplied bridge address is still refused.
+        from backend.db.config import load_database_config
+        from backend.db.errors import DatabaseConfigError
+
+        with self.assertRaises(DatabaseConfigError) as refused:
+            load_database_config({"PRKS_DATABASE_URL": pinned}, role="worker")
+        self.assertEqual(refused.exception.reason, "tls_unverified")
+
     def test_migrate_without_a_database_url_exits_2(self) -> None:
         env = {k: v for k, v in os.environ.items() if not k.startswith("PRKS_")}
         proc = subprocess.run(
@@ -74,6 +105,99 @@ class SplitRoleTests(unittest.TestCase):
             self.assertNotIn("hidden-name", proc.stderr)
             self.assertEqual(os.listdir(root), [])
 
+
+class SourceCheckoutTests(unittest.TestCase):
+    """ASVS 13.4.1: ``serve``, ``worker`` and ``migrate`` refuse a Git checkout outside ``--testing``."""
+
+    REFUSAL = "refuses to run a Library from a Git checkout"
+
+    def tree(self, root: str, *, git: bool) -> str:
+        tree = os.path.join(root, "tree")
+        os.makedirs(tree)
+        if git:
+            os.mkdir(os.path.join(tree, ".git"))
+        app = os.path.join(tree, "prks_app.py")
+        open(app, "w", encoding="utf-8").close()
+        return app
+
+    def refused(self, app_file: str, *, testing: bool = False) -> bool:
+        with patch("sys.stderr", new_callable=io.StringIO) as err:
+            try:
+                prks_app.refuse_source_checkout(testing, app_file)
+            except SystemExit as exc:
+                self.assertEqual(exc.code, 2)
+                self.assertIn(self.REFUSAL, err.getvalue())
+                return True
+        return False
+
+    def test_a_checkout_is_refused_outside_testing(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            app = self.tree(root, git=True)
+            self.assertTrue(self.refused(app))
+            self.assertFalse(self.refused(app, testing=True))
+
+    def test_a_git_file_counts_as_a_checkout(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            app = self.tree(root, git=False)
+            with open(os.path.join(root, "tree", ".git"), "w", encoding="utf-8") as handle:
+                handle.write("gitdir: elsewhere\n")
+            self.assertTrue(self.refused(app))
+
+    def test_a_symlinked_launcher_does_not_hide_the_checkout(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            app = self.tree(root, git=True)
+            launcher = os.path.join(root, "bin")
+            os.mkdir(launcher)
+            os.symlink(app, os.path.join(launcher, "prks_app.py"))
+            self.assertTrue(self.refused(os.path.join(launcher, "prks_app.py")))
+
+    def test_a_release_tree_inside_another_repository_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            os.mkdir(os.path.join(root, ".git"))
+            self.assertFalse(self.refused(self.tree(root, git=False)))
+
+    def test_every_role_refuses_a_checkout_before_it_reads_its_configuration(self) -> None:
+        # The roles run outside --testing with no database setting: the
+        # checkout refusal comes first, and nothing else is reached.
+        with tempfile.TemporaryDirectory() as root:
+            checkout = install_tree(os.path.join(root, "checkout"))
+            (checkout / ".git").mkdir()
+            env = {k: v for k, v in os.environ.items() if not k.startswith("PRKS_")}
+            env.update(HOME=root, PRKS_LOG_FILE=os.path.join(root, "errors.log"))
+            for args in ((), ("worker",), ("migrate",)):
+                with self.subTest(args=args):
+                    proc = subprocess.run(
+                        [sys.executable, "prks_app.py", *args, "--storage-root", os.path.join(root, "library")],
+                        cwd=checkout, env=env, capture_output=True, text=True, timeout=120,
+                    )
+                    self.assertEqual(proc.returncode, 2, proc.stderr)
+                    self.assertIn(self.REFUSAL, proc.stderr)
+                    self.assertFalse(os.path.exists(os.path.join(root, "library")))
+
+    def test_the_launcher_is_the_only_way_to_start_a_role(self) -> None:
+        # A module that runs as a script would start outside the checkout refusal.
+        # admin has its own launcher route; the rest are confined children or reports.
+        entry_points = sorted(
+            os.path.relpath(os.path.join(folder, name), _ROOT)
+            for folder, _, names in os.walk(os.path.join(_ROOT, "backend"))
+            for name in names
+            if name.endswith(".py")
+            and '__name__ == "__main__"' in open(os.path.join(folder, name), encoding="utf-8").read()
+        )
+        self.assertEqual(entry_points, [
+            "backend/domain/identity/admin.py",
+            "backend/media/pdf_thumbnail.py",
+            "backend/media/person_image.py",
+            "backend/pdf/pdf_page_labels.py",
+            "backend/pdf/pdf_text.py",
+            "backend/runtime/config_reference.py",
+            "backend/runtime/restricted_process.py",
+        ])
+        self.assertEqual(
+            [name for name in ("worker", "migrate", "serve") if os.path.exists(
+                os.path.join(_ROOT, "backend", name, "__main__.py"))],
+            [],
+        )
 
 
 # What serve_identity reads to print the browser setup address (#612).

@@ -11,7 +11,7 @@ PRKS currently requires Python 3.14 or newer, the exact Python package versions 
 
 Use a project-local virtual environment. On distributions that enforce PEP 668, do not bypass the package manager with `sudo pip` or `--break-system-packages`.
 
-The database needs two roles: `prks_owner` owns it and applies the schema, and `prks`, a member of `prks_runtime`, runs the server. The README's [From source](https://github.com/Fooftilly/PRKS/blob/master/README.md#from-source) section has the SQL that creates them and the database. Then:
+The database needs two roles: `prks_owner` owns it and applies the schema, and `prks`, a member of `prks_runtime`, runs the server. The README's [From source](https://github.com/Fooftilly/PRKS/blob/master/README.md#from-source) section has the SQL that creates them and the database. Then, in the unpacked release archive (a Git checkout runs only with `--testing`):
 
 ```bash
 python3 -m venv .venv

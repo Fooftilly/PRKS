@@ -47,12 +47,11 @@ REVOKE CONNECT, TEMPORARY ON DATABASE prks FROM PUBLIC;
 GRANT CONNECT, TEMPORARY ON DATABASE prks TO prks;
 ```
 
-Then install PRKS, apply the schema as `prks_owner`, and start the server as `prks`:
+Then unpack the release archive `prks-<version>.tar.gz` ([`docs/releases.md`](docs/releases.md)), install PRKS, apply the schema as `prks_owner`, and start the server as `prks`:
 
 ```bash
 python3 -m venv .venv
 ./.venv/bin/python -m pip install -r requirements.txt
-./.venv/bin/python scripts/build_frontend.py   # Git checkout only; needs Node 24 and npm
 PRKS_DATABASE_URL='postgresql://prks_owner:<owner password>@127.0.0.1:5432/prks' \
   ./.venv/bin/python prks_app.py migrate --storage-root data
 export PRKS_DATABASE_URL='postgresql://prks:<password>@127.0.0.1:5432/prks'
@@ -61,7 +60,9 @@ export PRKS_DATABASE_URL='postgresql://prks:<password>@127.0.0.1:5432/prks'
 
 Run the `migrate` line again after each update that changes the schema: the server refuses to start while a schema file is pending, and it refuses the owner role.
 
-Git holds the frontend sources, not the built files. `scripts/build_frontend.py` builds them from the lockfiles (about a minute the first time) and checks the result; run it again after a pull. The release archive `prks-<version>.tar.gz` already holds them ([`docs/releases.md`](docs/releases.md)).
+A Git checkout runs only with `--testing`: `serve`, `worker` and `migrate` refuse to start from a directory that holds `.git`, because the PRKS process could read it. The release archive and the Docker image leave out `.git`.
+
+In a Git checkout for development, Git holds the frontend sources, not the built files. `./.venv/bin/python scripts/build_frontend.py` (needs Node 24 and npm) builds them from the lockfiles (about a minute the first time) and checks the result; run it again after a pull. The release archive already holds them.
 
 The venv needs pip for that second command. Some setups have none: `uv venv` and `python -m venv --without-pip` create venvs without it, and Arch Linux does not ship pip for its system Python. With [uv](https://docs.astral.sh/uv/) on `PATH`, use it instead:
 
@@ -148,12 +149,12 @@ cp .env.example .env   # then set UID/GID to `id -u`/`id -g`
 ```bash
 install -d -m 700 secrets/tls
 mkcert -install
-mkcert -cert-file secrets/tls/cert.pem -key-file secrets/tls/key.pem localhost 127.0.0.1
+mkcert -ecdsa -cert-file secrets/tls/cert.pem -key-file secrets/tls/key.pem localhost 127.0.0.1
 ```
 
 For other machines on your network, issue the certificate for the name they use. Behind an HTTPS reverse proxy instead, follow [HTTPS](docs/https.md) "Behind Caddy" and leave `secrets/tls/` empty.
 
-**Do not regenerate `secrets/db_password` or `secrets/db_owner_password` on an initialized volume:** changing a file does not change the role's password. Rotate a password with an authenticated `ALTER ROLE` and update the password file and its URL file together.
+**Do not regenerate `secrets/db_password` or `secrets/db_owner_password` on an initialized volume:** changing a file does not change the role's password. Rotate a password with `scripts/rotate-db-password` ([Configuration and Operations](docs/wiki/Configuration-and-Operations.md#rotating-secrets)): it changes the role and both files together.
 
 `secrets/db_admin_password` belongs to `postgres`, the database superuser, for your own maintenance only. On a new volume the `db` service creates two login roles without `SUPERUSER` or `BYPASSRLS`. `prks_owner` owns the `prks` database and its schema; only `migrate` connects as it. `prks` is a member of the `prks_runtime` group: it can read and write Library rows but owns nothing, so it cannot turn off row-level security, change policies or create objects outside the temporary schema of a restore run. `web` and `worker` connect as `prks` and refuse to start as a role that owns the database or the schema. Row-level security keeps each Library's rows apart only for such roles, so every service refuses a superuser. A volume created by a Compose file without `secrets/db_admin_password` has `prks` as its superuser, which PostgreSQL cannot demote: make a Library backup, then start on a new volume and a new data directory, set up, and restore the backup there ([Storage, Backup, and Restore](docs/wiki/Storage-Backup-and-Restore.md)).
 
