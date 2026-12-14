@@ -987,11 +987,17 @@ def _parser_problems(environ, args, *, log_file=True):
         malware_settings_from_env(environ)
     except MalwareScanConfigError as exc:
         found["malware"] = str(exc)
+    from backend.runtime import security_events
+
+    try:
+        security_events.check_settings(environ)
+    except ValueError as exc:
+        found["security_log"] = str(exc)
     return found, storage
 
 
 def attach_security_log(root):
-    """Write security events to the leased root's ``prks-security.log`` too."""
+    """Write security events to the paired root's ``prks-security.log`` too."""
     from backend.runtime import security_events
 
     security_events.attach_file(root)
@@ -1025,7 +1031,6 @@ def serve_identity(args, config, identity, http_settings):
         with startup_phase("startup_storage_open"):
             bound_root = open_storage(config, paired=True)
             refuse_sqlite_catalogue(library_database, bound_root)
-            attach_security_log(bound_root.root_real)
         port = args.port if args.port is not None else (8070 if args.testing else PORT)
         testing = config.mode == "testing"
         # The start check and bump under that shared lease; a first run waits
@@ -1042,6 +1047,8 @@ def serve_identity(args, config, identity, http_settings):
         )
         with startup_phase("startup_identity"), wait.watching():
             auth = start_identity(identity, bound_root, testing=testing, wait=wait)
+        # Only now is the root proven to be this database's (§11.1).
+        attach_security_log(bound_root.root_real)
         with startup_phase("startup_jobs"):
             jobs = start_jobs(auth)
         # Every later open stays beneath the root that was validated and leased,
@@ -1098,6 +1105,11 @@ if __name__ == "__main__":
         refuse_source_checkout(config.mode == "testing")
         from backend.runtime import security_events
 
+        try:
+            security_events.check_settings(os.environ)
+        except ValueError as exc:
+            print(f"PRKS cannot keep its security event log: {exc}", file=sys.stderr)
+            raise SystemExit(2) from None
         security_events.configure("web")
         from backend.web.settings import HttpServerSettings, HttpSettingsError
 

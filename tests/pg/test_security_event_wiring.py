@@ -72,6 +72,12 @@ class SecurityEventWiringTests(HttpAuthTestCase):
         found = self.taken("auth.sign_in")
         self.assertEqual([line["outcome"] for line in found], ["refused"])
         self.assertTrue(found[0]["reason"].startswith("throttled_"), found)
+        self.assertEqual(found[0].get("actor"), self.owner)
+        self.sign_in("Nobody")
+        self.events.lines.clear()
+        self.assertEqual(self.sign_in("Nobody").status, 429)
+        found = self.taken("auth.sign_in")
+        self.assertEqual([(line["outcome"], line.get("actor")) for line in found], [("refused", None)])
 
     def test_sign_out(self) -> None:
         cookies = self.session_cookie()
@@ -80,6 +86,14 @@ class SecurityEventWiringTests(HttpAuthTestCase):
         self.assert_one("auth.sign_out", outcome="success", actor=self.owner, library=self.lib)
         self.call("POST", "/api/logout", cookies=cookies)
         self.assertEqual(self.taken("auth.sign_out"), [])
+
+    def test_signing_out_of_an_expired_session_is_not_a_sign_out(self) -> None:
+        cookies = self.session_cookie()
+        self.run_sql("UPDATE prks.sessions SET expires_at = now() - interval '1 second'")
+        self.events.lines.clear()
+        self.assertEqual(self.call("POST", "/api/logout", cookies=cookies).status, 200)
+        self.assertEqual(self.taken("auth.sign_out"), [])
+        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.sessions WHERE revoked_at IS NULL")[0]["n"], 0)
 
     def test_password_change(self) -> None:
         cookies = self.session_cookie()
@@ -132,5 +146,5 @@ class SecurityEventWiringTests(HttpAuthTestCase):
         cookies = self.session_cookie()
         revoked = sessions.revoke_session(self.db, cookies["prks_session"])
         assert revoked is not None
-        self.assertEqual((revoked.user_id, revoked.library_id), (self.owner, self.lib))
+        self.assertEqual((revoked.user_id, revoked.library_id, revoked.live), (self.owner, self.lib, True))
         self.assertIsNone(sessions.revoke_session(self.db, cookies["prks_session"]))

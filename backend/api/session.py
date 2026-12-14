@@ -527,10 +527,10 @@ def _logout(auth: WebAuth, request: HttpRequest) -> Reply:
     presented = _read_cookie(auth, request, SESSION_COOKIE)
     if presented is not None:
         try:
-            revoked = sessions.revoke_session(auth.db, presented)
+            revoked = sessions.revoke_session(auth.db, presented, lifetime=auth.settings.lifetime)
         except DatabaseError:
             return _UNAVAILABLE
-        if revoked is not None:
+        if revoked is not None and revoked.live:
             security_events.record(Event.SIGN_OUT, SecurityOutcome.SUCCESS, actor=revoked.user_id,
                                    library=revoked.library_id)
     return Reply(200, {"signed_out": True}, (_cleared_session_cookie(auth, request),))

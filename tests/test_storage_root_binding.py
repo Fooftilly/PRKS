@@ -475,6 +475,8 @@ class TestPlacement(RootTestCase):
             config_file,
             config_file + ".lock",
             os.path.join(cfg_dir, ".", "config.json"),
+            os.path.join(root, root_marker.SECURITY_LOG_NAME),
+            os.path.join(root, root_marker.SECURITY_LOG_NAME + ".2026-01-01"),
         )
         for log_file in aliases:
             with self.subTest(log_file=log_file):
@@ -1295,6 +1297,9 @@ class TestProcessEntry(RootTestCase):
         order = [
             serve.index("open_storage(config"),
             serve.index("refuse_sqlite_catalogue(library_database, bound_root)"),
+            # The security log joins the root only once the start check paired it.
+            serve.index("start_identity(identity, bound_root"),
+            serve.index("attach_security_log(bound_root.root_real)"),
             serve.index("bound_root.anchor(config)"),
             serve.index("bind_storage(config, library_database=library_database)"),
             # The source report needs logging configured, or INFO is dropped.

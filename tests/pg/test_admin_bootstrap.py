@@ -131,6 +131,21 @@ class AdminBootstrapTests(RootPairingTestCase):
             lines = [json.loads(line) for line in handle]
         self.assertEqual([(line["event"], line["outcome"]) for line in lines], [("setup.complete", "success")])
 
+    def test_a_setup_refused_by_another_instances_root_leaves_its_security_log_alone(self) -> None:
+        other_name, other_root = self.database("other"), self.new_root("other")
+        self.bootstrap(other_name, other_root)
+        security_events.detach()
+        log = os.path.join(other_root, security_events.FILE_NAME)
+        os.remove(log)
+        issued = self.run_cli("issue-token", "--root", self.root)
+        self.assertEqual(issued.code, 0, issued.err)
+        self.secrets.append(bootstrap_tokens.read_token_file(self.token_file).reveal())
+        env = dict(self.env, PRKS_BOOTSTRAP_TOKEN_FILE=self.token_file)
+        done = self.run_cli("complete", "--root", other_root, "--login", "owner", "--testing",
+                            "--password-file", self.password_file, env=env)
+        self.assertEqual(done.code, admin.EXIT_REFUSED, done.err)
+        self.assertFalse(os.path.lexists(log))
+
     def test_headless_install_issues_to_the_config_file_then_completes(self) -> None:
         issued = self.run_cli("issue-token", "--root", self.root)
         self.assertEqual(issued.code, 0, issued.err)

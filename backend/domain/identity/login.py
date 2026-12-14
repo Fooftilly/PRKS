@@ -285,6 +285,15 @@ def _account(db: Database, login_key: str) -> Optional[_Account]:
     return _Account(row["id"], row["password_hash"], row["disabled"], tuple(row["libraries"]))
 
 
+def _throttled_account(db: Database, login_key: str) -> Optional[str]:
+    """The account a throttled attempt named, for the security record only; the answer never depends on it."""
+    try:
+        account = _account(db, login_key)
+    except DatabaseError:
+        return None
+    return None if account is None else account.user_id
+
+
 def _library_of(tx: Transaction, user_id: str, library_id: Optional[str]) -> Optional[str]:
     """The Library to sign in to: ``library_id`` if a member, else the only membership."""
     with enter_instance_scope(tx, InstanceScope.SESSION):
@@ -492,7 +501,7 @@ def _attempt(
     try:
         gate = _gate(db, login_key, client, device_cookie, limits or LoginLimits())
         if isinstance(gate, LoginResult):
-            return gate, None
+            return gate, _throttled_account(db, login_key)
         account = _account(db, login_key)
     except DatabaseError:
         return LoginResult(LoginOutcome.UNAVAILABLE), None

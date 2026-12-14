@@ -166,7 +166,7 @@ Persistent log: `<storage>/prks-errors.log`. Default persistent threshold is **E
 
 Times are UTC (`2026-12-14T08:30:01Z`).
 
-Security events (sign-in, sign-out, password and session changes, refused access, operator commands, setup) are JSON lines in `<storage>/prks-security.log` and on stderr. The file is owner-only, rotates at midnight UTC and keeps `PRKS_SECURITY_LOG_RETENTION_DAYS` days (default 90). Log levels do not filter them. Fields, events and collection: [security events](https://github.com/Fooftilly/PRKS/blob/master/docs/security-events.md).
+Security events (sign-in, sign-out, password and session changes, refused access, operator commands, setup) are JSON lines in `<storage>/prks-security.log` and on stderr. The file is owner-only, rotates at midnight UTC and keeps `PRKS_SECURITY_LOG_RETENTION_DAYS` days (default 90) within `PRKS_SECURITY_LOG_MAX_BYTES` (default 1 GiB, an equal share per day; a full day continues on stderr only). Log levels do not filter them. Fields, events and collection: [security events](https://github.com/Fooftilly/PRKS/blob/master/docs/security-events.md).
 
 PRKS logs describe operations and failures, not the contents of the research library. Increasing `PRKS_LOG_LEVEL` or `PRKS_LOG_FILE_LEVEL` (including `DEBUG`) changes volume, not privacy policy.
 

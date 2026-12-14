@@ -4,8 +4,12 @@ Each event is one JSON line on the ``prks.security`` logger: UTC time, the
 event name, its outcome, a fixed reason code and opaque ids. A caller can
 pass nothing else, so research content, credentials, URLs, paths and client
 addresses cannot reach it. Events go to stderr from process start, and to
-the owner-only ``prks-security.log`` in the storage root once the root is
-open. The log level settings do not filter them.
+the owner-only ``prks-security.log`` in the storage root once the process
+has proven the root belongs to its database. The log level settings do not
+filter them. The file keeps ``PRKS_SECURITY_LOG_RETENTION_DAYS`` daily copies
+within ``PRKS_SECURITY_LOG_MAX_BYTES``: each day gets an equal share, and a
+day that fills its share ends with one ``log.capacity`` line while its
+later events still reach stderr.
 
 A caller records an outcome after the decision that owns it is final: after
 the commit that applied a change, or after the refusal was decided.
@@ -19,20 +23,28 @@ import contextvars
 import json
 import logging
 import os
+import stat
 import sys
 import threading
 from datetime import datetime, timezone
 from enum import Enum
+from logging.handlers import TimedRotatingFileHandler
 from typing import Mapping, Optional
 
 from backend.runtime.log_config import OwnerOnlyTimedRotatingFileHandler, chmod_owner_only
 from backend.runtime.log_safety import safe_log_id, safe_log_label
+from backend.storage.root_marker import SECURITY_LOG_NAME as FILE_NAME
 
 LOGGER_NAME = "prks.security"
-FILE_NAME = "prks-security.log"
 ENV_RETENTION_DAYS = "PRKS_SECURITY_LOG_RETENTION_DAYS"
 DEFAULT_RETENTION_DAYS = 90
 MAX_RETENTION_DAYS = 3650
+ENV_MAX_BYTES = "PRKS_SECURITY_LOG_MAX_BYTES"
+DEFAULT_MAX_BYTES = 1 << 30
+MIN_DAILY_BYTES = 1 << 20
+MAX_MAX_BYTES = 1 << 40
+# Room kept in each day's share for the line that says the share is full.
+_CAPACITY_RESERVE = 1024
 
 _LOGGER = logging.getLogger(LOGGER_NAME)
 _ERRORS = logging.getLogger("prks.security_events")
@@ -46,6 +58,7 @@ class _State:
     file: Optional[logging.Handler] = None
     file_path: Optional[str] = None
     write_failed = False
+    full_reported = False
 
 
 _STATE = _State()
@@ -62,6 +75,7 @@ class Event(Enum):
     SETUP_TOKEN_ISSUE = "setup.token_issue"
     SETUP_COMPLETE = "setup.complete"
     SETUP_CHOOSE_FOLDER = "setup.choose_folder"
+    LOG_CAPACITY = "log.capacity"
 
 
 class Outcome(Enum):
@@ -79,12 +93,43 @@ def retention_days(environ: Mapping[str, str]) -> int:
     return int(raw)
 
 
+def max_bytes(environ: Mapping[str, str], days: int) -> int:
+    raw = (environ.get(ENV_MAX_BYTES) or "").strip()
+    if not raw:
+        value = DEFAULT_MAX_BYTES
+    elif raw.isascii() and raw.isdigit() and int(raw) <= MAX_MAX_BYTES:
+        value = int(raw)
+    else:
+        raise ValueError(f"{ENV_MAX_BYTES} must be a whole number of bytes up to {MAX_MAX_BYTES}.")
+    if value // (days + 1) < MIN_DAILY_BYTES:
+        raise ValueError(
+            f"{ENV_MAX_BYTES} must give each of the {ENV_RETENTION_DAYS} days and today at least "
+            f"{MIN_DAILY_BYTES} bytes."
+        )
+    return value
+
+
+def check_settings(environ: Mapping[str, str]) -> None:
+    """Raise ``ValueError`` with the fix when the retention settings are invalid."""
+    max_bytes(environ, retention_days(environ))
+
+
+# CRITICAL, the highest level PRKS_LOG_LEVEL accepts: no log level setting hides
+# that the security record is incomplete.
 def _write_failed() -> None:
     with _LOCK:
         first = not _STATE.write_failed
         _STATE.write_failed = True
     if first:
-        _ERRORS.error("security_event_not_recorded")
+        _ERRORS.critical("security_event_not_recorded")
+
+
+def _file_full() -> None:
+    with _LOCK:
+        first = not _STATE.full_reported
+        _STATE.full_reported = True
+    if first:
+        _ERRORS.critical("security_event_log_full")
 
 
 class _Line(logging.Formatter):
@@ -98,6 +143,65 @@ class _StderrHandler(logging.StreamHandler):
 
 
 class _FileHandler(OwnerOnlyTimedRotatingFileHandler):
+    """The owner-only daily file, opened only as a regular file with one name and capped per day."""
+
+    def __init__(self, path: str, *, days: int, budget: int) -> None:
+        self.daily_bytes = budget // (days + 1)
+        # Not OwnerOnlyTimedRotatingFileHandler.__init__: it resolves a symlink,
+        # and this file is never opened through one.
+        TimedRotatingFileHandler.__init__(
+            self, path, when="midnight", interval=1, utc=True, backupCount=days, encoding="utf-8"
+        )
+
+    def _open(self):  # type: ignore[no-untyped-def]
+        if os.name != "posix":
+            return super()._open()
+        # O_NONBLOCK: a FIFO without a reader fails at once instead of blocking.
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+        fd = os.open(self.baseFilename, flags, 0o600)
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+                raise OSError("the security event log is not a regular file with one name")
+            os.set_blocking(fd, True)
+            stream = os.fdopen(fd, "a", encoding=self.encoding, errors=getattr(self, "errors", None))
+        except Exception:
+            os.close(fd)
+            raise
+        chmod_owner_only(self.baseFilename)
+        return stream
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            self._reopen_if_moved()
+            if self.shouldRollover(record):
+                self.doRollover()
+                with _LOCK:
+                    _STATE.full_reported = False
+            if self.stream is None:
+                self.stream = self._open()
+            size = os.fstat(self.stream.fileno()).st_size
+            text = self.format(record) + self.terminator
+        except Exception:
+            self.handleError(record)
+            return
+        limit = self.daily_bytes - _CAPACITY_RESERVE
+        if size + len(text) > limit:
+            if size <= limit:
+                full = line(Event.LOG_CAPACITY, Outcome.FAILURE, reason="daily_share_full") + self.terminator
+                self._write(full, record)
+            _file_full()
+            return
+        self._write(text, record)
+
+    def _write(self, text: str, record: logging.LogRecord) -> None:
+        try:
+            assert self.stream is not None
+            self.stream.write(text)
+            self.flush()
+        except Exception:
+            self.handleError(record)
+
     def handleError(self, record: logging.LogRecord) -> None:
         _write_failed()
 
@@ -126,6 +230,7 @@ def attach_file(root: str, environ: Mapping[str, str] = os.environ) -> bool:
     """
     path = os.path.join(root, FILE_NAME)
     days = retention_days(environ)
+    budget = max_bytes(environ, days)
     with _LOCK:
         if _STATE.file_path == path:
             return True
@@ -135,7 +240,7 @@ def attach_file(root: str, environ: Mapping[str, str] = os.environ) -> bool:
             _STATE.file = None
             _STATE.file_path = None
         try:
-            handler = _FileHandler(path, when="midnight", interval=1, utc=True, backupCount=days, encoding="utf-8")
+            handler = _FileHandler(path, days=days, budget=budget)
         except OSError:
             handler = None
         else:
@@ -161,6 +266,7 @@ def detach() -> None:
         _STATE.file_path = None
         _STATE.process = "unknown"
         _STATE.write_failed = False
+        _STATE.full_reported = False
 
 
 def begin_request(request_id: str) -> None:

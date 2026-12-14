@@ -8,7 +8,7 @@ logs and the contract for security events (ASVS 16.1.1).
 
 | Store | Written by | Content | Where | Access | Retention |
 | --- | --- | --- | --- | --- | --- |
-| Security events | `serve`, `admin` | One JSON line per event (below) | stderr, and `<data root>/prks-security.log` once the root is open | File mode 0600, the PRKS user only | One file per UTC day; `PRKS_SECURITY_LOG_RETENTION_DAYS` copies (default 90, 1 to 3650) |
+| Security events | `serve`, `admin` | One JSON line per event (below) | stderr, and `<data root>/prks-security.log` once the process has proven the root belongs to its database | File mode 0600, the PRKS user only; a regular file with one name | One file per UTC day; `PRKS_SECURITY_LOG_RETENTION_DAYS` copies (default 90, 1 to 3650), all within `PRKS_SECURITY_LOG_MAX_BYTES` (below) |
 | Error log | `serve` | Metadata-only `key=value` lines from `ERROR` up (`PRKS_LOG_FILE_LEVEL`) | `PRKS_LOG_FILE`, default `<data root>/prks-errors.log` | File mode 0600 | One file per day; `PRKS_LOG_RETENTION_DAYS` copies (default 7) |
 | Process log | every role | Metadata-only lines from `PRKS_LOG_LEVEL` up | stderr | The operator's process supervisor | The supervisor's |
 | Diagnostics | `serve` | Aggregate request timings (Settings, Diagnostics) | Memory only | Library owner | Until restart or reset |
@@ -34,8 +34,8 @@ client addresses, passwords, tokens or exception text
 | `outcome` | yes | `success`; `failure` (attempted, did not succeed); `refused` (a control refused it before it ran) |
 | `process` | yes | `web` or `admin` |
 | `reason` | no | A fixed code, such as `invalid_credentials` or `forbidden` |
-| `actor` | no | The account id that acted. Absent for an unknown login name and for operator commands |
-| `target` | no | The account id an operator command acted on |
+| `actor` | no | The account id that acted, or that a sign-in named (also when it was throttled). Absent for an unknown login name and for operator commands |
+| `target` | no | The account id an operator command acted on. Absent for `end-sessions --all` |
 | `library` | no | The Library id of the session |
 | `request_id` | no | The HTTP request id; the same id is in the process log and in error answers |
 
@@ -48,22 +48,44 @@ A value that fails it is written as `invalid` (ids) or left out
 | Event | Recorded by | Outcomes and reasons |
 | --- | --- | --- |
 | `auth.sign_in` | `login.login` | `success`; `failure` with the login outcome (`invalid_credentials`, `stored_hash_invalid`, `no_library`, `device_replaced`, `unavailable`); `refused` with `throttled_acct`, `throttled_ip` or `throttled_dev` |
-| `auth.sign_out` | `POST /api/logout` | `success` when a live session ended |
+| `auth.sign_out` | `POST /api/logout` | `success` when a live session ended. Signing out of an expired or disabled account's session revokes it and records nothing |
 | `auth.password_change` | `credentials.change_password` | `success`; `failure` (`current_password_invalid`, `not_authenticated`, `password_changed`, `unavailable`); `refused` (the policy code, or `too_many_attempts`) |
 | `auth.password_reset` | `credentials.reset_password` (`admin reset-password`) | `success` with `target`; `failure` (`no_account`); `refused` (the policy code) |
-| `auth.sessions_end` | `credentials.end_own_sessions`, `admin end-sessions` | `success`; `failure`; `refused` (`too_many_attempts`) |
-| `auth.login_unlock` | `admin unlock-login` | `success` (`cleared` or `not_set`); `failure` (`no_account`) |
+| `auth.sessions_end` | `credentials.end_own_sessions`, `admin end-sessions` | `success` (`one_account` with `target`, or `all_accounts` for the operator command); `failure`; `refused` (`too_many_attempts`) |
+| `auth.login_unlock` | `admin unlock-login` | `success` (`cleared` or `not_set`) with `target`; `failure` (`no_account`) |
 | `access.refused` | request admission | `refused` with `forbidden` or `not_authenticated`, for a request that holds a session. Epoch and maintenance answers are not events. A request without a session is a sign-in matter, not an event |
 | `setup.token_issue` | `bootstrap_tokens.issue_token` | `success`; `refused` with the setup refusal code |
 | `setup.complete` | `root_pairing.bootstrap`; browser setup (`web_setup`) for a refused token or too many attempts | `success` with the owner as `actor`; `refused` with the setup refusal code or `too_many_attempts` |
 | `setup.choose_folder` | Browser setup (`web_setup`), choosing the Library folder | `refused` with the token refusal code or `too_many_attempts` |
+| `log.capacity` | The security log file | `failure` with `daily_share_full`: the last line of a day whose share is full |
 
 A caller records an outcome after the decision that owns it is final:
 after the commit that applied a change, or after the refusal was
 decided. Recording never raises. A failed write is reported once on the
-error log (`security_event_not_recorded`), and the operation goes on.
-A `prks-security.log` that cannot be opened is reported the same way:
-the process starts, and its events still go to stderr.
+error log (`security_event_not_recorded`) at `CRITICAL`, so no
+`PRKS_LOG_LEVEL` hides it, and the operation goes on. A
+`prks-security.log` that cannot be opened is reported the same way: the
+process starts, and its events still go to stderr. PRKS opens the file
+only as a regular file with one name: a symlink, a hard link, a FIFO or a
+directory at that name is refused. `PRKS_LOG_FILE` cannot name the
+security log or one of its copies.
+
+Events go to the file only after the start check (or setup) proved that
+the data root belongs to the process's database. A refused start against
+another instance's root writes to stderr only, so it never touches that
+instance's security log.
+
+## Storage budget
+
+`PRKS_SECURITY_LOG_MAX_BYTES` (default 1 GiB) bounds the file and its
+copies. Each retained day and today get an equal share (the budget
+divided by `PRKS_SECURITY_LOG_RETENTION_DAYS` + 1), which must be at
+least 1 MiB; PRKS refuses to start otherwise. When a day's file reaches
+its share, PRKS writes one `log.capacity` line, reports
+`security_event_log_full` once at `CRITICAL` on the error log, and sends
+that day's later events to stderr only. No event is deleted to make room,
+and the next day starts a new file. A collector that reads stderr keeps
+every event.
 
 ## Collecting events
 

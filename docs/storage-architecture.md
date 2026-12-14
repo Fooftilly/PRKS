@@ -216,7 +216,7 @@ artifact inside a canonical namespace directory.
 ├── remote-images/            canonical             namespace remote-images
 ├── thumbs/                   derived
 ├── prks-errors.log*          operational log       may be outside via PRKS_LOG_FILE
-├── prks-security.log*        security event log    owner-only; rotated daily, PRKS_SECURITY_LOG_RETENTION_DAYS
+├── prks-security.log*        security event log    owner-only; rotated daily, PRKS_SECURITY_LOG_RETENTION_DAYS, PRKS_SECURITY_LOG_MAX_BYTES
 └── .prks-maintenance/        staging + journals    restore-staging/, rollback/, backup/, restore-journal.json,
                                                      relocation/ (NEW, Phase E)
 ```

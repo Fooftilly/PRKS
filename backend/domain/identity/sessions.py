@@ -93,6 +93,7 @@ class NewSession:
 class RevokedSession:
     user_id: str
     library_id: str
+    live: bool
 
 
 @dataclass(frozen=True)
@@ -256,21 +257,35 @@ def apply_lifetime(db: Database, lifetime: SessionLifetime) -> int:
     return db.command(run)
 
 
-def revoke_session(db: Database, cookie: object) -> Optional[RevokedSession]:
-    """Sign out: revoke the session a cookie value names. ``None`` unless a live one was revoked."""
+def revoke_session(
+    db: Database, cookie: object, *, lifetime: SessionLifetime = DEFAULT_LIFETIME
+) -> Optional[RevokedSession]:
+    """Sign out: revoke the session a cookie value names. ``None`` when no unrevoked row has it.
+
+    A past-deadline row is revoked too, so it cannot come back under a later,
+    longer limit; ``live`` tells the caller whether a usable session ended.
+    """
     token = SessionToken.parse(cookie)
     if token is None:
         return None
-    def run(tx: Transaction) -> Any:
-        with enter_instance_scope(tx, InstanceScope.SESSION):
-            return tx.execute(
-                "UPDATE prks.sessions SET revoked_at = now() "
-                "WHERE token_sha256 = %s AND revoked_at IS NULL RETURNING user_id, library_id",
-                (token.digest,),
-            ).fetchone()
 
-    row = db.command(run)
-    return None if row is None else RevokedSession(row["user_id"], row["library_id"])
+    def run(tx: Transaction) -> Optional[RevokedSession]:
+        with enter_instance_scope(tx, InstanceScope.SESSION):
+            row = tx.execute(
+                "SELECT s.id, s.user_id, s.library_id, s.deadline, u.disabled_at IS NULL AS enabled"
+                f" FROM (SELECT id, user_id, library_id, {DEADLINE_SQL} AS deadline FROM prks.sessions"
+                "        WHERE token_sha256 = %(digest)s AND revoked_at IS NULL FOR NO KEY UPDATE) AS s"
+                " JOIN prks.users u ON u.id = s.user_id",
+                {"digest": token.digest, **limit_params(lifetime)},
+            ).fetchone()
+            if row is None:
+                return None
+            # A separate statement, so the clock is read after the lock wait.
+            live = tx.execute("SELECT %s > clock_timestamp() AS live", (row["deadline"],)).fetchone()
+            tx.execute("UPDATE prks.sessions SET revoked_at = now() WHERE id = %s", (row["id"],))
+        return RevokedSession(row["user_id"], row["library_id"], bool(live and live["live"] and row["enabled"]))
+
+    return db.command(run)
 
 
 def revoke_user_sessions(tx: Transaction, user_id: str) -> int:
@@ -336,14 +351,21 @@ def lock_unrevoked_sessions(tx: Transaction, user_id: Optional[str]) -> None:
             )
 
 
-def end_sessions(db: Database, login_name: Optional[str]) -> Optional[int]:
+@dataclass(frozen=True)
+class EndedSessions:
+    """What ``end_sessions`` did: the account (``None`` for all) and the live sessions it ended."""
+
+    user_id: Optional[str]
+    count: int
+
+
+def end_sessions(db: Database, login_name: Optional[str]) -> Optional[EndedSessions]:
     """Revoke the live sessions of one account, or of all with ``None`` (``prks admin end-sessions``).
 
-    Returns ``None`` when no account has that login, otherwise the number of
-    sessions it ended.
+    Returns ``None`` when no account has that login.
     """
 
-    def run(tx: Transaction) -> Optional[int]:
+    def run(tx: Transaction) -> Optional[EndedSessions]:
         user_id = None
         if login_name is not None:
             user = tx.execute(
@@ -362,7 +384,7 @@ def end_sessions(db: Database, login_name: Optional[str]) -> Optional[int]:
                 " SELECT count(*) FILTER (WHERE expires_at > clock_timestamp()) AS n FROM ended",
                 {"user": user_id},
             ).fetchone()
-        return int(row["n"]) if row else 0
+        return EndedSessions(user_id, int(row["n"]) if row else 0)
 
     return db.command(run)
 

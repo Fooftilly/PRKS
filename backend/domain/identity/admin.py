@@ -486,7 +486,6 @@ def _complete(args: argparse.Namespace, environ: Mapping[str, str], db: Database
         # claim (storage-architecture §8.1). The root is named explicitly here,
         # so it need not be the one the bootstrap file selects.
         env = {**environ, "PRKS_TESTING": "1"} if args.testing else environ
-        security_events.attach_file(root, environ)
         with selection_fence(env, root, require_selected=False):
             result = root_pairing.bootstrap(
                 db, owner, token=token, root=root, lease=lease, testing=bool(args.testing)
@@ -582,14 +581,21 @@ def _unlock_login(args: argparse.Namespace, db: Database, io: _Io) -> int:
     except UnsupportedTextError:  # no stored login holds such text
         io.refuse("No account has that login.")
         return EXIT_REFUSED
-    unlocked: list[Optional[bool]] = []
+    unlocked: list[Optional[login_limiter.Unlocked]] = []
 
     def unlock() -> int:
         try:
-            unlocked.append(login_limiter.unlock_account(db, args.login))
+            result = login_limiter.unlock_account(db, args.login)
         except DatabaseError:
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
+        # Recorded while the root lease still holds the log's root.
+        if result is None:
+            security_events.record(Event.LOGIN_UNLOCK, Outcome.FAILURE, reason="no_account")
+        else:
+            security_events.record(Event.LOGIN_UNLOCK, Outcome.SUCCESS,
+                                   reason="cleared" if result.cleared else "not_set", target=result.user_id)
+        unlocked.append(result)
         return EXIT_OK
 
     try:
@@ -603,11 +609,9 @@ def _unlock_login(args: argparse.Namespace, db: Database, io: _Io) -> int:
     if code != EXIT_OK:
         return code
     if unlocked[0] is None:
-        security_events.record(Event.LOGIN_UNLOCK, Outcome.FAILURE, reason="no_account")
         io.refuse("No account has that login.")
         return EXIT_REFUSED
-    security_events.record(Event.LOGIN_UNLOCK, Outcome.SUCCESS, reason="cleared" if unlocked[0] else "not_set")
-    if unlocked[0]:
+    if unlocked[0].cleared:
         io.say("Cleared the account-wide login limit.")
     else:
         io.say("The account-wide login limit was not set; nothing to clear.")
@@ -656,14 +660,22 @@ def _end_sessions(args: argparse.Namespace, db: Database, io: _Io) -> int:
         except UnsupportedTextError:  # no stored login holds such text
             io.refuse("No account has that login.")
             return EXIT_REFUSED
-    ended: list[Optional[int]] = []
+    ended: list[Optional[sessions.EndedSessions]] = []
 
     def end() -> int:
         try:
-            ended.append(sessions.end_sessions(db, login_name))
+            result = sessions.end_sessions(db, login_name)
         except DatabaseError:
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
+        # Recorded while the root lease still holds the log's root.
+        if result is None:
+            security_events.record(Event.SESSIONS_END, Outcome.FAILURE, reason="no_account")
+        else:
+            security_events.record(Event.SESSIONS_END, Outcome.SUCCESS,
+                                   reason="one_account" if result.user_id else "all_accounts",
+                                   target=result.user_id)
+        ended.append(result)
         return EXIT_OK
 
     try:
@@ -677,11 +689,9 @@ def _end_sessions(args: argparse.Namespace, db: Database, io: _Io) -> int:
     if code != EXIT_OK:
         return code
     if ended[0] is None:
-        security_events.record(Event.SESSIONS_END, Outcome.FAILURE, reason="no_account")
         io.refuse("No account has that login.")
         return EXIT_REFUSED
-    security_events.record(Event.SESSIONS_END, Outcome.SUCCESS, reason="all_accounts" if args.all else "one_account")
-    io.say(f"Signed out {_sessions(ended[0])}.")
+    io.say(f"Signed out {_sessions(ended[0].count)}.")
     return EXIT_OK
 
 
@@ -891,6 +901,11 @@ def main(
     except SystemExit as exc:
         return EXIT_USAGE if exc.code else EXIT_OK
     io.command = args.command
+    try:
+        security_events.check_settings(env)
+    except ValueError as exc:
+        io.refuse(str(exc))
+        return EXIT_USAGE
     try:
         db = open_database(env)
     except DatabaseConfigError as exc:

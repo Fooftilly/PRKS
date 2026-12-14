@@ -480,6 +480,8 @@ def bootstrap(
     except RootPairingRefused as exc:
         security_events.record(Event.SETUP_COMPLETE, Outcome.REFUSED, reason=exc.reason)
         raise
+    # The root is now this database's: from here on its own events go to its file.
+    security_events.attach_file(root)
     if result.created:
         security_events.record(Event.SETUP_COMPLETE, Outcome.SUCCESS, actor=result.user_id, library=result.library_id)
     return result

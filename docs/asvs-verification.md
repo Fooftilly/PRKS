@@ -561,7 +561,7 @@ added; reassess them then.
 | 16.3.3 | 2 | Partial | Throttled sign-ins and re-authentications are `refused` events. Body and Host refusals logged as process lines | Origin and Host refusals as security events | #1787 |
 | 16.3.4 | 2 | Partial | Unhandled errors logged by type and route | Security control failures (TLS to providers, RLS refusal) as events | #1787 |
 | 16.4.1 | 2 | Verified | Labels restricted to `[A-Za-z0-9_-]`. `tests/test_logging_privacy.py` | | |
-| 16.4.2 | 2 | Partial | Log file mode 0600 (`log_config.py`) | Integrity and access policy | #1787 |
+| 16.4.2 | 2 | Partial | Log file mode 0600 (`log_config.py`). The security log opens only as a regular file with one name (no symlink, hard link or FIFO), joins a root only after the start check paired it, and `PRKS_LOG_FILE` cannot name it (`tests/test_security_events.py` `DestinationTests`, `tests/pg/test_admin_bootstrap.py`, `tests/test_storage_root_binding.py`) | Integrity and access policy | #1787 |
 | 16.4.3 | 2 | Missing | No forwarding | Operator-configured forwarding | #1787 |
 | 16.5.1 | 2 | Verified | Fixed error bodies with request id. `tests/pg/test_http_route_failures.py` | | |
 | 16.5.2 | 2 | Verified | Provider and image fetch failures answer 404 or an empty lookup; the database being down answers 503 | | |

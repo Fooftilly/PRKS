@@ -59,6 +59,8 @@ from backend.storage.file_lock import (
 )
 
 MARKER_FILENAME = "prks-root.json"
+# The security event log and its dated archives (``<name>.YYYY-MM-DD``).
+SECURITY_LOG_NAME = "prks-security.log"
 # Where a root's single-process lease lives (§12). Defined here, beside the
 # marker, because only that lease's holder may write the marker.
 MAINTENANCE_DIRNAME = ".prks-maintenance"

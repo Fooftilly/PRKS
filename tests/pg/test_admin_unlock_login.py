@@ -7,7 +7,10 @@ bound data root first, and refuses a database that is not paired with it.
 from __future__ import annotations
 
 import io
+import json
+import os
 import threading
+from unittest import mock
 from typing import Any, Optional
 
 import psycopg
@@ -18,6 +21,7 @@ from backend.db.errors import DatabaseConfigError, DatabaseUnavailableError
 from backend.domain.identity import admin, login_limiter
 from backend.domain.identity.login_limiter import LoginLimits
 from backend.domain.identity.root_pairing import OwnerSpec
+from backend.runtime import security_events
 from tests.pg.harness import fetch_one
 from tests.pg.test_root_pairing import OWNER, RootPairingTestCase
 
@@ -115,6 +119,43 @@ class UnlockLoginTests(RootPairingTestCase):
         code, _out, err = self.run_cli("Straße Owner", root=other_root)
         self.assert_refused_unchanged(code, err, self.name)
         self.assertEqual(self.marker_bytes(other_root), before)
+
+    def test_the_unlock_is_recorded_in_this_root_only_with_its_account(self) -> None:
+        _other_name, other_root = self.paired("other")
+        security_events.detach()
+        self.addCleanup(security_events.detach)
+        for root in (self.root, other_root):
+            os.remove(os.path.join(root, security_events.FILE_NAME))
+        code, _out, err = self.run_cli("Straße Owner", root=other_root)
+        self.assert_refused_unchanged(code, err, self.name)
+        self.assertFalse(os.path.lexists(os.path.join(other_root, security_events.FILE_NAME)))
+        code, _out, err = self.run_cli("Straße Owner")
+        self.assertEqual((code, err), (admin.EXIT_OK, ""))
+        with open(os.path.join(self.root, security_events.FILE_NAME), encoding="utf-8") as handle:
+            lines = [json.loads(line) for line in handle]
+        with psycopg.connect(self.harness.conninfo(self.name)) as conn:
+            owner_id = str(fetch_one(conn.execute("SELECT id FROM prks.users"))[0])
+        self.assertEqual([(line["event"], line["reason"], line["target"]) for line in lines],
+                         [("auth.login_unlock", "cleared", owner_id)])
+        self.assertNotIn("Owner", json.dumps(lines))
+
+    def test_the_event_is_recorded_before_the_root_lease_is_released(self) -> None:
+        order: list[str] = []
+        acquire = admin.acquire_shared_root_lease
+
+        def acquire_noting_release(*args: Any, **kwargs: Any) -> Any:
+            lease = acquire(*args, **kwargs)
+            release = lease.release
+            lease.release = lambda: (order.append("release"), release())[1]
+            return lease
+
+        record = security_events.record
+        with mock.patch.object(admin, "acquire_shared_root_lease", acquire_noting_release), \
+                mock.patch.object(security_events, "record",
+                                  lambda *a, **k: (order.append("record"), record(*a, **k))):
+            code, _out, err = self.run_cli("Straße Owner")
+        self.assertEqual((code, err), (admin.EXIT_OK, ""))
+        self.assertEqual(order, ["record", "release"])
 
     def test_a_stale_copy_of_the_database_is_refused(self) -> None:
         stale = self.copy_of(self.name)  # taken before the next start
