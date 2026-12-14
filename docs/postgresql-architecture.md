@@ -246,8 +246,10 @@ are specific:
   account; under the runner's lock and before the first write, the runner's
   own session proves again that it and the runtime role reach the one
   testing database, as roles the start accepts, and `--reset-db` does the
-  same in its drop transaction). `serve` and `worker` connect as a runtime role and only verify
-  the schema (§9.4). The runner opens its own dedicated connection,
+  same in its drop transaction; the start after a reset serves the
+  database that the reset emptied). `serve` and `worker` connect as a runtime role and only verify
+  the schema (§9.4). The worker embedded in `serve` connects with the web
+  pool's connection string and its own pool settings. The runner opens its own dedicated connection,
   never a pooled one, takes `pg_advisory_lock` on a fixed key, and closes
   that connection on every success and failure path, which releases the
   lock (session-level advisory locks outlive the per-file commits). It
@@ -1458,15 +1460,16 @@ authenticated owner of a `ready` instance (§11.4).
     and `DELETE` on the tables, sequence usage and only `SELECT` on
     `prks.schema_migrations` (`850_runtime_privileges.sql`). Without
     ownership the runtime role cannot turn off or alter row-level security,
-    change a policy, run DDL or write the migration ledger
-    (`tests/pg/test_runtime_privileges.py`). `CONNECT` and `TEMPORARY` on
+    change a policy, run DDL in the `prks` schemas or write the migration
+    ledger (`tests/pg/test_runtime_privileges.py`). `CONNECT` and `TEMPORARY` on
     the database are revoked from `PUBLIC` and granted to the runtime login.
   - Restore stages rows in a `restore_<run>` schema per run. The runtime
     role cannot create schemas, so two `SECURITY DEFINER` functions owned by
     the schema owner, `prks.create_restore_staging(run)` and
     `prks.drop_restore_staging(run)`, create and drop exactly that schema
-    with a fixed `search_path`, and grant `prks_runtime` use of it. Only
-    `prks_runtime` may execute them.
+    with a fixed `search_path`, and grant `prks_runtime` `USAGE` and
+    `CREATE` on it. The runtime role creates its staging tables there, and
+    nowhere else. Only `prks_runtime` may execute them.
   - Every process refuses to start as a superuser or `BYPASSRLS` role, or
     when the role, database or connection string sets `prks.scope` or
     `prks.library_id` for the session (`refuse_privileged_role`). The
@@ -1478,7 +1481,10 @@ authenticated owner of a `ready` instance (§11.4).
     objects in a PRKS schema, write `prks.schema_migrations` (a column
     grant counts), or hold `TRUNCATE`, `REFERENCES`, `TRIGGER` or
     `MAINTAIN` on a PRKS table (predefined roles such as `pg_maintain` and
-    `pg_write_all_data` included). A `--testing` process that applies the
+    `pg_write_all_data` included). Both checks cover the login and every
+    role it inherits, can select with `SET ROLE` or administers (ADMIN
+    option: it can grant that role to itself), and a
+    session whose active role differs from its login is refused. A `--testing` process that applies the
     schema or resets the instance first proves, read-only, that its owner
     and runtime URLs reach the same running database as two different
     roles: same system identifier and database oid, and an advisory lock

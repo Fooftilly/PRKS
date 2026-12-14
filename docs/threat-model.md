@@ -160,17 +160,42 @@ browser to the same origin (and YouTube for oEmbed and the player).
 
 ### 5.3 Cryptographic inventory
 
+Each use has one purpose. Secrecy, authentication and signing uses protect
+against an attacker. Integrity uses detect accident or a stale copy, not a
+malicious author. Identifier uses only need uniqueness.
+
+Secrecy, authentication and signing:
+
 | Use | Primitive | Implementation | Key or secret | Where it may be used |
 | --- | --- | --- | --- | --- |
-| Password storage | Argon2id, RFC 9106 low-memory profile (t=3, 64 MiB, p=4, 16-byte salt) | `argon2-cffi` via `passwords.py` | Per-hash random salt | Password verification only |
+| Password storage | Argon2id, RFC 9106 low-memory profile (t=3, 64 MiB, p=4, 16-byte salt) | `argon2-cffi` via `passwords.py` | Per-hash random salt | Password verification only. Placeholder and timing-equalizing hashes take random input (`web_start`, `login`) |
 | Session, login-device, setup and bootstrap tokens | 256-bit `secrets.token_*`; SHA-256 digest at rest; `hmac.compare_digest` | `secret_tokens.py`, `bootstrap_tokens.py` | The token itself | Its own purpose only (typed token classes) |
-| Backup and object integrity | SHA-256 | `hashlib` | None | Integrity against accident, not against a malicious archive author |
+| Storage root pairing | 128-bit `start_token`, `SR-` root id (`secrets.token_hex(16)`) | `root_marker.py`, `root_pairing.py` | The marker file in the data root | Fences a stale or forked database copy from a data root. Not a credential: no client sends it |
 | HTTPS server | TLS 1.2 and 1.3 pinned; TLS 1.2 suites ECDHE with AES-GCM or ChaCha20-Poly1305; TLS 1.3 suites and groups are OpenSSL's defaults (`settings.server_tls_context`) | Uvicorn | Operator's certificate and key (`PRKS_TLS_*`); a key below 128-bit security refuses to start | Server authentication |
-| HTTPS client | TLS with certificate and host name checks | `ssl.create_default_context()` | System trust store | Outbound requests in §5.2 |
-| Content addresses, ETags, identity keys | SHA-256, `md5()` in one SQL index expression | PostgreSQL, `hashlib` | None | Not security: lookup and cache keys only |
+| HTTPS client | TLS with certificate and host name checks | `ssl.create_default_context()`; clamd `socket_deadline.client_tls_context` (TLS 1.2 minimum) | System trust store or `PRKS_CLAMD_CA_FILE` | Outbound requests in §5.2 and clamd |
+| Database authentication and transport | SCRAM-SHA-256 (PostgreSQL 18 default `password_encryption`); TLS per `sslmode` | libpq via psycopg; PostgreSQL server | Role passwords (`*_FILE`, `scripts/rotate-db-password`) | Role sign-in only. Transport encryption and verification depend on `sslmode` (§5.2, T-DB-3) |
+| Release provenance | Sigstore keyless signature (ephemeral ECDSA P-256 key, Fulcio certificate from the workflow's OIDC token) | `actions/attest-build-provenance` in `release.yml` | Short-lived certificate; no stored key | Binds the release archive and image digest to the release workflow |
 
-Key handling: PRKS generates no long-term keys. The operator owns the TLS
-key, the database password and the setup token file: owner-only files,
+Integrity and identity of bytes (SHA-256 unless named):
+
+| Use | Implementation | What it detects |
+| --- | --- | --- |
+| Stored objects, backup archives, staged restore files | `hashlib` (`storage/objects.py`, `maintenance/backup.py`, `archive.py`, `staging.py`) | Accidental change or truncation, not a malicious archive author |
+| Managed PDF byte identity in the browser | Web Crypto `SHA-256`, and a JavaScript SHA-256 where Web Crypto is absent (plain-HTTP origin; `pdf-managed-write.js`) | That a stored write holds the bytes this viewer exported |
+| Remote image and portrait reads | `hashlib` against the stored digest | A stored file that changed after its row |
+| Schema files, frontend inventory, sync operations, request outcomes, merge and import fingerprints | `hashlib` | Drift of a checked file; the same operation or request sent twice |
+| Release archive sums | `sha256sum` into `SHA256SUMS`, checked again before publishing | A changed artifact between build and release |
+| Dependency and image pins | `--require-hashes` SHA-256 (`requirements-lock.txt`); npm SHA-512 `integrity`; image `@sha256` digests; Actions pinned to Git commit ids (SHA-1) | A changed upstream artifact |
+| ETags, cache and lookup keys | SHA-256 prefixes; `md5()` in one SQL index expression | Not security: lookup and cache keys only |
+
+Identifiers: entity ids, object key names, request ids and idempotency keys
+use UUID v4 (`uuid.uuid4`, `crypto.randomUUID`) or `getRandomValues`. They
+are not secrets: authorization never trusts an id alone.
+
+Key handling: PRKS generates no long-term keys. The storage root id stays
+stable. Each start that advances the generation writes a new `start_token`
+to the paired database and the marker file. The operator owns the TLS
+key, the database passwords and the setup token file: owner-only files,
 passed by path (`*_FILE`). Rotation schedule and procedure per secret:
 `docs/wiki/Configuration-and-Operations.md`, "Rotating secrets". Tokens
 are revoked by sign-out, expiry, account disable or membership removal.
@@ -179,20 +204,25 @@ Argon2id parameter changes need the timing review in
 
 Discovery: this table is kept by review. CodeQL flags weak hashes and
 insecure TLS settings in Python and JavaScript. ASVS 11.1.3 adds a guard
-test that fails on cryptographic code outside the modules above (#1780).
+test that fails on cryptographic code outside the uses above (#1780).
+Until it exists, ASVS 11.1.4 stays Partial.
 
 Migration plan, including post-quantum (ASVS 11.1.4):
 
 | Primitive | Exposure to a quantum attacker | Plan |
 | --- | --- | --- |
-| TLS key exchange | Recorded traffic can be decrypted later ("harvest now") | Follow OpenSSL: from 3.5 its default TLS 1.3 groups start with the hybrid X25519MLKEM768 (release notes; not probed on the release image). The #1789 pin sets the TLS 1.2 suites only and leaves the groups to OpenSSL, so the hybrid group stays first. A D4 proxy follows its own TLS library |
+| TLS key exchange (HTTPS, database, clamd) | Recorded traffic can be decrypted later ("harvest now") | Follow OpenSSL: from 3.5 its default TLS 1.3 groups start with the hybrid X25519MLKEM768 (release notes; not probed on the release image). The #1789 pin sets the TLS 1.2 suites only and leaves the groups to OpenSSL, so the hybrid group stays first. libpq follows the same OpenSSL. A D4 proxy follows its own TLS library |
 | TLS certificates (signatures) | Forgery needs a quantum computer at connection time | The operator's CA decides. PRKS needs no change to accept ML-DSA certificates once OpenSSL and browsers do |
-| SHA-256 (token digests, integrity) | Grover's algorithm halves the strength to 128 bits | Enough. Token digests have no algorithm tag (11.2.2, #1780): add one before any change |
+| SCRAM-SHA-256 | Offline guessing from a captured exchange; Grover halves the hash strength | Long random role passwords (`rotate-db-password`). Use TLS (`sslmode=verify-full`) for a remote database. Follow PostgreSQL if it adds a successor mechanism |
+| Sigstore provenance (ECDSA P-256) | Forgery of a past attestation with a quantum computer | Follow Sigstore and GitHub attestations when they add post-quantum signatures. `SHA256SUMS` stays the offline check |
+| SHA-256 (token digests, integrity, pins) | Grover's algorithm halves the strength to 128 bits | Enough. Token digests have no algorithm tag (11.2.2, #1780): add one before any change. Browser and server digests of a managed PDF MUST change together |
+| SHA-1 Git commit pins of Actions | Collision attacks exist today; Git uses collision-detecting SHA-1 | Move to SHA-256 object ids when GitHub supports them |
 | Argon2id | Not affected beyond the hash | Parameter review only |
-| `secrets` tokens (256 bits) | 128 bits after Grover | Enough |
+| `secrets` tokens (256 bits), pairing token (128 bits) | 128 and 64 bits after Grover | Tokens: enough. Pairing token: enough, because no client sends it, so it cannot be guessed online |
 
-Trigger to act: a new OpenSSL default, a NIST deprecation date, or a
-browser change. The PR that changes a primitive updates this table.
+Trigger to act: a new OpenSSL, PostgreSQL or Sigstore default, a NIST
+deprecation date, or a browser change. The PR that changes a primitive
+updates this table.
 
 ### 5.4 Uploads, parsers and resource limits
 
@@ -201,7 +231,7 @@ browser change. The PR that changes a primitive updates this table.
 | JSON request body | Anyone on public identity routes; any signed-in member elsewhere | 50 MiB, 30 s idle, 60 s grace plus minimum rate 256 KiB/s, one object, finite numbers, no lone surrogates | `Content-Type` JSON | `dispatch.read_json_body`, `TimedBody`, typed contracts |
 | Request head | Anyone | 64 KiB, 100 headers, 15 s to arrive | h11 | `asgi.py` |
 | PDF upload (Processing, Work PDF) | Editor | 2 GiB, `Content-Length` required, idle 30 s, minimum rate 256 KiB/s | `application/pdf` and `%PDF-` | Stored as is; parsed later (below) |
-| Backup restore upload | Owner | 64 GiB (`PRKS_BACKUP_MAX_UPLOAD_BYTES`) | ZIP structure, manifest, hashes | `archive.py` `Limits`: entries, uncompressed size, ratio, free space; never extracted |
+| Backup restore upload | Owner | 64 GiB (`PRKS_BACKUP_MAX_UPLOAD_BYTES`) | ZIP structure, manifest, hashes; no type check of objects (T-DOC-9) | `archive.py` `Limits`: entries, uncompressed size, ratio, free space; never extracted |
 | CSL style import | Owner | 1 MiB, 50 styles | XML, DTD refused, CSL 1.0 | `custom_citation_styles.py` |
 | BibTeX and RIS import | Editor | Field limits (#370) | Parser | `backend/domain/works/` |
 | PDF text extraction | Worker | 300 s wall time, 2 M characters, 2 GiB address space | MuPDF | Restricted child (TB10) |
@@ -227,13 +257,14 @@ impact**.
 | Risky component | qpdf | C++ parser and writer of untrusted PDFs | Restricted child; the only program a child may run | #1785 |
 | Risky component | Pillow | C decoders of untrusted images | Restricted child; format allowlist; pixel limits; re-encode | #1785 |
 | Risky component | EmbedPDF / PDFium (WebAssembly) | Browser-side PDF parser | Browser sandbox; CSP `wasm-unsafe-eval` only | #1762 |
-| Risky component | DOMPurify, citeproc-js, legacy `innerHTML` writers | HTML built from Library content | DOMPurify allowlists; citeproc output as text; sink inventory | #1780 |
+| Risky component | DOMPurify, citeproc-js, legacy `innerHTML` writers | HTML built from Library content | DOMPurify allowlists; citeproc output as text. Planned: sink inventory and guard (#1780) | #1780 |
 | Risky component | Uvicorn and h11 | Parse every request | Head and body limits, timeouts (TM §5.4) | #1329 |
 | Dangerous function | Restore (`backend/domain/maintenance/`) | Replaces a Library; creates schemas | Owner only; archive checks (R0); DDL only through two owner functions | #1789 |
-| Dangerous function | Outbound fetch (`lookup.py`, `person_image.py`, oEmbed) | Server-side requests | Fixed hosts or public unicast, pinned address, no redirects, limits | #1788 |
+| Dangerous function | Outbound fetch, implemented policies (`lookup.py`, `person_image.py`) | Server-side requests | Lookup: fixed provider hosts, no redirects, body bound, total deadline. Remote images: public unicast only, pinned address, no redirects, byte and pixel limits | #1788 |
+| Dangerous function | Outbound fetch, open: oEmbed (`backend/api/works.py` `fetch_youtube_oembed`) | Server-side request through its own client | Fixed host only. Follows redirects, no body bound, no total deadline (T-OUT-3). One shared outbound policy is #1788 work | #1788 |
 | Dangerous function | Child processes (`restricted_process.py`) | Native code and a program run | Fixed argv, no shell, Landlock, seccomp, limits | #1785 |
 | Dangerous function | Admin CLI (`backend/domain/identity/admin.py`) | Host operator powers | Host account, root pairing check | #1791 |
-| Dangerous function | File serving (`static.py`, asset routes) | Serves bytes from disk | Resolved child paths; `nosniff`; extension allowlist (#1786) | #1786 |
+| Dangerous function | File serving (`static.py`, asset routes) | Serves bytes from disk | Resolved child paths; `nosniff`. Planned: extension allowlist (#1786) | #1786 |
 | Dangerous function | Testing reset (`--testing --reset-db`) | Empties a database and a data root | Testing mark, pair proof, typed confirmation | #1789 |
 
 ## 6. Threats by area
@@ -316,12 +347,13 @@ exception on a recorded date), **Planned** (feature not built).
 | --- | --- | --- | --- | --- | --- | --- |
 | T-DOC-1 | D, E | A crafted PDF hangs or exploits MuPDF in the web process (thumbnail) | Rendering runs in a restricted child (TB10) with time, memory, file-size, scratch-space and open-file limits; at most one child per CPU per process, and together within the process's document memory budget (`PRKS_DOCUMENT_MEMORY_BYTES`, default a quarter of the container or host memory, so web and worker together leave half; a child without memory or a slot waits up to its time limit and then does not run: the request answers 503 `DOCUMENT_PROCESSING_BUSY` with `Retry-After` and a job is retried, and nothing is recorded about the file); no host can parse without the boundary (fail closed) | `tests/test_restricted_process.py`, `tests/pg/test_server_api_files.py` | Mitigated | |
 | T-DOC-2 | E, I | A parser child compromise reads secrets | Restricted child (TB10): a minimal environment with no PRKS setting; Landlock allows reading only its inputs and the Python code directories, writing only its scratch; seccomp refuses sockets, new programs and processes, tracing, and signals, resource limits and scheduling changes for other processes | `tests/test_restricted_process.py` (probe child; each control fails the test when removed); guard tests in the same module | Mitigated | |
-| T-DOC-3 | D | Decompression bomb in an image | Pillow bomb check as error, pixel and edge limits, re-encode | `tests/test_person_image_fetch.py` | Mitigated | |
+| T-DOC-3 | D | Decompression bomb in an image | Remote fetch: Pillow bomb check as error, pixel and edge limits, re-encode. Open: restore accepts portrait and remote-image objects with no pixel or edge limit (5.2.6). Planned (#1780): the same limits on restored images | `tests/test_person_image_fetch.py` (remote fetch only) | Partial | #1780 |
 | T-DOC-4 | T, D | Hostile backup archive (zip slip, bomb, link, duplicate) | Never extracted; name normalization; entry, size and ratio limits; manifest hashes | `tests/pg/test_restore_staging.py`, `INV-BACKUP-001` | Mitigated | |
 | T-DOC-5 | T | Restore of a backup that a third party altered | SHA-256 manifest detects accident only; owner-only restore | Review | Proposed exception (E7) | |
 | T-DOC-6 | E | XXE or entity expansion in CSL import | DTD declarations refused; stdlib parser resolves no external entity | Code review | Mitigated | |
 | T-DOC-7 | T | Known malware passed on to other members | Optional clamd scan of every stored PDF before adoption; `PRKS_MALWARE_SCAN=required` refuses any result except clean (`docs/malware-scanning.md`). Off by default | `tests/test_malware_scan.py`, `tests/pg/test_clamd_scan.py`, `tests/pg/test_http_processing.py` | Mitigated with `required`; Accepted (E13, 2026-12-11) without it | #1785 |
-| T-DOC-8 | I | PDF metadata (author, software, edit history) reaches other members | Originals kept byte for byte for provenance; images re-encoded without metadata; derived and export copies MAY drop metadata (#1801) | Review | Accepted (E15, 2026-12-14) | #1801 |
+| T-DOC-8 | I | PDF metadata (author, software, edit history) reaches other members | Originals kept byte for byte for provenance; remote-fetched images re-encoded without metadata. Open: restore accepts portrait and remote-image objects byte for byte, metadata unchecked (14.2.8). Planned (#1801, regression with #1780): remove or validate metadata of restored images, or a justified retention policy; retention consent for originals and a metadata-removal choice for derived and export copies | Review | Partial (accepted exception): originals kept as uploaded (E15, 2026-12-14); restored images, retention consent and derived or export copies open | #1801 |
+| T-DOC-9 | T, E | A restored object whose content does not match its type (a non-PDF under a PDF original key, a script or HTML under an image key) reaches members | Upload and fetch check type and content. Open: restore checks objects only by namespace, name, size and SHA-256 (5.2.2). Planned (#1780): type check before publish, refuse on mismatch | `tests/pg/test_http_processing.py`, `tests/test_person_image_fetch.py` (upload and fetch only) | Partial | #1780 |
 
 ### 6.7 Planned OCR and LaTeX (TB4)
 
@@ -347,8 +379,9 @@ exception on a recorded date), **Planned** (feature not built).
 | --- | --- | --- | --- | --- | --- | --- |
 | T-JOB-1 | E | A job takes a capability from its payload | `RequestContext.for_job`; capability from `WORKER_CAPABILITIES` and the job row | `tests/pg/test_authorization.py`, `test_identity_hardening.py` | Mitigated | |
 | T-JOB-2 | E | A job runs after its Library was restored or its lease expired | Lease and epoch checked by `authorize()` | `tests/pg/test_restore_jobs.py` | Mitigated | |
-| T-JOB-3 | E | Automation rules act as a user who lost access | Rules must run with the rule owner's current membership | Planned | #62 |
+| T-JOB-3 | E | Automation rules act as a user who lost access | Rules must run with the rule owner's current membership | None | Planned | #62 |
 | T-JOB-4 | D | Steady normal-priority jobs hold back a lower-priority job, such as the -10 prune job, without bound | Bounded thread pool; `SKIP LOCKED` claims; strict priority, then age | None | Open (ASVS 15.4.4) | #1780 |
+| T-JOB-5 | E | A privileged delegated job, such as `backup.create`, runs after its originating user was demoted, removed or disabled, and still reads the whole Library | Capability checked at request time only. Downloading the archive is a separate, authorized boundary | None | Open (ASVS 8.3.3) | #1791 |
 
 ### 6.10 Backup, restore and migration (TB7)
 

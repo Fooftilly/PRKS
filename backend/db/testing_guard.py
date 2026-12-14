@@ -56,10 +56,11 @@ def is_testing_mark(comment: object) -> bool:
     )
 
 
-def prove_testing_database(conninfo: str) -> None:
-    """Return only when ``conninfo`` names a testing database; raise :class:`TestingDatabaseRefused` otherwise.
+def prove_testing_database(conninfo: str) -> str:
+    """``conninfo`` pinned to the server its proof reached, when that is a testing database.
 
-    Runs read-only statements on one short connection and writes nothing.
+    Raises :class:`TestingDatabaseRefused` otherwise. Runs read-only
+    statements on one short connection and writes nothing.
     """
     with _read_only(conninfo) as conn:
         try:
@@ -68,6 +69,7 @@ def prove_testing_database(conninfo: str) -> None:
             raise TestingDatabaseRefused(
                 "database_unavailable", "Could not check that the database is a testing database."
             ) from None
+        return pinned(conninfo, conn)
 
 
 _TARGET_SQL = (
@@ -219,17 +221,16 @@ def prove_testing_connection(conn: psycopg.Connection[Any]) -> None:
     the same transaction as the write, so the proof cannot go stale between
     the check and the change. ``psycopg.Error`` is left to the caller.
     """
-    name, comment = conn.execute(
-        "SELECT datname, shobj_description(oid, 'pg_database') FROM pg_database "
-        "WHERE datname = current_database()"
-    ).fetchone() or (None, None)
-    if not is_testing_mark(comment):
+    row = conn.execute(
+        "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()"
+    ).fetchone()
+    if not is_testing_mark(row[0] if row else None):
         raise TestingDatabaseRefused(
             "not_a_testing_database",
-            f"--testing only uses a database marked for testing, and {name!s} is not. "
+            "--testing only uses a database marked for testing, and this one is not. "
             "Start the local testing database with scripts/dev-postgres, or, for a database "
             "you created only for testing, run "
-            f"COMMENT ON DATABASE {_quoted(name)} IS '{TESTING_MARK}'. "
+            f"COMMENT ON DATABASE <name> IS '{TESTING_MARK}'. "
             "Never mark a database that holds a real Library.",
         )
     has_instance = conn.execute("SELECT to_regclass('prks.instance') IS NOT NULL").fetchone()
@@ -240,11 +241,6 @@ def prove_testing_connection(conn: psycopg.Connection[Any]) -> None:
         if row and row[0]:
             raise TestingDatabaseRefused(
                 "testing_mismatch",
-                f"{name!s} is marked for testing but holds a non-testing PRKS instance; "
+                "The database is marked for testing but holds a non-testing PRKS instance; "
                 "--testing never serves it. Use another database.",
             )
-
-
-def _quoted(name: object) -> str:
-    text = str(name)
-    return '"' + text.replace('"', '""') + '"'

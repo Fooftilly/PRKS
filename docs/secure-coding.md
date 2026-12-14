@@ -76,6 +76,10 @@ the disposition **Adopt** are 1.0 scope too (`asvs-verification.md` §1.3).
   - **implemented**: the code has the control.
   - **tested**: a test fails without the control.
   - **verified**: the matrix row says Verified, with that test as evidence.
+
+  When none applies (no mapping, no control), say so and give the matrix
+  status, for example "not mapped, not implemented (Missing)". Mapping and
+  matrix status are independent: report both.
 - A mapping to another standard (CWE, WSTG, NIST, ISO) is not compliance
   with it. Do not claim a level, "Level 2+" or another standard.
 - For AI, MCP, agent and connector features (#47, #62, #314), also read the

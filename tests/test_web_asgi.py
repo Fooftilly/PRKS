@@ -892,9 +892,12 @@ class TlsTransportTests(unittest.TestCase):
     """PRKS's own TLS over a real socket, with a throwaway self-signed pair (#1339)."""
 
     def setUp(self):
-        self.cert, key = temporary_pair(self)
+        self.serve(*temporary_pair(self))
+
+    def serve(self, cert, key):
+        self.cert = cert
         self.httpd = server_module.make_server(
-            ("127.0.0.1", 0), _app(), HttpServerSettings(2, tls_cert_file=self.cert, tls_key_file=key)
+            ("127.0.0.1", 0), _app(), HttpServerSettings(2, tls_cert_file=cert, tls_key_file=key)
         )
         thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         thread.start()
@@ -1000,6 +1003,26 @@ class TlsTransportTests(unittest.TestCase):
             context.set_ciphers(refused)
             with self.subTest(cipher=refused), self.assertRaises(ssl.SSLError):
                 handshake(context)
+
+    def test_an_rsa_certificate_serves_ecdhe_and_refuses_static_rsa_key_exchange(self):
+        directory = tempfile.mkdtemp(prefix="prks-tls-rsa-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        self.serve(*rsa_self_signed(directory, 3072))
+
+        def tls12(ciphers):
+            context = client_context(self.cert)
+            context.maximum_version = ssl.TLSVersion.TLSv1_2
+            context.set_ciphers(ciphers)
+            raw = socket.create_connection(("127.0.0.1", self.port), timeout=10)
+            with context.wrap_socket(raw, server_hostname="127.0.0.1") as sock:
+                negotiated = sock.cipher()
+                assert negotiated is not None
+                return negotiated[0]
+
+        self.assertEqual(tls12("ECDHE-RSA-AES128-GCM-SHA256"), "ECDHE-RSA-AES128-GCM-SHA256")
+        for refused in ("AES128-GCM-SHA256", "AES256-GCM-SHA384"):
+            with self.subTest(cipher=refused), self.assertRaises(ssl.SSLError):
+                tls12(refused)
 
     def test_plain_http_to_the_tls_port_is_not_served(self):
         with socket.create_connection(("127.0.0.1", self.port), timeout=10) as sock:

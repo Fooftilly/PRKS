@@ -143,8 +143,12 @@ def open_storage(config, *, paired=False):
         raise SystemExit(2) from None
 
 
-def prepare_identity(args, config, environ=None):
+def prepare_identity(args, config, environ=None, target=None):
     """``(database, settings)`` of this web process.
+
+    ``target`` is the :class:`backend.db.testing_guard.TestingTarget` that
+    ``--reset-db`` just emptied: the start then serves that database, not
+    whatever the configured URLs resolve to now.
 
     Checks the authentication settings, opens the pool and verifies the
     schema (:func:`schema_on_start`), all before the storage
@@ -188,8 +192,11 @@ def prepare_identity(args, config, environ=None):
         # A testing root never meets a real Library: prove the database is a
         # testing one before the schema step or a bootstrap writes to it.
         if owner_conninfo is None:
-            refuse_untested_database(db_config.conninfo)
+            db_config = dataclasses.replace(db_config, conninfo=refuse_untested_database(db_config.conninfo))
         else:
+            if target is not None:
+                owner_conninfo = target.owner_conninfo
+                db_config = dataclasses.replace(db_config, conninfo=target.runtime_conninfo)
             target = refuse_untested_pair(db_config.conninfo, owner_conninfo)
             owner_conninfo = target.owner_conninfo
             db_config = dataclasses.replace(db_config, conninfo=target.runtime_conninfo)
@@ -208,8 +215,9 @@ def prepare_identity(args, config, environ=None):
 def reset_testing_instance(config, environ=None):
     """``--testing --reset-db``: empty the testing database and data root once the person confirms.
 
-    Returns when the instance was reset, so the start that follows applies the
-    schema and sets the instance up as on a first start; exits 1 when the
+    Returns the reset :class:`backend.db.testing_guard.TestingTarget`, so the
+    start that follows serves that database, applies the schema and sets the
+    instance up as on a first start; exits 1 when the
     person cancels and 2 on any refusal (``backend.runtime.testing_reset``).
     Dropping the schemas needs the owner connection; without one the start
     could not apply the schema again, so the reset is refused before anything
@@ -237,6 +245,7 @@ def reset_testing_instance(config, environ=None):
     # Before the confirmation: the reset must empty the database this process then serves.
     target = refuse_untested_pair(runtime_conninfo, conninfo)
     main_reset(target.owner_conninfo, config.root, runtime_conninfo=target.runtime_conninfo)
+    return target
 
 
 def refuse_untested_pair(runtime_conninfo, owner_conninfo):
@@ -255,14 +264,15 @@ def refuse_untested_pair(runtime_conninfo, owner_conninfo):
 
 
 def refuse_untested_database(conninfo):
-    """Exit with status 2 unless ``conninfo`` is a testing database (``backend.db.testing_guard``).
+    """``conninfo`` pinned to the server it reached; exit 2 unless that is a testing database.
 
-    Every process on a testing root runs it before it writes to its database.
+    Every process on a testing root runs it before it writes to its database,
+    and then connects only with the pinned URL (``backend.db.testing_guard``).
     """
     from backend.db.testing_guard import TestingDatabaseRefused, prove_testing_database
 
     try:
-        prove_testing_database(conninfo)
+        return prove_testing_database(conninfo)
     except TestingDatabaseRefused as exc:
         print(f"PRKS refuses to start: {exc.message}", file=sys.stderr)
         raise SystemExit(2) from None
@@ -611,13 +621,9 @@ def run_role(role, argv):
     testing = config.mode == "testing"
     refuse_source_checkout(testing)
     testing_runtime = None
+    open_database = None
     if testing:
-        from backend.db.config import (
-            ENV_DATABASE_URL,
-            ENV_DATABASE_URL_FILE,
-            load_database_config,
-            testing_owner_conninfo,
-        )
+        from backend.db.config import load_database_config, testing_owner_conninfo
         from backend.db.errors import DatabaseConfigError
 
         try:
@@ -632,24 +638,45 @@ def run_role(role, argv):
             except DatabaseConfigError as exc:
                 print(f"migrate: {exc.message}", file=sys.stderr)
                 return 2
+        proven = None
         if conninfo is not None and owner is not None:
             target = refuse_untested_pair(conninfo, owner)
             testing_runtime = target.runtime_conninfo
-            os.environ.pop(ENV_DATABASE_URL_FILE, None)
-            os.environ[ENV_DATABASE_URL] = target.owner_conninfo
+            proven = target.owner_conninfo
         elif conninfo is not None:
-            refuse_untested_database(conninfo)
+            proven = refuse_untested_database(conninfo)
+        if proven is not None:
+            open_database = proven_database(proven, "web" if role == "migrate" else "worker")
     from backend.runtime import process_roles
 
     if role == "migrate":
-        return process_roles.run_migrate(root=root, testing=testing, testing_runtime_conninfo=testing_runtime)
+        return process_roles.run_migrate(
+            root=root, testing=testing, testing_runtime_conninfo=testing_runtime, open_database=open_database
+        )
     configure_malware_scan()
     import logging
 
     from backend.runtime.log_config import stderr_handler, stderr_log_level
 
     logging.basicConfig(level=stderr_log_level(), handlers=[stderr_handler()])
-    return process_roles.run_worker(root=root, testing=testing)
+    return process_roles.run_worker(root=root, testing=testing, open_database=open_database)
+
+
+def proven_database(conninfo, role):
+    """A database factory for a role: its settings from the environment, on the proven connection.
+
+    The proof pins the URL to the address it reached. That pin is not
+    operator input, so it is not checked again as a new URL: the
+    environment's URL was checked before the proof.
+    """
+
+    def open_database(environ):
+        from backend.db.config import load_database_config
+        from backend.db.database import Database
+
+        return Database(dataclasses.replace(load_database_config(environ, role=role), conninfo=conninfo))
+
+    return open_database
 
 
 def enter_testing_mode(environ=None):
@@ -1130,11 +1157,12 @@ if __name__ == "__main__":
             print(f"PRKS cannot start its HTTP server: {exc.message}", file=sys.stderr)
             raise SystemExit(2) from None
         configure_malware_scan()
+    reset_target = None
     if args.reset_db:
         # Before the schema step, which refuses a changed schema file.
-        reset_testing_instance(config)
+        reset_target = reset_testing_instance(config)
     # Authentication settings, the pool and the schema, before the root is
     # touched.
     with startup_phase("startup_identity_config"):
-        identity = prepare_identity(args, config)
+        identity = prepare_identity(args, config, target=reset_target)
     serve_identity(args, config, identity, http_settings)
