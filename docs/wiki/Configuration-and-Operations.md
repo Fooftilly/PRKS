@@ -142,7 +142,7 @@ The script:
 - locks the role with a `<password file>.lock` directory, so a second rotation of the same role refuses to start;
 - stages `<file>.new` beside each secret file, changes the password in one transaction, connects with the staged URL, writes the staged files over the secret files, and only then recreates the services.
 
-If it stops before the password changed, nothing changed. If it stops after, it prints the commands that copy the staged files into place; run them, then recreate the services that use the role (`docker compose up --detach --force-recreate --no-deps web worker` for `prks`). A leftover `<file>.new` makes the next run refuse until you have dealt with it.
+If it stops before it sends the password change, nothing changed. If psql does not confirm the commit, the change may have been applied: the script keeps the staged files and says how to check with the staged password. If it stops after the change, it prints the commands that copy the staged files into place; run them, then recreate the services that use the role (`docker compose up --detach --force-recreate --no-deps web worker` for `prks`). A leftover `<file>.new` makes the next run refuse until you have dealt with it.
 
 Each secret reaches only the services that use it (`docker-compose.yml` secrets). Connections already open keep working, but new ones need the new password, so the script recreates `web` and `worker` at once. The password files matter again only if the database volume is created anew. The Compose acceptance test (`scripts/ci/test_postgres_compose.sh`) rotates the runtime role over a `verify-full` URL and the schema owner, and checks that the URL keeps its TLS settings and that the old password is refused.
 
