@@ -102,14 +102,16 @@ class ResetPasswordTests(RootPairingTestCase):
         self.assertEqual([(e["event"], e["outcome"], e.get("reason"), e.get("target")) for e in events],
                          [("account.setup_code", "failure", "unavailable", None)])
 
-    def test_a_code_refuses_the_current_password_but_recovers_an_unusable_hash(self) -> None:
+    def test_a_code_spent_on_the_current_password_still_ends_access(self) -> None:
         db = self.open_db()
         setup_codes.set_password(db, self.printed_code(self.run_cli("owner")[1]), NEW)
         printed = self.printed_code(self.run_cli("owner")[1])
-        same = setup_codes.set_password(db, printed, NEW)
-        self.assertEqual((same.outcome, same.refusal), (setup_codes.SetOutcome.PASSWORD_REFUSED, "password_unchanged"))
+        self.assertEqual(setup_codes.set_password(db, printed, NEW).outcome, setup_codes.SetOutcome.SET)
+        self.assertEqual(setup_codes.set_password(db, printed, NEW).outcome, setup_codes.SetOutcome.CODE_INVALID)
+        self.assertTrue(passwords.verify_password(self.sql("SELECT password_hash FROM prks.users")[0], NEW))
         with psycopg.connect(self.harness.conninfo(self.name)) as conn:
             conn.execute("UPDATE prks.users SET password_hash = 'not an argon2 hash'")
+        printed = self.printed_code(self.run_cli("owner")[1])
         self.assertEqual(setup_codes.set_password(db, printed, NEW).outcome, setup_codes.SetOutcome.SET)
         self.assertTrue(passwords.verify_password(self.sql("SELECT password_hash FROM prks.users")[0], NEW))
 

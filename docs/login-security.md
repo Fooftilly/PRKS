@@ -57,7 +57,7 @@ refresh it.
 The browser shows the reason with the password field. The HTTP answers are
 `400` with `reason` `password_too_short`, `password_too_long`,
 `password_common`, `password_context`, `password_invalid`,
-`password_empty` or, for a change and for a code spent on an account that has a password, `password_unchanged` (setup uses `too_short`, `too_long`, `common`, `context`,
+`password_empty` or, for a change, `password_unchanged` (setup uses `too_short`, `too_long`, `common`, `context`,
 `invalid` and `required` on its `password` field). The admin CLI prints the
 same reason as a sentence and exits with status 1.
 
@@ -101,8 +101,7 @@ is the one paired with that data root. Issuing a code changes nothing
 else: the current password, sessions and login devices stay valid, so a
 code never locks anyone out. For a suspected compromise, also run
 `end-sessions`. Spending the code writes the new password (the policy
-applies, and the current password is refused with `password_unchanged`
-unless the stored hash is unusable; the code then stays valid), ends every session and login device of the account and clears
+applies; the current password is accepted too), ends every session and login device of the account and clears
 its `acct:` and `reauth:` counts. The code is not a password and no
 session starts on it. Access to the host is the operator's proof of
 identity; once MFA exists (#1782) a reset MUST NOT remove an enrolled
