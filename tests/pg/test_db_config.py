@@ -9,6 +9,8 @@ import unittest
 from typing import Any
 from unittest import mock
 
+from psycopg.conninfo import conninfo_to_dict
+
 from backend.db.config import (
     ENV_TESTING_OWNER_DATABASE_URL,
     DEFAULT_POOL_MAX,
@@ -44,7 +46,7 @@ class DatabaseConfigTests(unittest.TestCase):
 
     def test_url_from_environment(self) -> None:
         config = load_database_config({ENV_DATABASE_URL: f"  {URL}\n"})
-        self.assertEqual(config.conninfo, URL)
+        self.assertEqual(conninfo_to_dict(config.conninfo), {**conninfo_to_dict(URL), "gssencmode": "disable"})
         self.assertEqual(config.role, "web")
         self.assertEqual(config.application_name, "prks-web")
         self.assertEqual(config.pool_max, DEFAULT_POOL_MAX["web"])
@@ -52,7 +54,7 @@ class DatabaseConfigTests(unittest.TestCase):
     def test_url_from_file_strips_trailing_newline(self) -> None:
         path = self._secret_file(f"{URL}\n".encode())
         config = load_database_config({ENV_DATABASE_URL_FILE: path})
-        self.assertEqual(config.conninfo, URL)
+        self.assertEqual(conninfo_to_dict(config.conninfo), {**conninfo_to_dict(URL), "gssencmode": "disable"})
 
     def test_key_value_conninfo_is_accepted(self) -> None:
         config = load_database_config({ENV_DATABASE_URL: f"host=db.invalid dbname=prks password={SENTINEL} sslmode=verify-full"})
@@ -182,7 +184,7 @@ class DatabaseTransportTests(unittest.TestCase):
         patcher = mock.patch.dict(os.environ)
         patcher.start()
         self.addCleanup(patcher.stop)
-        for name in ("PGHOST", "PGHOSTADDR", "PGSSLMODE", "PGSERVICE"):
+        for name in ("PGHOST", "PGHOSTADDR", "PGSSLMODE", "PGSERVICE", "PGGSSENCMODE"):
             os.environ.pop(name, None)
 
     def refused(self, url: str) -> str:
@@ -230,6 +232,26 @@ class DatabaseTransportTests(unittest.TestCase):
         del os.environ["PGHOST"], os.environ["PGSSLMODE"]
         os.environ["PGHOSTADDR"] = "10.0.0.5"
         self.assertEqual(self.refused("host=db dbname=prks"), "tls_unverified")
+
+    def test_a_remote_connection_never_uses_gssapi_encryption(self) -> None:
+        # libpq prefers GSSAPI encryption over TLS whatever sslmode says.
+        remote = f"postgresql://prks:{SENTINEL}@10.0.0.5/prks?sslmode=verify-full"
+        for url, env in ((remote, None), (remote + "&gssencmode=prefer", None), (remote, "prefer")):
+            with self.subTest(url=url.replace(SENTINEL, "*"), env=env):
+                if env:
+                    os.environ["PGGSSENCMODE"] = env
+                conninfo = load_database_config({ENV_DATABASE_URL: url}).conninfo
+                self.assertEqual(conninfo_to_dict(conninfo)["gssencmode"], "disable")
+                self.assertEqual(conninfo_to_dict(conninfo)["sslmode"], "verify-full")
+        self.assertEqual(self.refused(remote + "&gssencmode=require"), "gss_unsupported")
+        os.environ["PGGSSENCMODE"] = "require"
+        self.assertEqual(self.refused(remote), "gss_unsupported")
+        del os.environ["PGGSSENCMODE"]
+        owner = db_config.testing_owner_conninfo({ENV_TESTING_OWNER_DATABASE_URL: remote.replace("prks:", "o:", 1)})
+        assert owner is not None
+        self.assertEqual(conninfo_to_dict(owner)["gssencmode"], "disable")
+        local = f"postgresql://prks:{SENTINEL}@db/prks"
+        self.assertEqual(load_database_config({ENV_DATABASE_URL: local}).conninfo, local)
 
     def test_a_connection_service_is_refused(self) -> None:
         self.assertEqual(self.refused("service=prks"), "service_unsupported")

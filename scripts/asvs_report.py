@@ -33,12 +33,21 @@ STATUSES = {
     "Planned": "Planned",
 }
 DISPOSITIONS = ("Adopt", "Optional", "Deferred")
+CONDITION_STATES = ("holds", "N/A")
 _ROW = re.compile(r"^\| (\d+\.\d+\.\d+) \| ([123]) \|(.*)\|$")
 _DISPOSITION = re.compile(r"\*\*(Adopt|Optional|Deferred)\*\*:?|\*\*(Adopt|Optional|Deferred):\*\*")
+_CONDITION = re.compile(r"L3 condition \([^)]*\): (\*\*(?:Adopt|Optional|Deferred):?\*\*|holds|N/A)")
+
+
+def _leading_disposition(text: str) -> str:
+    match = _DISPOSITION.match(text)
+    return (match.group(1) or match.group(2)) if match else ""
 
 
 @dataclass(frozen=True)
 class Row:
+    """One matrix row. A Level 1 or 2 row may carry an additional L3 condition in its Remaining column."""
+
     id: str
     level: int
     status: str
@@ -50,11 +59,25 @@ class Row:
         return STATUSES[self.status]
 
     @property
+    def is_open(self) -> bool:
+        return self.state not in ("Verified", "N/A")
+
+    @property
     def disposition(self) -> str:
-        match = _DISPOSITION.search(self.remaining)
-        if match:
-            return match.group(1) or match.group(2)
-        return ""
+        """The Level 3 disposition of the row itself; empty below Level 3, where the row is the target."""
+        return _leading_disposition(self.remaining) if self.level == 3 else ""
+
+    @property
+    def has_condition(self) -> bool:
+        return self.level < 3 and "L3 condition" in self.remaining
+
+    @property
+    def condition(self) -> str:
+        """The additional L3 condition's disposition, ``holds`` or ``N/A``; empty when unmarked or absent."""
+        match = _CONDITION.search(self.remaining) if self.has_condition else None
+        if match is None:
+            return ""
+        return _leading_disposition(match.group(1)) or match.group(1)
 
 
 def matrix_rows(path: Path = MATRIX) -> list[Row]:
@@ -80,17 +103,25 @@ def report(rows: list[Row], crosswalk: dict, *, standard: str = "", open_only: b
     counts = collections.Counter((row.state, row.level) for row in rows)
     for state in dict.fromkeys(STATUSES.values()):
         out.append(f"| {state} | " + " | ".join(str(counts[(state, level)]) for level in (1, 2, 3)) + " |")
-    out += ["", "## Open rows by owner and disposition", "", "| Owner | Open rows | Adopt | Optional | Deferred |",
-            "| --- | --- | --- | --- | --- |"]
+    out += ["", "## Open rows by owner", "",
+            "Level 1 and 2 rows are the target. Level 3 rows count under their disposition.", "",
+            "| Owner | Open rows | L1-L2 | L3 Adopt | L3 Optional | L3 Deferred |",
+            "| --- | --- | --- | --- | --- | --- |"]
     by_owner: dict[str, list[Row]] = collections.defaultdict(list)
     for row in rows:
-        if row.state not in ("Verified", "N/A"):
+        if row.is_open:
             for owner in (row.owner or "none").split(", "):
                 by_owner[owner].append(row)
     for owner in sorted(by_owner):
         group = by_owner[owner]
         tally = collections.Counter(row.disposition for row in group)
-        out.append(f"| {owner} | {len(group)} | " + " | ".join(str(tally[d]) for d in DISPOSITIONS) + " |")
+        out.append(f"| {owner} | {len(group)} | {tally['']} | " + " | ".join(str(tally[d]) for d in DISPOSITIONS) + " |")
+    out += ["", "## Open L3 conditions on Level 1 and 2 rows", "",
+            "A future gap on top of the row. It does not change the row's status.", "",
+            "| Row | Row status | Condition | Owner |", "| --- | --- | --- | --- |"]
+    for row in rows:
+        if row.condition in DISPOSITIONS:
+            out.append(f"| {row.id} | {row.status} | {row.condition} | {row.owner or 'none'} |")
     if standard:
         prefix = standard.rstrip("-:")
         out += ["", f"## {prefix} references through ASVS rows", "",
@@ -103,7 +134,7 @@ def report(rows: list[Row], crosswalk: dict, *, standard: str = "", open_only: b
                     linked[ref].append(row)
         for ref in sorted(linked):
             group = linked[ref]
-            open_rows = [row.id for row in group if row.state not in ("Verified", "N/A")]
+            open_rows = [row.id for row in group if row.is_open]
             if open_only and not open_rows:
                 continue
             verified = sum(row.state == "Verified" for row in group)

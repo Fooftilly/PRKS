@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import argparse
 import contextlib
+import dataclasses
+import functools
 import os
 import re
 import sys
@@ -188,7 +190,9 @@ def prepare_identity(args, config, environ=None):
         if owner_conninfo is None:
             refuse_untested_database(db_config.conninfo)
         else:
-            refuse_untested_pair(db_config.conninfo, owner_conninfo)
+            target = refuse_untested_pair(db_config.conninfo, owner_conninfo)
+            owner_conninfo = target.owner_conninfo
+            db_config = dataclasses.replace(db_config, conninfo=target.runtime_conninfo)
     db = Database(db_config)
     schema_on_start(db, owner_conninfo, testing=testing)
     if owner_conninfo is not None:
@@ -231,12 +235,12 @@ def reset_testing_instance(config, environ=None):
         )
         raise SystemExit(2)
     # Before the confirmation: the reset must empty the database this process then serves.
-    refuse_untested_pair(runtime_conninfo, conninfo)
-    main_reset(conninfo, config.root)
+    target = refuse_untested_pair(runtime_conninfo, conninfo)
+    main_reset(target.owner_conninfo, config.root, runtime_conninfo=target.runtime_conninfo)
 
 
 def refuse_untested_pair(runtime_conninfo, owner_conninfo):
-    """Exit with status 2 unless both URLs reach one testing database as owner and runtime role.
+    """The pinned :class:`backend.db.testing_guard.TestingTarget`; exit 2 unless both URLs reach one testing database.
 
     A testing process that applies the schema or resets the instance runs it
     before it writes (``backend.db.testing_guard.prove_testing_pair``).
@@ -244,7 +248,7 @@ def refuse_untested_pair(runtime_conninfo, owner_conninfo):
     from backend.db.testing_guard import TestingDatabaseRefused, prove_testing_pair
 
     try:
-        prove_testing_pair(runtime_conninfo, owner_conninfo)
+        return prove_testing_pair(runtime_conninfo, owner_conninfo)
     except TestingDatabaseRefused as exc:
         print(f"PRKS refuses to start: {exc.message}", file=sys.stderr)
         raise SystemExit(2) from None
@@ -476,11 +480,16 @@ def schema_on_start(db, owner_conninfo, *, testing=False):
     Any refusal exits with status 2.
     """
     from backend.db.migrate import MigrationError, migrate, verify_schema
+    from backend.db.testing_guard import TestingDatabaseRefused, prove_owner_session
 
     try:
         if owner_conninfo is not None:
-            migrate(owner_conninfo)
+            migrate(owner_conninfo, prove_target=functools.partial(prove_owner_session, runtime_conninfo=db.config.conninfo))
         verify_schema(db.config.conninfo)
+    except TestingDatabaseRefused as exc:
+        db.close()
+        print(f"PRKS refuses to start: {exc.message}", file=sys.stderr)
+        raise SystemExit(2) from None
     except MigrationError as exc:
         db.close()
         message = exc.message
@@ -527,15 +536,17 @@ def start_jobs(auth, environ=None):
     raise SystemExit(2)
 
 
-def refuse_source_checkout(testing):
+def refuse_source_checkout(testing, app_file=__file__):
     """Stop ``serve``, ``worker`` and ``migrate`` from a Git checkout unless the run is a testing one.
 
     A deployment runs a release archive or the container image, which carry
-    no source control metadata (ASVS 13.4.1).
+    no source control metadata (ASVS 13.4.1). The check looks beside the
+    resolved ``prks_app.py``, the directory Python imports PRKS from, so a
+    symlinked launcher does not hide a checkout.
     """
     if testing:
         return
-    if os.path.lexists(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".git")):
+    if os.path.lexists(os.path.join(os.path.dirname(os.path.realpath(app_file)), ".git")):
         print(
             "PRKS refuses to run a Library from a Git checkout. Run a release archive or the "
             "container image, or use --testing for development.",
@@ -594,6 +605,7 @@ def run_role(role, argv):
     root = os.path.realpath(config.root)
     testing = config.mode == "testing"
     refuse_source_checkout(testing)
+    testing_runtime = None
     if testing:
         from backend.db.config import (
             ENV_DATABASE_URL,
@@ -616,15 +628,16 @@ def run_role(role, argv):
                 print(f"migrate: {exc.message}", file=sys.stderr)
                 return 2
         if conninfo is not None and owner is not None:
-            refuse_untested_pair(conninfo, owner)
+            target = refuse_untested_pair(conninfo, owner)
+            testing_runtime = target.runtime_conninfo
             os.environ.pop(ENV_DATABASE_URL_FILE, None)
-            os.environ[ENV_DATABASE_URL] = owner
+            os.environ[ENV_DATABASE_URL] = target.owner_conninfo
         elif conninfo is not None:
             refuse_untested_database(conninfo)
     from backend.runtime import process_roles
 
     if role == "migrate":
-        return process_roles.run_migrate(root=root, testing=testing)
+        return process_roles.run_migrate(root=root, testing=testing, testing_runtime_conninfo=testing_runtime)
     configure_malware_scan()
     import logging
 

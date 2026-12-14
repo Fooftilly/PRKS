@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import os
 import subprocess
 import sys
@@ -81,41 +82,68 @@ class SourceCheckoutTests(unittest.TestCase):
 
     REFUSAL = "refuses to run a Library from a Git checkout"
 
-    def run_app(self, cwd: str, root: str, *args: str) -> subprocess.CompletedProcess[str]:
-        env = {k: v for k, v in os.environ.items() if not k.startswith("PRKS_")}
-        env.update(HOME=root, PRKS_LOG_FILE=os.path.join(root, "errors.log"))
-        return subprocess.run(
-            [sys.executable, "prks_app.py", *args, "--storage-root", os.path.join(root, "library")],
-            cwd=cwd, env=env, capture_output=True, text=True, timeout=120,
-        )
+    def tree(self, root: str, *, git: bool) -> str:
+        tree = os.path.join(root, "tree")
+        os.makedirs(tree)
+        if git:
+            os.mkdir(os.path.join(tree, ".git"))
+        app = os.path.join(tree, "prks_app.py")
+        open(app, "w", encoding="utf-8").close()
+        return app
 
-    def test_a_checkout_refuses_every_role_without_testing(self) -> None:
+    def refused(self, app_file: str, *, testing: bool = False) -> bool:
+        with patch("sys.stderr", new_callable=io.StringIO) as err:
+            try:
+                prks_app.refuse_source_checkout(testing, app_file)
+            except SystemExit as exc:
+                self.assertEqual(exc.code, 2)
+                self.assertIn(self.REFUSAL, err.getvalue())
+                return True
+        return False
+
+    def test_a_checkout_is_refused_outside_testing(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            app = self.tree(root, git=True)
+            self.assertTrue(self.refused(app))
+            self.assertFalse(self.refused(app, testing=True))
+
+    def test_a_git_file_counts_as_a_checkout(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            app = self.tree(root, git=False)
+            with open(os.path.join(root, "tree", ".git"), "w", encoding="utf-8") as handle:
+                handle.write("gitdir: elsewhere\n")
+            self.assertTrue(self.refused(app))
+
+    def test_a_symlinked_launcher_does_not_hide_the_checkout(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            app = self.tree(root, git=True)
+            launcher = os.path.join(root, "bin")
+            os.mkdir(launcher)
+            os.symlink(app, os.path.join(launcher, "prks_app.py"))
+            self.assertTrue(self.refused(os.path.join(launcher, "prks_app.py")))
+
+    def test_a_release_tree_inside_another_repository_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            os.mkdir(os.path.join(root, ".git"))
+            self.assertFalse(self.refused(self.tree(root, git=False)))
+
+    def test_every_role_refuses_a_checkout_before_it_reads_its_configuration(self) -> None:
+        # The roles run outside --testing with no database setting: the
+        # checkout refusal comes first, and nothing else is reached.
         with tempfile.TemporaryDirectory() as root:
             checkout = install_tree(os.path.join(root, "checkout"))
             (checkout / ".git").mkdir()
+            env = {k: v for k, v in os.environ.items() if not k.startswith("PRKS_")}
+            env.update(HOME=root, PRKS_LOG_FILE=os.path.join(root, "errors.log"))
             for args in ((), ("worker",), ("migrate",)):
                 with self.subTest(args=args):
-                    proc = self.run_app(str(checkout), root, *args)
+                    proc = subprocess.run(
+                        [sys.executable, "prks_app.py", *args, "--storage-root", os.path.join(root, "library")],
+                        cwd=checkout, env=env, capture_output=True, text=True, timeout=120,
+                    )
                     self.assertEqual(proc.returncode, 2, proc.stderr)
                     self.assertIn(self.REFUSAL, proc.stderr)
                     self.assertFalse(os.path.exists(os.path.join(root, "library")))
-
-    def test_a_tree_without_git_metadata_passes_the_check(self) -> None:
-        with tempfile.TemporaryDirectory() as root:
-            tree = install_tree(os.path.join(root, "release"))
-            for args in ((), ("worker",), ("migrate",)):
-                with self.subTest(args=args):
-                    proc = self.run_app(str(tree), root, *args)
-                    self.assertNotIn(self.REFUSAL, proc.stderr)
-
-    def test_a_testing_run_from_a_checkout_passes_the_check(self) -> None:
-        with tempfile.TemporaryDirectory() as root:
-            checkout = install_tree(os.path.join(root, "checkout"))
-            (checkout / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
-            for args in (("--testing",), ("worker", "--testing"), ("migrate", "--testing")):
-                with self.subTest(args=args):
-                    proc = self.run_app(str(checkout), root, *args)
-                    self.assertNotIn(self.REFUSAL, proc.stderr)
 
 
 # What serve_identity reads to print the browser setup address (#612).

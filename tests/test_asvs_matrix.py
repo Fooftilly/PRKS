@@ -9,11 +9,20 @@ from __future__ import annotations
 import collections
 import json
 import re
+import tempfile
 import unittest
+from pathlib import Path
 
-from scripts.asvs_report import CROSSWALK, DISPOSITIONS, MATRIX, STATUSES, matrix_rows, report
-
-_CONDITION = re.compile(r"L3 condition \([^)]*\): (\S+)")
+from scripts.asvs_crosswalk import bridge, predecessors, relation
+from scripts.asvs_report import (
+    CONDITION_STATES,
+    CROSSWALK,
+    DISPOSITIONS,
+    MATRIX,
+    STATUSES,
+    matrix_rows,
+    report,
+)
 
 
 class AsvsMatrixTests(unittest.TestCase):
@@ -37,40 +46,141 @@ class AsvsMatrixTests(unittest.TestCase):
         self.assertEqual(unknown, [])
 
     def test_open_level_3_rows_carry_a_disposition(self) -> None:
-        missing = [
-            row[0] for row in self.rows
-            if row[1] == 3 and STATUSES[row[2]] not in ("Verified", "N/A") and not row[3].startswith(tuple(f"**{d}:**" for d in DISPOSITIONS))
-        ]
+        missing = [row.id for row in matrix_rows() if row.level == 3 and row.is_open and not row.disposition]
         self.assertEqual(missing, [])
 
     def test_level_3_conditions_carry_a_disposition_or_hold(self) -> None:
-        conditions = {row[0]: _CONDITION.search(row[3]) for row in self.rows if "L3 condition" in row[3]}
+        conditions = {row.id: row.condition for row in matrix_rows() if row.has_condition}
         self.assertEqual(sorted(conditions), ["10.4.3", "12.1.2", "13.3.1", "16.3.2", "3.4.3", "6.3.3", "6.6.1"])
-        for req, match in conditions.items():
+        for req, condition in conditions.items():
             with self.subTest(row=req):
-                self.assertIsNotNone(match)
-                assert match is not None
-                self.assertIn(match.group(1), {"**Adopt**", "**Adopt:**", "**Optional:**", "**Deferred:**",
-                                               "holds", "N/A"})
+                self.assertIn(condition, DISPOSITIONS + CONDITION_STATES)
+
+    def summary(self) -> str:
+        text = MATRIX.read_text(encoding="utf-8")
+        return text[text.index("### 2.4 Summary"):text.index("## 3. Matrix")]
 
     def test_the_summary_matches_the_rows(self) -> None:
         counts = collections.Counter((STATUSES[row[2]], row[1]) for row in self.rows)
-        text = MATRIX.read_text(encoding="utf-8")
-        summary = text[text.index("### 2.4 Summary"):text.index("## 3. Matrix")]
         for status in ("Verified", "Partial", "Missing", "N/A", "Not verified", "Planned"):
             with self.subTest(status=status):
-                match = re.search(rf"^\| {re.escape(status)} \| (\d+) \| (\d+) \| (\d+) \| (\d+) \|$", summary, re.M)
+                match = re.search(rf"^\| {re.escape(status)} \| (\d+) \| (\d+) \| (\d+) \| (\d+) \|$", self.summary(), re.M)
                 self.assertIsNotNone(match)
                 assert match is not None
                 by_level = [counts[(status, level)] for level in (1, 2, 3)]
                 self.assertEqual([int(g) for g in match.groups()], [*by_level, sum(by_level)])
 
-    def test_the_report_counts_mapped_standards_only_through_row_status(self) -> None:
-        text = report(matrix_rows(), self.crosswalk, standard="CWE")
-        self.assertIn("| Verified | 41 | 70 | 26 |", text)
-        line = next(line for line in text.splitlines() if line.startswith("| CWE-384 |"))
-        rows, verified = (int(cell) for cell in line.split("|")[2:4])
-        self.assertLessEqual(verified, rows)
+    def test_the_disposition_summary_matches_the_rows(self) -> None:
+        rows = matrix_rows()
+        open_l3 = collections.Counter(row.disposition for row in rows if row.level == 3 and row.is_open)
+        conditions = collections.Counter(row.condition for row in rows if row.has_condition)
+        for name in DISPOSITIONS + CONDITION_STATES:
+            with self.subTest(disposition=name):
+                match = re.search(rf"^\| {re.escape(name)} \|\s*(\d*)\s*\| (\d+) \|$", self.summary(), re.M)
+                self.assertIsNotNone(match)
+                assert match is not None
+                self.assertEqual(int(match.group(1) or 0), open_l3[name])
+                self.assertEqual(int(match.group(2)), conditions[name])
+
+
+_FOLDED_BRIDGE = """\
+---
+v5.0.0-2.2.1:
+  tag-v4.0.3: MODIFIED, MOVED FROM v4.0.3-5.1.3, SPLIT FROM v4.0.3-5.1.4, MERGED FROM
+    v4.0.3-11.1.5, COVERS v4.0.3-13.2.2, v4.0.3-13.3.1
+v5.0.0-2.2.2:
+  tag-v4.0.3: ADDED
+"""
+
+
+class CrosswalkTests(unittest.TestCase):
+    def test_a_folded_bridge_value_keeps_every_predecessor(self) -> None:
+        tags = bridge(_FOLDED_BRIDGE, {"2.2.1", "2.2.2"})
+        self.assertEqual(predecessors(tags["2.2.1"]), {
+            "5.1.3": "moved", "5.1.4": "split", "11.1.5": "merged", "13.2.2": "covers", "13.3.1": "covers",
+        })
+        self.assertEqual(relation(tags["2.2.1"]), "mixed")
+        self.assertEqual(relation(tags["2.2.2"]), "unmapped")
+
+    def test_the_bridge_must_cover_every_asvs_id(self) -> None:
+        with self.assertRaises(SystemExit):
+            bridge(_FOLDED_BRIDGE, {"2.2.1", "2.2.2", "2.2.3"})
+
+    def test_an_unknown_bridge_token_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            predecessors("REPLACES v4.0.3-1.1.1")
+
+    def test_the_committed_crosswalk_keeps_every_bridge_id(self) -> None:
+        crosswalk = json.loads(CROSSWALK.read_text(encoding="utf-8"))
+        for req, entry in crosswalk["requirements"].items():
+            with self.subTest(row=req):
+                self.assertEqual(entry["asvs_4_0_3"], predecessors(entry["bridge"]))
+                self.assertEqual(entry["relation"], relation(entry["bridge"]))
+
+
+_FIXTURE_MATRIX = """\
+| 1.1.1 | 1 | Verified | e | | #1 |
+| 1.1.2 | 2 | Missing | e | MFA. L3 condition (hardware key): **Optional:** keys | #2 |
+| 1.1.3 | 2 | Verified | e | L3 condition (per-response hashes): **Deferred:** later | |
+| 1.1.4 | 3 | Partial | e | **Adopt:** finish it | #2, #3 |
+| 1.1.5 | 3 | N/A | No such feature | | |
+| 1.1.6 | 2 | Partial (accepted exception) | e | E1 | #3 |
+"""
+_FIXTURE_CROSSWALK = {
+    "requirements": {
+        "1.1.1": {"cre": ["111-111", "333-333"]},
+        "1.1.4": {"cre": ["111-111", "222-222"]},
+        "1.1.5": {"cre": ["222-222"]},
+    },
+    "cres": {"111-111": {"refs": ["CWE-1", "WSTG-X-01"]}, "222-222": {"refs": ["CWE-2"]},
+             "333-333": {"refs": ["CWE-3"]}},
+}
+
+
+class ReportTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "matrix.md"
+        path.write_text(_FIXTURE_MATRIX, encoding="utf-8")
+        self.rows = matrix_rows(path)
+
+    def line(self, text: str, start: str) -> list[str]:
+        found = next(line for line in text.splitlines() if line.startswith(start))
+        return [cell.strip() for cell in found.strip("|").split("|")]
+
+    def test_status_counts_come_from_the_rows(self) -> None:
+        text = report(self.rows, _FIXTURE_CROSSWALK)
+        self.assertEqual(self.line(text, "| Verified |"), ["Verified", "1", "1", "0"])
+        self.assertEqual(self.line(text, "| Partial |"), ["Partial", "0", "1", "1"])
+        self.assertEqual(self.line(text, "| N/A |"), ["N/A", "0", "0", "1"])
+
+    def test_a_lower_level_row_counts_as_the_target_not_as_its_l3_condition(self) -> None:
+        text = report(self.rows, _FIXTURE_CROSSWALK)
+        # #2: the Missing L2 row with an Optional condition, and the Adopt L3 row.
+        self.assertEqual(self.line(text, "| #2 |"), ["#2", "2", "1", "1", "0", "0"])
+        self.assertEqual(self.line(text, "| #3 |"), ["#3", "2", "1", "1", "0", "0"])
+
+    def test_open_l3_conditions_are_listed_whatever_the_row_status(self) -> None:
+        text = report(self.rows, _FIXTURE_CROSSWALK)
+        self.assertEqual(self.line(text, "| 1.1.3 |"), ["1.1.3", "Verified", "Deferred", "none"])
+        self.assertEqual(self.line(text, "| 1.1.2 |"), ["1.1.2", "Missing", "Optional", "#2"])
+
+    def test_a_reference_counts_only_through_row_status(self) -> None:
+        text = report(self.rows, _FIXTURE_CROSSWALK, standard="CWE")
+        self.assertEqual(self.line(text, "| CWE-1 |"), ["CWE-1", "2", "1", "1.1.4"])
+        self.assertEqual(self.line(text, "| CWE-2 |"), ["CWE-2", "2", "0", "1.1.4"])
+        self.assertEqual(self.line(text, "| CWE-3 |"), ["CWE-3", "1", "1", ""])
+        self.assertNotIn("WSTG-X-01", text)
+        open_only = report(self.rows, _FIXTURE_CROSSWALK, standard="CWE", open_only=True)
+        self.assertNotIn("| CWE-3 |", open_only)
+        self.assertIn("| CWE-1 |", open_only)
+
+    def test_the_committed_files_produce_a_report(self) -> None:
+        crosswalk = json.loads(CROSSWALK.read_text(encoding="utf-8"))
+        text = report(matrix_rows(), crosswalk, standard="CWE")
+        counts = collections.Counter((row.state, row.level) for row in matrix_rows())
+        self.assertEqual(self.line(text, "| Verified |")[1:], [str(counts[("Verified", lvl)]) for lvl in (1, 2, 3)])
 
 
 if __name__ == "__main__":

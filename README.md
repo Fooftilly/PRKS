@@ -154,23 +154,25 @@ mkcert -ecdsa -cert-file secrets/tls/cert.pem -key-file secrets/tls/key.pem loca
 
 For other machines on your network, issue the certificate for the name they use. Behind an HTTPS reverse proxy instead, follow [HTTPS](docs/https.md) "Behind Caddy" and leave `secrets/tls/` empty.
 
-**Do not regenerate `secrets/db_password` or `secrets/db_owner_password` on an initialized volume:** changing a file does not change the role's password. Rotate a password with an authenticated `ALTER ROLE` and update the password file and its URL file together.
+**Do not regenerate `secrets/db_password` or `secrets/db_owner_password` on an initialized volume:** changing a file does not change the role's password. Rotate a password with `scripts/rotate-db-password` ([Configuration and Operations](docs/wiki/Configuration-and-Operations.md#rotating-secrets)): it changes the role and both files together.
 
 `secrets/db_admin_password` belongs to `postgres`, the database superuser, for your own maintenance only. On a new volume the `db` service creates two login roles without `SUPERUSER` or `BYPASSRLS`. `prks_owner` owns the `prks` database and its schema; only `migrate` connects as it. `prks` is a member of the `prks_runtime` group: it can read and write Library rows but owns nothing, so it cannot turn off row-level security, change policies or create objects. `web` and `worker` connect as `prks` and refuse to start as a role that owns the database or the schema. Row-level security keeps each Library's rows apart only for such roles, so every service refuses a superuser. A volume created by a Compose file without `secrets/db_admin_password` has `prks` as its superuser, which PostgreSQL cannot demote: make a Library backup, then start on a new volume and a new data directory, set up, and restore the backup there ([Storage, Backup, and Restore](docs/wiki/Storage-Backup-and-Restore.md)).
 
-**Volumes created before the role split** have `prks` as the owner of the database and the schema. The new `migrate` refuses such a database, and the new `web` and `worker` refuse to connect as an owner. Split the roles once, as the superuser, before you start the new image. Create `secrets/db_owner_password` and `secrets/owner_database_url` as in step 1 first:
+**Volumes created before the role split** have `prks` as the owner of the database and the schema. The new `migrate` refuses such a database, and the new `web` and `worker` refuse to connect as an owner. Split the roles once, as the superuser, before you start the new image. Create `secrets/db_owner_password` and `secrets/owner_database_url` as in step 1 first. The split runs in one transaction: if it stops, nothing changed, and you can run it again after you fix the cause.
 
 ```bash
 docker compose stop web worker migrate
 docker compose up --detach --wait db
 docker compose exec -T db psql --no-psqlrc -v ON_ERROR_STOP=1 -U postgres -d prks \
   --set=owner_password="$(cat secrets/db_owner_password)" <<'SQL'
+BEGIN;
 CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'owner_password';
 CREATE ROLE prks_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
 REASSIGN OWNED BY prks TO prks_owner;
 GRANT prks_runtime TO prks;
 REVOKE CONNECT, TEMPORARY ON DATABASE prks FROM PUBLIC;
 GRANT CONNECT, TEMPORARY ON DATABASE prks TO prks;
+COMMIT;
 SQL
 ```
 

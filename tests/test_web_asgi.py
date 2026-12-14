@@ -38,6 +38,7 @@ from backend.web.settings import (  # noqa: E402
     ENV_TLS_KEY_FILE,
     HttpServerSettings,
     HttpSettingsError,
+    server_tls_context,
 )
 from tests.tls_certificate import (  # noqa: E402
     ca_signed_chain,
@@ -101,6 +102,29 @@ class HttpSettingsTests(unittest.TestCase):
             self.assertIn(ENV_TLS_CERT_FILE, caught.exception.message)
             self.assertIn("3072", caught.exception.message)
             self.assertNotIn(directory, caught.exception.message)
+
+    def test_a_certificate_replaced_after_start_is_checked_when_a_listener_loads_it(self):
+        directory = tempfile.mkdtemp(prefix="prks-tls-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        cert, key = rsa_self_signed(directory, 3072)
+        HttpServerSettings.from_env({ENV_TLS_CERT_FILE: cert, ENV_TLS_KEY_FILE: key})
+        weak_cert, weak_key = rsa_self_signed(directory, 2048)
+        shutil.copyfile(weak_cert, cert)
+        shutil.copyfile(weak_key, key)
+        with self.assertRaises(HttpSettingsError) as caught:
+            server_tls_context(cert, key)
+        self.assertIn("weaker than 128 bits", caught.exception.message)
+
+    def test_a_certificate_that_vanished_refuses_without_its_path(self):
+        directory = tempfile.mkdtemp(prefix="prks-tls-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        cert, key = rsa_self_signed(directory, 3072)
+        HttpServerSettings.from_env({ENV_TLS_CERT_FILE: cert, ENV_TLS_KEY_FILE: key})
+        os.unlink(cert)
+        with self.assertRaises(HttpSettingsError) as caught:
+            server_tls_context(cert, key)
+        self.assertIn(ENV_TLS_CERT_FILE, caught.exception.message)
+        self.assertNotIn(directory, caught.exception.message)
 
     def test_a_strong_leaf_is_accepted_whatever_its_ca_key(self):
         # Public CAs still sign from 2048-bit RSA intermediates.

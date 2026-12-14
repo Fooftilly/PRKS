@@ -24,6 +24,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "docs" / "asvs-crosswalk.json"
 
@@ -52,8 +54,12 @@ STANDARDS = {
     "OWASP Proactive Controls": "OPC",
 }
 
-_BRIDGE_ENTRY = re.compile(r"^v5\.0\.0-(\d+\.\d+\.\d+):\n  tag-v4\.0\.3: (.+)$", re.M)
+_V5_KEY = re.compile(r"v5\.0\.0-(\d+\.\d+\.\d+)")
 _V4_ID = re.compile(r"v4\.0\.3-(\d+\.\d+\.\d+)")
+# Bridge keyword -> how the 5.0.0 row relates to the 4.0.3 rows it names. An id after a comma keeps the keyword before it.
+_LINKS = {"MOVED FROM": "moved", "SPLIT FROM": "split", "MERGED FROM": "merged", "COVERS": "covers",
+          "DEPRECATES": "deprecates"}
+_FLAGS = {"ADDED", "MODIFIED", "GRAMMAR"}
 
 
 def fetch(url: str) -> bytes:
@@ -81,22 +87,61 @@ def asvs_requirements(document: dict[str, Any]) -> dict[str, int]:
     return levels
 
 
+def predecessors(tag: str) -> dict[str, str]:
+    """4.0.3 id -> link kind, for every id the bridge tag names. Raises ``ValueError`` on an unknown token."""
+    links: dict[str, str] = {}
+    kind = ""
+    for token in (part.strip() for part in tag.split(",")):
+        if token in _FLAGS:
+            continue
+        keyword, _, rest = token.rpartition(" ")
+        if keyword:
+            if keyword not in _LINKS:
+                raise ValueError(f"unknown bridge keyword {keyword!r}")
+            kind = _LINKS[keyword]
+        match = _V4_ID.fullmatch(rest)
+        if match is None or not kind:
+            raise ValueError(f"unknown bridge token {token!r}")
+        links[match.group(1)] = kind
+    return links
+
+
 def relation(tag: str) -> str:
-    """How the 5.0.0 row relates to the 4.0.3 rows named in its bridge tag."""
-    words = tag.upper()
-    if not _V4_ID.search(tag):
+    """How the 5.0.0 row relates to its 4.0.3 predecessors as a whole; ``predecessors`` keeps each link."""
+    kinds = set(predecessors(tag).values())
+    words = {part.strip() for part in tag.split(",")}
+    if not kinds:
         return "unmapped"
-    if "SPLIT FROM" in words:
+    narrower = "split" in kinds
+    broader = bool(kinds & {"merged", "covers", "deprecates"})
+    if narrower and broader:
+        return "mixed"
+    if narrower:
         return "narrower"
-    if "MERGED" in words or "COVERS" in words:
+    if broader:
         return "broader"
-    if "MODIFIED" in words or "ADDED" in words:
+    if words & {"MODIFIED", "ADDED"}:
         return "modified"
     return "same"
 
 
-def bridge(text: str) -> dict[str, str]:
-    return {match.group(1): match.group(2).strip() for match in _BRIDGE_ENTRY.finditer(text)}
+def bridge(text: str, ids: set[str]) -> dict[str, str]:
+    """5.0.0 id -> its full bridge tag. The YAML parser joins folded lines; every ASVS id must have one tag."""
+    document = yaml.safe_load(text)
+    tags: dict[str, str] = {}
+    for key, value in document.items():
+        match = _V5_KEY.fullmatch(str(key))
+        if match is None or not isinstance(value, dict) or not isinstance(value.get("tag-v4.0.3"), str):
+            raise SystemExit(f"unexpected bridge entry {key!r}")
+        tag = " ".join(value["tag-v4.0.3"].split())
+        try:
+            predecessors(tag)
+        except ValueError as exc:
+            raise SystemExit(f"bridge entry {key}: {exc}") from None
+        tags[match.group(1)] = tag
+    if set(tags) != ids:
+        raise SystemExit(f"bridge ids differ from ASVS: missing {sorted(ids - set(tags))}, extra {sorted(set(tags) - ids)}")
+    return tags
 
 
 def opencre_asvs() -> dict[str, list[str]]:
@@ -144,14 +189,15 @@ def cre_record(cre_id: str) -> tuple[str, list[str], dict[str, str]]:
 
 def build() -> dict[str, Any]:
     levels = asvs_requirements(json.loads(pinned(ASVS_JSON_URL, ASVS_JSON_SHA256)))
-    tags = bridge(pinned(BRIDGE_URL, BRIDGE_SHA256).decode())
+    tags = bridge(pinned(BRIDGE_URL, BRIDGE_SHA256).decode(), set(levels))
     asvs4 = opencre_asvs()
     cres: dict[str, dict[str, Any]] = {}
     hyperlinks: dict[str, str] = {}
     requirements: dict[str, Any] = {}
     for req_id in sorted(levels, key=lambda r: tuple(int(p) for p in r.split("."))):
-        tag = tags.get(req_id, "")
-        v4_ids = _V4_ID.findall(tag)
+        tag = tags[req_id]
+        predecessor_links = predecessors(tag)
+        v4_ids = list(predecessor_links)
         cre_ids = sorted({cre for v4 in v4_ids for cre in asvs4.get(v4, [])})
         for cre in cre_ids:
             if cre not in cres:
@@ -162,7 +208,7 @@ def build() -> dict[str, Any]:
             "level": levels[req_id],
             "bridge": tag,
             "relation": relation(tag),
-            "asvs_4_0_3": v4_ids,
+            "asvs_4_0_3": predecessor_links,
             "cre": cre_ids,
         }
     return {

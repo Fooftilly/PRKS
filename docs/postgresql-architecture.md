@@ -243,7 +243,10 @@ are specific:
   edited after release.
 - **Runner.** Only `prks migrate` applies files, connected as the schema
   owner (with `--testing`, `serve` also does, with the testing owner
-  account). `serve` and `worker` connect as a runtime role and only verify
+  account; under the runner's lock and before the first write, the runner's
+  own session proves again that it and the runtime role reach the one
+  testing database, as roles the start accepts, and `--reset-db` does the
+  same in its drop transaction). `serve` and `worker` connect as a runtime role and only verify
   the schema (§9.4). The runner opens its own dedicated connection,
   never a pooled one, takes `pg_advisory_lock` on a fixed key, and closes
   that connection on every success and failure path, which releases the
