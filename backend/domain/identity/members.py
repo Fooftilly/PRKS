@@ -46,9 +46,11 @@ is refused, and one that holds its locks makes the change wait for it.
 **Lock order.** Every command locks the Library row (``FOR NO KEY UPDATE``)
 first, then, in one id-ordered set, the asking session and the target
 account's unrevoked sessions in that Library (every Library, for the
-operator's disable), then authorizes, then locks the membership row, the
-user row, the login devices and the setup code row: the order a password
-write, a sign-in and a code spend take. Writers that end sessions across the
+operator's disable), then the target's membership row, then authorizes,
+then locks the user row, the login devices and the setup code row: the
+order a password write, a sign-in and a code spend take. The membership
+comes before authorization, because authorization locks the asker's user
+row and a sign-in locks the membership before the user row. Writers that end sessions across the
 instance lock them in id order too, so the asking session is never locked
 after a target session. The Library row lock makes membership changes of
 one Library run one at a time: two owners demoting each other never
@@ -251,6 +253,9 @@ _LOCK_ASKING_AND_TARGET_SQL: LiteralString = (
     "SELECT 1 FROM prks.sessions WHERE library_id = %s AND revoked_at IS NULL AND (user_id = %s OR id = %s) "
     "ORDER BY id FOR NO KEY UPDATE"
 )
+_LOCK_TARGET_MEMBERSHIP_SQL: LiteralString = (
+    "SELECT 1 FROM prks.library_memberships WHERE library_id = %s AND user_id = %s FOR UPDATE"
+)
 
 
 @dataclass(frozen=True)
@@ -418,6 +423,10 @@ def _command(db: Database, ctx: RequestContext, fn: Callable[[LibraryScope, _Row
 
     def lock_first(tx: Transaction) -> None:
         tx.execute(_LOCK_ASKING_AND_TARGET_SQL, (library_id, target, asking))
+        # Before authorization takes the asker's user row: a sign-in locks the
+        # membership, then the user row, so a change to one's own membership
+        # must hold the membership first.
+        tx.execute(_LOCK_TARGET_MEMBERSHIP_SQL, (library_id, target))
 
     return library_command(db, ctx, Capability.ADMIN_LIBRARY, lambda scope: fn(scope, _owner_rows(scope)),
                            updates_library=True, lock_first=None if target is None else lock_first)
