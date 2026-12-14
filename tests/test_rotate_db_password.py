@@ -171,7 +171,8 @@ for arg; do
       url_file="FAKE_URL_FILE_${service^^}"
       export PRKS_DATABASE_URL_FILE="${!url_file:-}"
       if [[ "$2" == check ]]; then
-        cat >/dev/null
+        url="$(cat)"
+        [[ -n "${FAKE_REFUSED:-}" && "$url" == *"$FAKE_REFUSED"* ]] && { echo "auth prks"; exit 0; }
         answer="FAKE_CHECK_${service^^}"
         answer="${!answer:-$FAKE_CHECK}"
         [[ "$answer" == fail ]] && exit 1
@@ -418,6 +419,19 @@ class RotateRunTests(unittest.TestCase):
         done = self.rotate()
         self.assert_nothing_changed(done)
         self.assertIn("Cannot compare", done.stderr)
+        self.assertIn("--current-password-unknown", done.stderr)
+
+    def test_an_uncomparable_password_rotates_through_the_same_steps_when_the_operator_says_so(self) -> None:
+        self.env["FAKE_REFUSED"] = "p%C3%A4ss"
+        self.url.write_text("postgresql://prks:p%C3%A4ss@db:5432/prks\n", encoding="utf-8")
+        self.env["FAKE_ALTER_EXIT"] = "0"
+        self.assertIn("Cannot compare", self.rotate().stderr)
+        done = self.rotate("prks", "--current-password-unknown")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("set_config('synchronous_commit', 'local', true)", self.transactions())
+        self.assertNotIn("p%C3%A4ss", self.url.read_text(encoding="utf-8"))
+        self.assertEqual(self.secrets(), ["database_url", "db_owner_password", "db_password", "owner_database_url"])
+        self.assertEqual(self.rotate("prks", "--finish", "--current-password-unknown").returncode, 2)
 
     def test_finish_installs_the_staged_files_once_the_server_holds_them(self) -> None:
         self.env["FAKE_ALTER_EXIT"] = "0"
@@ -495,6 +509,45 @@ class RotateRunTests(unittest.TestCase):
         self.assertIn("does not carry the staged password", done.stderr)
         self.assertEqual(self.password.read_text(encoding="utf-8"), "old\n")
 
+    def test_finish_accepts_a_staged_url_in_another_notation(self) -> None:
+        self.env["FAKE_ALTER_EXIT"] = "0"
+        self.env["FAKE_VERIFIER_FAIL"] = "1"
+        self.rotate()
+        del self.env["FAKE_VERIFIER_FAIL"]
+        password = (self.dir / "db_password.new").read_text(encoding="utf-8").strip()
+        for staged in (f"postgresql://prks:{password}@db:5432/prks",
+                       f"host=db  port=5432 dbname=prks user=prks password='{password}'"):
+            with self.subTest(staged=staged):
+                (self.dir / "database_url.new").write_text(staged + "\n", encoding="utf-8")
+                done = self.rotate("prks", "--finish")
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(self.url.read_text(encoding="utf-8"), staged + "\n")
+                # Put the staged rotation back for the next notation.
+                for name in ("db_password", "database_url"):
+                    (self.dir / f"{name}.new").write_text((self.dir / name).read_text(encoding="utf-8"),
+                                                          encoding="utf-8")
+
+    def test_finish_removes_what_an_interrupted_cleanup_left(self) -> None:
+        self.env["FAKE_ALTER_EXIT"] = "0"
+        self.assertEqual(self.rotate().returncode, 0)
+        (self.dir / "database_url.new").write_text(self.url.read_text(encoding="utf-8"), encoding="utf-8")
+        self.assertIn("exists: an earlier rotation did not finish", self.rotate().stderr)
+        self.log.unlink()
+        done = self.rotate("prks", "--finish")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("the staged files are removed", done.stdout)
+        self.assertNotIn("database_url.new", self.secrets())
+        log = self.log.read_text(encoding="utf-8")
+        self.assertNotIn("up ", log)
+        self.assertEqual(Path(f"{self.log}.sql").read_text(encoding="utf-8").count("ALTER ROLE"), 1)
+
+    def test_finish_keeps_a_leftover_staged_file_that_was_never_installed(self) -> None:
+        (self.dir / "db_password.new").write_text("ab" * 32 + "\n", encoding="utf-8")
+        done = self.rotate("prks", "--finish")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("never changed the database", done.stderr)
+        self.assertIn("db_password.new", self.secrets())
+
     def test_an_expired_role_with_an_uncomparable_password_rotates_with_a_new_validity(self) -> None:
         self.env["FAKE_EXPIRED"] = "t"
         self.env["FAKE_CHECK"] = "auth prks"
@@ -553,6 +606,24 @@ class RotateRunTests(unittest.TestCase):
         done = self.rotate()
         self.assert_nothing_changed(done)
         self.assertIn("reads another database URL than the rotated secret file", done.stderr)
+
+    def test_a_volume_that_covers_the_secret_changes_nothing(self) -> None:
+        copy = Path(tempfile.mkdtemp(prefix="prks-worker-"), "worker_url")
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(copy.parent)], check=True)
+        copy.write_text(self.url.read_text(encoding="utf-8"), encoding="utf-8")
+        self.env["FAKE_URL_FILE_WORKER"] = str(copy)
+        self.env["FAKE_ALTER_EXIT"] = "0"
+        for target in ("/run/secrets/prks_database_url", "/run/secrets", "/run"):
+            with self.subTest(target=target):
+                def shadow(config: dict[str, Any], target: str = target) -> None:
+                    config["services"]["worker"]["volumes"] = [
+                        {"type": "bind", "source": str(copy), "target": target}]
+                self.configure(shadow)
+                done = self.rotate()
+                self.assert_nothing_changed(done)
+                self.assertIn("covers the secret prks_database_url", done.stderr)
+        self.configure(lambda config: config["services"]["worker"].update(volumes=[], tmpfs=["/run/secrets:size=1m"]))
+        self.assert_nothing_changed(self.rotate())
 
     def test_a_service_that_does_not_start_with_the_installed_url_is_not_recreated(self) -> None:
         copy = Path(tempfile.mkdtemp(prefix="prks-worker-"), "worker_url")
