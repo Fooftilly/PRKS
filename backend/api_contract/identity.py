@@ -73,6 +73,17 @@ class PasswordChangeRequest(BaseModel):
     new_password: str = Field(description="At least 15 characters; checked against the password policy.")
 
 
+class PasswordSetupRequest(BaseModel):
+    model_config = _IGNORE
+    code: str = Field(description="The one-time setup code the Library owner handed over.")
+    new_password: str = Field(description="At least 15 characters; checked against the password policy.")
+
+
+class PasswordSet(BaseModel):
+    model_config = _FORBID
+    password_set: Literal[True]
+
+
 class PasswordChanged(BaseModel):
     model_config = _FORBID
     changed: Literal[True]

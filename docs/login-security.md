@@ -317,6 +317,64 @@ The `sessions.prune` job (when the job runtime arrives) deletes expired and
 revoked sessions, ended attempt windows and login-device tokens older than a
 year.
 
+## Accounts and members
+
+The Library owner manages who may use the Library through `/api/members`
+(`backend/domain/identity/members.py`):
+
+- **Create an account.** The owner names a login, a display name and a
+  role. The account has no password. The owner gets a one-time setup code,
+  shown once, and hands it to the person. The code expires after 72 hours.
+  The person sends the code with the password they choose to
+  `POST /api/account/setup`; the password policy applies. Only then can they sign in. A lost or expired code is replaced:
+  the owner asks for a new one, and the old one stops working. An answer
+  that a request key replays never shows the code again, and the same
+  request key never issues a second code. An answer with a code is
+  `Cache-Control: no-store`. A password set any other way,
+  and adding the account to another Library, delete the code.
+- **Change a role.** A lower role ends the member's sessions in this
+  Library at once; they sign in again with the new role.
+- **Remove a member.** The membership and its sessions end. When the
+  account has no Library left, its login devices and setup code go too.
+- **Disable or re-enable an account.** A disable ends every session and
+  login device of the account and deletes its setup code. Re-enabling
+  revives nothing: earlier sessions stay ended.
+
+Every change is refused when it would leave the Library without an owner
+who can sign in: enabled, with a password (`last_owner`). An owner who has
+not set a password yet does not count. An owner never disables their own account
+(`own_account`). An account can belong to several Libraries, so one owner
+never disables, re-enables or issues a setup code for an account that also
+belongs to another Library (`account_shared`); the host operator does.
+An owner never sees or reaches the members of another Library: any other
+account id answers `not_found`. A `loopback-owner` testing instance acts as
+its one owner and does not start with several, so there the owner grants
+no other account the owner role and does not re-enable another owner
+(`one_owner`).
+
+The host operator's commands are the recovery path, for example when the
+only owner lost access:
+
+```bash
+python -m backend.domain.identity.admin add-member <login> --library <id> --role <role> --root /path/to/data-root
+python -m backend.domain.identity.admin set-role <login> --library <id> --role owner --root /path/to/data-root
+python -m backend.domain.identity.admin remove-member <login> --library <id> --root /path/to/data-root
+python -m backend.domain.identity.admin disable-account <login> --root /path/to/data-root
+python -m backend.domain.identity.admin enable-account <login> --root /path/to/data-root
+```
+
+They keep the same rules, except that the operator acts on any Library and
+on shared accounts. Each change is a security event (`docs/security-events.md`).
+
+The boundary of these commands is the host shell. Who can run them can
+already read the data root and the database credentials, so the commands
+do not ask `authorize()`: an admin context gets every instance capability
+without a check. They enter the identity administration scope directly,
+the same way as the other host identity commands, because the served
+application MUST NOT build an admin context
+(`tests/pg/test_identity_hardening.py`). Accepted by the maintainer on
+2026-12-14.
+
 ## Sign-in modes
 
 | Variable | Values |
@@ -355,8 +413,9 @@ scope and every store bind to that account from the start. An unreachable
 server, a page bound offline and `loopback-owner` never show it.
 
 **`loopback-owner`** is for development and local testing. Every request acts
-as the owner through an ordinary server-side session that never leaves the
-process; there is no login or logout. The server refuses to start in this
+as the one owner through an ordinary server-side session that never leaves
+the process; there is no login or logout. The server does not start when the
+database has no enabled owner or several. The server refuses to start in this
 mode unless it is a testing instance (`--testing`) bound to a loopback
 address (`--host 127.0.0.1` or `--host ::1`), and it answers no peer that is
 not a loopback address.

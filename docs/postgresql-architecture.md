@@ -1319,12 +1319,21 @@ tokens use the new one, and searches would silently miss existing Works.
 
 - **Instance** (one row): installation identity, setup state (#612 Phase B),
   storage pairing, testing flag.
-- **User**: an account. 0.8 has exactly one, the owner.
+- **User**: an account, one person across every Library. Bootstrap creates
+  the first owner; the Library owner creates more (`/api/members`), each
+  without a password until its holder spends a one-time setup code
+  (`prks.account_setup_codes`). `disabled_at` turns an account off in every
+  Library.
 - **Library**: the ownership and authorization boundary for all research
-  data. 0.8 creates exactly one personal Library at bootstrap.
-- **LibraryMembership**: `(library, user, role)`. 0.8 uses only `owner`;
-  `editor` and `reader` exist in the CHECK so authorization code is written
-  against roles from the start.
+  data. Bootstrap creates one personal Library.
+- **LibraryMembership**: `(library, user, role)` with `owner`, `editor` or
+  `reader`. `backend/domain/identity/members.py` owns every change: the
+  owner's `/api/members` commands act on their own Library only, and the
+  host operator's `prks admin` membership commands are the recovery path.
+  A Library keeps at least one owner who can sign in. A change that shrinks access
+  (demotion, removal, disable) revokes the affected sessions in its own
+  transaction; changes of one Library run one at a time under the Library
+  row lock (`docs/login-security.md` "Accounts and members").
 - **Device**: `(user, device_id)`, where `device_id` is the browser's
   client-generated ID. A user's first sync operation from a `device_id`
   registers that user's device, so the same `device_id` under another user is
