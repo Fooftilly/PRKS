@@ -1322,7 +1322,7 @@ tokens use the new one, and searches would silently miss existing Works.
 - **User**: an account, one person across every Library. Bootstrap creates
   the first owner; the Library owner creates more (`/api/members`), each
   without a password until its holder spends a one-time setup code
-  (`prks.password_setup_codes`). `disabled_at` turns an account off in every
+  (`prks.account_setup_codes`). `disabled_at` turns an account off in every
   Library.
 - **Library**: the ownership and authorization boundary for all research
   data. Bootstrap creates one personal Library.

@@ -253,7 +253,7 @@ class AuthorizationMatrixTests(HttpAuthTestCase):
         for name, query in (
             ("members", "SELECT t::text AS r FROM prks.library_memberships t WHERE t.library_id = %s"),
             ("users", "SELECT t::text AS r FROM prks.users t WHERE %s::text IS NOT NULL"),
-            ("codes", "SELECT t::text AS r FROM prks.password_setup_codes t WHERE %s::text IS NOT NULL"),
+            ("codes", "SELECT t::text AS r FROM prks.account_setup_codes t WHERE %s::text IS NOT NULL"),
         ):
             out[name] = sorted(row["r"] for row in self.run_sql(query, (self.lib,)))
         return out
