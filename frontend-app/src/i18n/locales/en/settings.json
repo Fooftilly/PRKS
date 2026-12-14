@@ -414,6 +414,7 @@
     "ownAccount": "You cannot do this to your own account.",
     "accountShared": "This account also belongs to another Library. Ask the host operator.",
     "accountDisabled": "The account is disabled. Enable it first.",
+    "oneOwner": "A local testing instance has one owner. Choose another role.",
     "notFound": "This member no longer exists. The list was read again.",
     "failed": "PRKS could not change the member. Try again."
   }

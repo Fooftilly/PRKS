@@ -177,6 +177,15 @@ describe('SettingsMembers', () => {
     expect(wrapper.text()).toContain('Alice (alice) is now Reader.')
   })
 
+  it('says why a local testing instance refuses a second owner', async () => {
+    serve((method) => method === 'PATCH' ? { status: 409, body: { error: 'one_owner' } } : undefined,
+      [OWNER, EDITOR], 'loopback-owner')
+    const wrapper = await mountPanel()
+    await row(wrapper, 'alice').get('select').setValue('owner')
+    await flushPromises()
+    expect(wrapper.text()).toContain('A local testing instance has one owner. Choose another role.')
+  })
+
   it('signs out a member’s sessions after the owner’s password and clears it', async () => {
     const handler = serve((method, url) => {
       if (method === 'GET' && url.endsWith('/U-ED/sessions')) {
