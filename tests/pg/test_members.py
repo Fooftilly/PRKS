@@ -66,7 +66,7 @@ class MembersTestCase(ScopeTestCase):
             "UNION ALL SELECT 'u', id || coalesce(disabled_at::text, '') || coalesce(password_hash, '') FROM prks.users "
             "UNION ALL SELECT 's', id::text || coalesce(revoked_at::text, '') FROM prks.sessions "
             "UNION ALL SELECT 'd', encode(token_sha256, 'hex') FROM prks.login_device_tokens "
-            "UNION ALL SELECT 'c', user_id || encode(token_sha256, 'hex') FROM prks.password_setup_codes "
+            "UNION ALL SELECT 'c', user_id || encode(token_sha256, 'hex') FROM prks.account_setup_codes "
             "ORDER BY 1, 2")
 
 
@@ -223,7 +223,7 @@ class SetupCodeTests(MembersTestCase):
         self.assertEqual(setup_codes.set_password(self.db, reset.code.reveal(), NEW_PASSWORD + " again").outcome,
                          setup_codes.SetOutcome.CODE_INVALID)
         self.assertEqual(self.login("Alice", PASSWORD).outcome.value, "succeeded")
-        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.password_setup_codes WHERE user_id = %s",
+        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.account_setup_codes WHERE user_id = %s",
                                       (user_id,)), [{"n": 0}])
 
     def test_joining_another_library_deletes_the_outstanding_code(self) -> None:
@@ -273,7 +273,7 @@ class SetupCodeTests(MembersTestCase):
         refused = setup_codes.set_password(self.db, issued.code.reveal(), "Alice")
         self.assertEqual((refused.outcome, refused.refusal),
                          (setup_codes.SetOutcome.PASSWORD_REFUSED, "password_too_short"))
-        self.run_sql("UPDATE prks.password_setup_codes SET created_at = now() - interval '4 days', "
+        self.run_sql("UPDATE prks.account_setup_codes SET created_at = now() - interval '4 days', "
                      "expires_at = now() - interval '1 second'")
         self.assertEqual(setup_codes.set_password(self.db, issued.code.reveal(), NEW_PASSWORD).outcome,
                          setup_codes.SetOutcome.CODE_INVALID)

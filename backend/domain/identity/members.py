@@ -246,7 +246,7 @@ _FORGET_DEVICES_SQL: LiteralString = "DELETE FROM prks.login_device_tokens WHERE
 _LOCK_DEVICES_SQL: LiteralString = (
     "SELECT 1 FROM prks.login_device_tokens WHERE user_id = %s ORDER BY token_sha256 FOR UPDATE"
 )
-_LOCK_CODE_SQL: LiteralString = "SELECT 1 FROM prks.password_setup_codes WHERE user_id = %s FOR UPDATE"
+_LOCK_CODE_SQL: LiteralString = "SELECT 1 FROM prks.account_setup_codes WHERE user_id = %s FOR UPDATE"
 
 
 @dataclass(frozen=True)
@@ -359,7 +359,7 @@ SELECT m.user_id, u.login_name, u.display_name, m.role, u.created_at,
        c.expires_at AS setup_code_expires_at
   FROM prks.library_memberships m
   JOIN prks.users u ON u.id = m.user_id
-  LEFT JOIN prks.password_setup_codes c ON c.user_id = m.user_id AND c.expires_at > now()
+  LEFT JOIN prks.account_setup_codes c ON c.user_id = m.user_id AND c.expires_at > now()
  WHERE m.library_id = %(library_id)s
 """
 

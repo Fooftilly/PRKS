@@ -90,7 +90,7 @@ class ResetPasswordTests(RootPairingTestCase):
         self.assertNotEqual(first, second)
         self.assertEqual(setup_codes.set_password(self.open_db(), first, NEW).outcome,
                          setup_codes.SetOutcome.CODE_INVALID)
-        self.assertEqual(self.sql("SELECT count(*) FROM prks.password_setup_codes")[0], 1)
+        self.assertEqual(self.sql("SELECT count(*) FROM prks.account_setup_codes")[0], 1)
 
     def test_a_database_failure_after_the_root_opened_is_one_refusal(self) -> None:
         with self.assertLogs("prks.security", level="INFO") as logs, \
@@ -122,7 +122,7 @@ class ResetPasswordTests(RootPairingTestCase):
             code, out, err = self.run_cli("owner")
         self.assertEqual((code, out), (admin.EXIT_REFUSED, ""))
         self.assertIn("disabled", err)
-        self.assertEqual(self.sql("SELECT count(*) FROM prks.password_setup_codes")[0], 0)
+        self.assertEqual(self.sql("SELECT count(*) FROM prks.account_setup_codes")[0], 0)
         self.assertIn(("account.setup_code", "refused", "account_disabled"),
                       [(line["event"], line["outcome"], line["reason"])
                        for line in map(json.loads, (record.getMessage() for record in logs.records))])
