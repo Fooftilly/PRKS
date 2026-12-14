@@ -328,7 +328,9 @@ The Library owner manages who may use the Library through `/api/members`
   The person sends the code with the password they choose to
   `POST /api/account/setup`; the password policy applies. Only then can they sign in. A lost or expired code is replaced:
   the owner asks for a new one, and the old one stops working. An answer
-  that a request key replays never shows the code again.
+  that a request key replays never shows the code again, and the same
+  request key never issues a second code. A password set any other way,
+  and adding the account to another Library, delete the code.
 - **Change a role.** A lower role ends the member's sessions in this
   Library at once; they sign in again with the new role.
 - **Remove a member.** The membership and its sessions end. When the
@@ -337,8 +339,9 @@ The Library owner manages who may use the Library through `/api/members`
   login device of the account and deletes its setup code. Re-enabling
   revives nothing: earlier sessions stay ended.
 
-Every change is refused when it would leave the Library without an enabled
-owner (`last_owner`). An owner never disables their own account
+Every change is refused when it would leave the Library without an owner
+who can sign in: enabled, with a password (`last_owner`). An owner who has
+not set a password yet does not count. An owner never disables their own account
 (`own_account`). An account can belong to several Libraries, so one owner
 never disables, re-enables or issues a setup code for an account that also
 belongs to another Library (`account_shared`); the host operator does.

@@ -7,7 +7,8 @@ import uuid
 from typing import Any
 from unittest import mock
 
-from backend.domain.identity import members, setup_codes
+from backend.db.errors import DatabaseError, DatabaseUnavailableError
+from backend.domain.identity import credentials, members, setup_codes
 from backend.domain.identity.authorization import Capability, Refusal
 from backend.domain.identity.library_scope import library_command
 from backend.domain.identity.members import MemberRefused
@@ -113,7 +114,7 @@ class CreateAccountTests(MembersTestCase):
                 lambda: members.set_role(self.db, ctx, self.owner_id, {"role": "reader"}),
                 lambda: members.remove_member(self.db, ctx, self.owner_id),
                 lambda: members.set_disabled(self.db, ctx, self.owner_id, True),
-                lambda: members.new_setup_code(self.db, ctx, self.owner_id),
+                lambda: members.new_setup_code(self.db, ctx, self.owner_id, _key()),
                 lambda: members.list_members(self.db, ctx),
             )
             for call in calls:
@@ -130,12 +131,81 @@ class SetupCodeTests(MembersTestCase):
 
     def test_a_new_code_replaces_the_old_one(self) -> None:
         user_id, old = self.created()
-        new = members.new_setup_code(self.db, self.owner_ctx, user_id)
+        issued = members.new_setup_code(self.db, self.owner_ctx, user_id, _key())
+        assert issued.code is not None
+        new = issued.code
+        self.assertEqual(issued.answer, {"expires_at": new.expires_at.isoformat()})
         self.assertEqual(setup_codes.set_password(self.db, old.code.reveal(), NEW_PASSWORD).outcome,
                          setup_codes.SetOutcome.CODE_INVALID)
         self.assertEqual(setup_codes.set_password(self.db, new.code.reveal(), NEW_PASSWORD).outcome,
                          setup_codes.SetOutcome.SET)
-        self.refused("account_has_password", lambda: members.new_setup_code(self.db, self.owner_ctx, user_id))
+        self.refused("account_has_password",
+                     lambda: members.new_setup_code(self.db, self.owner_ctx, user_id, _key()))
+
+    def test_a_replayed_request_keeps_the_code_it_issued(self) -> None:
+        user_id, _ = self.created()
+        key = _key()
+        first = members.new_setup_code(self.db, self.owner_ctx, user_id, key)
+        assert first.code is not None
+        replay_key = RequestKey(key.key, key.route, key.request_sha256)
+        second = members.new_setup_code(self.db, self.owner_ctx, user_id, replay_key)
+        self.assertTrue(replay_key.replayed)
+        self.assertIsNone(second.code)
+        self.assertEqual(second.answer, first.answer)
+        self.assertNotIn(first.code.code.reveal(), str(self.run_sql("SELECT response::text FROM prks.request_outcomes")))
+        self.assertEqual(setup_codes.set_password(self.db, first.code.code.reveal(), NEW_PASSWORD).outcome,
+                         setup_codes.SetOutcome.SET)
+
+    def test_a_password_set_another_way_ends_the_code(self) -> None:
+        user_id, issued = self.created()
+        self.assertEqual(credentials.reset_password(self.db, "Alice", PASSWORD, hasher=self.hasher), 0)
+        self.assertEqual(setup_codes.set_password(self.db, issued.code.reveal(), NEW_PASSWORD).outcome,
+                         setup_codes.SetOutcome.CODE_INVALID)
+        self.assertEqual(self.login("Alice", PASSWORD).outcome.value, "succeeded")
+        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.password_setup_codes WHERE user_id = %s",
+                                      (user_id,)), [{"n": 0}])
+
+    def test_joining_another_library_deletes_the_outstanding_code(self) -> None:
+        _user_id, issued = self.created()
+        self.assertTrue(members.operator_add_member(self.db, "Alice", self.lib_b, "reader"))
+        self.assertEqual(setup_codes.set_password(self.db, issued.code.reveal(), NEW_PASSWORD).outcome,
+                         setup_codes.SetOutcome.CODE_INVALID)
+
+    def redeem_while_held(self, command: Any, wrapped: str) -> tuple[Any, setup_codes.SetResult]:
+        """Spend the code while ``command`` holds the account's user row and is about to call ``wrapped``.
+
+        Both must finish: one order of the user and code row locks everywhere means no deadlock.
+        """
+        _user_id, issued = self.created()
+        original = getattr(setup_codes, wrapped)
+        spent: list[setup_codes.SetResult] = []
+
+        def spend() -> None:
+            spent.append(setup_codes.set_password(self.db, issued.code.reveal(), NEW_PASSWORD, hasher=self.hasher))
+
+        spender = threading.Thread(target=spend)
+
+        def held(*args: Any, **kwargs: Any) -> Any:
+            spender.start()
+            self.wait_until(self.lock_waiters, "the code spend to wait")
+            return original(*args, **kwargs)
+
+        with mock.patch.object(setup_codes, wrapped, side_effect=held):
+            result = command(_user_id)
+        spender.join(30)
+        return result, spent[0]
+
+    def test_a_code_spent_while_the_owner_replaces_it_is_refused_without_deadlock(self) -> None:
+        issued, spent = self.redeem_while_held(
+            lambda user_id: members.new_setup_code(self.db, self.owner_ctx, user_id, _key()), "issue")
+        self.assertIsNotNone(issued.code)
+        self.assertEqual(spent.outcome, setup_codes.SetOutcome.CODE_INVALID)
+
+    def test_a_code_spent_while_the_owner_disables_the_account_is_refused_without_deadlock(self) -> None:
+        answer, spent = self.redeem_while_held(
+            lambda user_id: members.set_disabled(self.db, self.owner_ctx, user_id, True), "revoke")
+        self.assertTrue(answer["disabled"])
+        self.assertEqual(spent.outcome, setup_codes.SetOutcome.CODE_INVALID)
 
     def test_an_expired_code_and_a_refused_password(self) -> None:
         user_id, issued = self.created()
@@ -161,7 +231,7 @@ class SetupCodeTests(MembersTestCase):
     def test_a_shared_account_gets_no_code_from_one_owner(self) -> None:
         user_id, _ = self.created()
         self.join(user_id, self.lib_b, "reader")
-        self.refused("account_shared", lambda: members.new_setup_code(self.db, self.owner_ctx, user_id))
+        self.refused("account_shared", lambda: members.new_setup_code(self.db, self.owner_ctx, user_id, _key()))
 
 
 class RoleTests(MembersTestCase):
@@ -313,7 +383,7 @@ class CrossLibraryTests(MembersTestCase):
             lambda: members.remove_member(self.db, self.owner_ctx, other),
             lambda: members.set_disabled(self.db, self.owner_ctx, other, True),
             lambda: members.set_disabled(self.db, self.owner_ctx, other, False),
-            lambda: members.new_setup_code(self.db, self.owner_ctx, other),
+            lambda: members.new_setup_code(self.db, self.owner_ctx, other, _key()),
             lambda: members.set_role(self.db, self.owner_ctx, "U-" + "0" * 32, {"role": "reader"}),
         )
         for call in calls:
@@ -339,3 +409,132 @@ class OperatorTests(MembersTestCase):
         self.refused("last_owner", lambda: members.operator_remove_member(self.db, "Owner", self.lib_a))
         self.refused("not_found", lambda: members.operator_set_role(self.db, "Nobody", self.lib_a, "owner"))
         self.refused("no_library", lambda: members.operator_add_member(self.db, "Owner", "LIB-" + "0" * 32, "owner"))
+
+    def test_a_disable_starts_again_when_the_account_became_an_owner_meanwhile(self) -> None:
+        editor = self.member("Editor", "editor")
+        self.member("Owner B", "owner", self.lib_b)
+        original = members._disable
+        calls: list[Any] = []
+
+        def promoted_first(*args: Any) -> bool:
+            if not calls:
+                self.join(editor, self.lib_b, "owner")  # committed by another connection
+            calls.append(args[2])
+            return original(*args)
+
+        with mock.patch.object(members, "_disable", side_effect=promoted_first):
+            self.assertTrue(members.operator_set_disabled(self.db, "Editor", True))
+        self.assertEqual([sorted(locked) for locked in calls], [[], [self.lib_b]])
+
+    def test_a_disable_refuses_when_the_owned_libraries_keep_changing(self) -> None:
+        self.member("Editor", "editor")
+        with mock.patch.object(members, "_disable", side_effect=members._OwnedGrew(["LIB-X"])):
+            self.refused("membership_changed", lambda: members.operator_set_disabled(self.db, "Editor", True))
+
+
+class OwnerWhoSignsInTests(MembersTestCase):
+    def test_an_owner_without_a_password_does_not_keep_the_library(self) -> None:
+        created = members.create_account(self.db, self.owner_ctx, {"login": "Pending", "role": "owner"}, _key())
+        assert created.code is not None
+        before = self.state()
+        self.refused("last_owner", lambda: members.set_role(self.db, self.owner_ctx, self.owner_id, {"role": "editor"}))
+        self.refused("last_owner", lambda: members.operator_set_disabled(self.db, "Owner", True))
+        self.assertEqual(self.state(), before)
+        # Removing the pending owner never leaves the Library without one who signs in.
+        pending = created.answer["member"]["user_id"]
+        self.assertEqual(members.set_role(self.db, self.owner_ctx, pending, {"role": "reader"})["role"], "reader")
+        members.set_role(self.db, self.owner_ctx, pending, {"role": "owner"})
+        setup_codes.set_password(self.db, created.code.code.reveal(), NEW_PASSWORD, hasher=self.hasher)
+        self.assertEqual(members.set_role(self.db, self.owner_ctx, self.owner_id, {"role": "editor"})["role"], "editor")
+
+
+class LibraryBoundaryTests(MembersTestCase):
+    def test_a_created_account_belongs_to_the_acting_library_only(self) -> None:
+        other_owner = self.ctx(self.member("Owner B", "owner", self.lib_b), self.lib_b)
+        created = members.create_account(self.db, self.owner_ctx, {"login": "Alice", "role": "editor"}, _key())
+        user_id = created.answer["member"]["user_id"]
+        self.assertEqual(self.run_sql("SELECT library_id FROM prks.library_memberships WHERE user_id = %s",
+                                      (user_id,)), [{"library_id": self.lib_a}])
+        self.assertNotIn(user_id, str(members.list_members(self.db, other_owner)))
+        for call in (lambda: members.set_role(self.db, other_owner, user_id, {"role": "reader"}),
+                     lambda: members.new_setup_code(self.db, other_owner, user_id, _key()),
+                     lambda: members.set_disabled(self.db, other_owner, user_id, True)):
+            self.refused("not_found", call)
+
+    def test_an_owner_command_waits_for_no_session_of_another_library(self) -> None:
+        editor = self.member("Editor", "editor")
+        self.join(editor, self.lib_b, "editor")
+        there = self.ctx(editor, self.lib_b)
+        paused = Paused()
+        writer = paused.start(
+            lambda: library_command(self.db, there, Capability.EDIT_LIBRARY, paused.hold(bump("b1"))))
+        self.assertTrue(paused.inside.wait(10))
+        try:
+            self.assertEqual(members.set_role(self.db, self.owner_ctx, editor, {"role": "reader"})["role"], "reader")
+        finally:
+            paused.release.set()
+            writer.join(10)
+        self.assertEqual(paused.result, [2])
+
+
+class AuditTests(MembersTestCase):
+    def recorded(self, fn: Any) -> list[dict[str, Any]]:
+        with mock.patch.object(members.security_events, "record") as record:
+            try:
+                fn()
+            except (MemberRefused, DatabaseError):
+                pass
+        return [{"event": call.args[0].value, "outcome": call.args[1].value, **call.kwargs}
+                for call in record.call_args_list]
+
+    def test_refusals_name_only_what_the_command_found(self) -> None:
+        editor = self.member("Editor", "editor")
+        unknown = "U-" + "0" * 32
+        lib = self.lib_a
+        cases = (
+            (lambda: members.set_role(self.db, self.owner_ctx, editor, {"role": "admin"}),
+             {"event": "member.role", "outcome": "refused", "reason": "invalid_request", "target": None,
+              "library": lib}),
+            (lambda: members.create_account(self.db, self.owner_ctx, {"login": "", "role": "editor"}, _key()),
+             {"event": "account.create", "outcome": "refused", "reason": "invalid_request", "target": None}),
+            (lambda: members.set_role(self.db, self.owner_ctx, unknown, {"role": "reader"}),
+             {"event": "member.role", "outcome": "refused", "reason": "not_found", "target": None}),
+            (lambda: members.remove_member(self.db, self.owner_ctx, self.owner_id),
+             {"event": "member.remove", "outcome": "refused", "reason": "last_owner", "target": self.owner_id}),
+            (lambda: members.operator_add_member(self.db, "Owner", "secret library name", "owner"),
+             {"event": "member.add", "outcome": "refused", "reason": "no_library", "target": None, "library": None}),
+            (lambda: members.operator_set_role(self.db, "Nobody", lib, "owner"),
+             {"event": "member.role", "outcome": "refused", "reason": "not_found", "target": None, "library": lib}),
+            (lambda: members.operator_set_role(self.db, "Editor", lib, "admin"),
+             {"event": "member.role", "outcome": "refused", "reason": "invalid_request", "target": None,
+              "library": None}),
+            (lambda: members.set_role(self.db, self.owner_ctx, editor, {"role": "reader"}),
+             {"event": "member.role", "outcome": "success", "reason": None, "target": editor, "library": lib}),
+        )
+        for call, expected in cases:
+            with self.subTest(expected=expected):
+                found = self.recorded(call)
+                self.assertEqual(len(found), 1, found)
+                for name, value in expected.items():
+                    self.assertEqual(found[0].get(name), value, found[0])
+
+    def test_a_database_failure_is_recorded_and_raised(self) -> None:
+        editor = self.member("Editor", "editor")
+        failed = DatabaseUnavailableError()
+        cases = (
+            ("library_command", lambda: members.set_role(self.db, self.owner_ctx, editor, {"role": "reader"}),
+             "member.role"),
+            ("library_command", lambda: members.create_account(
+                self.db, self.owner_ctx, {"login": "Alice", "role": "editor"}, _key()), "account.create"),
+        )
+        for name, call, event in cases:
+            with self.subTest(event=event), mock.patch.object(members, name, side_effect=failed):
+                found = self.recorded(call)
+                self.assertEqual([(e["event"], e["outcome"], e["reason"]) for e in found],
+                                 [(event, "failure", "unavailable")])
+                with self.assertRaises(DatabaseUnavailableError):
+                    call()
+        with mock.patch.object(self.db, "command", side_effect=failed):
+            found = self.recorded(lambda: members.operator_set_disabled(self.db, "Editor", True))
+        self.assertEqual([(e["event"], e["outcome"], e["reason"], e["target"]) for e in found],
+                         [("account.disable", "failure", "unavailable", None)])

@@ -57,7 +57,7 @@ INSTANCE_SCOPE_CALLERS: dict[str, set[InstanceScope]] = {
     "backend/domain/identity/credentials.py": {InstanceScope.SESSION, InstanceScope.IDENTITY_ADMIN},
     "backend/domain/identity/library_scope.py": {InstanceScope.IDENTITY_ADMIN},
     "backend/domain/identity/login.py": {InstanceScope.SESSION},
-    "backend/domain/identity/members.py": {InstanceScope.MEMBERSHIP},
+    "backend/domain/identity/members.py": {InstanceScope.MEMBERSHIP, InstanceScope.IDENTITY_ADMIN},
     "backend/domain/identity/request_context.py": {InstanceScope.JOB_QUEUE},
     "backend/domain/identity/root_pairing.py": {InstanceScope.IDENTITY_ADMIN},
     "backend/domain/identity/sessions.py": {InstanceScope.SESSION},

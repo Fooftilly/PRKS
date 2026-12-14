@@ -7,15 +7,18 @@ Two callers reach it:
 - the Library owner, through ``/api/members`` (:mod:`backend.api.members`):
   each command is an ``ADMIN_LIBRARY`` :func:`library_command` of the
   Library the owner's session serves, epoch-fenced, and acts only on that
-  Library's members;
+  Library's members. Its statements run under that Library's row-level
+  security; only the check for another membership reads across Libraries;
 - the host operator, through ``prks admin`` (:mod:`backend.domain.identity.admin`):
-  :func:`instance_command` with ``ADMIN_INSTANCE``, for recovery (promote
-  an owner, add an existing account to a Library, re-enable an account).
+  one transaction in instance scope, as every host admin command, for
+  recovery (promote an owner, add an existing account to a Library,
+  re-enable an account).
 
 **Rules.**
 
-- A Library keeps at least one owner whose account is enabled. Demoting,
-  removing or disabling the last one is refused (``last_owner``).
+- A Library keeps at least one owner who can sign in: enabled, with a
+  password. Demoting, removing or disabling the last one is refused
+  (``last_owner``). An owner who has not set a password yet does not count.
 - An owner acts only on members of their own Library. Any other account id
   is ``not_found``, the same answer as an id that exists nowhere.
 - An account belongs to one person across every Library, so the owner of
@@ -26,7 +29,9 @@ Two callers reach it:
 - An account the owner creates has no password. The owner gets a one-time
   setup code for it (:mod:`setup_codes`) and hands it over; only the holder
   chooses the password. The owner can replace an unused code. A code is
-  never stored in the request ledger: a replayed create answers without it.
+  never stored in the request ledger: a replayed request answers without it.
+- Adding an account to another Library deletes its setup code: a code one
+  Library's owner holds never opens another Library.
 
 **Access shrinks in the same transaction.** A demotion revokes the member's
 sessions in this Library; a removal deletes the membership, and with it its
@@ -39,33 +44,42 @@ transaction (:mod:`authorization`), so a request that runs after the commit
 is refused, and one that holds its locks makes the change wait for it.
 
 **Lock order.** Every command locks the Library row (``FOR NO KEY UPDATE``)
-first, then the target account's unrevoked sessions in id order, then its
-membership rows, then its user row. The Library row lock makes membership
-changes of one Library run one at a time: two owners demoting each other
-never deadlock, and the last-owner count cannot race. Content commands share
-the Library row, so they wait only for this short transaction.
+first, then the target account's unrevoked sessions in that Library (every
+Library, for the operator's disable) in id order, then its membership row,
+then its user row, then its setup code row: the order a password write and
+a code spend take. The Library row lock makes membership changes of one
+Library run one at a time: two owners demoting each other never deadlock,
+and the last-owner count cannot race. Content commands share the Library
+row, so they wait only for this short transaction. A role change or a
+removal takes a share lock on the user row, so the account's requests in
+other Libraries go on; a change to the account itself (disable, enable, a
+setup code, a new membership) takes it for update. So a command that holds
+the user row for update sees the account's roles and memberships stay as
+they are.
 
 Nothing here logs. Security events go through :mod:`backend.runtime.security_events`
-after the commit.
+after the transaction: the outcome, the fixed reason, and only the ids the
+command found.
 """
 
 from __future__ import annotations
 
 import secrets
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
-from typing import Any, LiteralString, Optional
+from typing import Any, LiteralString, Optional, TypeVar
 
 import psycopg
 from psycopg.rows import DictRow
 
 from backend.db.database import Database, Transaction
-from backend.db.library_isolation import InstanceScope
+from backend.db.errors import DatabaseError
+from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity import login_names, setup_codes
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import (
     LibraryScope,
-    instance_command,
     library_command,
     library_query,
 )
@@ -78,7 +92,10 @@ from backend.runtime.security_events import Event, Outcome
 ROLES = ("owner", "editor", "reader")
 _RANK = {"reader": 0, "editor": 1, "owner": 2}
 MAX_NAME_CHARS = 200
+# The operator's disable starts again when the account gained an owned Library meanwhile.
+_DISABLE_ATTEMPTS = 3
 
+T = TypeVar("T")
 Run = Callable[..., psycopg.Cursor[DictRow]]
 
 
@@ -97,16 +114,18 @@ def _invalid(field: str) -> MemberRefused:
 
 
 NOT_FOUND = "not_found"
+NO_LIBRARY = "no_library"
 LOGIN_TAKEN = "login_taken"
 LAST_OWNER = "last_owner"
 OWN_ACCOUNT = "own_account"
 ACCOUNT_SHARED = "account_shared"
 ACCOUNT_HAS_PASSWORD = "account_has_password"
 ACCOUNT_DISABLED = "account_disabled"
+MEMBERSHIP_CHANGED = "membership_changed"
 
 
 def _refused(code: str) -> MemberRefused:
-    return MemberRefused(code, 404 if code == NOT_FOUND else 409)
+    return MemberRefused(code, 404 if code in (NOT_FOUND, NO_LIBRARY) else 409)
 
 
 def _name(value: object, field: str, *, required: bool) -> str:
@@ -127,9 +146,59 @@ def _role(value: object) -> str:
     return value
 
 
+# --- the audit record ---------------------------------------------------------------------
+
+
+@dataclass
+class _Audit:
+    """What a command found: only these ids reach its security event."""
+
+    target: Optional[str] = None
+    library: Optional[str] = None
+
+
+def _audited(event: Event, actor: Optional[str], audit: _Audit, fn: Callable[[], T], *,
+             quiet: Callable[[], bool] = lambda: False) -> T:
+    """``fn()``, with one event for its outcome; ``quiet()`` true records none (a replayed request)."""
+
+    def record(outcome: Outcome, reason: Optional[str] = None) -> None:
+        security_events.record(event, outcome, reason=reason, actor=actor, target=audit.target,
+                               library=audit.library)
+
+    try:
+        result = fn()
+    except MemberRefused as exc:
+        record(Outcome.REFUSED, exc.code)
+        raise
+    except DatabaseError:
+        record(Outcome.FAILURE, "unavailable")
+        raise
+    if not quiet():
+        record(Outcome.SUCCESS)
+    return result
+
+
 # --- the rows -----------------------------------------------------------------------------
 
+
+@dataclass(frozen=True)
+class _Rows:
+    """How a command reaches the rows.
+
+    ``run`` sees the Library the owner serves (row-level security) or, for
+    the operator, every Library; ``across()`` widens ``run`` to every Library
+    for one block.
+    """
+
+    run: Run
+    across: Callable[[], AbstractContextManager[Any]]
+
+
 _LOCK_LIBRARY_SQL: LiteralString = "SELECT 1 FROM prks.libraries WHERE id = %s FOR NO KEY UPDATE"
+_LOCK_LIBRARY_SESSIONS_SQL: LiteralString = (
+    "SELECT 1 FROM prks.sessions WHERE user_id = %s AND library_id = %s AND revoked_at IS NULL "
+    "ORDER BY id FOR NO KEY UPDATE"
+)
 _LOCK_SESSIONS_SQL: LiteralString = (
     "SELECT 1 FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE"
 )
@@ -137,15 +206,26 @@ _MEMBER_SQL: LiteralString = """
 SELECT m.role, u.disabled_at IS NOT NULL AS disabled, u.password_hash IS NULL AS setup_pending
   FROM prks.library_memberships m JOIN prks.users u ON u.id = m.user_id
  WHERE m.library_id = %s AND m.user_id = %s
-   FOR UPDATE OF m, u
+"""
+# A share lock on the user row lets the account's requests in other Libraries
+# go on; an account change (disable, enable, a setup code) takes it for update.
+_FOR_MEMBERSHIP: LiteralString = " FOR UPDATE OF m FOR SHARE OF u"
+_FOR_ACCOUNT: LiteralString = " FOR UPDATE OF m, u"
+_LOCK_USER_SQL: LiteralString = """
+SELECT disabled_at IS NOT NULL AS disabled, password_hash IS NULL AS setup_pending
+  FROM prks.users WHERE id = %s FOR UPDATE
 """
 _OTHER_LIBRARIES_SQL: LiteralString = (
     "SELECT library_id FROM prks.library_memberships WHERE user_id = %s AND library_id <> %s ORDER BY library_id"
 )
-_OTHER_ENABLED_OWNERS_SQL: LiteralString = """
+_OWNED_SQL: LiteralString = (
+    "SELECT library_id FROM prks.library_memberships WHERE user_id = %s AND role = 'owner' ORDER BY library_id"
+)
+_OTHER_OWNERS_WHO_SIGN_IN_SQL: LiteralString = """
 SELECT count(*) AS n
   FROM prks.library_memberships m JOIN prks.users u ON u.id = m.user_id
- WHERE m.library_id = %s AND m.role = 'owner' AND m.user_id <> %s AND u.disabled_at IS NULL
+ WHERE m.library_id = %s AND m.role = 'owner' AND m.user_id <> %s
+   AND u.disabled_at IS NULL AND u.password_hash IS NOT NULL
 """
 _REVOKE_LIBRARY_SESSIONS_SQL: LiteralString = (
     "UPDATE prks.sessions SET revoked_at = now() WHERE user_id = %s AND library_id = %s AND revoked_at IS NULL"
@@ -163,64 +243,86 @@ class _Member:
     setup_pending: bool
 
 
-def _lock_member(run: Run, library_id: str, user_id: str) -> _Member:
-    """Lock the Library row, the account's sessions, its membership and its user row, in that order."""
-    run(_LOCK_LIBRARY_SQL, (library_id,))
-    run(_LOCK_SESSIONS_SQL, (user_id,))
-    row = run(_MEMBER_SQL, (library_id, user_id)).fetchone()
+def _lock_member(rows: _Rows, library_id: str, user_id: str, audit: _Audit, *, account: bool = False) -> _Member:
+    """Lock the Library row, the account's sessions there, its membership and its user row, in that order.
+
+    ``account`` locks the user row for update, for a change to the account itself.
+    """
+    rows.run(_LOCK_LIBRARY_SQL, (library_id,))
+    rows.run(_LOCK_LIBRARY_SESSIONS_SQL, (user_id, library_id))
+    row = rows.run(_MEMBER_SQL + (_FOR_ACCOUNT if account else _FOR_MEMBERSHIP), (library_id, user_id)).fetchone()
     if row is None:
         raise _refused(NOT_FOUND)
+    audit.target = user_id
     return _Member(row["role"], bool(row["disabled"]), bool(row["setup_pending"]))
 
 
+def _signs_in(member: _Member) -> bool:
+    return not member.disabled and not member.setup_pending
+
+
 def _check_keeps_owner(run: Run, library_id: str, user_id: str, member: _Member) -> None:
-    if member.role != "owner" or member.disabled:
+    if member.role != "owner" or not _signs_in(member):
         return
-    row = run(_OTHER_ENABLED_OWNERS_SQL, (library_id, user_id)).fetchone()
+    row = run(_OTHER_OWNERS_WHO_SIGN_IN_SQL, (library_id, user_id)).fetchone()
     if row is None or int(row["n"]) == 0:
         raise _refused(LAST_OWNER)
 
 
-def _other_libraries(run: Run, library_id: str, user_id: str) -> list[str]:
-    return [row["library_id"] for row in run(_OTHER_LIBRARIES_SQL, (user_id, library_id)).fetchall()]
+def _other_libraries(rows: _Rows, library_id: str, user_id: str) -> list[str]:
+    with rows.across():
+        return [row["library_id"] for row in rows.run(_OTHER_LIBRARIES_SQL, (user_id, library_id)).fetchall()]
 
 
-def _change_role(run: Run, library_id: str, user_id: str, role: str) -> bool:
-    member = _lock_member(run, library_id, user_id)
+def _change_role(rows: _Rows, library_id: str, user_id: str, role: str, audit: _Audit) -> bool:
+    member = _lock_member(rows, library_id, user_id, audit)
     if member.role == role:
         return False
     if _RANK[role] < _RANK[member.role]:
-        _check_keeps_owner(run, library_id, user_id, member)
-        run(_REVOKE_LIBRARY_SESSIONS_SQL, (user_id, library_id))
-    run("UPDATE prks.library_memberships SET role = %s WHERE library_id = %s AND user_id = %s",
-        (role, library_id, user_id))
+        _check_keeps_owner(rows.run, library_id, user_id, member)
+        rows.run(_REVOKE_LIBRARY_SESSIONS_SQL, (user_id, library_id))
+    rows.run("UPDATE prks.library_memberships SET role = %s WHERE library_id = %s AND user_id = %s",
+             (role, library_id, user_id))
     return True
 
 
-def _remove(run: Run, library_id: str, user_id: str) -> None:
-    member = _lock_member(run, library_id, user_id)
-    _check_keeps_owner(run, library_id, user_id, member)
+def _remove(rows: _Rows, library_id: str, user_id: str, audit: _Audit) -> None:
+    member = _lock_member(rows, library_id, user_id, audit)
+    _check_keeps_owner(rows.run, library_id, user_id, member)
     # The membership's sessions go with it (ON DELETE CASCADE).
-    run("DELETE FROM prks.library_memberships WHERE library_id = %s AND user_id = %s", (library_id, user_id))
-    if not _other_libraries(run, library_id, user_id):
-        run(_FORGET_DEVICES_SQL, (user_id,))
-        setup_codes.revoke(run, user_id)
+    rows.run("DELETE FROM prks.library_memberships WHERE library_id = %s AND user_id = %s", (library_id, user_id))
+    if not _other_libraries(rows, library_id, user_id):
+        rows.run(_FORGET_DEVICES_SQL, (user_id,))
+        setup_codes.revoke(rows.run, user_id)
 
 
-def _disable(run: Run, user_id: str, owned: list[str]) -> bool:
-    """Disable ``user_id``; ``owned`` are the Libraries it is an owner of, already locked."""
-    row = run("SELECT disabled_at IS NOT NULL AS disabled FROM prks.users WHERE id = %s FOR UPDATE",
-              (user_id,)).fetchone()
+class _OwnedGrew(Exception):
+    """The account became an owner of a Library this transaction did not lock; start again."""
+
+    def __init__(self, owned: list[str]) -> None:
+        super().__init__("owned Libraries changed")
+        self.owned = owned
+
+
+def _disable(rows: _Rows, user_id: str, locked: Collection[str]) -> bool:
+    """Disable ``user_id``; ``locked`` are the Library rows this transaction holds."""
+    row = rows.run(_LOCK_USER_SQL, (user_id,)).fetchone()
     if row is None:
         raise _refused(NOT_FOUND)
     if row["disabled"]:
         return False
+    # Under the user row lock the account's roles and memberships stay as they are.
+    with rows.across():
+        owned = [r["library_id"] for r in rows.run(_OWNED_SQL, (user_id,)).fetchall()]
+    if not set(owned) <= set(locked):
+        raise _OwnedGrew(owned)
+    target = _Member("owner", False, bool(row["setup_pending"]))
     for library_id in owned:
-        _check_keeps_owner(run, library_id, user_id, _Member("owner", False, False))
-    run("UPDATE prks.users SET disabled_at = now() WHERE id = %s", (user_id,))
-    run(_REVOKE_SESSIONS_SQL, (user_id,))
-    run(_FORGET_DEVICES_SQL, (user_id,))
-    setup_codes.revoke(run, user_id)
+        _check_keeps_owner(rows.run, library_id, user_id, target)
+    rows.run("UPDATE prks.users SET disabled_at = now() WHERE id = %s", (user_id,))
+    rows.run(_REVOKE_SESSIONS_SQL, (user_id,))
+    rows.run(_FORGET_DEVICES_SQL, (user_id,))
+    setup_codes.revoke(rows.run, user_id)
     return True
 
 
@@ -241,7 +343,6 @@ SELECT m.user_id, u.login_name, u.display_name, m.role, u.created_at,
   JOIN prks.users u ON u.id = m.user_id
   LEFT JOIN prks.password_setup_codes c ON c.user_id = m.user_id AND c.expires_at > now()
  WHERE m.library_id = %(library_id)s
- ORDER BY u.login_key, m.user_id
 """
 
 
@@ -263,44 +364,35 @@ def _summary(row: Mapping[str, Any], ctx: RequestContext) -> dict[str, Any]:
     }
 
 
-def _listed(scope: LibraryScope, ctx: RequestContext, user_id: Optional[str] = None) -> list[dict[str, Any]]:
-    rows = scope.execute(_MEMBERS_SQL).fetchall()
-    return [_summary(row, ctx) for row in rows if user_id is None or row["user_id"] == user_id]
-
-
 def _one(scope: LibraryScope, ctx: RequestContext, user_id: str) -> dict[str, Any]:
-    found = _listed(scope, ctx, user_id)
-    if not found:
+    row = scope.execute(_MEMBERS_SQL + " AND m.user_id = %(user_id)s", {"user_id": user_id}).fetchone()
+    if row is None:
         raise _refused(NOT_FOUND)
-    return found[0]
+    return _summary(row, ctx)
 
 
 def list_members(db: Database, ctx: RequestContext) -> list[dict[str, Any]]:
     """The Library's members, by login."""
-    return library_query(db, ctx, lambda scope: _listed(scope, ctx), capability=Capability.ADMIN_LIBRARY)
+
+    def read(scope: LibraryScope) -> list[dict[str, Any]]:
+        return [_summary(row, ctx) for row in scope.execute(_MEMBERS_SQL + " ORDER BY u.login_key, m.user_id")]
+
+    return library_query(db, ctx, read, capability=Capability.ADMIN_LIBRARY)
 
 
-def _command(db: Database, ctx: RequestContext, fn: Callable[[LibraryScope, Run], Any]) -> Any:
-    def run(scope: LibraryScope) -> Any:
-        with scope.instance_scope(InstanceScope.MEMBERSHIP):
-            return fn(scope, scope.execute_unscoped)
-
-    return library_command(db, ctx, Capability.ADMIN_LIBRARY, run, updates_library=True)
+def _owner_rows(scope: LibraryScope) -> _Rows:
+    return _Rows(scope.execute_unscoped, lambda: scope.instance_scope(InstanceScope.MEMBERSHIP))
 
 
-def _record(event: Event, ctx: RequestContext, target: Optional[str], *, reason: Optional[str] = None,
-            outcome: Outcome = Outcome.SUCCESS) -> None:
-    security_events.record(event, outcome, reason=reason, actor=ctx.user_id, target=target, library=ctx.library_id)
+def _command(db: Database, ctx: RequestContext, fn: Callable[[LibraryScope, _Rows], T]) -> T:
+    return library_command(db, ctx, Capability.ADMIN_LIBRARY, lambda scope: fn(scope, _owner_rows(scope)),
+                           updates_library=True)
 
 
-def _recorded(event: Event, ctx: RequestContext, target: Optional[str], fn: Callable[[], Any]) -> Any:
-    try:
-        result = fn()
-    except MemberRefused as exc:
-        _record(event, ctx, target, reason=exc.code, outcome=Outcome.REFUSED)
-        raise
-    _record(event, ctx, target)
-    return result
+def _owner_audited(event: Event, ctx: RequestContext, fn: Callable[[_Audit], T], *,
+                   quiet: Callable[[], bool] = lambda: False) -> T:
+    audit = _Audit(library=ctx.library_id)
+    return _audited(event, ctx.user_id, audit, lambda: fn(audit), quiet=quiet)
 
 
 def _new_user_id() -> str:
@@ -308,202 +400,230 @@ def _new_user_id() -> str:
 
 
 @dataclass(frozen=True)
-class Created:
-    """A created account: the answer the request ledger records, and the code, shown once."""
+class Issued:
+    """A keyed answer the request ledger records, and the code, shown once; no code for a replay."""
 
     answer: dict[str, Any]
     code: Optional[IssuedCode]
 
 
-def create_account(db: Database, ctx: RequestContext, data: object, key: RequestKey) -> Created:
-    """Create an account with no password as a member of this Library, and its setup code.
-
-    A replay of the same request answers the recorded account without a code.
-    """
+def _new_account(data: object) -> tuple[str, str, str]:
     if not isinstance(data, Mapping):
         raise _invalid("body")
     login = _name(data.get("login"), "login", required=True)
     if login_names.login_key(login) is None:
         raise _invalid("login")
     display_name = _name(data.get("display_name"), "display_name", required=False) or login
-    role = _role(data.get("role"))
+    return login, display_name, _role(data.get("role"))
+
+
+def create_account(db: Database, ctx: RequestContext, data: object, key: RequestKey) -> Issued:
+    """Create an account with no password as a member of this Library, and its setup code.
+
+    A replay of the same request answers the recorded account without a code.
+    """
     issued: list[IssuedCode] = []
-    created: list[str] = []
 
-    def effect(scope: LibraryScope, run: Run) -> dict[str, Any]:
-        def make(keyed_scope: LibraryScope) -> dict[str, Any]:
-            user_id = _new_user_id()
-            inserted = run(
-                "INSERT INTO prks.users (id, login_name, display_name) VALUES (%s, %s, %s) "
-                "ON CONFLICT (login_key) DO NOTHING RETURNING id",
-                (user_id, login, display_name),
-            ).fetchone()
-            if inserted is None:
-                raise _refused(LOGIN_TAKEN)
-            keyed_scope.execute(
-                "INSERT INTO prks.library_memberships (library_id, user_id, role) "
-                "VALUES (%(library_id)s, %(user_id)s, %(role)s)", {"user_id": user_id, "role": role})
-            issued[:] = [setup_codes.issue(run, user_id)]
-            created[:] = [user_id]
-            return {"member": _one(keyed_scope, ctx, user_id)}
+    def attempt(audit: _Audit) -> dict[str, Any]:
+        login, display_name, role = _new_account(data)
 
-        return keyed(scope, ctx, key, make)
+        def effect(scope: LibraryScope, rows: _Rows) -> dict[str, Any]:
+            def make(keyed_scope: LibraryScope) -> dict[str, Any]:
+                user_id = _new_user_id()
+                inserted = rows.run(
+                    "INSERT INTO prks.users (id, login_name, display_name) VALUES (%s, %s, %s) "
+                    "ON CONFLICT (login_key) DO NOTHING RETURNING id",
+                    (user_id, login, display_name),
+                ).fetchone()
+                if inserted is None:
+                    raise _refused(LOGIN_TAKEN)
+                audit.target = user_id
+                keyed_scope.execute(
+                    "INSERT INTO prks.library_memberships (library_id, user_id, role) "
+                    "VALUES (%(library_id)s, %(user_id)s, %(role)s)", {"user_id": user_id, "role": role})
+                issued[:] = [setup_codes.issue(rows.run, user_id)]
+                return {"member": _one(keyed_scope, ctx, user_id)}
 
-    try:
-        answer = _command(db, ctx, effect)
-    except MemberRefused as exc:
-        _record(Event.ACCOUNT_CREATE, ctx, None, reason=exc.code, outcome=Outcome.REFUSED)
-        raise
-    if key.replayed:
-        return Created(answer, None)
-    _record(Event.ACCOUNT_CREATE, ctx, created[0] if created else None)
-    return Created(answer, issued[0])
+            return keyed(scope, ctx, key, make)
+
+        return _command(db, ctx, effect)
+
+    answer = _owner_audited(Event.ACCOUNT_CREATE, ctx, attempt, quiet=lambda: key.replayed)
+    return Issued(answer, None if key.replayed else issued[0])
 
 
+def new_setup_code(db: Database, ctx: RequestContext, user_id: str, key: RequestKey) -> Issued:
+    """Replace the setup code of a member that has no password yet.
 
-def new_setup_code(db: Database, ctx: RequestContext, user_id: str) -> IssuedCode:
-    """Replace the setup code of a member that has no password yet."""
+    The answer the ledger records is the code's expiry; a replay of the same
+    request answers it without a code and changes nothing.
+    """
+    issued: list[IssuedCode] = []
 
-    def effect(scope: LibraryScope, run: Run) -> IssuedCode:
-        member = _lock_member(run, scope.library_id, user_id)
-        if _other_libraries(run, scope.library_id, user_id):
-            raise _refused(ACCOUNT_SHARED)
-        if member.disabled:
-            raise _refused(ACCOUNT_DISABLED)
-        if not member.setup_pending:
-            raise _refused(ACCOUNT_HAS_PASSWORD)
-        return setup_codes.issue(run, user_id)
+    def attempt(audit: _Audit) -> dict[str, Any]:
+        def effect(scope: LibraryScope, rows: _Rows) -> dict[str, Any]:
+            def make(_keyed_scope: LibraryScope) -> dict[str, Any]:
+                member = _lock_member(rows, scope.library_id, user_id, audit, account=True)
+                if _other_libraries(rows, scope.library_id, user_id):
+                    raise _refused(ACCOUNT_SHARED)
+                if member.disabled:
+                    raise _refused(ACCOUNT_DISABLED)
+                if not member.setup_pending:
+                    raise _refused(ACCOUNT_HAS_PASSWORD)
+                issued[:] = [setup_codes.issue(rows.run, user_id)]
+                return {"expires_at": issued[0].expires_at.isoformat()}
 
-    return _recorded(Event.SETUP_CODE_ISSUE, ctx, user_id, lambda: _command(db, ctx, effect))
+            return keyed(scope, ctx, key, make)
+
+        return _command(db, ctx, effect)
+
+    answer = _owner_audited(Event.SETUP_CODE_ISSUE, ctx, attempt, quiet=lambda: key.replayed)
+    return Issued(answer, None if key.replayed else issued[0])
 
 
 def set_role(db: Database, ctx: RequestContext, user_id: str, data: object) -> dict[str, Any]:
     """Give a member another role; a lower one ends their sessions in this Library."""
-    role = _role(data.get("role") if isinstance(data, Mapping) else None)
 
-    def effect(scope: LibraryScope, run: Run) -> dict[str, Any]:
-        _change_role(run, scope.library_id, user_id, role)
-        return _one(scope, ctx, user_id)
+    def attempt(audit: _Audit) -> dict[str, Any]:
+        role = _role(data.get("role") if isinstance(data, Mapping) else None)
 
-    return _recorded(Event.MEMBER_ROLE, ctx, user_id, lambda: _command(db, ctx, effect))
+        def effect(scope: LibraryScope, rows: _Rows) -> dict[str, Any]:
+            _change_role(rows, scope.library_id, user_id, role, audit)
+            return _one(scope, ctx, user_id)
+
+        return _command(db, ctx, effect)
+
+    return _owner_audited(Event.MEMBER_ROLE, ctx, attempt)
 
 
 def remove_member(db: Database, ctx: RequestContext, user_id: str) -> None:
     """Remove a member from this Library; their sessions here end with the membership."""
-    _recorded(Event.MEMBER_REMOVE, ctx, user_id,
-              lambda: _command(db, ctx, lambda scope, run: _remove(run, scope.library_id, user_id)))
+    _owner_audited(Event.MEMBER_REMOVE, ctx, lambda audit: _command(
+        db, ctx, lambda scope, rows: _remove(rows, scope.library_id, user_id, audit)))
 
 
 def set_disabled(db: Database, ctx: RequestContext, user_id: str, disabled: bool) -> dict[str, Any]:
     """Disable or re-enable a member's account, when it belongs to this Library only."""
 
-    def effect(scope: LibraryScope, run: Run) -> dict[str, Any]:
-        if disabled and user_id == ctx.user_id:
-            raise _refused(OWN_ACCOUNT)
-        member = _lock_member(run, scope.library_id, user_id)
-        if _other_libraries(run, scope.library_id, user_id):
-            raise _refused(ACCOUNT_SHARED)
-        if disabled:
-            _disable(run, user_id, [scope.library_id] if member.role == "owner" else [])
-        else:
-            _enable(run, user_id)
-        return _one(scope, ctx, user_id)
+    def attempt(audit: _Audit) -> dict[str, Any]:
+        def effect(scope: LibraryScope, rows: _Rows) -> dict[str, Any]:
+            if disabled and user_id == ctx.user_id:
+                audit.target = user_id
+                raise _refused(OWN_ACCOUNT)
+            _lock_member(rows, scope.library_id, user_id, audit, account=True)
+            if _other_libraries(rows, scope.library_id, user_id):
+                raise _refused(ACCOUNT_SHARED)
+            if disabled:
+                # The account belongs to this Library only: its sessions are this Library's.
+                _disable(rows, user_id, [scope.library_id])
+            else:
+                _enable(rows.run, user_id)
+            return _one(scope, ctx, user_id)
 
-    event = Event.ACCOUNT_DISABLE if disabled else Event.ACCOUNT_ENABLE
-    return _recorded(event, ctx, user_id, lambda: _command(db, ctx, effect))
+        return _command(db, ctx, effect)
+
+    return _owner_audited(Event.ACCOUNT_DISABLE if disabled else Event.ACCOUNT_ENABLE, ctx, attempt)
 
 
 # --- the host operator (``prks admin``) ---------------------------------------------------
 
 _ACCOUNT_SQL: LiteralString = "SELECT id FROM prks.users WHERE login_key = prks.identity_key(%s)"
-_OWNED_SQL: LiteralString = (
-    "SELECT library_id FROM prks.library_memberships WHERE user_id = %s AND role = 'owner' ORDER BY library_id"
-)
+_IS_MEMBER_SQL: LiteralString = "SELECT 1 FROM prks.library_memberships WHERE library_id = %s AND user_id = %s"
 
 
-def _account_id(tx: Transaction, login: str) -> str:
+def _account_id(tx: Transaction, login: str, audit: _Audit) -> str:
     if login_names.login_key(login) is None:
         raise _refused(NOT_FOUND)
     row = tx.execute(_ACCOUNT_SQL, (login,)).fetchone()
     if row is None:
         raise _refused(NOT_FOUND)
-    return str(row["id"])
+    audit.target = str(row["id"])
+    return audit.target
 
 
-def _library(tx: Transaction, library_id: str) -> None:
+def _library(tx: Transaction, library_id: str, audit: _Audit) -> None:
     if tx.execute(_LOCK_LIBRARY_SQL, (library_id,)).fetchone() is None:
-        raise MemberRefused("no_library", 404)
+        raise _refused(NO_LIBRARY)
+    audit.library = library_id
 
 
-def _operator(db: Database, event: Event, fn: Callable[[Transaction], tuple[Optional[str], Any]],
-              *, library_id: Optional[str] = None) -> Any:
-    target: list[Optional[str]] = [None]
+def _operator_rows(tx: Transaction) -> _Rows:
+    return _Rows(tx.execute, nullcontext)
 
-    def run(tx: Transaction) -> Any:
-        user_id, result = fn(tx)
-        target[0] = user_id
-        return result
 
-    try:
-        result = instance_command(db, RequestContext.for_admin(), run)
-    except MemberRefused as exc:
-        security_events.record(event, Outcome.REFUSED, reason=exc.code, library=library_id)
-        raise
-    security_events.record(event, Outcome.SUCCESS, target=target[0], library=library_id)
-    return result
+def _operator(db: Database, event: Event, fn: Callable[[Transaction, _Audit], T]) -> T:
+    """``fn`` in one instance-scope transaction, with its security event."""
+    audit = _Audit()
+
+    def run(tx: Transaction) -> T:
+        with enter_instance_scope(tx, InstanceScope.IDENTITY_ADMIN):
+            return fn(tx, audit)
+
+    return _audited(event, None, audit, lambda: db.command(run))
 
 
 def operator_add_member(db: Database, login: str, library_id: str, role: str) -> bool:
     """``prks admin add-member``: make an existing account a member; False when it already is one."""
-    role = _role(role)
 
-    def run(tx: Transaction) -> tuple[Optional[str], bool]:
-        _library(tx, library_id)
-        user_id = _account_id(tx, login)
-        added = tx.execute(
-            "INSERT INTO prks.library_memberships (library_id, user_id, role) VALUES (%s, %s, %s) "
-            "ON CONFLICT DO NOTHING RETURNING user_id", (library_id, user_id, role)).fetchone()
-        return user_id, added is not None
+    def run(tx: Transaction, audit: _Audit) -> bool:
+        checked = _role(role)
+        _library(tx, library_id, audit)
+        user_id = _account_id(tx, login, audit)
+        tx.execute(_LOCK_USER_SQL, (user_id,))
+        if tx.execute(_IS_MEMBER_SQL, (library_id, user_id)).fetchone() is not None:
+            return False
+        setup_codes.revoke(tx.execute, user_id)
+        tx.execute("INSERT INTO prks.library_memberships (library_id, user_id, role) VALUES (%s, %s, %s)",
+                   (library_id, user_id, checked))
+        return True
 
-    return bool(_operator(db, Event.MEMBER_ADD, run, library_id=library_id))
+    return _operator(db, Event.MEMBER_ADD, run)
 
 
 def operator_set_role(db: Database, login: str, library_id: str, role: str) -> bool:
     """``prks admin set-role``; False when the member already has that role."""
-    role = _role(role)
 
-    def run(tx: Transaction) -> tuple[Optional[str], bool]:
-        _library(tx, library_id)
-        user_id = _account_id(tx, login)
-        return user_id, _change_role(tx.execute, library_id, user_id, role)
+    def run(tx: Transaction, audit: _Audit) -> bool:
+        checked = _role(role)
+        _library(tx, library_id, audit)
+        user_id = _account_id(tx, login, audit)
+        return _change_role(_operator_rows(tx), library_id, user_id, checked, audit)
 
-    return bool(_operator(db, Event.MEMBER_ROLE, run, library_id=library_id))
+    return _operator(db, Event.MEMBER_ROLE, run)
 
 
 def operator_remove_member(db: Database, login: str, library_id: str) -> None:
     """``prks admin remove-member``."""
 
-    def run(tx: Transaction) -> tuple[Optional[str], None]:
-        _library(tx, library_id)
-        user_id = _account_id(tx, login)
-        _remove(tx.execute, library_id, user_id)
-        return user_id, None
+    def run(tx: Transaction, audit: _Audit) -> None:
+        _library(tx, library_id, audit)
+        _remove(_operator_rows(tx), library_id, _account_id(tx, login, audit), audit)
 
-    _operator(db, Event.MEMBER_REMOVE, run, library_id=library_id)
+    _operator(db, Event.MEMBER_REMOVE, run)
 
 
 def operator_set_disabled(db: Database, login: str, disabled: bool) -> bool:
     """``prks admin disable-account`` / ``enable-account``; False when nothing changed."""
+    known: list[str] = []
 
-    def run(tx: Transaction) -> tuple[Optional[str], bool]:
-        user_id = _account_id(tx, login)
+    def run(tx: Transaction, audit: _Audit) -> bool:
+        user_id = _account_id(tx, login, audit)
         if not disabled:
-            return user_id, _enable(tx.execute, user_id)
-        owned = [row["library_id"] for row in tx.execute(_OWNED_SQL, (user_id,)).fetchall()]
+            return _enable(tx.execute, user_id)
+        owned = sorted({*known, *(row["library_id"] for row in tx.execute(_OWNED_SQL, (user_id,)).fetchall())})
         for library_id in owned:  # the Library rows first, in id order, as every membership command
-            _library(tx, library_id)
+            tx.execute(_LOCK_LIBRARY_SQL, (library_id,))
         tx.execute(_LOCK_SESSIONS_SQL, (user_id,))
-        owned = [row["library_id"] for row in tx.execute(_OWNED_SQL + " FOR UPDATE", (user_id,)).fetchall()]
-        return user_id, _disable(tx.execute, user_id, owned)
+        return _disable(_operator_rows(tx), user_id, owned)
 
-    return bool(_operator(db, Event.ACCOUNT_DISABLE if disabled else Event.ACCOUNT_ENABLE, run))
+    event = Event.ACCOUNT_DISABLE if disabled else Event.ACCOUNT_ENABLE
+    for _attempt in range(_DISABLE_ATTEMPTS):
+        try:
+            return _operator(db, event, run)
+        except _OwnedGrew as grew:
+            known[:] = grew.owned
+
+    def gave_up() -> bool:
+        raise _refused(MEMBERSHIP_CHANGED)
+
+    return _audited(event, None, _Audit(), gave_up)
