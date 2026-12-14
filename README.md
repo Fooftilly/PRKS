@@ -47,12 +47,11 @@ REVOKE CONNECT, TEMPORARY ON DATABASE prks FROM PUBLIC;
 GRANT CONNECT, TEMPORARY ON DATABASE prks TO prks;
 ```
 
-Then install PRKS, apply the schema as `prks_owner`, and start the server as `prks`:
+Then unpack the release archive `prks-<version>.tar.gz` ([`docs/releases.md`](docs/releases.md)), install PRKS, apply the schema as `prks_owner`, and start the server as `prks`:
 
 ```bash
 python3 -m venv .venv
 ./.venv/bin/python -m pip install -r requirements.txt
-./.venv/bin/python scripts/build_frontend.py   # Git checkout only; needs Node 24 and npm
 PRKS_DATABASE_URL='postgresql://prks_owner:<owner password>@127.0.0.1:5432/prks' \
   ./.venv/bin/python prks_app.py migrate --storage-root data
 export PRKS_DATABASE_URL='postgresql://prks:<password>@127.0.0.1:5432/prks'
@@ -61,9 +60,9 @@ export PRKS_DATABASE_URL='postgresql://prks:<password>@127.0.0.1:5432/prks'
 
 Run the `migrate` line again after each update that changes the schema: the server refuses to start while a schema file is pending, and it refuses the owner role.
 
-A Git checkout keeps `.git` readable by the PRKS process. For a Library with real data, run the release archive or the Docker image instead; both leave out `.git`.
+A Git checkout runs only with `--testing`: `serve`, `worker` and `migrate` refuse to start from a directory that holds `.git`, because the PRKS process could read it. The release archive and the Docker image leave out `.git`.
 
-Git holds the frontend sources, not the built files. `scripts/build_frontend.py` builds them from the lockfiles (about a minute the first time) and checks the result; run it again after a pull. The release archive `prks-<version>.tar.gz` already holds them ([`docs/releases.md`](docs/releases.md)).
+In a Git checkout for development, Git holds the frontend sources, not the built files. `./.venv/bin/python scripts/build_frontend.py` (needs Node 24 and npm) builds them from the lockfiles (about a minute the first time) and checks the result; run it again after a pull. The release archive already holds them.
 
 The venv needs pip for that second command. Some setups have none: `uv venv` and `python -m venv --without-pip` create venvs without it, and Arch Linux does not ship pip for its system Python. With [uv](https://docs.astral.sh/uv/) on `PATH`, use it instead:
 

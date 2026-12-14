@@ -527,6 +527,23 @@ def start_jobs(auth, environ=None):
     raise SystemExit(2)
 
 
+def refuse_source_checkout(testing):
+    """Stop ``serve``, ``worker`` and ``migrate`` from a Git checkout unless the run is a testing one.
+
+    A deployment runs a release archive or the container image, which carry
+    no source control metadata (ASVS 13.4.1).
+    """
+    if testing:
+        return
+    if os.path.lexists(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".git")):
+        print(
+            "PRKS refuses to run a Library from a Git checkout. Run a release archive or the "
+            "container image, or use --testing for development.",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+
+
 def refuse_unbuilt_frontend():
     """Stop ``serve`` when the frontend is not a valid build.
 
@@ -576,6 +593,7 @@ def run_role(role, argv):
     config = select_config(args)
     root = os.path.realpath(config.root)
     testing = config.mode == "testing"
+    refuse_source_checkout(testing)
     if testing:
         from backend.db.config import (
             ENV_DATABASE_URL,
@@ -1056,6 +1074,7 @@ if __name__ == "__main__":
         except StorageRootError as exc:
             print(f"PRKS cannot select its storage root: {exc.message}", file=sys.stderr)
             raise SystemExit(2) from None
+        refuse_source_checkout(config.mode == "testing")
         from backend.web.settings import HttpServerSettings, HttpSettingsError
 
         try:

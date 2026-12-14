@@ -32,6 +32,7 @@ from backend.runtime.readiness import PostgresReadiness
 from backend.storage import root_binding, root_marker
 from backend.storage.config import StorageConfig
 from tests.pg.test_root_pairing import Crash, RootPairingTestCase, crash_at
+from tests.install_tree import install_tree
 from tests.narrowing import require
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -302,9 +303,10 @@ class WebProcessTests(RootPairingTestCase):
         return env
 
     def serve(self, name: str, root: str, port: int, home: str) -> subprocess.Popen[str]:
+        tree = install_tree(os.path.join(home, "prks"))
         return subprocess.Popen(
             [sys.executable, "prks_app.py", "--storage-root", root, "--port", str(port)],
-            cwd=_PROJECT_DIR, env=self.production_env(name, home),
+            cwd=tree, env=self.production_env(name, home),
             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
         )
 

@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import prks_app
+from tests.install_tree import install_tree
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -74,6 +75,47 @@ class SplitRoleTests(unittest.TestCase):
             self.assertNotIn("hidden-name", proc.stderr)
             self.assertEqual(os.listdir(root), [])
 
+
+class SourceCheckoutTests(unittest.TestCase):
+    """ASVS 13.4.1: ``serve``, ``worker`` and ``migrate`` refuse a Git checkout outside ``--testing``."""
+
+    REFUSAL = "refuses to run a Library from a Git checkout"
+
+    def run_app(self, cwd: str, root: str, *args: str) -> subprocess.CompletedProcess[str]:
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PRKS_")}
+        env.update(HOME=root, PRKS_LOG_FILE=os.path.join(root, "errors.log"))
+        return subprocess.run(
+            [sys.executable, "prks_app.py", *args, "--storage-root", os.path.join(root, "library")],
+            cwd=cwd, env=env, capture_output=True, text=True, timeout=120,
+        )
+
+    def test_a_checkout_refuses_every_role_without_testing(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            checkout = install_tree(os.path.join(root, "checkout"))
+            (checkout / ".git").mkdir()
+            for args in ((), ("worker",), ("migrate",)):
+                with self.subTest(args=args):
+                    proc = self.run_app(str(checkout), root, *args)
+                    self.assertEqual(proc.returncode, 2, proc.stderr)
+                    self.assertIn(self.REFUSAL, proc.stderr)
+                    self.assertFalse(os.path.exists(os.path.join(root, "library")))
+
+    def test_a_tree_without_git_metadata_passes_the_check(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            tree = install_tree(os.path.join(root, "release"))
+            for args in ((), ("worker",), ("migrate",)):
+                with self.subTest(args=args):
+                    proc = self.run_app(str(tree), root, *args)
+                    self.assertNotIn(self.REFUSAL, proc.stderr)
+
+    def test_a_testing_run_from_a_checkout_passes_the_check(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            checkout = install_tree(os.path.join(root, "checkout"))
+            (checkout / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+            for args in (("--testing",), ("worker", "--testing"), ("migrate", "--testing")):
+                with self.subTest(args=args):
+                    proc = self.run_app(str(checkout), root, *args)
+                    self.assertNotIn(self.REFUSAL, proc.stderr)
 
 
 # What serve_identity reads to print the browser setup address (#612).
