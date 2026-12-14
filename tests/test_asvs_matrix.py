@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.asvs_crosswalk import bridge, predecessors, relation
+from scripts.asvs_crosswalk import CURATED, bridge, curated_cres, predecessors, relation, requirement
 from scripts.asvs_report import (
     CONDITION_STATES,
     CROSSWALK,
@@ -55,6 +55,27 @@ class AsvsMatrixTests(unittest.TestCase):
         for req, condition in conditions.items():
             with self.subTest(row=req):
                 self.assertIn(condition, DISPOSITIONS + CONDITION_STATES)
+
+    def test_the_level_3_owner_tables_match_the_rows(self) -> None:
+        rows = {row.id: row for row in matrix_rows()}
+        text = MATRIX.read_text(encoding="utf-8")
+        section = text[text.index("### 5.4 Level 3"):text.index("## 6. Not tested")]
+        adopt, rest = section.split("**Optional** capabilities")
+        checked = 0
+        for owner, items in re.findall(r"^\| (#\d+) \| (\d.*) \|$", adopt, re.M):
+            for item in re.split(r", (?![^()]*\))", items):
+                row = rows[item.split()[0]]
+                found = row.condition_owner if "(L3 condition)" in item else row.owner
+                with self.subTest(row=item, owner=owner):
+                    self.assertIn(owner, found.split(", "))
+                    checked += 1
+        for req, l3, owner in re.findall(r"^\| (\d+\.\d+\.\d+)( \(L3\))? \|.*\| ([^|]+) \|$", rest, re.M):
+            row = rows[req]
+            found = row.condition_owner if l3 else row.owner
+            with self.subTest(row=req):
+                self.assertEqual(found or "none", owner.removesuffix(" (operator)"))
+                checked += 1
+        self.assertGreater(checked, 50)
 
     def summary(self) -> str:
         text = MATRIX.read_text(encoding="utf-8")
@@ -114,8 +135,27 @@ class CrosswalkTests(unittest.TestCase):
         crosswalk = json.loads(CROSSWALK.read_text(encoding="utf-8"))
         for req, entry in crosswalk["requirements"].items():
             with self.subTest(row=req):
-                self.assertEqual(entry["asvs_4_0_3"], predecessors(entry["bridge"]))
+                links = {v4: edge["link"] for v4, edge in entry["asvs_4_0_3"].items()}
+                self.assertEqual(links, predecessors(entry["bridge"]))
                 self.assertEqual(entry["relation"], relation(entry["bridge"]))
+                union = sorted({cre for edge in entry["asvs_4_0_3"].values() for cre in edge["cre"]})
+                self.assertEqual(entry["cre"], union)
+
+    def test_each_predecessor_keeps_its_own_cres(self) -> None:
+        entry = requirement(2, "MERGED FROM v4.0.3-1.1.1, COVERS v4.0.3-2.2.2",
+                            {"1.1.1": ["111-111"], "2.2.2": ["222-222", "111-111"]})
+        self.assertEqual(entry["asvs_4_0_3"], {
+            "1.1.1": {"link": "merged", "cre": ["111-111"]},
+            "2.2.2": {"link": "covers", "cre": ["111-111", "222-222"]},
+        })
+        self.assertEqual(entry["cre"], ["111-111", "222-222"])
+
+    def test_only_curated_asvs_links_are_kept(self) -> None:
+        def link(doctype: str, ltype: str, ident: str) -> dict:
+            return {"ltype": ltype, "document": {"doctype": doctype, "id": ident}}
+        entry = {"links": [link("CRE", CURATED, "111-111"), link("CRE", "Automatically linked to", "222-222"),
+                           link("Standard", CURATED, "333-333")]}
+        self.assertEqual(curated_cres(entry), ["111-111"])
 
 
 _FIXTURE_MATRIX = """\
@@ -125,11 +165,15 @@ _FIXTURE_MATRIX = """\
 | 1.1.4 | 3 | Partial | e | **Adopt:** finish it | #2, #3 |
 | 1.1.5 | 3 | N/A | No such feature | | |
 | 1.1.6 | 2 | Partial (accepted exception) | e | E1 | #3 |
+| 1.1.7 | 2 | Verified | e | L3 condition (nonces; owner #4): **Deferred:** later | |
+| 1.1.8 | 2 | Partial | e | L3 condition (HSM; owner none): **Deferred:** later | #5 |
 """
 _FIXTURE_CROSSWALK = {
     "requirements": {
         "1.1.1": {"cre": ["111-111", "333-333"]},
-        "1.1.4": {"cre": ["111-111", "222-222"]},
+        "1.1.4": {"cre": ["111-111", "222-222"], "bridge": "MERGED FROM v4.0.3-9.9.1, COVERS v4.0.3-9.9.2",
+                  "asvs_4_0_3": {"9.9.1": {"link": "merged", "cre": ["111-111"]},
+                                 "9.9.2": {"link": "covers", "cre": ["222-222"]}}},
         "1.1.5": {"cre": ["222-222"]},
     },
     "cres": {"111-111": {"refs": ["CWE-1", "WSTG-X-01"]}, "222-222": {"refs": ["CWE-2"]},
@@ -151,8 +195,8 @@ class ReportTests(unittest.TestCase):
 
     def test_status_counts_come_from_the_rows(self) -> None:
         text = report(self.rows, _FIXTURE_CROSSWALK)
-        self.assertEqual(self.line(text, "| Verified |"), ["Verified", "1", "1", "0"])
-        self.assertEqual(self.line(text, "| Partial |"), ["Partial", "0", "1", "1"])
+        self.assertEqual(self.line(text, "| Verified |"), ["Verified", "1", "2", "0"])
+        self.assertEqual(self.line(text, "| Partial |"), ["Partial", "0", "2", "1"])
         self.assertEqual(self.line(text, "| N/A |"), ["N/A", "0", "0", "1"])
 
     def test_a_lower_level_row_counts_as_the_target_not_as_its_l3_condition(self) -> None:
@@ -165,6 +209,20 @@ class ReportTests(unittest.TestCase):
         text = report(self.rows, _FIXTURE_CROSSWALK)
         self.assertEqual(self.line(text, "| 1.1.3 |"), ["1.1.3", "Verified", "Deferred", "none"])
         self.assertEqual(self.line(text, "| 1.1.2 |"), ["1.1.2", "Missing", "Optional", "#2"])
+
+    def test_a_condition_owned_apart_from_its_row_reports_its_own_owner(self) -> None:
+        text = report(self.rows, _FIXTURE_CROSSWALK)
+        self.assertEqual(self.line(text, "| 1.1.7 |"), ["1.1.7", "Verified", "Deferred", "#4"])
+        self.assertEqual(self.line(text, "| 1.1.8 |"), ["1.1.8", "Partial", "Deferred", "none"])
+        self.assertEqual(self.line(text, "| #5 |")[:2], ["#5", "1"])
+
+    def test_a_trace_keeps_each_reference_with_the_predecessor_that_brings_it(self) -> None:
+        text = report(self.rows, _FIXTURE_CROSSWALK, trace_row="1.1.4")
+        self.assertEqual(self.line(text, "| 9.9.1 | merged | 111-111 | CWE-1 |"), ["9.9.1", "merged", "111-111", "CWE-1"])
+        self.assertIn("| 9.9.1 | merged | 111-111 | WSTG-X-01 |", text)
+        self.assertIn("| 9.9.2 | covers | 222-222 | CWE-2 |", text)
+        self.assertNotIn("| 9.9.1 | merged | 222-222 |", text)
+        self.assertNotIn("| 9.9.2 | covers | 111-111 |", text)
 
     def test_a_reference_counts_only_through_row_status(self) -> None:
         text = report(self.rows, _FIXTURE_CROSSWALK, standard="CWE")

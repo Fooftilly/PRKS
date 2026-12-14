@@ -58,6 +58,12 @@ of these words, unless it is Verified (it holds) or N/A.
 | **Optional** | Depends on the deployment. An operator capability, documented, off by default. Never counted as Verified unless it is on and tested in a named deployment. |
 | **Deferred** | Not 1.0. §5.4 gives the reason, the enabling architecture, the owner and the trigger to reconsider. |
 
+Owners live in the rows. The Owner column owns the row. An L3 condition
+owned apart from its row names its owner last in its parentheses, such as
+"L3 condition (nonces; owner #340)" or "(HSM; owner none)". The §5.4
+tables repeat these owners; `tests/test_asvs_matrix.py` checks that they
+agree.
+
 N/A rows give their reason and, where one exists, the change that makes
 them applicable.
 
@@ -114,8 +120,8 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 40 | 65 | 24 | 129 |
-| Partial | 14 | 43 | 27 | 84 |
+| Verified | 40 | 65 | 22 | 127 |
+| Partial | 14 | 43 | 29 | 86 |
 | Missing | 1 | 6 | 17 | 24 |
 | N/A | 13 | 63 | 18 | 94 |
 | Not verified | 2 | 1 | 3 | 6 |
@@ -123,7 +129,7 @@ the Compose acceptance run checks the deployed roles,
 | **Total** | **70** | **183** | **92** | **345** |
 
 Of the 177 applicable Level 1 and 2 rows, 105 are verified (59%). Of the 74
-applicable Level 3 rows, 24 are verified. N/A means only that the
+applicable Level 3 rows, 22 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
 stays Partial, Missing or Not verified and carries its disposition.
 
@@ -132,10 +138,10 @@ conditions on Level 1 and 2 rows:
 
 | Disposition | Open L3 rows | L3 conditions |
 | --- | --- | --- |
-| Adopt | 37 | 1 |
+| Adopt | 39 | 2 |
 | Optional | 5 | 1 |
 | Deferred | 8 | 2 |
-| holds | | 2 |
+| holds | | 1 |
 | N/A | | 1 |
 
 `tests/test_asvs_matrix.py` checks both tables against the rows. The
@@ -219,7 +225,7 @@ conditions start Remaining with their disposition (§1.3).
 | 3.3.5 | 3 | Verified (review) | Two cookies, each a fixed name and a 43-character token with fixed attributes (`session.set_cookie`, `secret_tokens.py`), far below 4096 bytes |  |  |
 | 3.4.1 | 1 | Partial | `max-age=31536000` on every response over PRKS's own TLS (`dispatch.HSTS_VALUE`). Behind a proxy (D4) the proxy sends it | No `includeSubDomains` (exception E2); document the proxy HSTS setting in `docs/https.md` | #1786 |
 | 3.4.2 | 1 | Verified (review) | No `Access-Control-Allow-*` header anywhere; cross-origin calls are refused by Origin checks | | |
-| 3.4.3 | 2 | Verified | Global CSP: `object-src 'none'`, `base-uri 'none'`, allowlist (`dispatch.CONTENT_SECURITY_POLICY`). `tests/test_frontend_csp.py` | L3 condition (per-response nonces or hashes): **Deferred:** no inline script exists; hash every classic script once the legacy script distribution is retired (#340) | |
+| 3.4.3 | 2 | Verified | Global CSP: `object-src 'none'`, `base-uri 'none'`, allowlist (`dispatch.CONTENT_SECURITY_POLICY`). `tests/test_frontend_csp.py` | L3 condition (per-response nonces or hashes; owner #340): **Deferred:** no inline script exists; hash every classic script once the legacy script distribution is retired (#340) | |
 | 3.4.4 | 2 | Partial | `nosniff` on every response `finalize` writes and on the 503 busy answer. `tests/pg/test_server_api_freshness.py` | The row covers every response. Uvicorn's own 400 for an unparsable head (before dispatch, `docs/https.md`) and responses the D4 proxy writes are not covered. Check them on a disposable D4 deployment, or propose an exception for non-renderable error responses | #1786 |
 | 3.4.5 | 2 | Verified | `Referrer-Policy: no-referrer`. `tests/pg/test_server_api_freshness.py` | | |
 | 3.4.6 | 2 | Partial | `frame-ancestors 'none'` on every response `finalize` writes and on the 503 busy answer | Same scope gap as 3.4.4: the pre-dispatch Uvicorn 400 and D4 proxy responses | #1786 |
@@ -236,7 +242,7 @@ conditions start Remaining with their disposition (§1.3).
 | 3.6.1 | 3 | Verified | Every script, style and font is served from the origin; CSP `default-src 'self'` (`tests/test_frontend_csp.py`). The YouTube player is a frame, not an asset |  |  |
 | 3.7.1 | 2 | Verified | No plugins or deprecated client technology | | |
 | 3.7.2 | 2 | Verified (review) | The server sends no `Location` to another host | | |
-| 3.7.3 | 3 | Missing | The server sends no off-site redirect (3.7.2). Links in Library content open the target directly, with `rel=noopener noreferrer` | **Deferred:** members are invited and see the link target. Reassess for Web ingestion (#42) or any public sharing, which bring third-party links |  |
+| 3.7.3 | 3 | Missing | The server sends no off-site redirect (3.7.2). Links in Library content open the target directly, with `rel=noopener noreferrer` | **Deferred:** members are invited and see the link target. Reassess for Web ingestion (#42) or any public sharing, which bring third-party links | #42 |
 | 3.7.4 | 3 | Not verified | Preload is a property of the operator's domain (D4, D5). PRKS sends HSTS under HTTPS (3.4.1) but cannot submit a domain | **Optional:** `docs/https.md` MAY describe HSTS preload for an Internet-facing deployment with a dedicated domain | #1786 |
 | 3.7.5 | 3 | Missing | No check: a browser without a service worker or IndexedDB degrades without a message (`app.js`) | **Adopt:** behave as 3.1.1 documents (warn or refuse) | #1786 |
 
@@ -366,10 +372,10 @@ conditions start Remaining with their disposition (§1.3).
 | 8.2.1 | 1 | Verified | `route_capability` and `authorize()`. `tests/pg/test_http_authorization_matrix.py`, `test_authorization.py` | | |
 | 8.2.2 | 1 | Verified | Forced RLS and `library_id` predicates. `tests/pg/test_library_isolation.py`, `INV-RLS-001`, cross-Library tests per command | | |
 | 8.2.3 | 2 | Verified (review) | Typed response DTOs; no password hash or token in any response | | |
-| 8.2.4 | 3 | Partial | Attempt limits by account, address and login device; transport and origin checks. No location, time-of-day or device-posture decisions | **Deferred:** no mandatory risk scoring (maintainer direction, #1823). Reassess for Internet-facing institutional deployments once MFA exists (#1782) |  |
+| 8.2.4 | 3 | Partial | Attempt limits by account, address and login device; transport and origin checks. No location, time-of-day or device-posture decisions | **Deferred:** no mandatory risk scoring (maintainer direction, #1823). Reassess for Internet-facing institutional deployments once MFA exists (#1782) | #1782 |
 | 8.3.1 | 1 | Verified | Server decides from `RequestContext` in the transaction | | |
 | 8.3.2 | 3 | Partial | Server: every request reads membership and role in its transaction; a demotion refuses the next write, a removal the next request. `tests/pg/test_authorization.py`, `tests/pg/test_http_route_failures.py` | **Adopt:** Offline copies stay readable on the device after a removal (14.3.x); no in-app role change yet | #1784, #1791 |
-| 8.3.3 | 3 | Verified (review) | Browser requests act with the user's own current role. Jobs act with the job lease and only derive from state the requesting user's command committed (`authorization._worker_capabilities`); results are read through the user's own authorization | A job that would apply a new user intent MUST authorize its `created_by` at run time (guard with #62 automation) | #62 |
+| 8.3.3 | 3 | Partial | Browser requests act with the user's own current role. Derivation jobs (text, thumbnails, labels, search) only finish state that the requesting user's command committed (`authorization._worker_capabilities`); their results are read through the reader's own authorization | **Adopt:** a privileged delegated job runs later with job authority and does not reauthorize its originating user. `backup.create` checks `ADMIN_LIBRARY` at request time only (`maintenance/jobs.request_backup`); `BackupMaintenance.backup` then reads the whole Library. Policy: a job that only finishes committed state MAY continue; a job that reads or exports Library state with elevated authority, or applies a new user intent (#62), MUST check at claim and before it publishes its result that `created_by` is enabled and still holds the capability, else fail with no output. Negative tests: demoted, removed and disabled originator | #1791 |
 | 8.4.1 | 2 | Verified | Library = tenant: forced RLS, `refuse_privileged_role`, one served Library per process. The runtime role owns nothing and cannot alter RLS or policies; the start check refuses an owner (`refuse_schema_owner`). `tests/pg/test_library_isolation.py`, `tests/pg/test_runtime_privileges.py`, `tests/pg/test_migrate.py` | | |
 | 8.4.2 | 3 | Partial | Two layers: the host CLI needs a host account and the database credential; owner-only routes need a live session, and password and session changes need the current password. No device posture or contextual risk analysis | **Deferred:** device posture and contextual risk (§5.4) |  |
 
@@ -436,7 +442,7 @@ added; reassess them then.
 | 11.1.1 | 2 | Partial | Key handling in TM §5.3 | Formal lifecycle for the TLS key and database credentials (rotation, scope) | #1789 |
 | 11.1.2 | 2 | Verified | Inventory in TM §5.3 | | |
 | 11.1.3 | 3 | Partial | Inventory by review (TM §5.3); CodeQL flags weak hashing and TLS settings | **Adopt:** a guard test that fails on a cryptographic import or call outside the inventoried modules | #1780 |
-| 11.1.4 | 3 | Verified (review) | TM §5.3 inventory with its migration plan, post-quantum included |  |  |
+| 11.1.4 | 3 | Partial | TM §5.3 inventory by purpose (secrecy and authentication, signing, integrity, identifiers) with migration paths, post-quantum included | **Adopt:** the inventory is kept by review. The 11.1.3 discovery guard (#1780) must fail on a cryptographic call outside it before this row is Verified | #1780 |
 | 11.2.1 | 2 | Verified | `argon2-cffi`, `hashlib`, `secrets`, `hmac`, OpenSSL through `ssl` | | |
 | 11.2.2 | 2 | Partial | Argon2id parameters in each hash; rehash on login. A parameter change needs the timing review in `docs/login-security.md` "Before changing the Argon2id parameters" | Token digests (SHA-256) carry no algorithm tag, so changing the digest needs a migration | #1780 |
 | 11.2.3 | 2 | Partial | 256-bit tokens, SHA-256, AEAD-only TLS suites in the build container (§2.2) | The certificate key is the operator's: a PEM for D5, the proxy's for D4. PRKS does not check its strength, and RSA 2048 gives 112 bits. Require at least 128-bit keys (RSA 3072, P-256), refuse a weaker D5 key at start, and check the D4 chain on a disposable deployment | #1789 |
@@ -463,7 +469,7 @@ added; reassess them then.
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
 | 12.1.1 | 1 | Partial | TLS 1.2 and 1.3 only (§2.2) | Not pinned in code: set an explicit minimum so a base-image change cannot lower it | #1789 |
-| 12.1.2 | 2 | Partial | AEAD suites only (§2.2) | Same: pin explicitly. L3 condition (forward secrecy only): holds in the §2.2 probe (ECDHE or TLS 1.3 only); pin it with 12.1.1 | #1789 |
+| 12.1.2 | 2 | Partial | AEAD suites only (§2.2) | Same: pin explicitly. L3 condition (forward secrecy only; owner #1786, #1789): **Adopt:** pin forward-secret suites in native TLS with 12.1.1 (#1789) and in the D4 proxy configuration (#1786). The §2.2 probe (ECDHE or TLS 1.3 only) is scoped evidence for the current image, not a pin | #1789 |
 | 12.1.3 | 2 | N/A | No mTLS | | |
 | 12.1.4 | 3 | Missing | PRKS's own TLS (D5) has no OCSP stapling: Uvicorn offers none. In D4 revocation is the proxy's. Let's Encrypt ended OCSP in 2025 and relies on short-lived certificates and CRLs | **Optional:** `docs/https.md` MAY describe stapling at the D4 proxy for a CA that offers OCSP | #1786 |
 | 12.1.5 | 3 | Missing | PRKS's own TLS (D5) has no ECH: Uvicorn offers none. In D4 ECH is a proxy setting (Caddy supports it) | **Optional:** document ECH for Internet-facing D4 | #1786 |
@@ -489,7 +495,7 @@ added; reassess them then.
 | 13.2.4 | 2 | Partial | Fixed provider hosts; user URLs restricted to public unicast | Exception E8 for user-named public image URLs; optional egress allowlist | #1788 |
 | 13.2.5 | 2 | Partial | Same | Same | #1788 |
 | 13.2.6 | 3 | Partial | PostgreSQL and HTTP follow the documented configuration (tests pin pool exhaustion as 503) | **Adopt:** Outbound services once 13.1.2 documents them | #1788 |
-| 13.3.1 | 2 | Partial | Secrets by `*_FILE` and Compose secrets; secret scanning on the repository. Parser children get a minimal environment with no PRKS setting and cannot read `/proc` or files outside their inputs and the read-only Python code directories (`restricted_process.child_environment`, `tests/test_restricted_process.py`) | Secret files, not a secrets manager: rotation and destruction of the database passwords are manual steps (11.1.1). L3 condition (HSM-backed secrets): **Deferred:** reassess with 13.3.3 | #1789 |
+| 13.3.1 | 2 | Partial | Secrets by `*_FILE` and Compose secrets; secret scanning on the repository. Parser children get a minimal environment with no PRKS setting and cannot read `/proc` or files outside their inputs and the read-only Python code directories (`restricted_process.child_environment`, `tests/test_restricted_process.py`) | Secret files, not a secrets manager: rotation and destruction of the database passwords are manual steps (11.1.1). L3 condition (HSM-backed secrets; owner none): **Deferred:** reassess with 13.3.3 | #1789 |
 | 13.3.2 | 2 | Verified | Compose gives the superuser and role passwords only to `db`, the schema owner's URL only to `migrate`, the runtime URL only to `web` and `worker` (`tests/test_postgres_compose_file.py`, `scripts/ci/test_postgres_compose.sh`); parser children hold no credential (`tests/test_restricted_process.py`) | | |
 | 13.3.3 | 3 | Missing | No security module. PRKS's own TLS (D5) loads the key into the process; password and token hashing run in the process | **Optional:** a D4 proxy MAY keep its TLS key in an HSM or KMS. Reassess if PRKS signs or encrypts with long-term keys |  |
 | 13.3.4 | 3 | Missing | Database passwords do not expire. The 13.1.4 procedure documents rotation but configures no expiry | **Adopt:** Compose roles expire and the start reports the deadline; the scope, cost and tests are in #1789 | #1789 |
@@ -765,13 +771,13 @@ criteria with negative tests. Where an owner is already in the order of
 
 | Owner | Rows |
 | --- | --- |
-| #1780 | 1.2.10 (E14), 1.5.3, 3.2.3, 5.2.4, 8.1.3, 8.1.4, 11.1.3, 14.2.6, 15.2.5, 15.4.4 |
+| #1780 | 1.2.10 (E14), 1.5.3, 3.2.3, 5.2.4, 8.1.3, 8.1.4, 11.1.3, 11.1.4, 14.2.6, 15.2.5, 15.4.4 |
 | #1782 | 6.5.6, 6.7.1, 6.7.2, 7.5.3 |
-| #1786 | 3.1.1, 3.4.8, 3.5.8, 3.7.5, 4.2.2, 4.2.3, 4.2.4, 13.4.7, 14.2.5 |
+| #1786 | 3.1.1, 3.4.8, 3.5.8, 3.7.5, 4.2.2, 4.2.3, 4.2.4, 12.1.2 (L3 condition), 13.4.7, 14.2.5 |
 | #1787 | 3.4.7, 6.3.5, 6.3.7, 14.2.7, 16.3.2 (L3 condition) |
 | #1788 | 4.2.5, 13.1.2, 13.1.3, 13.2.6, 15.2.5 |
-| #1789 | 11.6.2, 13.1.4, 13.3.4 |
-| #1791 | 6.4.6, 8.3.2 (with #1784) |
+| #1789 | 11.6.2, 12.1.2 (L3 condition), 13.1.4, 13.3.4 |
+| #1791 | 6.4.6, 8.3.2 (with #1784), 8.3.3 |
 | #1801 | 14.2.8 (E15) |
 
 **Optional** capabilities. None is counted as Verified.
@@ -860,13 +866,14 @@ holds identifiers and links only, no requirement text.
 | --- | --- | --- |
 | ASVS | 5.0.0, tag `v5.0.0_release`, JSON SHA-256 pinned | The 345 ids and levels |
 | ASVS bridge | `5.0/mappings/mapping_v5.0.0_to_v4.0.3.yml` at the same tag, SHA-256 pinned | The ASVS project's own 5.0.0 to 4.0.3 mapping |
-| OpenCRE | REST API, retrieved 2026-12-14; data CC0-1.0 | **Maps ASVS 4.0.3 only** (277 entries). No 5.0.0 mapping exists there. Only curated links (`Linked To`) are kept; similarity links (`Automatically linked to`) are dropped |
+| OpenCRE | REST API, retrieved 2026-12-14; data CC0-1.0 | **Maps ASVS 4.0.3 only** (277 entries). No 5.0.0 mapping exists there. Only curated links (`Linked To`) are kept, from ASVS to CRE and from CRE to a standard; similarity links (`Automatically linked to`) are dropped |
 | Linked standards | As OpenCRE records them | CWE; WSTG v4.2; OWASP Cheat Sheets (current site); NIST SP 800-63 (section numbers of the 800-63B edition that ASVS 4.0.3 cited, not 800-63B-4); NIST SP 800-53 r5; NIST SSDF; ISO/IEC 27001:2022 Annex A ids; OWASP Proactive Controls 2018 |
 
 So every ASVS 5.0.0 row reaches a CRE only through a 4.0.3 row. Each entry
 keeps the full bridge tag (the YAML parser joins folded lines), each 4.0.3
 predecessor with its own link (`moved`, `split`, `merged`, `covers`,
-`deprecates`), and a relation for the row as a whole: `same` (moved, wording
+`deprecates`) and the CREs reached through that predecessor, the union of
+those CREs, and a relation for the row as a whole: `same` (moved, wording
 only, 24 rows), `modified` (90), `narrower` (split from a 4.0.3 row, 29),
 `broader` (merges or covers 4.0.3 rows, 37), `mixed` (split from one row and
 merges or covers others, 10) and `unmapped` (added in 5.0.0, 155). A
@@ -897,9 +904,11 @@ the row. No other mapped standard was taken as satisfied.
 
 ### 8.3 Optional report
 
-`python scripts/asvs_report.py [--standard WSTG] [--open]` prints status by
-level, open rows by owner and disposition, and, for one linked standard,
-which references reach open rows. It reads this file and the crosswalk,
+`python scripts/asvs_report.py [--standard WSTG] [--open] [--trace ROW]`
+prints status by level, open rows by owner and disposition, open L3
+conditions with their own owner, and, for one linked standard, which
+references reach open rows. `--trace` shows, for one row, which 4.0.3 row
+and CRE bring each reference. It reads this file and the crosswalk,
 keeps no data of its own, runs offline and is no CI gate (#651). A
 reference counts as covered only through the status of the rows that link
 it. OpenCRE data has some odd ids (such as `WSTG-BUSL-$$`); the report

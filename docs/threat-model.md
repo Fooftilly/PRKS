@@ -160,38 +160,68 @@ browser to the same origin (and YouTube for oEmbed and the player).
 
 ### 5.3 Cryptographic inventory
 
+Each use has one purpose. Secrecy, authentication and signing uses protect
+against an attacker. Integrity uses detect accident or a stale copy, not a
+malicious author. Identifier uses only need uniqueness.
+
+Secrecy, authentication and signing:
+
 | Use | Primitive | Implementation | Key or secret | Where it may be used |
 | --- | --- | --- | --- | --- |
-| Password storage | Argon2id, RFC 9106 low-memory profile (t=3, 64 MiB, p=4, 16-byte salt) | `argon2-cffi` via `passwords.py` | Per-hash random salt | Password verification only |
+| Password storage | Argon2id, RFC 9106 low-memory profile (t=3, 64 MiB, p=4, 16-byte salt) | `argon2-cffi` via `passwords.py` | Per-hash random salt | Password verification only. Placeholder and timing-equalizing hashes take random input (`web_start`, `login`) |
 | Session, login-device, setup and bootstrap tokens | 256-bit `secrets.token_*`; SHA-256 digest at rest; `hmac.compare_digest` | `secret_tokens.py`, `bootstrap_tokens.py` | The token itself | Its own purpose only (typed token classes) |
-| Backup and object integrity | SHA-256 | `hashlib` | None | Integrity against accident, not against a malicious archive author |
+| Storage root pairing | 128-bit `start_token`, `SR-` root id (`secrets.token_hex(16)`) | `root_marker.py`, `root_pairing.py` | The marker file in the data root | Fences a stale or forked database copy from a data root. Not a credential: no client sends it |
 | HTTPS server | TLS 1.2 and 1.3 (Python `ssl`, OpenSSL defaults; no explicit pin) | Uvicorn | Operator's certificate and key (`PRKS_TLS_*`) | Server authentication |
-| HTTPS client | TLS with certificate and host name checks | `ssl.create_default_context()` | System trust store | Outbound requests in §5.2 |
-| Content addresses, ETags, identity keys | SHA-256, `md5()` in one SQL index expression | PostgreSQL, `hashlib` | None | Not security: lookup and cache keys only |
+| HTTPS client | TLS with certificate and host name checks | `ssl.create_default_context()`; clamd `socket_deadline.client_tls_context` (TLS 1.2 minimum) | System trust store or `PRKS_CLAMD_CA_FILE` | Outbound requests in §5.2 and clamd |
+| Database authentication and transport | SCRAM-SHA-256 (PostgreSQL 18 default `password_encryption`); TLS per `sslmode` | libpq via psycopg; PostgreSQL server | Role passwords (`*_FILE`, `scripts/rotate-db-password`) | Role sign-in only. Transport encryption and verification depend on `sslmode` (§5.2, T-DB-3) |
+| Release provenance | Sigstore keyless signature (ephemeral ECDSA P-256 key, Fulcio certificate from the workflow's OIDC token) | `actions/attest-build-provenance` in `release.yml` | Short-lived certificate; no stored key | Binds the release archive and image digest to the release workflow |
 
-Key handling: PRKS generates no long-term keys. The operator owns the TLS
-key, the database password and the setup token file: owner-only files,
-passed by path (`*_FILE`). Rotation: replace the file and restart. Tokens
+Integrity and identity of bytes (SHA-256 unless named):
+
+| Use | Implementation | What it detects |
+| --- | --- | --- |
+| Stored objects, backup archives, staged restore files | `hashlib` (`storage/objects.py`, `maintenance/backup.py`, `archive.py`, `staging.py`) | Accidental change or truncation, not a malicious archive author |
+| Managed PDF byte identity in the browser | Web Crypto `SHA-256`, and a JavaScript SHA-256 where Web Crypto is absent (plain-HTTP origin; `pdf-managed-write.js`) | That a stored write holds the bytes this viewer exported |
+| Remote image and portrait reads | `hashlib` against the stored digest | A stored file that changed after its row |
+| Schema files, frontend inventory, sync operations, request outcomes, merge and import fingerprints | `hashlib` | Drift of a checked file; the same operation or request sent twice |
+| Release archive sums | `sha256sum` into `SHA256SUMS`, checked again before publishing | A changed artifact between build and release |
+| Dependency and image pins | `--require-hashes` SHA-256 (`requirements-lock.txt`); npm SHA-512 `integrity`; image `@sha256` digests; Actions pinned to Git commit ids (SHA-1) | A changed upstream artifact |
+| ETags, cache and lookup keys | SHA-256 prefixes; `md5()` in one SQL index expression | Not security: lookup and cache keys only |
+
+Identifiers: entity ids, object key names, request ids and idempotency keys
+use UUID v4 (`uuid.uuid4`, `crypto.randomUUID`) or `getRandomValues`. They
+are not secrets: authorization never trusts an id alone.
+
+Key handling: PRKS generates no long-term keys. It writes the pairing
+token once per data root into the marker file. The operator owns the TLS
+key, the database passwords and the setup token file: owner-only files,
+passed by path (`*_FILE`). Rotation: replace the file and restart;
+`scripts/rotate-db-password` for a database role. Tokens
 are revoked by sign-out, expiry, account disable or membership removal.
 Argon2id parameter changes need the timing review in
 `docs/login-security.md`.
 
 Discovery: this table is kept by review. CodeQL flags weak hashes and
 insecure TLS settings in Python and JavaScript. ASVS 11.1.3 adds a guard
-test that fails on cryptographic code outside the modules above (#1780).
+test that fails on cryptographic code outside the uses above (#1780).
+Until it exists, ASVS 11.1.4 stays Partial.
 
 Migration plan, including post-quantum (ASVS 11.1.4):
 
 | Primitive | Exposure to a quantum attacker | Plan |
 | --- | --- | --- |
-| TLS key exchange | Recorded traffic can be decrypted later ("harvest now") | Follow OpenSSL: from 3.5 its default TLS 1.3 groups start with the hybrid X25519MLKEM768 (release notes; not probed on the release image). When #1789 pins the TLS settings, keep the hybrid group first. A D4 proxy follows its own TLS library |
+| TLS key exchange (HTTPS, database, clamd) | Recorded traffic can be decrypted later ("harvest now") | Follow OpenSSL: from 3.5 its default TLS 1.3 groups start with the hybrid X25519MLKEM768 (release notes; not probed on the release image). When #1789 pins the TLS settings, keep the hybrid group first. libpq follows the same OpenSSL. A D4 proxy follows its own TLS library |
 | TLS certificates (signatures) | Forgery needs a quantum computer at connection time | The operator's CA decides. PRKS needs no change to accept ML-DSA certificates once OpenSSL and browsers do |
-| SHA-256 (token digests, integrity) | Grover's algorithm halves the strength to 128 bits | Enough. Token digests have no algorithm tag (11.2.2, #1780): add one before any change |
+| SCRAM-SHA-256 | Offline guessing from a captured exchange; Grover halves the hash strength | Long random role passwords (`rotate-db-password`). Use TLS (`sslmode=verify-full`) for a remote database. Follow PostgreSQL if it adds a successor mechanism |
+| Sigstore provenance (ECDSA P-256) | Forgery of a past attestation with a quantum computer | Follow Sigstore and GitHub attestations when they add post-quantum signatures. `SHA256SUMS` stays the offline check |
+| SHA-256 (token digests, integrity, pins) | Grover's algorithm halves the strength to 128 bits | Enough. Token digests have no algorithm tag (11.2.2, #1780): add one before any change. Browser and server digests of a managed PDF MUST change together |
+| SHA-1 Git commit pins of Actions | Collision attacks exist today; Git uses collision-detecting SHA-1 | Move to SHA-256 object ids when GitHub supports them |
 | Argon2id | Not affected beyond the hash | Parameter review only |
-| `secrets` tokens (256 bits) | 128 bits after Grover | Enough |
+| `secrets` tokens (256 bits), pairing token (128 bits) | 128 and 64 bits after Grover | Tokens: enough. Pairing token: enough, because no client sends it, so it cannot be guessed online |
 
-Trigger to act: a new OpenSSL default, a NIST deprecation date, or a
-browser change. The PR that changes a primitive updates this table.
+Trigger to act: a new OpenSSL, PostgreSQL or Sigstore default, a NIST
+deprecation date, or a browser change. The PR that changes a primitive
+updates this table.
 
 ### 5.4 Uploads, parsers and resource limits
 
@@ -346,8 +376,9 @@ exception on a recorded date), **Planned** (feature not built).
 | --- | --- | --- | --- | --- | --- | --- |
 | T-JOB-1 | E | A job takes a capability from its payload | `RequestContext.for_job`; capability from `WORKER_CAPABILITIES` and the job row | `tests/pg/test_authorization.py`, `test_identity_hardening.py` | Mitigated | |
 | T-JOB-2 | E | A job runs after its Library was restored or its lease expired | Lease and epoch checked by `authorize()` | `tests/pg/test_restore_jobs.py` | Mitigated | |
-| T-JOB-3 | E | Automation rules act as a user who lost access | Rules must run with the rule owner's current membership | Planned | #62 |
+| T-JOB-3 | E | Automation rules act as a user who lost access | Rules must run with the rule owner's current membership | None | Planned | #62 |
 | T-JOB-4 | D | Steady normal-priority jobs hold back a lower-priority job, such as the -10 prune job, without bound | Bounded thread pool; `SKIP LOCKED` claims; strict priority, then age | None | Open (ASVS 15.4.4) | #1780 |
+| T-JOB-5 | E | A privileged delegated job, such as `backup.create`, runs after its originating user was demoted, removed or disabled, and still reads the whole Library | Capability checked at request time only. Downloading the archive is a separate, authorized boundary | None | Open (ASVS 8.3.3) | #1791 |
 
 ### 6.10 Backup, restore and migration (TB7)
 

@@ -5,7 +5,7 @@ Optional and offline. It reads ``docs/asvs-verification.md`` and
 drift from them. A cross-reference is never evidence: the report counts
 other standards only through the status of the ASVS rows that link to them.
 
-Usage: ``python scripts/asvs_report.py [--standard WSTG|CWE|...] [--open]``.
+Usage: ``python scripts/asvs_report.py [--standard WSTG|CWE|...] [--open] [--trace ROW]``.
 """
 
 from __future__ import annotations
@@ -36,7 +36,9 @@ DISPOSITIONS = ("Adopt", "Optional", "Deferred")
 CONDITION_STATES = ("holds", "N/A")
 _ROW = re.compile(r"^\| (\d+\.\d+\.\d+) \| ([123]) \|(.*)\|$")
 _DISPOSITION = re.compile(r"\*\*(Adopt|Optional|Deferred)\*\*:?|\*\*(Adopt|Optional|Deferred):\*\*")
-_CONDITION = re.compile(r"L3 condition \([^)]*\): (\*\*(?:Adopt|Optional|Deferred):?\*\*|holds|N/A)")
+_CONDITION = re.compile(r"L3 condition \(([^)]*)\): (\*\*(?:Adopt|Optional|Deferred):?\*\*|holds|N/A)")
+# A condition owned apart from its row names its owner last in the parentheses: "(name; owner #1)".
+_CONDITION_OWNER = re.compile(r"; owner (none|#\d+(?:, #\d+)*)$")
 
 
 def _leading_disposition(text: str) -> str:
@@ -77,7 +79,16 @@ class Row:
         match = _CONDITION.search(self.remaining) if self.has_condition else None
         if match is None:
             return ""
-        return _leading_disposition(match.group(1)) or match.group(1)
+        return _leading_disposition(match.group(2)) or match.group(2)
+
+    @property
+    def condition_owner(self) -> str:
+        """The additional L3 condition's owner: its own when named, else the row's; empty means none."""
+        match = _CONDITION.search(self.remaining) if self.has_condition else None
+        named = _CONDITION_OWNER.search(match.group(1)) if match else None
+        if named is None:
+            return self.owner
+        return "" if named.group(1) == "none" else named.group(1)
 
 
 def matrix_rows(path: Path = MATRIX) -> list[Row]:
@@ -95,7 +106,17 @@ def references(crosswalk: dict, req_id: str) -> set[str]:
     return {ref for cre in entry.get("cre", []) for ref in crosswalk["cres"][cre]["refs"]}
 
 
-def report(rows: list[Row], crosswalk: dict, *, standard: str = "", open_only: bool = False) -> str:
+def trace(crosswalk: dict, req_id: str) -> list[tuple[str, str, str, str]]:
+    """(4.0.3 id, bridge link, CRE, reference) for every reference a row reaches."""
+    entry = crosswalk["requirements"].get(req_id, {})
+    return [(v4, edge["link"], cre, ref)
+            for v4, edge in entry.get("asvs_4_0_3", {}).items()
+            for cre in edge["cre"]
+            for ref in crosswalk["cres"][cre]["refs"] or ["-"]]
+
+
+def report(rows: list[Row], crosswalk: dict, *, standard: str = "", open_only: bool = False,
+           trace_row: str = "") -> str:
     out: list[str] = ["# ASVS 5.0.0 traceability report", ""]
     out.append("Derived from `docs/asvs-verification.md` and `docs/asvs-crosswalk.json`. Not evidence of "
                "compliance with any mapped standard.")
@@ -121,7 +142,7 @@ def report(rows: list[Row], crosswalk: dict, *, standard: str = "", open_only: b
             "| Row | Row status | Condition | Owner |", "| --- | --- | --- | --- |"]
     for row in rows:
         if row.condition in DISPOSITIONS:
-            out.append(f"| {row.id} | {row.status} | {row.condition} | {row.owner or 'none'} |")
+            out.append(f"| {row.id} | {row.status} | {row.condition} | {row.condition_owner or 'none'} |")
     if standard:
         prefix = standard.rstrip("-:")
         out += ["", f"## {prefix} references through ASVS rows", "",
@@ -139,6 +160,12 @@ def report(rows: list[Row], crosswalk: dict, *, standard: str = "", open_only: b
                 continue
             verified = sum(row.state == "Verified" for row in group)
             out.append(f"| {ref} | {len(group)} | {verified} | {', '.join(open_rows)} |")
+    if trace_row:
+        entry = crosswalk["requirements"].get(trace_row, {})
+        out += ["", f"## Trace of {trace_row}", "",
+                f"Bridge: {entry.get('bridge', 'unknown')}. A link is a lead, not an equivalence.", "",
+                "| ASVS 4.0.3 | Link | CRE | Reference |", "| --- | --- | --- | --- |"]
+        out += [f"| {v4} | {link} | {cre} | {ref} |" for v4, link, cre, ref in trace(crosswalk, trace_row)]
     return "\n".join(out) + "\n"
 
 
@@ -146,9 +173,11 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--standard", default="", help="reference prefix, such as WSTG, CWE, CS, NIST-800-63")
     parser.add_argument("--open", action="store_true", help="list only references with open rows")
+    parser.add_argument("--trace", default="", metavar="ROW", help="show which 4.0.3 row brings each reference")
     args = parser.parse_args(argv)
     crosswalk = json.loads(CROSSWALK.read_text(encoding="utf-8"))
-    sys.stdout.write(report(matrix_rows(), crosswalk, standard=args.standard, open_only=args.open))
+    sys.stdout.write(report(matrix_rows(), crosswalk, standard=args.standard, open_only=args.open,
+                            trace_row=args.trace))
     return 0
 
 
