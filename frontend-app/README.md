@@ -95,7 +95,7 @@ Shared CSS stays in `frontend/css/style.css` (`.prks-btn`, `.prks-icon-btn`, `.p
 | Storybook `@storybook/addon-a11y` | Visual inspection in the Storybook UI. Not a CI gate |
 | Playwright | Route/modal/form behavior in GitHub Full E2E. Not run locally by agents |
 
-Storybook 10.6 has no lightweight story or accessibility command that avoids a browser runner, so CI does not add `@storybook/test-runner` or the Vitest browser addon. `@storybook/addon-vitest@10.6.0` peers on Vitest 3 or 4 and `@vitest/browser-playwright@4`. This package pins Vitest 5.0.2, so that addon is not a clean fit: it would downgrade Vitest or wait for a Vitest 5 peer. Ordinary Vitest covers primitive contracts. A later runner slice needs an addon release that peers on this Vitest major.
+CI adds no story or accessibility runner: each Storybook option needs a browser runner (`@storybook/test-runner`, or `@storybook/addon-vitest` with `@vitest/browser-playwright`). `@storybook/addon-vitest@11.0.1` peers on Vitest 4 or 5, so this package's Vitest 5 is a fit when a later slice adopts a browser runner. Ordinary Vitest covers primitive contracts.
 
 ### Vue/TypeScript ESLint
 
@@ -116,11 +116,11 @@ npm run build-storybook    # writes frontend-app/storybook-static (gitignored)
 
 CI runs `build-storybook` from the Vue job after a successful diff against the PR base or a fetched nonzero push-before SHA touches `frontend-app/` or `.github/workflows/static-analysis.yml`. A missing or unreadable baseline fails that step. A manual `workflow_dispatch` run builds Storybook without a diff. Typecheck, `npm run lint`, and Vitest still cover the primitives.
 
-Docgen stays off. `vue-docgen-api` is deprecated. `vue-component-meta` extracts the declared props, then also lists Vue internals (`key`, `ref`, `onVue:*`) and leaves local aliases such as `Variant` and `Size` unresolved. Explicit stories are the catalog. Autodocs is not enabled.
+Docgen stays off. `.storybook/main.ts` sets `features.docgenServer: false`, because Storybook 11 turns server docgen on by default, and keeps builder docgen off. `vue-docgen-api` is deprecated. `vue-component-meta` extracts the declared props, then also lists Vue internals (`key`, `ref`, `onVue:*`) and leaves local aliases such as `Variant` and `Size` unresolved. Explicit stories are the catalog. Autodocs is not enabled.
 
 Storybook MCP (`@storybook/addon-mcp`) is preview and needs a running Storybook dev server plus a user-level agent connection. It is not committed. Maintainer setup:
 
-1. From `frontend-app`, pin the addon that matches this Storybook: `npm install --save-dev --save-exact --ignore-scripts @storybook/addon-mcp@10.6.0`. Its peer is `@storybook/addon-vitest@10.6.0`, which does not peer on this package's Vitest 5. Add that peer only in the same change that adopts a Vitest-5-compatible story runner.
-2. Register the MCP addon in `.storybook/main.ts` `addons`, and set `features.componentsManifest` and `features.experimentalDocgenServer` so the Vue docs toolset can read component props. Turn docgen back on if the manifest needs it.
+1. From `frontend-app`, pin the addon at the installed Storybook version: `npm install --save-dev --save-exact --ignore-scripts @storybook/addon-mcp@11.0.1`. Its `@storybook/addon-vitest` peer is optional. Skip it unless a change adopts the browser story runner.
+2. Register the MCP addon in `.storybook/main.ts` `addons`, and set `features.componentsManifest` and `features.docgenServer: true` so the Vue docs toolset can read component props.
 3. Run `npm run storybook`. The server is `http://127.0.0.1:6006/mcp`.
 4. Add that HTTP MCP server in the agent client (Cursor MCP settings, or `npx mcp-add --type http --url "http://127.0.0.1:6006/mcp" --scope project`). Do not commit a machine-local MCP config.
