@@ -500,7 +500,18 @@ class TestPlacement(RootTestCase):
         # A log beside them is fine.
         config = replace(StorageConfig.for_testing(root), log_file=os.path.join(cfg_dir, "prks.log"))
         bound = root_binding.open_storage_root(config, config_file_path=config_file, register=False)
-        self._bound.append(bound)
+        bound.release()
+        # A second name for a kept security log copy, outside the root, of a root bound before.
+        archive = os.path.join(root, root_marker.SECURITY_LOG_NAME + ".2026-01-01.2")
+        with open(archive, "w", encoding="utf-8") as handle:
+            handle.write("{}\n")
+        os.link(archive, self.path("archive-hardlink.log"))
+        config = replace(StorageConfig.for_testing(root), log_file=self.path("archive-hardlink.log"))
+        with self.assertRaises(InvalidStorageRoot) as ctx:
+            root_binding.open_storage_root(config, config_file_path=config_file, register=False)
+        self.assertEqual(ctx.exception.reason, "log_file_operational")
+        with open(archive, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "{}\n")
 
     def test_install_directory_rules(self):
         fake_repo = self.path("checkout")

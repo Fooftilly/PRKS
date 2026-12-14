@@ -54,8 +54,8 @@ A value that fails it is written as `invalid` (ids) or left out
 | `auth.sessions_end` | `credentials.end_own_sessions`, `admin end-sessions` | `success` (`one_account` with `target`, or `all_accounts` for the operator command); `failure` (`no_account`, `unavailable`, or the web outcome); `refused` (`too_many_attempts`) |
 | `auth.login_unlock` | `admin unlock-login` | `success` (`cleared` or `not_set`) with `target`; `failure` (`no_account`, `unavailable`) |
 | `access.refused` | request admission | `refused` with `forbidden` or `not_authenticated`, for a request that holds a session. Epoch and maintenance answers are not events. A request without a session is a sign-in matter, not an event |
-| `setup.token_issue` | `bootstrap_tokens.issue_token` | `success`; `refused` with the setup refusal code |
-| `setup.complete` | `root_pairing.bootstrap`; browser setup (`POST /api/setup`, `web_setup`) for a malformed or refused token or too many attempts | `success` with the owner as `actor`; `refused` with the setup refusal code, `bootstrap_token_malformed` or `too_many_attempts` |
+| `setup.token_issue` | `bootstrap_tokens.issue_token`; `admin bootstrap issue-token` for a token file it cannot use or a ready instance | `success`; `refused` with the setup refusal code, `bootstrap_token_malformed` or `already_ready`; `failure` with `unavailable` when the setup state cannot be read |
+| `setup.complete` | `root_pairing.bootstrap`; `admin bootstrap complete` for a token it cannot use (malformed, missing) or a ready instance; browser setup (`POST /api/setup`, `web_setup`) for a malformed or refused token or too many attempts | `success` with the owner as `actor`; `refused` with the setup refusal code, `bootstrap_token_malformed` or `too_many_attempts` |
 | `setup.choose_folder` | Browser setup (`POST /api/setup/storage`, `web_setup`), choosing the Library folder | `refused` with the token refusal code, `bootstrap_token_malformed` or `too_many_attempts` |
 | `log.capacity` | The security log file | `failure` with `daily_share_full` (the day's share is used) or `budget_full` (the files kept use the whole budget): the last line of that day's file |
 
@@ -101,12 +101,14 @@ went back) is moved the same way, so today starts a new file and does not
 inherit that day's `log.capacity` line. Before a write or a rollover,
 PRKS cuts the file after its last complete line: a write cut short by a
 crash or a full disk leaves no part of a line. The rollover opens the
-file with the same checks as a write. The budget counts the bytes the file and
-its copies hold now. So after the budget or the retention is lowered, the
+file with the same checks as a write. Every write also deletes the copies past the retention, so a delete that failed
+(reported once as `security_event_log_prune_failed`) is retried. The budget counts the bytes the file and
+its copies hold now. A copy of today (the clock went back) counts in today's share, and its `log.capacity`
+line keeps the day closed. So after the budget or the retention is lowered, the
 copies already kept count in full: PRKS deletes none of them early.
 
 When today's file reaches its share, or the files kept reach the budget,
-PRKS writes one `log.capacity` line, reports `security_event_log_full` at
+PRKS writes one `log.capacity` line (left out when the whole budget has no room for it), reports `security_event_log_full` at
 `CRITICAL` on the error log, and sends later events to stderr only. That
 line ends the day for every process, also after a restart; the next day
 starts a new file. To make room under a lowered budget, archive and remove

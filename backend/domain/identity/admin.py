@@ -73,12 +73,13 @@ a log.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import getpass
 import math
 import os
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import timedelta
 from typing import Optional, TextIO
 
@@ -275,7 +276,8 @@ def _issue(
     ttl = timedelta(seconds=round(hours * 3600))
     root = _real_root(args.root)
     _check_root_bound(root)
-    supplied = _env_token(environ)
+    with _refusal_recorded(Event.SETUP_TOKEN_ISSUE):
+        supplied = _env_token(environ)
     if supplied is not None:
         try:
             issued = bootstrap_tokens.issue_token(db, ttl=ttl, token=supplied)
@@ -392,6 +394,19 @@ def _read_password_file(path: str) -> str:
     return text
 
 
+@contextlib.contextmanager
+def _refusal_recorded(event: Event) -> Iterator[None]:
+    """Record a setup credential that is refused before the step that records its own refusals."""
+    try:
+        yield
+    except RootPairingRefused as exc:
+        if exc.reason == "database_unavailable":
+            security_events.record(event, Outcome.FAILURE, reason="unavailable")
+        else:
+            security_events.record(event, Outcome.REFUSED, reason=exc.reason)
+        raise
+
+
 def _complete_token(environ: Mapping[str, str], io: _Io) -> BootstrapToken:
     supplied = _env_token(environ)
     if supplied is not None:
@@ -463,7 +478,8 @@ def _complete(args: argparse.Namespace, environ: Mapping[str, str], db: Database
     root = _real_root(args.root)
     _check_root_bound(root)
     root_pairing.check_owner_login(args.login)  # before any secret is asked for
-    token = _complete_token(environ, io)
+    with _refusal_recorded(Event.SETUP_COMPLETE):
+        token = _complete_token(environ, io)
     password = _complete_password(args, io)
     display_name = args.display_name or args.login
     new_password = password_policy.check_new_password(
@@ -931,8 +947,10 @@ def main(
         with db:
             # Once ready, every bootstrap command refuses before it reads a
             # secret; the only file it touches is a dead token file to delete.
+            step = Event.SETUP_TOKEN_ISSUE if args.step == "issue-token" else Event.SETUP_COMPLETE
             try:
-                bootstrap_tokens.refuse_when_ready(db)
+                with _refusal_recorded(step):
+                    bootstrap_tokens.refuse_when_ready(db)
             except RootPairingRefused as exc:
                 if exc.reason == "already_ready":
                     _remove_dead_token_file(env, db, io)

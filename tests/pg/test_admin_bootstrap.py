@@ -38,6 +38,15 @@ class _Tty(io.StringIO):
         return True
 
 
+class _Records(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__()
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+
 class _Run:
     def __init__(self, code: int, out: str, err: str) -> None:
         self.code, self.out, self.err = code, out, err
@@ -130,6 +139,47 @@ class AdminBootstrapTests(RootPairingTestCase):
         with open(os.path.join(self.root, security_events.FILE_NAME), encoding="utf-8") as handle:
             lines = [json.loads(line) for line in handle]
         self.assertEqual([(line["event"], line["outcome"]) for line in lines], [("setup.complete", "success")])
+
+    def events(self) -> list[tuple[str, str, Optional[str]]]:
+        lines = [json.loads(record.getMessage()) for record in self.security.records]
+        self.security.records.clear()
+        return [(line["event"], line["outcome"], line.get("reason")) for line in lines]
+
+    def capture_events(self) -> None:
+        self.security = _Records()
+        logger = logging.getLogger(security_events.LOGGER_NAME)
+        logger.addHandler(self.security)
+        previous = logger.level
+        logger.setLevel(logging.INFO)
+        self.addCleanup(logger.setLevel, previous)
+        self.addCleanup(logger.removeHandler, self.security)
+
+    def test_cli_credential_refusals_are_recorded_once(self) -> None:
+        self.capture_events()
+        malformed = self.secret_file("malformed-token", "not a token\n")
+        env = dict(self.env, PRKS_BOOTSTRAP_TOKEN_FILE=malformed)
+        self.assertEqual(self.run_cli("issue-token", "--root", self.root, env=env).code, 1)
+        self.assertEqual(self.events(), [("setup.token_issue", "refused", "bootstrap_token_malformed")])
+        self.assertEqual(self.complete("--password-file", self.password_file, env=env).code, 1)
+        self.assertEqual(self.events(), [("setup.complete", "refused", "bootstrap_token_malformed")])
+        self.assertEqual(self.complete(prompts=["short", PASSWORD, PASSWORD]).code, 1)
+        self.assertEqual(self.events(), [("setup.complete", "refused", "bootstrap_token_malformed")])
+        # A well-formed wrong token is refused by setup itself: still one event.
+        issued = self.run_cli("issue-token", "--root", self.root, tty=True)
+        value = next(line.strip() for line in issued.out.splitlines() if len(line.strip()) == 43)
+        wrong = bootstrap_tokens.new_token().reveal()
+        self.secrets += [value, wrong]
+        self.assertEqual(self.events(), [("setup.token_issue", "success", None)])
+        self.assertEqual(self.complete(prompts=[wrong, PASSWORD, PASSWORD]).code, 1)
+        self.assertEqual([event[:2] for event in self.events()], [("setup.complete", "refused")])
+        # The root is not proven yet: the refusals go to stderr only.
+        self.assertFalse(os.path.lexists(os.path.join(self.root, security_events.FILE_NAME)))
+        self.assertEqual(self.complete(prompts=[value, PASSWORD, PASSWORD]).code, 0)
+        self.assertEqual(self.events(), [("setup.complete", "success", None)])
+        for run in (self.run_cli("issue-token", "--root", self.root, env=env), self.complete(env=env)):
+            self.assertEqual(run.code, 1, run.err)
+        self.assertEqual(self.events(), [("setup.token_issue", "refused", "already_ready"),
+                                         ("setup.complete", "refused", "already_ready")])
 
     def test_a_setup_refused_by_another_instances_root_leaves_its_security_log_alone(self) -> None:
         other_name, other_root = self.database("other"), self.new_root("other")

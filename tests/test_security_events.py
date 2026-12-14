@@ -465,6 +465,75 @@ class BudgetTests(_Isolated):
             _emit(_handler(path, days=1, budget=8 << 10, today="2026-12-13"), "auth.sign_out")
             self.assertEqual(_events(path), ["auth.sign_out"])
 
+    def test_a_closed_day_stays_closed_when_the_clock_returns_to_it(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+
+            def kept() -> list[str]:
+                return [event for name in os.listdir(root) if not name.endswith(".lock")
+                        for event in _events(os.path.join(root, name))]
+
+            def total() -> int:
+                return sum(os.path.getsize(os.path.join(root, name)) for name in os.listdir(root)
+                           if not name.endswith(".lock"))
+
+            with self.assertLogs("prks.security_events", level="CRITICAL"):
+                for day in ("2026-12-12", "2026-12-13"):  # 4 KiB a day, 8 KiB in all
+                    handler = _handler(path, days=1, budget=8 << 10, today=day)
+                    _emit(handler, "auth.sign_in", pad=2000)
+                    _emit(handler, "auth.sign_in", pad=2000)
+                filled = total()
+                for _ in range(5):
+                    for day in ("2026-12-12", "2026-12-13"):
+                        _emit(_handler(path, days=1, budget=8 << 10, today=day), "auth.sign_out")
+            self.assertEqual(sorted(kept()), ["auth.sign_in"] * 2 + ["log.capacity"] * 2)
+            self.assertEqual(total(), filled)
+            self.assertLessEqual(total(), 8 << 10)
+
+    def test_a_copy_of_today_counts_in_today_s_share(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            with open(f"{path}.2026-12-12", "w", encoding="utf-8") as handle:
+                handle.write(json.dumps({"event": "auth.sign_in", "pad": "x" * 3000}) + "\n")
+            with self.assertLogs("prks.security_events", level="CRITICAL"):
+                _emit(_handler(path, days=1, budget=8 << 10, today="2026-12-12"), "auth.sign_in", pad=500)
+            self.assertEqual(_events(path), ["log.capacity"])
+
+    def test_the_capacity_line_is_left_out_when_the_budget_has_no_room_for_it(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            with open(f"{path}.2026-12-11", "w", encoding="utf-8") as handle:
+                handle.write(json.dumps({"event": "auth.sign_in", "pad": "x" * 8200}) + "\n")
+            with self.assertLogs("prks.security_events", level="CRITICAL") as logs:
+                _emit(_handler(path, days=1, budget=8 << 10, today="2026-12-12"), "auth.sign_out")
+            self.assertEqual(logs.output, ["CRITICAL:prks.security_events:security_event_log_full"])
+            self.assertEqual(os.path.getsize(path), 0)
+
+    def test_a_failed_prune_is_retried_on_the_next_write(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            _seed(path, "2026-12-11", 1)
+            _seed(f"{path}.2026-12-01", "2026-12-01", 1)
+            handler = _handler(path, days=5, budget=64 << 20, today="2026-12-12")
+            with mock.patch("os.unlink", side_effect=PermissionError(13, "Permission denied")), \
+                    self.assertLogs("prks.security_events", level="CRITICAL") as logs:
+                _emit(handler, "auth.sign_out")
+            self.assertEqual(logs.output, ["CRITICAL:prks.security_events:security_event_log_prune_failed"])
+            self.assertEqual(_events(path), ["auth.sign_out"])  # the event is still kept
+            self.assertTrue(os.path.exists(f"{path}.2026-12-01"))
+            _emit(handler, "auth.sign_in")
+            self.assertFalse(os.path.exists(f"{path}.2026-12-01"))
+            self.assertEqual(_events(f"{path}.2026-12-11"), ["auth.sign_in"])
+
+    def test_a_restart_without_a_current_file_prunes_expired_copies(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            for name in (".2026-11-01", ".2026-11-01.2", ".2026-12-10"):
+                _seed(path + name, "2026-11-01", 1)
+            _emit(_handler(path, days=5, budget=64 << 20, today="2026-12-12"), "auth.sign_in")
+            self.assertEqual(sorted(n for n in os.listdir(root) if not n.endswith(".lock")),
+                             [security_events.FILE_NAME, security_events.FILE_NAME + ".2026-12-10"])
+
     def test_files_kept_over_a_lowered_budget_stop_the_file_and_are_kept(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             path = os.path.join(root, security_events.FILE_NAME)

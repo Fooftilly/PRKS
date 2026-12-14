@@ -63,6 +63,7 @@ class _State:
     file_path: Optional[str] = None
     write_failed = False
     full_reported = False
+    prune_failed = False
 
 
 _STATE = _State()
@@ -126,6 +127,14 @@ def _write_failed() -> None:
         _STATE.write_failed = True
     if first:
         _ERRORS.critical("security_event_not_recorded")
+
+
+def _prune_failed() -> None:
+    with _LOCK:
+        first = not _STATE.prune_failed
+        _STATE.prune_failed = True
+    if first:
+        _ERRORS.critical("security_event_log_prune_failed")
 
 
 def _file_full() -> None:
@@ -265,22 +274,29 @@ class _FileHandler(logging.Handler):
     def _append(self, data: bytes) -> bool:
         """Append ``data`` unless the budget is used; True when it was not written."""
         now = self._clock().astimezone(timezone.utc)
-        self._roll_over(now.date().isoformat())
+        today = now.date().isoformat()
+        self._roll_over(today)
+        self._prune(today)
         fd = _open_owner_only(self.path)
         try:
-            return self._write(fd, data)
+            return self._write(fd, data, today)
         finally:
             try:
                 os.utime(fd, (now.timestamp(), now.timestamp()))
             finally:
                 os.close(fd)
 
-    def _write(self, fd: int, data: bytes) -> bool:
+    def _write(self, fd: int, data: bytes, today: str) -> bool:
         size = _end_of_last_line(fd, os.fstat(fd))
-        if size and _CAPACITY_MARK in _last_line(fd, size):
+        kept = self._kept()
+        earlier_today = [(path, length) for path, day, length in kept if day == today]
+        # A copy of today (the clock went back) counts in today's share, and its capacity line still ends the day.
+        if (size and _CAPACITY_MARK in _last_line(fd, size)) or any(
+                _ends_with_capacity(path) for path, _length in earlier_today):
             return True
-        total = size + self._archived_bytes()
-        room_today = self.daily_bytes - _CAPACITY_RESERVE - size
+        today_bytes = size + sum(length for _path, length in earlier_today)
+        total = size + sum(length for _path, _day, length in kept)
+        room_today = self.daily_bytes - _CAPACITY_RESERVE - today_bytes
         room_total = self.budget - _CAPACITY_RESERVE - total
         if len(data) <= min(room_today, room_total):
             full = False
@@ -288,6 +304,8 @@ class _FileHandler(logging.Handler):
             reason = "daily_share_full" if room_total >= len(data) else "budget_full"
             data = (line(Event.LOG_CAPACITY, Outcome.FAILURE, reason=reason) + "\n").encode("utf-8")
             full = True
+            if len(data) > self.budget - total:
+                return True
         try:
             _write_all(fd, data)
         except BaseException:
@@ -325,28 +343,44 @@ class _FileHandler(logging.Handler):
                 raise _Refused("the security event log changed during the rollover")
         finally:
             os.close(fd)
-        oldest = (date.fromisoformat(today) - timedelta(days=self.days)).isoformat()
-        for name, archived in self._archives():
-            if archived < oldest:
-                with contextlib.suppress(FileNotFoundError):
-                    os.unlink(os.path.join(os.path.dirname(self.path), name))
 
-    def _archives(self) -> list[tuple[str, str]]:
+    def _prune(self, today: str) -> None:
+        """Delete the copies past the retention, on every write, so a failed delete is retried."""
+        oldest = (date.fromisoformat(today) - timedelta(days=self.days)).isoformat()
+        for path, day, _length in self._kept():
+            if day < oldest:
+                try:
+                    os.unlink(path)
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    _prune_failed()
+
+    def _kept(self) -> list[tuple[str, str, int]]:
+        """(path, day, size) of each regular copy."""
+        folder = os.path.dirname(self.path)
         found = []
-        for name in os.listdir(os.path.dirname(self.path)):
+        for name in os.listdir(folder):
             match = _ARCHIVE.fullmatch(name)
             if match:
-                found.append((name, match.group(1)))
+                path = os.path.join(folder, name)
+                with contextlib.suppress(FileNotFoundError):
+                    st = os.lstat(path)
+                    if stat.S_ISREG(st.st_mode):
+                        found.append((path, match.group(1), st.st_size))
         return found
 
-    def _archived_bytes(self) -> int:
-        total = 0
-        for name, _day in self._archives():
-            with contextlib.suppress(FileNotFoundError):
-                st = os.lstat(os.path.join(os.path.dirname(self.path), name))
-                if stat.S_ISREG(st.st_mode):
-                    total += st.st_size
-        return total
+
+def _ends_with_capacity(path: str) -> bool:
+    try:
+        fd = os.open(path, os.O_RDONLY | _SAFE_FLAGS)
+    except FileNotFoundError:
+        return False
+    try:
+        size = os.fstat(fd).st_size
+        return bool(size) and _CAPACITY_MARK in _last_line(fd, size)
+    finally:
+        os.close(fd)
 
 
 def _read_at(fd: int, size: int, offset: int) -> bytes:
@@ -422,6 +456,7 @@ def detach() -> None:
         _STATE.process = "unknown"
         _STATE.write_failed = False
         _STATE.full_reported = False
+        _STATE.prune_failed = False
 
 
 def begin_request(request_id: str) -> None:

@@ -392,11 +392,16 @@ def _check_log_file_not_operational(
             f"The log file {log_file} cannot be the storage root marker, a file in "
             f"{MAINTENANCE_DIRNAME}/, or the PRKS bootstrap configuration file or its lock.",
         )
-    # Its rotation names the archives <name>.<date>, so the whole namespace is reserved.
+    # Its rotation names the archives <name>.<date>[.<n>], so the whole namespace is reserved,
+    # and no other name may reach one of its files.
+    try:
+        kept = [os.path.join(root_real, name) for name in os.listdir(root_real) if name.startswith(SECURITY_LOG_NAME)]
+    except OSError:
+        kept = []
     if (
         _same_path(os.path.dirname(log_real), root_real)
         and os.path.basename(log_real).startswith(SECURITY_LOG_NAME)
-    ) or _shares_a_file(log_real, [security]):
+    ) or _shares_a_file(log_real, [security, *kept]):
         raise InvalidStorageRoot(
             "log_file_operational",
             f"The log file {log_file} cannot be the security event log {SECURITY_LOG_NAME} or one of its copies.",
