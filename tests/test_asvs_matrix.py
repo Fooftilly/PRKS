@@ -7,7 +7,6 @@ The id and level list comes from ``docs/asvs-crosswalk.json``, which
 from __future__ import annotations
 
 import collections
-import dataclasses
 import json
 import re
 import tempfile
@@ -63,6 +62,49 @@ def owner_tables(text: str) -> Work:
     return work
 
 
+_OWNER_ROWS = {
+    "1.1.1": (2, "Verified", "L3 condition (keys; owner #2): **Adopt:** keys", ""),
+    "3.1.1": (3, "Missing", "**Adopt:** one", "#1"),
+    "3.1.2": (3, "Partial", "**Adopt:** two", "#1"),
+    "3.1.3": (3, "Partial", "**Adopt:** three", "#2, #3"),
+    "3.1.4": (3, "Missing", "**Optional:** four", "#2"),
+    "3.1.5": (3, "Missing", "**Deferred:** five", ""),
+    "3.1.6": (3, "Verified", "", ""),
+}
+
+_OWNER_TABLES = """\
+### 5.4 Level 3
+
+| Owner | Rows |
+| --- | --- |
+| #1 | 3.1.1, 3.1.2 |
+| #2 | 1.1.1 (L3 condition), 3.1.3 (with #3) |
+
+**Optional** capabilities.
+
+| Row | Capability | Owner |
+| --- | --- | --- |
+| 3.1.4 | Four | #2 |
+
+**Deferred** rows.
+
+| Row | Why not 1.0 | Enabling architecture today | Trigger to reconsider | Owner |
+| --- | --- | --- | --- | --- |
+| 3.1.5 | Five | None | Never | none |
+
+## 6. Not tested
+"""
+
+
+def _owner_rows(**changes: tuple[str, str, str]) -> list[Row]:
+    """The synthetic rows; each change replaces (status, remaining, owner) of one row."""
+    rows = []
+    for req, (level, status, remaining, owner) in _OWNER_ROWS.items():
+        status, remaining, owner = changes.get(req, (status, remaining, owner))
+        rows.append(Row(req, level, status, remaining, owner))
+    return rows
+
+
 class AsvsMatrixTests(unittest.TestCase):
     def setUp(self) -> None:
         self.rows = [(row.id, row.level, row.status, row.remaining) for row in matrix_rows()]
@@ -97,26 +139,32 @@ class AsvsMatrixTests(unittest.TestCase):
     def test_the_level_3_owner_tables_match_the_rows(self) -> None:
         self.assertEqual(owner_tables(MATRIX.read_text(encoding="utf-8")), open_level_3_work(matrix_rows()))
 
+    def test_the_synthetic_owner_tables_match_their_rows(self) -> None:
+        self.assertEqual(owner_tables(_OWNER_TABLES), open_level_3_work(_owner_rows()))
+
     def test_the_owner_table_check_finds_a_missing_assignment(self) -> None:
-        text = MATRIX.read_text(encoding="utf-8")
-        self.assertIn("8.1.3, 8.1.4, ", text)
-        dropped = text.replace("8.1.3, 8.1.4, ", "8.1.3, ", 1)
-        self.assertNotEqual(owner_tables(dropped), open_level_3_work(matrix_rows()))
+        text = _OWNER_TABLES.replace("| #1 | 3.1.1, 3.1.2 |", "| #1 | 3.1.1 |")
+        self.assertNotEqual(owner_tables(text), open_level_3_work(_owner_rows()))
+
+    def test_the_owner_table_check_finds_an_extra_assignment(self) -> None:
+        text = _OWNER_TABLES.replace("| #1 | 3.1.1, 3.1.2 |", "| #1 | 3.1.1, 3.1.2, 3.1.9 |")
+        self.assertNotEqual(owner_tables(text), open_level_3_work(_owner_rows()))
 
     def test_the_owner_table_check_finds_a_dropped_co_owner(self) -> None:
-        text = MATRIX.read_text(encoding="utf-8")
-        self.assertIn("8.3.2 (with #1784)", text)
-        dropped = text.replace("8.3.2 (with #1784)", "8.3.2", 1)
-        self.assertNotEqual(owner_tables(dropped), open_level_3_work(matrix_rows()))
+        text = _OWNER_TABLES.replace("3.1.3 (with #3)", "3.1.3")
+        self.assertNotEqual(owner_tables(text), open_level_3_work(_owner_rows()))
 
     def test_the_owner_table_check_finds_a_wrong_disposition(self) -> None:
-        rows = [dataclasses.replace(row, remaining=row.remaining.replace("**Adopt:**", "**Deferred:**", 1))
-                if row.id == "1.5.3" else row for row in matrix_rows()]
-        self.assertNotEqual(owner_tables(MATRIX.read_text(encoding="utf-8")), open_level_3_work(rows))
+        rows = _owner_rows(**{"3.1.2": ("Partial", "**Deferred:** later", "#1")})
+        self.assertNotEqual(owner_tables(_OWNER_TABLES), open_level_3_work(rows))
+
+    def test_the_owner_table_check_finds_a_wrong_condition_owner(self) -> None:
+        rows = _owner_rows(**{"1.1.1": ("Verified", "L3 condition (keys; owner #9): **Adopt:** keys", "")})
+        self.assertNotEqual(owner_tables(_OWNER_TABLES), open_level_3_work(rows))
 
     def test_the_owner_table_check_accepts_finished_work(self) -> None:
-        rows = [dataclasses.replace(row, status="Verified") if row.id == "1.5.3" else row for row in matrix_rows()]
-        text = MATRIX.read_text(encoding="utf-8").replace("1.2.10 (E14), 1.5.3, ", "1.2.10 (E14), ", 1)
+        rows = _owner_rows(**{"3.1.2": ("Verified", "", "")})
+        text = _OWNER_TABLES.replace("| #1 | 3.1.1, 3.1.2 |", "| #1 | 3.1.1 |")
         self.assertEqual(owner_tables(text), open_level_3_work(rows))
 
     def summary(self) -> str:
