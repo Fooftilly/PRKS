@@ -536,15 +536,17 @@ def start_jobs(auth, environ=None):
     raise SystemExit(2)
 
 
-def refuse_source_checkout(testing):
+def refuse_source_checkout(testing, app_file=__file__):
     """Stop ``serve``, ``worker`` and ``migrate`` from a Git checkout unless the run is a testing one.
 
     A deployment runs a release archive or the container image, which carry
-    no source control metadata (ASVS 13.4.1).
+    no source control metadata (ASVS 13.4.1). The check looks beside the
+    resolved ``prks_app.py``, the directory Python imports PRKS from, so a
+    symlinked launcher does not hide a checkout.
     """
     if testing:
         return
-    if os.path.lexists(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".git")):
+    if os.path.lexists(os.path.join(os.path.dirname(os.path.realpath(app_file)), ".git")):
         print(
             "PRKS refuses to run a Library from a Git checkout. Run a release archive or the "
             "container image, or use --testing for development.",
