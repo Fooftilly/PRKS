@@ -51,6 +51,7 @@ function readBefore(): boolean {
 }
 watch(settingsActiveCategory, (now, before) => {
   if (now === 'members' && before !== 'members' && readBefore()) void list.refetch()
+  if (now === 'members' && before !== 'members' && mode.isError.value) void mode.refetch()
 })
 // A code answered after Settings closed and reopened is not shown: it belongs to the earlier opening.
 let opening = 0
@@ -211,6 +212,7 @@ const passwordError = ref('')
 watch(settingsOpenCount, () => {
   ownerPassword.value = ''
   passwordError.value = ''
+  if (settingsActiveCategory.value === 'members' && mode.isError.value) void mode.refetch()
   if (settingsActiveCategory.value === 'members' && sessionsOf.value !== null) void sessions.refetch()
 })
 const sessionsError = ref('')
@@ -263,7 +265,11 @@ async function end(target: string | 'all'): Promise<void> {
       <PrksButton variant="secondary" @click="list.refetch()">{{ t('settings.account.retry') }}</PrksButton>
     </template>
     <p v-else-if="list.isPending.value" class="prks-settings-hint" aria-live="polite">{{ t('settings.members.loading') }}</p>
-    <ul v-else id="prks-members" class="prks-members">
+    <template v-else-if="mode.isError.value">
+      <PrksInlineMessage tone="error" status>{{ t('settings.members.modeFailed') }}</PrksInlineMessage>
+      <PrksButton variant="secondary" data-prks-members-mode-retry @click="mode.refetch()">{{ t('settings.account.retry') }}</PrksButton>
+    </template>
+    <ul v-if="!loadError && !list.isPending.value" id="prks-members" class="prks-members">
       <li
         v-for="member in members"
         :key="member.userId"

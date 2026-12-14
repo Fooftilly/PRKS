@@ -357,14 +357,20 @@ LOCK_LIBRARY_SESSIONS_SQL: LiteralString = (
 )
 
 
-def lock_library_sessions(tx: Transaction, user_id: str, library_id: str) -> None:
-    """Lock the unrevoked sessions of ``user_id`` in ``library_id``, in id order.
+def lock_library_sessions(tx: Transaction, user_id: str, library_id: str, *,
+                          asking: Optional[uuid.UUID] = None) -> None:
+    """Lock the unrevoked sessions of ``user_id`` in ``library_id``, with the ``asking`` session, in id order.
 
     A subset of ``lock_unrevoked_sessions`` in the same order, so the two never
     deadlock. Callers that act inside one Library use it to leave other
-    Libraries' sessions unlocked.
+    Libraries' sessions unlocked. A command that authorizes after it locks
+    passes its own session, so authorization never locks it out of order.
     """
-    tx.execute(LOCK_LIBRARY_SESSIONS_SQL, (user_id, library_id))
+    tx.execute(
+        "SELECT 1 FROM prks.sessions WHERE library_id = %s AND revoked_at IS NULL AND (user_id = %s OR id = %s)"
+        " ORDER BY id FOR NO KEY UPDATE",
+        (library_id, user_id, asking),
+    )
 
 
 @dataclass(frozen=True)
