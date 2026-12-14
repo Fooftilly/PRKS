@@ -348,6 +348,29 @@ class RemoveAndDisableTests(MembersTestCase):
         self.assertEqual(self.live(editor, self.lib_b), 1)
         self.assertIsNotNone(there)
 
+    def test_two_removals_of_the_last_two_memberships_forget_the_devices(self) -> None:
+        editor = self.member("Editor", "editor")
+        self.join(editor, self.lib_b, "editor")
+        self.devices(editor)
+        original = members._other_libraries
+        other = threading.Thread(target=lambda: members.operator_remove_member(self.db, "Editor", self.lib_b))
+        checks: list[str] = []
+
+        def check_then_wait(*args: Any) -> list[str]:
+            found = original(*args)
+            if not checks:
+                checks.append("first")
+                other.start()
+                # Hold this removal open until the other one waits on it, or has finished.
+                self.wait_until(lambda: not other.is_alive() or self.lock_waiters(), "the other removal")
+            return found
+
+        with mock.patch.object(members, "_other_libraries", side_effect=check_then_wait):
+            members.operator_remove_member(self.db, "Editor", self.lib_a)
+            other.join(30)
+        self.assertEqual((self.role(editor), self.role(editor, self.lib_b)), (None, None))
+        self.assertEqual(self.device_count(editor), 0)
+
     def test_disable_ends_every_session_and_device_and_enable_revives_none(self) -> None:
         editor = self.member("Editor", "editor")
         ctx = self.ctx(editor)
