@@ -17,6 +17,30 @@ from backend.runtime import security_events
 from backend.runtime.security_events import Event, Outcome
 
 
+def _seed(path: str, day: str, count: int) -> None:
+    with open(path, "w", encoding="utf-8") as handle:
+        for _ in range(count):
+            handle.write(json.dumps({"time": f"{day}T08:00:00.000Z", "event": "auth.sign_in"}) + "\n")
+    os.chmod(path, 0o600)
+
+
+def _events(path: str) -> list[str]:
+    with open(path, encoding="utf-8") as handle:
+        return [json.loads(line)["event"] for line in handle]
+
+
+def _handler(path: str, *, days: int, budget: int, today: str) -> "security_events._FileHandler":
+    moment = datetime.fromisoformat(today + "T12:00:00+00:00")
+    handler = security_events._FileHandler(path, days=days, budget=budget, clock=lambda: moment)
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    return handler
+
+
+def _emit(handler: logging.Handler, event: str, *, pad: int = 0) -> None:
+    text = json.dumps({"time": "2026-12-12T12:00:00.000Z", "event": event, "pad": "x" * pad})
+    handler.handle(logging.makeLogRecord({"msg": text, "levelno": logging.INFO}))
+
+
 class _Isolated(unittest.TestCase):
     def setUp(self) -> None:
         security_events.detach()
@@ -90,17 +114,22 @@ class OutputTests(_Isolated):
             if os.name == "posix":
                 self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
 
-    def test_retention_sets_the_rotated_copies(self) -> None:
+    def test_a_new_day_archives_the_file_and_drops_archives_past_the_retention(self) -> None:
         with tempfile.TemporaryDirectory() as root:
-            security_events.attach_file(root, {security_events.ENV_RETENTION_DAYS: "30"})
-            handler = security_events._STATE.file
-            assert isinstance(handler, logging.handlers.TimedRotatingFileHandler)
-            self.assertEqual((handler.backupCount, handler.when, handler.utc), (30, "MIDNIGHT", True))
-            security_events.detach()
-            security_events.attach_file(root, {})
-            handler = security_events._STATE.file
-            assert isinstance(handler, logging.handlers.TimedRotatingFileHandler)
-            self.assertEqual(handler.backupCount, security_events.DEFAULT_RETENTION_DAYS)
+            path = os.path.join(root, security_events.FILE_NAME)
+            _seed(path, "2026-12-10", 3)
+            for day in ("2026-11-01", "2026-12-05", "2026-12-08"):
+                _seed(f"{path}.{day}", day, 1)
+            handler = _handler(path, days=5, budget=64 << 20, today="2026-12-12")
+            _emit(handler, "auth.sign_in")
+            self.assertEqual(sorted(os.listdir(root)), sorted([
+                security_events.FILE_NAME, f"{security_events.FILE_NAME}.2026-12-08",
+                f"{security_events.FILE_NAME}.2026-12-10", f"{security_events.FILE_NAME}.lock"]))
+            self.assertEqual(len(_events(f"{path}.2026-12-10")), 3)
+            self.assertEqual(_events(path), ["auth.sign_in"])
+            # A later write the same day stays in the file.
+            _emit(handler, "auth.sign_out")
+            self.assertEqual(_events(path), ["auth.sign_in", "auth.sign_out"])
 
     def test_invalid_retention_is_refused(self) -> None:
         for raw in ("0", "3651", "-1", "7d", "1.5", "٣"):
@@ -149,9 +178,6 @@ class InventoryTests(unittest.TestCase):
         for outcome in Outcome:
             self.assertIn(f"`{outcome.value}`", text)
 
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class _Collect(logging.Handler):
@@ -209,6 +235,40 @@ class DestinationTests(_Isolated):
             self.refused(root)
 
 
+    def test_a_readable_file_is_made_owner_only(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            with open(path, "w", encoding="utf-8"):
+                pass
+            os.chmod(path, 0o644)
+            self.assertTrue(security_events.attach_file(root, {}))
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+
+    def test_a_file_that_cannot_be_made_owner_only_gets_no_event(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            with open(path, "w", encoding="utf-8"):
+                pass
+            os.chmod(path, 0o644)
+            self.assertTrue(security_events.attach_file(root, {}))
+            os.chmod(path, 0o644)
+            denied = PermissionError(1, "Operation not permitted")
+            with mock.patch("os.fchmod", side_effect=denied), \
+                    self.assertLogs("prks.security_events", level="CRITICAL"):
+                security_events.record(Event.SIGN_IN, Outcome.SUCCESS, actor="U-1")
+            self.assertEqual(os.path.getsize(path), 0)
+
+    def test_a_file_of_another_user_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            with open(path, "w", encoding="utf-8"):
+                pass
+            os.chmod(path, 0o600)
+            with mock.patch("os.geteuid", return_value=os.geteuid() + 1):
+                self.refused(root)
+            self.assertEqual(os.path.getsize(path), 0)
+
+
 class BudgetTests(_Isolated):
     def test_the_budget_is_validated_against_the_retention(self) -> None:
         days = security_events.ENV_RETENTION_DAYS
@@ -239,3 +299,75 @@ class BudgetTests(_Isolated):
             self.assertEqual(lines[-1]["event"], "log.capacity")
             self.assertEqual(sum(line["event"] == "log.capacity" for line in lines), 1)
             self.assertEqual(len(stream.getvalue().splitlines()), events)
+
+    def test_the_capacity_line_latches_the_day_across_writes_and_restarts(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            handler = _handler(path, days=1, budget=8 << 10, today="2026-12-12")  # 4 KiB a day
+            with self.assertLogs("prks.security_events", level="CRITICAL"):
+                _emit(handler, "auth.sign_in", pad=2000)
+                _emit(handler, "auth.sign_in", pad=2000)  # over the share: the capacity line
+                _emit(handler, "auth.sign_out")  # short enough to fit, but the day is closed
+                restarted = _handler(path, days=1, budget=8 << 10, today="2026-12-12")
+                _emit(restarted, "auth.sign_out")
+            self.assertEqual(_events(path), ["auth.sign_in", "log.capacity"])
+            _emit(_handler(path, days=1, budget=8 << 10, today="2026-12-13"), "auth.sign_out")
+            self.assertEqual(_events(path), ["auth.sign_out"])
+
+    def test_files_kept_over_a_lowered_budget_stop_the_file_and_are_kept(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            for day in ("2026-12-10", "2026-12-11"):
+                _seed(f"{path}.{day}", day, 60)  # about 4 KiB each
+            before = {name: os.path.getsize(os.path.join(root, name)) for name in os.listdir(root)}
+            handler = _handler(path, days=3, budget=8 << 10, today="2026-12-12")
+            with self.assertLogs("prks.security_events", level="CRITICAL") as logs:
+                _emit(handler, "auth.sign_in")
+                _emit(handler, "auth.sign_in")
+            self.assertEqual(logs.output, ["CRITICAL:prks.security_events:security_event_log_full"])
+            with open(path, encoding="utf-8") as handle:
+                lines = [json.loads(line) for line in handle]
+            self.assertEqual([(line["event"], line["reason"]) for line in lines], [("log.capacity", "budget_full")])
+            for name, size in before.items():
+                self.assertEqual(os.path.getsize(os.path.join(root, name)), size)
+
+    def test_writers_in_several_processes_share_one_budget_and_one_rollover(self) -> None:
+        import multiprocessing
+
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).date().isoformat()
+            _seed(path, yesterday, 5)
+            with open(path, "rb") as handle:
+                seeded = handle.read()
+            context = multiprocessing.get_context("spawn")
+            start = context.Barrier(6)
+            workers = [context.Process(target=_write_many, args=(path, start)) for _ in range(6)]
+            for worker in workers:
+                worker.start()
+            for worker in workers:
+                worker.join(60)
+                self.assertEqual(worker.exitcode, 0)
+            with open(f"{path}.{yesterday}", "rb") as handle:
+                self.assertEqual(handle.read(), seeded)
+            limit = (64 << 10) // 2 - 1024
+            with open(path, encoding="utf-8") as handle:
+                lines = [json.loads(line) for line in handle]
+            body = sum(len(json.dumps(line, separators=(",", ":"))) + 1 for line in lines[:-1])
+            self.assertLessEqual(body, limit)
+            self.assertEqual([line["event"] for line in lines].count("log.capacity"), 1)
+            self.assertEqual(lines[-1]["event"], "log.capacity")
+
+
+def _write_many(path: str, start: object) -> None:
+    handler = security_events._FileHandler(path, days=1, budget=64 << 10)  # 32 KiB a day
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    start.wait()  # type: ignore[attr-defined]
+    for _ in range(60):  # 6 x 60 x about 150 bytes: well over the share
+        text = json.dumps({"time": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+                           "event": "auth.sign_in", "pad": "x" * 100}, separators=(",", ":"))
+        handler.handle(logging.makeLogRecord({"msg": text, "levelno": logging.INFO}))
+
+
+if __name__ == "__main__":
+    unittest.main()

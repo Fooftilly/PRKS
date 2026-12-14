@@ -587,6 +587,7 @@ def _unlock_login(args: argparse.Namespace, db: Database, io: _Io) -> int:
         try:
             result = login_limiter.unlock_account(db, args.login)
         except DatabaseError:
+            security_events.record(Event.LOGIN_UNLOCK, Outcome.FAILURE, reason="unavailable")
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
         # Recorded while the root lease still holds the log's root.
@@ -666,6 +667,7 @@ def _end_sessions(args: argparse.Namespace, db: Database, io: _Io) -> int:
         try:
             result = sessions.end_sessions(db, login_name)
         except DatabaseError:
+            security_events.record(Event.SESSIONS_END, Outcome.FAILURE, reason="unavailable")
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
         # Recorded while the root lease still holds the log's root.

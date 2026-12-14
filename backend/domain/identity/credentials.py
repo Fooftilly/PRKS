@@ -314,6 +314,9 @@ def reset_password(
     except PasswordRefused as exc:
         security_events.record(Event.PASSWORD_RESET, Outcome.REFUSED, reason=exc.reason)
         raise
+    except DatabaseError:
+        security_events.record(Event.PASSWORD_RESET, Outcome.FAILURE, reason="unavailable")
+        raise
     if done is None:
         security_events.record(Event.PASSWORD_RESET, Outcome.FAILURE, reason="no_account")
         return None

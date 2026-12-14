@@ -65,6 +65,8 @@ from backend.domain.identity.web_setup import (
 )
 from backend.db.errors import DatabaseError
 from backend.domain.identity import bootstrap_tokens
+from backend.runtime import security_events
+from backend.runtime.security_events import Event, Outcome
 from backend.storage.errors import StorageRootError
 
 SETUP_PATH = "/api/setup"
@@ -107,6 +109,7 @@ def _complete(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
         setup = parse_request(data)
     except SetupInputError as exc:
         if exc.reason == "bootstrap_token_malformed":
+            security_events.record(Event.SETUP_COMPLETE, Outcome.REFUSED, reason=exc.reason)
             return _error(400, "bootstrap_token_malformed", field="token")
         return _error(400, "invalid_request", field=exc.field, reason=exc.reason)
     try:
@@ -141,6 +144,7 @@ def _choose(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
     try:
         token = bootstrap_tokens.parse_token(raw_token)
     except RootPairingRefused:
+        security_events.record(Event.SETUP_CHOOSE_FOLDER, Outcome.REFUSED, reason="bootstrap_token_malformed")
         return _error(400, "bootstrap_token_malformed", field="token")
     folder = data.get("folder")
     if not isinstance(folder, str) or not folder.strip():

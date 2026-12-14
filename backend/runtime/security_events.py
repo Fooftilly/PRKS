@@ -7,9 +7,10 @@ addresses cannot reach it. Events go to stderr from process start, and to
 the owner-only ``prks-security.log`` in the storage root once the process
 has proven the root belongs to its database. The log level settings do not
 filter them. The file keeps ``PRKS_SECURITY_LOG_RETENTION_DAYS`` daily copies
-within ``PRKS_SECURITY_LOG_MAX_BYTES``: each day gets an equal share, and a
-day that fills its share ends with one ``log.capacity`` line while its
-later events still reach stderr.
+within ``PRKS_SECURITY_LOG_MAX_BYTES``, counted over the files kept: each day
+gets an equal share. A day that fills its share, or finds the whole budget
+used, ends with one ``log.capacity`` line while later events still reach
+stderr.
 
 A caller records an outcome after the decision that owns it is final: after
 the commit that applied a change, or after the refusal was decided.
@@ -19,19 +20,20 @@ and the operation goes on.
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import json
 import logging
 import os
+import re
 import stat
 import sys
 import threading
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from enum import Enum
-from logging.handlers import TimedRotatingFileHandler
-from typing import Mapping, Optional
+from typing import Callable, Mapping, Optional
 
-from backend.runtime.log_config import OwnerOnlyTimedRotatingFileHandler, chmod_owner_only
+from backend.storage.file_lock import ExclusiveFileLock, LockBusy, LockUnavailable
 from backend.runtime.log_safety import safe_log_id, safe_log_label
 from backend.storage.root_marker import SECURITY_LOG_NAME as FILE_NAME
 
@@ -45,6 +47,8 @@ MIN_DAILY_BYTES = 1 << 20
 MAX_MAX_BYTES = 1 << 40
 # Room kept in each day's share for the line that says the share is full.
 _CAPACITY_RESERVE = 1024
+_LOCK_SUFFIX = ".lock"
+_LOCK_WAIT_SECONDS = 2.0
 
 _LOGGER = logging.getLogger(LOGGER_NAME)
 _ERRORS = logging.getLogger("prks.security_events")
@@ -142,68 +146,182 @@ class _StderrHandler(logging.StreamHandler):
         _write_failed()
 
 
-class _FileHandler(OwnerOnlyTimedRotatingFileHandler):
-    """The owner-only daily file, opened only as a regular file with one name and capped per day."""
+class _Refused(OSError):
+    """The file exists but is not a safe destination."""
 
-    def __init__(self, path: str, *, days: int, budget: int) -> None:
-        self.daily_bytes = budget // (days + 1)
-        # Not OwnerOnlyTimedRotatingFileHandler.__init__: it resolves a symlink,
-        # and this file is never opened through one.
-        TimedRotatingFileHandler.__init__(
-            self, path, when="midnight", interval=1, utc=True, backupCount=days, encoding="utf-8"
-        )
 
-    def _open(self):  # type: ignore[no-untyped-def]
-        if os.name != "posix":
-            return super()._open()
-        # O_NONBLOCK: a FIFO without a reader fails at once instead of blocking.
-        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
-        fd = os.open(self.baseFilename, flags, 0o600)
-        try:
-            st = os.fstat(fd)
-            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
-                raise OSError("the security event log is not a regular file with one name")
+_OPEN_FLAGS = (os.O_RDWR | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+               | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0))
+_ARCHIVE = re.compile(re.escape(FILE_NAME) + r"\.(\d{4}-\d{2}-\d{2})")
+_CAPACITY_MARK = b'"event":"log.capacity"'
+
+
+def _open_owner_only(path: str) -> int:
+    """A descriptor for appending to ``path``: a regular file with one name, owned by this user, owner-only.
+
+    O_NONBLOCK: a FIFO without a reader fails at once instead of blocking.
+    """
+    fd = os.open(path, _OPEN_FLAGS, 0o600)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+            raise _Refused("the security event log is not a regular file with one name")
+        if os.name == "posix":
+            if st.st_uid != os.geteuid():
+                raise _Refused("the security event log belongs to another user")
+            if st.st_mode & 0o077:
+                os.fchmod(fd, 0o600)
+                if os.fstat(fd).st_mode & 0o077:
+                    raise _Refused("the security event log cannot be made owner-only")
             os.set_blocking(fd, True)
-            stream = os.fdopen(fd, "a", encoding=self.encoding, errors=getattr(self, "errors", None))
-        except Exception:
-            os.close(fd)
-            raise
-        chmod_owner_only(self.baseFilename)
-        return stream
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view):]
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class _FileHandler(logging.Handler):
+    """``prks-security.log`` in one storage root, shared by every PRKS process of that root.
+
+    One process-shared lock (``prks-security.log.lock``) covers the whole
+    write: the rollover, the budget check and the append. The current file
+    belongs to the UTC day of its first line; a later day archives it as
+    ``prks-security.log.YYYY-MM-DD`` and deletes archives older than the
+    retention. The budget counts the bytes the files hold now, archives
+    included, so a lowered budget is honoured without deleting anything.
+    A day whose share or the whole budget is used ends with one
+    ``log.capacity`` line; that line is the latch every process reads.
+    """
+
+    def __init__(self, path: str, *, days: int, budget: int, clock: Callable[[], datetime] = _utc_now) -> None:
+        super().__init__()
+        self.path = path
+        self.days = days
+        self.budget = budget
+        self.daily_bytes = budget // (days + 1)
+        self._clock = clock
+
+    def probe(self) -> None:
+        """Raise ``OSError`` unless an event could be written now."""
+        with self._locked():
+            os.close(_open_owner_only(self.path))
+
+    def _locked(self) -> ExclusiveFileLock:
+        try:
+            return ExclusiveFileLock.acquire(self.path + _LOCK_SUFFIX, timeout=_LOCK_WAIT_SECONDS)
+        except (LockBusy, LockUnavailable) as exc:
+            raise OSError("the security event log lock is not available") from exc
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
-            self._reopen_if_moved()
-            if self.shouldRollover(record):
-                self.doRollover()
-                with _LOCK:
-                    _STATE.full_reported = False
-            if self.stream is None:
-                self.stream = self._open()
-            size = os.fstat(self.stream.fileno()).st_size
-            text = self.format(record) + self.terminator
+            data = (self.format(record) + "\n").encode("utf-8")
+            with self._locked():
+                full = self._append(data)
         except Exception:
-            self.handleError(record)
+            _write_failed()
             return
-        limit = self.daily_bytes - _CAPACITY_RESERVE
-        if size + len(text) > limit:
-            if size <= limit:
-                full = line(Event.LOG_CAPACITY, Outcome.FAILURE, reason="daily_share_full") + self.terminator
-                self._write(full, record)
+        if full:
             _file_full()
-            return
-        self._write(text, record)
+        elif _STATE.full_reported:
+            with _LOCK:
+                _STATE.full_reported = False
 
-    def _write(self, text: str, record: logging.LogRecord) -> None:
+    def _append(self, data: bytes) -> bool:
+        """Append ``data`` unless the budget is used; True when it was not written."""
+        today = self._clock().astimezone(timezone.utc).date().isoformat()
+        self._roll_over(today)
+        fd = _open_owner_only(self.path)
         try:
-            assert self.stream is not None
-            self.stream.write(text)
-            self.flush()
-        except Exception:
-            self.handleError(record)
+            size = os.fstat(fd).st_size
+            if size and _CAPACITY_MARK in _last_line(fd, size):
+                return True
+            total = size + self._archived_bytes()
+            room_today = self.daily_bytes - _CAPACITY_RESERVE - size
+            room_total = self.budget - _CAPACITY_RESERVE - total
+            if len(data) <= min(room_today, room_total):
+                _write_all(fd, data)
+                return False
+            reason = "daily_share_full" if room_total >= len(data) else "budget_full"
+            _write_all(fd, (line(Event.LOG_CAPACITY, Outcome.FAILURE, reason=reason) + "\n").encode("utf-8"))
+            return True
+        finally:
+            os.close(fd)
 
-    def handleError(self, record: logging.LogRecord) -> None:
-        _write_failed()
+    def _roll_over(self, today: str) -> None:
+        try:
+            fd = os.open(self.path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        except FileNotFoundError:
+            return
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise _Refused("the security event log is not a regular file")
+            if st.st_size == 0:
+                return
+            day = _first_day(fd) or datetime.fromtimestamp(st.st_mtime, timezone.utc).date().isoformat()
+        finally:
+            os.close(fd)
+        if day >= today:
+            return
+        dated = f"{self.path}.{day}"
+        if not os.path.lexists(dated):
+            os.rename(self.path, dated)
+        oldest = (date.fromisoformat(today) - timedelta(days=self.days)).isoformat()
+        for name, archived in self._archives():
+            if archived < oldest:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(os.path.join(os.path.dirname(self.path), name))
+
+    def _archives(self) -> list[tuple[str, str]]:
+        found = []
+        for name in os.listdir(os.path.dirname(self.path)):
+            match = _ARCHIVE.fullmatch(name)
+            if match:
+                found.append((name, match.group(1)))
+        return found
+
+    def _archived_bytes(self) -> int:
+        total = 0
+        for name, _day in self._archives():
+            with contextlib.suppress(FileNotFoundError):
+                st = os.lstat(os.path.join(os.path.dirname(self.path), name))
+                if stat.S_ISREG(st.st_mode):
+                    total += st.st_size
+        return total
+
+
+def _read_at(fd: int, size: int, offset: int) -> bytes:
+    if hasattr(os, "pread"):
+        return os.pread(fd, size, offset)
+    os.lseek(fd, offset, os.SEEK_SET)
+    return os.read(fd, size)
+
+
+def _first_day(fd: int) -> Optional[str]:
+    """The UTC day of the file's first line; None when that line is not an event."""
+    head = _read_at(fd, 4096, 0)
+    first = head.split(b"\n", 1)[0]
+    try:
+        day = str(json.loads(first)["time"])[:10]
+        date.fromisoformat(day)
+    except (ValueError, KeyError, TypeError):
+        return None
+    return day
+
+
+def _last_line(fd: int, size: int) -> bytes:
+    tail = _read_at(fd, min(size, 1024), max(0, size - 1024))
+    return tail.rstrip(b"\n").rsplit(b"\n", 1)[-1]
 
 
 def _add(handler: logging.Handler) -> None:
@@ -239,19 +357,19 @@ def attach_file(root: str, environ: Mapping[str, str] = os.environ) -> bool:
             _STATE.file.close()
             _STATE.file = None
             _STATE.file_path = None
+        handler = _FileHandler(path, days=days, budget=budget)
         try:
-            handler = _FileHandler(path, days=days, budget=budget)
+            handler.probe()
         except OSError:
-            handler = None
+            attached = False
         else:
             _STATE.file = handler
             _STATE.file_path = path
             _add(handler)
-    if handler is None:
+            attached = True
+    if not attached:
         _write_failed()
-        return False
-    chmod_owner_only(path, report=True)
-    return True
+    return attached
 
 
 def detach() -> None:

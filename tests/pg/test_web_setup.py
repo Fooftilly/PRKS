@@ -490,6 +490,22 @@ class SetupStorageChoiceTests(SetupHttpTests):
         self.assertEqual(self.selected(), root)
         self.assertFalse(os.path.exists(target))
 
+    def test_a_malformed_token_is_one_security_event_on_each_route(self) -> None:
+        name = self.database()
+        phase, _root = self.choosable_phase(name)
+        port = self.serve(phase)
+        secret = "malformed-secret-value"
+        with self.assertLogs("prks.security", level="INFO") as logs:
+            self.assertEqual(self.post(port, body(secret))[0], 400)
+            self.assertEqual(self.choose(port, {"token": secret, "folder": os.path.join(self.tmp, "x")})[0], 400)
+        lines = [json.loads(record.getMessage()) for record in logs.records]
+        self.assertEqual(
+            [(line["event"], line["outcome"], line["reason"]) for line in lines],
+            [("setup.complete", "refused", "bootstrap_token_malformed"),
+             ("setup.choose_folder", "refused", "bootstrap_token_malformed")],
+        )
+        self.assertNotIn(secret, "\n".join(logs.output))
+
     def test_the_token_holder_chooses_a_folder_and_setup_waits_for_a_restart(self) -> None:
         name = self.database()
         phase, root = self.choosable_phase(name)

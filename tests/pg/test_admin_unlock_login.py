@@ -205,9 +205,13 @@ class UnlockLoginTests(RootPairingTestCase):
 
         broken = Broken(self.open_db(self.name).config)
         self.addCleanup(broken.close)
-        code, _out, err = self.run_cli("Straße Owner", open_database=lambda _env: broken)
+        with self.assertLogs("prks.security", level="INFO") as logs:
+            code, _out, err = self.run_cli("Straße Owner", open_database=lambda _env: broken)
         self.assertEqual(code, admin.EXIT_REFUSED)
         self.assertEqual(err, "unlock-login: The database could not be reached; nothing was changed.\n")
+        self.assertEqual([(line["event"], line["outcome"], line["reason"])
+                          for line in map(json.loads, (record.getMessage() for record in logs.records))],
+                         [("auth.login_unlock", "failure", "unavailable")])
         self.assertEqual(self.attempts(self.name)[ACCT], 6)
 
         def unconfigured(_env: Any) -> Database:
