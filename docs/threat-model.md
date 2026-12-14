@@ -192,8 +192,9 @@ Identifiers: entity ids, object key names, request ids and idempotency keys
 use UUID v4 (`uuid.uuid4`, `crypto.randomUUID`) or `getRandomValues`. They
 are not secrets: authorization never trusts an id alone.
 
-Key handling: PRKS generates no long-term keys. It writes the pairing
-token once per data root into the marker file. The operator owns the TLS
+Key handling: PRKS generates no long-term keys. The storage root id stays
+stable. Each start that advances the generation writes a new `start_token`
+to the paired database and the marker file. The operator owns the TLS
 key, the database passwords and the setup token file: owner-only files,
 passed by path (`*_FILE`). Rotation: replace the file and restart;
 `scripts/rotate-db-password` for a database role. Tokens
@@ -351,7 +352,7 @@ exception on a recorded date), **Planned** (feature not built).
 | T-DOC-5 | T | Restore of a backup that a third party altered | SHA-256 manifest detects accident only; owner-only restore | Review | Proposed exception (E7) | |
 | T-DOC-6 | E | XXE or entity expansion in CSL import | DTD declarations refused; stdlib parser resolves no external entity | Code review | Mitigated | |
 | T-DOC-7 | T | Known malware passed on to other members | Optional clamd scan of every stored PDF before adoption; `PRKS_MALWARE_SCAN=required` refuses any result except clean (`docs/malware-scanning.md`). Off by default | `tests/test_malware_scan.py`, `tests/pg/test_clamd_scan.py`, `tests/pg/test_http_processing.py` | Mitigated with `required`; Accepted (E13, 2026-12-11) without it | #1785 |
-| T-DOC-8 | I | PDF metadata (author, software, edit history) reaches other members | Originals kept byte for byte for provenance; remote-fetched images re-encoded without metadata. Open: restore accepts portrait and remote-image objects byte for byte, metadata unchecked (14.2.8). Planned (#1801, regression with #1780): remove or validate metadata of restored images, or a justified retention policy; retention consent for originals and a metadata-removal choice for derived and export copies | Review | Accepted (E15, 2026-12-14) | #1801 |
+| T-DOC-8 | I | PDF metadata (author, software, edit history) reaches other members | Originals kept byte for byte for provenance; remote-fetched images re-encoded without metadata. Open: restore accepts portrait and remote-image objects byte for byte, metadata unchecked (14.2.8). Planned (#1801, regression with #1780): remove or validate metadata of restored images, or a justified retention policy; retention consent for originals and a metadata-removal choice for derived and export copies | Review | Partial (accepted exception): originals kept as uploaded (E15, 2026-12-14); restored images, retention consent and derived or export copies open | #1801 |
 | T-DOC-9 | T, E | A restored object whose content does not match its type (a non-PDF under a PDF original key, a script or HTML under an image key) reaches members | Upload and fetch check type and content. Open: restore checks objects only by namespace, name, size and SHA-256 (5.2.2). Planned (#1780): type check before publish, refuse on mismatch | `tests/pg/test_http_processing.py`, `tests/test_person_image_fetch.py` (upload and fetch only) | Partial | #1780 |
 
 ### 6.7 Planned OCR and LaTeX (TB4)

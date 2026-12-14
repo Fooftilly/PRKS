@@ -48,9 +48,11 @@ and it claims no "Level 2+" and no Level 3. §2.4 gives the counts.
 
 Status says what holds today. Disposition says what PRKS will do. They are
 independent: an Adopt row stays Partial or Missing until its test exists.
-Every Level 3 row, and every lower-level row with an L3 condition ("L3
-condition" in its Remaining column), starts its Remaining column with one
-of these words, unless it is Verified (it holds) or N/A.
+Every Level 3 row starts its Remaining column with one of these words,
+unless it is Verified (it holds) or N/A. A lower-level row with an L3
+condition writes `L3 condition (description):` in its Remaining column,
+followed at once by one of these words, `holds` or `N/A`; the lower-level
+work stays in the same cell.
 
 | Disposition | Meaning |
 | --- | --- |
@@ -319,7 +321,7 @@ conditions start Remaining with their disposition (§1.3).
 | 6.4.3 | 2 | Verified | Operator reset on the host (`admin reset-password`): policy check, all sessions and login devices ended, account limit cleared. No MFA exists to bypass. `tests/pg/test_admin_reset_password.py`, `tests/pg/test_password_change.py` | #1782 MUST keep reset from removing an enrolled factor | |
 | 6.4.4 | 2 | Planned | No MFA | | #1782 |
 | 6.4.5 | 3 | N/A | No authenticator expires: passwords do not (6.2.10); setup tokens are single-use and operator-issued | Reassess with #1782 if a factor expires | #1782 |
-| 6.4.6 | 3 | Missing | `admin reset-password` makes the operator type the new password (`admin.py`) | **Adopt:** the operator or Library owner issues a single-use, expiring reset token; only the user chooses the password | #1791 |
+| 6.4.6 | 3 | Missing | `admin reset-password` makes the operator type the new password (`admin.py`) | **Adopt:** the operator issues a single-use, expiring reset token; only the user chooses the password. Accounts span Libraries, so a Library owner MUST NOT hold a token that redeems an account: an owner-started reset is allowed only if the token goes to the account holder through a channel the owner cannot read | #1791 |
 | 6.5.1 | 2 | Planned | No MFA | | #1782 |
 | 6.5.2 | 2 | Planned | No MFA | | #1782 |
 | 6.5.3 | 2 | Planned | No MFA | | #1782 |

@@ -31,7 +31,7 @@ or:
   Boundaries: <touched boundaries and entry points>
   Controls: <canonical controls reused or changed; any weakened control>
   Negative tests: <tests and their actual results>
-  Requirements: <v5.0.0-<id> rows, each mapped, implemented, tested or verified>
+  Requirements: <v5.0.0-<id> rows, each with its matrix status and whether it is mapped, implemented, tested or verified, or none>
   Remaining risk: <what is not covered>
 Never describe a suspected vulnerability here: follow SECURITY.md.
 -->
