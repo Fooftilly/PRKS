@@ -347,6 +347,7 @@ exception on a recorded date), **Planned** (feature not built).
 | T-JOB-1 | E | A job takes a capability from its payload | `RequestContext.for_job`; capability from `WORKER_CAPABILITIES` and the job row | `tests/pg/test_authorization.py`, `test_identity_hardening.py` | Mitigated | |
 | T-JOB-2 | E | A job runs after its Library was restored or its lease expired | Lease and epoch checked by `authorize()` | `tests/pg/test_restore_jobs.py` | Mitigated | |
 | T-JOB-3 | E | Automation rules act as a user who lost access | Rules must run with the rule owner's current membership | Planned | #62 |
+| T-JOB-4 | D | Steady normal-priority jobs hold back a lower-priority job, such as the -10 prune job, without bound | Bounded thread pool; `SKIP LOCKED` claims; strict priority, then age | None | Open (ASVS 15.4.4) | #1780 |
 
 ### 6.10 Backup, restore and migration (TB7)
 
