@@ -398,9 +398,16 @@ printf 'postgresql://prks:%s@db:5432/prks?sslmode=verify-full&sslrootcert=/run/p
 docker compose "${compose_ca[@]}" up --detach --force-recreate --no-deps web worker
 wait_settled 19
 old_password="$password"
+# The new verifier keeps the server's SCRAM work factor.
+query "ALTER SYSTEM SET scram_iterations = 8192" >/dev/null
+query "SELECT pg_reload_conf()" >/dev/null
 "$root/scripts/rotate-db-password" prks "${compose_ca[@]}" \
   || fail "scripts/rotate-db-password prks failed"
 password="$(cat "$temp/db_password")"
+[[ "$(query "SELECT rolpassword FROM pg_authid WHERE rolname = 'prks'")" == 'SCRAM-SHA-256$8192:'* ]] \
+  || fail "the rotation did not use the server's scram_iterations"
+query "ALTER SYSTEM RESET scram_iterations" >/dev/null
+query "SELECT pg_reload_conf()" >/dev/null
 [[ "$password" != "$old_password" && ! -e "$temp/db_password.new" && ! -e "$temp/database_url.new" ]] \
   || fail "the rotation did not install its staged files"
 grep -q "sslmode=verify-full" "$temp/database_url" && grep -q "sslrootcert=/run/prks-db-ca.pem" "$temp/database_url" \
@@ -422,6 +429,21 @@ if refusal=$("${compose[@]}" exec -T db sh -c '
 fi
 # psql prints no SQLSTATE for a refused connection, only the server's message.
 [[ "$refusal" == *'password authentication failed for user "prks"'* ]] || fail "the old runtime password failed for another reason: $refusal"
+# A refusal after a right password (here a startup option the server rejects
+# once it has checked the password) is not a password problem: the rotation
+# stops before it changes anything.
+verifier_before="$(query "SELECT rolpassword FROM pg_authid WHERE rolname = 'prks'")"
+cp "$temp/database_url" "$temp/database_url.kept"
+sed -i 's|sslmode=verify-full|options=-c%20lock_timeout%3Dnot-a-time\&sslmode=verify-full|' "$temp/database_url"
+if out=$("$root/scripts/rotate-db-password" prks "${compose_ca[@]}" 2>&1); then
+  fail "the rotation went on although the current password is right"
+fi
+cat "$temp/database_url.kept" > "$temp/database_url"
+rm "$temp/database_url.kept"
+[[ "$out" == *"reason other than its password"* && "$(cat "$temp/db_password")" == "$password" \
+  && ! -e "$temp/db_password.new" \
+  && "$(query "SELECT rolpassword FROM pg_authid WHERE rolname = 'prks'")" == "$verifier_before" ]] \
+  || fail "the rotation refused after a right password changed something: $out"
 # An expired role signs in with no password: the rotation refuses until it
 # gets a new VALID UNTIL, which it sets in the password's transaction.
 query "ALTER ROLE prks VALID UNTIL '2000-01-01'" >/dev/null
