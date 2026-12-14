@@ -476,7 +476,7 @@ added; reassess them then.
 | 13.2.4 | 2 | Partial | Fixed provider hosts; user URLs restricted to public unicast | Exception E8 for user-named public image URLs; optional egress allowlist | #1788 |
 | 13.2.5 | 2 | Partial | Same | Same | #1788 |
 | 13.2.6 | 3 | Partial | PostgreSQL and HTTP follow the documented configuration (tests pin pool exhaustion as 503) | **Adopt:** Outbound services once 13.1.2 documents them | #1788 |
-| 13.3.1 | 2 | Partial | Secrets by `*_FILE` and Compose secrets; secret scanning on the repository. Parser children get a minimal environment with no PRKS setting and cannot read `/proc` or files outside their inputs (`restricted_process.child_environment`, `tests/test_restricted_process.py`) | Secret files, not a secrets manager: rotation and destruction of the database passwords are manual steps (11.1.1). L3 condition (HSM-backed secrets): **Deferred:** reassess with 13.3.3 | #1789 |
+| 13.3.1 | 2 | Partial | Secrets by `*_FILE` and Compose secrets; secret scanning on the repository. Parser children get a minimal environment with no PRKS setting and cannot read `/proc` or files outside their inputs and the read-only Python code directories (`restricted_process.child_environment`, `tests/test_restricted_process.py`) | Secret files, not a secrets manager: rotation and destruction of the database passwords are manual steps (11.1.1). L3 condition (HSM-backed secrets): **Deferred:** reassess with 13.3.3 | #1789 |
 | 13.3.2 | 2 | Verified | Compose gives the superuser and role passwords only to `db`, the schema owner's URL only to `migrate`, the runtime URL only to `web` and `worker` (`tests/test_postgres_compose_file.py`, `scripts/ci/test_postgres_compose.sh`); parser children hold no credential (`tests/test_restricted_process.py`) | | |
 | 13.3.3 | 3 | N/A | PRKS does not encrypt or sign with long-term keys; the TLS key is the operator's | **Optional:** a D4 proxy MAY keep its key in an HSM or KMS. Reassess if PRKS signs or encrypts |  |
 | 13.3.4 | 3 | Missing | Database passwords do not expire | **Optional:** an operator MAY set `VALID UNTIL` and rotate; the 13.1.4 procedure covers it | #1789 |
@@ -593,7 +593,7 @@ then, the row stays Partial or Missing. An accepted exception is recorded as
 | E10 | 6.3.3 | Password-only sign-in on D1 to D3 if the maintainer decides MFA is optional there | Decided in #1782; D4 should not rely on it |
 | E11 | 12.3.1 | Plain HTTP between the D4 proxy and PRKS on a private network | Dedicated Compose `edge` network or loopback; PRKS port not published; `PRKS_TRUSTED_PROXIES` limited to the proxy address |
 | E12 | 12.3.1 | User-named `http` image URLs are fetched | Public unicast only, pinned address, no redirects, size, type and pixel limits, re-encode; the browser never loads the remote URL |
-| E13 | 5.4.3 | Deployment-specific: a deployment that runs without `PRKS_MALWARE_SCAN=required` and a current clamd (D1 to D3 by default). Never covers a deployment that turns scanning on. **Accepted 2026-12-11 by the maintainer** (§4.1) | Every parse in a restricted child (TB10); images re-encoded; PDFs served as data with `nosniff`; members are invited, not anonymous; `required` available to any operator |
+| E13 | 5.4.3 | Deployment-specific: a deployment that runs without `PRKS_MALWARE_SCAN=required` and a current clamd (D1 to D3 by default), including `on`, where a failed or skipped scan does not refuse the file. Never covers a deployment that sets `required`. **Accepted 2026-12-11 by the maintainer** (§4.1) | Every parse in a restricted child (TB10); images re-encoded; PDFs served as data with `nosniff`; members are invited, not anonymous; `required` available to any operator |
 | E14 | 1.2.10 | The backup's `db/*.csv` members keep a leading `=`, `+`, `-`, `@`, tab or NUL: restore needs the exact value, and the archive is a restore format, not a spreadsheet export | RFC 4180 quoting by PostgreSQL `COPY`; the archive is an owner download; documentation says not to open its members in a spreadsheet; any future CSV or spreadsheet export MUST escape |
 | E15 | 14.2.8 | Stored PDFs keep their metadata: the original file is kept byte for byte for preservation and provenance (#1801) | Members already share the file; images are re-encoded without metadata; derived and export copies MAY drop metadata; a member who must hide metadata cleans the file before upload |
 
@@ -606,8 +606,8 @@ known in advance. The restricted child limits a parser exploit on the
 server; a member's own PDF reader is outside PRKS. Residual risk on a
 deployment without scanning: a member can pass a known malicious PDF to
 another member of the same Library, who opens it in an outside reader.
-The maintainer accepted E13 on 2026-12-11 for deployments that do not turn
-scanning on; 5.4.3 is "Partial (accepted exception)". A VirusTotal hash lookup was
+The maintainer accepted E13 on 2026-12-11 for deployments that do not set
+`required`; 5.4.3 is "Partial (accepted exception)". A VirusTotal hash lookup was
 evaluated and not adopted (maintainer decision 2026-12-11): the public API
 terms exclude workflows that contribute no files, and each lookup discloses
 which documents a Library holds.

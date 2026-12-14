@@ -471,9 +471,24 @@ class MigrateTests(EmptyDatabaseTestCase):
             ("ledger write",
              lambda: as_owner(sql.SQL("GRANT INSERT ON prks.schema_migrations TO {}").format(role)),
              lambda: as_owner(sql.SQL("REVOKE INSERT ON prks.schema_migrations FROM {}").format(role))),
+            ("ledger column write",
+             lambda: as_owner(sql.SQL("GRANT UPDATE (sha256) ON prks.schema_migrations TO {}").format(role)),
+             lambda: as_owner(sql.SQL("REVOKE UPDATE (sha256) ON prks.schema_migrations FROM {}").format(role))),
             ("TRUNCATE",
              lambda: as_owner(sql.SQL("GRANT TRUNCATE ON prks.works TO {}").format(role)),
              lambda: as_owner(sql.SQL("REVOKE TRUNCATE ON prks.works FROM {}").format(role))),
+            ("REFERENCES",
+             lambda: as_owner(sql.SQL("GRANT REFERENCES ON prks.works TO {}").format(role)),
+             lambda: as_owner(sql.SQL("REVOKE REFERENCES ON prks.works FROM {}").format(role))),
+            ("TRIGGER",
+             lambda: as_owner(sql.SQL("GRANT TRIGGER ON prks.works TO {}").format(role)),
+             lambda: as_owner(sql.SQL("REVOKE TRIGGER ON prks.works FROM {}").format(role))),
+            ("MAINTAIN",
+             lambda: as_owner(sql.SQL("GRANT MAINTAIN ON prks.works TO {}").format(role)),
+             lambda: as_owner(sql.SQL("REVOKE MAINTAIN ON prks.works FROM {}").format(role))),
+            ("column REFERENCES",
+             lambda: as_owner(sql.SQL("GRANT REFERENCES (id) ON prks.works TO {}").format(role)),
+             lambda: as_owner(sql.SQL("REVOKE REFERENCES (id) ON prks.works FROM {}").format(role))),
             ("predefined pg_maintain",
              lambda: as_admin(sql.SQL("GRANT pg_maintain TO {}").format(role)),
              lambda: as_admin(sql.SQL("REVOKE pg_maintain FROM {}").format(role))),
@@ -489,6 +504,13 @@ class MigrateTests(EmptyDatabaseTestCase):
                     self.assertIn("more than data access", error.message)
                 finally:
                     revoke()
+        database = sql.Identifier(str(conninfo_to_dict(self.conninfo)["dbname"]))
+        as_owner(sql.SQL("GRANT CREATE ON DATABASE {} TO {}").format(database, role))
+        try:
+            error = self.assert_refused("privileged_role", verify_schema, self.runtime_conninfo)
+            self.assertIn("can create schemas", error.message)
+        finally:
+            as_owner(sql.SQL("REVOKE CREATE ON DATABASE {} FROM {}").format(database, role))
         # A direct DML grant stays within the contract.
         as_owner(sql.SQL("GRANT SELECT ON prks.works TO {}").format(role))
         verify_schema(self.runtime_conninfo)

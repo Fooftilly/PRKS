@@ -226,7 +226,7 @@ as_runtime() {
   "${compose[@]}" exec -T db sh -eu -c '
     PGPASSWORD="$(cat /run/secrets/prks_db_password)"
     export PGPASSWORD
-    exec psql --no-psqlrc --tuples-only --no-align --set ON_ERROR_STOP=1 \
+    exec psql --no-psqlrc --tuples-only --no-align --set ON_ERROR_STOP=1 --set VERBOSITY=sqlstate \
       --username prks --dbname prks --host db --command "$1"
   ' sh "$1"
 }
@@ -237,13 +237,16 @@ wait_for 60 "web to bind the new root" test -f "$temp/data/prks-root.json"
 [[ "$(readyz)" != 200 ]] || fail "web is ready before setup"
 "${compose[@]}" ps --status running --services | grep -qx worker || fail "the worker is not waiting"
 pass "first run: schema applied, root bound by web, web not ready and worker waiting before setup"
+[[ "$(as_runtime "SELECT current_user")" == prks ]] || fail "cannot query as the runtime role prks"
 for statement in "ALTER TABLE prks.works NO FORCE ROW LEVEL SECURITY" \
                  "ALTER TABLE prks.works DISABLE ROW LEVEL SECURITY" \
                  "CREATE TABLE prks.probe (x int)" "CREATE SCHEMA probe" \
                  "DELETE FROM prks.schema_migrations"; do
-  if as_runtime "$statement" >/dev/null 2>&1; then
+  # Only insufficient_privilege counts: a failed login or a SQL error proves nothing.
+  if refusal="$(as_runtime "$statement" 2>&1 >/dev/null)"; then
     fail "the runtime role could run: $statement"
   fi
+  [[ "$refusal" == *42501* ]] || fail "not refused for privilege ($refusal): $statement"
 done
 pass "the runtime role cannot turn off row-level security, change the schema or its ledger"
 

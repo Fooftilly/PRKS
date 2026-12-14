@@ -23,6 +23,7 @@ database: a process never decides on its own that a database is disposable.
 
 from __future__ import annotations
 
+import secrets
 from typing import Any
 
 import psycopg
@@ -77,7 +78,7 @@ def prove_testing_pair(runtime_conninfo: str, owner_conninfo: str) -> None:
     """:func:`prove_testing_database` for a ``--testing`` process that applies the schema itself.
 
     Before the schema step or a reset writes anything, both connections must
-    reach one database, as two different roles: the owner and a runtime
+    reach one running database, as two different roles: the owner and a runtime
     role (``backend.db.library_isolation``). The owner runs the testing
     proof: a runtime role cannot read ``prks.instance`` until the schema
     grants it, so its proof would refuse a migration that stopped part way.
@@ -95,6 +96,13 @@ def prove_testing_pair(runtime_conninfo: str, owner_conninfo: str) -> None:
                     "PRKS_TESTING_OWNER_DATABASE_URL and PRKS_DATABASE_URL name different databases. "
                     "Both must name the same testing database. Nothing was changed.",
                 )
+            if not _same_live_database(owner, runtime):
+                raise TestingDatabaseRefused(
+                    "different_databases",
+                    "PRKS_TESTING_OWNER_DATABASE_URL and PRKS_DATABASE_URL reach two databases with "
+                    "the same identity, such as a database and its copy. Both must name the same "
+                    "running testing database. Nothing was changed.",
+                )
             if owner_target[2] == runtime_target[2]:
                 raise TestingDatabaseRefused(
                     "roles_not_separated",
@@ -110,6 +118,19 @@ def prove_testing_pair(runtime_conninfo: str, owner_conninfo: str) -> None:
             raise TestingDatabaseRefused(
                 "database_unavailable", "Could not check that the database is a testing database."
             ) from None
+
+
+def _same_live_database(owner: psycopg.Connection[Any], runtime: psycopg.Connection[Any]) -> bool:
+    """Whether both sessions reach one running database.
+
+    A physical copy keeps the system identifier and the database oid, but
+    advisory locks belong to one running database: a lock the owner session
+    holds stops the runtime session only when they share it.
+    """
+    key = secrets.randbits(63)
+    owner.execute("SELECT pg_catalog.pg_advisory_xact_lock(%s)", (key,))
+    row = runtime.execute("SELECT pg_catalog.pg_try_advisory_xact_lock(%s)", (key,)).fetchone()
+    return row is not None and row[0] is False
 
 
 class _read_only:

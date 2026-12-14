@@ -5,7 +5,8 @@
 -- table, so it cannot disable row-level security or change the schema.
 -- The operator creates prks_runtime before the first migrate.
 --
--- Every later schema file that adds a table MUST grant it here too
+-- ALL TABLES covers only the tables of the files before this one. A file
+-- after it MUST grant prks_runtime its own tables
 -- (tests/pg/test_runtime_privileges.py checks every table).
 
 GRANT USAGE ON SCHEMA prks, derived, ext TO prks_runtime;

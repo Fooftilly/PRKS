@@ -17,16 +17,19 @@ import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
+from unittest import mock
 
 import psycopg
 from psycopg import sql
 
+from backend.db import testing_guard
 from backend.db.migrate import migrate
 from backend.db.testing_guard import (
     TESTING_MARK,
     TestingDatabaseRefused,
     is_testing_mark,
     prove_testing_database,
+    prove_testing_pair,
 )
 from tests.pg.harness import get_harness
 
@@ -104,6 +107,18 @@ class GuardTests(unittest.TestCase):
     def test_the_proof_writes_nothing(self) -> None:
         prove_testing_database(self.conninfo)
         self.assertEqual(self.schemas(), [])
+
+    def test_a_pair_that_reaches_a_copy_is_refused(self) -> None:
+        # A physical copy reports the same system identifier and database oid;
+        # the constant identity stands in for one.
+        copy = self.harness.create_database("copy", empty=True)
+        self.addCleanup(self.harness.drop_database, copy)
+        same_identity = "SELECT 1::bigint, 1::oid, current_user"
+        with mock.patch.object(testing_guard, "_TARGET_SQL", same_identity), \
+                self.assertRaises(TestingDatabaseRefused) as caught:
+            prove_testing_pair(self.harness.conninfo(self.name), self.harness.owner_conninfo(copy))
+        self.assertEqual(caught.exception.reason, "different_databases")
+        self.assertIn("its copy", caught.exception.message)
 
     def run_app(self, *args: str) -> subprocess.CompletedProcess[str]:
         env = {k: v for k, v in os.environ.items() if not k.startswith("PRKS_")}
