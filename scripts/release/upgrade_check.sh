@@ -84,7 +84,7 @@ done
 
 superuser() {
   docker exec -i "$database" psql --no-psqlrc -q -v ON_ERROR_STOP=1 -U postgres -d prks \
-    --set=password="$db_secret" --set=owner_password="$owner_db_secret"
+    --set=password="$db_secret" --set=owner_password="$owner_db_secret" "$@"
 }
 
 if [[ "$old_split" == yes ]]; then
@@ -177,15 +177,30 @@ kept_library() {
 }
 
 if [[ "$old_split" == no && "$new_split" == yes ]]; then
-  # The role split of an existing database, as docs/postgresql-architecture.md §9.4 has it.
-  superuser <<'SQL'
+  # The role split of an existing database, as README.md has it.
+  role_split="$(cat <<'SQL'
+BEGIN;
 CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'owner_password';
 CREATE ROLE prks_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
 REASSIGN OWNED BY prks TO prks_owner;
 GRANT prks_runtime TO prks;
 REVOKE CONNECT, TEMPORARY ON DATABASE prks FROM PUBLIC;
 GRANT CONNECT, TEMPORARY ON DATABASE prks TO prks;
+COMMIT;
 SQL
+)"
+  # A split that stops before COMMIT changes nothing, so it can run again.
+  if superuser <<<"${role_split/COMMIT;/SELECT 1 / 0;}" 2>/dev/null; then
+    echo "::error::The role split with a failing last statement succeeded."
+    exit 1
+  fi
+  left="$(superuser -tA <<<"SELECT count(*) FROM pg_roles WHERE rolname IN ('prks_owner', 'prks_runtime')
+    UNION ALL SELECT count(*) FROM pg_class WHERE relowner <> 'prks'::regrole AND relnamespace = 'prks'::regnamespace")"
+  if [[ "$left" != $'0\n0' ]]; then
+    echo "::error::A failed role split left changes behind: $left"
+    exit 1
+  fi
+  superuser <<<"$role_split"
 fi
 
 if [[ "$expect" == "upgrade" ]]; then
