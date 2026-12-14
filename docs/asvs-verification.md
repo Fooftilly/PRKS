@@ -115,15 +115,15 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 40 | 66 | 26 | 132 |
-| Partial | 14 | 42 | 25 | 81 |
+| Verified | 41 | 66 | 26 | 133 |
+| Partial | 13 | 42 | 25 | 80 |
 | Missing | 1 | 6 | 9 | 16 |
 | N/A | 13 | 63 | 29 | 105 |
 | Not verified | 2 | 1 | 0 | 3 |
 | Planned | 0 | 5 | 3 | 8 |
 | **Total** | **70** | **183** | **92** | **345** |
 
-Of the 177 applicable Level 1 and 2 rows, 106 are verified (60%). Of the 63
+Of the 177 applicable Level 1 and 2 rows, 107 are verified (60%). Of the 63
 applicable Level 3 rows, 26 are verified. Level 3 dispositions (§1.3): 32
 Adopt, 6 Optional, 8 Deferred; 26 hold today; the other 20 are N/A without a
 disposition. `tests/test_asvs_matrix.py` checks these counts against the
@@ -457,8 +457,8 @@ added; reassess them then.
 | 12.1.5 | 3 | N/A | ECH is a D4 proxy setting (Caddy supports it); Uvicorn has none | **Optional:** document ECH for Internet-facing D4 | #1786 |
 | 12.2.1 | 1 | Partial | Password sign-in starts only over HTTPS (PRKS's own TLS, or an https public origin with a trusted proxy), or over plain HTTP on a loopback bind with no proxy; each request is checked again, and forwarded headers only refuse (`web_start._check_transport`, `session.transport_allowed`). `tests/pg/test_web_start.py`, `tests/pg/test_http_admission.py`, `scripts/ci/test_postgres_compose.sh` | Loopback plain HTTP: E1, accepted 2026-12-10 (§4.1). Plain HTTP from the proxy to PRKS: proposed E11 | #1786 |
 | 12.2.2 | 1 | Not verified | Operator supplies the certificate. `docs/https.md`: an Internet-facing instance MUST use a publicly trusted CA; a private network or VPN MAY use an internal CA. The D4 Caddy example obtains a public certificate; D5 takes any PEM of at least 128-bit strength | Verify the public trust chain of the documented D4 configuration on a disposable deployment | #1786 |
-| 12.3.1 | 2 | Partial | Outbound HTTPS for lookups and oEmbed | Three plain connections: the database on the Compose network (E6; a remote database MUST use `sslmode=verify-full`, 12.3.2), the D4 proxy-to-PRKS hop (E11) and user image URLs with `http` (E12, #1788) | #1789, #1788 |
-| 12.3.2 | 2 | Partial | HTTP clients: `ssl.create_default_context()` and urllib defaults verify certificates and host names. `tests/test_person_image_fetch.py` | Database client: `backend/db/config.py` passes the operator's URL to libpq. The default `sslmode=prefer` may use TLS but falls back to plain; `require` guarantees encryption without verification (unless a root CA file exists); `verify-ca` checks the chain only; `verify-full` checks the chain and the host name. Documented (`docs/wiki/Configuration-and-Operations.md`, "A database on another host"): a remote database MUST use `sslmode=verify-full` with `sslrootcert`. `scripts/ci/test_postgres_compose.sh` checks it on a disposable TLS PostgreSQL: TLS with the right CA, refused with a wrong CA or a wrong host name. Not enforced: a URL with `prefer` or `require` still connects without verification. A start check that refuses it for a remote host depends on E6 | #1789 |
+| 12.3.1 | 2 | Partial | Outbound HTTPS for lookups and oEmbed. Database: every role refuses a host other than `db`, loopback or a Unix socket without `sslmode=verify-full` (`backend/db/config.py`, `tests/pg/test_db_config.py`); the plain connection to those hosts is E6, accepted 2026-12-14 (§4.1) | Two plain connections without an accepted exception: the D4 proxy-to-PRKS hop (E11) and user image URLs with `http` (E12, #1788) | #1788 |
+| 12.3.2 | 2 | Partial (accepted exception) | HTTP clients: `ssl.create_default_context()` and urllib defaults verify certificates and host names. `tests/test_person_image_fetch.py`. Database: `backend/db/config.py` refuses, before it connects, a URL whose host is not `db`, loopback or a Unix socket unless `sslmode=verify-full`; it reads libpq's `PG*` defaults too and refuses a connection service. `tests/pg/test_db_config.py`. `scripts/ci/test_postgres_compose.sh` connects with `verify-full` on a disposable TLS PostgreSQL: TLS with the right CA, refused with a wrong CA or a wrong host name | `db`, loopback and Unix sockets may connect without certificate verification: E6, accepted 2026-12-14 (§4.1) | |
 | 12.3.3 | 2 | N/A | No internal HTTP services (GROBID #1705 would add one) | | |
 | 12.3.4 | 2 | N/A | Same | | |
 | 12.3.5 | 3 | Partial | Database: password (SCRAM) over a Compose network or a socket; clamd: socket, loopback TCP or TLS with server verification | **Optional:** document certificate client authentication (`sslcert`, `sslmode=verify-full`) for a remote database | #1789 |
@@ -471,7 +471,7 @@ added; reassess them then.
 | 13.1.2 | 3 | Partial | PostgreSQL pool limits, wait and 503 (`docs/postgresql-architecture.md` §4.3); HTTP threads and wait queue (`docs/http-server.md`); restricted-child slots and memory budget (TM TB10) | **Adopt:** outbound services (lookups, oEmbed, images, clamd) in the same table: concurrency, timeouts, behavior at the limit | #1788 |
 | 13.1.3 | 3 | Partial | Same documents: release, timeouts, bounded retries for SERIALIZABLE and jobs (exponential backoff), no retry on lookups | **Adopt:** same table, with retry limits and back-off per outbound service | #1788 |
 | 13.1.4 | 3 | Verified | Schedule and procedure per secret (database passwords, TLS key, clamd CA, tokens, sessions) in `docs/wiki/Configuration-and-Operations.md` "Rotating secrets". The runtime password procedure runs in `scripts/ci/test_postgres_compose.sh`: web and worker restart with the new password, and the old one is refused (SQLSTATE 28P01) | | |
-| 13.2.1 | 2 | Partial | Database password role from a secrets file | Exception E6 for a long-lived database password on a self-hosted instance, or certificate or short-lived credentials | #1789 |
+| 13.2.1 | 2 | Partial | Database password role (SCRAM) from a secrets file; rotation procedure in `docs/wiki/Configuration-and-Operations.md` ("Rotating secrets"), checked by `scripts/ci/test_postgres_compose.sh` | The password is long-lived. E6 (accepted 2026-12-14) covers the transport only, not this row: certificate or short-lived credentials, or an exception for a long-lived password | #1789 |
 | 13.2.2 | 2 | Verified | Database: `migrate` connects as the schema owner; `serve`, `worker` and the admin commands as a `prks_runtime` member with DML only, no DDL, no RLS change, read-only migration ledger; restore staging through two owner `SECURITY DEFINER` functions; each start check refuses the wrong role, including effective grants beyond DML from any source (§2.3). `tests/pg/test_runtime_privileges.py`, `tests/pg/test_migrate.py`, `scripts/ci/test_postgres_compose.sh`. Parser children run with no credential (`tests/test_restricted_process.py`) | | |
 | 13.2.3 | 2 | Verified (review) | Compose needs operator-made secrets; no default password | | |
 | 13.2.4 | 2 | Partial | Fixed provider hosts; user URLs restricted to public unicast | Exception E8 for user-named public image URLs; optional egress allowlist | #1788 |
@@ -481,7 +481,7 @@ added; reassess them then.
 | 13.3.2 | 2 | Verified | Compose gives the superuser and role passwords only to `db`, the schema owner's URL only to `migrate`, the runtime URL only to `web` and `worker` (`tests/test_postgres_compose_file.py`, `scripts/ci/test_postgres_compose.sh`); parser children hold no credential (`tests/test_restricted_process.py`) | | |
 | 13.3.3 | 3 | N/A | PRKS does not encrypt or sign with long-term keys; the TLS key is the operator's | **Optional:** a D4 proxy MAY keep its key in an HSM or KMS. Reassess if PRKS signs or encrypts |  |
 | 13.3.4 | 3 | Partial | Database passwords do not expire by default. `docs/wiki/Configuration-and-Operations.md` documents `VALID UNTIL` with the rotation schedule (13.1.4) | **Optional:** an operator MAY set `VALID UNTIL`; not counted Verified | none (operator) |
-| 13.4.1 | 1 | Partial | Image: `.dockerignore` excludes `.git`. Release archive: built by `git archive` (`.github/workflows/release.yml`), so no `.git`. HTTP: static root is `frontend/` | `README.md` says to run the release archive or the image for a Library with real data. Not enforced: a run from a Git checkout keeps `.git` readable by the application process. Maintainer decision: refuse to serve from a checkout, or an exception for checkout runs | #1789 |
+| 13.4.1 | 1 | Verified | Image: `.dockerignore` excludes `.git`. Release archive: built by `git archive` (`.github/workflows/release.yml`), so no `.git`. HTTP: static root is `frontend/`. `serve`, `worker` and `migrate` refuse to start without `--testing` when `.git` sits beside `prks_app.py` (`refuse_source_checkout`, maintainer decision 2026-12-14). `tests/test_prks_app_roles.py` (`SourceCheckoutTests`) | | |
 | 13.4.2 | 2 | Verified | No debug mode; testing paths need `--testing` and a testing database (`web_start.py`, `testing_guard.py`) | | |
 | 13.4.3 | 2 | Verified (review) | `static.serve_frontend` serves a file or the shell, never a listing | | |
 | 13.4.4 | 2 | Verified | `TRACE` is not in `dispatch.METHODS`: 501 | | |
@@ -587,7 +587,7 @@ then, the row stays Partial or Missing. An accepted exception is recorded as
 | E3 | 14.3.1, 14.3.3 | On a device the user marks as trusted, keep the offline Library copy, pending operations and drafts after sign-out | Store scoping by instance, user, Library; restricted-device mode (#1784) |
 | E4 | 3.5.3 | Two GET routes may fill a derived image cache | Idempotent; `SameSite=Strict`; reader never writes; only URLs that Library content names |
 | E5 | 14.1.2 (encryption at rest) | No application-level encryption of the database, data root or backups | Operator disk and volume encryption; owner-only backups |
-| E6 | 12.3.1, 13.2.1 | Plain database connection with a password role on the private Compose network | `db` not published; secrets files; `sslmode` for a remote database |
+| E6 | 12.3.1, 12.3.2 | Plain or unverified database connection to the Compose service `db`, a loopback address or a Unix socket. **Accepted 2026-12-14 by the maintainer** (§4.1) | `db` not published, on its own bridge network; SCRAM password from a secrets file; every other host refused without `sslmode=verify-full` |
 | E7 | Restore authenticity | A backup is trusted as the owner's choice; no signature | Owner-only restore; identity tables excluded; manifest hashes |
 | E8 | 13.2.4, 13.2.5 | User-named public image URLs are a feature, so no host allowlist | Public unicast only, pinned address, no redirects, size, type and time limits |
 | E9 | 14.2.1 | Search terms and remote image URLs may stay in query strings | `no-referrer`; routes logged as templates; no shared cache for those responses (after #1786) |
@@ -652,6 +652,23 @@ malware scan of stored PDFs on a deployment that does not set
 - Justification, compensating controls and residual risk: the E13
   evaluation in §4.
 
+**E6, rows 12.3.1 and 12.3.2** (accepted by the maintainer, 2026-12-14,
+#1789): the database connection may be plain or unverified when its host is
+the Compose service `db`, a loopback address or a Unix socket.
+
+- Scope: those hosts only. Every role refuses any other host unless the URL
+  sets `sslmode=verify-full` (`backend/db/config.py`). The check reads the
+  `PG*` defaults libpq would use and refuses a connection service.
+- Justification: `db` is not published and sits on a private bridge
+  network; loopback and socket traffic stays on the host. TLS there needs a
+  CA to generate, distribute and rotate.
+- Compensating controls: SCRAM password from a secrets file; separate owner
+  and runtime roles (#1789); the PostgreSQL port is not published.
+- Residual risk: root on the host, or a process that joins the Compose
+  network, can read database traffic. The name `db` is trusted wherever it
+  resolves: a direct run whose DNS answers `db` with a remote host connects
+  without verification.
+
 **E14, row 1.2.10** (accepted by the maintainer, 2026-12-14, #1823): the
 backup archive's `db/*.csv` files are not escaped for spreadsheets.
 
@@ -692,7 +709,7 @@ implementation work.
 | 1 | Done: password policy (15 characters, bundled breached list, context words), change with the current password, operator reset, sessions ended on change | 6.1.2, 6.2.1 to 6.2.4, 6.2.11, 6.2.12, 6.4.3, 7.4.3 | T-AUTH-3, T-AUTH-7 | #1781 | P1 |
 | 2 | Done: absolute lifetime, visible sign-out, session list and revocation, `__Host-` prefix, concurrency policy. 7.4.2 and 7.4.5 transferred to #1791 on 2026-12-11, not implemented | 3.3.1, 3.3.3, 7.1.1, 7.1.2, 7.3.1, 7.3.2, 7.4.4, 7.5.2 | T-SES-2 to T-SES-4 | #1783 | P1 |
 | 3 | Done: restricted child for MuPDF, qpdf and Pillow (thumbnails out of the web process, minimal environment, Landlock, seccomp, limits, fail closed). Optional clamd scan with an `off`, `on` or `required` policy; E13 accepted 2026-12-11 for deployments without it. OCR and LaTeX MUST use the restricted child | 1.4.1, 5.2.1, 13.3.1, 15.2.2, 5.4.3 (E13) | T-DOC-1, T-DOC-2, T-DOC-7, T-OCR-1, T-TEX-* | #1785 | P1 |
-| 4 | Done: database role separation (migration owner vs runtime), TLS pins and certificate key strength for D5, Compose capabilities, secret rotation. Open: enforcing `verify-full` for a remote database (E6), checkout runs (13.4.1) | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.2, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-SUP-3 | #1789 | P1 |
+| 4 | Done: database role separation (migration owner vs runtime), TLS pins and certificate key strength for D5, Compose capabilities, secret rotation, `verify-full` enforced beyond `db`, loopback and sockets (E6 accepted 2026-12-14), checkout runs refused (13.4.1). Open: long-lived database password (13.2.1) | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.2, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-SUP-3 | #1789 | P1 |
 | 5 | Account and membership administration with session revocation; owner ends another member's sessions (7.4.2 and 7.4.5, transferred from #1783) | 7.4.2, 7.4.5 | T-AUTHZ-4 | #1791 | P1 |
 | 6 | MFA (WebAuthn first) | 6.3.3, 6.4.4, 6.5.1 to 6.5.3, 7.5.1 | T-AUTH-4 | #1782 | P1 |
 | 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check | 3.2.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
@@ -728,9 +745,9 @@ parallel; none of them waits for this whole list.
    control when a query misses a Library predicate, so the runtime role
    MUST NOT be able to change it before many users share one instance.
    Done: the runtime role owns nothing (§2.3); TLS pins, certificate key
-   strength, Compose capabilities and secret rotation. Open in #1789:
-   enforcing `verify-full` for a remote database (E6) and checkout runs
-   (13.4.1).
+   strength, Compose capabilities, secret rotation, `verify-full` beyond
+   `db`, loopback and sockets (E6), and checkout runs refused (13.4.1).
+   Open in #1789: the long-lived database password (13.2.1).
 5. **#1791 account administration**, after #1781 (password rules) and
    #1789. It emits events through #1787 once that exists; it does not wait
    for it.

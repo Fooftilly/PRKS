@@ -67,7 +67,7 @@ class AsvsMatrixTests(unittest.TestCase):
 
     def test_the_report_counts_mapped_standards_only_through_row_status(self) -> None:
         text = report(matrix_rows(), self.crosswalk, standard="CWE")
-        self.assertIn("| Verified | 40 | 66 | 26 |", text)
+        self.assertIn("| Verified | 41 | 66 | 26 |", text)
         line = next(line for line in text.splitlines() if line.startswith("| CWE-384 |"))
         rows, verified = (int(cell) for cell in line.split("|")[2:4])
         self.assertLessEqual(verified, rows)
