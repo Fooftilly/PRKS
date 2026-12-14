@@ -529,10 +529,14 @@ class MigrateTests(EmptyDatabaseTestCase):
 
         as_owner(sql.SQL("GRANT CREATE ON SCHEMA prks TO {}").format(sql.Identifier(side)))
         self.addCleanup(as_owner, sql.SQL("REVOKE CREATE ON SCHEMA prks FROM {}").format(sql.Identifier(side)))
+        bypass = f"prks_bypass_{secrets.token_hex(4)}"
+        self.admin_query(sql.SQL("CREATE ROLE {} NOLOGIN BYPASSRLS").format(sql.Identifier(bypass)).as_string())
+        self.addCleanup(self.admin_query, sql.SQL("DROP ROLE {}").format(sql.Identifier(bypass)).as_string())
         cases = (
             ("selectable role with CREATE", sql.Identifier(side), "more than data access"),
             ("selectable owner role", owner, "owns"),
             ("selectable predefined pg_maintain", sql.Identifier("pg_maintain"), "more than data access"),
+            ("selectable BYPASSRLS role", sql.Identifier(bypass), "BYPASSRLS"),
         )
         for name, granted, message in cases:
             with self.subTest(name):
