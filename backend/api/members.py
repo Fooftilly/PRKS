@@ -142,7 +142,8 @@ def disable(req: Request) -> Response:
 def enable(req: Request) -> Response:
     from backend.domain.identity import members
 
-    return _answer(req, 200, lambda: {"member": members.set_disabled(*req.actor, req.params["user_id"], False)})
+    return _answer(req, 200, lambda: {"member": members.set_disabled(*req.actor, req.params["user_id"], False,
+                                                                     one_owner=_one_owner(req))})
 
 
 _TAG = "members"
@@ -206,6 +207,7 @@ ROUTES = (
         "enableMember", "Re-enable a member's account", _TAG,
         {200: ok(MemberAnswer, "Enabled; earlier sessions stay ended."),
          404: _404,
-         409: _409("It belongs to another Library too (account_shared).")},
+         409: _409("It belongs to another Library too (account_shared), or it is an owner and a loopback-owner "
+                   "testing instance serves no other owner (one_owner).")},
         description=_OWNER)),
 )

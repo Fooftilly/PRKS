@@ -352,8 +352,8 @@ def lock_unrevoked_sessions(tx: Transaction, user_id: Optional[str]) -> None:
 
 
 LOCK_LIBRARY_SESSIONS_SQL: LiteralString = (
-    "SELECT 1 FROM prks.sessions WHERE user_id = %s AND library_id = %s AND revoked_at IS NULL"
-    " ORDER BY id FOR NO KEY UPDATE"
+    "SELECT 1 FROM prks.sessions WHERE user_id = %(user_id)s AND library_id = %(library_id)s"
+    " AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE"
 )
 
 
