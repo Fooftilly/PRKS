@@ -13,6 +13,9 @@ x-prks: &prks
   # image's shell entrypoint so each role is the container's main process.
   entrypoint: ["python", "/app/prks_app.py"]
   user: "${UID:-1000}:${GID:-1000}"
+  # The roles need no Linux capability, and no exec may grant one.
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
   volumes:
     - "${PRKS_DATA_DIR:-./data}:/data"
   # Compose grants a secret only to the services that list it.
@@ -31,6 +34,11 @@ services:
     image: postgres:18.6@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336
     entrypoint: ["prks-db-entrypoint.sh"]
     command: ["postgres"]
+    # The entrypoint starts as root: it reads the owner-only secret files,
+    # sets the owner of the data directory and switches to postgres.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
     environment:
       POSTGRES_DB: prks
       # The superuser, for the operator only. The init script creates
