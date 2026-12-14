@@ -81,7 +81,7 @@ from psycopg.rows import DictRow
 from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
-from backend.domain.identity import login_names, setup_codes
+from backend.domain.identity import login_names, sessions, setup_codes
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import (
     LibraryScope,
@@ -200,10 +200,6 @@ class _Rows:
 
 
 _LOCK_LIBRARY_SQL: LiteralString = "SELECT 1 FROM prks.libraries WHERE id = %s FOR NO KEY UPDATE"
-_LOCK_LIBRARY_SESSIONS_SQL: LiteralString = (
-    "SELECT 1 FROM prks.sessions WHERE user_id = %s AND library_id = %s AND revoked_at IS NULL "
-    "ORDER BY id FOR NO KEY UPDATE"
-)
 _LOCK_SESSIONS_SQL: LiteralString = (
     "SELECT 1 FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE"
 )
@@ -254,7 +250,7 @@ def _lock_member(rows: _Rows, library_id: str, user_id: str, audit: _Audit, *, a
     ``account`` locks the user row for update, for a change to the account itself.
     """
     rows.run(_LOCK_LIBRARY_SQL, (library_id,))
-    rows.run(_LOCK_LIBRARY_SESSIONS_SQL, (user_id, library_id))
+    rows.run(sessions.LOCK_LIBRARY_SESSIONS_SQL, (user_id, library_id))
     row = rows.run(_MEMBER_SQL + (_FOR_ACCOUNT if account else _FOR_MEMBERSHIP), (library_id, user_id)).fetchone()
     if row is None:
         raise _refused(NOT_FOUND)

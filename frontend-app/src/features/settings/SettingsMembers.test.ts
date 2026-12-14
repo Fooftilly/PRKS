@@ -200,6 +200,23 @@ describe('SettingsMembers', () => {
     expect(wrapper.text()).toContain('1 session was signed out.')
   })
 
+  it('reads the open member’s sessions again when Settings reopens', async () => {
+    const session = { id: 's1', created_at: '2026-12-01T10:00:00+00:00',
+      last_used_at: '2026-12-02T10:00:00+00:00', expires_at: '2026-12-09T10:00:00+00:00' }
+    let live: unknown[] = []
+    const handler = serve((method, url) => (
+      method === 'GET' && url.endsWith('/U-ED/sessions') ? { status: 200, body: { sessions: live } } : undefined))
+    const wrapper = await mountPanel()
+    await row(wrapper, 'alice').get('[data-prks-member-action="sessions"]').trigger('click')
+    await flushPromises()
+    expect(row(wrapper, 'alice').text()).toContain('No session is signed in.')
+    live = [session]
+    settingsOpenCount.value += 1
+    await flushPromises()
+    expect(calls(handler, 'GET').filter((call) => call.url.endsWith('/U-ED/sessions'))).toHaveLength(2)
+    expect(row(wrapper, 'alice').findAll('.prks-account-sessions__row')).toHaveLength(1)
+  })
+
   it('shows no code that answers after Settings reopened, for a new code or a new account', async () => {
     const created = { ...EDITOR, user_id: 'U-NEW', login: 'bob', display_name: 'bob', setup_pending: true }
     let answer: (value: Answer) => void = () => undefined

@@ -194,6 +194,10 @@ const sessions = useQuery({
   retry: false,
   queryFn: ({ signal }) => listMemberSessions(sessionsOf.value?.userId ?? '', signal),
 })
+// The open panel keeps its query key and enabled flag across a reopen, so nothing else reads again.
+watch(settingsOpenCount, () => {
+  if (settingsActiveCategory.value === 'members' && sessionsOf.value !== null) void sessions.refetch()
+})
 const ownerPassword = ref('')
 const passwordError = ref('')
 const sessionsError = ref('')

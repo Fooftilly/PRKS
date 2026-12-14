@@ -25,7 +25,7 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import LiteralString, Optional
 
 from backend.db.database import Database, Transaction
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
@@ -349,6 +349,22 @@ def lock_unrevoked_sessions(tx: Transaction, user_id: Optional[str]) -> None:
                 "SELECT 1 FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE",
                 (user_id,),
             )
+
+
+LOCK_LIBRARY_SESSIONS_SQL: LiteralString = (
+    "SELECT 1 FROM prks.sessions WHERE user_id = %s AND library_id = %s AND revoked_at IS NULL"
+    " ORDER BY id FOR NO KEY UPDATE"
+)
+
+
+def lock_library_sessions(tx: Transaction, user_id: str, library_id: str) -> None:
+    """Lock the unrevoked sessions of ``user_id`` in ``library_id``, in id order.
+
+    A subset of ``lock_unrevoked_sessions`` in the same order, so the two never
+    deadlock. Callers that act inside one Library use it to leave other
+    Libraries' sessions unlocked.
+    """
+    tx.execute(LOCK_LIBRARY_SESSIONS_SQL, (user_id, library_id))
 
 
 @dataclass(frozen=True)

@@ -616,3 +616,82 @@ class AuditTests(MembersTestCase):
             found = self.recorded(lambda: members.operator_set_disabled(self.db, "Editor", True))
         self.assertEqual([(e["event"], e["outcome"], e["reason"], e["target"]) for e in found],
                          [("account.disable", "failure", "unavailable", None)])
+
+
+class MemberSessionLockTests(MembersTestCase):
+    """The owner's sign-out of a member locks only that Library's sessions (ASVS 7.4.5)."""
+
+    def write_call_pauses(self, pause: Any) -> Any:
+        """Patch the owner check so the second call in a thread, the one inside the write, runs ``pause``."""
+        original = credentials._as_owner
+        calls = threading.local()
+
+        def wrapped(tx: Any, session: Any) -> None:
+            original(tx, session)
+            calls.n = getattr(calls, "n", 0) + 1
+            if calls.n == 2:
+                pause()
+
+        return mock.patch.object(credentials, "_as_owner", side_effect=wrapped)
+
+    def run_both(self, first: Any, second: Any) -> list[Any]:
+        results: list[Any] = [None, None]
+
+        def run(i: int, fn: Any) -> None:
+            results[i] = fn()
+
+        threads = [threading.Thread(target=run, args=(i, fn)) for i, fn in enumerate((first, second))]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(30)
+        return results
+
+    def test_two_owners_sign_each_other_out_of_two_libraries(self) -> None:
+        other = self.member("Other", "owner")
+        for user_id in (self.owner_id, other):
+            self.join(user_id, self.lib_b, "owner")
+        owner_in_a, other_in_b = self.session_for(self.owner_id), self.session_for(other, self.lib_b)
+        self.session_for(self.owner_id, self.lib_b)
+        self.session_for(other)
+        both_inside = threading.Barrier(2, timeout=10)
+        with self.write_call_pauses(both_inside.wait):
+            ends = self.run_both(
+                lambda: credentials.end_member_sessions(self.db, owner_in_a, PASSWORD, other, target=None),
+                lambda: credentials.end_member_sessions(self.db, other_in_b, PASSWORD, self.owner_id, target=None))
+        self.assertEqual([r.outcome for r in ends], [credentials.EndOutcome.ENDED] * 2)
+        self.assertEqual((self.live(other, self.lib_a), self.live(self.owner_id, self.lib_b)), (0, 0))
+        self.assertEqual((self.live(self.owner_id, self.lib_a), self.live(other, self.lib_b)), (2, 1))
+
+    def test_an_owner_signs_themselves_out_while_changing_the_password(self) -> None:
+        asking = self.session_for(self.owner_id)
+        changing = self.session_for(self.owner_id)
+        low = uuid.UUID(int=0)
+        self.run_sql("UPDATE prks.sessions SET id = %s WHERE id = %s", (low, changing.session_id))
+        changing = type(changing)(low, changing.user_id, changing.library_id, changing.expires_at)
+        inside, release = threading.Event(), threading.Event()
+
+        def pause() -> None:
+            inside.set()
+            release.wait(10)
+
+        def change() -> Any:
+            self.assertTrue(inside.wait(10))
+            try:
+                return credentials.change_password(self.db, changing, PASSWORD, NEW_PASSWORD)
+            finally:
+                release.set()
+
+        def watch() -> None:
+            self.wait_until(lambda: release.is_set() or self.lock_waiters(), "the change to wait on a lock")
+            release.set()
+
+        watcher = threading.Thread(target=watch)
+        with self.write_call_pauses(pause):
+            watcher.start()
+            ended, changed = self.run_both(
+                lambda: credentials.end_member_sessions(self.db, asking, PASSWORD, self.owner_id, target=None),
+                change)
+        watcher.join(10)
+        self.assertEqual(ended.outcome, credentials.EndOutcome.ENDED)
+        self.assertNotEqual(changed.outcome, credentials.ChangeOutcome.UNAVAILABLE)
