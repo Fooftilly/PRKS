@@ -29,7 +29,7 @@ from backend.db.config import load_database_config
 from backend.db.database import Database
 from backend.db.errors import DatabaseConfigError, DatabaseError
 from backend.db.migrate import SCHEMA_DIR, MigrationError, migrate
-from backend.db.testing_guard import TestingDatabaseRefused, prove_owner_session
+from backend.db.testing_guard import TestingDatabaseRefused, prove_owner_session, prove_testing_connection
 from backend.domain.identity import root_pairing
 from backend.domain.identity.errors import RootPairingRefused
 from backend.storage.errors import StorageRootError
@@ -118,9 +118,9 @@ def run_migrate(
 ) -> int:
     """``prks_app.py migrate``: apply the schema, then check and bump this start.
 
-    ``root`` is the real path of the selected storage root. A ``--testing``
-    run passes its runtime URL, and the migration session proves again that
-    it writes to that testing database. Exit codes: 0 done, 1 refused (the
+    ``root`` is the real path of the selected storage root. The migration
+    session of a ``--testing`` run proves again that it writes to a testing
+    database: with the runtime URL, that both reach the same one. Exit codes: 0 done, 1 refused (the
     schema, the testing proof or the root pairing), 2 configuration.
     """
     env = os.environ if environ is None else environ
@@ -138,6 +138,8 @@ def run_migrate(
         prove_target = None
         if testing_runtime_conninfo is not None:
             prove_target = functools.partial(prove_owner_session, runtime_conninfo=testing_runtime_conninfo)
+        elif testing:
+            prove_target = prove_testing_connection
         try:
             result = migrate(db.config.conninfo, directory=schema_dir, prove_target=prove_target)
         except (MigrationError, TestingDatabaseRefused) as exc:

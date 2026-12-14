@@ -42,9 +42,10 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable, Mapping
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Any, Optional, Protocol
 
+from backend.db.config import load_database_config
 from backend.db.database import Database
 from backend.db.errors import DatabaseError
 from backend.db.migrate import SCHEMA_DIR
@@ -60,7 +61,6 @@ from backend.jobs.worker import (
     StartRefused,
     Worker,
     WorkerSettings,
-    open_worker_database,
     schema_start_check,
 )
 from backend.storage.root_binding import assert_config_matches_bound_root
@@ -253,14 +253,23 @@ class WebJobs:
         }
 
 
-WorkerDatabaseFactory = Callable[[Mapping[str, str]], Database]
+WorkerDatabaseFactory = Callable[[Mapping[str, str], str], Database]
+
+
+def embedded_worker_database(environ: Mapping[str, str], conninfo: str) -> Database:
+    """The worker pool settings, on the connection string the web pool proved.
+
+    Resolving the URL again could reach another server than the one whose
+    root and schema the web process checked.
+    """
+    return Database(replace(load_database_config(environ, role="worker"), conninfo=conninfo))
 
 
 def web_jobs(
     db: Database,
     environ: Mapping[str, str],
     *,
-    open_database: WorkerDatabaseFactory = open_worker_database,
+    open_database: WorkerDatabaseFactory = embedded_worker_database,
     registry: HandlerRegistry = REGISTRY,
     settings: WorkerSettings = WorkerSettings(),
     schema_dir: str = SCHEMA_DIR,
@@ -273,7 +282,7 @@ def web_jobs(
     if not embedded_worker_enabled(environ):
         LOGGER.info("embedded_worker_disabled")
         return WebJobs(db, None)
-    worker_db = open_database(environ)
+    worker_db = open_database(environ, db.config.conninfo)
     try:
         worker = EmbeddedWorker(worker_db, registry=registry, settings=settings, schema_dir=schema_dir)
     except BaseException:

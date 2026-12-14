@@ -48,15 +48,23 @@ and it claims no "Level 2+" and no Level 3. §2.4 gives the counts.
 
 Status says what holds today. Disposition says what PRKS will do. They are
 independent: an Adopt row stays Partial or Missing until its test exists.
-Every Level 3 row, and every lower-level row with an L3 condition ("L3
-condition" in its Remaining column), starts its Remaining column with one
-of these words, unless it is Verified (it holds) or N/A.
+Every Level 3 row starts its Remaining column with one of these words,
+unless it is Verified (it holds) or N/A. A lower-level row with an L3
+condition writes `L3 condition (description):` in its Remaining column,
+followed at once by one of these words, `holds` or `N/A`; the lower-level
+work stays in the same cell.
 
 | Disposition | Meaning |
 | --- | --- |
 | **Adopt** | Broadly valuable for personal, shared and institutional deployments. 1.0 scope in addition to Level 2, implemented in the owner issue. |
 | **Optional** | Depends on the deployment. An operator capability, documented, off by default. Never counted as Verified unless it is on and tested in a named deployment. |
 | **Deferred** | Not 1.0. §5.4 gives the reason, the enabling architecture, the owner and the trigger to reconsider. |
+
+Owners live in the rows. The Owner column owns the row. An L3 condition
+owned apart from its row names its owner last in its parentheses, such as
+"L3 condition (nonces; owner #340)" or "(HSM; owner none)". The §5.4
+tables repeat these owners; `tests/test_asvs_matrix.py` checks that they
+agree.
 
 N/A rows give their reason and, where one exists, the change that makes
 them applicable.
@@ -115,16 +123,18 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 41 | 66 | 25 | 132 |
-| Partial | 13 | 42 | 28 | 83 |
+| Verified | 40 | 66 | 22 | 128 |
+| Partial | 14 | 42 | 31 | 87 |
 | Missing | 1 | 6 | 15 | 22 |
 | N/A | 13 | 63 | 18 | 94 |
 | Not verified | 2 | 1 | 3 | 6 |
 | Planned | 0 | 5 | 3 | 8 |
 | **Total** | **70** | **183** | **92** | **345** |
 
-Of the 177 applicable Level 1 and 2 rows, 107 are verified (60%). Of the 74
-applicable Level 3 rows, 25 are verified. N/A means only that the
+Verified includes 28 rows verified by review only, with no test (5 at
+L1, 13 at L2, 10 at L3; §1.2). Of the 177 applicable Level 1 and 2 rows,
+106 are verified (60%). Of the 74
+applicable Level 3 rows, 22 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
 stays Partial, Missing or Not verified and carries its disposition.
 
@@ -133,7 +143,7 @@ conditions on Level 1 and 2 rows:
 
 | Disposition | Open L3 rows | L3 conditions |
 | --- | --- | --- |
-| Adopt | 36 | 1 |
+| Adopt | 39 | 1 |
 | Optional | 5 | 1 |
 | Deferred | 8 | 2 |
 | holds | | 2 |
@@ -220,7 +230,7 @@ conditions start Remaining with their disposition (§1.3).
 | 3.3.5 | 3 | Verified (review) | Two cookies, each a fixed name and a 43-character token with fixed attributes (`session.set_cookie`, `secret_tokens.py`), far below 4096 bytes |  |  |
 | 3.4.1 | 1 | Partial | `max-age=31536000` on every response over PRKS's own TLS (`dispatch.HSTS_VALUE`). Behind a proxy (D4) the proxy sends it | No `includeSubDomains` (exception E2); document the proxy HSTS setting in `docs/https.md` | #1786 |
 | 3.4.2 | 1 | Verified (review) | No `Access-Control-Allow-*` header anywhere; cross-origin calls are refused by Origin checks | | |
-| 3.4.3 | 2 | Verified | Global CSP: `object-src 'none'`, `base-uri 'none'`, allowlist (`dispatch.CONTENT_SECURITY_POLICY`). `tests/test_frontend_csp.py` | L3 condition (per-response nonces or hashes): **Deferred:** no inline script exists; hash every classic script once the legacy script distribution is retired (#340) | |
+| 3.4.3 | 2 | Verified | Global CSP: `object-src 'none'`, `base-uri 'none'`, allowlist (`dispatch.CONTENT_SECURITY_POLICY`). `tests/test_frontend_csp.py` | L3 condition (per-response nonces or hashes; owner #340): **Deferred:** no inline script exists; hash every classic script once the legacy script distribution is retired (#340) | |
 | 3.4.4 | 2 | Partial | `nosniff` on every response `finalize` writes and on the 503 busy answer. `tests/pg/test_server_api_freshness.py` | The row covers every response. Uvicorn's own 400 for an unparsable head (before dispatch, `docs/https.md`) and responses the D4 proxy writes are not covered. Check them on a disposable D4 deployment, or propose an exception for non-renderable error responses | #1786 |
 | 3.4.5 | 2 | Verified | `Referrer-Policy: no-referrer`. `tests/pg/test_server_api_freshness.py` | | |
 | 3.4.6 | 2 | Partial | `frame-ancestors 'none'` on every response `finalize` writes and on the 503 busy answer | Same scope gap as 3.4.4: the pre-dispatch Uvicorn 400 and D4 proxy responses | #1786 |
@@ -237,7 +247,7 @@ conditions start Remaining with their disposition (§1.3).
 | 3.6.1 | 3 | Verified | Every script, style and font is served from the origin; CSP `default-src 'self'` (`tests/test_frontend_csp.py`). The YouTube player is a frame, not an asset |  |  |
 | 3.7.1 | 2 | Verified | No plugins or deprecated client technology | | |
 | 3.7.2 | 2 | Verified (review) | The server sends no `Location` to another host | | |
-| 3.7.3 | 3 | Missing | The server sends no off-site redirect (3.7.2). Links in Library content open the target directly, with `rel=noopener noreferrer` | **Deferred:** members are invited and see the link target. Reassess for Web ingestion (#42) or any public sharing, which bring third-party links |  |
+| 3.7.3 | 3 | Missing | The server sends no off-site redirect (3.7.2). Links in Library content open the target directly, with `rel=noopener noreferrer` | **Deferred:** members are invited and see the link target. Reassess for Web ingestion (#42) or any public sharing, which bring third-party links | #42 |
 | 3.7.4 | 3 | Not verified | Preload is a property of the operator's domain (D4, D5). PRKS sends HSTS under HTTPS (3.4.1) but cannot submit a domain | **Optional:** `docs/https.md` MAY describe HSTS preload for an Internet-facing deployment with a dedicated domain | #1786 |
 | 3.7.5 | 3 | Missing | No check: a browser without a service worker or IndexedDB degrades without a message (`app.js`) | **Adopt:** behave as 3.1.1 documents (warn or refuse) | #1786 |
 
@@ -251,10 +261,10 @@ conditions start Remaining with their disposition (§1.3).
 | 4.1.4 | 3 | Verified | `dispatch.METHODS` allows only GET, HEAD, POST, PUT, PATCH, DELETE; others answer 501; a known path with another method answers 405 with `Allow`; no OPTIONS preflight is served (3.5.2). `tests/test_web_routing.py` |  |  |
 | 4.1.5 | 3 | Missing | No per-message signatures. Restore and account changes travel over TLS only; behind a D4 proxy they cross two hops | **Deferred:** signed requests for restore and delegated agent actions (§5.4) | #47 |
 | 4.2.1 | 2 | Partial | PRKS component only: h11 frames by `Transfer-Encoding`; unread body closes the connection; uploads refuse `Transfer-Encoding` (§2.2). `tests/test_web_asgi.py` | The row covers every component. Check the documented D4 chain (Caddy in front of PRKS) on a disposable deployment with conflicting `Content-Length` and `Transfer-Encoding` requests | #1786 |
-| 4.2.2 | 3 | Partial | PRKS component: h11 refuses a response body longer or shorter than its `Content-Length` (`asgi.py`) | **Adopt:** Same D4 chain check as 4.2.1 | #1786 |
-| 4.2.3 | 3 | Not verified | PRKS speaks HTTP/1.1 only (h11, `asgi.py`), so it sends and accepts no HTTP/2 or HTTP/3 message (D1 to D3, D5). In D4 the proxy translates HTTP/2 or 3 | **Adopt:** the disposable D4 check of 4.2.1 sends HTTP/2 requests with connection-specific fields through the proxy | #1786 |
-| 4.2.4 | 3 | Not verified | As 4.2.3; h11 refuses CR or LF in header fields | **Adopt:** the same D4 check sends CR and LF in HTTP/2 header values | #1786 |
-| 4.2.5 | 3 | Partial | Outbound URLs come from bounded fields (#370) and fixed hosts (`lookup.py`, `person_image.py`) | **Adopt:** Search terms travel in the query string (14.2.1), so a long search can exceed a proxy limit; no explicit length check before an outbound request | #1788 |
+| 4.2.2 | 3 | Partial | PRKS component: h11 refuses a response body longer or shorter than its `Content-Length` (`asgi.py`) | **Adopt:** a disposable D4 check of the messages each hop generates, separate from the request check of 4.2.1: fixed-length responses (`Content-Length`) and streamed responses (chunked in HTTP/1.1, no `Content-Length`) from PRKS through the proxy, over HTTP/1.1, HTTP/2 and HTTP/3 (or a verified statement that HTTP/3 is off); for each, check that the client receives exactly the bytes the framing states, and that no hop sends a `Content-Length` that differs from the framed length. Add a PRKS-side test for a streamed response that carries no `Content-Length` | #1786 |
+| 4.2.3 | 3 | Not verified | PRKS speaks HTTP/1.1 only (h11, `asgi.py`), so it sends and accepts no HTTP/2 or HTTP/3 message (D1 to D3, D5). In D4 the proxy translates HTTP/2 or 3; the documented Caddy example publishes `443/udp` and leaves HTTP/3 on (`docs/https.md`) | **Adopt:** a disposable D4 check, for each protocol the supported proxy configuration enables (HTTP/2 and HTTP/3, or a verified statement that HTTP/3 is off): send requests with connection-specific header fields and check that the proxy refuses or strips them before PRKS; check that responses PRKS generates reach the client in HTTP/2 and HTTP/3 without connection-specific fields | #1786 |
+| 4.2.4 | 3 | Not verified | As 4.2.3; h11 refuses CR or LF in header fields | **Adopt:** the same D4 check, for every protocol the supported proxy configuration enables (HTTP/2 and HTTP/3, or a verified statement that HTTP/3 is off), sends CR, LF and CRLF in header names and in header values, and checks that the proxy refuses them and PRKS never receives a split header | #1786 |
+| 4.2.5 | 3 | Partial | Outbound URLs come from bounded fields (#370) and fixed hosts (`lookup.py`, `person_image.py`). The server refuses a request line over 65 536 bytes (414) and a head over 65 536 bytes (431, `backend/web/asgi.py`) | **Adopt:** two sides, both needed before Verified. Frontend (#1780): the browser builds request targets with no byte budget. The command palette input has no length limit, `fetchSearch` (`frontend/js/api.js`) URL-encodes the query and `request-coordinator.js` sends it unchecked, so 11 000 `é` characters give a target over 66 000 bytes and the server answers 414. Set request-target and header budgets for browser requests to PRKS that count bytes after encoding and fit the receiver and documented proxy limits; refuse or bound the input before the request. Regression through a real browser request-construction path. Backend (#1788): bound URI and header length before every outbound request (provider, image and content integrations) | #1780, #1788 |
 | 4.3.1 | 2 | N/A | No GraphQL | | |
 | 4.3.2 | 2 | N/A | No GraphQL | | |
 | 4.4.1 | 1 | N/A | No WebSocket (`ws="none"`) | | |
@@ -268,11 +278,11 @@ conditions start Remaining with their disposition (§1.3).
 | --- | --- | --- | --- | --- | --- |
 | 5.1.1 | 2 | Partial | Types and sizes per upload in TM §5.4 | Document how a malicious file is handled once #1785 decides on screening | #1785 |
 | 5.2.1 | 1 | Verified | Size limits on every upload. Every parse of an untrusted file runs in a restricted child with wall time, CPU time, address-space, file-size, open-file and total scratch-space limits (text 300 s, page labels 30 s, thumbnail 20 s, image 20 s, qpdf 120 s; 2 GiB address space), at most one child per CPU per process. `tests/test_restricted_process.py` (limit probes and caller bounds), `tests/test_pdf_text_bounded.py`, `tests/test_pdf_linearize_durability.py` | | |
-| 5.2.2 | 1 | Verified | PDF: `application/pdf` and `%PDF-`, then parsed. Images: content type, Pillow format allowlist, re-encode. CSL: XML parse. Backups: ZIP structure and manifest. `tests/pg/test_http_processing.py`, `tests/test_person_image_fetch.py` | | |
+| 5.2.2 | 1 | Partial | Upload and fetch: PDF `application/pdf` and `%PDF-`, then parsed. Images: content type, Pillow format allowlist, re-encode. CSL: XML parse. Backups: ZIP structure and manifest. `tests/pg/test_http_processing.py`, `tests/test_person_image_fetch.py`. Not covered: restore accepts PDF originals, portrait and remote-image objects checked only by namespace, name grammar, size and SHA-256, with no extension or content check (TM T-DOC-9) | Check every object that restore accepts against the type its namespace and name declare, before publish: a PDF original MUST be a PDF, an image object an allowed image format. Refuse the restore on a mismatch. Keep legitimate backups and immutable originals byte for byte. Synthetic restore regression: a non-PDF under a PDF original key and a non-image under an image key are refused, a valid backup restores unchanged | #1780 |
 | 5.2.3 | 2 | Verified | Entry count, declared uncompressed size, ratio and free space checked before any read (`archive.py` `Limits`). `tests/pg/test_restore_staging.py`, `INV-BACKUP-001` | | |
 | 5.2.4 | 3 | Missing | Per-upload limits only (TM §5.4) | **Adopt:** per-user storage quota and file count, with 15.2.2 | #1780 |
 | 5.2.5 | 3 | Verified | Backups are the only archive; a link or special entry is refused before any read and nothing is extracted (`archive.py` `_is_regular`). `tests/pg/test_restore_staging.py` `test_links_and_special_entries_are_refused` |  |  |
-| 5.2.6 | 3 | Verified | Remote images: at most 25 Mpx and 12 000 px per edge before decode, Pillow's bomb check fails closed (`person_image.py`). Uploads are PDFs, not images. `tests/test_person_image_fetch.py` `test_dimension_and_pixel_limits`, `test_decompression_bomb_fail_closed` |  |  |
+| 5.2.6 | 3 | Partial | Remote fetch: at most 25 Mpx and 12 000 px per edge before decode, Pillow's bomb check fails closed (`person_image.py`). `tests/test_person_image_fetch.py` `test_dimension_and_pixel_limits`, `test_decompression_bomb_fail_closed`. Not covered: a restored backup brings portrait and remote-image objects that staging checks only by recorded size and SHA-256; no pixel limit applies to them | **Adopt:** apply the same pixel and edge limits to image objects that restore accepts, keep valid backup contents, and add a synthetic restore regression with an oversized image; the same restore regression covers image metadata (row 14.2.8, #1801). The archive byte limits are not a pixel limit | #1780 |
 | 5.3.1 | 1 | Verified | Managed files live in the data root, outside the static root; served only as data with `nosniff` | | |
 | 5.3.2 | 1 | Verified | `StorageKey` and `resolved_child_path`; user file names never build a path. `INV-STORAGE-*` | | |
 | 5.3.3 | 3 | Verified | Member names never build a path: R0 refuses unsafe names and staging streams members into `COPY` or the storage backend (`archive.py`). `tests/pg/test_restore_staging.py` `test_unsafe_member_names_are_refused` |  |  |
@@ -312,7 +322,7 @@ conditions start Remaining with their disposition (§1.3).
 | 6.4.3 | 2 | Verified | Operator reset on the host (`admin reset-password`): policy check, all sessions and login devices ended, account limit cleared. No MFA exists to bypass. `tests/pg/test_admin_reset_password.py`, `tests/pg/test_password_change.py` | #1782 MUST keep reset from removing an enrolled factor | |
 | 6.4.4 | 2 | Planned | No MFA | | #1782 |
 | 6.4.5 | 3 | N/A | No authenticator expires: passwords do not (6.2.10); setup tokens are single-use and operator-issued | Reassess with #1782 if a factor expires | #1782 |
-| 6.4.6 | 3 | Missing | `admin reset-password` makes the operator type the new password (`admin.py`) | **Adopt:** the operator or Library owner issues a single-use, expiring reset token; only the user chooses the password | #1791 |
+| 6.4.6 | 3 | Missing | `admin reset-password` makes the operator type the new password (`admin.py`) | **Adopt:** the operator issues a single-use, expiring reset token; only the user chooses the password. Accounts span Libraries, so a Library owner MUST NOT hold a token that redeems an account: an owner-started reset is allowed only if the token goes to the account holder through a channel the owner cannot read | #1791 |
 | 6.5.1 | 2 | Planned | No MFA | | #1782 |
 | 6.5.2 | 2 | Planned | No MFA | | #1782 |
 | 6.5.3 | 2 | Planned | No MFA | | #1782 |
@@ -367,10 +377,10 @@ conditions start Remaining with their disposition (§1.3).
 | 8.2.1 | 1 | Verified | `route_capability` and `authorize()`. `tests/pg/test_http_authorization_matrix.py`, `test_authorization.py` | | |
 | 8.2.2 | 1 | Verified | Forced RLS and `library_id` predicates. `tests/pg/test_library_isolation.py`, `INV-RLS-001`, cross-Library tests per command | | |
 | 8.2.3 | 2 | Verified (review) | Typed response DTOs; no password hash or token in any response | | |
-| 8.2.4 | 3 | Partial | Attempt limits by account, address and login device; transport and origin checks. No location, time-of-day or device-posture decisions | **Deferred:** no mandatory risk scoring (maintainer direction, #1823). Reassess for Internet-facing institutional deployments once MFA exists (#1782) |  |
+| 8.2.4 | 3 | Partial | Attempt limits by account, address and login device; transport and origin checks. No location, time-of-day or device-posture decisions | **Deferred:** no mandatory risk scoring (maintainer direction, #1823). Reassess for Internet-facing institutional deployments once MFA exists (#1782) | #1782 |
 | 8.3.1 | 1 | Verified | Server decides from `RequestContext` in the transaction | | |
 | 8.3.2 | 3 | Partial | Server: every request reads membership and role in its transaction; a demotion refuses the next write, a removal the next request. `tests/pg/test_authorization.py`, `tests/pg/test_http_route_failures.py` | **Adopt:** Offline copies stay readable on the device after a removal (14.3.x); no in-app role change yet | #1784, #1791 |
-| 8.3.3 | 3 | Verified (review) | Browser requests act with the user's own current role. Jobs act with the job lease and only derive from state the requesting user's command committed (`authorization._worker_capabilities`); results are read through the user's own authorization | A job that would apply a new user intent MUST authorize its `created_by` at run time (guard with #62 automation) | #62 |
+| 8.3.3 | 3 | Partial | Browser requests act with the user's own current role. Derivation jobs (text, thumbnails, labels, search) only finish state that the requesting user's command committed (`authorization._worker_capabilities`); their results are read through the reader's own authorization | **Adopt:** a privileged delegated job runs later with job authority and does not reauthorize its originating user. `backup.create` checks `ADMIN_LIBRARY` at request time only (`maintenance/jobs.request_backup`); `BackupMaintenance.backup` then reads the whole Library. Policy: a job that only finishes committed state MAY continue; a job that reads or exports Library state with elevated authority, or applies a new user intent (#62), MUST check at claim and before it publishes its result that `created_by` is enabled and still holds the capability, else fail with no output. Negative tests: demoted, removed and disabled originator | #1791 |
 | 8.4.1 | 2 | Verified | Library = tenant: forced RLS, `refuse_privileged_role`, one served Library per process. The runtime role owns nothing and cannot alter RLS or policies; the start check refuses an owner (`refuse_schema_owner`). `tests/pg/test_library_isolation.py`, `tests/pg/test_runtime_privileges.py`, `tests/pg/test_migrate.py` | | |
 | 8.4.2 | 3 | Partial | Two layers: the host CLI needs a host account and the database credential; owner-only routes need a live session, and password and session changes need the current password. No device posture or contextual risk analysis | **Deferred:** device posture and contextual risk (§5.4) |  |
 
@@ -437,7 +447,7 @@ added; reassess them then.
 | 11.1.1 | 2 | Verified | Key handling in TM §5.3: PRKS generates no long-term key. Lifecycle of each operator secret (generation, per-service distribution, rotation schedule, deletion of the old value) in `docs/wiki/Configuration-and-Operations.md` "Rotating secrets"; Compose gives each secret only to the services that use it (13.3.2); the runtime password rotation runs in `scripts/ci/test_postgres_compose.sh` | | |
 | 11.1.2 | 2 | Verified | Inventory in TM §5.3 | | |
 | 11.1.3 | 3 | Partial | Inventory by review (TM §5.3); CodeQL flags weak hashing and TLS settings | **Adopt:** a guard test that fails on a cryptographic import or call outside the inventoried modules | #1780 |
-| 11.1.4 | 3 | Verified (review) | TM §5.3 inventory with its migration plan, post-quantum included |  |  |
+| 11.1.4 | 3 | Partial | TM §5.3 inventory by purpose (secrecy and authentication, signing, integrity, identifiers) with migration paths, post-quantum included | **Adopt:** the inventory is kept by review. The 11.1.3 discovery guard (#1780) must fail on a cryptographic call outside it before this row is Verified | #1780 |
 | 11.2.1 | 2 | Verified | `argon2-cffi`, `hashlib`, `secrets`, `hmac`, OpenSSL through `ssl` | | |
 | 11.2.2 | 2 | Partial | Argon2id parameters in each hash; rehash on login. A parameter change needs the timing review in `docs/login-security.md` "Before changing the Argon2id parameters" | Token digests (SHA-256) carry no algorithm tag, so changing the digest needs a migration | #1780 |
 | 11.2.3 | 2 | Partial | 256-bit tokens, SHA-256. D5: TLS 1.2 limited to ECDHE AEAD suites, and a server certificate key below 128 bits (such as RSA 2048) refuses to start (§2.2 TLS pin, `tests/test_web_asgi.py`) | D4: the certificate and suites are the proxy's. Check the documented Caddy chain on a disposable deployment | #1786 |
@@ -490,7 +500,7 @@ added; reassess them then.
 | 13.2.4 | 2 | Partial | Fixed provider hosts; user URLs restricted to public unicast | Exception E8 for user-named public image URLs; optional egress allowlist | #1788 |
 | 13.2.5 | 2 | Partial | Same | Same | #1788 |
 | 13.2.6 | 3 | Partial | PostgreSQL and HTTP follow the documented configuration (tests pin pool exhaustion as 503) | **Adopt:** Outbound services once 13.1.2 documents them | #1788 |
-| 13.3.1 | 2 | Partial | Secrets by `*_FILE` and Compose secrets; secret scanning on the repository. Parser children get a minimal environment with no PRKS setting and cannot read `/proc` or files outside their inputs and the read-only Python code directories (`restricted_process.child_environment`, `tests/test_restricted_process.py`) | Secret files, not a secrets manager: rotation and destruction of the database passwords are manual steps (11.1.1). L3 condition (HSM-backed secrets): **Deferred:** reassess with 13.3.3 | #1789 |
+| 13.3.1 | 2 | Partial | Secrets by `*_FILE` and Compose secrets; secret scanning on the repository. Parser children get a minimal environment with no PRKS setting and cannot read `/proc` or files outside their inputs and the read-only Python code directories (`restricted_process.child_environment`, `tests/test_restricted_process.py`) | Secret files, not a secrets manager: rotation and destruction of the database passwords are manual steps (11.1.1). L3 condition (HSM-backed secrets; owner none): **Deferred:** reassess with 13.3.3 | #1789 |
 | 13.3.2 | 2 | Verified | Compose gives the superuser and role passwords only to `db`, the schema owner's URL only to `migrate`, the runtime URL only to `web` and `worker` (`tests/test_postgres_compose_file.py`, `scripts/ci/test_postgres_compose.sh`); parser children hold no credential (`tests/test_restricted_process.py`) | | |
 | 13.3.3 | 3 | Missing | No security module. PRKS's own TLS (D5) loads the key into the process; password and token hashing run in the process | **Optional:** a D4 proxy MAY keep its TLS key in an HSM or KMS. Reassess if PRKS signs or encrypts with long-term keys |  |
 | 13.3.4 | 3 | Partial | Database passwords do not expire by default. `docs/wiki/Configuration-and-Operations.md` documents `VALID UNTIL` with the rotation schedule (13.1.4), but no deployment configures an expiry | **Adopt:** Compose roles expire and the start reports the deadline; the scope, cost and tests are in #1789 | #1789 |
@@ -515,7 +525,7 @@ added; reassess them then.
 | 14.2.5 | 3 | Partial | Shared-cache rules for private responses are 14.2.2. An unknown path answers the application shell with `no-store` | **Adopt:** 404 for an unknown path that has a file extension (`static.serve_frontend` answers the shell for `/x.css`); plus 14.2.2 | #1786 |
 | 14.2.6 | 3 | Partial | No response carries a secret or hash (8.2.3); diagnostics are owner-only except performance (13.4.5) | **Adopt:** a DTO review for account and member data (who sees login names, session addresses) | #1780 |
 | 14.2.7 | 3 | Partial | Expired sessions and login devices pruned; log file kept 7 days; staging and scratch removed | **Adopt:** one retention table per data class (TM §4), with browser stores (#1784) and the sync ledger (#66); never prune research or pending intents | #1787 |
-| 14.2.8 | 3 | Partial (accepted exception) | Images are re-encoded without metadata (probe: EXIF dropped by `person_image` re-encode). PDFs are kept byte for byte, metadata included, as immutable originals | **Adopt:** a regression test for images; derived and export copies MAY drop PDF metadata. Originals: E15, accepted 2026-12-14 (§4.1) | #1801 |
+| 14.2.8 | 3 | Partial (accepted exception) | Remote fetch: images are re-encoded without metadata (probe: EXIF dropped by `person_image` re-encode). Not covered: restore accepts portrait and remote-image objects byte for byte, checked only by namespace, name, size and SHA-256, so their metadata is kept unchecked. PDFs are kept byte for byte, metadata included, as immutable originals | **Adopt** (#1801 Level 3 scope): identify sensitive embedded metadata; for image objects that restore accepts, remove or validate their metadata, or record a justified retention policy, with a synthetic restore regression that covers metadata (beside the pixel-limit regression of 5.2.6, #1780); an explicit retention policy and uploader consent for preservation originals; a safe metadata-removal choice for derived, shared and exported copies that never changes the original, its provenance, annotations or page labels; regression tests for each and for image re-encoding. E15 covers only that the original bytes keep their metadata (§4.1) | #1801 |
 | 14.3.1 | 1 | Missing | Offline stores keep Library data after sign-out by design | Restricted-device mode with cleanup; exception E3 for trusted devices | #1784 |
 | 14.3.2 | 2 | Partial | `no-store` on shell, PDFs, admission replies | ETag JSON `private, no-cache` stays in the browser cache | #1786 |
 | 14.3.3 | 2 | Missing | IndexedDB holds Library content by design (offline-first) | Exception E3 for trusted devices; restricted-device policy | #1784 |
@@ -533,7 +543,7 @@ added; reassess them then.
 | 15.2.2 | 2 | Partial | Wait queue, body limits, job queue; every document parse in a bounded restricted child, at most one per CPU per process (`tests/test_restricted_process.py`) | No per-user quotas | #1780 |
 | 15.2.3 | 2 | Verified | Tests, `run_tests.py` and dev tools excluded from the image (`.dockerignore`); testing reset needs `--testing` | | |
 | 15.2.4 | 3 | Verified | Python from PyPI only, `--require-hashes` (`Dockerfile`, enforced by `scripts/dependency_gate.py`); npm from `registry.npmjs.org` with lockfile integrity; Actions pinned by SHA (`tests/test_workflow_supply_chain.py`). PRKS publishes no package, so no internal name to confuse |  |  |
-| 15.2.5 | 3 | Partial | Native parsers in restricted children (TB10); outbound fetches through one pinned client; restore DDL only through two owner functions (#1789) | **Adopt:** Legacy `innerHTML` sinks (1.1.2) and oEmbed (1.3.6) | #1780, #1788 |
+| 15.2.5 | 3 | Partial | Native parsers in restricted children (TB10); restore DDL only through two owner functions (#1789). Outbound: metadata lookup refuses redirects and bounds body and time; remote images use a pinned public-unicast address. oEmbed uses its own client that follows redirects with no body bound (T-OUT-3) | **Adopt:** legacy `innerHTML` sinks (1.1.2); oEmbed under one shared outbound policy (1.3.6, #1788) | #1780, #1788 |
 | 15.3.1 | 1 | Verified (review) | Typed response DTOs; secrets never serialized | | |
 | 15.3.2 | 2 | Partial | Lookups and portrait fetches refuse redirects | oEmbed follows redirects | #1788 |
 | 15.3.3 | 2 | Verified (review) | Request DTOs and `*_rules.py` name the fields each action may set; 239 contract schemas set `additionalProperties: false` | | |
@@ -609,7 +619,7 @@ then, the row stays Partial or Missing. An accepted exception is recorded as
 | E12 | 12.3.1 | User-named `http` image URLs are fetched | Public unicast only, pinned address, no redirects, size, type and pixel limits, re-encode; the browser never loads the remote URL |
 | E13 | 5.4.3 | Deployment-specific: a deployment that runs without `PRKS_MALWARE_SCAN=required` and a current clamd (D1 to D3 by default), including `on`, where a failed or skipped scan does not refuse the file. Never covers a deployment that sets `required`. **Accepted 2026-12-11 by the maintainer** (§4.1) | Every parse in a restricted child (TB10); images re-encoded; PDFs served as data with `nosniff`; members are invited, not anonymous; `required` available to any operator |
 | E14 | 1.2.10 | The backup's `db/*.csv` members keep a leading `=`, `+`, `-`, `@`, tab or NUL: restore needs the exact value, and the archive is a restore format, not a spreadsheet export. **Accepted 2026-12-14 by the maintainer** (§4.1) | RFC 4180 quoting by PostgreSQL `COPY`; the archive is an owner download; the backup guide says not to open its CSV files in a spreadsheet; any future CSV or spreadsheet export MUST escape |
-| E15 | 14.2.8 | Stored PDFs keep their metadata: the original file is kept byte for byte for preservation and provenance (#1801). **Accepted 2026-12-14 by the maintainer** (§4.1) | Members already share the file; images are re-encoded without metadata; derived and export copies MAY drop metadata; a member who must hide metadata cleans the file before upload |
+| E15 | 14.2.8 | Stored PDFs keep their metadata: the original file is kept byte for byte for preservation and provenance (#1801). **Accepted 2026-12-14 by the maintainer** (§4.1) | Only Library members read the file; fetched images are re-encoded without metadata (restored image objects are not, row 14.2.8). Retention consent and removal for derived and export copies stay #1801 work (row 14.2.8) |
 
 E13 evaluation. PRKS supports an operator's clamd as an optional scanner
 (`docs/malware-scanning.md`); it does not ship ClamAV. ClamAV needs about
@@ -698,15 +708,19 @@ backup archive's `db/*.csv` files are not escaped for spreadsheets.
 **E15, row 14.2.8** (accepted by the maintainer, 2026-12-14, #1823): stored
 PDF originals keep their metadata.
 
-- Scope: the original PDF as uploaded. Derived and export copies MAY drop
-  metadata (#1801). Images are re-encoded without metadata.
+- Scope: only that the original PDF as uploaded keeps its metadata. E15
+  does not establish consent. The retention policy and uploader consent for
+  originals, and the metadata-removal choice for derived, shared and
+  exported copies, stay Adopt work in #1801 with regression tests
+  (row 14.2.8).
 - Justification: the original is kept byte for byte for preservation and
   provenance; removing metadata changes the file and its hash.
-- Compensating controls: only members of the Library can read the file; the
-  uploader chose to share it.
+- Compensating controls: only members of the Library can read the file;
+  fetched images are re-encoded without metadata. Restored image objects
+  keep theirs until #1801 handles them (row 14.2.8).
 - Residual risk: author names, software versions or edit history in the PDF
-  reach the other members. A member who must hide them cleans the file
-  before upload.
+  reach the other members. Until #1801 adds the consent step, an uploader
+  is not told this at upload time.
 
 ## 5. Remaining work, ranked
 
@@ -740,6 +754,7 @@ implementation work.
 | 3 | Owner-only performance diagnostics; config parse that falls back (`PRKS_BACKUP_MAX_UPLOAD_BYTES`) | 13.4.5, 16.5.3 | #1780 | P3 |
 | 4 | Negative test for a CSL file with an entity declaration; prototype-pollution and `eqeqeq` review of legacy JS | 1.5.1, 15.3.5, 15.3.6 | #1780 | P3 |
 | 5 | Index of combined-field validation rules | 2.1.2 | #1780 | P3 |
+| 6 | Type check of every object that restore accepts, with a synthetic restore regression | 5.2.2 | #1780 | P2 |
 
 ### 5.3 Recommended order
 
@@ -785,13 +800,13 @@ criteria with negative tests. Where an owner is already in the order of
 
 | Owner | Rows |
 | --- | --- |
-| #1780 | 1.2.10 (E14), 1.5.3, 3.2.3, 5.2.4, 8.1.3, 8.1.4, 11.1.3, 14.2.6, 15.2.5, 15.4.4 |
+| #1780 | 1.2.10 (E14), 1.5.3, 3.2.3, 4.2.5, 5.2.4, 5.2.6, 8.1.3, 8.1.4, 11.1.3, 11.1.4, 14.2.6, 15.2.5, 15.4.4 |
 | #1782 | 6.5.6, 6.7.1, 6.7.2, 7.5.3 |
 | #1786 | 3.1.1, 3.4.8, 3.5.8, 3.7.5, 4.2.2, 4.2.3, 4.2.4, 11.6.2 (D4), 13.4.7, 14.2.5 |
 | #1787 | 3.4.7, 6.3.5, 6.3.7, 14.2.7, 16.3.2 (L3 condition) |
 | #1788 | 4.2.5, 13.1.2, 13.1.3, 13.2.6, 15.2.5 |
-| #1789 | 13.1.4, 13.3.4 |
-| #1791 | 6.4.6, 8.3.2 (with #1784) |
+| #1789 | 13.3.4 |
+| #1791 | 6.4.6, 8.3.2 (with #1784), 8.3.3 |
 | #1801 | 14.2.8 (E15) |
 
 **Optional** capabilities. None is counted as Verified.
@@ -860,7 +875,9 @@ personal.
   confirmed or changed in the same PR.
 - `tests/test_asvs_matrix.py` fails when a row of ASVS 5.0.0 is missing,
   has the wrong level, an unknown status, a Level 3 row without a
-  disposition, or when §2.4 does not match the rows.
+  disposition, when §2.4 does not match the rows, or when the §5.4 owner
+  tables do not state exactly the open Level 3 rows and conditions with
+  their dispositions and owners.
 
 ## 8. Cross-references (OpenCRE)
 
@@ -880,16 +897,18 @@ holds identifiers and links only, no requirement text.
 | --- | --- | --- |
 | ASVS | 5.0.0, tag `v5.0.0_release`, JSON SHA-256 pinned | The 345 ids and levels |
 | ASVS bridge | `5.0/mappings/mapping_v5.0.0_to_v4.0.3.yml` at the same tag, SHA-256 pinned | The ASVS project's own 5.0.0 to 4.0.3 mapping |
-| OpenCRE | REST API, retrieved 2026-12-14; data CC0-1.0 | **Maps ASVS 4.0.3 only** (277 entries). No 5.0.0 mapping exists there. Only curated links (`Linked To`) are kept; similarity links (`Automatically linked to`) are dropped |
+| OpenCRE | REST API, retrieved 2026-12-14; data CC0-1.0 | **Maps ASVS 4.0.3 only** (277 entries). No 5.0.0 mapping exists there. Only curated links (`Linked To`) are kept, from ASVS to CRE and from CRE to a standard; similarity links (`Automatically linked to`) are dropped |
 | Linked standards | As OpenCRE records them | CWE; WSTG v4.2; OWASP Cheat Sheets (current site); NIST SP 800-63 (section numbers of the 800-63B edition that ASVS 4.0.3 cited, not 800-63B-4); NIST SP 800-53 r5; NIST SSDF; ISO/IEC 27001:2022 Annex A ids; OWASP Proactive Controls 2018 |
 
 So every ASVS 5.0.0 row reaches a CRE only through a 4.0.3 row. Each entry
 keeps the full bridge tag (the YAML parser joins folded lines), each 4.0.3
 predecessor with its own link (`moved`, `split`, `merged`, `covers`,
-`deprecates`), and a relation for the row as a whole: `same` (moved, wording
+`deprecates`) and the CREs reached through that predecessor, the union of
+those CREs, and a relation for the row as a whole: `same` (moved, wording
 only, 24 rows), `modified` (90), `narrower` (split from a 4.0.3 row, 29),
-`broader` (merges or covers 4.0.3 rows, 37), `mixed` (split from one row and
-merges or covers others, 10) and `unmapped` (added in 5.0.0, 155). A
+`broader` (merges or covers 4.0.3 rows, 36), `deprecates` (makes a 4.0.3 row
+obsolete without folding it in, 1), `mixed` (split from one row and merges or
+covers others, 10) and `unmapped` (added in 5.0.0, 155). A
 relation is a lead for the semantic check, never a statement of
 equivalence. 190 of 345
 rows reach at least one CRE; 34 of the 92 Level 3 rows do. An unmapped row
@@ -908,18 +927,21 @@ and need no network.
 | 7.2.4 (session token renewed at sign-in) | `modified` from 4.0.3 3.2.1; CRE 002-630 | Close match. 5.0.0 adds the termination of the current session; the CRE text predates that | WSTG-SESS-03 (session fixation) and CWE-384 match the existing test `tests/pg/test_http_session.py`; no gap |
 | 8.2.2 (data-specific access) | `broader` (4.0.3 4.2.1 and 13.1.4); CREs 304-667, 664-080 | Partial. 304-667 (IDOR) fits; 664-080 also links the SSRF cheat sheet, which is not about this row | WSTG-ATHZ-04 and CWE-639 match the cross-Library tests; the SSRF link is noise |
 | 15.4.2 (atomic check and use) | `narrower` (split from 4.0.3 11.1.6); CRE 134-412 | Narrower. The CRE covers race conditions in sensitive functions; the row also covers file checks | CWE-367 (TOCTOU) names the file-publish case; `restricted_process` already opens with `O_NOFOLLOW` and `fstat` |
-| 5.2.2 (file type check) | `modified` from 4.0.3 12.2.1; CRE 175-235 | Partial. The 4.0.3 row checked content only; 5.0.0 adds the extension match and, at L2, every accepted file. The CRE also links the third-party JavaScript cheat sheet, unrelated | File Upload Cheat Sheet and CWE-434 match the PDF, image and archive checks; no new gap |
+| 5.2.2 (file type check) | `modified` from 4.0.3 12.2.1; CRE 175-235 | Partial. The 4.0.3 row checked content only; 5.0.0 adds the extension match and, at L2, every accepted file. The CRE also links the third-party JavaScript cheat sheet, unrelated | File Upload Cheat Sheet and CWE-434 match the upload and fetch checks. Gap found: restore accepts PDF and image objects with no type check. Row set to Partial, owner #1780 |
 
-Result: the crosswalk found no new gap in these four. Its value is the
+Result: the crosswalk found one gap in these four: 5.2.2 did not cover
+objects that restore accepts. Its value is the review prompt and the
 test vocabulary (WSTG ids, CWE classes) for focused negative tests. Its
 limits: one in two 5.0.0 rows has no mapping, and links can be broader than
 the row. No other mapped standard was taken as satisfied.
 
 ### 8.3 Optional report
 
-`python scripts/asvs_report.py [--standard WSTG] [--open]` prints status by
-level, open rows by owner and disposition, and, for one linked standard,
-which references reach open rows. It reads this file and the crosswalk,
+`python scripts/asvs_report.py [--standard WSTG] [--open] [--trace ROW]`
+prints status by level, open rows by owner and disposition, open L3
+conditions with their own owner, and, for one linked standard, which
+references reach open rows. `--trace` shows, for one row, which 4.0.3 row
+and CRE bring each reference. It reads this file and the crosswalk,
 keeps no data of its own, runs offline and is no CI gate (#651). A
 reference counts as covered only through the status of the rows that link
 it. OpenCRE data has some odd ids (such as `WSTG-BUSL-$$`); the report

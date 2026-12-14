@@ -33,7 +33,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-1.5.4",
    "relation": "modified",
    "asvs_4_0_3": {
-    "1.5.4": "moved"
+    "1.5.4": {
+     "link": "moved",
+     "cre": [
+      "806-367"
+     ]
+    }
    },
    "cre": [
     "806-367"
@@ -44,7 +49,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-5.3.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "5.3.1": "moved"
+    "5.3.1": {
+     "link": "moved",
+     "cre": [
+      "620-101"
+     ]
+    }
    },
    "cre": [
     "620-101"
@@ -55,7 +65,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-5.3.1",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "5.3.1": "split"
+    "5.3.1": {
+     "link": "split",
+     "cre": [
+      "620-101"
+     ]
+    }
    },
    "cre": [
     "620-101"
@@ -66,8 +81,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-5.3.3, COVERS v4.0.3-5.3.6",
    "relation": "broader",
    "asvs_4_0_3": {
-    "5.3.3": "moved",
-    "5.3.6": "covers"
+    "5.3.3": {
+     "link": "moved",
+     "cre": [
+      "366-835"
+     ]
+    },
+    "5.3.6": {
+     "link": "covers",
+     "cre": [
+      "607-671"
+     ]
+    }
    },
    "cre": [
     "366-835",
@@ -79,8 +104,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-5.3.4, COVERS v4.0.3-5.3.5",
    "relation": "broader",
    "asvs_4_0_3": {
-    "5.3.4": "moved",
-    "5.3.5": "covers"
+    "5.3.4": {
+     "link": "moved",
+     "cre": [
+      "732-873"
+     ]
+    },
+    "5.3.5": {
+     "link": "covers",
+     "cre": [
+      "064-808"
+     ]
+    }
    },
    "cre": [
     "064-808",
@@ -92,8 +127,18 @@
    "bridge": "MOVED FROM v4.0.3-5.3.8, COVERS v4.0.3-12.3.5",
    "relation": "broader",
    "asvs_4_0_3": {
-    "5.3.8": "moved",
-    "12.3.5": "covers"
+    "5.3.8": {
+     "link": "moved",
+     "cre": [
+      "857-718"
+     ]
+    },
+    "12.3.5": {
+     "link": "covers",
+     "cre": [
+      "683-722"
+     ]
+    }
    },
    "cre": [
     "683-722",
@@ -105,7 +150,12 @@
    "bridge": "MOVED FROM v4.0.3-5.3.7",
    "relation": "same",
    "asvs_4_0_3": {
-    "5.3.7": "moved"
+    "5.3.7": {
+     "link": "moved",
+     "cre": [
+      "531-558"
+     ]
+    }
    },
    "cre": [
     "531-558"
@@ -116,7 +166,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-5.3.10",
    "relation": "modified",
    "asvs_4_0_3": {
-    "5.3.10": "moved"
+    "5.3.10": {
+     "link": "moved",
+     "cre": [
+      "134-207"
+     ]
+    }
    },
    "cre": [
     "134-207"
@@ -148,7 +203,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-5.2.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "5.2.1": "moved"
+    "5.2.1": {
+     "link": "moved",
+     "cre": [
+      "542-445"
+     ]
+    }
    },
    "cre": [
     "542-445"
@@ -159,8 +219,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-5.2.4, COVERS v4.0.3-5.5.4",
    "relation": "broader",
    "asvs_4_0_3": {
-    "5.2.4": "moved",
-    "5.5.4": "covers"
+    "5.2.4": {
+     "link": "moved",
+     "cre": [
+      "317-743"
+     ]
+    },
+    "5.5.4": {
+     "link": "covers",
+     "cre": [
+      "387-848"
+     ]
+    }
    },
    "cre": [
     "317-743",
@@ -172,7 +242,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-5.2.2",
    "relation": "modified",
    "asvs_4_0_3": {
-    "5.2.2": "moved"
+    "5.2.2": {
+     "link": "moved",
+     "cre": [
+      "538-446"
+     ]
+    }
    },
    "cre": [
     "538-446"
@@ -183,7 +258,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-5.2.7",
    "relation": "modified",
    "asvs_4_0_3": {
-    "5.2.7": "moved"
+    "5.2.7": {
+     "link": "moved",
+     "cre": [
+      "145-310"
+     ]
+    }
    },
    "cre": [
     "145-310"
@@ -194,7 +274,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-5.2.8",
    "relation": "modified",
    "asvs_4_0_3": {
-    "5.2.8": "moved"
+    "5.2.8": {
+     "link": "moved",
+     "cre": [
+      "646-462"
+     ]
+    }
    },
    "cre": [
     "646-462"
@@ -205,7 +290,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-5.2.6",
    "relation": "modified",
    "asvs_4_0_3": {
-    "5.2.6": "moved"
+    "5.2.6": {
+     "link": "moved",
+     "cre": [
+      "657-084"
+     ]
+    }
    },
    "cre": [
     "657-084"
@@ -216,7 +306,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-5.2.5",
    "relation": "modified",
    "asvs_4_0_3": {
-    "5.2.5": "moved"
+    "5.2.5": {
+     "link": "moved",
+     "cre": [
+      "422-005"
+     ]
+    }
    },
    "cre": [
     "422-005"
@@ -241,7 +336,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-5.4.2",
    "relation": "modified",
    "asvs_4_0_3": {
-    "5.4.2": "moved"
+    "5.4.2": {
+     "link": "moved",
+     "cre": [
+      "824-732"
+     ]
+    }
    },
    "cre": [
     "824-732"
@@ -252,7 +352,12 @@
    "bridge": "MOVED FROM v4.0.3-5.2.3",
    "relation": "same",
    "asvs_4_0_3": {
-    "5.2.3": "moved"
+    "5.2.3": {
+     "link": "moved",
+     "cre": [
+      "881-434"
+     ]
+    }
    },
    "cre": [
     "881-434"
@@ -270,7 +375,12 @@
    "bridge": "MOVED FROM v4.0.3-5.4.1",
    "relation": "same",
    "asvs_4_0_3": {
-    "5.4.1": "moved"
+    "5.4.1": {
+     "link": "moved",
+     "cre": [
+      "831-570"
+     ]
+    }
    },
    "cre": [
     "831-570"
@@ -281,7 +391,12 @@
    "bridge": "MOVED FROM v4.0.3-5.4.3",
    "relation": "same",
    "asvs_4_0_3": {
-    "5.4.3": "moved"
+    "5.4.3": {
+     "link": "moved",
+     "cre": [
+      "482-771"
+     ]
+    }
    },
    "cre": [
     "482-771"
@@ -299,7 +414,12 @@
    "bridge": "GRAMMAR, MOVED FROM v4.0.3-5.5.2",
    "relation": "same",
    "asvs_4_0_3": {
-    "5.5.2": "moved"
+    "5.5.2": {
+     "link": "moved",
+     "cre": [
+      "764-507"
+     ]
+    }
    },
    "cre": [
     "764-507"
@@ -310,8 +430,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-5.5.3, MERGED FROM v4.0.3-1.5.2",
    "relation": "broader",
    "asvs_4_0_3": {
-    "5.5.3": "moved",
-    "1.5.2": "merged"
+    "5.5.3": {
+     "link": "moved",
+     "cre": [
+      "831-563"
+     ]
+    },
+    "1.5.2": {
+     "link": "merged",
+     "cre": [
+      "736-554"
+     ]
+    }
    },
    "cre": [
     "736-554",
@@ -323,7 +453,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-13.1.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "13.1.1": "moved"
+    "13.1.1": {
+     "link": "moved",
+     "cre": [
+      "061-186"
+     ]
+    }
    },
    "cre": [
     "061-186"
@@ -334,7 +469,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-1.5.1",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "1.5.1": "split"
+    "1.5.1": {
+     "link": "split",
+     "cre": [
+      "782-234"
+     ]
+    }
    },
    "cre": [
     "782-234"
@@ -345,7 +485,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-1.5.1",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "1.5.1": "split"
+    "1.5.1": {
+     "link": "split",
+     "cre": [
+      "782-234"
+     ]
+    }
    },
    "cre": [
     "782-234"
@@ -363,11 +508,36 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-5.1.3, SPLIT FROM v4.0.3-5.1.4, MERGED FROM v4.0.3-11.1.5, COVERS v4.0.3-13.2.2, v4.0.3-13.3.1",
    "relation": "mixed",
    "asvs_4_0_3": {
-    "5.1.3": "moved",
-    "5.1.4": "split",
-    "11.1.5": "merged",
-    "13.2.2": "covers",
-    "13.3.1": "covers"
+    "5.1.3": {
+     "link": "moved",
+     "cre": [
+      "031-447"
+     ]
+    },
+    "5.1.4": {
+     "link": "split",
+     "cre": [
+      "653-242"
+     ]
+    },
+    "11.1.5": {
+     "link": "merged",
+     "cre": [
+      "660-867"
+     ]
+    },
+    "13.2.2": {
+     "link": "covers",
+     "cre": [
+      "146-706"
+     ]
+    },
+    "13.3.1": {
+     "link": "covers",
+     "cre": [
+      "611-051"
+     ]
+    }
    },
    "cre": [
     "031-447",
@@ -382,7 +552,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-1.5.3",
    "relation": "modified",
    "asvs_4_0_3": {
-    "1.5.3": "moved"
+    "1.5.3": {
+     "link": "moved",
+     "cre": [
+      "848-711"
+     ]
+    }
    },
    "cre": [
     "848-711"
@@ -393,7 +568,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-5.1.4",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "5.1.4": "split"
+    "5.1.4": {
+     "link": "split",
+     "cre": [
+      "653-242"
+     ]
+    }
    },
    "cre": [
     "653-242"
@@ -404,7 +584,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-11.1.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "11.1.1": "moved"
+    "11.1.1": {
+     "link": "moved",
+     "cre": [
+      "534-605"
+     ]
+    }
    },
    "cre": [
     "534-605"
@@ -415,7 +600,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-11.1.3",
    "relation": "modified",
    "asvs_4_0_3": {
-    "11.1.3": "moved"
+    "11.1.3": {
+     "link": "moved",
+     "cre": [
+      "746-705"
+     ]
+    }
    },
    "cre": [
     "746-705"
@@ -433,7 +623,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-11.1.6",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "11.1.6": "split"
+    "11.1.6": {
+     "link": "split",
+     "cre": [
+      "134-412"
+     ]
+    }
    },
    "cre": [
     "134-412"
@@ -451,7 +646,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-11.1.4",
    "relation": "modified",
    "asvs_4_0_3": {
-    "11.1.4": "moved"
+    "11.1.4": {
+     "link": "moved",
+     "cre": [
+      "630-573"
+     ]
+    }
    },
    "cre": [
     "630-573"
@@ -462,7 +662,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-11.1.2",
    "relation": "modified",
    "asvs_4_0_3": {
-    "11.1.2": "moved"
+    "11.1.2": {
+     "link": "moved",
+     "cre": [
+      "456-535"
+     ]
+    }
    },
    "cre": [
     "456-535"
@@ -480,9 +685,24 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-12.5.2, MERGED FROM v4.0.3-1.12.2, v4.0.3-14.4.2",
    "relation": "broader",
    "asvs_4_0_3": {
-    "12.5.2": "moved",
-    "1.12.2": "merged",
-    "14.4.2": "merged"
+    "12.5.2": {
+     "link": "moved",
+     "cre": [
+      "545-243"
+     ]
+    },
+    "1.12.2": {
+     "link": "merged",
+     "cre": [
+      "384-344"
+     ]
+    },
+    "14.4.2": {
+     "link": "merged",
+     "cre": [
+      "736-237"
+     ]
+    }
    },
    "cre": [
     "384-344",
@@ -495,7 +715,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-5.3.3",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "5.3.3": "split"
+    "5.3.3": {
+     "link": "split",
+     "cre": [
+      "366-835"
+     ]
+    }
    },
    "cre": [
     "366-835"
@@ -513,7 +738,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-3.4.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "3.4.1": "moved"
+    "3.4.1": {
+     "link": "moved",
+     "cre": [
+      "688-081"
+     ]
+    }
    },
    "cre": [
     "688-081"
@@ -524,7 +754,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-3.4.3",
    "relation": "modified",
    "asvs_4_0_3": {
-    "3.4.3": "moved"
+    "3.4.3": {
+     "link": "moved",
+     "cre": [
+      "342-055"
+     ]
+    }
    },
    "cre": [
     "342-055"
@@ -535,7 +770,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-3.4.4",
    "relation": "modified",
    "asvs_4_0_3": {
-    "3.4.4": "moved"
+    "3.4.4": {
+     "link": "moved",
+     "cre": [
+      "232-034"
+     ]
+    }
    },
    "cre": [
     "232-034"
@@ -546,7 +786,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-3.4.2",
    "relation": "modified",
    "asvs_4_0_3": {
-    "3.4.2": "moved"
+    "3.4.2": {
+     "link": "moved",
+     "cre": [
+      "804-220"
+     ]
+    }
    },
    "cre": [
     "804-220"
@@ -564,7 +809,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-14.4.5",
    "relation": "modified",
    "asvs_4_0_3": {
-    "14.4.5": "moved"
+    "14.4.5": {
+     "link": "moved",
+     "cre": [
+      "036-147"
+     ]
+    }
    },
    "cre": [
     "036-147"
@@ -575,7 +825,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-14.5.3",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "14.5.3": "split"
+    "14.5.3": {
+     "link": "split",
+     "cre": [
+      "316-272"
+     ]
+    }
    },
    "cre": [
     "316-272"
@@ -586,7 +841,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-14.4.3",
    "relation": "modified",
    "asvs_4_0_3": {
-    "14.4.3": "moved"
+    "14.4.3": {
+     "link": "moved",
+     "cre": [
+      "257-668"
+     ]
+    }
    },
    "cre": [
     "257-668"
@@ -597,7 +857,12 @@
    "bridge": "GRAMMAR, MOVED FROM v4.0.3-14.4.4",
    "relation": "same",
    "asvs_4_0_3": {
-    "14.4.4": "moved"
+    "14.4.4": {
+     "link": "moved",
+     "cre": [
+      "065-388"
+     ]
+    }
    },
    "cre": [
     "065-388"
@@ -608,7 +873,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-14.4.6",
    "relation": "modified",
    "asvs_4_0_3": {
-    "14.4.6": "moved"
+    "14.4.6": {
+     "link": "moved",
+     "cre": [
+      "268-100"
+     ]
+    }
    },
    "cre": [
     "268-100"
@@ -619,7 +889,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-14.4.7",
    "relation": "modified",
    "asvs_4_0_3": {
-    "14.4.7": "moved"
+    "14.4.7": {
+     "link": "moved",
+     "cre": [
+      "480-071"
+     ]
+    }
    },
    "cre": [
     "480-071"
@@ -644,8 +919,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-4.2.2, COVERS v4.0.3-13.2.3",
    "relation": "broader",
    "asvs_4_0_3": {
-    "4.2.2": "moved",
-    "13.2.3": "covers"
+    "4.2.2": {
+     "link": "moved",
+     "cre": [
+      "060-472"
+     ]
+    },
+    "13.2.3": {
+     "link": "covers",
+     "cre": [
+      "464-084"
+     ]
+    }
    },
    "cre": [
     "060-472",
@@ -657,9 +942,24 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-13.2.5, SPLIT FROM v4.0.3-14.5.3, COVERS v4.0.3-13.2.3",
    "relation": "mixed",
    "asvs_4_0_3": {
-    "13.2.5": "moved",
-    "14.5.3": "split",
-    "13.2.3": "covers"
+    "13.2.5": {
+     "link": "moved",
+     "cre": [
+      "543-512"
+     ]
+    },
+    "14.5.3": {
+     "link": "split",
+     "cre": [
+      "316-272"
+     ]
+    },
+    "13.2.3": {
+     "link": "covers",
+     "cre": [
+      "464-084"
+     ]
+    }
    },
    "cre": [
     "316-272",
@@ -672,7 +972,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-13.2.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "13.2.1": "moved"
+    "13.2.1": {
+     "link": "moved",
+     "cre": [
+      "532-878"
+     ]
+    }
    },
    "cre": [
     "532-878"
@@ -681,9 +986,14 @@
   "3.5.4": {
    "level": 2,
    "bridge": "ADDED, DEPRECATES v4.0.3-3.4.5",
-   "relation": "broader",
+   "relation": "deprecates",
    "asvs_4_0_3": {
-    "3.4.5": "deprecates"
+    "3.4.5": {
+     "link": "deprecates",
+     "cre": [
+      "705-182"
+     ]
+    }
    },
    "cre": [
     "705-182"
@@ -722,7 +1032,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-14.2.3",
    "relation": "modified",
    "asvs_4_0_3": {
-    "14.2.3": "moved"
+    "14.2.3": {
+     "link": "moved",
+     "cre": [
+      "577-260"
+     ]
+    }
    },
    "cre": [
     "577-260"
@@ -733,7 +1048,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-1.14.6",
    "relation": "modified",
    "asvs_4_0_3": {
-    "1.14.6": "moved"
+    "1.14.6": {
+     "link": "moved",
+     "cre": [
+      "673-475"
+     ]
+    }
    },
    "cre": [
     "673-475"
@@ -744,7 +1064,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-5.1.5",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "5.1.5": "split"
+    "5.1.5": {
+     "link": "split",
+     "cre": [
+      "232-217"
+     ]
+    }
    },
    "cre": [
     "232-217"
@@ -755,7 +1080,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-5.1.5",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "5.1.5": "split"
+    "5.1.5": {
+     "link": "split",
+     "cre": [
+      "232-217"
+     ]
+    }
    },
    "cre": [
     "232-217"
@@ -780,8 +1110,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-14.4.1, COVERS v4.0.3-5.3.2",
    "relation": "broader",
    "asvs_4_0_3": {
-    "14.4.1": "moved",
-    "5.3.2": "covers"
+    "14.4.1": {
+     "link": "moved",
+     "cre": [
+      "036-725"
+     ]
+    },
+    "5.3.2": {
+     "link": "covers",
+     "cre": [
+      "533-516"
+     ]
+    }
    },
    "cre": [
     "036-725",
@@ -807,7 +1147,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-14.5.1",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "14.5.1": "split"
+    "14.5.1": {
+     "link": "split",
+     "cre": [
+      "483-715"
+     ]
+    }
    },
    "cre": [
     "483-715"
@@ -818,8 +1163,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-13.2.6, COVERS v4.0.3-13.3.2",
    "relation": "broader",
    "asvs_4_0_3": {
-    "13.2.6": "moved",
-    "13.3.2": "covers"
+    "13.2.6": {
+     "link": "moved",
+     "cre": [
+      "426-842"
+     ]
+    },
+    "13.3.2": {
+     "link": "covers",
+     "cre": [
+      "456-636"
+     ]
+    }
    },
    "cre": [
     "426-842",
@@ -866,7 +1221,12 @@
    "bridge": "GRAMMAR, MOVED FROM v4.0.3-13.4.1",
    "relation": "same",
    "asvs_4_0_3": {
-    "13.4.1": "moved"
+    "13.4.1": {
+     "link": "moved",
+     "cre": [
+      "268-088"
+     ]
+    }
    },
    "cre": [
     "268-088"
@@ -919,7 +1279,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-12.1.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "12.1.1": "moved"
+    "12.1.1": {
+     "link": "moved",
+     "cre": [
+      "660-052"
+     ]
+    }
    },
    "cre": [
     "660-052"
@@ -930,7 +1295,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-12.2.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "12.2.1": "moved"
+    "12.2.1": {
+     "link": "moved",
+     "cre": [
+      "175-235"
+     ]
+    }
    },
    "cre": [
     "175-235"
@@ -941,7 +1311,12 @@
    "bridge": "GRAMMAR, MOVED FROM v4.0.3-12.1.2",
    "relation": "same",
    "asvs_4_0_3": {
-    "12.1.2": "moved"
+    "12.1.2": {
+     "link": "moved",
+     "cre": [
+      "163-518"
+     ]
+    }
    },
    "cre": [
     "163-518"
@@ -952,7 +1327,12 @@
    "bridge": "GRAMMAR, MOVED FROM v4.0.3-12.1.3",
    "relation": "same",
    "asvs_4_0_3": {
-    "12.1.3": "moved"
+    "12.1.3": {
+     "link": "moved",
+     "cre": [
+      "463-820"
+     ]
+    }
    },
    "cre": [
     "463-820"
@@ -977,7 +1357,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-12.4.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "12.4.1": "moved"
+    "12.4.1": {
+     "link": "moved",
+     "cre": [
+      "307-111"
+     ]
+    }
    },
    "cre": [
     "307-111"
@@ -988,10 +1373,30 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-12.3.1, MERGED FROM v4.0.3-12.3.2, v4.0.3-12.3.3, v4.0.3-5.3.9",
    "relation": "broader",
    "asvs_4_0_3": {
-    "12.3.1": "moved",
-    "12.3.2": "merged",
-    "12.3.3": "merged",
-    "5.3.9": "merged"
+    "12.3.1": {
+     "link": "moved",
+     "cre": [
+      "675-168"
+     ]
+    },
+    "12.3.2": {
+     "link": "merged",
+     "cre": [
+      "737-086"
+     ]
+    },
+    "12.3.3": {
+     "link": "merged",
+     "cre": [
+      "742-056"
+     ]
+    },
+    "5.3.9": {
+     "link": "merged",
+     "cre": [
+      "547-283"
+     ]
+    }
    },
    "cre": [
     "547-283",
@@ -1012,7 +1417,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-12.3.4",
    "relation": "modified",
    "asvs_4_0_3": {
-    "12.3.4": "moved"
+    "12.3.4": {
+     "link": "moved",
+     "cre": [
+      "421-513"
+     ]
+    }
    },
    "cre": [
     "421-513"
@@ -1030,7 +1440,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-12.4.2",
    "relation": "modified",
    "asvs_4_0_3": {
-    "12.4.2": "moved"
+    "12.4.2": {
+     "link": "moved",
+     "cre": [
+      "112-273"
+     ]
+    }
    },
    "cre": [
     "112-273"
@@ -1041,7 +1456,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-2.2.1",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "2.2.1": "split"
+    "2.2.1": {
+     "link": "split",
+     "cre": [
+      "802-056"
+     ]
+    }
    },
    "cre": [
     "802-056"
@@ -1059,8 +1479,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-1.2.4, COVERS v4.0.3-1.2.3",
    "relation": "broader",
    "asvs_4_0_3": {
-    "1.2.4": "moved",
-    "1.2.3": "covers"
+    "1.2.4": {
+     "link": "moved",
+     "cre": [
+      "576-042"
+     ]
+    },
+    "1.2.3": {
+     "link": "covers",
+     "cre": [
+      "113-133"
+     ]
+    }
    },
    "cre": [
     "113-133",
@@ -1072,7 +1502,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.1.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "2.1.1": "moved"
+    "2.1.1": {
+     "link": "moved",
+     "cre": [
+      "027-555"
+     ]
+    }
    },
    "cre": [
     "027-555"
@@ -1083,7 +1518,12 @@
    "bridge": "GRAMMAR, MOVED FROM v4.0.3-2.1.5",
    "relation": "same",
    "asvs_4_0_3": {
-    "2.1.5": "moved"
+    "2.1.5": {
+     "link": "moved",
+     "cre": [
+      "751-176"
+     ]
+    }
    },
    "cre": [
     "751-176"
@@ -1094,7 +1534,12 @@
    "bridge": "MOVED FROM v4.0.3-2.1.6",
    "relation": "same",
    "asvs_4_0_3": {
-    "2.1.6": "moved"
+    "2.1.6": {
+     "link": "moved",
+     "cre": [
+      "327-505"
+     ]
+    }
    },
    "cre": [
     "327-505"
@@ -1105,7 +1550,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.1.7",
    "relation": "modified",
    "asvs_4_0_3": {
-    "2.1.7": "moved"
+    "2.1.7": {
+     "link": "moved",
+     "cre": [
+      "576-651"
+     ]
+    }
    },
    "cre": [
     "576-651"
@@ -1116,7 +1566,12 @@
    "bridge": "GRAMMAR, MOVED FROM v4.0.3-2.1.9",
    "relation": "same",
    "asvs_4_0_3": {
-    "2.1.9": "moved"
+    "2.1.9": {
+     "link": "moved",
+     "cre": [
+      "807-565"
+     ]
+    }
    },
    "cre": [
     "807-565"
@@ -1127,7 +1582,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.1.12",
    "relation": "modified",
    "asvs_4_0_3": {
-    "2.1.12": "moved"
+    "2.1.12": {
+     "link": "moved",
+     "cre": [
+      "487-305"
+     ]
+    }
    },
    "cre": [
     "487-305"
@@ -1138,7 +1598,12 @@
    "bridge": "MOVED FROM v4.0.3-2.1.11",
    "relation": "same",
    "asvs_4_0_3": {
-    "2.1.11": "moved"
+    "2.1.11": {
+     "link": "moved",
+     "cre": [
+      "630-577"
+     ]
+    }
    },
    "cre": [
     "630-577"
@@ -1149,7 +1614,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.1.3",
    "relation": "modified",
    "asvs_4_0_3": {
-    "2.1.3": "moved"
+    "2.1.3": {
+     "link": "moved",
+     "cre": [
+      "715-681"
+     ]
+    }
    },
    "cre": [
     "715-681"
@@ -1160,7 +1630,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.1.2",
    "relation": "modified",
    "asvs_4_0_3": {
-    "2.1.2": "moved"
+    "2.1.2": {
+     "link": "moved",
+     "cre": [
+      "158-874"
+     ]
+    }
    },
    "cre": [
     "158-874"
@@ -1171,7 +1646,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.1.10",
    "relation": "modified",
    "asvs_4_0_3": {
-    "2.1.10": "moved"
+    "2.1.10": {
+     "link": "moved",
+     "cre": [
+      "338-370"
+     ]
+    }
    },
    "cre": [
     "338-370"
@@ -1189,7 +1669,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-2.1.7",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "2.1.7": "split"
+    "2.1.7": {
+     "link": "split",
+     "cre": [
+      "576-651"
+     ]
+    }
    },
    "cre": [
     "576-651"
@@ -1200,7 +1685,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.2.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "2.2.1": "moved"
+    "2.2.1": {
+     "link": "moved",
+     "cre": [
+      "802-056"
+     ]
+    }
    },
    "cre": [
     "802-056"
@@ -1211,7 +1701,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.5.4",
    "relation": "modified",
    "asvs_4_0_3": {
-    "2.5.4": "moved"
+    "2.5.4": {
+     "link": "moved",
+     "cre": [
+      "623-347"
+     ]
+    }
    },
    "cre": [
     "623-347"
@@ -1222,9 +1717,24 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.2.4, MERGED FROM v4.0.3-2.2.7, v4.0.3-2.3.2",
    "relation": "broader",
    "asvs_4_0_3": {
-    "2.2.4": "moved",
-    "2.2.7": "merged",
-    "2.3.2": "merged"
+    "2.2.4": {
+     "link": "moved",
+     "cre": [
+      "333-858"
+     ]
+    },
+    "2.2.7": {
+     "link": "merged",
+     "cre": [
+      "525-361"
+     ]
+    },
+    "2.3.2": {
+     "link": "merged",
+     "cre": [
+      "553-413"
+     ]
+    }
    },
    "cre": [
     "333-858",
@@ -1237,7 +1747,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-1.2.4",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "1.2.4": "split"
+    "1.2.4": {
+     "link": "split",
+     "cre": [
+      "576-042"
+     ]
+    }
    },
    "cre": [
     "576-042"
@@ -1248,7 +1763,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-2.2.3",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "2.2.3": "split"
+    "2.2.3": {
+     "link": "split",
+     "cre": [
+      "808-425"
+     ]
+    }
    },
    "cre": [
     "808-425"
@@ -1259,7 +1779,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.2.2",
    "relation": "modified",
    "asvs_4_0_3": {
-    "2.2.2": "moved"
+    "2.2.2": {
+     "link": "moved",
+     "cre": [
+      "354-752"
+     ]
+    }
    },
    "cre": [
     "354-752"
@@ -1270,8 +1795,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.2.3, COVERS v4.0.3-2.5.5",
    "relation": "broader",
    "asvs_4_0_3": {
-    "2.2.3": "moved",
-    "2.5.5": "covers"
+    "2.2.3": {
+     "link": "moved",
+     "cre": [
+      "808-425"
+     ]
+    },
+    "2.5.5": {
+     "link": "covers",
+     "cre": [
+      "235-658"
+     ]
+    }
    },
    "cre": [
     "235-658",
@@ -1290,7 +1825,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.3.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "2.3.1": "moved"
+    "2.3.1": {
+     "link": "moved",
+     "cre": [
+      "622-835"
+     ]
+    }
    },
    "cre": [
     "622-835"
@@ -1301,7 +1841,12 @@
    "bridge": "GRAMMAR, MOVED FROM v4.0.3-2.5.2",
    "relation": "same",
    "asvs_4_0_3": {
-    "2.5.2": "moved"
+    "2.5.2": {
+     "link": "moved",
+     "cre": [
+      "772-358"
+     ]
+    }
    },
    "cre": [
     "772-358"
@@ -1312,7 +1857,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.5.6",
    "relation": "modified",
    "asvs_4_0_3": {
-    "2.5.6": "moved"
+    "2.5.6": {
+     "link": "moved",
+     "cre": [
+      "581-525"
+     ]
+    }
    },
    "cre": [
     "581-525"
@@ -1323,7 +1873,12 @@
    "bridge": "GRAMMAR, MOVED FROM v4.0.3-2.5.7",
    "relation": "same",
    "asvs_4_0_3": {
-    "2.5.7": "moved"
+    "2.5.7": {
+     "link": "moved",
+     "cre": [
+      "358-860"
+     ]
+    }
    },
    "cre": [
     "358-860"
@@ -1334,7 +1889,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.3.3",
    "relation": "modified",
    "asvs_4_0_3": {
-    "2.3.3": "moved"
+    "2.3.3": {
+     "link": "moved",
+     "cre": [
+      "138-448"
+     ]
+    }
    },
    "cre": [
     "138-448"
@@ -1352,10 +1912,30 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.6.1, MERGED FROM v4.0.3-2.8.4, SPLIT FROM v4.0.3-2.7.3, COVERS v4.0.3-2.2.6",
    "relation": "mixed",
    "asvs_4_0_3": {
-    "2.6.1": "moved",
-    "2.8.4": "merged",
-    "2.7.3": "split",
-    "2.2.6": "covers"
+    "2.6.1": {
+     "link": "moved",
+     "cre": [
+      "101-217"
+     ]
+    },
+    "2.8.4": {
+     "link": "merged",
+     "cre": [
+      "404-126"
+     ]
+    },
+    "2.7.3": {
+     "link": "split",
+     "cre": [
+      "168-186"
+     ]
+    },
+    "2.2.6": {
+     "link": "covers",
+     "cre": [
+      "524-446"
+     ]
+    }
    },
    "cre": [
     "101-217",
@@ -1369,7 +1949,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.6.2",
    "relation": "modified",
    "asvs_4_0_3": {
-    "2.6.2": "moved"
+    "2.6.2": {
+     "link": "moved",
+     "cre": [
+      "346-640"
+     ]
+    }
    },
    "cre": [
     "346-640"
@@ -1380,9 +1965,24 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.6.3, MERGED FROM v4.0.3-2.8.3, SPLIT FROM v4.0.3-2.7.6",
    "relation": "mixed",
    "asvs_4_0_3": {
-    "2.6.3": "moved",
-    "2.8.3": "merged",
-    "2.7.6": "split"
+    "2.6.3": {
+     "link": "moved",
+     "cre": [
+      "513-845"
+     ]
+    },
+    "2.8.3": {
+     "link": "merged",
+     "cre": [
+      "841-757"
+     ]
+    },
+    "2.7.6": {
+     "link": "split",
+     "cre": [
+      "206-254"
+     ]
+    }
    },
    "cre": [
     "206-254",
@@ -1395,8 +1995,18 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-2.6.2, v4.0.3-2.7.6",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "2.6.2": "split",
-    "2.7.6": "split"
+    "2.6.2": {
+     "link": "split",
+     "cre": [
+      "346-640"
+     ]
+    },
+    "2.7.6": {
+     "link": "split",
+     "cre": [
+      "206-254"
+     ]
+    }
    },
    "cre": [
     "206-254",
@@ -1408,8 +2018,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.7.2, MERGED FROM v4.0.3-2.8.1",
    "relation": "broader",
    "asvs_4_0_3": {
-    "2.7.2": "moved",
-    "2.8.1": "merged"
+    "2.7.2": {
+     "link": "moved",
+     "cre": [
+      "816-631"
+     ]
+    },
+    "2.8.1": {
+     "link": "merged",
+     "cre": [
+      "681-823"
+     ]
+    }
    },
    "cre": [
     "681-823",
@@ -1421,7 +2041,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.8.6",
    "relation": "modified",
    "asvs_4_0_3": {
-    "2.8.6": "moved"
+    "2.8.6": {
+     "link": "moved",
+     "cre": [
+      "440-361"
+     ]
+    }
    },
    "cre": [
     "440-361"
@@ -1432,7 +2057,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.8.7",
    "relation": "modified",
    "asvs_4_0_3": {
-    "2.8.7": "moved"
+    "2.8.7": {
+     "link": "moved",
+     "cre": [
+      "076-470"
+     ]
+    }
    },
    "cre": [
     "076-470"
@@ -1450,7 +2080,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.7.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "2.7.1": "moved"
+    "2.7.1": {
+     "link": "moved",
+     "cre": [
+      "354-753"
+     ]
+    }
    },
    "cre": [
     "354-753"
@@ -1461,7 +2096,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.7.3",
    "relation": "modified",
    "asvs_4_0_3": {
-    "2.7.3": "moved"
+    "2.7.3": {
+     "link": "moved",
+     "cre": [
+      "168-186"
+     ]
+    }
    },
    "cre": [
     "168-186"
@@ -1486,7 +2126,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.9.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "2.9.1": "moved"
+    "2.9.1": {
+     "link": "moved",
+     "cre": [
+      "783-255"
+     ]
+    }
    },
    "cre": [
     "783-255"
@@ -1497,7 +2142,12 @@
    "bridge": "MOVED FROM v4.0.3-2.9.2",
    "relation": "same",
    "asvs_4_0_3": {
-    "2.9.2": "moved"
+    "2.9.2": {
+     "link": "moved",
+     "cre": [
+      "287-251"
+     ]
+    }
    },
    "cre": [
     "287-251"
@@ -1564,7 +2214,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-3.5.2",
    "relation": "modified",
    "asvs_4_0_3": {
-    "3.5.2": "moved"
+    "3.5.2": {
+     "link": "moved",
+     "cre": [
+      "551-054"
+     ]
+    }
    },
    "cre": [
     "551-054"
@@ -1575,8 +2230,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-3.2.2, MERGED FROM v4.0.3-3.2.4",
    "relation": "broader",
    "asvs_4_0_3": {
-    "3.2.2": "moved",
-    "3.2.4": "merged"
+    "3.2.2": {
+     "link": "moved",
+     "cre": [
+      "704-530"
+     ]
+    },
+    "3.2.4": {
+     "link": "merged",
+     "cre": [
+      "727-043"
+     ]
+    }
    },
    "cre": [
     "704-530",
@@ -1588,7 +2253,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-3.2.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "3.2.1": "moved"
+    "3.2.1": {
+     "link": "moved",
+     "cre": [
+      "002-630"
+     ]
+    }
    },
    "cre": [
     "002-630"
@@ -1599,7 +2269,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-3.3.2",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "3.3.2": "split"
+    "3.3.2": {
+     "link": "split",
+     "cre": [
+      "065-782"
+     ]
+    }
    },
    "cre": [
     "065-782"
@@ -1610,7 +2285,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-3.3.2",
    "relation": "modified",
    "asvs_4_0_3": {
-    "3.3.2": "moved"
+    "3.3.2": {
+     "link": "moved",
+     "cre": [
+      "065-782"
+     ]
+    }
    },
    "cre": [
     "065-782"
@@ -1621,7 +2301,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-3.3.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "3.3.1": "moved"
+    "3.3.1": {
+     "link": "moved",
+     "cre": [
+      "457-165"
+     ]
+    }
    },
    "cre": [
     "457-165"
@@ -1639,7 +2324,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-3.3.3",
    "relation": "modified",
    "asvs_4_0_3": {
-    "3.3.3": "moved"
+    "3.3.3": {
+     "link": "moved",
+     "cre": [
+      "238-346"
+     ]
+    }
    },
    "cre": [
     "238-346"
@@ -1664,7 +2354,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-3.7.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "3.7.1": "moved"
+    "3.7.1": {
+     "link": "moved",
+     "cre": [
+      "582-541"
+     ]
+    }
    },
    "cre": [
     "582-541"
@@ -1675,7 +2370,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-3.3.4",
    "relation": "modified",
    "asvs_4_0_3": {
-    "3.3.4": "moved"
+    "3.3.4": {
+     "link": "moved",
+     "cre": [
+      "673-736"
+     ]
+    }
    },
    "cre": [
     "673-736"
@@ -1686,7 +2386,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-3.7.1",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "3.7.1": "split"
+    "3.7.1": {
+     "link": "split",
+     "cre": [
+      "582-541"
+     ]
+    }
    },
    "cre": [
     "582-541"
@@ -1697,8 +2402,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-3.6.1, MERGED FROM v4.0.3-3.6.2",
    "relation": "broader",
    "asvs_4_0_3": {
-    "3.6.1": "moved",
-    "3.6.2": "merged"
+    "3.6.1": {
+     "link": "moved",
+     "cre": [
+      "618-403"
+     ]
+    },
+    "3.6.2": {
+     "link": "merged",
+     "cre": [
+      "052-821"
+     ]
+    }
    },
    "cre": [
     "052-821",
@@ -1745,8 +2460,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-4.1.3, COVERS v4.0.3-4.1.2",
    "relation": "broader",
    "asvs_4_0_3": {
-    "4.1.3": "moved",
-    "4.1.2": "covers"
+    "4.1.3": {
+     "link": "moved",
+     "cre": [
+      "368-633"
+     ]
+    },
+    "4.1.2": {
+     "link": "covers",
+     "cre": [
+      "524-603"
+     ]
+    }
    },
    "cre": [
     "368-633",
@@ -1758,8 +2483,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-4.2.1, COVERS v4.0.3-13.1.4",
    "relation": "broader",
    "asvs_4_0_3": {
-    "4.2.1": "moved",
-    "13.1.4": "covers"
+    "4.2.1": {
+     "link": "moved",
+     "cre": [
+      "304-667"
+     ]
+    },
+    "13.1.4": {
+     "link": "covers",
+     "cre": [
+      "664-080"
+     ]
+    }
    },
    "cre": [
     "304-667",
@@ -1785,9 +2520,24 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-4.1.1, COVERS v4.0.3-1.4.1, v4.0.3-14.5.2",
    "relation": "broader",
    "asvs_4_0_3": {
-    "4.1.1": "moved",
-    "1.4.1": "covers",
-    "14.5.2": "covers"
+    "4.1.1": {
+     "link": "moved",
+     "cre": [
+      "650-560"
+     ]
+    },
+    "1.4.1": {
+     "link": "covers",
+     "cre": [
+      "640-364"
+     ]
+    },
+    "14.5.2": {
+     "link": "covers",
+     "cre": [
+      "405-411"
+     ]
+    }
    },
    "cre": [
     "405-411",
@@ -1821,7 +2571,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-4.3.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "4.3.1": "moved"
+    "4.3.1": {
+     "link": "moved",
+     "cre": [
+      "201-246"
+     ]
+    }
    },
    "cre": [
     "201-246"
@@ -1832,7 +2587,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-3.5.3",
    "relation": "modified",
    "asvs_4_0_3": {
-    "3.5.3": "moved"
+    "3.5.3": {
+     "link": "moved",
+     "cre": [
+      "483-883"
+     ]
+    }
    },
    "cre": [
     "483-883"
@@ -2011,7 +2771,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-3.5.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "3.5.1": "moved"
+    "3.5.1": {
+     "link": "moved",
+     "cre": [
+      "551-400"
+     ]
+    }
    },
    "cre": [
     "551-400"
@@ -2141,7 +2906,12 @@
    "bridge": "GRAMMAR, MOVED FROM v4.0.3-1.6.1",
    "relation": "same",
    "asvs_4_0_3": {
-    "1.6.1": "moved"
+    "1.6.1": {
+     "link": "moved",
+     "cre": [
+      "287-305"
+     ]
+    }
    },
    "cre": [
     "287-305"
@@ -2152,7 +2922,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-1.6.4",
    "relation": "modified",
    "asvs_4_0_3": {
-    "1.6.4": "moved"
+    "1.6.4": {
+     "link": "moved",
+     "cre": [
+      "232-325"
+     ]
+    }
    },
    "cre": [
     "232-325"
@@ -2177,7 +2952,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-6.2.2",
    "relation": "modified",
    "asvs_4_0_3": {
-    "6.2.2": "moved"
+    "6.2.2": {
+     "link": "moved",
+     "cre": [
+      "742-431"
+     ]
+    }
    },
    "cre": [
     "742-431"
@@ -2188,8 +2968,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-6.2.4, MERGED FROM v4.0.3-1.6.3",
    "relation": "broader",
    "asvs_4_0_3": {
-    "6.2.4": "moved",
-    "1.6.3": "merged"
+    "6.2.4": {
+     "link": "moved",
+     "cre": [
+      "122-287"
+     ]
+    },
+    "1.6.3": {
+     "link": "merged",
+     "cre": [
+      "821-832"
+     ]
+    }
    },
    "cre": [
     "122-287",
@@ -2208,7 +2998,12 @@
    "bridge": "MOVED FROM v4.0.3-6.2.8",
    "relation": "same",
    "asvs_4_0_3": {
-    "6.2.8": "moved"
+    "6.2.8": {
+     "link": "moved",
+     "cre": [
+      "878-880"
+     ]
+    }
    },
    "cre": [
     "878-880"
@@ -2219,7 +3014,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-6.2.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "6.2.1": "moved"
+    "6.2.1": {
+     "link": "moved",
+     "cre": [
+      "036-810"
+     ]
+    }
    },
    "cre": [
     "036-810"
@@ -2230,9 +3030,24 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-6.2.2, v4.0.3-6.2.5, COVERS v4.0.3-6.2.3",
    "relation": "mixed",
    "asvs_4_0_3": {
-    "6.2.2": "split",
-    "6.2.5": "split",
-    "6.2.3": "covers"
+    "6.2.2": {
+     "link": "split",
+     "cre": [
+      "742-431"
+     ]
+    },
+    "6.2.5": {
+     "link": "split",
+     "cre": [
+      "441-132"
+     ]
+    },
+    "6.2.3": {
+     "link": "covers",
+     "cre": [
+      "674-425"
+     ]
+    }
    },
    "cre": [
     "441-132",
@@ -2245,9 +3060,24 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-6.2.2, v4.0.3-6.2.5, COVERS v4.0.3-6.2.3",
    "relation": "mixed",
    "asvs_4_0_3": {
-    "6.2.2": "split",
-    "6.2.5": "split",
-    "6.2.3": "covers"
+    "6.2.2": {
+     "link": "split",
+     "cre": [
+      "742-431"
+     ]
+    },
+    "6.2.5": {
+     "link": "split",
+     "cre": [
+      "441-132"
+     ]
+    },
+    "6.2.3": {
+     "link": "covers",
+     "cre": [
+      "674-425"
+     ]
+    }
    },
    "cre": [
     "441-132",
@@ -2260,8 +3090,18 @@
    "bridge": "MODIFIED, SPLIT FROM v4.0.3-6.2.2, MOVED FROM v4.0.3-6.2.7",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "6.2.2": "split",
-    "6.2.7": "moved"
+    "6.2.2": {
+     "link": "split",
+     "cre": [
+      "742-431"
+     ]
+    },
+    "6.2.7": {
+     "link": "moved",
+     "cre": [
+      "786-224"
+     ]
+    }
    },
    "cre": [
     "742-431",
@@ -2273,7 +3113,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-6.2.6",
    "relation": "modified",
    "asvs_4_0_3": {
-    "6.2.6": "moved"
+    "6.2.6": {
+     "link": "moved",
+     "cre": [
+      "433-122"
+     ]
+    }
    },
    "cre": [
     "433-122"
@@ -2291,9 +3136,24 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-6.2.2, v4.0.3-6.2.5, COVERS v4.0.3-6.2.3",
    "relation": "mixed",
    "asvs_4_0_3": {
-    "6.2.2": "split",
-    "6.2.5": "split",
-    "6.2.3": "covers"
+    "6.2.2": {
+     "link": "split",
+     "cre": [
+      "742-431"
+     ]
+    },
+    "6.2.5": {
+     "link": "split",
+     "cre": [
+      "441-132"
+     ]
+    },
+    "6.2.3": {
+     "link": "covers",
+     "cre": [
+      "674-425"
+     ]
+    }
    },
    "cre": [
     "441-132",
@@ -2306,10 +3166,30 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.4.1, MERGED FROM v4.0.3-2.4.3, v4.0.3-2.4.4, COVERS v4.0.3-2.5.3",
    "relation": "broader",
    "asvs_4_0_3": {
-    "2.4.1": "moved",
-    "2.4.3": "merged",
-    "2.4.4": "merged",
-    "2.5.3": "covers"
+    "2.4.1": {
+     "link": "moved",
+     "cre": [
+      "622-203"
+     ]
+    },
+    "2.4.3": {
+     "link": "merged",
+     "cre": [
+      "767-435"
+     ]
+    },
+    "2.4.4": {
+     "link": "merged",
+     "cre": [
+      "078-427"
+     ]
+    },
+    "2.5.3": {
+     "link": "covers",
+     "cre": [
+      "543-621"
+     ]
+    }
    },
    "cre": [
     "078-427",
@@ -2337,8 +3217,18 @@
    "bridge": "GRAMMAR, MOVED FROM v4.0.3-6.3.1, COVERS v4.0.3-6.3.2",
    "relation": "broader",
    "asvs_4_0_3": {
-    "6.3.1": "moved",
-    "6.3.2": "covers"
+    "6.3.1": {
+     "link": "moved",
+     "cre": [
+      "542-488"
+     ]
+    },
+    "6.3.2": {
+     "link": "covers",
+     "cre": [
+      "027-210"
+     ]
+    }
    },
    "cre": [
     "027-210",
@@ -2350,7 +3240,12 @@
    "bridge": "GRAMMAR, MOVED FROM v4.0.3-6.3.3",
    "relation": "same",
    "asvs_4_0_3": {
-    "6.3.3": "moved"
+    "6.3.3": {
+     "link": "moved",
+     "cre": [
+      "664-571"
+     ]
+    }
    },
    "cre": [
     "664-571"
@@ -2361,8 +3256,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.9.3, SPLIT FROM v4.0.3-6.2.2",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "2.9.3": "moved",
-    "6.2.2": "split"
+    "2.9.3": {
+     "link": "moved",
+     "cre": [
+      "002-801"
+     ]
+    },
+    "6.2.2": {
+     "link": "split",
+     "cre": [
+      "742-431"
+     ]
+    }
    },
    "cre": [
     "002-801",
@@ -2395,7 +3300,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-9.1.3",
    "relation": "modified",
    "asvs_4_0_3": {
-    "9.1.3": "moved"
+    "9.1.3": {
+     "link": "moved",
+     "cre": [
+      "248-646"
+     ]
+    }
    },
    "cre": [
     "248-646"
@@ -2406,7 +3316,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-9.1.2",
    "relation": "modified",
    "asvs_4_0_3": {
-    "9.1.2": "moved"
+    "9.1.2": {
+     "link": "moved",
+     "cre": [
+      "767-701"
+     ]
+    }
    },
    "cre": [
     "767-701"
@@ -2424,7 +3339,12 @@
    "bridge": "MOVED FROM v4.0.3-9.2.4",
    "relation": "same",
    "asvs_4_0_3": {
-    "9.2.4": "moved"
+    "9.2.4": {
+     "link": "moved",
+     "cre": [
+      "537-367"
+     ]
+    }
    },
    "cre": [
     "537-367"
@@ -2442,8 +3362,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-9.1.1, COVERS v4.0.3-1.9.1",
    "relation": "broader",
    "asvs_4_0_3": {
-    "9.1.1": "moved",
-    "1.9.1": "covers"
+    "9.1.1": {
+     "link": "moved",
+     "cre": [
+      "745-045"
+     ]
+    },
+    "1.9.1": {
+     "link": "covers",
+     "cre": [
+      "527-034"
+     ]
+    }
    },
    "cre": [
     "527-034",
@@ -2462,8 +3392,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-9.2.2, COVERS v4.0.3-1.9.1",
    "relation": "broader",
    "asvs_4_0_3": {
-    "9.2.2": "moved",
-    "1.9.1": "covers"
+    "9.2.2": {
+     "link": "moved",
+     "cre": [
+      "636-854"
+     ]
+    },
+    "1.9.1": {
+     "link": "covers",
+     "cre": [
+      "527-034"
+     ]
+    }
    },
    "cre": [
     "527-034",
@@ -2482,7 +3422,12 @@
    "bridge": "ADDED, COVERS v4.0.3-1.9.1",
    "relation": "broader",
    "asvs_4_0_3": {
-    "1.9.1": "covers"
+    "1.9.1": {
+     "link": "covers",
+     "cre": [
+      "527-034"
+     ]
+    }
    },
    "cre": [
     "527-034"
@@ -2493,8 +3438,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-9.2.1, COVERS v4.0.3-1.9.2",
    "relation": "broader",
    "asvs_4_0_3": {
-    "9.2.1": "moved",
-    "1.9.2": "covers"
+    "9.2.1": {
+     "link": "moved",
+     "cre": [
+      "430-636"
+     ]
+    },
+    "1.9.2": {
+     "link": "covers",
+     "cre": [
+      "530-671"
+     ]
+    }
    },
    "cre": [
     "430-636",
@@ -2506,7 +3461,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.2.5",
    "relation": "modified",
    "asvs_4_0_3": {
-    "2.2.5": "moved"
+    "2.2.5": {
+     "link": "moved",
+     "cre": [
+      "558-807"
+     ]
+    }
    },
    "cre": [
     "558-807"
@@ -2517,7 +3477,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-1.1.5",
    "relation": "modified",
    "asvs_4_0_3": {
-    "1.1.5": "moved"
+    "1.1.5": {
+     "link": "moved",
+     "cre": [
+      "068-102"
+     ]
+    }
    },
    "cre": [
     "068-102"
@@ -2549,8 +3514,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-2.10.1, MERGED FROM v4.0.3-1.2.2",
    "relation": "broader",
    "asvs_4_0_3": {
-    "2.10.1": "moved",
-    "1.2.2": "merged"
+    "2.10.1": {
+     "link": "moved",
+     "cre": [
+      "813-610"
+     ]
+    },
+    "1.2.2": {
+     "link": "merged",
+     "cre": [
+      "278-413"
+     ]
+    }
    },
    "cre": [
     "278-413",
@@ -2562,7 +3537,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-1.2.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "1.2.1": "moved"
+    "1.2.1": {
+     "link": "moved",
+     "cre": [
+      "330-281"
+     ]
+    }
    },
    "cre": [
     "330-281"
@@ -2573,7 +3553,12 @@
    "bridge": "GRAMMAR, MOVED FROM v4.0.3-2.10.2",
    "relation": "same",
    "asvs_4_0_3": {
-    "2.10.2": "moved"
+    "2.10.2": {
+     "link": "moved",
+     "cre": [
+      "065-183"
+     ]
+    }
    },
    "cre": [
     "065-183"
@@ -2584,7 +3569,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-4.3.3",
    "relation": "modified",
    "asvs_4_0_3": {
-    "4.3.3": "moved"
+    "4.3.3": {
+     "link": "moved",
+     "cre": [
+      "284-521"
+     ]
+    }
    },
    "cre": [
     "284-521"
@@ -2595,7 +3585,12 @@
    "bridge": "GRAMMAR, MOVED FROM v4.0.3-12.6.1",
    "relation": "same",
    "asvs_4_0_3": {
-    "12.6.1": "moved"
+    "12.6.1": {
+     "link": "moved",
+     "cre": [
+      "814-322"
+     ]
+    }
    },
    "cre": [
     "814-322"
@@ -2613,12 +3608,42 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-6.4.1, MERGED FROM v4.0.3-1.6.2, v4.0.3-2.10.4, SPLIT FROM v4.0.3-2.9.1, COVERS v4.0.3-2.10.3, v4.0.3-2.8.2",
    "relation": "mixed",
    "asvs_4_0_3": {
-    "6.4.1": "moved",
-    "1.6.2": "merged",
-    "2.10.4": "merged",
-    "2.9.1": "split",
-    "2.10.3": "covers",
-    "2.8.2": "covers"
+    "6.4.1": {
+     "link": "moved",
+     "cre": [
+      "340-375"
+     ]
+    },
+    "1.6.2": {
+     "link": "merged",
+     "cre": [
+      "508-702"
+     ]
+    },
+    "2.10.4": {
+     "link": "merged",
+     "cre": [
+      "774-888"
+     ]
+    },
+    "2.9.1": {
+     "link": "split",
+     "cre": [
+      "783-255"
+     ]
+    },
+    "2.10.3": {
+     "link": "covers",
+     "cre": [
+      "881-321"
+     ]
+    },
+    "2.8.2": {
+     "link": "covers",
+     "cre": [
+      "543-428"
+     ]
+    }
    },
    "cre": [
     "340-375",
@@ -2641,7 +3666,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-6.4.2",
    "relation": "modified",
    "asvs_4_0_3": {
-    "6.4.2": "moved"
+    "6.4.2": {
+     "link": "moved",
+     "cre": [
+      "032-213"
+     ]
+    }
    },
    "cre": [
     "032-213"
@@ -2659,7 +3689,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-4.3.2",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "4.3.2": "split"
+    "4.3.2": {
+     "link": "split",
+     "cre": [
+      "615-744"
+     ]
+    }
    },
    "cre": [
     "615-744"
@@ -2670,7 +3705,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-14.3.2",
    "relation": "modified",
    "asvs_4_0_3": {
-    "14.3.2": "moved"
+    "14.3.2": {
+     "link": "moved",
+     "cre": [
+      "208-805"
+     ]
+    }
    },
    "cre": [
     "208-805"
@@ -2681,7 +3721,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-4.3.2",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "4.3.2": "split"
+    "4.3.2": {
+     "link": "split",
+     "cre": [
+      "615-744"
+     ]
+    }
    },
    "cre": [
     "615-744"
@@ -2692,7 +3737,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-14.5.1",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "14.5.1": "split"
+    "14.5.1": {
+     "link": "split",
+     "cre": [
+      "483-715"
+     ]
+    }
    },
    "cre": [
     "483-715"
@@ -2703,7 +3753,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-14.2.2",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "14.2.2": "split"
+    "14.2.2": {
+     "link": "split",
+     "cre": [
+      "462-245"
+     ]
+    }
    },
    "cre": [
     "462-245"
@@ -2714,7 +3769,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-14.3.3",
    "relation": "modified",
    "asvs_4_0_3": {
-    "14.3.3": "moved"
+    "14.3.3": {
+     "link": "moved",
+     "cre": [
+      "743-110"
+     ]
+    }
    },
    "cre": [
     "743-110"
@@ -2725,7 +3785,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-12.5.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "12.5.1": "moved"
+    "12.5.1": {
+     "link": "moved",
+     "cre": [
+      "314-701"
+     ]
+    }
    },
    "cre": [
     "314-701"
@@ -2736,11 +3801,36 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-1.8.1, MERGED FROM v4.0.3-8.3.4, v4.0.3-6.1.1, v4.0.3-6.1.2, COVERS v4.0.3-6.1.3",
    "relation": "broader",
    "asvs_4_0_3": {
-    "1.8.1": "moved",
-    "8.3.4": "merged",
-    "6.1.1": "merged",
-    "6.1.2": "merged",
-    "6.1.3": "covers"
+    "1.8.1": {
+     "link": "moved",
+     "cre": [
+      "765-788"
+     ]
+    },
+    "8.3.4": {
+     "link": "merged",
+     "cre": [
+      "227-045"
+     ]
+    },
+    "6.1.1": {
+     "link": "merged",
+     "cre": [
+      "482-866"
+     ]
+    },
+    "6.1.2": {
+     "link": "merged",
+     "cre": [
+      "224-321"
+     ]
+    },
+    "6.1.3": {
+     "link": "covers",
+     "cre": [
+      "267-468"
+     ]
+    }
    },
    "cre": [
     "224-321",
@@ -2755,8 +3845,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-1.8.2, COVERS v4.0.3-8.3.7",
    "relation": "broader",
    "asvs_4_0_3": {
-    "1.8.2": "moved",
-    "8.3.7": "covers"
+    "1.8.2": {
+     "link": "moved",
+     "cre": [
+      "731-120"
+     ]
+    },
+    "8.3.7": {
+     "link": "covers",
+     "cre": [
+      "504-340"
+     ]
+    }
    },
    "cre": [
     "504-340",
@@ -2768,9 +3868,24 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-8.3.1, MERGED FROM v4.0.3-3.1.1, v4.0.3-13.1.3",
    "relation": "broader",
    "asvs_4_0_3": {
-    "8.3.1": "moved",
-    "3.1.1": "merged",
-    "13.1.3": "merged"
+    "8.3.1": {
+     "link": "moved",
+     "cre": [
+      "186-540"
+     ]
+    },
+    "3.1.1": {
+     "link": "merged",
+     "cre": [
+      "402-133"
+     ]
+    },
+    "13.1.3": {
+     "link": "merged",
+     "cre": [
+      "333-888"
+     ]
+    }
    },
    "cre": [
     "186-540",
@@ -2783,8 +3898,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-8.1.1, MERGED FROM v4.0.3-8.1.2",
    "relation": "broader",
    "asvs_4_0_3": {
-    "8.1.1": "moved",
-    "8.1.2": "merged"
+    "8.1.1": {
+     "link": "moved",
+     "cre": [
+      "846-302"
+     ]
+    },
+    "8.1.2": {
+     "link": "merged",
+     "cre": [
+      "157-430"
+     ]
+    }
    },
    "cre": [
     "157-430",
@@ -2803,7 +3928,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-1.8.2",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "1.8.2": "split"
+    "1.8.2": {
+     "link": "split",
+     "cre": [
+      "731-120"
+     ]
+    }
    },
    "cre": [
     "731-120"
@@ -2828,7 +3958,12 @@
    "bridge": "GRAMMAR, MOVED FROM v4.0.3-8.3.8",
    "relation": "same",
    "asvs_4_0_3": {
-    "8.3.8": "moved"
+    "8.3.8": {
+     "link": "moved",
+     "cre": [
+      "268-272"
+     ]
+    }
    },
    "cre": [
     "268-272"
@@ -2846,7 +3981,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-8.2.3",
    "relation": "modified",
    "asvs_4_0_3": {
-    "8.2.3": "moved"
+    "8.2.3": {
+     "link": "moved",
+     "cre": [
+      "046-257"
+     ]
+    }
    },
    "cre": [
     "046-257"
@@ -2857,7 +3997,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-8.2.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "8.2.1": "moved"
+    "8.2.1": {
+     "link": "moved",
+     "cre": [
+      "473-758"
+     ]
+    }
    },
    "cre": [
     "473-758"
@@ -2868,8 +4013,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-8.2.2, MERGED FROM v4.0.3-3.2.3",
    "relation": "broader",
    "asvs_4_0_3": {
-    "8.2.2": "moved",
-    "3.2.3": "merged"
+    "8.2.2": {
+     "link": "moved",
+     "cre": [
+      "617-524"
+     ]
+    },
+    "3.2.3": {
+     "link": "merged",
+     "cre": [
+      "455-358"
+     ]
+    }
    },
    "cre": [
     "455-358",
@@ -2881,8 +4036,18 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-14.2.1, COVERS v4.0.3-1.14.3",
    "relation": "mixed",
    "asvs_4_0_3": {
-    "14.2.1": "split",
-    "1.14.3": "covers"
+    "14.2.1": {
+     "link": "split",
+     "cre": [
+      "715-334"
+     ]
+    },
+    "1.14.3": {
+     "link": "covers",
+     "cre": [
+      "053-751"
+     ]
+    }
    },
    "cre": [
     "053-751",
@@ -2894,9 +4059,24 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-14.2.5, MERGED FROM v4.0.3-14.2.4, COVERS v4.0.3-12.3.6",
    "relation": "broader",
    "asvs_4_0_3": {
-    "14.2.5": "moved",
-    "14.2.4": "merged",
-    "12.3.6": "covers"
+    "14.2.5": {
+     "link": "moved",
+     "cre": [
+      "863-521"
+     ]
+    },
+    "14.2.4": {
+     "link": "merged",
+     "cre": [
+      "715-223"
+     ]
+    },
+    "12.3.6": {
+     "link": "covers",
+     "cre": [
+      "777-470"
+     ]
+    }
    },
    "cre": [
     "715-223",
@@ -2916,7 +4096,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-14.2.6",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "14.2.6": "split"
+    "14.2.6": {
+     "link": "split",
+     "cre": [
+      "860-084"
+     ]
+    }
    },
    "cre": [
     "860-084"
@@ -2927,7 +4112,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-1.14.5",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "1.14.5": "split"
+    "1.14.5": {
+     "link": "split",
+     "cre": [
+      "515-021"
+     ]
+    }
    },
    "cre": [
     "515-021"
@@ -2938,8 +4128,18 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-14.2.1, COVERS v4.0.3-1.14.3",
    "relation": "mixed",
    "asvs_4_0_3": {
-    "14.2.1": "split",
-    "1.14.3": "covers"
+    "14.2.1": {
+     "link": "split",
+     "cre": [
+      "715-334"
+     ]
+    },
+    "1.14.3": {
+     "link": "covers",
+     "cre": [
+      "053-751"
+     ]
+    }
    },
    "cre": [
     "053-751",
@@ -2958,7 +4158,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-14.2.2",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "14.2.2": "split"
+    "14.2.2": {
+     "link": "split",
+     "cre": [
+      "462-245"
+     ]
+    }
    },
    "cre": [
     "462-245"
@@ -2969,7 +4174,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-10.3.2",
    "relation": "modified",
    "asvs_4_0_3": {
-    "10.3.2": "moved"
+    "10.3.2": {
+     "link": "moved",
+     "cre": [
+      "307-507"
+     ]
+    }
    },
    "cre": [
     "307-507"
@@ -2980,8 +4190,18 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-1.14.5, v4.0.3-14.2.6",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "1.14.5": "split",
-    "14.2.6": "split"
+    "1.14.5": {
+     "link": "split",
+     "cre": [
+      "515-021"
+     ]
+    },
+    "14.2.6": {
+     "link": "split",
+     "cre": [
+      "860-084"
+     ]
+    }
    },
    "cre": [
     "515-021",
@@ -3007,7 +4227,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-5.1.2",
    "relation": "modified",
    "asvs_4_0_3": {
-    "5.1.2": "moved"
+    "5.1.2": {
+     "link": "moved",
+     "cre": [
+      "042-550"
+     ]
+    }
    },
    "cre": [
     "042-550"
@@ -3039,7 +4264,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-5.1.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "5.1.1": "moved"
+    "5.1.1": {
+     "link": "moved",
+     "cre": [
+      "743-237"
+     ]
+    }
    },
    "cre": [
     "743-237"
@@ -3050,8 +4280,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-1.11.3, MERGED FROM v4.0.3-1.11.2",
    "relation": "broader",
    "asvs_4_0_3": {
-    "1.11.3": "moved",
-    "1.11.2": "merged"
+    "1.11.3": {
+     "link": "moved",
+     "cre": [
+      "380-540"
+     ]
+    },
+    "1.11.2": {
+     "link": "merged",
+     "cre": [
+      "670-660"
+     ]
+    }
    },
    "cre": [
     "380-540",
@@ -3063,7 +4303,12 @@
    "bridge": "ADDED, SPLIT FROM v4.0.3-11.1.6",
    "relation": "narrower",
    "asvs_4_0_3": {
-    "11.1.6": "split"
+    "11.1.6": {
+     "link": "split",
+     "cre": [
+      "134-412"
+     ]
+    }
    },
    "cre": [
     "134-412"
@@ -3095,7 +4340,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-7.1.4",
    "relation": "modified",
    "asvs_4_0_3": {
-    "7.1.4": "moved"
+    "7.1.4": {
+     "link": "moved",
+     "cre": [
+      "555-048"
+     ]
+    }
    },
    "cre": [
     "555-048"
@@ -3106,7 +4356,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-7.3.4",
    "relation": "modified",
    "asvs_4_0_3": {
-    "7.3.4": "moved"
+    "7.3.4": {
+     "link": "moved",
+     "cre": [
+      "770-361"
+     ]
+    }
    },
    "cre": [
     "770-361"
@@ -3124,7 +4379,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-1.7.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "1.7.1": "moved"
+    "1.7.1": {
+     "link": "moved",
+     "cre": [
+      "260-200"
+     ]
+    }
    },
    "cre": [
     "260-200"
@@ -3135,8 +4395,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-7.1.1, MERGED FROM v4.0.3-7.1.2",
    "relation": "broader",
    "asvs_4_0_3": {
-    "7.1.1": "moved",
-    "7.1.2": "merged"
+    "7.1.1": {
+     "link": "moved",
+     "cre": [
+      "067-050"
+     ]
+    },
+    "7.1.2": {
+     "link": "merged",
+     "cre": [
+      "240-274"
+     ]
+    }
    },
    "cre": [
     "067-050",
@@ -3148,7 +4418,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-7.2.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "7.2.1": "moved"
+    "7.2.1": {
+     "link": "moved",
+     "cre": [
+      "841-710"
+     ]
+    }
    },
    "cre": [
     "841-710"
@@ -3159,8 +4434,18 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-7.2.2, MERGED FROM v4.0.3-8.3.5",
    "relation": "broader",
    "asvs_4_0_3": {
-    "7.2.2": "moved",
-    "8.3.5": "merged"
+    "7.2.2": {
+     "link": "moved",
+     "cre": [
+      "443-447"
+     ]
+    },
+    "8.3.5": {
+     "link": "merged",
+     "cre": [
+      "015-063"
+     ]
+    }
    },
    "cre": [
     "015-063",
@@ -3172,7 +4457,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-7.1.3",
    "relation": "modified",
    "asvs_4_0_3": {
-    "7.1.3": "moved"
+    "7.1.3": {
+     "link": "moved",
+     "cre": [
+      "184-284"
+     ]
+    }
    },
    "cre": [
     "184-284"
@@ -3183,7 +4473,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-9.2.5",
    "relation": "modified",
    "asvs_4_0_3": {
-    "9.2.5": "moved"
+    "9.2.5": {
+     "link": "moved",
+     "cre": [
+      "668-364"
+     ]
+    }
    },
    "cre": [
     "668-364"
@@ -3194,7 +4489,12 @@
    "bridge": "MOVED FROM v4.0.3-7.3.1",
    "relation": "same",
    "asvs_4_0_3": {
-    "7.3.1": "moved"
+    "7.3.1": {
+     "link": "moved",
+     "cre": [
+      "048-612"
+     ]
+    }
    },
    "cre": [
     "048-612"
@@ -3205,7 +4505,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-7.3.3",
    "relation": "modified",
    "asvs_4_0_3": {
-    "7.3.3": "moved"
+    "7.3.3": {
+     "link": "moved",
+     "cre": [
+      "713-683"
+     ]
+    }
    },
    "cre": [
     "713-683"
@@ -3216,7 +4521,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-1.7.2",
    "relation": "modified",
    "asvs_4_0_3": {
-    "1.7.2": "moved"
+    "1.7.2": {
+     "link": "moved",
+     "cre": [
+      "026-280"
+     ]
+    }
    },
    "cre": [
     "026-280"
@@ -3227,7 +4537,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-7.4.1",
    "relation": "modified",
    "asvs_4_0_3": {
-    "7.4.1": "moved"
+    "7.4.1": {
+     "link": "moved",
+     "cre": [
+      "612-435"
+     ]
+    }
    },
    "cre": [
     "612-435"
@@ -3245,7 +4560,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-4.1.5",
    "relation": "modified",
    "asvs_4_0_3": {
-    "4.1.5": "moved"
+    "4.1.5": {
+     "link": "moved",
+     "cre": [
+      "166-151"
+     ]
+    }
    },
    "cre": [
     "166-151"
@@ -3256,7 +4576,12 @@
    "bridge": "MODIFIED, MOVED FROM v4.0.3-7.4.3",
    "relation": "modified",
    "asvs_4_0_3": {
-    "7.4.3": "moved"
+    "7.4.3": {
+     "link": "moved",
+     "cre": [
+      "118-602"
+     ]
+    }
    },
    "cre": [
     "118-602"

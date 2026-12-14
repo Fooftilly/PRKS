@@ -391,7 +391,12 @@ def migrate(
     try:
         _lock(conn)
         if prove_target is not None:
-            prove_target(conn)
+            try:
+                prove_target(conn)
+            except psycopg.Error:
+                raise MigrationError(
+                    "database_unavailable", "Could not check that the migration targets the right database."
+                ) from None
         try:
             applied = _ensure_ledger(conn)
         except psycopg.Error:

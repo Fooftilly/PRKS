@@ -3,7 +3,9 @@
 OpenCRE maps ASVS 4.0.3 only. The bridge to 5.0.0 is the ASVS project's own
 ``mapping_v5.0.0_to_v4.0.3.yml``. Every 5.0.0 row keeps the bridge tag, so a
 reader sees whether the 4.0.3 text was moved unchanged, modified, split or
-merged, or whether the row was added in 5.0.0 and has no mapping.
+merged, or whether the row was added in 5.0.0 and has no mapping. Each
+4.0.3 predecessor keeps its own link and the CREs reached through it, so a
+reference traces back to the 4.0.3 row that brought it.
 
 A crosswalk entry is a lead for gap analysis and test planning. It is not
 evidence: verification status lives only in ``docs/asvs-verification.md``.
@@ -113,13 +115,16 @@ def relation(tag: str) -> str:
     if not kinds:
         return "unmapped"
     narrower = "split" in kinds
-    broader = bool(kinds & {"merged", "covers", "deprecates"})
+    broader = bool(kinds & {"merged", "covers"})
     if narrower and broader:
         return "mixed"
     if narrower:
         return "narrower"
     if broader:
         return "broader"
+    # A deprecated predecessor is made obsolete, not folded in: no claim of a wider row.
+    if "deprecates" in kinds:
+        return "deprecates"
     if words & {"MODIFIED", "ADDED"}:
         return "modified"
     return "same"
@@ -154,10 +159,27 @@ def opencre_asvs() -> dict[str, list[str]]:
         for entry in data["standards"]:
             if f"/{OPENCRE_ASVS_VERSION}/" not in entry.get("hyperlink", ""):
                 raise SystemExit(f"OpenCRE ASVS entry {entry['sectionID']} is not ASVS {OPENCRE_ASVS_VERSION}")
-            ids = [link["document"]["id"] for link in entry["links"] if link["document"]["doctype"] == "CRE"]
-            links.setdefault(entry["sectionID"].lstrip("V"), []).extend(ids)
+            links.setdefault(entry["sectionID"].lstrip("V"), []).extend(curated_cres(entry))
         page += 1
     return links
+
+
+def curated_cres(entry: dict[str, Any]) -> list[str]:
+    """The CRE ids that one OpenCRE ASVS entry links by curation."""
+    return [link["document"]["id"] for link in entry["links"]
+            if link["document"]["doctype"] == "CRE" and link["ltype"] == CURATED]
+
+
+def requirement(level: int, tag: str, asvs4: dict[str, list[str]]) -> dict[str, Any]:
+    """One 5.0.0 entry. Each 4.0.3 predecessor keeps its own link and CREs; ``cre`` is their union."""
+    edges = {v4: {"link": link, "cre": sorted(set(asvs4.get(v4, [])))} for v4, link in predecessors(tag).items()}
+    return {
+        "level": level,
+        "bridge": tag,
+        "relation": relation(tag),
+        "asvs_4_0_3": edges,
+        "cre": sorted({cre for edge in edges.values() for cre in edge["cre"]}),
+    }
 
 
 def reference(name: str, section: str) -> str:
@@ -195,22 +217,13 @@ def build() -> dict[str, Any]:
     hyperlinks: dict[str, str] = {}
     requirements: dict[str, Any] = {}
     for req_id in sorted(levels, key=lambda r: tuple(int(p) for p in r.split("."))):
-        tag = tags[req_id]
-        predecessor_links = predecessors(tag)
-        v4_ids = list(predecessor_links)
-        cre_ids = sorted({cre for v4 in v4_ids for cre in asvs4.get(v4, [])})
-        for cre in cre_ids:
+        entry = requirement(levels[req_id], tags[req_id], asvs4)
+        for cre in entry["cre"]:
             if cre not in cres:
                 name, refs, links = cre_record(cre)
                 cres[cre] = {"name": name, "refs": refs}
                 hyperlinks.update(links)
-        requirements[req_id] = {
-            "level": levels[req_id],
-            "bridge": tag,
-            "relation": relation(tag),
-            "asvs_4_0_3": predecessor_links,
-            "cre": cre_ids,
-        }
+        requirements[req_id] = entry
     return {
         "note": "Leads for gap analysis and test planning, not evidence. Status lives in asvs-verification.md.",
         "sources": {
@@ -231,7 +244,7 @@ def build() -> dict[str, Any]:
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
     parser.add_argument("--output", type=Path, default=OUTPUT)
     args = parser.parse_args(argv)
     data = build()
