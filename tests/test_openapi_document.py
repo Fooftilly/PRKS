@@ -64,7 +64,7 @@ class OpenApiDocumentTests(unittest.TestCase):
         self.assertFalse(_ADMISSION & {(r.method, r.pattern) for r in ROUTES})
         self.assertEqual(_ADMISSION, {("POST", "/api/login"), ("POST", "/api/logout"), ("GET", "/api/session"),
                                       ("POST", "/api/account/password"), ("GET", "/api/account/sessions"),
-                                      ("POST", "/api/account/sessions/end"),
+                                      ("POST", "/api/account/sessions/end"), ("POST", "/api/account/setup"),
                                       ("HEAD", "/api/session"), ("GET", "/api/setup"), ("HEAD", "/api/setup"),
                                       ("POST", "/api/setup"), ("POST", "/api/setup/storage")})
 

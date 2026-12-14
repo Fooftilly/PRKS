@@ -133,6 +133,8 @@ ROWS: tuple[Row, ...] = (
     Row("citation_styles", READ, "GET", "/api/citation-styles"),
     Row("citation_styles", ADMIN, "POST", "/api/citation-styles", {"csl": _CSL}),
     Row("settings", ADMIN, "PATCH", "/api/settings", {}),
+    Row("members", ADMIN, "GET", "/api/members"),
+    Row("members", ADMIN, "POST", "/api/members", {"login": "Matrix member {unique}", "role": "reader"}),
     Row("maintenance", ADMIN, "GET", "/api/backups/download", allowed=(404,)),
     # The stage route takes the archive as the raw body; a JSON body is refused after admission.
     Row("maintenance", ADMIN, "POST", "/api/backups/stage", {}, allowed=(415,)),
@@ -239,7 +241,7 @@ class AuthorizationMatrixTests(HttpAuthTestCase):
     # -- what a request may change --------------------------------------------------------
 
     def fingerprint(self) -> dict[str, Any]:
-        """A digest of every Library content table's rows for the served Library."""
+        """A digest of every Library content table's rows for the served Library, and of its members."""
         out = {}
         for table in tables.BACKUP_CONTENT_TABLES:
             schema, name = table.split(".")
@@ -247,6 +249,13 @@ class AuthorizationMatrixTests(HttpAuthTestCase):
                 f'SELECT count(*) AS n, md5(coalesce(string_agg(t::text, \',\' ORDER BY t::text), \'\')) AS h'
                 f' FROM "{schema}"."{name}" t WHERE t.library_id = %s', (self.lib,))
             out[table] = (row["n"], row["h"])
+        # Who may use the Library, and the accounts and setup codes an owner creates.
+        for name, query in (
+            ("members", "SELECT t::text AS r FROM prks.library_memberships t WHERE t.library_id = %s"),
+            ("users", "SELECT t::text AS r FROM prks.users t WHERE %s::text IS NOT NULL"),
+            ("codes", "SELECT t::text AS r FROM prks.password_setup_codes t WHERE %s::text IS NOT NULL"),
+        ):
+            out[name] = sorted(row["r"] for row in self.run_sql(query, (self.lib,)))
         return out
 
     def prepare(self, row: Row) -> None:

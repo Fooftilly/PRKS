@@ -1,0 +1,180 @@
+"""Library members HTTP controller: ``/api/members`` (#1791).
+
+Every route is Library administration (``backend/api/session.py`` admits
+only ``ADMIN_LIBRARY``), and every mutation is epoch-fenced. The commands in
+``backend/domain/identity/members.py`` open the transactions and keep the
+rules: last enabled owner, members of this Library only, shared accounts
+left to the host operator.
+
+- ``GET /api/members``: the members, by login.
+- ``POST /api/members`` ``{"login", "display_name"?, "role"}`` with a
+  ``PRKS-Request-Key``: creates an account without a password and answers
+  ``201`` with the member and its one-time ``setup_code``. The same key and
+  body again answer ``200`` with the member only: the code is never
+  recorded. A lost code is replaced with ``POST …/setup-code``.
+- ``POST /api/members/:id/setup-code``: a new code for an account that has
+  no password yet; the earlier code stops working.
+- ``PATCH /api/members/:id`` ``{"role"}``; ``DELETE /api/members/:id``;
+  ``POST /api/members/:id/disable`` and ``…/enable``.
+
+Refusals are ``{"error": code}``: ``invalid_request`` (400, with ``field``),
+``not_found`` (404), and ``login_taken``, ``last_owner``, ``own_account``,
+``account_shared``, ``account_has_password``, ``account_disabled`` (409).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from backend.api_contract.members import (
+    CreateMemberRequest,
+    MemberAnswer,
+    MemberCreated,
+    MemberList,
+    MemberRefusal,
+    MemberRemoved,
+    SetRoleRequest,
+    SetupCodeIssued,
+)
+from backend.api_contract.operation import Operation, body, error, ok
+from backend.web.http import Request, Response, json_response
+from backend.web.routing import Body, Outcome, route
+
+PATH = "/api/members"
+_ONE = PATH + "/{user_id}"
+
+
+def _refusal(req: Request, exc: Any) -> Response:
+    answer: dict[str, Any] = {"error": exc.code}
+    if exc.field is not None:
+        answer["field"] = exc.field
+    return json_response(req, exc.status, answer)
+
+
+def _answer(req: Request, status: int, fn: Callable[[], dict[str, Any]]) -> Response:
+    from backend.domain.identity.members import MemberRefused
+
+    try:
+        return json_response(req, status, fn())
+    except MemberRefused as exc:
+        return _refusal(req, exc)
+
+
+def list_members(req: Request) -> Response:
+    from backend.domain.identity import members
+
+    return json_response(req, 200, {"members": members.list_members(*req.actor)})
+
+
+def create(req: Request) -> Response:
+    from backend.domain.identity import members
+
+    def run() -> dict[str, Any]:
+        created = members.create_account(*req.actor, req.data, req.keyed)
+        if created.code is None:
+            return created.answer
+        return {**created.answer, "setup_code": created.code.code.reveal()}
+
+    response = _answer(req, 201, run)
+    if response.status == 201 and req.keyed.replayed:
+        response.status = 200
+    return response
+
+
+def setup_code(req: Request) -> Response:
+    from backend.domain.identity import members
+
+    def run() -> dict[str, Any]:
+        issued = members.new_setup_code(*req.actor, req.params["user_id"])
+        return {"setup_code": issued.code.reveal(), "expires_at": issued.expires_at.isoformat()}
+
+    return _answer(req, 200, run)
+
+
+def set_role(req: Request) -> Response:
+    from backend.domain.identity import members
+
+    return _answer(req, 200, lambda: {"member": members.set_role(*req.actor, req.params["user_id"], req.data)})
+
+
+def remove(req: Request) -> Response:
+    from backend.domain.identity import members
+
+    user_id = req.params["user_id"]
+
+    def run() -> dict[str, Any]:
+        members.remove_member(*req.actor, user_id)
+        return {"removed": user_id}
+
+    return _answer(req, 200, run)
+
+
+def disable(req: Request) -> Response:
+    from backend.domain.identity import members
+
+    return _answer(req, 200, lambda: {"member": members.set_disabled(*req.actor, req.params["user_id"], True)})
+
+
+def enable(req: Request) -> Response:
+    from backend.domain.identity import members
+
+    return _answer(req, 200, lambda: {"member": members.set_disabled(*req.actor, req.params["user_id"], False)})
+
+
+_TAG = "members"
+_OWNER = "Needs the Library owner."
+_400 = error("A field is missing or refused (invalid_request, with field).", MemberRefusal)
+_404 = error("No member of this Library has that id (not_found).", MemberRefusal)
+
+
+def _409(text: str) -> Any:
+    return error(text, MemberRefusal)
+
+
+ROUTES = (
+    route("GET", PATH, list_members, contract=Operation(
+        "listMembers", "The Library's members", _TAG,
+        {200: ok(MemberList, "By login.")}, description=_OWNER)),
+    route("POST", PATH, create, outcome=Outcome.KEYED, contract=Operation(
+        "createMember", "Create an account in this Library", _TAG,
+        {201: ok(MemberCreated, "Created, without a password; the setup code is shown once."),
+         200: ok(MemberAnswer, "The same request key and body again: the member, without a code; nothing changed."),
+         400: _400,
+         409: _409("Another account has that login (login_taken), or the request key was used for another "
+                   "request (REQUEST_KEY_REUSED) or closed (REQUEST_CLOSED).")},
+        request=body(CreateMemberRequest),
+        description=_OWNER + " The holder of the code chooses the password (POST /api/account/setup).")),
+    route("PATCH", _ONE, set_role, outcome=Outcome.IDEMPOTENT, contract=Operation(
+        "setMemberRole", "Change a member's role", _TAG,
+        {200: ok(MemberAnswer, "The member now; a lower role ended their sessions in this Library."),
+         400: _400, 404: _404,
+         409: _409("It would leave the Library without an enabled owner (last_owner).")},
+        request=body(SetRoleRequest), description=_OWNER)),
+    route("DELETE", _ONE, remove, outcome=Outcome.IDEMPOTENT, contract=Operation(
+        "removeMember", "Remove a member from this Library", _TAG,
+        {200: ok(MemberRemoved, "Removed; their sessions in this Library ended."),
+         404: _404,
+         409: _409("It would leave the Library without an enabled owner (last_owner).")},
+        description=_OWNER)),
+    route("POST", _ONE + "/setup-code", setup_code, Body.NONE, outcome=Outcome.IDEMPOTENT, contract=Operation(
+        "newMemberSetupCode", "Replace a member's setup code", _TAG,
+        {200: ok(SetupCodeIssued, "A new code; the earlier one no longer works."),
+         404: _404,
+         409: _409("The account has a password (account_has_password), is disabled (account_disabled) or "
+                   "belongs to another Library too (account_shared).")},
+        description=_OWNER)),
+    route("POST", _ONE + "/disable", disable, Body.NONE, outcome=Outcome.IDEMPOTENT, contract=Operation(
+        "disableMember", "Disable a member's account", _TAG,
+        {200: ok(MemberAnswer, "Disabled: every session and login device of the account ended."),
+         404: _404,
+         409: _409("It is your own account (own_account), it would leave the Library without an enabled "
+                   "owner (last_owner), or it belongs to another Library too (account_shared).")},
+        description=_OWNER)),
+    route("POST", _ONE + "/enable", enable, Body.NONE, outcome=Outcome.IDEMPOTENT, contract=Operation(
+        "enableMember", "Re-enable a member's account", _TAG,
+        {200: ok(MemberAnswer, "Enabled; earlier sessions stay ended."),
+         404: _404,
+         409: _409("It belongs to another Library too (account_shared).")},
+        description=_OWNER)),
+)

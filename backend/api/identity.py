@@ -1,6 +1,6 @@
 """The contracts of the paths admission answers itself (#1431).
 
-``POST /api/login``, ``POST /api/logout``, ``POST /api/account/password`` and ``GET /api/session``
+``POST /api/login``, ``POST /api/logout``, ``POST /api/account/password``, ``POST /api/account/setup`` and ``GET /api/session``
 (:mod:`backend.api.session`) and ``/api/setup`` (:mod:`backend.api.setup`)
 are answered before the route table is consulted, so they are not in
 ``backend.api.ROUTES``. Their contracts live here, on routes that are never
@@ -15,6 +15,8 @@ from backend.api_contract.identity import (
     LoginRequest,
     PasswordChanged,
     PasswordChangeRequest,
+    PasswordSet,
+    PasswordSetupRequest,
     PasswordRefusal,
     SessionsEnded,
     SessionState,
@@ -93,6 +95,19 @@ IDENTITY_ROUTES = (
          404: error("The server acts as its owner without sign-in (loopback-owner mode)."),
          503: _SIGN_IN_UNAVAILABLE},
         session="optional")),
+    route("POST", "/api/account/setup", _answered_by_admission, outcome=Outcome.IDEMPOTENT,
+          contract=Operation(
+        "setPasswordWithCode", "Choose an account's password with a one-time setup code", _TAG,
+        {200: ok(PasswordSet, "Set: the code is used up, and every session and login device of the account "
+                              "ended. Sign in with the new password."),
+         400: error("The body is not an object (invalid_request), or the policy refused the new password "
+                    "(password_refused, with reason); the code still works.", PasswordRefusal),
+         403: error("The code is unknown, used, replaced or expired, or the account is disabled "
+                    "(setup_code_invalid); or the Origin is not allowed (origin_not_allowed)."),
+         404: error("The server acts as its owner without sign-in (loopback-owner mode)."),
+         503: _UNAVAILABLE},
+        request=body(PasswordSetupRequest), session="none",
+        description="A used code refuses a repeat.")),
     route("POST", "/api/account/password", _answered_by_admission, outcome=Outcome.IDEMPOTENT,
           contract=Operation(
         "changePassword", "Change the signed-in user's password", _TAG,

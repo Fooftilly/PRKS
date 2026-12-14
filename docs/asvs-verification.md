@@ -123,8 +123,8 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 40 | 70 | 22 | 132 |
-| Partial | 14 | 41 | 31 | 86 |
+| Verified | 41 | 70 | 22 | 133 |
+| Partial | 13 | 41 | 31 | 85 |
 | Missing | 1 | 3 | 15 | 19 |
 | N/A | 13 | 63 | 18 | 94 |
 | Not verified | 2 | 1 | 3 | 6 |
@@ -133,7 +133,7 @@ the Compose acceptance run checks the deployed roles,
 
 Verified includes 28 rows verified by review only, with no test (5 at
 L1, 13 at L2, 10 at L3; §1.2). Of the 177 applicable Level 1 and 2 rows,
-110 are verified (62%). Of the 74
+111 are verified (63%). Of the 74
 applicable Level 3 rows, 22 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
 stays Partial, Missing or Not verified and carries its disposition.
@@ -317,7 +317,7 @@ conditions start Remaining with their disposition (§1.3).
 | 6.3.6 | 3 | Verified (review) | PRKS sends no mail (1.3.11); no factor uses email |  |  |
 | 6.3.7 | 3 | Missing | A change or reset ends every other session (7.4.3); nothing tells the user | **Adopt:** an in-app notice after a password reset or change, and later after a factor change (#1782) | #1787 |
 | 6.3.8 | 3 | Verified | Unknown, wrong, disabled and passwordless accounts answer alike and cost the same (dummy Argon2id hash, `login.py`); unknown accounts are rate limited like real ones. No registration or self-service reset. `tests/pg/test_login.py` |  |  |
-| 6.4.1 | 1 | Verified | Setup and bootstrap tokens: 256-bit, expiring, single use, never a password. `tests/pg/test_web_setup.py` | | |
+| 6.4.1 | 1 | Verified | Setup and bootstrap tokens: 256-bit, expiring, single use, never a password. An account a Library owner creates has no password: the owner gets a 256-bit setup code (72 h, single use, replaced by a new one, only its SHA-256 stored) and only the holder chooses the password (`setup_codes.py`). `tests/pg/test_web_setup.py`, `tests/pg/test_members.py` (`SetupCodeTests`), `tests/pg/test_http_members.py` | | |
 | 6.4.2 | 1 | Verified | No hints or secret questions | | |
 | 6.4.3 | 2 | Verified | Operator reset on the host (`admin reset-password`): policy check, all sessions and login devices ended, account limit cleared. No MFA exists to bypass. `tests/pg/test_admin_reset_password.py`, `tests/pg/test_password_change.py` | #1782 MUST keep reset from removing an enrolled factor | |
 | 6.4.4 | 2 | Planned | No MFA | | #1782 |
@@ -356,10 +356,10 @@ conditions start Remaining with their disposition (§1.3).
 | 7.3.1 | 2 | Verified | Sliding idle timeout, default 7 days, 1 to 30 (`PRKS_SESSION_IDLE_DAYS`); every lookup applies the process's idle limit to the stored last use, so a session made under a longer limit ends and is not revived. `tests/pg/test_sessions.py` | | |
 | 7.3.2 | 2 | Verified | Maximum lifetime from sign-in, default 30 days (`PRKS_SESSION_MAX_DAYS`); renewal never passes it; a web start stores both limits in every live session, so a lower value ends older sessions and a later higher value does not revive them. `tests/pg/test_sessions.py`, `tests/pg/test_web_start.py` | | |
 | 7.4.1 | 1 | Verified | `revoked_at` and expiry checked on every request; renewal locks and re-checks. `tests/pg/test_sessions.py` | | |
-| 7.4.2 | 1 | Partial | A disabled user's sessions are refused; membership removal deletes sessions | Nothing in PRKS can disable or remove an account (T-AUTHZ-4). Transferred from #1783 on 2026-12-11; not implemented | #1791 |
+| 7.4.2 | 1 | Verified | `members.py`: a disable revokes every session of the account and deletes its login devices and setup code; a removal deletes the membership and its sessions (and the devices when no Library is left); a demotion revokes the member's sessions in that Library; all in the transaction that shrinks access. Re-enabling revives no session. `tests/pg/test_members.py` (`RemoveAndDisableTests`, `test_a_change_waits_for_the_members_command_in_flight_and_refuses_the_next`), `tests/pg/test_http_members.py` (`assert_signed_out`: session read, write and queued sync operation answer 401 with nothing written) | | |
 | 7.4.3 | 2 | Verified | A password change or reset ends every session and login device of the user in the same transaction; the changing browser gets a new session. Password is the only factor today. `tests/pg/test_password_change.py` | #1782 MUST do the same on an MFA change | |
 | 7.4.4 | 2 | Verified | Sign out icon button in the sidebar header on every page of a password sign-in (in the drawer on narrow screens), and Sign out of this browser in Settings > Account; both call `prksBrowserScope.signOut()`, which ends the server session and retires every page of the scope. `frontend-app/src/app-shell/chrome.test.ts`, `SettingsAccountSessions.test.ts`, `tests/browser/run_browser_scope_selftest.js` | | |
-| 7.4.5 | 2 | Partial | Host operator: `prks admin end-sessions LOGIN` or `--all` (`backend/domain/identity/admin.py`). `tests/pg/test_admin_end_sessions.py` | The Library owner cannot end another member's sessions in the application. Transferred from #1783 on 2026-12-11; not implemented | #1791 |
+| 7.4.5 | 2 | Partial | Host operator: `prks admin end-sessions LOGIN` or `--all` (`backend/domain/identity/admin.py`). `tests/pg/test_admin_end_sessions.py` | The Library owner cannot list or end one member's sessions in the application yet (removal, demotion and disable end them all: 7.4.2). Transferred from #1783 on 2026-12-11 | #1791 |
 | 7.5.1 | 2 | Partial | A password change requires the current password (`credentials.change_password`). `tests/pg/test_password_change.py` | MFA and recovery changes | #1782 |
 | 7.5.2 | 2 | Verified | Settings > Account lists the user's live sessions (`GET /api/account/sessions`) and signs out one or every other one after the current password (`POST /api/account/sessions/end`, `reauth:` limiter key, session rechecked in the write). `tests/pg/test_account_sessions.py`, `SettingsAccountSessions.test.ts` | | |
 | 7.5.3 | 3 | Partial | Password change and ending sessions need the current password (`credentials._reauthenticate`). `tests/pg/test_password_change.py`, `tests/pg/test_account_sessions.py` | **Adopt:** step-up for backup download, restore and membership changes | #1782 |
@@ -374,12 +374,12 @@ conditions start Remaining with their disposition (§1.3).
 | 8.1.2 | 2 | Verified | Rule: no field-level difference; every Library member reads every Library field, roles decide writes; account secrets are never serialized (TM §4) | | |
 | 8.1.3 | 3 | Partial | Attributes in use: client address (limiter, loopback, trusted proxies), login-device cookie, `Origin` and `Sec-Fetch-Site`, time (session lifetimes). Each is described where it is used (`docs/login-security.md`, `docs/https.md`) | **Adopt:** one list in `docs/login-security.md` | #1780 |
 | 8.1.4 | 3 | Partial | Thresholds and actions documented per control: attempt limits and lockout avoidance (`docs/login-security.md`), refusal of plain HTTP and foreign origins | **Adopt:** same list, with each attribute, threshold and action (allow, deny); no risk scoring | #1780 |
-| 8.2.1 | 1 | Verified | `route_capability` and `authorize()`. `tests/pg/test_http_authorization_matrix.py`, `test_authorization.py` | | |
-| 8.2.2 | 1 | Verified | Forced RLS and `library_id` predicates. `tests/pg/test_library_isolation.py`, `INV-RLS-001`, cross-Library tests per command | | |
+| 8.2.1 | 1 | Verified | `route_capability` and `authorize()`; `/api/members` is `ADMIN_LIBRARY`. `tests/pg/test_http_authorization_matrix.py` (members rows; refusals leave members, accounts and setup codes unchanged), `test_authorization.py`, `tests/pg/test_members.py` (`test_editors_and_readers_are_refused_with_no_side_effect`) | | |
+| 8.2.2 | 1 | Verified | Forced RLS and `library_id` predicates. An owner acts only on members of their own Library and never disables or issues a code for an account that also belongs to another Library. `tests/pg/test_library_isolation.py`, `INV-RLS-001`, cross-Library tests per command (`tests/pg/test_members.py` `CrossLibraryTests`) | | |
 | 8.2.3 | 2 | Verified (review) | Typed response DTOs; no password hash or token in any response | | |
 | 8.2.4 | 3 | Partial | Attempt limits by account, address and login device; transport and origin checks. No location, time-of-day or device-posture decisions | **Deferred:** no mandatory risk scoring (maintainer direction, #1823). Reassess for Internet-facing institutional deployments once MFA exists (#1782) | #1782 |
 | 8.3.1 | 1 | Verified | Server decides from `RequestContext` in the transaction | | |
-| 8.3.2 | 3 | Partial | Server: every request reads membership and role in its transaction; a demotion refuses the next write, a removal the next request. `tests/pg/test_authorization.py`, `tests/pg/test_http_route_failures.py` | **Adopt:** Offline copies stay readable on the device after a removal (14.3.x); no in-app role change yet | #1784, #1791 |
+| 8.3.2 | 3 | Partial | Server: every request reads membership and role in its transaction; a demotion refuses the next write, a removal the next request. The owner's role, removal and disable commands revoke the affected sessions in the same transaction, wait for a command in flight and refuse its next one. `tests/pg/test_authorization.py`, `tests/pg/test_http_route_failures.py`, `tests/pg/test_members.py` | **Adopt:** Offline copies stay readable on the device after a removal (14.3.x) | #1784 |
 | 8.3.3 | 3 | Partial | Browser requests act with the user's own current role. Derivation jobs (text, thumbnails, labels, search) only finish state that the requesting user's command committed (`authorization._worker_capabilities`); their results are read through the reader's own authorization | **Adopt:** a privileged delegated job runs later with job authority and does not reauthorize its originating user. `backup.create` checks `ADMIN_LIBRARY` at request time only (`maintenance/jobs.request_backup`); `BackupMaintenance.backup` then reads the whole Library. Policy: a job that only finishes committed state MAY continue; a job that reads or exports Library state with elevated authority, or applies a new user intent (#62), MUST check at claim and before it publishes its result that `created_by` is enabled and still holds the capability, else fail with no output. Negative tests: demoted, removed and disabled originator | #1791 |
 | 8.4.1 | 2 | Verified | Library = tenant: forced RLS, `refuse_privileged_role`, one served Library per process. The runtime role owns nothing and cannot alter RLS or policies; the start check refuses an owner (`refuse_schema_owner`). `tests/pg/test_library_isolation.py`, `tests/pg/test_runtime_privileges.py`, `tests/pg/test_migrate.py` | | |
 | 8.4.2 | 3 | Partial | Two layers: the host CLI needs a host account and the database credential; owner-only routes need a live session, and password and session changes need the current password. No device posture or contextual risk analysis | **Deferred:** device posture and contextual risk (§5.4) |  |
@@ -566,7 +566,7 @@ added; reassess them then.
 | 16.2.3 | 2 | Verified | The stores are listed in `docs/security-events.md`; PRKS writes nowhere else (stderr, `PRKS_LOG_FILE`, `<data root>/prks-security.log`, memory-only diagnostics) | | |
 | 16.2.4 | 2 | Partial | Security events: one JSON object per line with fixed fields (`docs/security-events.md`). A write or rollover first cuts a line left incomplete, only after a complete read; a rollover is one rename, so a retry never repeats a line. `tests/test_security_events.py` (`TornWriteTests`, rollover tests) | Operational lines stay `key=value` | #1787 |
 | 16.2.5 | 2 | Verified | Tokens, passwords and content never logged (`log_safety.py`). `tests/test_logging_privacy.py` | | |
-| 16.3.1 | 2 | Verified | `auth.sign_in` for every sign-in outcome (success, failure, throttled), `auth.password_change`, `auth.password_reset`, `auth.sessions_end`, `auth.login_unlock`, `auth.sign_out`, setup token refusals (malformed ones too, in the browser and in `admin bootstrap`, a malformed or foreign default token file in headless `issue-token`, and `already_ready`), and operator commands and setup steps whose database call failed (`failure`/`unavailable`). `tests/pg/test_security_event_wiring.py`, `tests/pg/test_web_setup.py`, `tests/pg/test_bootstrap_tokens.py` (`SetupOutcomeTests`), `tests/pg/test_admin_*.py` (`test_cli_credential_refusals_are_recorded_once`, `test_headless_token_file_refusals_are_recorded_once`) | | |
+| 16.3.1 | 2 | Verified | `auth.sign_in` for every sign-in outcome (success, failure, throttled), `auth.password_change`, `auth.password_reset`, `auth.sessions_end`, `auth.login_unlock`, `auth.sign_out`, `auth.password_setup`, the account and membership changes (`account.*`, `member.*`, success and refusal), setup token refusals (malformed ones too, in the browser and in `admin bootstrap`, a malformed or foreign default token file in headless `issue-token`, and `already_ready`), and operator commands and setup steps whose database call failed (`failure`/`unavailable`). `tests/pg/test_security_event_wiring.py`, `tests/pg/test_web_setup.py`, `tests/pg/test_bootstrap_tokens.py` (`SetupOutcomeTests`), `tests/pg/test_admin_*.py` (`test_cli_credential_refusals_are_recorded_once`, `test_headless_token_file_refusals_are_recorded_once`), `tests/pg/test_admin_members.py` | | |
 | 16.3.2 | 2 | Partial | `access.refused` with actor and Library for every `forbidden` or `not_authenticated` admission refusal of a signed-in request (`backend/api/session.py`). `tests/pg/test_security_event_wiring.py` | A refusal inside a route after admission (a concurrent membership change). L3 condition (log every authorization decision and sensitive access): **Adopt** in #1787 | #1787 |
 | 16.3.3 | 2 | Partial | Throttled sign-ins and re-authentications are `refused` events. Body and Host refusals logged as process lines | Origin and Host refusals as security events | #1787 |
 | 16.3.4 | 2 | Partial | Unhandled errors logged by type and route | Security control failures (TLS to providers, RLS refusal) as events | #1787 |
@@ -737,7 +737,7 @@ implementation work.
 | 2 | Done: absolute lifetime, visible sign-out, session list and revocation, `__Host-` prefix, concurrency policy. 7.4.2 and 7.4.5 transferred to #1791 on 2026-12-11, not implemented | 3.3.1, 3.3.3, 7.1.1, 7.1.2, 7.3.1, 7.3.2, 7.4.4, 7.5.2 | T-SES-2 to T-SES-4 | #1783 | P1 |
 | 3 | Done: restricted child for MuPDF, qpdf and Pillow (thumbnails out of the web process, minimal environment, Landlock, seccomp, limits, fail closed). Optional clamd scan with an `off`, `on` or `required` policy; E13 accepted 2026-12-11 for deployments without it. OCR and LaTeX MUST use the restricted child | 1.4.1, 5.2.1, 13.3.1, 15.2.2, 5.4.3 (E13) | T-DOC-1, T-DOC-2, T-DOC-7, T-OCR-1, T-TEX-* | #1785 | P1 |
 | 4 | Done: database role separation (migration owner vs runtime), TLS pins and certificate key strength for D5, Compose capabilities, secret rotation, `verify-full` enforced beyond `db`, loopback and sockets (E6 accepted 2026-12-14), checkout runs refused (13.4.1). Open: long-lived database password (13.2.1) | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.2, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-SUP-3 | #1789 | P1 |
-| 5 | Account and membership administration with session revocation; owner ends another member's sessions (7.4.2 and 7.4.5, transferred from #1783) | 7.4.2, 7.4.5 | T-AUTHZ-4 | #1791 | P1 |
+| 5 | Done: account and membership commands, routes and CLI with session revocation (7.4.2), one-time setup codes. Open: owner ends another member's sessions (7.4.5), Settings UI, operator reset code (6.4.6), delegated job reauthorization (8.3.3) | 7.4.2, 7.4.5, 6.4.6, 8.3.3 | T-AUTHZ-4, T-AUTHZ-7 | #1791 | P1 |
 | 6 | MFA (WebAuthn first) | 6.3.3, 6.4.4, 6.5.1 to 6.5.3, 7.5.1 | T-AUTH-4 | #1782 | P1 |
 | 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check | 3.2.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
 | 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, refusal, operator and setup events. Open: backup, restore, configuration and membership events, Origin and Host refusals, control failures, forwarding, the L3 16.3.2 condition | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
@@ -803,11 +803,12 @@ criteria with negative tests. Where an owner is already in the order of
 | --- | --- |
 | #1780 | 1.2.10 (E14), 1.5.3, 3.2.3, 4.2.5, 5.2.4, 5.2.6, 8.1.3, 8.1.4, 11.1.3, 11.1.4, 14.2.6, 15.2.5, 15.4.4 |
 | #1782 | 6.5.6, 6.7.1, 6.7.2, 7.5.3 |
+| #1784 | 8.3.2 |
 | #1786 | 3.1.1, 3.4.8, 3.5.8, 3.7.5, 4.2.2, 4.2.3, 4.2.4, 11.6.2 (D4), 12.1.2 (L3 condition), 13.4.7, 14.2.5 |
 | #1787 | 3.4.7, 6.3.5, 6.3.7, 14.2.7, 16.3.2 (L3 condition) |
 | #1788 | 4.2.5, 13.1.2, 13.1.3, 13.2.6, 15.2.5 |
 | #1789 | 13.3.4 |
-| #1791 | 6.4.6, 8.3.2 (with #1784), 8.3.3 |
+| #1791 | 6.4.6, 8.3.3 |
 | #1801 | 14.2.8 (E15) |
 
 **Optional** capabilities. None is counted as Verified.
