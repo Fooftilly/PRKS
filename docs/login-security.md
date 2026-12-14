@@ -329,7 +329,8 @@ The Library owner manages who may use the Library through `/api/members`
   `POST /api/account/setup`; the password policy applies. Only then can they sign in. A lost or expired code is replaced:
   the owner asks for a new one, and the old one stops working. An answer
   that a request key replays never shows the code again, and the same
-  request key never issues a second code. A password set any other way,
+  request key never issues a second code. An answer with a code is
+  `Cache-Control: no-store`. A password set any other way,
   and adding the account to another Library, delete the code.
 - **Change a role.** A lower role ends the member's sessions in this
   Library at once; they sign in again with the new role.
@@ -346,7 +347,9 @@ not set a password yet does not count. An owner never disables their own account
 never disables, re-enables or issues a setup code for an account that also
 belongs to another Library (`account_shared`); the host operator does.
 An owner never sees or reaches the members of another Library: any other
-account id answers `not_found`.
+account id answers `not_found`. A `loopback-owner` testing instance acts as
+its one owner and does not start with several, so there the owner grants
+no other account the owner role (`one_owner`).
 
 The host operator's commands are the recovery path, for example when the
 only owner lost access:
@@ -400,8 +403,9 @@ scope and every store bind to that account from the start. An unreachable
 server, a page bound offline and `loopback-owner` never show it.
 
 **`loopback-owner`** is for development and local testing. Every request acts
-as the owner through an ordinary server-side session that never leaves the
-process; there is no login or logout. The server refuses to start in this
+as the one owner through an ordinary server-side session that never leaves
+the process; there is no login or logout. The server does not start when the
+database has no enabled owner or several. The server refuses to start in this
 mode unless it is a testing instance (`--testing`) bound to a loopback
 address (`--host 127.0.0.1` or `--host ::1`), and it answers no peer that is
 not a loopback address.

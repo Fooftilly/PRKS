@@ -123,6 +123,8 @@ ACCOUNT_SHARED = "account_shared"
 ACCOUNT_HAS_PASSWORD = "account_has_password"
 ACCOUNT_DISABLED = "account_disabled"
 MEMBERSHIP_CHANGED = "membership_changed"
+# A loopback-owner testing instance acts as its one owner and refuses to start with several.
+ONE_OWNER = "one_owner"
 
 
 def _refused(code: str) -> MemberRefused:
@@ -140,10 +142,12 @@ def _name(value: object, field: str, *, required: bool) -> str:
     return text
 
 
-def _role(value: object) -> str:
+def _role(value: object, *, one_owner: bool = False) -> str:
     if value not in ROLES:
         raise _invalid("role")
     assert isinstance(value, str)
+    if one_owner and value == "owner":
+        raise _refused(ONE_OWNER)
     return value
 
 
@@ -419,15 +423,18 @@ def _new_account(data: object) -> tuple[str, str, str]:
     return login, display_name, _role(data.get("role"))
 
 
-def create_account(db: Database, ctx: RequestContext, data: object, key: RequestKey) -> Issued:
+def create_account(db: Database, ctx: RequestContext, data: object, key: RequestKey, *,
+                   one_owner: bool = False) -> Issued:
     """Create an account with no password as a member of this Library, and its setup code.
 
     A replay of the same request answers the recorded account without a code.
+    ``one_owner`` refuses the owner role (``ONE_OWNER``).
     """
     issued: list[IssuedCode] = []
 
     def attempt(audit: _Audit) -> dict[str, Any]:
         login, display_name, role = _new_account(data)
+        _role(role, one_owner=one_owner)
 
         def effect(scope: LibraryScope, rows: _Rows) -> dict[str, Any]:
             def make(keyed_scope: LibraryScope) -> dict[str, Any]:
@@ -483,11 +490,15 @@ def new_setup_code(db: Database, ctx: RequestContext, user_id: str, key: Request
     return Issued(answer, None if key.replayed else issued[0])
 
 
-def set_role(db: Database, ctx: RequestContext, user_id: str, data: object) -> dict[str, Any]:
-    """Give a member another role; a lower one ends their sessions in this Library."""
+def set_role(db: Database, ctx: RequestContext, user_id: str, data: object, *,
+             one_owner: bool = False) -> dict[str, Any]:
+    """Give a member another role; a lower one ends their sessions in this Library.
+
+    ``one_owner`` refuses the owner role (``ONE_OWNER``).
+    """
 
     def attempt(audit: _Audit) -> dict[str, Any]:
-        role = _role(data.get("role") if isinstance(data, Mapping) else None)
+        role = _role(data.get("role") if isinstance(data, Mapping) else None, one_owner=one_owner)
 
         def effect(scope: LibraryScope, rows: _Rows) -> dict[str, Any]:
             _change_role(rows, scope.library_id, user_id, role, audit)

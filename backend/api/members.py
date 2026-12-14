@@ -21,13 +21,14 @@ left to the host operator.
 
 Refusals are ``{"error": code}``: ``invalid_request`` (400, with ``field``),
 ``not_found`` (404), and ``login_taken``, ``last_owner``, ``own_account``,
-``account_shared``, ``account_has_password``, ``account_disabled`` (409).
+``account_shared``, ``account_has_password``, ``account_disabled``, and
+``one_owner`` (409: a loopback-owner testing instance grants no other owner).
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Optional
 
 from backend.api_contract.members import (
     CreateMemberRequest,
@@ -55,21 +56,30 @@ def _refusal(req: Request, exc: Any) -> Response:
     return json_response(req, exc.status, answer)
 
 
-def _answer(req: Request, status: int, fn: Callable[[], dict[str, Any]]) -> Response:
+def _answer(req: Request, status: int, fn: Callable[[], dict[str, Any]], *,
+            cache_control: Optional[str] = None) -> Response:
     from backend.domain.identity.members import MemberRefused
 
     try:
-        return json_response(req, status, fn())
+        return json_response(req, status, fn(), cache_control=cache_control)
     except MemberRefused as exc:
         return _refusal(req, exc)
 
 
 def _fresh_or_replayed(req: Request, fn: Callable[[], dict[str, Any]]) -> Response:
-    """201 with the code; 200 with the recorded answer, without it, for a replay."""
-    response = _answer(req, 201, fn)
+    """201 with the code; 200 with the recorded answer, without it, for a replay. Never stored by a cache."""
+    response = _answer(req, 201, fn, cache_control="no-store")
     if response.status == 201 and req.keyed.replayed:
         response.status = 200
     return response
+
+
+def _one_owner(req: Request) -> bool:
+    """A loopback-owner testing instance serves exactly one owner."""
+    from backend.domain.identity.web_start import AuthMode
+
+    auth = req.app.auth
+    return auth is not None and auth.mode is AuthMode.LOOPBACK_OWNER
 
 
 def list_members(req: Request) -> Response:
@@ -82,7 +92,7 @@ def create(req: Request) -> Response:
     from backend.domain.identity import members
 
     def run() -> dict[str, Any]:
-        created = members.create_account(*req.actor, req.data, req.keyed)
+        created = members.create_account(*req.actor, req.data, req.keyed, one_owner=_one_owner(req))
         if created.code is None:
             return created.answer
         return {**created.answer, "setup_code": created.code.code.reveal()}
@@ -105,7 +115,8 @@ def setup_code(req: Request) -> Response:
 def set_role(req: Request) -> Response:
     from backend.domain.identity import members
 
-    return _answer(req, 200, lambda: {"member": members.set_role(*req.actor, req.params["user_id"], req.data)})
+    return _answer(req, 200, lambda: {"member": members.set_role(*req.actor, req.params["user_id"], req.data,
+                                                                 one_owner=_one_owner(req))})
 
 
 def remove(req: Request) -> Response:
@@ -151,15 +162,17 @@ ROUTES = (
         {201: ok(MemberCreated, "Created, without a password; the setup code is shown once."),
          200: ok(MemberAnswer, "The same request key and body again: the member, without a code; nothing changed."),
          400: _400,
-         409: _409("Another account has that login (login_taken), or the request key was used for another "
-                   "request (REQUEST_KEY_REUSED) or closed (REQUEST_CLOSED).")},
+         409: _409("Another account has that login (login_taken), a loopback-owner testing instance grants no "
+                   "other owner (one_owner), or the request key was used for another request (REQUEST_KEY_REUSED) "
+                   "or closed (REQUEST_CLOSED).")},
         request=body(CreateMemberRequest),
         description=_OWNER + " The holder of the code chooses the password (POST /api/account/setup).")),
     route("PATCH", _ONE, set_role, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "setMemberRole", "Change a member's role", _TAG,
         {200: ok(MemberAnswer, "The member now; a lower role ended their sessions in this Library."),
          400: _400, 404: _404,
-         409: _409("It would leave the Library without an enabled owner (last_owner).")},
+         409: _409("It would leave the Library without an enabled owner (last_owner), or a loopback-owner "
+                   "testing instance grants no other owner (one_owner).")},
         request=body(SetRoleRequest), description=_OWNER)),
     route("DELETE", _ONE, remove, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "removeMember", "Remove a member from this Library", _TAG,
