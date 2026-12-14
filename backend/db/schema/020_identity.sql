@@ -81,7 +81,7 @@ CREATE INDEX login_device_tokens_created_at ON prks.login_device_tokens (created
 -- account's password once, before `expires_at`. The database keeps only the
 -- SHA-256 of a code; one row per account, so a new code replaces the old.
 -- Setting the password deletes the row.
-CREATE TABLE prks.password_setup_codes (
+CREATE TABLE prks.account_setup_codes (
   user_id      text PRIMARY KEY REFERENCES prks.users ON DELETE CASCADE,
   token_sha256 bytea NOT NULL UNIQUE CHECK (octet_length(token_sha256) = 32),
   created_at   timestamptz NOT NULL DEFAULT now(),

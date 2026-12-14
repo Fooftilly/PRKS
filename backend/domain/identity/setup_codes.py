@@ -9,7 +9,7 @@ holder; only the holder chooses the password, with
 account's current password, sessions and login devices stay valid.
 
 A code is 256 random bits. The database keeps only its SHA-256, one row per
-account (``prks.password_setup_codes``), so a new code replaces the old one.
+account (``prks.account_setup_codes``), so a new code replaces the old one.
 Setting the password deletes the row in the same transaction that writes the
 hash, ends every session and login device of the account and clears its
 limiter rows. Every other password write (a change, the operator's reset),
@@ -63,7 +63,7 @@ Execute = Callable[..., Any]
 
 # The caller holds the account's sessions and user row locked.
 _ISSUE_SQL = """
-INSERT INTO prks.password_setup_codes (user_id, token_sha256, expires_at)
+INSERT INTO prks.account_setup_codes (user_id, token_sha256, expires_at)
 VALUES (%(user_id)s, %(digest)s, now() + make_interval(secs => %(seconds)s))
 ON CONFLICT (user_id) DO UPDATE
    SET token_sha256 = EXCLUDED.token_sha256, created_at = now(), expires_at = EXCLUDED.expires_at
@@ -82,7 +82,7 @@ def issue(execute: Execute, user_id: str, *, lifetime: timedelta = SETUP_CODE_LI
 
 def revoke(execute: Execute, user_id: str) -> int:
     """Delete the outstanding code of ``user_id``, if any."""
-    return execute("DELETE FROM prks.password_setup_codes WHERE user_id = %s", (user_id,)).rowcount
+    return execute("DELETE FROM prks.account_setup_codes WHERE user_id = %s", (user_id,)).rowcount
 
 
 class SetOutcome(Enum):
@@ -115,7 +115,7 @@ class SetResult:
 _HOLDER_SQL = """
 SELECT u.id, u.login_name, u.login_key, u.display_name, u.password_hash,
        coalesce(array_agg(l.name ORDER BY l.id) FILTER (WHERE l.id IS NOT NULL), '{}') AS library_names
-  FROM prks.password_setup_codes c
+  FROM prks.account_setup_codes c
   JOIN prks.users u ON u.id = c.user_id
   LEFT JOIN prks.library_memberships m ON m.user_id = u.id
   LEFT JOIN prks.libraries l ON l.id = m.library_id
@@ -126,7 +126,7 @@ SELECT u.id, u.login_name, u.login_key, u.display_name, u.password_hash,
 # The account's sessions, then its user row, then its code row: the order of
 # every password write and membership command. The clock is read after the waits.
 _LOCK_USER_SQL = "SELECT password_hash FROM prks.users WHERE id = %s AND disabled_at IS NULL FOR UPDATE"
-_LOCK_CODE_SQL = "SELECT expires_at FROM prks.password_setup_codes WHERE user_id = %s AND token_sha256 = %s FOR UPDATE"
+_LOCK_CODE_SQL = "SELECT expires_at FROM prks.account_setup_codes WHERE user_id = %s AND token_sha256 = %s FOR UPDATE"
 
 
 @dataclass(frozen=True)

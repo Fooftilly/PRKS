@@ -876,7 +876,7 @@ _WORLD: tuple[tuple[str, str, Any], ...] = (
 _ACCOUNTS_SQL = (
     "SELECT 'accounts', count(*), md5(coalesce(string_agg(a.v, ',' ORDER BY a.v), '')) FROM ("
     " SELECT concat_ws('|', u.id, u.disabled_at IS NULL, u.password_hash,"
-    "  (SELECT string_agg(encode(c.token_sha256, 'hex'), ',') FROM prks.password_setup_codes c"
+    "  (SELECT string_agg(encode(c.token_sha256, 'hex'), ',') FROM prks.account_setup_codes c"
     "   WHERE c.user_id = u.id),"
     "  (SELECT count(*) FROM prks.login_device_tokens d WHERE d.user_id = u.id),"
     "  (SELECT string_agg(s.id::text || ':' || (s.revoked_at IS NULL)::text, ',' ORDER BY s.id)"
