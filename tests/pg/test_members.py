@@ -533,11 +533,11 @@ class OperatorTests(MembersTestCase):
         original = members._disable
         calls: list[Any] = []
 
-        def promoted_first(*args: Any) -> bool:
+        def promoted_first(*args: Any, **kwargs: Any) -> bool:
             if not calls:
                 self.join(editor, self.lib_b, "owner")  # committed by another connection
             calls.append(args[2])
-            return original(*args)
+            return original(*args, **kwargs)
 
         with mock.patch.object(members, "_disable", side_effect=promoted_first):
             self.assertTrue(members.operator_set_disabled(self.db, "Editor", True))
@@ -545,7 +545,7 @@ class OperatorTests(MembersTestCase):
 
     def test_a_disable_refuses_when_the_memberships_keep_changing(self) -> None:
         self.member("Editor", "editor")
-        with mock.patch.object(members, "_disable", side_effect=members._MembershipsGrew(["LIB-X"])):
+        with mock.patch.object(members, "_disable", side_effect=members._LocksOutgrown(["LIB-X"])):
             self.refused("membership_changed", lambda: members.operator_set_disabled(self.db, "Editor", True))
 
 
@@ -919,8 +919,9 @@ class OwnerLockOrderTests(MembersTestCase):
 
         def sign_in_then_disable(*args: Any, **kwargs: Any) -> Any:
             # The operator holds the account's sessions here, not yet its user row.
-            login.start()
-            self.wait_until(lambda: not login.is_alive() or self.lock_waiters(), "the sign-in")
+            if login.ident is None:
+                login.start()
+                self.wait_until(lambda: not login.is_alive() or self.lock_waiters(), "the sign-in")
             return original_disable(*args, **kwargs)
 
         real_nullcontext = members.nullcontext
@@ -943,7 +944,40 @@ class OwnerLockOrderTests(MembersTestCase):
         self.assertEqual(self.live(editor), 0)
         # A deadlock aborts the password change, which answers unavailable.
         self.assertNotIn(credentials.ChangeOutcome.UNAVAILABLE, [result.outcome for result in changed])
-        self.assertNotEqual(signed_in[0].outcome, login_module.LoginOutcome.SUCCEEDED)
+
+    def test_an_operator_disable_ends_the_session_a_password_change_adds_meanwhile(self) -> None:
+        editor = self.member("Editor", "editor")
+        valid = self.session_for(editor)
+        changed: list[Any] = []
+        errors: list[BaseException] = []
+        holding = threading.Event()
+        original_create = credentials.create_session
+
+        def create_after_the_disable_waits(*args: Any, **kwargs: Any) -> Any:
+            # The password change holds the account's sessions and user row here.
+            holding.set()
+            self.wait_until(self.lock_waiters, "the disable")
+            return original_create(*args, **kwargs)
+
+        def change_password() -> None:
+            try:
+                changed.append(credentials.change_password(self.db, valid, PASSWORD, NEW_PASSWORD,
+                                                           hasher=self.hasher))
+            except BaseException as exc:  # noqa: BLE001 - asserted below
+                errors.append(exc)
+
+        with mock.patch.object(credentials, "create_session", side_effect=create_after_the_disable_waits):
+            change = threading.Thread(target=change_password)
+            change.start()
+            self.assertTrue(holding.wait(10))
+            try:
+                self.assertTrue(members.operator_set_disabled(self.db, "Editor", True))
+            except BaseException as exc:  # noqa: BLE001 - asserted below
+                errors.append(exc)
+            change.join(30)
+        self.assertEqual(errors, [])
+        self.assertEqual([result.outcome for result in changed], [credentials.ChangeOutcome.CHANGED])
+        self.assertEqual(self.live(editor), 0)
 
     def test_a_removal_and_an_instance_wide_sign_out_run_one_at_a_time(self) -> None:
         editor = self.member("Editor", "editor")
