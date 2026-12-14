@@ -144,7 +144,9 @@ class RotateHelperTests(unittest.TestCase):
 # runs the image's Python locally (except `check`, answered by FAKE_CHECK, or
 # FAKE_CHECK_<SERVICE> for one service) and answers the db service's psql.
 # Every call is logged to FAKE_LOG. The password transaction exits with
-# FAKE_ALTER_EXIT; when it succeeds, pg_authid answers the verifier it sent.
+# FAKE_ALTER_EXIT; when it succeeds, pg_authid answers the verifier it sent,
+# unless FAKE_VERIFIER_FAIL makes that read fail. FAKE_PGHOSTADDR_<SERVICE>
+# sets PGHOSTADDR in one service's environment.
 FAKE_DOCKER = """#!/usr/bin/env bash
 for arg; do
   case "$arg" in
@@ -154,6 +156,8 @@ for arg; do
       while [[ "$1" != -I ]]; do service="$1"; shift; done
       shift 2
       echo "run $service $2" >> "$FAKE_LOG"
+      hostaddr="FAKE_PGHOSTADDR_${service^^}"
+      [[ -n "${!hostaddr:-}" ]] && export PGHOSTADDR="${!hostaddr}"
       if [[ "$2" == check ]]; then
         cat >/dev/null
         answer="FAKE_CHECK_${service^^}"
@@ -179,6 +183,7 @@ for arg; do
       fi
       [[ "$script" == *has_database_privilege* ]] && { echo "$FAKE_CONNECTABLE"; exit 0; }
       if [[ "$script" == *pg_authid* ]]; then
+        [[ -n "${FAKE_VERIFIER_FAIL:-}" ]] && exit 2
         if [[ -s "$FAKE_LOG.stored" ]]; then cat "$FAKE_LOG.stored"; else echo "$FAKE_STORED"; fi
         exit 0
       fi
@@ -422,6 +427,63 @@ class RotateRunTests(unittest.TestCase):
         self.assertNotIn("db_password.new", self.secrets())
         self.assertNotIn("database_url.new", self.secrets())
         self.assertEqual(self.password.read_text(encoding="utf-8"), staged)
+
+    def test_an_unreadable_verifier_keeps_the_staged_files_and_finish_recovers(self) -> None:
+        self.env["FAKE_ALTER_EXIT"] = "0"
+        self.env["FAKE_VERIFIER_FAIL"] = "1"
+        done = self.rotate()
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("proves nothing", done.stderr)
+        self.assertNotIn("does not hold", done.stderr)
+        self.assertIn("db_password.new", self.secrets())
+        self.assertEqual(self.password.read_text(encoding="utf-8"), "old\n")
+        del self.env["FAKE_VERIFIER_FAIL"]
+        staged = (self.dir / "db_password.new").read_text(encoding="utf-8")
+        finished = self.rotate("prks", "--finish")
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        self.assertEqual(self.password.read_text(encoding="utf-8"), staged)
+
+    def test_finish_checks_the_staged_url_endpoint_in_every_service_again(self) -> None:
+        self.env["FAKE_ALTER_EXIT"] = "0"
+        self.env["FAKE_VERIFIER_FAIL"] = "1"
+        self.rotate()
+        del self.env["FAKE_VERIFIER_FAIL"]
+        self.env["FAKE_PGHOSTADDR_WORKER"] = "192.0.2.1"  # changed while the operator fixed the problem
+        before = {name: (self.dir / name).read_bytes() for name in self.secrets() if name.startswith(("db_", "database"))}
+        done = self.rotate("prks", "--finish")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("in the worker service", done.stderr)
+        after = {name: (self.dir / name).read_bytes() for name in self.secrets() if name.startswith(("db_", "database"))}
+        self.assertEqual(after, before)
+        self.assertNotIn("up ", self.log.read_text(encoding="utf-8"))
+
+    def test_finish_refuses_a_staged_url_with_another_password(self) -> None:
+        self.env["FAKE_ALTER_EXIT"] = "0"
+        self.env["FAKE_VERIFIER_FAIL"] = "1"
+        self.rotate()
+        del self.env["FAKE_VERIFIER_FAIL"]
+        (self.dir / "database_url.new").write_text("postgresql://prks:other@db:5432/prks\n", encoding="utf-8")
+        done = self.rotate("prks", "--finish")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("does not carry the staged password", done.stderr)
+        self.assertEqual(self.password.read_text(encoding="utf-8"), "old\n")
+
+    def test_an_expired_role_with_an_uncomparable_password_rotates_with_a_new_validity(self) -> None:
+        self.env["FAKE_EXPIRED"] = "t"
+        self.env["FAKE_CHECK"] = "auth prks"
+        self.url.write_text("postgresql://prks:p%C3%A4ss@db:5432/prks\n", encoding="utf-8")
+        done = self.rotate()
+        self.assert_nothing_changed(done)
+        self.assertIn("--valid-until", done.stderr)
+        self.assertNotIn("Cannot compare", done.stderr)
+        self.rotate("prks", "--valid-until", "2030-01-01")
+        self.assertIn("VALID UNTIL :'valid_until';", self.transactions())
+
+    def test_the_password_change_commits_durably(self) -> None:
+        self.rotate()
+        text = self.transactions()
+        self.assertLess(text.index("set_config('synchronous_commit', 'local', true)"), text.index("ALTER ROLE"))
+        self.assertLess(text.index("RAISE EXCEPTION"), text.index("ALTER ROLE"))
 
     def test_finish_installs_nothing_the_server_does_not_hold(self) -> None:
         done = self.rotate()  # the transaction is not confirmed and not applied

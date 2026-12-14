@@ -649,12 +649,11 @@ class UvicornServing:
         tls_key_file: Optional[str] = None,
     ) -> None:
         self.prks_app = prks_app
+        # Built before the bind, so a certificate that fails its checks refuses here, in the caller's thread.
+        self._tls = server_tls_context(tls_cert_file, tls_key_file) if tls_cert_file and tls_key_file else None
         self._socket = socket.create_server(address, family=socket.AF_INET, backlog=128)
         self.server_address: tuple[str, int] = self._socket.getsockname()[:2]
         self._threads = threads
-        # Uvicorn wraps each accepted connection in TLS when these are set.
-        self._tls_cert_file = tls_cert_file
-        self._tls_key_file = tls_key_file
         self._server: Optional[_Server] = None
         self.app: Optional[PrksAsgiApp] = None
         self._lock = threading.Lock()
@@ -679,12 +678,12 @@ class UvicornServing:
             timeout_keep_alive=KEEP_ALIVE_SECONDS,
             h11_max_incomplete_event_size=H11_HEAD_BUFFER_BYTES,
             timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
-            ssl_context_factory=self._tls_context if self._tls_cert_file else None,
+            ssl_context_factory=self._tls_context if self._tls is not None else None,
         )
 
     def _tls_context(self, _config: uvicorn.Config, _default: Callable[[], ssl.SSLContext]) -> ssl.SSLContext:
-        assert self._tls_cert_file is not None and self._tls_key_file is not None
-        return server_tls_context(self._tls_cert_file, self._tls_key_file)
+        assert self._tls is not None
+        return self._tls
 
     def serve_forever(self, poll_interval: float = 0.5) -> None:  # noqa: ARG002 - Serving protocol
         with self._lock:

@@ -324,8 +324,13 @@ class SetupWait:
         print(text, file=self._stderr or sys.stderr)
 
     def _start_setup(self, setup):
+        from backend.web.settings import HttpSettingsError
+
         try:
             self._server, self._phase = setup()
+        except HttpSettingsError as exc:
+            print(f"PRKS cannot start its HTTP server: {exc.message}", file=sys.stderr)
+            raise SystemExit(2) from None
         except OSError as exc:
             self._say(
                 f"PRKS cannot serve its setup page ({exc.strerror or 'bind failed'}); "
@@ -1049,8 +1054,14 @@ def serve_identity(args, config, identity, http_settings):
             with startup_phase("startup_worker_bind"):
                 jobs.bind_root(config.root)
 
-        run_server(app, port=port, host=args.host, auth=auth, jobs=jobs,
-                   readiness=readiness_for(auth, config.root), http=http_settings)
+        from backend.web.settings import HttpSettingsError
+
+        try:
+            run_server(app, port=port, host=args.host, auth=auth, jobs=jobs,
+                       readiness=readiness_for(auth, config.root), http=http_settings)
+        except HttpSettingsError as exc:
+            print(f"PRKS cannot start its HTTP server: {exc.message}", file=sys.stderr)
+            raise SystemExit(2) from None
     finally:
         library_database.close()
 
