@@ -398,9 +398,16 @@ printf 'postgresql://prks:%s@db:5432/prks?sslmode=verify-full&sslrootcert=/run/p
 docker compose "${compose_ca[@]}" up --detach --force-recreate --no-deps web worker
 wait_settled 19
 old_password="$password"
+# The new verifier keeps the server's SCRAM work factor.
+query "ALTER SYSTEM SET scram_iterations = 8192" >/dev/null
+query "SELECT pg_reload_conf()" >/dev/null
 "$root/scripts/rotate-db-password" prks "${compose_ca[@]}" \
   || fail "scripts/rotate-db-password prks failed"
 password="$(cat "$temp/db_password")"
+[[ "$(query "SELECT rolpassword FROM pg_authid WHERE rolname = 'prks'")" == 'SCRAM-SHA-256$8192:'* ]] \
+  || fail "the rotation did not use the server's scram_iterations"
+query "ALTER SYSTEM RESET scram_iterations" >/dev/null
+query "SELECT pg_reload_conf()" >/dev/null
 [[ "$password" != "$old_password" && ! -e "$temp/db_password.new" && ! -e "$temp/database_url.new" ]] \
   || fail "the rotation did not install its staged files"
 grep -q "sslmode=verify-full" "$temp/database_url" && grep -q "sslrootcert=/run/prks-db-ca.pem" "$temp/database_url" \
