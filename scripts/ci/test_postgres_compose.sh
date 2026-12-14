@@ -388,6 +388,8 @@ services:
     volumes: ["$temp/db-cert.pem:/run/prks-db-ca.pem:ro"]
   worker:
     volumes: ["$temp/db-cert.pem:/run/prks-db-ca.pem:ro"]
+  migrate:
+    volumes: ["$temp/db-cert.pem:/run/prks-owner-ca.pem:ro"]
 YAML
 chmod 644 "$temp/db-cert.pem"
 compose_ca=("${compose[@]:2}" --file "$temp/db-ca.yml")
@@ -420,16 +422,36 @@ if refusal=$("${compose[@]}" exec -T db sh -c '
 fi
 # psql prints no SQLSTATE for a refused connection, only the server's message.
 [[ "$refusal" == *'password authentication failed for user "prks"'* ]] || fail "the old runtime password failed for another reason: $refusal"
-old_owner_url="$(cat "$temp/owner_database_url")"
+# An expired role signs in with no password: the rotation refuses until it
+# gets a new VALID UNTIL, which it sets in the password's transaction.
+query "ALTER ROLE prks VALID UNTIL '2000-01-01'" >/dev/null
+if out=$("$root/scripts/rotate-db-password" prks "${compose_ca[@]}" 2>&1); then
+  fail "the rotation of an expired role did not ask for --valid-until"
+fi
+[[ "$out" == *"--valid-until"* && "$(cat "$temp/db_password")" == "$password" && ! -e "$temp/db_password.new" ]] \
+  || fail "the refused rotation of an expired role changed something: $out"
+"$root/scripts/rotate-db-password" prks --valid-until infinity "${compose_ca[@]}" \
+  || fail "scripts/rotate-db-password prks --valid-until infinity failed"
+password="$(cat "$temp/db_password")"
+[[ "$(query "SELECT rolvaliduntil FROM pg_roles WHERE rolname = 'prks'")" == infinity ]] \
+  || fail "the rotation did not renew VALID UNTIL"
+wait_settled 23
+[[ "$(as_runtime "SELECT current_user")" == prks ]] || fail "the renewed runtime role does not sign in"
+# The owner URL names a CA that only migrate mounts: the rotation checks it there.
+printf 'postgresql://prks_owner:%s@db:5432/prks?sslmode=verify-full&sslrootcert=/run/prks-owner-ca.pem\n' \
+  "$owner_password" > "$temp/owner_database_url"
 "$root/scripts/rotate-db-password" prks_owner "${compose_ca[@]}" \
   || fail "scripts/rotate-db-password prks_owner failed"
-[[ "$(cat "$temp/owner_database_url")" != "$old_owner_url" ]] || fail "the owner URL did not change"
+owner_password="$(cat "$temp/db_owner_password")"
+grep -q "sslrootcert=/run/prks-owner-ca.pem" "$temp/owner_database_url" && grep -q "$owner_password" "$temp/owner_database_url" \
+  || fail "the rotated owner URL lost its TLS settings or did not change"
 out=$(docker compose "${compose_ca[@]}" run --rm --no-deps migrate) || fail "migrate does not start with the new owner password"
-grep -q "start generation 22" <<<"$out" || fail "migrate with the new owner password did not bump: $out"
-wait_settled 22
-pass "rotating the runtime and owner passwords: the URL keeps verify-full, services use the new ones, the old one is refused"
+grep -q "start generation 24" <<<"$out" || fail "migrate with the new owner password did not bump: $out"
+wait_settled 24
+pass "rotating passwords: URLs keep verify-full, each is checked in its own service, an expired role is renewed, the old password is refused"
 # The next volume has no server certificate.
 printf 'postgresql://prks:%s@db:5432/prks\n' "$password" > "$temp/database_url"
+printf 'postgresql://prks_owner:%s@db:5432/prks\n' "$owner_password" > "$temp/owner_database_url"
 
 # --- a recreated database volume: bootstrap refuses the used root -------------------
 

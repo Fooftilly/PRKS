@@ -94,24 +94,28 @@ def server_tls_context(cert: str, key: str) -> ssl.SSLContext:
     except OSError:
         raise HttpSettingsError(f"{ENV_TLS_CERT_FILE} cannot be read.") from None
     leaf = _PEM_CERTIFICATE.search(chain)
-    with tempfile.TemporaryDirectory(prefix="prks-tls-") as directory:
-        chain_file = os.path.join(directory, "chain.pem")
-        leaf_file = os.path.join(directory, "leaf.pem")
-        try:
-            with open(chain_file, "wb") as handle:
-                handle.write(chain)
-            with open(leaf_file, "wb") as handle:
-                handle.write(leaf.group(0) + b"\n" if leaf else b"")
-            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            context.minimum_version = ssl.TLSVersion.TLSv1_2
-            context.set_ciphers(TLS12_CIPHERS)
-            context.load_cert_chain(chain_file, key, password=_no_passphrase)
-            strong = leaf is not None and _leaf_key_is_strong(leaf_file, key)
-        except (ssl.SSLError, OSError, ValueError):
-            raise HttpSettingsError(
-                f"{ENV_TLS_CERT_FILE} and {ENV_TLS_KEY_FILE} are not a matching PEM certificate "
-                "and unencrypted private key."
-            ) from None
+    try:
+        with tempfile.TemporaryDirectory(prefix="prks-tls-") as directory:
+            chain_file = os.path.join(directory, "chain.pem")
+            leaf_file = os.path.join(directory, "leaf.pem")
+            try:
+                with open(chain_file, "wb") as handle:
+                    handle.write(chain)
+                with open(leaf_file, "wb") as handle:
+                    handle.write(leaf.group(0) + b"\n" if leaf else b"")
+                context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                context.minimum_version = ssl.TLSVersion.TLSv1_2
+                context.set_ciphers(TLS12_CIPHERS)
+                context.load_cert_chain(chain_file, key, password=_no_passphrase)
+                strong = leaf is not None and _leaf_key_is_strong(leaf_file, key)
+            except (ssl.SSLError, OSError, ValueError):
+                raise HttpSettingsError(
+                    f"{ENV_TLS_CERT_FILE} and {ENV_TLS_KEY_FILE} are not a matching PEM certificate "
+                    "and unencrypted private key."
+                ) from None
+    except OSError:
+        # Creating or removing the directory.
+        raise HttpSettingsError(f"PRKS cannot stage {ENV_TLS_CERT_FILE} in its temporary directory.") from None
     if not strong:
         raise HttpSettingsError(
             f"{ENV_TLS_CERT_FILE} names a certificate with a key weaker than 128 bits. "

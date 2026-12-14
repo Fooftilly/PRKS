@@ -46,6 +46,15 @@ class RotateHelperTests(unittest.TestCase):
                 self.assertEqual(done.stdout, "")
                 self.assertNotIn(NEW, done.stderr)
 
+    def test_an_invalid_connection_string_is_refused_without_its_text(self) -> None:
+        sentinel = "SENTINEL-c0ffee"
+        for old in (f"postgresql://prks:x@db/prks?{sentinel}=1", f"host=db password={sentinel} x='"):
+            with self.subTest(url=old):
+                done = run_helper("url", "prks", stdin=f"{NEW}\n{old}\n")
+                self.assertNotEqual(done.returncode, 0)
+                self.assertNotIn(sentinel, done.stderr + done.stdout)
+                self.assertIn("not a valid connection string", done.stderr)
+
     def test_the_secret_paths_come_from_the_compose_configuration(self) -> None:
         config = {"secrets": {"prks_db_password": {"file": "/srv/a"}, "prks_database_url": {"file": "/srv/b"}}}
         done = run_helper("paths", "prks_db_password", "prks_database_url", stdin=json.dumps(config))
@@ -69,13 +78,31 @@ class RotateHelperTests(unittest.TestCase):
         self.assertNotIn("PASSWORD '", text)
 
 
-# Answers `docker compose config` with the given secret files, runs the image's
-# Python locally and fails every other call, as an unreachable database would.
+# A stand-in for `docker`: answers `compose config` with the given secret files,
+# runs the image's Python locally (except `check`, answered by FAKE_CHECK) and
+# answers the db service's psql. Every call is logged to FAKE_LOG; the
+# password transaction fails, as a dropped connection would.
 FAKE_DOCKER = """#!/usr/bin/env bash
 for arg; do
   case "$arg" in
     config) printf '%s' "$FAKE_CONFIG"; exit 0 ;;
-    run) while [[ "$1" != -c ]]; do shift; done; shift; exec "$FAKE_PYTHON" -I -c "$@" ;;
+    run)
+      while [[ "$1" != -I ]]; do service="$1"; shift; done
+      shift 2
+      echo "run $service $2" >> "$FAKE_LOG"
+      if [[ "$2" == check ]]; then
+        cat >/dev/null
+        [[ "$FAKE_CHECK" == fail ]] && exit 1
+        echo "$FAKE_CHECK"
+        exit 0
+      fi
+      exec "$FAKE_PYTHON" -I -c "$@" ;;
+    exec)
+      echo "exec $*" >> "$FAKE_LOG"
+      for word; do [[ "$word" == -c ]] && { echo "$FAKE_EXPIRED"; exit 0; }; done
+      script="$(cat)"
+      if [[ "$script" == *"ALTER ROLE"* ]]; then printf '%s\\n' "$script" >> "$FAKE_LOG.sql"; exit 2; fi
+      echo t; exit 0 ;;
   esac
 done
 exit 1
@@ -90,44 +117,97 @@ class RotateRunTests(unittest.TestCase):
         bin_dir.mkdir()
         (bin_dir / "docker").write_text(FAKE_DOCKER, encoding="utf-8")
         (bin_dir / "docker").chmod(0o755)
+        self.log = bin_dir / "calls.log"
         self.password = self.dir / "db_password"
         self.url = self.dir / "database_url"
-        self.password.write_text("old\n", encoding="utf-8")
-        self.url.write_text("postgresql://prks:old@db:5432/prks\n", encoding="utf-8")
-        config = {"secrets": {"prks_db_password": {"file": str(self.password)},
-                              "prks_database_url": {"file": str(self.url)}}}
-        self.env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}",
-                    "FAKE_CONFIG": json.dumps(config), "FAKE_PYTHON": sys.executable}
+        self.owner_password = self.dir / "db_owner_password"
+        self.owner_url = self.dir / "owner_database_url"
+        for path, text in ((self.password, "old"), (self.url, "postgresql://prks:old@db:5432/prks"),
+                           (self.owner_password, "old"),
+                           (self.owner_url, "postgresql://prks_owner:old@db:5432/prks?sslrootcert=/run/owner-ca.pem")):
+            path.write_text(text + "\n", encoding="utf-8")
+        config = {"secrets": {
+            "prks_db_password": {"file": str(self.password)}, "prks_database_url": {"file": str(self.url)},
+            "prks_db_owner_password": {"file": str(self.owner_password)},
+            "prks_owner_database_url": {"file": str(self.owner_url)}}}
+        self.env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_CONFIG": json.dumps(config),
+                    "FAKE_PYTHON": sys.executable, "FAKE_LOG": str(self.log), "FAKE_CHECK": "prks",
+                    "FAKE_EXPIRED": "f"}
 
-    def rotate(self) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(["bash", str(SCRIPT), "prks"], env=self.env, capture_output=True,
+    def rotate(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["bash", str(SCRIPT), *(args or ("prks",))], env=self.env, capture_output=True,
                               text=True, timeout=60)
 
     def secrets(self) -> list[str]:
         return sorted(path.name for path in self.dir.iterdir() if path.name != "bin")
+
+    def transactions(self) -> str:
+        path = Path(f"{self.log}.sql")
+        return path.read_text(encoding="utf-8") if path.exists() else ""
+
+    def assert_nothing_changed(self, done: subprocess.CompletedProcess[str]) -> None:
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("Nothing was changed.", done.stderr)
+        self.assertEqual(self.secrets(), ["database_url", "db_owner_password", "db_password", "owner_database_url"])
+        self.assertEqual(self.password.read_text(encoding="utf-8"), "old\n")
+        self.assertEqual(self.transactions(), "")
 
     def test_a_second_rotation_of_the_role_is_refused_and_touches_nothing(self) -> None:
         (self.dir / "db_password.lock").mkdir()
         done = self.rotate()
         self.assertEqual(done.returncode, 1)
         self.assertIn("another rotation of prks is running", done.stderr)
-        self.assertEqual(self.secrets(), ["database_url", "db_password", "db_password.lock"])
-        self.assertEqual(self.password.read_text(encoding="utf-8"), "old\n")
+        self.assertIn("db_password.lock", self.secrets())
+        self.assertEqual(self.transactions(), "")
 
-    def test_a_rotation_stopped_before_the_database_removes_its_staged_files_and_its_lock(self) -> None:
+    def test_a_url_for_another_role_changes_nothing(self) -> None:
         self.url.write_text("postgresql://prks_owner:old@db:5432/prks\n", encoding="utf-8")
+        self.assert_nothing_changed(self.rotate())
+
+    def test_a_url_for_another_server_changes_nothing(self) -> None:
+        for url in ("postgresql://prks:old@db.example.net:5432/prks", "postgresql://prks:old@db,other/prks",
+                    "postgresql://prks:old@db/prks?hostaddr=192.0.2.1"):
+            with self.subTest(url=url):
+                self.url.write_text(url + "\n", encoding="utf-8")
+                done = self.rotate()
+                self.assert_nothing_changed(done)
+                self.assertIn("another server", done.stderr)
+
+    def test_a_current_url_that_cannot_reach_the_database_changes_nothing(self) -> None:
+        self.env["FAKE_CHECK"] = "fail"
+        self.assert_nothing_changed(self.rotate())
+
+    def test_an_expired_role_needs_a_new_validity_and_gets_it_in_the_same_transaction(self) -> None:
+        self.env["FAKE_EXPIRED"] = "t"
         done = self.rotate()
-        self.assertEqual(done.returncode, 1)
-        self.assertIn("Nothing was changed.", done.stderr)
-        self.assertEqual(self.secrets(), ["database_url", "db_password"])
-        self.assertEqual(self.password.read_text(encoding="utf-8"), "old\n")
+        self.assert_nothing_changed(done)
+        self.assertIn("--valid-until", done.stderr)
+        self.env["FAKE_CHECK"] = "auth"
+        done = self.rotate("prks", "--valid-until", "infinity")
+        self.assertIn("ALTER ROLE prks PASSWORD :'verifier' VALID UNTIL :'valid_until';", self.transactions())
+        self.assertIn("valid_until=infinity", self.log.read_text(encoding="utf-8"))
+
+    def test_postgres_never_gets_a_validity(self) -> None:
+        done = self.rotate("postgres", "--valid-until", "2030-01-01")
+        self.assertEqual(done.returncode, 2)
+        self.assertFalse(self.log.exists())
+
+    def test_the_owner_url_is_checked_in_the_migrate_service(self) -> None:
+        self.env["FAKE_CHECK"] = "prks_owner"
+        self.rotate("prks_owner")
+        runs = [line for line in self.log.read_text(encoding="utf-8").splitlines() if line.startswith("run ")]
+        self.assertIn("run migrate check", runs)
+        self.assertIn("run migrate url", runs)
+        self.assertNotIn("run web check", runs)
 
     def test_an_unconfirmed_password_change_keeps_the_staged_files(self) -> None:
         done = self.rotate()
-        self.assertEqual(done.returncode, 1)
+        self.assertNotEqual(done.returncode, 0)
         self.assertIn("It may have been applied.", done.stderr)
         self.assertNotIn("Nothing was changed.", done.stderr)
-        self.assertEqual(self.secrets(), ["database_url", "database_url.new", "db_password", "db_password.new"])
+        self.assertIn("database_url.new", self.secrets())
+        self.assertIn("db_password.new", self.secrets())
+        self.assertIn("ALTER ROLE prks PASSWORD :'verifier';", self.transactions())
         self.assertEqual(self.password.read_text(encoding="utf-8"), "old\n")
 
 

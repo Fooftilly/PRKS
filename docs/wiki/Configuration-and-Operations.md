@@ -138,15 +138,17 @@ The script:
 
 - reads the secret files that Compose actually mounts (`docker compose config`), so a `PRKS_DB_*_FILE` override is followed;
 - keeps the new password out of every process argument: it goes through files and standard input, and PostgreSQL receives only its SCRAM verifier;
-- keeps every connection parameter of the URL file (`sslmode`, `sslrootcert`, client certificate, host) and changes only the password, with libpq's own parser in the PRKS image;
+- rotates only the Compose `db` service: a URL file that names another server is refused, and nothing changes. For a database on another host, change the password on that server and update the files by hand;
+- keeps every connection parameter of the URL file (`sslmode`, `sslrootcert`, client certificate) and changes only the password, with libpq's own parser in the PRKS image;
+- checks each URL in the service that uses it (`web` for `prks`, `migrate` for `prks_owner`), with that service's mounts: the current URL before the change, the new one after it;
 - locks the role with a `<password file>.lock` directory, so a second rotation of the same role refuses to start;
 - stages `<file>.new` beside each secret file, changes the password in one transaction, connects with the staged URL, writes the staged files over the secret files, and only then recreates the services.
 
 If it stops before it sends the password change, nothing changed. If psql does not confirm the commit, the change may have been applied: the script keeps the staged files and says how to check with the staged password. If it stops after the change, it prints the commands that copy the staged files into place; run them, then recreate the services that use the role (`docker compose up --detach --force-recreate --no-deps web worker` for `prks`). A leftover `<file>.new` makes the next run refuse until you have dealt with it.
 
-Each secret reaches only the services that use it (`docker-compose.yml` secrets). Connections already open keep working, but new ones need the new password, so the script recreates `web` and `worker` at once. The password files matter again only if the database volume is created anew. The Compose acceptance test (`scripts/ci/test_postgres_compose.sh`) rotates the runtime role over a `verify-full` URL and the schema owner, and checks that the URL keeps its TLS settings and that the old password is refused.
+Each secret reaches only the services that use it (`docker-compose.yml` secrets). Connections already open keep working, but new ones need the new password, so the script recreates `web` and `worker` at once. The password files matter again only if the database volume is created anew. The Compose acceptance test (`scripts/ci/test_postgres_compose.sh`) rotates the runtime role over a `verify-full` URL, an expired runtime role, and the schema owner over a URL whose CA only `migrate` mounts. It checks that the URLs keep their TLS settings and that the old password is refused.
 
-A password can also expire on its own: `ALTER ROLE prks VALID UNTIL '2027-12-31'` makes PostgreSQL refuse it after that date, so a missed rotation stops PRKS instead of keeping an old password in use. Set the date again at each rotation.
+A password can also expire on its own: `ALTER ROLE prks VALID UNTIL '2027-12-31'` makes PostgreSQL refuse it after that date, so a missed rotation stops PRKS instead of keeping an old password in use. Set the date again at each rotation with `--valid-until`, which the script sets in the same transaction as the password: `scripts/rotate-db-password prks --valid-until 2028-12-31`. A new password alone keeps the old date, so the script refuses to rotate a role whose date has passed unless `--valid-until` gives a new one. `postgres` is the recovery role: it never gets a date, and the script refuses `--valid-until` for it.
 
 ### Health endpoints
 
