@@ -14,7 +14,9 @@ paired with it:
   (marked for testing; any instance row says ``testing``). The proof runs
   twice: once to plan, and again in the transaction that drops the schemas,
   which also refuses when the instance or the schema list changed since the
-  person confirmed them;
+  person confirmed them. That transaction's session also proves, with a
+  runtime session, that both reach this database as roles the start accepts
+  (:func:`backend.db.testing_guard.prove_owner_session`);
 - the data root must pass the ``--testing`` path check (never ``/data`` or the
   repository ``data/``) and be missing, empty, or a root whose marker names
   this database's instance (both ``instance_id`` and ``storage_root_id``). A
@@ -42,14 +44,14 @@ import os
 import stat
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Optional, TextIO
 
 import psycopg
 from psycopg import sql
 
 from backend.db.migrate import MIGRATION_LOCK_KEY, is_empty_database
-from backend.db.testing_guard import TestingDatabaseRefused, prove_testing_connection
+from backend.db.testing_guard import TestingDatabaseRefused, prove_owner_session, prove_testing_connection
 from backend.storage import paths
 from backend.storage.errors import StorageRootError
 from backend.storage.file_lock import (
@@ -112,7 +114,8 @@ class DatabaseState:
 class ResetPlan:
     """What a confirmed reset deletes."""
 
-    conninfo: str
+    conninfo: str = field(repr=False)
+    runtime_conninfo: str = field(repr=False)
     database_label: str
     database: DatabaseState
     root: str
@@ -223,12 +226,13 @@ def check_root(root: str, *, instance: Optional[Instance]) -> str:
     )
 
 
-def plan_reset(conninfo: str, root: str) -> ResetPlan:
+def plan_reset(conninfo: str, root: str, *, runtime_conninfo: str) -> ResetPlan:
     """Check that both halves are one testing instance; deletes nothing."""
     database = _plan_database(conninfo)
     root_real = check_root(root, instance=database.instance)
     return ResetPlan(
         conninfo=conninfo,
+        runtime_conninfo=runtime_conninfo,
         database_label=database_label(conninfo),
         database=database,
         root=root,
@@ -293,6 +297,10 @@ def _drop_schemas(plan: ResetPlan) -> None:
             try:
                 with conn.transaction():
                     conn.execute(sql.SQL("SET LOCAL lock_timeout = {}").format(sql.Literal(_LOCK_TIMEOUT)))
+                    try:
+                        prove_owner_session(conn, plan.runtime_conninfo)
+                    except TestingDatabaseRefused as exc:
+                        raise ResetRefused(exc.reason, f"{exc.message} Nothing was deleted.") from None
                     if _read_state(conn) != plan.database:
                         raise ResetRefused(
                             "database_changed",
@@ -541,12 +549,17 @@ def run(
     conninfo: str,
     root: str,
     *,
+    runtime_conninfo: str,
     stdin: TextIO = sys.stdin,
     stdout: TextIO = sys.stdout,
     read: Optional[Callable[[], str]] = None,
 ) -> bool:
-    """Plan, confirm and run the reset. ``False`` when the person cancelled; raises :class:`ResetRefused`."""
-    plan = plan_reset(conninfo, root)
+    """Plan, confirm and run the reset. ``False`` when the person cancelled; raises :class:`ResetRefused`.
+
+    ``conninfo`` is the owner URL; the drop proves again, on its own session,
+    that it and ``runtime_conninfo`` reach this testing database.
+    """
+    plan = plan_reset(conninfo, root, runtime_conninfo=runtime_conninfo)
     _require_safe_delete(plan)  # before asking, not after
     if not confirm(plan, stdin=stdin, stdout=stdout, read=read):
         return False

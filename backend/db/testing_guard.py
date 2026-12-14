@@ -24,9 +24,11 @@ database: a process never decides on its own that a database is disposable.
 from __future__ import annotations
 
 import secrets
+from dataclasses import dataclass, field
 from typing import Any
 
 import psycopg
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 TESTING_MARK = "prks-testing"
 HARNESS_MARK_PREFIX = "prks-test-harness:"
@@ -74,19 +76,49 @@ _TARGET_SQL = (
 )
 
 
-def prove_testing_pair(runtime_conninfo: str, owner_conninfo: str) -> None:
+@dataclass(frozen=True)
+class TestingTarget:
+    """The proven owner and runtime URLs, each pinned to the server its proof reached."""
+
+    runtime_conninfo: str = field(repr=False)
+    owner_conninfo: str = field(repr=False)
+
+
+def prove_testing_pair(runtime_conninfo: str, owner_conninfo: str) -> TestingTarget:
     """:func:`prove_testing_database` for a ``--testing`` process that applies the schema itself.
 
     Before the schema step or a reset writes anything, both connections must
-    reach one running database, as two different roles: the owner and a runtime
-    role (``backend.db.library_isolation``). The owner runs the testing
-    proof: a runtime role cannot read ``prks.instance`` until the schema
-    grants it, so its proof would refuse a migration that stopped part way.
-    Raises :class:`TestingDatabaseRefused`; writes nothing.
+    reach one running database, as two different roles that pass the start
+    role checks: the owner and a runtime role (``backend.db.library_isolation``).
+    The owner runs the testing proof: a runtime role cannot read
+    ``prks.instance`` until the schema grants it, so its proof would refuse a
+    migration that stopped part way. The returned URLs name only the server
+    each proof reached, so a host list or a name with several addresses
+    cannot move a later connection to another server. Each write session
+    still proves itself again (:func:`prove_owner_session`). Raises
+    :class:`TestingDatabaseRefused`; writes nothing.
     """
-    from backend.db.library_isolation import PrivilegedRoleError, refuse_schema_owner, require_schema_owner
+    with _read_only(owner_conninfo) as owner:
+        runtime_pinned = prove_owner_session(owner, runtime_conninfo)
+        return TestingTarget(runtime_conninfo=runtime_pinned, owner_conninfo=pinned(owner_conninfo, owner))
 
-    with _read_only(owner_conninfo) as owner, _read_only(runtime_conninfo) as runtime:
+
+def prove_owner_session(owner: psycopg.Connection[Any], runtime_conninfo: str) -> str:
+    """Prove that the open ``owner`` session and a runtime session reach one testing database.
+
+    ``owner`` is the session that writes next (the schema step or the reset's
+    drop), so the proof cannot go stale between the check and the write.
+    Returns ``runtime_conninfo`` pinned to the server it reached. Raises
+    :class:`TestingDatabaseRefused`; writes nothing.
+    """
+    from backend.db.library_isolation import (
+        PrivilegedRoleError,
+        refuse_privileged_role,
+        refuse_schema_owner,
+        require_schema_owner,
+    )
+
+    with _read_only(runtime_conninfo) as runtime:
         try:
             owner_target = owner.execute(_TARGET_SQL).fetchone()
             runtime_target = runtime.execute(_TARGET_SQL).fetchone()
@@ -110,14 +142,29 @@ def prove_testing_pair(runtime_conninfo: str, owner_conninfo: str) -> None:
                     "The owner URL names the database owner; the database URL names a runtime role.",
                 )
             prove_testing_connection(owner)
+            refuse_privileged_role(owner)
             require_schema_owner(owner)
+            refuse_privileged_role(runtime)
             refuse_schema_owner(runtime)
         except PrivilegedRoleError as exc:
-            raise TestingDatabaseRefused("roles_not_separated", str(exc)) from None
+            raise TestingDatabaseRefused("roles_not_separated", f"{exc} Nothing was changed.") from None
         except psycopg.Error:
             raise TestingDatabaseRefused(
                 "database_unavailable", "Could not check that the database is a testing database."
             ) from None
+        return pinned(runtime_conninfo, runtime)
+
+
+def pinned(conninfo: str, conn: psycopg.Connection[Any]) -> str:
+    """``conninfo`` reduced to the one host, address and port that ``conn`` reached."""
+    params = conninfo_to_dict(conninfo)
+    params.pop("hostaddr", None)
+    params.pop("load_balance_hosts", None)
+    params["host"] = conn.info.host
+    params["port"] = str(conn.info.port)
+    if conn.info.hostaddr:
+        params["hostaddr"] = conn.info.hostaddr
+    return make_conninfo("", **params)
 
 
 def _same_live_database(owner: psycopg.Connection[Any], runtime: psycopg.Connection[Any]) -> bool:
@@ -125,11 +172,15 @@ def _same_live_database(owner: psycopg.Connection[Any], runtime: psycopg.Connect
 
     A physical copy keeps the system identifier and the database oid, but
     advisory locks belong to one running database: a lock the owner session
-    holds stops the runtime session only when they share it.
+    holds stops the runtime session only when they share it. The lock is a
+    session lock because the owner session may run in autocommit.
     """
     key = secrets.randbits(63)
-    owner.execute("SELECT pg_catalog.pg_advisory_xact_lock(%s)", (key,))
-    row = runtime.execute("SELECT pg_catalog.pg_try_advisory_xact_lock(%s)", (key,)).fetchone()
+    owner.execute("SELECT pg_catalog.pg_advisory_lock(%s)", (key,))
+    try:
+        row = runtime.execute("SELECT pg_catalog.pg_try_advisory_xact_lock(%s)", (key,)).fetchone()
+    finally:
+        owner.execute("SELECT pg_catalog.pg_advisory_unlock(%s)", (key,))
     return row is not None and row[0] is False
 
 

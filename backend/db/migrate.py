@@ -380,15 +380,20 @@ def migrate(
     directory: str = SCHEMA_DIR,
     lock_timeout_ms: int = DEFAULT_LOCK_TIMEOUT_MS,
     before_apply: Callable[[SchemaFile], None] | None = None,
+    prove_target: Callable[[psycopg.Connection[Any]], object] | None = None,
 ) -> MigrationResult:
     """Apply every pending schema file to the database at ``conninfo``.
 
-    ``before_apply`` is a test seam called, under the lock, before each file.
+    ``prove_target`` runs on the migration session, under the lock and before
+    the first write; it raises to stop the migration. ``before_apply`` is a
+    test seam called, under the lock, before each file.
     """
     files = load_schema_files(directory)
     conn = _connect(conninfo, lock_timeout_ms, runner=True)
     try:
         _lock(conn)
+        if prove_target is not None:
+            prove_target(conn)
         try:
             applied = _ensure_ledger(conn)
         except psycopg.Error:

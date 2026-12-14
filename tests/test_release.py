@@ -368,6 +368,19 @@ class RunnableArchiveTests(unittest.TestCase):
             release.check_runnable("1.0.0", self.source, self.frontend, self.archive)
 
 
+def _role_split(text: str) -> str:
+    start = text.index("BEGIN;\nCREATE ROLE prks_owner")
+    return text[start:text.index("COMMIT;", start) + len("COMMIT;")]
+
+
+class RoleSplitTests(unittest.TestCase):
+    def test_the_upgrade_check_rehearses_the_documented_split(self) -> None:
+        documented = _role_split((ROOT / "README.md").read_text(encoding="utf-8"))
+        rehearsed = _role_split((ROOT / "scripts/release/upgrade_check.sh").read_text(encoding="utf-8"))
+        self.assertEqual(documented, rehearsed)
+        self.assertIn("REASSIGN OWNED BY prks TO prks_owner;", documented)
+
+
 class NotesTests(unittest.TestCase):
     def test_notes_carry_the_section_and_verification(self):
         with tempfile.TemporaryDirectory() as tmp:

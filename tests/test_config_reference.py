@@ -257,6 +257,8 @@ class AppTests(unittest.TestCase):
             self.assertEqual(sorted(os.listdir(root)), before)
 
     def test_reset_needs_the_testing_owner_connection(self) -> None:
+        from backend.db.testing_guard import TestingTarget
+
         # Dropping the schemas takes the owner; the runtime URL alone is refused before anything.
         config = type("Config", (), {"root": "/nonexistent-root"})()
         url = {"PRKS_DATABASE_URL": "postgresql://u:pw@db/prks_testing"}
@@ -267,10 +269,11 @@ class AppTests(unittest.TestCase):
             self.assertEqual(refused.exception.code, 2)
             self.assertIn("PRKS_TESTING_OWNER_DATABASE_URL", err.getvalue())
             self.assertEqual(main_reset.call_count, 0)
-            with mock.patch.object(prks_app, "refuse_untested_pair") as pair:
+            pinned = TestingTarget(runtime_conninfo="runtime-pinned", owner_conninfo="owner-pinned")
+            with mock.patch.object(prks_app, "refuse_untested_pair", return_value=pinned) as pair:
                 prks_app.reset_testing_instance(config, {**url, "PRKS_TESTING_OWNER_DATABASE_URL": owner})
             pair.assert_called_once_with(url["PRKS_DATABASE_URL"], owner)
-            main_reset.assert_called_once_with(owner, "/nonexistent-root")
+            main_reset.assert_called_once_with("owner-pinned", "/nonexistent-root", runtime_conninfo="runtime-pinned")
 
     def test_testing_default_names_the_local_owner_only_with_the_local_database(self) -> None:
         from backend.db import config as db_config

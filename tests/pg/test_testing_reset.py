@@ -10,6 +10,7 @@ process on the root) deletes nothing.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import io
 import json
 import os
@@ -18,11 +19,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
 import psycopg
 from psycopg import sql
+from psycopg.conninfo import make_conninfo
 
 import prks_app
 from backend.db.migrate import is_empty_database, migrate, verify_schema
@@ -35,7 +38,7 @@ from backend.storage.root_marker import (
     new_marker_document,
 )
 from backend.runtime import testing_reset
-from backend.runtime.testing_reset import CONFIRM_WORD, ResetRefused, plan_reset, run, warning_text
+from backend.runtime.testing_reset import CONFIRM_WORD, ResetRefused, execute, plan_reset, run, warning_text
 from tests.pg.harness import get_harness
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -49,6 +52,7 @@ class TestingResetTests(unittest.TestCase):
         self.name = self.harness.create_database("reset", empty=True)
         self.addCleanup(self.harness.drop_database, self.name)
         self.conninfo = self.harness.owner_conninfo(self.name)
+        self.runtime = self.harness.conninfo(self.name)
         self.mark = self.harness.marker_of(self.name)
         tmp = tempfile.TemporaryDirectory(prefix="prks-reset-")
         self.addCleanup(tmp.cleanup)
@@ -102,7 +106,7 @@ class TestingResetTests(unittest.TestCase):
 
     def reset(self, answer: str) -> bool:
         out = io.StringIO()
-        done = run(self.conninfo, self.root, stdin=io.StringIO(), stdout=out, read=lambda: answer)
+        done = run(self.conninfo, self.root, runtime_conninfo=self.runtime, stdin=io.StringIO(), stdout=out, read=lambda: answer)
         self.prompt = out.getvalue()
         return done
 
@@ -141,7 +145,7 @@ class TestingResetTests(unittest.TestCase):
         self.assertIn(f"Type {CONFIRM_WORD}", self.prompt)
         self.assertIn("lost+found", self.prompt)
         self.assertNotIn("password", self.prompt.lower())
-        plan = plan_reset(self.conninfo, self.root)
+        plan = plan_reset(self.conninfo, self.root, runtime_conninfo=self.runtime)
         self.assertEqual(warning_text(plan), self.prompt.split("Type ")[0])
 
     def test_any_other_answer_deletes_nothing(self) -> None:
@@ -152,7 +156,7 @@ class TestingResetTests(unittest.TestCase):
 
     def test_without_a_terminal_nothing_is_asked_or_deleted(self) -> None:
         with self.assertRaises(ResetRefused) as caught:
-            run(self.conninfo, self.root, stdin=io.StringIO(CONFIRM_WORD + "\n"), stdout=io.StringIO())
+            run(self.conninfo, self.root, runtime_conninfo=self.runtime, stdin=io.StringIO(CONFIRM_WORD + "\n"), stdout=io.StringIO())
         self.assertEqual(caught.exception.reason, "no_terminal")
         self.assert_untouched()
 
@@ -194,7 +198,7 @@ class TestingResetTests(unittest.TestCase):
                 ("IN-" + "C" * 32, "SR-" + "c" * 32, "e" * 32),
             )
         with self.assertRaises(ResetRefused) as caught:
-            run(other_conninfo, self.root, stdin=io.StringIO(), stdout=io.StringIO(), read=lambda: CONFIRM_WORD)
+            run(other_conninfo, self.root, runtime_conninfo=self.harness.conninfo(other), stdin=io.StringIO(), stdout=io.StringIO(), read=lambda: CONFIRM_WORD)
         self.assertEqual(caught.exception.reason, "root_not_paired")
         self.assert_untouched()
         with psycopg.connect(other_conninfo) as conn:
@@ -242,7 +246,7 @@ class TestingResetTests(unittest.TestCase):
             return CONFIRM_WORD
         self.addCleanup(self.comment, self.mark)
         with self.assertRaises(ResetRefused) as caught:
-            run(self.conninfo, self.root, stdin=io.StringIO(), stdout=io.StringIO(), read=unmark_then_confirm)
+            run(self.conninfo, self.root, runtime_conninfo=self.runtime, stdin=io.StringIO(), stdout=io.StringIO(), read=unmark_then_confirm)
         self.assertEqual(caught.exception.reason, "not_a_testing_database")
         self.assert_untouched()
 
@@ -252,7 +256,7 @@ class TestingResetTests(unittest.TestCase):
                 conn.execute("CREATE SCHEMA someone_elses")
             return CONFIRM_WORD
         with self.assertRaises(ResetRefused) as caught:
-            run(self.conninfo, self.root, stdin=io.StringIO(), stdout=io.StringIO(), read=add_schema_then_confirm)
+            run(self.conninfo, self.root, runtime_conninfo=self.runtime, stdin=io.StringIO(), stdout=io.StringIO(), read=add_schema_then_confirm)
         self.assertEqual(caught.exception.reason, "database_changed")
         self.assertIn("someone_elses", self.schemas())
         self.assertIn(os.path.join("pdfs", "a.pdf"), self.files())
@@ -266,7 +270,7 @@ class TestingResetTests(unittest.TestCase):
             return CONFIRM_WORD
         self.addCleanup(lambda: os.path.lexists(missing) and os.unlink(missing))
         with self.assertRaises(ResetRefused) as caught:
-            run(self.conninfo, missing, stdin=io.StringIO(), stdout=io.StringIO(), read=link_then_confirm)
+            run(self.conninfo, missing, runtime_conninfo=self.runtime, stdin=io.StringIO(), stdout=io.StringIO(), read=link_then_confirm)
         self.assertEqual(caught.exception.reason, "root_changed")
         self.assert_untouched()
 
@@ -298,7 +302,7 @@ class TestingResetTests(unittest.TestCase):
                 handle.write(b"%PDF")
             return CONFIRM_WORD
         with self.assertRaises(ResetRefused) as caught:
-            run(self.conninfo, empty, stdin=io.StringIO(), stdout=io.StringIO(), read=fill_then_confirm)
+            run(self.conninfo, empty, runtime_conninfo=self.runtime, stdin=io.StringIO(), stdout=io.StringIO(), read=fill_then_confirm)
         self.assertEqual(caught.exception.reason, "root_not_paired")
         self.assertTrue(os.path.exists(os.path.join(empty, "someone.pdf")))
         self.assert_untouched()
@@ -310,7 +314,7 @@ class TestingResetTests(unittest.TestCase):
                 conn.execute("UPDATE prks.instance SET start_generation = start_generation + 1")
             return CONFIRM_WORD
         with self.assertRaises(ResetRefused) as caught:
-            run(self.conninfo, self.root, stdin=io.StringIO(), stdout=io.StringIO(), read=start_then_confirm)
+            run(self.conninfo, self.root, runtime_conninfo=self.runtime, stdin=io.StringIO(), stdout=io.StringIO(), read=start_then_confirm)
         self.assertEqual(caught.exception.reason, "database_changed")
         self.assert_untouched()
 
@@ -369,7 +373,7 @@ class TestingResetTests(unittest.TestCase):
             for root in (self.root, missing):
                 with self.subTest(root=root):
                     with self.assertRaises(ResetRefused) as caught:
-                        run(self.conninfo, root, stdin=io.StringIO(), stdout=io.StringIO(),
+                        run(self.conninfo, root, runtime_conninfo=self.runtime, stdin=io.StringIO(), stdout=io.StringIO(),
                             read=lambda: self.fail("asked"))
                     self.assertEqual(caught.exception.reason, "unsupported_platform")
                     self.assert_untouched()
@@ -430,10 +434,53 @@ class TestingResetTests(unittest.TestCase):
 
     def test_a_missing_root_needs_only_the_database(self) -> None:
         missing = os.path.join(os.path.dirname(self.root), "missing")
-        self.assertTrue(run(self.conninfo, missing, stdin=io.StringIO(), stdout=io.StringIO(),
+        self.assertTrue(run(self.conninfo, missing, runtime_conninfo=self.runtime, stdin=io.StringIO(), stdout=io.StringIO(),
                             read=lambda: CONFIRM_WORD))
         self.assertEqual(self.schemas(), [])
         self.assertFalse(os.path.lexists(missing))
+
+    # --- the start's role checks and the write session's target --------------
+
+    def test_a_role_the_start_refuses_stops_the_reset_before_it_asks(self) -> None:
+        cases = {
+            "superuser owner": (self.harness.admin_conninfo(self.name), self.runtime, "BYPASSRLS"),
+            "scoped owner": (make_conninfo(self.conninfo, options="-c prks.scope=instance"), self.runtime,
+                             "already sets prks.scope"),
+            "scoped runtime": (self.conninfo, make_conninfo(self.runtime, options="-c prks.library_id=LB-x"),
+                               "already sets prks.scope"),
+        }
+        for label, (owner, runtime, message) in cases.items():
+            env = {"PRKS_DATABASE_URL": runtime, "PRKS_TESTING_OWNER_DATABASE_URL": owner}
+            with self.subTest(label), mock.patch.object(testing_reset, "main_reset") as main_reset, \
+                    mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                with self.assertRaises(SystemExit) as caught:
+                    prks_app.reset_testing_instance(SimpleNamespace(root=self.root), env)
+                self.assertEqual(caught.exception.code, 2)
+                self.assertIn(message, err.getvalue())
+                main_reset.assert_not_called()
+                self.assert_untouched()
+
+    def test_a_drop_session_that_reaches_another_database_deletes_nothing(self) -> None:
+        # The twin holds the same instance and schemas, so only the drop
+        # session's own proof can tell it from the confirmed database.
+        twin = self.harness.create_database("twin", empty=True)
+        self.addCleanup(self.harness.drop_database, twin)
+        twin_owner = self.harness.owner_conninfo(twin)
+        migrate(twin_owner)
+        with psycopg.connect(twin_owner, autocommit=True) as conn:
+            conn.execute(
+                "INSERT INTO prks.instance (id, storage_root_id, setup_state, testing, start_generation, "
+                "start_token) VALUES (%s, %s, 'ready', true, 1, %s)",
+                (_INSTANCE_ID, _ROOT_ID, "b" * 32),
+            )
+            conn.execute("CREATE SCHEMA restore_" + "c" * 32)
+        plan = plan_reset(self.conninfo, self.root, runtime_conninfo=self.runtime)
+        with self.assertRaises(ResetRefused) as caught:
+            execute(dataclasses.replace(plan, conninfo=twin_owner))
+        self.assertEqual(caught.exception.reason, "different_databases")
+        self.assert_untouched()
+        with psycopg.connect(twin_owner) as conn:
+            self.assertIsNotNone(conn.execute("SELECT 1 FROM prks.instance").fetchone())
 
     # --- prks_app.py ----------------------------------------------------------
 
