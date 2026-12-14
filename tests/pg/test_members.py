@@ -9,6 +9,7 @@ from unittest import mock
 
 from backend.db.errors import DatabaseError, DatabaseUnavailableError
 from backend.domain.identity import credentials, members, setup_codes
+from backend.domain.identity import login as login_module
 from backend.domain.identity.authorization import Capability, Refusal
 from backend.domain.identity.library_scope import library_command
 from backend.domain.identity.members import MemberRefused
@@ -408,6 +409,47 @@ class RemoveAndDisableTests(MembersTestCase):
         self.assertEqual(self.live(editor, self.lib_b), 1)
         self.assertIsNotNone(there)
 
+    def test_two_removals_of_the_last_two_memberships_forget_the_devices(self) -> None:
+        editor = self.member("Editor", "editor")
+        self.join(editor, self.lib_b, "editor")
+        self.devices(editor)
+        original = members._other_libraries
+        other = threading.Thread(target=lambda: members.operator_remove_member(self.db, "Editor", self.lib_b))
+        checks: list[str] = []
+
+        def check_then_wait(*args: Any) -> list[str]:
+            found = original(*args)
+            if not checks:
+                checks.append("first")
+                other.start()
+                # Hold this removal open until the other one waits on it, or has finished.
+                self.wait_until(lambda: not other.is_alive() or self.lock_waiters(), "the other removal")
+            return found
+
+        with mock.patch.object(members, "_other_libraries", side_effect=check_then_wait):
+            members.operator_remove_member(self.db, "Editor", self.lib_a)
+            other.join(30)
+        self.assertEqual((self.role(editor), self.role(editor, self.lib_b)), (None, None))
+        self.assertEqual(self.device_count(editor), 0)
+
+    def test_a_removal_and_a_sign_in_of_the_member_run_one_at_a_time(self) -> None:
+        editor = self.member("Editor", "editor")
+        original = login_module.create_session
+        removal = threading.Thread(target=lambda: members.remove_member(self.db, self.owner_ctx, editor))
+
+        def wait_then_create(tx: Any, **kwargs: Any) -> Any:
+            # The login holds the user row here; the removal starts and waits on it.
+            removal.start()
+            self.wait_until(lambda: not removal.is_alive() or self.lock_waiters(), "the removal")
+            return original(tx, **kwargs)
+
+        with mock.patch.object(login_module, "create_session", side_effect=wait_then_create):
+            signed_in = self.login("Editor")
+            removal.join(30)
+        self.assertEqual(signed_in.outcome, login_module.LoginOutcome.SUCCEEDED)
+        self.assertIsNone(self.role(editor))
+        self.assertEqual(self.live(editor), 0)
+
     def test_disable_ends_every_session_and_device_and_enable_revives_none(self) -> None:
         editor = self.member("Editor", "editor")
         ctx = self.ctx(editor)
@@ -598,3 +640,100 @@ class AuditTests(MembersTestCase):
             found = self.recorded(lambda: members.operator_set_disabled(self.db, "Editor", True))
         self.assertEqual([(e["event"], e["outcome"], e["reason"], e["target"]) for e in found],
                          [("account.disable", "failure", "unavailable", None)])
+
+
+class MemberSessionLockTests(MembersTestCase):
+    """The owner's sign-out of a member: locks in one Library, and what its event names (ASVS 7.4.5)."""
+
+    def write_call_pauses(self, pause: Any) -> Any:
+        """Patch the owner check so the second call in a thread, the one inside the write, runs ``pause``."""
+        original = credentials._as_owner
+        calls = threading.local()
+
+        def wrapped(tx: Any, session: Any) -> None:
+            original(tx, session)
+            calls.n = getattr(calls, "n", 0) + 1
+            if calls.n == 2:
+                pause()
+
+        return mock.patch.object(credentials, "_as_owner", side_effect=wrapped)
+
+    def run_both(self, first: Any, second: Any) -> list[Any]:
+        results: list[Any] = [None, None]
+
+        def run(i: int, fn: Any) -> None:
+            results[i] = fn()
+
+        threads = [threading.Thread(target=run, args=(i, fn)) for i, fn in enumerate((first, second))]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(30)
+        return results
+
+    def test_two_owners_sign_each_other_out_of_two_libraries(self) -> None:
+        other = self.member("Other", "owner")
+        for user_id in (self.owner_id, other):
+            self.join(user_id, self.lib_b, "owner")
+        owner_in_a, other_in_b = self.session_for(self.owner_id), self.session_for(other, self.lib_b)
+        self.session_for(self.owner_id, self.lib_b)
+        self.session_for(other)
+        both_inside = threading.Barrier(2, timeout=10)
+        with self.write_call_pauses(both_inside.wait):
+            ends = self.run_both(
+                lambda: credentials.end_member_sessions(self.db, owner_in_a, PASSWORD, other, target=None),
+                lambda: credentials.end_member_sessions(self.db, other_in_b, PASSWORD, self.owner_id, target=None))
+        self.assertEqual([r.outcome for r in ends], [credentials.EndOutcome.ENDED] * 2)
+        self.assertEqual((self.live(other, self.lib_a), self.live(self.owner_id, self.lib_b)), (0, 0))
+        self.assertEqual((self.live(self.owner_id, self.lib_a), self.live(other, self.lib_b)), (2, 1))
+
+    def test_an_owner_signs_themselves_out_while_changing_the_password(self) -> None:
+        asking = self.session_for(self.owner_id)
+        changing = self.session_for(self.owner_id)
+        low = uuid.UUID(int=0)
+        self.run_sql("UPDATE prks.sessions SET id = %s WHERE id = %s", (low, changing.session_id))
+        changing = type(changing)(low, changing.user_id, changing.library_id, changing.expires_at)
+        inside, release = threading.Event(), threading.Event()
+
+        def pause() -> None:
+            inside.set()
+            release.wait(10)
+
+        def change() -> Any:
+            self.assertTrue(inside.wait(10))
+            try:
+                return credentials.change_password(self.db, changing, PASSWORD, NEW_PASSWORD)
+            finally:
+                release.set()
+
+        def watch() -> None:
+            self.wait_until(lambda: release.is_set() or self.lock_waiters(), "the change to wait on a lock")
+            release.set()
+
+        watcher = threading.Thread(target=watch)
+        with self.write_call_pauses(pause):
+            watcher.start()
+            ended, changed = self.run_both(
+                lambda: credentials.end_member_sessions(self.db, asking, PASSWORD, self.owner_id, target=None),
+                change)
+        watcher.join(10)
+        self.assertEqual(ended.outcome, credentials.EndOutcome.ENDED)
+        self.assertNotEqual(changed.outcome, credentials.ChangeOutcome.UNAVAILABLE)
+
+    def test_the_sign_out_event_names_only_a_member_found_in_the_library(self) -> None:
+        editor = self.member("Editor", "editor")
+        outsider = self.member("Outsider", "editor", self.lib_b)
+        asking = self.session_for(self.owner_id)
+        cases = (
+            (outsider, PASSWORD, "session_not_found", None),
+            ("x", PASSWORD, "session_not_found", None),
+            (editor, "not the passphrase at all", "current_password_invalid", None),
+            (editor, PASSWORD, "ended", editor),
+        )
+        for member_id, current, reason, target in cases:
+            with self.subTest(reason=reason, member=member_id):
+                with mock.patch.object(credentials.security_events, "record") as record:
+                    credentials.end_member_sessions(self.db, asking, current, member_id, target=None)
+                (call,) = record.call_args_list
+                self.assertEqual((call.kwargs["reason"], call.kwargs["target"]),
+                                 ("member" if reason == "ended" else reason, target))

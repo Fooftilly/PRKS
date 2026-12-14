@@ -57,6 +57,7 @@ class HttpMembersTests(HttpAuthTestCase):
         self.assertEqual(first.status, 201)
         self.assertEqual((second.status, second.body), (200, {"member": first.body["member"]}))
         self.assertNotIn(first.body["setup_code"], second.raw.decode())
+        self.assertEqual(first.header("Cache-Control"), ["no-store"])
 
     def test_a_mutation_needs_the_epoch(self) -> None:
         res = self.call("POST", MEMBERS, body={"login": "Alice", "role": "reader"}, cookies=self.cookies)
@@ -130,6 +131,7 @@ class HttpMembersTests(HttpAuthTestCase):
         self.assertEqual(res.status, 201)
         replay = self.send("POST", f"{MEMBERS}/{user_id}/setup-code", headers=key)
         self.assertEqual((replay.status, replay.body), (200, {"expires_at": res.body["expires_at"]}))
+        self.assertEqual(res.header("Cache-Control"), ["no-store"])
         old = self.call("POST", SETUP, body={"code": created["setup_code"], "new_password": NEW_PASSWORD})
         self.assertEqual(old.status, 403)
         new = self.call("POST", SETUP, body={"code": res.body["setup_code"], "new_password": NEW_PASSWORD})
@@ -156,6 +158,31 @@ class HttpMembersTests(HttpAuthTestCase):
                              ({"code": "A" * 43, "new_password": NEW_PASSWORD}, 403)):
             with self.subTest(body=body):
                 self.assertEqual(self.call("POST", SETUP, body=body).status, status)
+
+
+class LoopbackOwnerTests(HttpAuthTestCase):
+    """A loopback-owner testing instance starts only with one owner, so it grants no other."""
+
+    def test_no_other_owner_is_created_or_promoted(self) -> None:
+        from backend.domain.identity.web_start import AuthMode
+
+        auth = self.serve(self.settings(mode=AuthMode.LOOPBACK_OWNER))
+        editor = self.user("Editor", library=self.lib, role="editor")
+
+        def send(method: str, path: str, body: Any) -> Any:
+            return self.call(method, path, body=body, epoch=self.library_epoch())
+
+        before = self.run_sql("SELECT user_id, role FROM prks.library_memberships ORDER BY user_id")
+        for method, path, body in (("POST", MEMBERS, {"login": "Alice", "role": "owner"}),
+                                   ("PATCH", f"{MEMBERS}/{editor}", {"role": "owner"})):
+            with self.subTest(method=method):
+                res = send(method, path, body)
+                self.assertEqual((res.status, res.body), (409, {"error": "one_owner"}))
+        self.assertEqual(self.run_sql("SELECT user_id, role FROM prks.library_memberships ORDER BY user_id"), before)
+        self.assertEqual(send("PATCH", f"{MEMBERS}/{editor}", {"role": "reader"}).status, 200)
+        self.assertEqual(send("POST", MEMBERS, {"login": "Alice", "role": "editor"}).status, 201)
+        assert auth is not None
+        self.assertIsNotNone(auth.loopback_session())
 
 
 class MemberSessionsTests(HttpAuthTestCase):
@@ -198,6 +225,9 @@ class MemberSessionsTests(HttpAuthTestCase):
         self.join(self.editor, other_lib, "editor")
         self.run_sql("INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at) "
                      "VALUES (%s, %s, %s, now() + interval '1 day')", (uuid.uuid4().bytes * 2, self.editor, other_lib))
+        here = self.run_sql("SELECT id::text FROM prks.sessions WHERE user_id = %s AND library_id = %s",
+                            (self.editor, self.lib))
+        self.assertEqual([row["id"] for row in self.listed(self.editor).body["sessions"]], [here[0]["id"]])
         res = self.end(self.editor, all=True)
         self.assertEqual((res.status, res.body), (200, {"ended": 1}))
         self.assertFalse(self.alive(member))

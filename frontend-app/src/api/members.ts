@@ -166,6 +166,7 @@ const REFUSALS = {
   own_account: 'settings.members.ownAccount',
   account_shared: 'settings.members.accountShared',
   account_disabled: 'settings.members.accountDisabled',
+  one_owner: 'settings.members.oneOwner',
   not_found: 'settings.members.notFound',
 } as const
 

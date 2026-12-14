@@ -11772,7 +11772,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description Another account has that login (login_taken), or the request key was used for another request (REQUEST_KEY_REUSED) or closed (REQUEST_CLOSED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description Another account has that login (login_taken), a loopback-owner testing instance grants no other owner (one_owner), or the request key was used for another request (REQUEST_KEY_REUSED) or closed (REQUEST_CLOSED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11880,7 +11880,7 @@ export interface operations {
                     "application/json": components["schemas"]["MemberRefusal"];
                 };
             };
-            /** @description It would leave the Library without an enabled owner (last_owner). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description It would leave the Library without an enabled owner (last_owner), or a loopback-owner testing instance grants no other owner (one_owner). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

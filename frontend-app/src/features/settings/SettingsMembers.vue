@@ -18,6 +18,7 @@ import {
   type Member,
   type MemberRole,
 } from '../../api/members'
+import { getAuthMode } from '../../api/account'
 import { newRequestId } from '../../api/request-id'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -194,8 +195,24 @@ const sessions = useQuery({
   retry: false,
   queryFn: ({ signal }) => listMemberSessions(sessionsOf.value?.userId ?? '', signal),
 })
+// A loopback owner has no sessions: the server serves no member-session route then.
+const mode = useQuery({
+  queryKey: prksQueryKeys.account.authMode(),
+  enabled: computed(() => settingsActiveCategory.value === 'members'),
+  staleTime: Number.POSITIVE_INFINITY,
+  refetchOnWindowFocus: false,
+  retry: false,
+  queryFn: ({ signal }) => getAuthMode(signal),
+})
 const ownerPassword = ref('')
 const passwordError = ref('')
+// The open panel keeps its query key and enabled flag across a reopen, so nothing else reads again.
+// A password typed before Settings closed must not sign anyone out after it reopens.
+watch(settingsOpenCount, () => {
+  ownerPassword.value = ''
+  passwordError.value = ''
+  if (settingsActiveCategory.value === 'members' && sessionsOf.value !== null) void sessions.refetch()
+})
 const sessionsError = ref('')
 const sessionsStatus = ref('')
 const ending = ref<string | null>(null)
@@ -291,7 +308,7 @@ async function end(target: string | 'all'): Promise<void> {
             {{ member.setupPending ? t('settings.members.newSetupCode') : t('settings.members.resetPassword') }}
           </PrksButton>
           <PrksButton
-            v-if="!member.you"
+            v-if="!member.you && mode.data.value === 'session'"
             variant="secondary"
             data-prks-member-action="sessions"
             :aria-expanded="sessionsOf?.userId === member.userId ? 'true' : 'false'"

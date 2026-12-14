@@ -2270,6 +2270,7 @@ export interface MessageParams {
   'settings.members.newSetupCode': never
   'settings.members.noSessions': never
   'settings.members.notFound': never
+  'settings.members.oneOwner': never
   'settings.members.ownAccount': never
   'settings.members.ownerOnly': never
   'settings.members.pending': never

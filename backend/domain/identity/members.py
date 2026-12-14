@@ -54,10 +54,11 @@ then its user row, then its setup code row: the order a password write and
 a code spend take. The Library row lock makes membership changes of one
 Library run one at a time: two owners demoting each other never deadlock,
 and the last-owner count cannot race. Content commands share the Library
-row, so they wait only for this short transaction. A role change or a
-removal takes a share lock on the user row, so the account's requests in
-other Libraries go on; a change to the account itself (disable, enable, a
-setup code, a new membership) takes it for update. So a command that holds
+row, so they wait only for this short transaction. A role change takes a
+share lock on the user row, so the account's requests in other Libraries
+go on; a change that can reach the account itself (disable, enable, a
+setup code, a new membership, a removal that may leave no Library) takes it
+for update. So a command that holds
 the user row for update sees the account's roles and memberships stay as
 they are.
 
@@ -80,7 +81,7 @@ from psycopg.rows import DictRow
 from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
-from backend.domain.identity import login_names, setup_codes
+from backend.domain.identity import login_names, sessions, setup_codes
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import (
     LibraryScope,
@@ -125,6 +126,8 @@ OWN_ACCOUNT = "own_account"
 ACCOUNT_SHARED = "account_shared"
 ACCOUNT_DISABLED = "account_disabled"
 MEMBERSHIP_CHANGED = "membership_changed"
+# A loopback-owner testing instance acts as its one owner and refuses to start with several.
+ONE_OWNER = "one_owner"
 
 
 def _refused(code: str) -> MemberRefused:
@@ -142,10 +145,12 @@ def _name(value: object, field: str, *, required: bool) -> str:
     return text
 
 
-def _role(value: object) -> str:
+def _role(value: object, *, one_owner: bool = False) -> str:
     if value not in ROLES:
         raise _invalid("role")
     assert isinstance(value, str)
+    if one_owner and value == "owner":
+        raise _refused(ONE_OWNER)
     return value
 
 
@@ -199,10 +204,6 @@ class _Rows:
 
 
 _LOCK_LIBRARY_SQL: LiteralString = "SELECT 1 FROM prks.libraries WHERE id = %s FOR NO KEY UPDATE"
-_LOCK_LIBRARY_SESSIONS_SQL: LiteralString = (
-    "SELECT 1 FROM prks.sessions WHERE user_id = %s AND library_id = %s AND revoked_at IS NULL "
-    "ORDER BY id FOR NO KEY UPDATE"
-)
 _LOCK_SESSIONS_SQL: LiteralString = (
     "SELECT 1 FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE"
 )
@@ -212,7 +213,7 @@ SELECT m.role, u.disabled_at IS NOT NULL AS disabled, u.password_hash IS NULL AS
  WHERE m.library_id = %s AND m.user_id = %s
 """
 # A share lock on the user row lets the account's requests in other Libraries
-# go on; an account change (disable, enable, a setup code) takes it for update.
+# go on; a change that can reach the account itself takes it for update.
 _FOR_MEMBERSHIP: LiteralString = " FOR UPDATE OF m FOR SHARE OF u"
 _FOR_ACCOUNT: LiteralString = " FOR UPDATE OF m, u"
 _LOCK_USER_SQL: LiteralString = """
@@ -253,7 +254,7 @@ def _lock_member(rows: _Rows, library_id: str, user_id: str, audit: _Audit, *, a
     ``account`` locks the user row for update, for a change to the account itself.
     """
     rows.run(_LOCK_LIBRARY_SQL, (library_id,))
-    rows.run(_LOCK_LIBRARY_SESSIONS_SQL, (user_id, library_id))
+    rows.run(sessions.LOCK_LIBRARY_SESSIONS_SQL, (user_id, library_id))
     row = rows.run(_MEMBER_SQL + (_FOR_ACCOUNT if account else _FOR_MEMBERSHIP), (library_id, user_id)).fetchone()
     if row is None:
         raise _refused(NOT_FOUND)
@@ -291,7 +292,8 @@ def _change_role(rows: _Rows, library_id: str, user_id: str, role: str, audit: _
 
 
 def _remove(rows: _Rows, library_id: str, user_id: str, audit: _Audit) -> None:
-    member = _lock_member(rows, library_id, user_id, audit)
+    # It may end the account's last membership: two removals of one account run one at a time.
+    member = _lock_member(rows, library_id, user_id, audit, account=True)
     _check_keeps_owner(rows.run, library_id, user_id, member)
     # The membership's sessions go with it (ON DELETE CASCADE).
     rows.run("DELETE FROM prks.library_memberships WHERE library_id = %s AND user_id = %s", (library_id, user_id))
@@ -421,15 +423,18 @@ def _new_account(data: object) -> tuple[str, str, str]:
     return login, display_name, _role(data.get("role"))
 
 
-def create_account(db: Database, ctx: RequestContext, data: object, key: RequestKey) -> Issued:
+def create_account(db: Database, ctx: RequestContext, data: object, key: RequestKey, *,
+                   one_owner: bool = False) -> Issued:
     """Create an account with no password as a member of this Library, and its setup code.
 
     A replay of the same request answers the recorded account without a code.
+    ``one_owner`` refuses the owner role (``ONE_OWNER``).
     """
     issued: list[IssuedCode] = []
 
     def attempt(audit: _Audit) -> dict[str, Any]:
         login, display_name, role = _new_account(data)
+        _role(role, one_owner=one_owner)
 
         def effect(scope: LibraryScope, rows: _Rows) -> dict[str, Any]:
             def make(keyed_scope: LibraryScope) -> dict[str, Any]:
@@ -487,11 +492,15 @@ def new_setup_code(db: Database, ctx: RequestContext, user_id: str, key: Request
     return Issued(answer, None if key.replayed else issued[0])
 
 
-def set_role(db: Database, ctx: RequestContext, user_id: str, data: object) -> dict[str, Any]:
-    """Give a member another role; a lower one ends their sessions in this Library."""
+def set_role(db: Database, ctx: RequestContext, user_id: str, data: object, *,
+             one_owner: bool = False) -> dict[str, Any]:
+    """Give a member another role; a lower one ends their sessions in this Library.
+
+    ``one_owner`` refuses the owner role (``ONE_OWNER``).
+    """
 
     def attempt(audit: _Audit) -> dict[str, Any]:
-        role = _role(data.get("role") if isinstance(data, Mapping) else None)
+        role = _role(data.get("role") if isinstance(data, Mapping) else None, one_owner=one_owner)
 
         def effect(scope: LibraryScope, rows: _Rows) -> dict[str, Any]:
             _change_role(rows, scope.library_id, user_id, role, audit)
