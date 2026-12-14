@@ -7569,6 +7569,34 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     z-index: 1;
 }
 
+/* A single Work tab hides its strip. Reserve a header outside the scroll
+   container so Close cannot cover fields, including after keyboard scrolling. */
+.prks-work-drawer-title {
+    display: none;
+}
+
+.prks-right-panel-open .right-panel--mode-work:has(> .tabs[hidden]) {
+    --work-close-size: 44px;
+}
+
+.prks-right-panel-open .right-panel--mode-work:has(> .tabs[hidden]) .prks-work-drawer-title {
+    display: flex;
+    align-items: center;
+    flex: none;
+    min-height: var(--work-close-size);
+    margin: 0;
+    padding: 0 calc(var(--work-close-size) + 2 * var(--space-sm)) 0 var(--space-lg);
+    border-bottom: 1px solid var(--border);
+    font-size: var(--text-md);
+    font-weight: var(--weight-semibold);
+    overflow-wrap: anywhere;
+}
+
+.prks-right-panel-open .right-panel--mode-work:has(> .tabs[hidden]) .prks-right-panel-close {
+    width: var(--work-close-size);
+    height: var(--work-close-size);
+}
+
 #app-container.app-container--tiled #right-panel .prks-right-panel-close {
     display: inline-flex;
 }

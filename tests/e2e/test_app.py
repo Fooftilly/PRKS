@@ -8897,6 +8897,14 @@ class WorkspaceTilingTests(_BrowserE2E):
         self.assertTrue(close_btn.is_visible())
         self.assertEqual(close_btn.get_attribute("aria-label"), "Close details")
 
+        # The entire scrollport must stay clear, even when a control scrolls
+        # to its first visible pixel. Compare within the same animation frame.
+        self.assertTrue(close_btn.evaluate("""button => {
+            const close = button.getBoundingClientRect();
+            const content = document.getElementById('panel-content').getBoundingClientRect();
+            return close.width >= 44 && close.height >= 44 && close.bottom <= content.top;
+        }"""))
+
         boxes_open = {
             "main": _tile_box(page, ids["mainTabId"]),
             "secondary": _tile_box(page, ids["secondaryTabId"]),
