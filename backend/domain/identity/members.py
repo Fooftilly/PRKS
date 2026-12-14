@@ -49,12 +49,15 @@ is refused, and one that holds its locks makes the change wait for it.
 
 **Lock order.** Every command locks the Library row (``FOR NO KEY UPDATE``)
 first, then, in one id-ordered set, the asking session and the target
-account's unrevoked sessions in that Library (every Library, for the
-operator's disable), then the target's membership row, then authorizes,
-then locks the user row, the login devices and the setup code row: the
-order a password write, a sign-in and a code spend take. The membership
-comes before authorization, because authorization locks the asker's user
-row and a sign-in locks the membership before the user row. Writers that end sessions across the
+account's unrevoked sessions in that Library, then the target's membership
+row, then authorizes, then locks the user row, the login devices and the
+setup code row: the order a password write, a sign-in and a code spend
+take. The membership comes before authorization, because authorization
+locks the asker's user row and a sign-in locks the membership before the
+user row. A locked membership also stops new sign-ins, so the session set
+cannot grow before the user row lock. The operator's disable locks the
+row of every Library the account belongs to, then all its memberships,
+then all its sessions. Writers that end sessions across the
 instance lock them in id order too, so the asking session is never locked
 after a target session. The Library row lock makes membership changes of
 one Library run one at a time: two owners demoting each other never
@@ -65,8 +68,10 @@ takes for the acting owner, so owners of two Libraries acting on each other
 never wait on each other's account. Two removals of one account lock its
 login devices and setup code, which the last of them deletes. A change that
 reaches the account itself (disable, enable, a setup code, a new
-membership) takes the user row for update, so it sees the account's roles
-and memberships stay as they are.
+membership) takes the user row for update, so the account's roles and
+memberships stay as they are. An owner's such change first refuses a
+shared account under the share lock, and takes the user row for update
+only for an account of this Library alone.
 
 Nothing here logs. Security events go through :mod:`backend.runtime.security_events`
 after the transaction: the outcome, the fixed reason, and only the ids the
@@ -103,7 +108,7 @@ from backend.runtime.security_events import Event, Outcome
 ROLES = ("owner", "editor", "reader")
 _RANK = {"reader": 0, "editor": 1, "owner": 2}
 MAX_NAME_CHARS = 200
-# The operator's disable starts again when the account gained an owned Library meanwhile.
+# The operator's disable starts again when the account joined a Library meanwhile.
 _DISABLE_ATTEMPTS = 3
 
 T = TypeVar("T")
@@ -227,13 +232,19 @@ SELECT m.role, u.disabled_at IS NOT NULL AS disabled, u.password_hash IS NULL AS
 # A share lock on the user row lets the account's requests in other Libraries
 # go on; a change that can reach the account itself takes it for update.
 _FOR_MEMBERSHIP: LiteralString = " FOR UPDATE OF m FOR SHARE OF u"
-_FOR_ACCOUNT: LiteralString = " FOR UPDATE OF m, u"
 _LOCK_USER_SQL: LiteralString = """
 SELECT disabled_at IS NOT NULL AS disabled, password_hash IS NULL AS setup_pending
   FROM prks.users WHERE id = %s FOR UPDATE
 """
 _OTHER_LIBRARIES_SQL: LiteralString = (
     "SELECT library_id FROM prks.library_memberships WHERE user_id = %s AND library_id <> %s ORDER BY library_id"
+)
+_MEMBER_OF_SQL: LiteralString = (
+    "SELECT library_id FROM prks.library_memberships WHERE user_id = %s ORDER BY library_id"
+)
+# A sign-in takes its membership FOR KEY SHARE before it creates a session.
+_LOCK_MEMBERSHIPS_SQL: LiteralString = (
+    "SELECT 1 FROM prks.library_memberships WHERE user_id = %s ORDER BY library_id FOR UPDATE"
 )
 _OWNED_SQL: LiteralString = (
     "SELECT library_id FROM prks.library_memberships WHERE user_id = %s AND role = 'owner' ORDER BY library_id"
@@ -268,19 +279,29 @@ class _Member:
     setup_pending: bool
 
 
-def _lock_member(rows: _Rows, library_id: str, user_id: str, audit: _Audit, *, account: bool = False) -> _Member:
-    """Lock the Library row, the account's sessions there, its membership and its user row, in that order.
-
-    ``account`` locks the user row for update, for a change to the account itself.
-    """
+def _lock_member(rows: _Rows, library_id: str, user_id: str, audit: _Audit) -> _Member:
+    """Lock the Library row, the account's sessions there, its membership and (shared) its user row."""
     who = {"user_id": user_id}
     rows.in_library(_LOCK_LIBRARY_SQL, {}, library_id)
     rows.in_library(sessions.LOCK_LIBRARY_SESSIONS_SQL, who, library_id)
-    row = rows.in_library(_MEMBER_SQL + (_FOR_ACCOUNT if account else _FOR_MEMBERSHIP), who, library_id).fetchone()
+    row = rows.in_library(_MEMBER_SQL + _FOR_MEMBERSHIP, who, library_id).fetchone()
     if row is None:
         raise _refused(NOT_FOUND)
     audit.target = user_id
     return _Member(row["role"], bool(row["disabled"]), bool(row["setup_pending"]))
+
+
+def _lock_sole_account(rows: _Rows, library_id: str, user_id: str, audit: _Audit) -> _Member:
+    """``_lock_member``, then the user row for update when the account belongs to this Library only.
+
+    The shared lock is enough to refuse a shared account: two owners who
+    target each other's shared accounts then never wait on each other.
+    """
+    member = _lock_member(rows, library_id, user_id, audit)
+    if _other_libraries(rows, library_id, user_id):
+        raise _refused(ACCOUNT_SHARED)
+    rows.run(_LOCK_USER_SQL, (user_id,))
+    return member
 
 
 def _signs_in(member: _Member) -> bool:
@@ -333,12 +354,12 @@ def _remove(rows: _Rows, library_id: str, user_id: str, audit: _Audit) -> None:
         setup_codes.revoke(rows.run, user_id)
 
 
-class _OwnedGrew(Exception):
-    """The account became an owner of a Library this transaction did not lock; start again."""
+class _MembershipsGrew(Exception):
+    """The account joined a Library this transaction did not lock; start again."""
 
-    def __init__(self, owned: list[str]) -> None:
-        super().__init__("owned Libraries changed")
-        self.owned = owned
+    def __init__(self, libraries: list[str]) -> None:
+        super().__init__("memberships changed")
+        self.libraries = libraries
 
 
 def _disable(rows: _Rows, user_id: str, locked: Collection[str], *, sole: Optional[tuple[str, str]] = None) -> bool:
@@ -355,9 +376,10 @@ def _disable(rows: _Rows, user_id: str, locked: Collection[str], *, sole: Option
     if sole is None:
         # Under the user row lock the account's roles and memberships stay as they are.
         with rows.across():
+            libraries = [r["library_id"] for r in rows.run(_MEMBER_OF_SQL, (user_id,)).fetchall()]
             owned = [r["library_id"] for r in rows.run(_OWNED_SQL, (user_id,)).fetchall()]
-        if not set(owned) <= set(locked):
-            raise _OwnedGrew(owned)
+        if not set(libraries) <= set(locked):
+            raise _MembershipsGrew(libraries)
     else:
         owned = [sole[0]] if sole[1] == "owner" else []
     target = _Member("owner", False, bool(row["setup_pending"]))
@@ -538,9 +560,7 @@ def new_setup_code(db: Database, ctx: RequestContext, user_id: str, key: Request
                 if user_id == ctx.user_id:
                     audit.target = user_id
                     raise _refused(OWN_ACCOUNT)
-                member = _lock_member(rows, scope.library_id, user_id, audit, account=True)
-                if _other_libraries(rows, scope.library_id, user_id):
-                    raise _refused(ACCOUNT_SHARED)
+                member = _lock_sole_account(rows, scope.library_id, user_id, audit)
                 if member.disabled:
                     raise _refused(ACCOUNT_DISABLED)
                 audit.reason = None if member.setup_pending else "reset"
@@ -592,9 +612,7 @@ def set_disabled(db: Database, ctx: RequestContext, user_id: str, disabled: bool
             if disabled and user_id == ctx.user_id:
                 audit.target = user_id
                 raise _refused(OWN_ACCOUNT)
-            member = _lock_member(rows, scope.library_id, user_id, audit, account=True)
-            if _other_libraries(rows, scope.library_id, user_id):
-                raise _refused(ACCOUNT_SHARED)
+            member = _lock_sole_account(rows, scope.library_id, user_id, audit)
             if disabled:
                 _disable(rows, user_id, [scope.library_id], sole=(scope.library_id, member.role))
             elif member.disabled and one_owner and member.role == "owner":
@@ -711,18 +729,20 @@ def operator_set_disabled(db: Database, login: str, disabled: bool) -> bool:
         user_id = _account_id(tx, login, audit)
         if not disabled:
             return _enable(tx.execute, user_id)
-        owned = sorted({*known, *(row["library_id"] for row in tx.execute(_OWNED_SQL, (user_id,)).fetchall())})
-        for library_id in owned:  # the Library rows first, in id order, as every membership command
+        libraries = sorted({*known, *(row["library_id"] for row in tx.execute(_MEMBER_OF_SQL, (user_id,)))})
+        for library_id in libraries:  # the Library rows first, in id order, as every membership command
             tx.execute(_LOCK_LIBRARY_SQL, {"library_id": library_id})
+        # No sign-in adds a session between the session lock and the user row lock.
+        tx.execute(_LOCK_MEMBERSHIPS_SQL, (user_id,))
         tx.execute(_LOCK_SESSIONS_SQL, (user_id,))
-        return _disable(_operator_rows(tx), user_id, owned)
+        return _disable(_operator_rows(tx), user_id, libraries)
 
     event = Event.ACCOUNT_DISABLE if disabled else Event.ACCOUNT_ENABLE
     for _attempt in range(_DISABLE_ATTEMPTS):
         try:
             return _operator(db, event, run)
-        except _OwnedGrew as grew:
-            known[:] = grew.owned
+        except _MembershipsGrew as grew:
+            known[:] = grew.libraries
 
     def gave_up() -> bool:
         raise _refused(MEMBERSHIP_CHANGED)

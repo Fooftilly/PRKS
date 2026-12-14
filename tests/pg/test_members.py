@@ -532,7 +532,7 @@ class OperatorTests(MembersTestCase):
         self.refused("not_found", lambda: members.operator_set_role(self.db, "Nobody", self.lib_a, "owner"))
         self.refused("no_library", lambda: members.operator_add_member(self.db, "Owner", "LIB-" + "0" * 32, "owner"))
 
-    def test_a_disable_starts_again_when_the_account_became_an_owner_meanwhile(self) -> None:
+    def test_a_disable_starts_again_when_the_account_joined_a_library_meanwhile(self) -> None:
         editor = self.member("Editor", "editor")
         self.member("Owner B", "owner", self.lib_b)
         original = members._disable
@@ -546,11 +546,11 @@ class OperatorTests(MembersTestCase):
 
         with mock.patch.object(members, "_disable", side_effect=promoted_first):
             self.assertTrue(members.operator_set_disabled(self.db, "Editor", True))
-        self.assertEqual([sorted(locked) for locked in calls], [[], [self.lib_b]])
+        self.assertEqual([sorted(locked) for locked in calls], [[self.lib_a], sorted([self.lib_a, self.lib_b])])
 
-    def test_a_disable_refuses_when_the_owned_libraries_keep_changing(self) -> None:
+    def test_a_disable_refuses_when_the_memberships_keep_changing(self) -> None:
         self.member("Editor", "editor")
-        with mock.patch.object(members, "_disable", side_effect=members._OwnedGrew(["LIB-X"])):
+        with mock.patch.object(members, "_disable", side_effect=members._MembershipsGrew(["LIB-X"])):
             self.refused("membership_changed", lambda: members.operator_set_disabled(self.db, "Editor", True))
 
 
@@ -855,6 +855,100 @@ class OwnerLockOrderTests(MembersTestCase):
         self.assertEqual(errors, [])
         self.assertEqual(outcomes, [login_module.LoginOutcome.SUCCEEDED])
         self.assertEqual(self.role(self.owner_id), "editor")
+
+    def test_owners_of_two_libraries_change_each_others_shared_account_at_once(self) -> None:
+        other = self.member("Other", "editor")
+        self.join(other, self.lib_b, "owner")
+        self.join(self.owner_id, self.lib_b, "editor")
+        other_ctx = self.ctx(other, self.lib_b)
+        changes = {
+            "disable": lambda ctx, target: members.set_disabled(self.db, ctx, target, True),
+            "enable": lambda ctx, target: members.set_disabled(self.db, ctx, target, False),
+            "setup code": lambda ctx, target: members.new_setup_code(self.db, ctx, target, _key()),
+        }
+        original = members._lock_member
+        for name, change in changes.items():
+            with self.subTest(change=name):
+                before = self.state()
+                both_inside = threading.Barrier(2, timeout=10)
+
+                def meet_then_lock(*args: Any, **kwargs: Any) -> Any:
+                    # Each owner holds their own user row here, from authorization.
+                    both_inside.wait()
+                    return original(*args, **kwargs)
+
+                errors: list[BaseException] = []
+
+                def run(fn: Any) -> None:
+                    try:
+                        fn()
+                    except BaseException as exc:  # noqa: BLE001 - asserted below
+                        errors.append(exc)
+
+                with mock.patch.object(members, "_lock_member", side_effect=meet_then_lock):
+                    threads = [threading.Thread(target=run, args=(fn,)) for fn in (
+                        lambda change=change: change(self.owner_ctx, other),
+                        lambda change=change: change(other_ctx, self.owner_id))]
+                    for thread in threads:
+                        thread.start()
+                    for thread in threads:
+                        thread.join(30)
+                self.assertEqual([getattr(exc, "code", exc) for exc in errors], ["account_shared"] * 2)
+                self.assertEqual(self.state(), before)
+
+    def test_an_operator_disable_ends_a_session_signed_in_after_its_session_lock(self) -> None:
+        editor = self.member("Editor", "editor")
+        signed_in: list[Any] = []
+        errors: list[BaseException] = []
+
+        def attempt(fn: Any) -> None:
+            try:
+                fn()
+            except BaseException as exc:  # noqa: BLE001 - asserted below
+                errors.append(exc)
+
+        def sign_in() -> None:
+            result = self.login("Editor")
+            signed_in.append(result)
+
+        login = threading.Thread(target=attempt, args=(sign_in,))
+        changing: list[threading.Thread] = []
+        changed: list[Any] = []
+
+        def change_password() -> None:
+            valid = sessions.resolve_session(self.db, signed_in[0].session.token.reveal())
+            assert valid is not None
+            changed.append(credentials.change_password(self.db, valid, PASSWORD, NEW_PASSWORD, hasher=self.hasher))
+
+        original_disable = members._disable
+
+        def sign_in_then_disable(*args: Any, **kwargs: Any) -> Any:
+            # The operator holds the account's sessions here, not yet its user row.
+            login.start()
+            self.wait_until(lambda: not login.is_alive() or self.lock_waiters(), "the sign-in")
+            return original_disable(*args, **kwargs)
+
+        real_nullcontext = members.nullcontext
+
+        def change_then_go_on(*args: Any) -> Any:
+            # The operator holds the user row here.
+            if not changing and signed_in and signed_in[0].session is not None:
+                changing.append(threading.Thread(target=attempt, args=(change_password,)))
+                changing[0].start()
+                self.wait_until(lambda: not changing[0].is_alive() or self.lock_waiters(), "the password change")
+            return real_nullcontext(*args)
+
+        with mock.patch.object(members, "_disable", side_effect=sign_in_then_disable), \
+                mock.patch.object(members, "nullcontext", side_effect=change_then_go_on):
+            attempt(lambda: self.assertTrue(members.operator_set_disabled(self.db, "Editor", True)))
+            login.join(30)
+            for thread in changing:
+                thread.join(30)
+        self.assertEqual(errors, [])
+        self.assertEqual(self.live(editor), 0)
+        # A deadlock aborts the password change, which answers unavailable.
+        self.assertNotIn(credentials.ChangeOutcome.UNAVAILABLE, [result.outcome for result in changed])
+        self.assertNotEqual(signed_in[0].outcome, login_module.LoginOutcome.SUCCEEDED)
 
     def test_a_removal_and_an_instance_wide_sign_out_run_one_at_a_time(self) -> None:
         editor = self.member("Editor", "editor")
