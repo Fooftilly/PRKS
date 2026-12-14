@@ -67,6 +67,7 @@ from backend.domain.identity.bootstrap_tokens import (
     check_token,
     consume_token,
     consumed_token,
+    record_setup_refusal,
 )
 from backend.domain.identity.errors import RootPairingRefused
 from backend.runtime import security_events
@@ -478,7 +479,7 @@ def bootstrap(
         faults(FAULT_AFTER_CLAIM)
         result = finish_bootstrap(db, claim, owner, token=token, root=root, lease=lease, faults=faults)
     except RootPairingRefused as exc:
-        security_events.record(Event.SETUP_COMPLETE, Outcome.REFUSED, reason=exc.reason)
+        record_setup_refusal(Event.SETUP_COMPLETE, exc)
         raise
     # The root is now this database's: from here on its own events go to its file.
     security_events.attach_file(root)

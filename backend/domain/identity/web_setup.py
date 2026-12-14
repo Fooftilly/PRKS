@@ -404,7 +404,7 @@ class SetupPhase:
         except RootPairingRefused as exc:
             if exc.reason in _TOKEN_REFUSALS:
                 self._attempts.refused()
-            security_events.record(event, Outcome.REFUSED, reason=exc.reason)
+            bootstrap_tokens.record_setup_refusal(event, exc)
             raise
 
     def _complete(self, request: SetupRequest) -> SetupDone:

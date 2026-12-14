@@ -180,10 +180,18 @@ def issue_token(
                 retryable=True,
             ) from exc
     except RootPairingRefused as exc:
-        security_events.record(Event.SETUP_TOKEN_ISSUE, Outcome.REFUSED, reason=exc.reason)
+        record_setup_refusal(Event.SETUP_TOKEN_ISSUE, exc)
         raise
     security_events.record(Event.SETUP_TOKEN_ISSUE, Outcome.SUCCESS)
     return result
+
+
+def record_setup_refusal(event: Event, exc: RootPairingRefused) -> None:
+    """Record a setup step that ``exc`` stopped: a failed database call is ``failure``/``unavailable``, not a refusal."""
+    if exc.reason == "database_unavailable":
+        security_events.record(event, Outcome.FAILURE, reason="unavailable")
+    else:
+        security_events.record(event, Outcome.REFUSED, reason=exc.reason)
 
 
 def issued_here(db: Database, token: BootstrapToken) -> bool:

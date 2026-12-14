@@ -7,6 +7,7 @@ marks setup ready.
 
 from __future__ import annotations
 
+import json
 import os
 import pickle
 import stat
@@ -17,6 +18,7 @@ from typing import Any
 import psycopg
 import psycopg.rows
 
+from backend.db.errors import UnmappedDatabaseError
 from backend.domain.identity import bootstrap_tokens, root_pairing
 from backend.domain.identity.bootstrap_tokens import BootstrapToken
 from backend.domain.identity.root_pairing import BootstrapResult, RootPairingRefused
@@ -342,6 +344,44 @@ class BootstrapTokenGateTests(RootPairingTestCase):
                     return True
                 threading.Event().wait(0.02)
         return False
+
+
+class SetupOutcomeTests(RootPairingTestCase):
+    """A failed database call in a setup step is ``failure``/``unavailable``, never a control refusal."""
+
+    def events(self, call: Any) -> list[tuple[str, str, Any]]:
+        with self.assertLogs("prks.security", level="INFO") as logs, self.assertRaises(RootPairingRefused) as refused:
+            call()
+        self.assertEqual(refused.exception.reason, "database_unavailable")
+        lines = [json.loads(record.getMessage()) for record in logs.records]
+        return [(line["event"], line["outcome"], line.get("reason")) for line in lines]
+
+    def test_a_failed_issuance_is_a_failure(self) -> None:
+        name = self.database()
+        db = self.db(name)
+        failed = UnmappedDatabaseError(sqlstate="XX000")
+        with mock.patch.object(db, "command", side_effect=failed):
+            self.assertEqual(self.events(lambda: bootstrap_tokens.issue_token(db)),
+                             [("setup.token_issue", "failure", "unavailable")])
+
+    def test_a_failed_completion_commit_is_a_failure(self) -> None:
+        name, root = self.database(), self.new_root()
+        token = self.issue(name)
+
+        def fail(point: str) -> None:
+            if point == root_pairing.FAULT_READY_BEFORE_COMMIT:
+                raise UnmappedDatabaseError(sqlstate="XX000")
+
+        self.assertEqual(self.events(lambda: self.bootstrap(name, root, token=token, faults=fail)),
+                         [("setup.complete", "failure", "unavailable")])
+
+    def test_a_failed_bootstrap_claim_is_a_failure(self) -> None:
+        name, root = self.database(), self.new_root()
+        token = self.issue(name)
+        db = self.db(name)
+        with mock.patch.object(db, "command", side_effect=UnmappedDatabaseError(sqlstate="XX000")):
+            self.assertEqual(self.events(lambda: self.bootstrap(name, root, token=token)),
+                             [("setup.complete", "failure", "unavailable")])
 
 
 class TokenFileTests(RootPairingTestCase):

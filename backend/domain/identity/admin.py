@@ -410,10 +410,7 @@ def _refusal_recorded(event: Event) -> Iterator[None]:
     try:
         yield
     except RootPairingRefused as exc:
-        if exc.reason == "database_unavailable":
-            security_events.record(event, Outcome.FAILURE, reason="unavailable")
-        else:
-            security_events.record(event, Outcome.REFUSED, reason=exc.reason)
+        bootstrap_tokens.record_setup_refusal(event, exc)
         raise
 
 

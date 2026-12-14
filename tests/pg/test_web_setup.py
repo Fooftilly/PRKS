@@ -218,6 +218,22 @@ class SetupPhaseTests(SetupTestCase):
         )
         self.assertNotIn(other, "\n".join(logs.output))
 
+    def test_a_token_check_the_database_cannot_answer_is_a_failure(self) -> None:
+        from backend.db.errors import UnmappedDatabaseError
+        from backend.domain.identity.errors import RootPairingRefused
+
+        name, root = self.database(), self.new_root()
+        token = self.issue(name)
+        phase = self.phase(name, root)
+        with mock.patch.object(self.db(name), "query", side_effect=UnmappedDatabaseError(sqlstate="XX000")), \
+                self.assertLogs("prks.security", level="INFO") as logs, \
+                self.assertRaises(RootPairingRefused) as refused:
+            phase.complete(parse_request(body(token.reveal())))
+        self.assertEqual(refused.exception.reason, "database_unavailable")
+        lines = [json.loads(record.getMessage()) for record in logs.records]
+        self.assertEqual([(line["event"], line["outcome"], line["reason"]) for line in lines],
+                         [("setup.complete", "failure", "unavailable")])
+
     def test_an_expired_token_is_refused(self) -> None:
         name, root = self.database(), self.new_root()
         token = self.issue(name)
