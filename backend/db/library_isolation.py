@@ -154,12 +154,14 @@ SELECT pg_catalog.pg_has_role(current_user, d.datdba, 'MEMBER') AS database_owne
        EXISTS (SELECT 1 FROM pg_catalog.pg_class c
                  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
                 WHERE n.nspname = 'prks' AND c.relname = 'schema_migrations'
-                  AND pg_catalog.has_table_privilege(current_user, c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE'))
+                  AND (pg_catalog.has_table_privilege(current_user, c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE')
+                       OR pg_catalog.has_any_column_privilege(current_user, c.oid, 'INSERT, UPDATE')))
          AS writes_ledger,
        EXISTS (SELECT 1 FROM pg_catalog.pg_class c
                  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
                 WHERE n.nspname IN ('prks', 'derived', 'ext') AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
-                  AND pg_catalog.has_table_privilege(current_user, c.oid, 'TRUNCATE, REFERENCES, TRIGGER, MAINTAIN'))
+                  AND (pg_catalog.has_table_privilege(current_user, c.oid, 'TRUNCATE, REFERENCES, TRIGGER, MAINTAIN')
+                       OR pg_catalog.has_any_column_privilege(current_user, c.oid, 'REFERENCES')))
          AS beyond_dml
   FROM pg_catalog.pg_database d
  WHERE d.datname = pg_catalog.current_database()
@@ -190,8 +192,8 @@ def refuse_schema_owner(conn: psycopg.Connection[Any]) -> None:
     A runtime role is a member of :data:`RUNTIME_GROUP`, is not a member of
     the database owner or of the owner of any PRKS schema object, and cannot
     create schemas. Grants beside ownership count too, from any source: it
-    cannot create objects in a PRKS schema, write the migration ledger, or
-    hold more than DML on a PRKS table. Restore staging schemas are not PRKS
+    cannot create objects in a PRKS schema, write the migration ledger (a
+    column grant counts), or hold more than DML on a PRKS table. Restore staging schemas are not PRKS
     schemas.
     """
     role = _role(conn)

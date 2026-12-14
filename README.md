@@ -161,6 +161,7 @@ For other machines on your network, issue the certificate for the name they use.
 
 ```bash
 docker compose stop web worker migrate
+docker compose up --detach --wait db
 docker compose exec -T db psql --no-psqlrc -v ON_ERROR_STOP=1 -U postgres -d prks \
   --set=owner_password="$(cat secrets/db_owner_password)" <<'SQL'
 CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'owner_password';
@@ -170,10 +171,9 @@ GRANT prks_runtime TO prks;
 REVOKE CONNECT, TEMPORARY ON DATABASE prks FROM PUBLIC;
 GRANT CONNECT, TEMPORARY ON DATABASE prks TO prks;
 SQL
-docker compose up -d
 ```
 
-`migrate` then applies the schema file that grants `prks_runtime` its data access.
+Then start the new image as usual: step 2 below, or step 4 of a release upgrade (`docs/releases.md`), which keeps `compose.release.yml` and its pinned digest. `migrate` then applies the schema file that grants `prks_runtime` its data access.
 
 **2. Start and set up.**
 

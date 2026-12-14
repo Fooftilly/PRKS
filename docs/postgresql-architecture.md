@@ -1472,13 +1472,15 @@ authenticated owner of a `ready` instance (§11.4).
     that may `CREATE` in the database, or that is not a member of
     `prks_runtime` (`refuse_schema_owner`). It reads effective privileges,
     so a grant from any source counts: the role also MUST NOT create
-    objects in a PRKS schema, write `prks.schema_migrations`, or hold
-    `TRUNCATE`, `REFERENCES`, `TRIGGER` or `MAINTAIN` on a PRKS table
-    (predefined roles such as `pg_maintain` and `pg_write_all_data`
-    included). A `--testing` process that applies the schema or resets
-    the instance first proves, read-only, that its owner and runtime URLs
-    reach the same database (system identifier and database oid) as two
-    different roles, and runs the testing proof as the owner
+    objects in a PRKS schema, write `prks.schema_migrations` (a column
+    grant counts), or hold `TRUNCATE`, `REFERENCES`, `TRIGGER` or
+    `MAINTAIN` on a PRKS table (predefined roles such as `pg_maintain` and
+    `pg_write_all_data` included). A `--testing` process that applies the
+    schema or resets the instance first proves, read-only, that its owner
+    and runtime URLs reach the same running database as two different
+    roles: same system identifier and database oid, and an advisory lock
+    the owner session holds blocks the runtime session, which a physical
+    copy cannot fake. It runs the testing proof as the owner
     (`prove_testing_pair`). `migrate` refuses a role that
     is not a member of the database owner, and a database without
     `prks_runtime` (`require_schema_owner`).
