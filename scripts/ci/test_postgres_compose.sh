@@ -428,6 +428,8 @@ out=$(docker compose "${compose_ca[@]}" run --rm --no-deps migrate) || fail "mig
 grep -q "start generation 22" <<<"$out" || fail "migrate with the new owner password did not bump: $out"
 wait_settled 22
 pass "rotating the runtime and owner passwords: the URL keeps verify-full, services use the new ones, the old one is refused"
+# The next volume has no server certificate.
+printf 'postgresql://prks:%s@db:5432/prks\n' "$password" > "$temp/database_url"
 
 # --- a recreated database volume: bootstrap refuses the used root -------------------
 
