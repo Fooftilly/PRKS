@@ -139,6 +139,7 @@ The script:
 - reads the secret files that Compose actually mounts (`docker compose config`), so a `PRKS_DB_*_FILE` override is followed;
 - keeps the new password out of every process argument: it goes through files and standard input, and PostgreSQL receives only its SCRAM verifier;
 - keeps every connection parameter of the URL file (`sslmode`, `sslrootcert`, client certificate, host) and changes only the password, with libpq's own parser in the PRKS image;
+- locks the role with a `<password file>.lock` directory, so a second rotation of the same role refuses to start;
 - stages `<file>.new` beside each secret file, changes the password in one transaction, connects with the staged URL, writes the staged files over the secret files, and only then recreates the services.
 
 If it stops before the password changed, nothing changed. If it stops after, it prints the commands that copy the staged files into place; run them, then recreate the services that use the role (`docker compose up --detach --force-recreate --no-deps web worker` for `prks`). A leftover `<file>.new` makes the next run refuse until you have dealt with it.

@@ -6,9 +6,11 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -65,6 +67,59 @@ class RotateHelperTests(unittest.TestCase):
         text = SCRIPT.read_text(encoding="utf-8")
         self.assertNotIn("--set", text)
         self.assertNotIn("PASSWORD '", text)
+
+
+# Answers `docker compose config` with the given secret files, runs the image's
+# Python locally and fails every other call, as an unreachable database would.
+FAKE_DOCKER = """#!/usr/bin/env bash
+for arg; do
+  case "$arg" in
+    config) printf '%s' "$FAKE_CONFIG"; exit 0 ;;
+    run) while [[ "$1" != -c ]]; do shift; done; shift; exec "$FAKE_PYTHON" -I -c "$@" ;;
+  esac
+done
+exit 1
+"""
+
+
+class RotateLockTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = Path(tempfile.mkdtemp(prefix="prks-rotate-"))
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(self.dir)], check=True)
+        bin_dir = self.dir / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "docker").write_text(FAKE_DOCKER, encoding="utf-8")
+        (bin_dir / "docker").chmod(0o755)
+        self.password = self.dir / "db_password"
+        self.url = self.dir / "database_url"
+        self.password.write_text("old\n", encoding="utf-8")
+        self.url.write_text("postgresql://prks:old@db:5432/prks\n", encoding="utf-8")
+        config = {"secrets": {"prks_db_password": {"file": str(self.password)},
+                              "prks_database_url": {"file": str(self.url)}}}
+        self.env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                    "FAKE_CONFIG": json.dumps(config), "FAKE_PYTHON": sys.executable}
+
+    def rotate(self) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["bash", str(SCRIPT), "prks"], env=self.env, capture_output=True,
+                              text=True, timeout=60)
+
+    def secrets(self) -> list[str]:
+        return sorted(path.name for path in self.dir.iterdir() if path.name != "bin")
+
+    def test_a_second_rotation_of_the_role_is_refused_and_touches_nothing(self) -> None:
+        (self.dir / "db_password.lock").mkdir()
+        done = self.rotate()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("another rotation of prks is running", done.stderr)
+        self.assertEqual(self.secrets(), ["database_url", "db_password", "db_password.lock"])
+        self.assertEqual(self.password.read_text(encoding="utf-8"), "old\n")
+
+    def test_a_failed_rotation_removes_its_staged_files_and_its_lock(self) -> None:
+        done = self.rotate()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("Nothing was changed.", done.stderr)
+        self.assertEqual(self.secrets(), ["database_url", "db_password"])
+        self.assertEqual(self.password.read_text(encoding="utf-8"), "old\n")
 
 
 if __name__ == "__main__":
