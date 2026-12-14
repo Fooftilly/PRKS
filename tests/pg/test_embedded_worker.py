@@ -21,7 +21,7 @@ from psycopg import sql
 
 import prks_app
 from backend.api_contract.jobs import JobDiagnostics, JobWorkerCounters
-from backend.db.config import DatabaseConfig
+from backend.db.config import DEFAULT_POOL_MAX, DatabaseConfig
 from backend.db.database import Database
 from backend.db.errors import DatabaseUnavailableError
 from backend.db.migrate import SCHEMA_DIR, migrate
@@ -263,7 +263,7 @@ class SettingTests(EmbeddedWorkerTestCase):
     def factory(self) -> tuple[Any, list[int]]:
         opened: list[int] = []
 
-        def open_database(_env: Any) -> Database:
+        def open_database(_env: Any, _conninfo: str) -> Database:
             opened.append(1)
             return self.worker_db()
 
@@ -279,6 +279,15 @@ class SettingTests(EmbeddedWorkerTestCase):
                 self.assertEqual(opened, [1])
                 assert jobs.worker is not None
                 jobs.worker.db.close()
+
+    def test_the_worker_pool_uses_the_web_pools_connection_string(self) -> None:
+        env = {"PRKS_DATABASE_URL": "postgresql://prks:x@db:5432/elsewhere"}
+        jobs = web_jobs(self.db, env, registry=self.registry)
+        assert jobs.worker is not None
+        self.addCleanup(jobs.worker.db.close)
+        config = jobs.worker.db.config
+        self.assertEqual(config.conninfo, self.db.config.conninfo)
+        self.assertEqual((config.role, config.pool_max), ("worker", DEFAULT_POOL_MAX["worker"]))
 
     def test_0_runs_no_worker_and_opens_no_pool(self) -> None:
         open_database, opened = self.factory()

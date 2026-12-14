@@ -27,6 +27,7 @@ from psycopg import sql
 
 import prks_app
 from backend.db.migrate import SCHEMA_DIR, load_schema_files, migrate, verify_schema
+from backend.db.testing_guard import prove_testing_pair
 from backend.domain.identity import root_pairing, sessions
 from backend.domain.identity.login_limiter import LimiterConfigError
 from backend.domain.identity.sessions import SessionConfigError, SessionLifetime
@@ -428,6 +429,16 @@ class AppStartTests(WebStartTestCase):
         self.addCleanup(db.close)
         self.assertEqual(self.applied(name), [schema.version for schema in load_schema_files()])
         verify_schema(self.harness.conninfo(name))
+
+    def test_a_start_after_a_reset_serves_the_reset_database_whatever_the_urls_now_name(self) -> None:
+        reset, other = self.empty_database("reset"), self.empty_database("other")
+        target = prove_testing_pair(self.harness.conninfo(reset), self.harness.owner_conninfo(reset))
+        db, _settings = prks_app.prepare_identity(
+            self.args(), self.config(self.tmp), self.env_for_testing(other, other), target=target)
+        self.addCleanup(db.close)
+        self.assertEqual(self.applied(reset), [schema.version for schema in load_schema_files()])
+        self.assertEqual(self.applied(other), [])
+        self.assertEqual(db.config.conninfo, target.runtime_conninfo)
 
     def test_a_testing_start_refuses_an_owner_url_of_another_database_before_any_write(self) -> None:
         runtime, other = self.empty_database("runtime"), self.empty_database("other")

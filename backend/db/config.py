@@ -168,16 +168,18 @@ def with_testing_default(environ: Mapping[str, str]) -> dict[str, str]:
     """``environ`` with the ``scripts/dev-postgres`` database when it names none.
 
     For a ``--testing`` process only: a deployment always names its database.
-    That sets :data:`TESTING_DEFAULT_DATABASE_URL` and, unless one is named,
-    its owner :data:`TESTING_OWNER_DATABASE_URL`.
+    That sets :data:`TESTING_DEFAULT_DATABASE_URL`. When the runtime URL is
+    that one, named or defaulted, and no owner is named, it also sets its
+    owner :data:`TESTING_OWNER_DATABASE_URL`. Any other database needs its
+    owner named, or a schema applied already.
     """
     env = dict(environ)
     url = (env.get(ENV_DATABASE_URL) or "").strip()
     url_file = (env.get(ENV_DATABASE_URL_FILE) or "").strip()
     if not url and not url_file:
-        env[ENV_DATABASE_URL] = TESTING_DEFAULT_DATABASE_URL
-        if not (env.get(ENV_TESTING_OWNER_DATABASE_URL) or "").strip():
-            env[ENV_TESTING_OWNER_DATABASE_URL] = TESTING_OWNER_DATABASE_URL
+        env[ENV_DATABASE_URL] = url = TESTING_DEFAULT_DATABASE_URL
+    if url == TESTING_DEFAULT_DATABASE_URL and not url_file and not (env.get(ENV_TESTING_OWNER_DATABASE_URL) or "").strip():
+        env[ENV_TESTING_OWNER_DATABASE_URL] = TESTING_OWNER_DATABASE_URL
     return env
 
 

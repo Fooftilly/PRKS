@@ -1288,7 +1288,8 @@ class TestProcessEntry(RootTestCase):
         order = [
             main.index("ensure_runtime_or_exit()"),
             main.index("StorageConfig.from_env(cli_root=args.storage_root)"),
-            main.index("prepare_identity(args, config)"),
+            main.index("reset_target = reset_testing_instance(config)"),
+            main.index("prepare_identity(args, config, target=reset_target)"),
             main.index("serve_identity(args, config, identity, http_settings)"),
         ]
         self.assertEqual(order, sorted(order))
