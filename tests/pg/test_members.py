@@ -15,7 +15,7 @@ from backend.domain.identity.library_scope import library_command
 from backend.domain.identity.members import MemberRefused
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.request_outcomes import RequestKey
-from tests.pg.identity_fixtures import PASSWORD
+from tests.pg.identity_fixtures import PASSWORD, CountingHasher
 from tests.pg.scope_fixtures import Paused, ScopeTestCase, bump
 
 NEW_PASSWORD = "a long unremarkable sentence of words"
@@ -172,6 +172,26 @@ class SetupCodeTests(MembersTestCase):
         recovered = setup_codes.set_password(self.db, reset.code.reveal(), NEW_PASSWORD, hasher=self.hasher)
         self.assertEqual(recovered.outcome, setup_codes.SetOutcome.SET)
         self.assertEqual(self.login("Alice", NEW_PASSWORD).outcome.value, "succeeded")
+
+    def test_a_sign_in_that_rehashes_the_password_keeps_the_reset_code_valid(self) -> None:
+        user_id, first = self.created()
+        setup_codes.set_password(self.db, first.code.reveal(), NEW_PASSWORD, hasher=CountingHasher(time_cost=2))
+        reset = members.new_setup_code(self.db, self.owner_ctx, user_id, _key()).code
+        assert reset is not None
+        before = self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (user_id,))
+        original = setup_codes._holder
+
+        def read_then_sign_in(*args: Any) -> Any:
+            holder = original(*args)
+            self.assertEqual(self.login("Alice", NEW_PASSWORD).outcome.value, "succeeded")
+            return holder
+
+        with mock.patch.object(setup_codes, "_holder", side_effect=read_then_sign_in):
+            spent = setup_codes.set_password(self.db, reset.code.reveal(), NEW_PASSWORD + " again",
+                                             hasher=self.hasher)
+        self.assertEqual(spent.outcome, setup_codes.SetOutcome.SET)
+        self.assertNotEqual(self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (user_id,)), before)
+        self.assertEqual(self.login("Alice", NEW_PASSWORD + " again").outcome.value, "succeeded")
 
     def test_adding_the_account_to_another_library_waits_for_a_code_being_issued(self) -> None:
         user_id, _ = self.created()
