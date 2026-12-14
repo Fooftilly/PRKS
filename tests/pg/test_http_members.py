@@ -60,9 +60,11 @@ class HttpMembersTests(HttpAuthTestCase):
         self.assertEqual(first.header("Cache-Control"), ["no-store"])
 
     def test_a_mutation_needs_the_epoch(self) -> None:
-        res = self.call("POST", MEMBERS, body={"login": "Alice", "role": "reader"}, cookies=self.cookies)
-        self.assertEqual(res.status, 400)
-        self.assertEqual(self.send("GET", MEMBERS).body["members"][0]["login"], "Owner")
+        before = self.send("GET", MEMBERS).body["members"]
+        res = self.call("POST", MEMBERS, body={"login": "Alice", "role": "reader"}, cookies=self.cookies,
+                        headers=[("PRKS-Request-Key", str(uuid.uuid4()))])
+        self.assertEqual((res.status, res.body.get("error")), (400, "LIBRARY_EPOCH_REQUIRED"))
+        self.assertEqual(self.send("GET", MEMBERS).body["members"], before)
 
     def test_a_demoted_member_loses_every_session_on_reads_writes_and_sync(self) -> None:
         user_id = self.user("Editor", library=self.lib, role="editor")
