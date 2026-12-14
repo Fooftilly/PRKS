@@ -124,9 +124,10 @@ class RotateHelperTests(unittest.TestCase):
                     self.assertEqual(stopped.stdout, "")
 
     def test_the_secret_paths_come_from_the_compose_configuration(self) -> None:
-        config = {"secrets": {"prks_db_password": {"file": "/srv/a"}, "prks_database_url": {"file": "/srv/b"}}}
+        config = {"secrets": {"prks_db_password": {"file": "/srv/a"}, "prks_database_url": {"file": "/srv/b"}},
+                  "services": {"db": {"secrets": ["prks_db_password"]}}}
         done = run_helper("paths", "prks_db_password", "prks_database_url", stdin=json.dumps(config))
-        self.assertEqual(done.stdout.splitlines(), ["/srv/a", "/srv/b"])
+        self.assertEqual(done.stdout.splitlines(), ["/srv/a", "/srv/b", "/srv/a", "/srv/b"])
         missing = run_helper("paths", "prks_db_owner_password", stdin=json.dumps(config))
         self.assertNotEqual(missing.returncode, 0)
 
@@ -247,6 +248,10 @@ class RotateRunTests(unittest.TestCase):
             "prks_db_owner_password": {"file": str(self.owner_password)},
             "prks_owner_database_url": {"file": str(self.owner_url)}},
             "services": {
+                "db": {"secrets": [{"source": name, "target": f"/run/secrets/{name}"} for name in (
+                    "prks_db_admin_password", "prks_db_owner_password", "prks_db_password")],
+                    "environment": {"POSTGRES_PASSWORD_FILE": "/run/secrets/prks_db_admin_password"},
+                    "volumes": [{"type": "volume", "source": "pgdata", "target": "/var/lib/postgresql"}]},
                 "web": self.consumer("prks_database_url"), "worker": self.consumer("prks_database_url"),
                 "migrate": self.consumer("prks_owner_database_url")}}
         self.env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_CONFIG": json.dumps(config),
@@ -624,6 +629,87 @@ class RotateRunTests(unittest.TestCase):
                 self.assertIn("covers the secret prks_database_url", done.stderr)
         self.configure(lambda config: config["services"]["worker"].update(volumes=[], tmpfs=["/run/secrets:size=1m"]))
         self.assert_nothing_changed(self.rotate())
+
+    def test_the_db_service_must_read_the_password_from_the_secret(self) -> None:
+        copy = self.dir / "db_copy"
+        copy.write_text("old\n", encoding="utf-8")
+        admin = self.dir / "db_admin_password"
+        admin.write_text("old\n", encoding="utf-8")
+        self.configure(lambda config: config["secrets"].update(prks_db_admin_password={"file": str(admin)}))
+        bindings: dict[str, Callable[[dict[str, Any]], None]] = {
+            "volume over the secret": lambda db: db.update(volumes=[
+                {"type": "bind", "source": str(copy), "target": "/run/secrets/prks_db_password"}]),
+            "tmpfs over the secrets": lambda db: db.update(tmpfs=["/run/secrets"]),
+            "another target": lambda db: db.update(secrets=[
+                {"source": "prks_db_password", "target": "/run/secrets/other"}]),
+            "no secret": lambda db: db.update(secrets=[]),
+        }
+        for name, change in bindings.items():
+            with self.subTest(binding=name):
+                original = self.env["FAKE_CONFIG"]
+                self.configure(lambda config: change(config["services"]["db"]))
+                done = self.rotate()
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertIn("Nothing was changed.", done.stderr)
+                self.assertEqual(self.password.read_text(encoding="utf-8"), "old\n")
+                self.assertEqual(self.transactions(), "")
+                self.env["FAKE_CONFIG"] = original
+        self.env["FAKE_CHECK"] = ""
+        superuser: dict[str, Callable[[dict[str, Any]], None]] = {
+            "another password file": lambda env: env.update(POSTGRES_PASSWORD_FILE="/run/secrets/other"),
+            "an inline password": lambda env: env.update(POSTGRES_PASSWORD="inline"),
+            "no password file": lambda env: env.pop("POSTGRES_PASSWORD_FILE"),
+        }
+        for name, change in superuser.items():
+            with self.subTest(superuser=name):
+                original = self.env["FAKE_CONFIG"]
+                self.configure(lambda config: change(config["services"]["db"]["environment"]))
+                done = self.rotate("postgres")
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertIn("The db service does not read the password from the secret prks_db_admin_password",
+                              done.stderr)
+                self.assertEqual(admin.read_text(encoding="utf-8"), "old\n")
+                self.assertEqual(self.transactions(), "")
+                self.env["FAKE_CONFIG"] = original
+
+    def test_each_rotated_secret_must_be_its_own_file(self) -> None:
+        def same_path(config: dict[str, Any]) -> None:
+            config["secrets"]["prks_db_owner_password"]["file"] = str(self.password)
+
+        def hard_link(config: dict[str, Any]) -> None:
+            self.owner_password.unlink()
+            os.link(self.password, self.owner_password)
+
+        def unmanaged_link(config: dict[str, Any]) -> None:
+            os.link(self.password, self.dir / "copy")
+
+        def staged_name(config: dict[str, Any]) -> None:
+            config["secrets"]["prks_db_owner_password"]["file"] = f"{self.password}.new"
+
+        def lock_name(config: dict[str, Any]) -> None:
+            config["secrets"]["prks_db_owner_password"]["file"] = f"{self.password}.lock"
+
+        for name, change, message in (
+                ("same path", same_path, "the file of more than one database secret"),
+                ("hard link", hard_link, "not a regular file with one name"),
+                ("unmanaged link", unmanaged_link, "not a regular file with one name"),
+                ("staged name", staged_name, "db_password.new is the file of a database secret"),
+                ("lock name", lock_name, "db_password.lock is the file of a database secret")):
+            with self.subTest(arrangement=name):
+                original = self.env["FAKE_CONFIG"]
+                self.configure(change)
+                done = self.rotate()
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertIn(message, done.stderr)
+                self.assertIn("Nothing was changed.", done.stderr)
+                self.assertEqual(self.password.read_text(encoding="utf-8"), "old\n")
+                self.assertFalse(Path(f"{self.password}.new").exists())
+                self.assertFalse(Path(f"{self.password}.lock").exists())
+                self.assertEqual(self.transactions(), "")
+                self.env["FAKE_CONFIG"] = original
+                for extra in (self.dir / "copy", self.owner_password):
+                    extra.unlink(missing_ok=True)
+                self.owner_password.write_text("old\n", encoding="utf-8")
 
     def test_a_service_that_does_not_start_with_the_installed_url_is_not_recreated(self) -> None:
         copy = Path(tempfile.mkdtemp(prefix="prks-worker-"), "worker_url")
