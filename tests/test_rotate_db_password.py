@@ -149,7 +149,7 @@ FAKE_DOCKER = """#!/usr/bin/env bash
 for arg; do
   case "$arg" in
     config) printf '%s' "$FAKE_CONFIG"; exit 0 ;;
-    up) echo "up $*" >> "$FAKE_LOG"; exit 0 ;;
+    up) echo "up $*" >> "$FAKE_LOG"; exit "${FAKE_UP_EXIT:-0}" ;;
     run)
       while [[ "$1" != -I ]]; do service="$1"; shift; done
       shift 2
@@ -405,6 +405,23 @@ class RotateRunTests(unittest.TestCase):
         again = self.rotate("prks", "--finish")
         self.assertEqual(again.returncode, 1)
         self.assertIn("No staged rotation", again.stderr)
+
+    def test_a_failed_recreation_keeps_the_staged_files_for_finish(self) -> None:
+        self.env["FAKE_ALTER_EXIT"] = "0"
+        self.env["FAKE_UP_EXIT"] = "1"
+        done = self.rotate()
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("were not recreated", done.stderr)
+        self.assertIn("--finish", done.stderr)
+        staged = (self.dir / "db_password.new").read_text(encoding="utf-8")
+        self.assertEqual(self.password.read_text(encoding="utf-8"), staged)
+        self.env["FAKE_UP_EXIT"] = "0"
+        finished = self.rotate("prks", "--finish")
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        self.assertEqual(self.log.read_text(encoding="utf-8").count("--force-recreate --no-deps web worker"), 2)
+        self.assertNotIn("db_password.new", self.secrets())
+        self.assertNotIn("database_url.new", self.secrets())
+        self.assertEqual(self.password.read_text(encoding="utf-8"), staged)
 
     def test_finish_installs_nothing_the_server_does_not_hold(self) -> None:
         done = self.rotate()  # the transaction is not confirmed and not applied
