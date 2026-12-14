@@ -475,6 +475,9 @@ class TestPlacement(RootTestCase):
             config_file,
             config_file + ".lock",
             os.path.join(cfg_dir, ".", "config.json"),
+            os.path.join(root, root_marker.SECURITY_LOG_NAME),
+            os.path.join(root, root_marker.SECURITY_LOG_NAME + ".2026-01-01"),
+            os.path.join(root, root_marker.SECURITY_LOG_NAME.upper()),
         )
         for log_file in aliases:
             with self.subTest(log_file=log_file):
@@ -498,7 +501,18 @@ class TestPlacement(RootTestCase):
         # A log beside them is fine.
         config = replace(StorageConfig.for_testing(root), log_file=os.path.join(cfg_dir, "prks.log"))
         bound = root_binding.open_storage_root(config, config_file_path=config_file, register=False)
-        self._bound.append(bound)
+        bound.release()
+        # A second name for a kept security log copy, outside the root, of a root bound before.
+        archive = os.path.join(root, root_marker.SECURITY_LOG_NAME + ".2026-01-01.2")
+        with open(archive, "w", encoding="utf-8") as handle:
+            handle.write("{}\n")
+        os.link(archive, self.path("archive-hardlink.log"))
+        config = replace(StorageConfig.for_testing(root), log_file=self.path("archive-hardlink.log"))
+        with self.assertRaises(InvalidStorageRoot) as ctx:
+            root_binding.open_storage_root(config, config_file_path=config_file, register=False)
+        self.assertEqual(ctx.exception.reason, "log_file_operational")
+        with open(archive, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "{}\n")
 
     def test_install_directory_rules(self):
         fake_repo = self.path("checkout")
@@ -1296,6 +1310,9 @@ class TestProcessEntry(RootTestCase):
         order = [
             serve.index("open_storage(config"),
             serve.index("refuse_sqlite_catalogue(library_database, bound_root)"),
+            # The security log joins the root only once the start check paired it.
+            serve.index("start_identity(identity, bound_root"),
+            serve.index("attach_security_log(bound_root.root_real)"),
             serve.index("bound_root.anchor(config)"),
             serve.index("bind_storage(config, library_database=library_database)"),
             # The source report needs logging configured, or INFO is dropped.

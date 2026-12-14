@@ -178,7 +178,7 @@ needs streaming hash computation at ingest, which `put_new` provides (§10.2).
 | --- | --- | --- | --- | --- |
 | **Canonical file-backed** | managed Asset objects (PDFs now; web snapshots and attachments later), preserved pristine originals (`source_locator`), portrait objects, saved remote images (`remote-images`), future user-uploaded portraits, and, under PostgreSQL, PDFs queued in Files for Processing (§9.4) | yes | yes (copied and verified) | only through the Asset or claim lifecycle |
 | **Durable operational** | root marker `prks-root.json`; the lock files `.prks-maintenance/root.lock`, `root.claim` and `open.lock` (each alone is scaffold); restore and relocation journals under `.prks-maintenance/`; bootstrap config (**outside** the root) | no (the marker is recreated for a restore target, §7.1) | the marker is rewritten, and journals are per-operation | journals are removed only when their operation has completed |
-| **Operational logs** | `prks-errors.log*` | no | no (a new log starts in the new root) | rotation |
+| **Operational logs** | `prks-errors.log*`, `prks-security.log*` (security events, `docs/security-events.md`) | no | no (a new log starts in the new root) | rotation |
 | **Derived / rebuildable** | `thumbs/`, future caches and projections | no | no (rebuilt) | at any time |
 | **Temporary / staging** | `.prks-write-*.tmp`, `.linearized_*`, thumbnail temporaries, `.prks-maintenance/restore-staging`, `rollback`, `backup`, relocation staging | no | no | by the owning operation, or by the stale sweep |
 
@@ -216,6 +216,7 @@ artifact inside a canonical namespace directory.
 ├── remote-images/            canonical             namespace remote-images
 ├── thumbs/                   derived
 ├── prks-errors.log*          operational log       may be outside via PRKS_LOG_FILE
+├── prks-security.log*        security event log    owner-only; rotated daily, PRKS_SECURITY_LOG_RETENTION_DAYS, PRKS_SECURITY_LOG_MAX_BYTES
 └── .prks-maintenance/        staging + journals    restore-staging/, rollback/, backup/, restore-journal.json,
                                                      relocation/ (NEW, Phase E)
 ```

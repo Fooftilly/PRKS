@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 from typing import Optional
+from unittest import mock
 
 import psycopg
 
 from backend.db.config import DatabaseConfig
 from backend.db.database import Database
-from backend.domain.identity import admin, passwords, sessions
+from backend.db.errors import DatabaseUnavailableError
+from backend.domain.identity import admin, credentials, passwords, sessions
 from backend.domain.identity.root_pairing import OwnerSpec
 from tests.pg.harness import fetch_one
 from tests.pg.test_root_pairing import OWNER, RootPairingTestCase
@@ -76,6 +79,16 @@ class ResetPasswordTests(RootPairingTestCase):
         self.assertEqual((code, err.strip()), (admin.EXIT_REFUSED, "reset-password: The two passwords differ."))
         code, _out, _err = self.run_cli("owner", file_text=None, prompts=[NEW, NEW])
         self.assertEqual(code, admin.EXIT_OK)
+
+    def test_a_database_failure_after_the_root_opened_is_one_failure_event(self) -> None:
+        with mock.patch.object(credentials, "_reset_password", side_effect=DatabaseUnavailableError()), \
+                self.assertLogs("prks.security", level="INFO") as logs:
+            code, out, err = self.run_cli("owner")
+        self.assertEqual((code, out), (admin.EXIT_REFUSED, ""))
+        self.assertIn("could not be reached", err)
+        self.assertEqual([(line["event"], line["outcome"], line["reason"])
+                          for line in map(json.loads, (record.getMessage() for record in logs.records))],
+                         [("auth.password_reset", "failure", "unavailable")])
 
     def test_refusals_change_nothing(self) -> None:
         before = self.sql("SELECT password_hash FROM prks.users")[0]

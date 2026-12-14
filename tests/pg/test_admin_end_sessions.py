@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import io
+import json
+from unittest import mock
 
 import psycopg
 
 from backend.db.config import DatabaseConfig
 from backend.db.database import Database
+from backend.db.errors import DatabaseUnavailableError
 from backend.domain.identity import admin, sessions
 from backend.domain.identity.root_pairing import OwnerSpec
 from tests.pg.harness import fetch_one
@@ -63,6 +66,18 @@ class EndSessionsTests(RootPairingTestCase):
                 code, out, err = self.run_cli(login)
                 self.assertEqual((code, out), (admin.EXIT_REFUSED, ""))
                 self.assertEqual(err, "end-sessions: No account has that login.\n")
+        self.assertEqual(self.live_sessions(), 1)
+
+    def test_a_database_failure_after_the_root_opened_is_one_failure_event(self) -> None:
+        self.open_session()
+        with mock.patch.object(sessions, "end_sessions", side_effect=DatabaseUnavailableError()), \
+                self.assertLogs("prks.security", level="INFO") as logs:
+            code, out, err = self.run_cli("owner")
+        self.assertEqual((code, out), (admin.EXIT_REFUSED, ""))
+        self.assertEqual(err, "end-sessions: The database could not be reached; nothing was changed.\n")
+        self.assertEqual([(line["event"], line["outcome"], line["reason"])
+                          for line in map(json.loads, (record.getMessage() for record in logs.records))],
+                         [("auth.sessions_end", "failure", "unavailable")])
         self.assertEqual(self.live_sessions(), 1)
 
     def test_a_database_not_paired_with_the_root_is_refused(self) -> None:

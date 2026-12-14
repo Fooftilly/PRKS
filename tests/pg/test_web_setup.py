@@ -198,6 +198,42 @@ class SetupPhaseTests(SetupTestCase):
         self.assertIsNone(self.instance(name))
         self.assertFalse(phase.done.is_set())
 
+    def test_setup_refusals_before_bootstrap_are_security_events(self) -> None:
+        name, root = self.database(), self.new_root()
+        self.issue(name)
+        phase = self.phase(name, root, attempts=TokenAttempts(limit=1))
+        other = bootstrap_tokens.new_token().reveal()
+        with self.assertLogs("prks.security", level="INFO") as logs:
+            self.refused("bootstrap_token_invalid", phase.complete, parse_request(body(other)))
+            with self.assertRaises(TooManyAttempts):
+                phase.complete(parse_request(body(other)))
+            with self.assertRaises(TooManyAttempts):
+                phase.choose_folder(bootstrap_tokens.BootstrapToken(other), os.path.join(self.tmp, "x"))
+        lines = [json.loads(record.getMessage()) for record in logs.records]
+        self.assertEqual(
+            [(line["event"], line["outcome"], line["reason"]) for line in lines],
+            [("setup.complete", "refused", "bootstrap_token_invalid"),
+             ("setup.complete", "refused", "too_many_attempts"),
+             ("setup.choose_folder", "refused", "too_many_attempts")],
+        )
+        self.assertNotIn(other, "\n".join(logs.output))
+
+    def test_a_token_check_the_database_cannot_answer_is_a_failure(self) -> None:
+        from backend.db.errors import UnmappedDatabaseError
+        from backend.domain.identity.errors import RootPairingRefused
+
+        name, root = self.database(), self.new_root()
+        token = self.issue(name)
+        phase = self.phase(name, root)
+        with mock.patch.object(self.db(name), "query", side_effect=UnmappedDatabaseError(sqlstate="XX000")), \
+                self.assertLogs("prks.security", level="INFO") as logs, \
+                self.assertRaises(RootPairingRefused) as refused:
+            phase.complete(parse_request(body(token.reveal())))
+        self.assertEqual(refused.exception.reason, "database_unavailable")
+        lines = [json.loads(record.getMessage()) for record in logs.records]
+        self.assertEqual([(line["event"], line["outcome"], line["reason"]) for line in lines],
+                         [("setup.complete", "failure", "unavailable")])
+
     def test_an_expired_token_is_refused(self) -> None:
         name, root = self.database(), self.new_root()
         token = self.issue(name)
@@ -473,6 +509,22 @@ class SetupStorageChoiceTests(SetupHttpTests):
         self.assertNotIn("PRKS_DATABASE_URL", json.dumps(got))
         self.assertEqual(self.selected(), root)
         self.assertFalse(os.path.exists(target))
+
+    def test_a_malformed_token_is_one_security_event_on_each_route(self) -> None:
+        name = self.database()
+        phase, _root = self.choosable_phase(name)
+        port = self.serve(phase)
+        secret = "malformed-secret-value"
+        with self.assertLogs("prks.security", level="INFO") as logs:
+            self.assertEqual(self.post(port, body(secret))[0], 400)
+            self.assertEqual(self.choose(port, {"token": secret, "folder": os.path.join(self.tmp, "x")})[0], 400)
+        lines = [json.loads(record.getMessage()) for record in logs.records]
+        self.assertEqual(
+            [(line["event"], line["outcome"], line["reason"]) for line in lines],
+            [("setup.complete", "refused", "bootstrap_token_malformed"),
+             ("setup.choose_folder", "refused", "bootstrap_token_malformed")],
+        )
+        self.assertNotIn(secret, "\n".join(logs.output))
 
     def test_the_token_holder_chooses_a_folder_and_setup_waits_for_a_restart(self) -> None:
         name = self.database()

@@ -73,12 +73,13 @@ a log.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import getpass
 import math
 import os
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from datetime import timedelta
 from typing import Optional, TextIO
 
@@ -98,6 +99,8 @@ from backend.domain.identity import (
 from backend.domain.identity.bootstrap_tokens import BootstrapToken
 from backend.domain.identity.errors import RootPairingRefused
 from backend.domain.text_identity import UnsupportedTextError, identity_key
+from backend.runtime import security_events
+from backend.runtime.security_events import Event, Outcome
 from backend.storage.errors import StorageRootError
 from backend.storage.objects import StorageBackend
 from backend.storage.root_binding import acquire_shared_root_lease
@@ -273,7 +276,8 @@ def _issue(
     ttl = timedelta(seconds=round(hours * 3600))
     root = _real_root(args.root)
     _check_root_bound(root)
-    supplied = _env_token(environ)
+    with _refusal_recorded(Event.SETUP_TOKEN_ISSUE):
+        supplied = _env_token(environ)
     if supplied is not None:
         try:
             issued = bootstrap_tokens.issue_token(db, ttl=ttl, token=supplied)
@@ -318,13 +322,9 @@ def _issue_to_file(
     that fails deletes the file it just published, so a rerun starts clean.
     """
     token = bootstrap_tokens.new_token()
-    try:
-        bootstrap_tokens.write_token_file(token, path, data_root=root)
-    except RootPairingRefused as exc:
-        if exc.reason == "token_file_not_durable":
-            bootstrap_tokens.remove_token_file_if(path, token)
-        if exc.reason != "token_file_exists":
-            raise
+    with _refusal_recorded(Event.SETUP_TOKEN_ISSUE):
+        published = _publish_token_file(token, path, root)
+    if not published:
         return _register_token_file(path, ttl, db, io)
     faults(FAULT_TOKEN_FILE_PUBLISHED)
     try:
@@ -345,16 +345,30 @@ def _issue_to_file(
     return EXIT_OK
 
 
+def _publish_token_file(token: BootstrapToken, path: str, root: str) -> bool:
+    """Write the token file; False when a file is already there."""
+    try:
+        bootstrap_tokens.write_token_file(token, path, data_root=root)
+    except RootPairingRefused as exc:
+        if exc.reason == "token_file_not_durable":
+            bootstrap_tokens.remove_token_file_if(path, token)
+        if exc.reason != "token_file_exists":
+            raise
+        return False
+    return True
+
+
 def _register_token_file(path: str, ttl: timedelta, db: Database, io: _Io) -> int:
-    held = bootstrap_tokens.read_token_file(path)
-    if not bootstrap_tokens.issued_here(db, held):
-        raise RootPairingRefused(
-            "token_file_foreign",
-            f"The bootstrap token file {path} holds a token this database never issued: it "
-            "belongs to another deployment sharing the configuration directory, or to an "
-            "issue-token run that is still registering it or was interrupted. If none of "
-            "these is so, delete the file and run issue-token again.",
-        )
+    with _refusal_recorded(Event.SETUP_TOKEN_ISSUE):
+        held = bootstrap_tokens.read_token_file(path)
+        if not bootstrap_tokens.issued_here(db, held):
+            raise RootPairingRefused(
+                "token_file_foreign",
+                f"The bootstrap token file {path} holds a token this database never issued: it "
+                "belongs to another deployment sharing the configuration directory, or to an "
+                "issue-token run that is still registering it or was interrupted. If none of "
+                "these is so, delete the file and run issue-token again.",
+            )
     try:
         issued = bootstrap_tokens.issue_token(db, ttl=ttl, token=held)
     except RootPairingRefused as exc:
@@ -388,6 +402,16 @@ def _read_password_file(path: str) -> str:
         if text.endswith(ending):
             return text[: -len(ending)]
     return text
+
+
+@contextlib.contextmanager
+def _refusal_recorded(event: Event) -> Generator[None]:
+    """Record a setup credential that is refused before the step that records its own refusals."""
+    try:
+        yield
+    except RootPairingRefused as exc:
+        bootstrap_tokens.record_setup_refusal(event, exc)
+        raise
 
 
 def _complete_token(environ: Mapping[str, str], io: _Io) -> BootstrapToken:
@@ -461,7 +485,8 @@ def _complete(args: argparse.Namespace, environ: Mapping[str, str], db: Database
     root = _real_root(args.root)
     _check_root_bound(root)
     root_pairing.check_owner_login(args.login)  # before any secret is asked for
-    token = _complete_token(environ, io)
+    with _refusal_recorded(Event.SETUP_COMPLETE):
+        token = _complete_token(environ, io)
     password = _complete_password(args, io)
     display_name = args.display_name or args.login
     new_password = password_policy.check_new_password(
@@ -566,6 +591,8 @@ def _started_root(args: argparse.Namespace, db: Database, fn: Callable[[], int],
         )
         if started.status is not root_pairing.StartStatus.READY:
             raise RootPairingRefused("setup_pending", "Setup is not complete; there is nothing to change yet.")
+        if bump:
+            security_events.attach_file(root)
         return fn()
     finally:
         lease.release()
@@ -577,14 +604,22 @@ def _unlock_login(args: argparse.Namespace, db: Database, io: _Io) -> int:
     except UnsupportedTextError:  # no stored login holds such text
         io.refuse("No account has that login.")
         return EXIT_REFUSED
-    unlocked: list[Optional[bool]] = []
+    unlocked: list[Optional[login_limiter.Unlocked]] = []
 
     def unlock() -> int:
         try:
-            unlocked.append(login_limiter.unlock_account(db, args.login))
+            result = login_limiter.unlock_account(db, args.login)
         except DatabaseError:
+            security_events.record(Event.LOGIN_UNLOCK, Outcome.FAILURE, reason="unavailable")
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
+        # Recorded while the root lease still holds the log's root.
+        if result is None:
+            security_events.record(Event.LOGIN_UNLOCK, Outcome.FAILURE, reason="no_account")
+        else:
+            security_events.record(Event.LOGIN_UNLOCK, Outcome.SUCCESS,
+                                   reason="cleared" if result.cleared else "not_set", target=result.user_id)
+        unlocked.append(result)
         return EXIT_OK
 
     try:
@@ -600,7 +635,7 @@ def _unlock_login(args: argparse.Namespace, db: Database, io: _Io) -> int:
     if unlocked[0] is None:
         io.refuse("No account has that login.")
         return EXIT_REFUSED
-    if unlocked[0]:
+    if unlocked[0].cleared:
         io.say("Cleared the account-wide login limit.")
     else:
         io.say("The account-wide login limit was not set; nothing to clear.")
@@ -649,14 +684,23 @@ def _end_sessions(args: argparse.Namespace, db: Database, io: _Io) -> int:
         except UnsupportedTextError:  # no stored login holds such text
             io.refuse("No account has that login.")
             return EXIT_REFUSED
-    ended: list[Optional[int]] = []
+    ended: list[Optional[sessions.EndedSessions]] = []
 
     def end() -> int:
         try:
-            ended.append(sessions.end_sessions(db, login_name))
+            result = sessions.end_sessions(db, login_name)
         except DatabaseError:
+            security_events.record(Event.SESSIONS_END, Outcome.FAILURE, reason="unavailable")
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
+        # Recorded while the root lease still holds the log's root.
+        if result is None:
+            security_events.record(Event.SESSIONS_END, Outcome.FAILURE, reason="no_account")
+        else:
+            security_events.record(Event.SESSIONS_END, Outcome.SUCCESS,
+                                   reason="one_account" if result.user_id else "all_accounts",
+                                   target=result.user_id)
+        ended.append(result)
         return EXIT_OK
 
     try:
@@ -672,7 +716,7 @@ def _end_sessions(args: argparse.Namespace, db: Database, io: _Io) -> int:
     if ended[0] is None:
         io.refuse("No account has that login.")
         return EXIT_REFUSED
-    io.say(f"Signed out {_sessions(ended[0])}.")
+    io.say(f"Signed out {_sessions(ended[0].count)}.")
     return EXIT_OK
 
 
@@ -875,12 +919,18 @@ def main(
     faults: Faults = _no_faults,
 ) -> int:
     env = os.environ if environ is None else environ
+    security_events.configure("admin", environ=env)
     io = _Io(stdin or sys.stdin, stdout or sys.stdout, stderr or sys.stderr, prompt)
     try:
         args = _parser().parse_args(list(sys.argv[1:] if argv is None else argv))
     except SystemExit as exc:
         return EXIT_USAGE if exc.code else EXIT_OK
     io.command = args.command
+    try:
+        security_events.check_settings(env, combined=False)
+    except ValueError as exc:
+        io.refuse(str(exc))
+        return EXIT_USAGE
     try:
         db = open_database(env)
     except DatabaseConfigError as exc:
@@ -904,8 +954,10 @@ def main(
         with db:
             # Once ready, every bootstrap command refuses before it reads a
             # secret; the only file it touches is a dead token file to delete.
+            step = Event.SETUP_TOKEN_ISSUE if args.step == "issue-token" else Event.SETUP_COMPLETE
             try:
-                bootstrap_tokens.refuse_when_ready(db)
+                with _refusal_recorded(step):
+                    bootstrap_tokens.refuse_when_ready(db)
             except RootPairingRefused as exc:
                 if exc.reason == "already_ready":
                     _remove_dead_token_file(env, db, io)

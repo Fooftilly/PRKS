@@ -190,6 +190,14 @@ SETTINGS: tuple[Setting, ...] = (
             check=integer(1, 3650), owner="backend.runtime.log_config"),
     Setting("PRKS_LOG_FILE", _D, "Path of the rotating error log.", "<data root>/prks-errors.log", ("serve",),
             owner="backend.storage.config", host_path=True),
+    Setting("PRKS_SECURITY_LOG_RETENTION_DAYS", _D, "Daily security event log copies to keep "
+            "(<data root>/prks-security.log), 1 to 3650. The web service stores it for the root; an admin command "
+            "applies the stored value and refuses the file when its own explicit value differs.", "90", ("serve", "admin"),
+            check=integer(1, 3650), owner="backend.runtime.security_events"),
+    Setting("PRKS_SECURITY_LOG_MAX_BYTES", _D, "Bytes the security event log and its copies may use. Each "
+            "retained day and today get an equal share, at least 1 MiB; a full day's later events reach "
+            "stderr only. Stored for the root like PRKS_SECURITY_LOG_RETENTION_DAYS.", "1073741824", ("serve", "admin"),
+            check=integer(2 << 20, 1 << 40), owner="backend.runtime.security_events"),
     Setting("PRKS_PERF_SLOW_MS", _D, "API request duration counted as slow, 10 to 60000 ms.", "250", ("serve",),
             check=number(10, 60000), owner="backend.runtime.performance"),
     Setting("PRKS_PERF_LOG_SLOW", _D, "Log a privacy-safe slow_request line for slow API requests.", "off",

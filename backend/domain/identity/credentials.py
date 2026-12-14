@@ -42,6 +42,8 @@ from backend.domain.identity import login_limiter, password_policy, passwords, s
 from backend.domain.identity.login import revoke_device_tokens
 from backend.domain.identity.login_limiter import LoginLimits
 from backend.domain.identity.password_policy import PasswordRefused
+from backend.runtime import security_events
+from backend.runtime.security_events import Event, Outcome
 from backend.domain.identity.sessions import (
     DEFAULT_LIFETIME,
     NewSession,
@@ -221,7 +223,34 @@ def change_password(
     hasher: Optional[PasswordHasher] = None,
 ) -> ChangeResult:
     """Change the password of ``session``'s user, who proves the current one."""
-    hasher = hasher or passwords.default_hasher()
+    result = _change_password(db, session, current_password, new_password, limits=limits, lifetime=lifetime,
+                              hasher=hasher or passwords.default_hasher())
+    _record(Event.PASSWORD_CHANGE, result.outcome.value, session,
+            reason=result.refusal if result.outcome is ChangeOutcome.PASSWORD_REFUSED else None)
+    return result
+
+
+_REFUSALS = frozenset({"too_many_attempts", "password_refused"})
+
+
+def _record(event: Event, outcome: str, session: ValidSession, *, reason: Optional[str] = None) -> None:
+    if outcome in ("changed", "ended"):
+        security_events.record(event, Outcome.SUCCESS, actor=session.user_id, library=session.library_id)
+    else:
+        security_events.record(event, Outcome.REFUSED if outcome in _REFUSALS else Outcome.FAILURE,
+                               reason=reason or outcome, actor=session.user_id, library=session.library_id)
+
+
+def _change_password(
+    db: Database,
+    session: ValidSession,
+    current_password: object,
+    new_password: object,
+    *,
+    limits: Optional[LoginLimits],
+    lifetime: SessionLifetime,
+    hasher: PasswordHasher,
+) -> ChangeResult:
     try:
         account = _reauthenticate(db, session, current_password, limits=limits, hasher=hasher)
     except _ReauthRefused as exc:
@@ -280,14 +309,32 @@ def reset_password(
     Returns ``None`` when no enabled account has that login, otherwise the
     number of sessions it ended. Raises :class:`PasswordRefused`.
     """
-    hasher = hasher or passwords.default_hasher()
+    try:
+        done = _reset_password(db, login_name, new_password, hasher=hasher or passwords.default_hasher())
+    except PasswordRefused as exc:
+        security_events.record(Event.PASSWORD_RESET, Outcome.REFUSED, reason=exc.reason)
+        raise
+    except DatabaseError:
+        security_events.record(Event.PASSWORD_RESET, Outcome.FAILURE, reason="unavailable")
+        raise
+    if done is None:
+        security_events.record(Event.PASSWORD_RESET, Outcome.FAILURE, reason="no_account")
+        return None
+    user_id, ended = done
+    security_events.record(Event.PASSWORD_RESET, Outcome.SUCCESS, target=user_id)
+    return ended
+
+
+def _reset_password(
+    db: Database, login_name: str, new_password: str, *, hasher: PasswordHasher
+) -> Optional[tuple[str, int]]:
     context = reset_context(db, login_name)
     if context is None:
         return None
     accepted = password_policy.check_new_password(new_password, context=context)
     new_hash = password_policy.hash_new_password(accepted, hasher=hasher)
 
-    def write(tx: Transaction) -> Optional[int]:
+    def write(tx: Transaction) -> Optional[tuple[str, int]]:
         with enter_instance_scope(tx, InstanceScope.IDENTITY_ADMIN):
             account = _account(tx, login_name=login_name)
             if account is None:
@@ -303,7 +350,7 @@ def reset_password(
             if not _lock_account(tx, account, expected_hash=account.password_hash):
                 return None
             _replace(tx, account, new_hash)
-            return int(ended["n"]) if ended else 0
+            return account.user_id, int(ended["n"]) if ended else 0
 
     return db.command(write)
 
@@ -355,7 +402,22 @@ def end_own_sessions(
     write rechecks that ``session`` is live; it never touches another user's
     sessions.
     """
-    hasher = hasher or passwords.default_hasher()
+    result = _end_own_sessions(db, session, current_password, target=target, limits=limits, lifetime=lifetime,
+                               hasher=hasher or passwords.default_hasher())
+    _record(Event.SESSIONS_END, result.outcome.value, session)
+    return result
+
+
+def _end_own_sessions(
+    db: Database,
+    session: ValidSession,
+    current_password: object,
+    *,
+    target: Optional[uuid.UUID],
+    limits: Optional[LoginLimits],
+    lifetime: SessionLifetime,
+    hasher: PasswordHasher,
+) -> EndResult:
     try:
         account = _reauthenticate(db, session, current_password, limits=limits, hasher=hasher)
     except _ReauthRefused as exc:

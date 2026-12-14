@@ -37,6 +37,8 @@ Set in the host's environment, Compose `.env` or a secret file, by whoever runs 
 | `PRKS_LOG_FILE_LEVEL` | `serve` | ERROR | no | Persistent file log level. |
 | `PRKS_LOG_RETENTION_DAYS` | `serve` | 7 | no | Rotated persistent log copies to keep, 1 to 3650. |
 | `PRKS_LOG_FILE` | `serve` | <data root>/prks-errors.log | no | Path of the rotating error log. |
+| `PRKS_SECURITY_LOG_RETENTION_DAYS` | `serve`, `admin` | 90 | no | Daily security event log copies to keep (<data root>/prks-security.log), 1 to 3650. The web service stores it for the root; an admin command applies the stored value and refuses the file when its own explicit value differs. |
+| `PRKS_SECURITY_LOG_MAX_BYTES` | `serve`, `admin` | 1073741824 | no | Bytes the security event log and its copies may use. Each retained day and today get an equal share, at least 1 MiB; a full day's later events reach stderr only. Stored for the root like PRKS_SECURITY_LOG_RETENTION_DAYS. |
 | `PRKS_PERF_SLOW_MS` | `serve` | 250 | no | API request duration counted as slow, 10 to 60000 ms. |
 | `PRKS_PERF_LOG_SLOW` | `serve` | off | no | Log a privacy-safe slow_request line for slow API requests. |
 | `PRKS_BACKUP_MAX_UPLOAD_BYTES` | `serve` | 68719476736 (64 GiB) | no | Largest uploaded .prks-backup restore archive, in bytes. |

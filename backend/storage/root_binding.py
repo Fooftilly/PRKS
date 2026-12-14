@@ -71,6 +71,7 @@ from backend.storage.root_marker import (
     OPEN_LOCK_NAME,
     MARKER_FILENAME,
     ROOT_LOCK_NAME,
+    SECURITY_LOG_NAME,
     RootMarker,
     binding_refusal,
     new_marker_document,
@@ -359,7 +360,7 @@ def _check_not_over_config_or_install(
 def _check_log_file_not_operational(
     log_file: Optional[str], root_real: str, *, config_file_path: Optional[str]
 ) -> None:
-    """The error log never aliases the marker, the lease or the bootstrap file.
+    """The error log never aliases the marker, the lease, the bootstrap file or the security log.
 
     Logging appends text to ``log_file``; landing on one of those would corrupt
     it, and the next startup would refuse the root or the configuration as
@@ -380,6 +381,7 @@ def _check_log_file_not_operational(
     if config_file_path:
         config_real = os.path.realpath(config_file_path)
         operational += [config_real, config_real + LOCK_SUFFIX]
+    security = os.path.join(root_real, SECURITY_LOG_NAME)
     if (
         any(_same_path(log_real, path) for path in operational)
         or _is_within(log_real, maintenance)
@@ -389,6 +391,22 @@ def _check_log_file_not_operational(
             "log_file_operational",
             f"The log file {log_file} cannot be the storage root marker, a file in "
             f"{MAINTENANCE_DIRNAME}/, or the PRKS bootstrap configuration file or its lock.",
+        )
+    # Its rotation names the archives <name>.<date>[.<n>], so the whole namespace is reserved,
+    # and no other name may reach one of its files.
+    try:
+        kept = [os.path.join(root_real, name) for name in os.listdir(root_real)
+                if name.casefold().startswith(SECURITY_LOG_NAME)]
+    except OSError:
+        kept = []
+    if (
+        _same_path(os.path.dirname(log_real), root_real)
+        # Case-insensitive file systems (macOS by default) give another case the same file.
+        and os.path.basename(log_real).casefold().startswith(SECURITY_LOG_NAME)
+    ) or _shares_a_file(log_real, [security, *kept]):
+        raise InvalidStorageRoot(
+            "log_file_operational",
+            f"The log file {log_file} cannot be the security event log {SECURITY_LOG_NAME} or one of its copies.",
         )
 
 

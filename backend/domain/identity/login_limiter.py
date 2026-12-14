@@ -271,16 +271,24 @@ def reset(tx: Transaction, key: str) -> None:
     tx.execute("DELETE FROM prks.login_attempts WHERE key = %s", (key,))
 
 
-def unlock_account(db: Database, login_name: str) -> Optional[bool]:
+@dataclass(frozen=True)
+class Unlocked:
+    """The account ``unlock_account`` acted on, and whether its limit was set."""
+
+    user_id: str
+    cleared: bool
+
+
+def unlock_account(db: Database, login_name: str) -> Optional[Unlocked]:
     """Delete the ``acct:`` row of the account named ``login_name`` (``prks admin unlock-login``).
 
-    Returns ``None`` when no account has that login, otherwise whether a
-    limiter row was deleted. Device and address rows are left alone.
+    Returns ``None`` when no account has that login. Device and address rows
+    are left alone.
     """
 
-    def run(tx: Transaction) -> Optional[bool]:
+    def run(tx: Transaction) -> Optional[Unlocked]:
         row = tx.execute(
-            "SELECT login_key FROM prks.users WHERE login_key = prks.identity_key(%s)",
+            "SELECT id, login_key FROM prks.users WHERE login_key = prks.identity_key(%s)",
             (login_name,),
         ).fetchone()
         if row is None:
@@ -289,7 +297,7 @@ def unlock_account(db: Database, login_name: str) -> Optional[bool]:
             "DELETE FROM prks.login_attempts WHERE key = %s RETURNING key",
             (account_key(row["login_key"]),),
         ).fetchone()
-        return deleted is not None
+        return Unlocked(row["id"], deleted is not None)
 
     return db.command(run)
 

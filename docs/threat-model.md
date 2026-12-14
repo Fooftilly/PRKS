@@ -398,9 +398,10 @@ exception on a recorded date), **Planned** (feature not built).
 | Id | STRIDE | Threat | Mitigation in code | Verification | Status | Owner |
 | --- | --- | --- | --- | --- | --- | --- |
 | T-LOG-1 | I | Research content or secrets in logs | `log_safety.py`, `PrivacySafeFormatter`, Uvicorn TRACE off | `tests/test_logging_privacy.py` | Mitigated (review check only for new log lines) | |
-| T-LOG-2 | R | No record of sign-ins, refusals or administrative changes | Request refusals logged with reason; sign-in outcomes not logged | Review | Open | #1787 |
+| T-LOG-2 | R | No record of sign-ins, refusals or administrative changes | Security events through one interface (`backend/runtime/security_events.py`, `docs/security-events.md`): sign-in, sign-out, password change and reset, sessions ended, login unlock, authorization refusals with the actor, setup. JSON lines in owner-only `prks-security.log` and on stderr | `tests/test_security_events.py`, `tests/pg/test_security_event_wiring.py` | Partial: backup, restore, configuration and membership changes, Origin and Host refusals and control failures are not events yet | #1787 |
 | T-LOG-3 | T | Log injection | Labels limited to `[A-Za-z0-9_-]`, ids validated | `tests/test_logging_privacy.py` | Mitigated | |
-| T-LOG-4 | R | Timestamps without a zone | File log uses local time without an offset | Review | Open | #1787 |
+| T-LOG-4 | R | Timestamps without a zone | Error, process and security logs write UTC with `Z` | `tests/test_log_config.py`, `tests/test_security_events.py` | Mitigated | |
+| T-LOG-5 | D | A flood of events, or several processes at once, fill the data root through the security log | `PRKS_SECURITY_LOG_MAX_BYTES` counted over the files kept, with an equal share per day; one process-shared lock covers rollover, check and write; a full day ends with one `log.capacity` line that latches it for every process and restart, a `CRITICAL` notice, and stderr only; nothing is deleted early (`docs/security-events.md`) | `tests/test_security_events.py` (`BudgetTests`, multiprocess case) | Mitigated | |
 
 ### 6.12 Deployment, dependencies and supply chain (TB7, TB8)
 
@@ -448,6 +449,7 @@ supported one. The full ranked work list is `asvs-verification.md` §5.
    They run only in restricted children (T-DOC-1, T-DOC-2); OCR and LaTeX
    MUST use the same boundary (T-OCR-1, T-TEX-*).
 3. Session lifecycle on shared devices (T-SES-3, T-SES-4, T-OFF-1).
-4. No security event trail (T-LOG-2).
+4. Incomplete security event trail: authentication and authorization refusals are
+   recorded; backup, restore and configuration changes are not yet (T-LOG-2).
 5. Shared-cache and raw-file response policy (T-WEB-3, T-WEB-4).
 6. No account administration for multi-user 1.0 (T-AUTHZ-4).

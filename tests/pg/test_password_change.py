@@ -302,7 +302,7 @@ class PasswordChangeDomainTests(IdentityTestCase):
         self.assertEqual([r.outcome for r in changes], [credentials.ChangeOutcome.CHANGED])
         replacement = changes[0].session
         assert replacement is not None
-        self.assertEqual(ended, [1])
+        self.assertEqual([result.count for result in ended], [1])
         self.assertIsNone(sessions.resolve_session(self.db, replacement.token.reveal()))
         self.assertEqual(
             self.run_sql("SELECT count(*) AS n FROM prks.sessions WHERE revoked_at IS NULL")[0]["n"], 0)

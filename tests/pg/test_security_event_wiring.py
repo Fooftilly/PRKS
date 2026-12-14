@@ -1,0 +1,166 @@
+"""Security events at their sources (#1787): sign-in, sign-out, account changes, refusals, admin, setup."""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+from unittest import mock
+
+from backend.db.errors import DatabaseUnavailableError
+from backend.domain.identity import credentials, sessions
+from backend.domain.identity.login_limiter import LoginLimits
+from backend.runtime.security_events import LOGGER_NAME
+from tests.pg.http_fixtures import HttpAuthTestCase
+from tests.pg.identity_fixtures import PASSWORD
+
+NEW = "a brand new passphrase for this account"
+
+
+class _Events(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__()
+        self.lines: list[dict[str, Any]] = []
+        self.raw: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.raw.append(record.getMessage())
+        self.lines.append(json.loads(record.getMessage()))
+
+
+class SecurityEventWiringTests(HttpAuthTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.serve()
+        self.events = _Events()
+        logger = logging.getLogger(LOGGER_NAME)
+        logger.addHandler(self.events)
+        previous = logger.level
+        logger.setLevel(logging.INFO)
+        self.addCleanup(logger.setLevel, previous)
+        self.addCleanup(logger.removeHandler, self.events)
+
+    def taken(self, event: str) -> list[dict[str, Any]]:
+        found = [line for line in self.events.lines if line["event"] == event]
+        self.events.lines.clear()
+        return found
+
+    def assert_one(self, event: str, **expected: Any) -> dict[str, Any]:
+        found = self.taken(event)
+        self.assertEqual(len(found), 1, found)
+        for key, value in expected.items():
+            self.assertEqual(found[0].get(key), value, (key, found[0]))
+        return found[0]
+
+    def test_sign_in_outcomes(self) -> None:
+        self.assertEqual(self.sign_in("Nobody").status, 401)
+        self.assert_one("auth.sign_in", outcome="failure", reason="invalid_credentials", actor=None)
+        self.assertEqual(self.sign_in(password="wrong wrong wrong!").status, 401)
+        self.assert_one("auth.sign_in", outcome="failure", reason="invalid_credentials", actor=self.owner)
+        self.assertEqual(self.sign_in().status, 200)
+        line = self.assert_one("auth.sign_in", outcome="success", actor=self.owner, library=self.lib)
+        self.assertRegex(line["request_id"], r"^[0-9a-f]{12}$")
+        self.assertRegex(line["time"], r"Z$")
+        self.assertNotIn("client", line)
+        joined = "\n".join(self.events.raw)
+        for secret in (PASSWORD, "Owner", "Nobody", "127.0.0.1"):
+            self.assertNotIn(secret, joined)
+
+    def test_a_throttled_sign_in_is_refused(self) -> None:
+        self.serve(self.settings(limits=LoginLimits(account=1)))
+        self.sign_in(password="wrong wrong wrong!")
+        self.events.lines.clear()
+        self.assertEqual(self.sign_in().status, 429)
+        found = self.taken("auth.sign_in")
+        self.assertEqual([line["outcome"] for line in found], ["refused"])
+        self.assertTrue(found[0]["reason"].startswith("throttled_"), found)
+        self.assertEqual(found[0].get("actor"), self.owner)
+        self.sign_in("Nobody")
+        self.events.lines.clear()
+        self.assertEqual(self.sign_in("Nobody").status, 429)
+        found = self.taken("auth.sign_in")
+        self.assertEqual([(line["outcome"], line.get("actor")) for line in found], [("refused", None)])
+
+    def test_sign_out(self) -> None:
+        cookies = self.session_cookie()
+        self.events.lines.clear()
+        self.assertEqual(self.call("POST", "/api/logout", cookies=cookies).status, 200)
+        self.assert_one("auth.sign_out", outcome="success", actor=self.owner, library=self.lib)
+        self.call("POST", "/api/logout", cookies=cookies)
+        self.assertEqual(self.taken("auth.sign_out"), [])
+
+    def test_a_sign_out_the_database_could_not_record_is_a_failure(self) -> None:
+        cookies = self.session_cookie()
+        self.events.lines.clear()
+        with mock.patch.object(sessions, "revoke_session", side_effect=DatabaseUnavailableError()):
+            self.assertEqual(self.call("POST", "/api/logout", cookies=cookies).status, 503)
+        self.assert_one("auth.sign_out", outcome="failure", reason="unavailable", actor=None)
+
+    def test_a_malformed_sign_in_is_refused_before_lookup_and_unattributed(self) -> None:
+        for password in ("", "x" * 1025):
+            with self.subTest(length=len(password)):
+                self.assertEqual(self.sign_in(password=password).status, 401)
+                self.assert_one("auth.sign_in", outcome="failure", reason="invalid_credentials", actor=None)
+
+    def test_signing_out_of_an_expired_session_is_not_a_sign_out(self) -> None:
+        cookies = self.session_cookie()
+        self.run_sql("UPDATE prks.sessions SET expires_at = now() - interval '1 second'")
+        self.events.lines.clear()
+        self.assertEqual(self.call("POST", "/api/logout", cookies=cookies).status, 200)
+        self.assertEqual(self.taken("auth.sign_out"), [])
+        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.sessions WHERE revoked_at IS NULL")[0]["n"], 0)
+
+    def test_password_change(self) -> None:
+        cookies = self.session_cookie()
+        res = self.call("POST", "/api/account/password", cookies=cookies,
+                        body={"current_password": "not the passphrase", "new_password": NEW})
+        self.assertEqual(res.status, 403)
+        self.assert_one("auth.password_change", outcome="failure", reason="current_password_invalid",
+                        actor=self.owner)
+        res = self.call("POST", "/api/account/password", cookies=cookies,
+                        body={"current_password": PASSWORD, "new_password": "short"})
+        self.assertEqual(res.status, 400)
+        line = self.assert_one("auth.password_change", outcome="refused", actor=self.owner)
+        self.assertNotEqual(line["reason"], "password_refused")
+        res = self.call("POST", "/api/account/password", cookies=cookies,
+                        body={"current_password": PASSWORD, "new_password": NEW})
+        self.assertEqual(res.status, 200)
+        self.assert_one("auth.password_change", outcome="success", actor=self.owner, library=self.lib)
+        self.assertNotIn(NEW, "\n".join(self.events.raw))
+
+    def test_ending_own_sessions(self) -> None:
+        self.session_cookie()
+        cookies = self.session_cookie()
+        self.events.lines.clear()
+        res = self.call("POST", "/api/account/sessions/end", cookies=cookies,
+                        body={"others": True, "current_password": PASSWORD})
+        self.assertEqual(res.status, 200, res.raw)
+        self.assert_one("auth.sessions_end", outcome="success", actor=self.owner)
+
+    def test_a_forbidden_request_is_recorded_with_its_actor(self) -> None:
+        reader = self.user("Reader", library=self.lib, role="reader")
+        cookies = self.session_cookie("Reader")
+        self.events.lines.clear()
+        self.assertEqual(self.add_tag(cookies).status, 403)
+        self.assert_one("access.refused", outcome="refused", reason="forbidden", actor=reader, library=self.lib)
+
+    def test_requests_without_a_session_and_epoch_answers_are_not_access_events(self) -> None:
+        self.assertEqual(self.add_tag(None).status, 401)
+        self.assertEqual(self.taken("access.refused"), [])
+        cookies = self.session_cookie()
+        self.events.lines.clear()
+        self.assertEqual(self.add_tag(cookies, epoch=self.library_epoch() + 1).status, 409)
+        self.assertEqual(self.taken("access.refused"), [])
+
+    def test_operator_reset_names_its_target(self) -> None:
+        self.assertIsNotNone(credentials.reset_password(self.db, "Owner", NEW, hasher=self.hasher))
+        self.assert_one("auth.password_reset", outcome="success", target=self.owner)
+        self.assertIsNone(credentials.reset_password(self.db, "Nobody", NEW, hasher=self.hasher))
+        self.assert_one("auth.password_reset", outcome="failure", reason="no_account")
+
+    def test_revoke_session_reports_whose_session_ended(self) -> None:
+        cookies = self.session_cookie()
+        revoked = sessions.revoke_session(self.db, cookies["prks_session"])
+        assert revoked is not None
+        self.assertEqual((revoked.user_id, revoked.library_id, revoked.live), (self.owner, self.lib, True))
+        self.assertIsNone(sessions.revoke_session(self.db, cookies["prks_session"]))

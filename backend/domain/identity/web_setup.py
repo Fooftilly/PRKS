@@ -49,6 +49,8 @@ from backend.domain.identity.bootstrap_tokens import BootstrapToken
 from backend.domain.identity.errors import RootPairingRefused
 from backend.domain.identity.sessions import NewSession
 from backend.domain.identity.web_start import WebAuthSettings
+from backend.runtime import security_events
+from backend.runtime.security_events import Event, Outcome
 from backend.storage.choose import CHOOSABLE_SOURCES, Chosen, choose_root, selection_fence
 from backend.storage.errors import StorageRootError, StorageRootRefused
 from backend.storage.file_lock import SharedFileLock
@@ -321,19 +323,14 @@ class SetupPhase:
         :class:`RootPairingRefused`, :class:`SetupBusy`,
         :class:`TooManyAttempts` or ``StorageRootError``.
         """
-        self._attempts.check()
+        self._admit(Event.SETUP_CHOOSE_FOLDER)
         if not self._running.acquire(blocking=False):
             raise SetupBusy()
         try:
             if self._closed:
                 raise SetupBusy()
-            self._attempts.check()
-            try:
-                _token_usable(self.db, token)
-            except RootPairingRefused as exc:
-                if exc.reason in _TOKEN_REFUSALS:
-                    self._attempts.refused()
-                raise
+            self._admit(Event.SETUP_CHOOSE_FOLDER)
+            self._check_token(token, Event.SETUP_CHOOSE_FOLDER)
             if self.chosen_root is not None:
                 raise RootPairingRefused("restart_required", _RESTART_MESSAGE)
             if self._testing or self._root_source not in CHOOSABLE_SOURCES:
@@ -381,25 +378,37 @@ class SetupPhase:
     def complete(self, request: SetupRequest) -> SetupDone:
         """Run setup for ``request``; raises :class:`RootPairingRefused`, :class:`SetupBusy`
         or :class:`TooManyAttempts`."""
-        self._attempts.check()
+        self._admit(Event.SETUP_COMPLETE)
         if not self._running.acquire(blocking=False):
             raise SetupBusy()
         try:
             if self._closed:
                 raise SetupBusy()
             # A refusal recorded while this request waited for the lock counts.
-            self._attempts.check()
+            self._admit(Event.SETUP_COMPLETE)
             return self._complete(request)
         finally:
             self._running.release()
 
-    def _complete(self, request: SetupRequest) -> SetupDone:
+    def _admit(self, event: Event) -> None:
         try:
-            _token_usable(self.db, request.token)
+            self._attempts.check()
+        except TooManyAttempts:
+            security_events.record(event, Outcome.REFUSED, reason="too_many_attempts")
+            raise
+
+    def _check_token(self, token: BootstrapToken, event: Event) -> None:
+        """Refuse an unusable token here; ``root_pairing.bootstrap`` records the refusals it decides."""
+        try:
+            _token_usable(self.db, token)
         except RootPairingRefused as exc:
             if exc.reason in _TOKEN_REFUSALS:
                 self._attempts.refused()
+            bootstrap_tokens.record_setup_refusal(event, exc)
             raise
+
+    def _complete(self, request: SetupRequest) -> SetupDone:
+        self._check_token(request.token, Event.SETUP_COMPLETE)
         if self.chosen_root is not None:
             # Setup would claim the folder this process serves, which the
             # bootstrap file no longer selects.

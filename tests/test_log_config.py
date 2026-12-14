@@ -2,6 +2,7 @@ import logging
 import os
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import contextmanager
 
@@ -45,6 +46,23 @@ def _env(*, testing=None, storage=None, log_file=None):
 
 
 @contextmanager
+def _local_time_zone(name):
+    if not hasattr(time, "tzset"):
+        raise unittest.SkipTest("time.tzset is POSIX only")
+    old = os.environ.get("TZ")
+    os.environ["TZ"] = name
+    time.tzset()
+    try:
+        yield
+    finally:
+        if old is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = old
+        time.tzset()
+
+
+@contextmanager
 def _isolated_logging():
     root = logging.getLogger()
     saved_handlers = list(root.handlers)
@@ -52,7 +70,7 @@ def _isolated_logging():
     saved_configured = getattr(root, "_prks_logging_configured", False)
     setattr(root, "_prks_logging_configured", False)
     try:
-        yield
+        yield lambda: [h for h in root.handlers if h not in saved_handlers]
     finally:
         created = [h for h in root.handlers if h not in saved_handlers]
         for handler in created:
@@ -101,6 +119,21 @@ class TestSetupLogging(unittest.TestCase):
             self.assertNotIn(private_root, joined)
             self.assertNotIn("PRIVATE_X9Q7", joined)
 
+    def test_times_are_utc_with_a_zone(self):
+        with tempfile.TemporaryDirectory(prefix="prks-log-") as tmp:
+            with _env(testing="1", storage=tmp, log_file=os.path.join(tmp, "prks-errors.log")):
+                cfg = StorageConfig.from_env()
+                with _isolated_logging() as added:
+                    setup_logging(cfg)
+                    formatters = [h.formatter for h in added()]
+            self.assertEqual(len(formatters), 2)
+            record = logging.LogRecord("prks.test", logging.INFO, __file__, 1, "m", None, None)
+            record.created = 0.0
+            with _local_time_zone("Asia/Tokyo"):
+                for formatter in formatters:
+                    assert formatter is not None
+                    self.assertTrue(formatter.format(record).startswith("1970-01-01T00:00:00Z INFO prks.test m"))
+
     def test_posix_log_file_is_owner_only(self):
         if os.name != "posix":
             self.skipTest("POSIX file modes")
@@ -131,10 +164,10 @@ class TestSetupLogging(unittest.TestCase):
             log_file = os.path.join(tmp, "prks-errors.log")
             with _env(testing="1", storage=tmp, log_file=log_file):
                 cfg = StorageConfig.from_env()
-                with _isolated_logging():
+                with _isolated_logging() as added:
                     setup_logging(cfg)
-                    self.assertTrue(logging.getLogger().handlers)
-                    for handler in logging.getLogger().handlers:
+                    self.assertTrue(added())
+                    for handler in added():
                         self.assertIsInstance(handler.formatter, PrivacySafeFormatter)
 
 
@@ -143,12 +176,12 @@ class SharedLogRotationTests(unittest.TestCase):
     """Two processes' handlers on one error log (web processes beside each other)."""
 
     def setUp(self):
-        from backend.runtime.log_config import _OwnerOnlyTimedRotatingFileHandler
+        from backend.runtime.log_config import OwnerOnlyTimedRotatingFileHandler
 
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = os.path.join(tmp.name, "prks-errors.log")
-        self.handlers = [_OwnerOnlyTimedRotatingFileHandler(self.path, when="midnight", backupCount=7,
+        self.handlers = [OwnerOnlyTimedRotatingFileHandler(self.path, when="midnight", backupCount=7,
                                                             encoding="utf-8") for _ in range(2)]
         for handler in self.handlers:
             handler.setFormatter(logging.Formatter("%(message)s"))
@@ -273,7 +306,7 @@ class SharedLogRotationTests(unittest.TestCase):
 
         script = (
             "import logging\n"
-            "from backend.runtime.log_config import _OwnerOnlyTimedRotatingFileHandler as H\n"
+            "from backend.runtime.log_config import OwnerOnlyTimedRotatingFileHandler as H\n"
             "h = H('/dev/stderr', when='midnight', backupCount=7, encoding='utf-8')\n"
             "h.setFormatter(logging.Formatter('%(message)s'))\n"
             "h.handle(logging.LogRecord('prks', logging.ERROR, 'x', 1, 'on-the-pipe', None, None))\n"
@@ -316,7 +349,7 @@ class SharedLogRotationTests(unittest.TestCase):
         os.makedirs(os.path.dirname(target))
         link = os.path.join(folder, "current.log")
         os.symlink(target, link)
-        handler = log_config._OwnerOnlyTimedRotatingFileHandler(link, when="midnight", backupCount=7, encoding="utf-8")
+        handler = log_config.OwnerOnlyTimedRotatingFileHandler(link, when="midnight", backupCount=7, encoding="utf-8")
         handler.setFormatter(logging.Formatter("%(message)s"))
         self.addCleanup(handler.close)
         self.write(handler, "before")

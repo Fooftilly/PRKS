@@ -52,6 +52,8 @@ from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity import login_limiter, login_names, passwords
 from backend.domain.identity.login_limiter import ClientAddress, LoginLimits
 from backend.domain.identity.secret_tokens import LoginDeviceToken
+from backend.runtime import security_events
+from backend.runtime.security_events import Event, Outcome
 from backend.domain.identity.sessions import (
     DEFAULT_LIFETIME,
     NewSession,
@@ -283,6 +285,15 @@ def _account(db: Database, login_key: str) -> Optional[_Account]:
     return _Account(row["id"], row["password_hash"], row["disabled"], tuple(row["libraries"]))
 
 
+def _throttled_account(db: Database, login_key: str) -> Optional[str]:
+    """The account a throttled attempt named, for the security record only; the answer never depends on it."""
+    try:
+        account = _account(db, login_key)
+    except DatabaseError:
+        return None
+    return None if account is None else account.user_id
+
+
 def _library_of(tx: Transaction, user_id: str, library_id: Optional[str]) -> Optional[str]:
     """The Library to sign in to: ``library_id`` if a member, else the only membership."""
     with enter_instance_scope(tx, InstanceScope.SESSION):
@@ -459,25 +470,49 @@ def login(
     ``device_cookie`` the raw ``prks_login_device`` cookie value, if any;
     ``library_id`` the Library asked for (default: the account's only one).
     """
-    hasher = hasher or passwords.default_hasher()
+    result, actor = _attempt(db, login_name, password, client, device_cookie, library_id, limits, lifetime,
+                             hasher or passwords.default_hasher())
+    if result.outcome is LoginOutcome.SUCCEEDED:
+        assert result.session is not None
+        security_events.record(Event.SIGN_IN, Outcome.SUCCESS, actor=actor, library=result.session.library_id)
+    elif result.outcome is LoginOutcome.THROTTLED:
+        security_events.record(Event.SIGN_IN, Outcome.REFUSED, reason=f"throttled_{result.throttled_kind}",
+                               actor=actor)
+    else:
+        security_events.record(Event.SIGN_IN, Outcome.FAILURE, reason=result.outcome.value, actor=actor)
+    return result
+
+
+def _attempt(
+    db: Database,
+    login_name: object,
+    password: object,
+    client: ClientAddress,
+    device_cookie: object,
+    library_id: Optional[str],
+    limits: Optional[LoginLimits],
+    lifetime: SessionLifetime,
+    hasher: PasswordHasher,
+) -> tuple[LoginResult, Optional[str]]:
+    """:func:`login` and the account id it acted for, when the login name named one."""
     login_key = login_names.login_key(login_name)
     if login_key is None or not passwords.usable_password(password):
-        return LoginResult(LoginOutcome.INVALID_CREDENTIALS)
+        return LoginResult(LoginOutcome.INVALID_CREDENTIALS), None
     try:
         gate = _gate(db, login_key, client, device_cookie, limits or LoginLimits())
         if isinstance(gate, LoginResult):
-            return gate
+            return gate, _throttled_account(db, login_key)
         account = _account(db, login_key)
     except DatabaseError:
-        return LoginResult(LoginOutcome.UNAVAILABLE)
+        return LoginResult(LoginOutcome.UNAVAILABLE), None
 
     if account is None or account.disabled or account.password_hash is None:
         _burn(password, hasher)
-        return LoginResult(LoginOutcome.INVALID_CREDENTIALS)
+        return LoginResult(LoginOutcome.INVALID_CREDENTIALS), None if account is None else account.user_id
     stored = account.password_hash
     refused = _refusal(stored, password, hasher)
     if refused is not None:
-        return refused
+        return refused, account.user_id
     if account.library(library_id) is None:
-        return LoginResult(LoginOutcome.NO_LIBRARY)
-    return _commit(db, account, stored, password, hasher, gate, library_id, lifetime)
+        return LoginResult(LoginOutcome.NO_LIBRARY), account.user_id
+    return _commit(db, account, stored, password, hasher, gate, library_id, lifetime), account.user_id

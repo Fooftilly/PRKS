@@ -7,7 +7,10 @@ bound data root first, and refuses a database that is not paired with it.
 from __future__ import annotations
 
 import io
+import json
+import os
 import threading
+from unittest import mock
 from typing import Any, Optional
 
 import psycopg
@@ -18,6 +21,7 @@ from backend.db.errors import DatabaseConfigError, DatabaseUnavailableError
 from backend.domain.identity import admin, login_limiter
 from backend.domain.identity.login_limiter import LoginLimits
 from backend.domain.identity.root_pairing import OwnerSpec
+from backend.runtime import security_events
 from tests.pg.harness import fetch_one
 from tests.pg.test_root_pairing import OWNER, RootPairingTestCase
 
@@ -53,12 +57,12 @@ class UnlockLoginTests(RootPairingTestCase):
         return Database(DatabaseConfig(conninfo=self.harness.conninfo(name), role="test", pool_min=0))
 
     def run_cli(self, *argv: str, name: Optional[str] = None, root: Optional[str] = None,
-                open_database: Any = None) -> tuple[int, str, str]:
+                open_database: Any = None, environ: Optional[dict[str, str]] = None) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         target = name or self.name
         code = admin.main(
             ["unlock-login", *argv, "--root", root or self.root, "--testing"],
-            environ={},
+            environ=environ or {},
             stdout=out,
             stderr=err,
             open_database=open_database or (lambda _env: self.open_db(target)),
@@ -116,6 +120,64 @@ class UnlockLoginTests(RootPairingTestCase):
         self.assert_refused_unchanged(code, err, self.name)
         self.assertEqual(self.marker_bytes(other_root), before)
 
+    def test_the_unlock_is_recorded_in_this_root_only_with_its_account(self) -> None:
+        _other_name, other_root = self.paired("other")
+        security_events.detach()
+        self.addCleanup(security_events.detach)
+        for root in (self.root, other_root):
+            os.remove(os.path.join(root, security_events.FILE_NAME))
+        code, _out, err = self.run_cli("Straße Owner", root=other_root)
+        self.assert_refused_unchanged(code, err, self.name)
+        self.assertFalse(os.path.lexists(os.path.join(other_root, security_events.FILE_NAME)))
+        code, _out, err = self.run_cli("Straße Owner")
+        self.assertEqual((code, err), (admin.EXIT_OK, ""))
+        with open(os.path.join(self.root, security_events.FILE_NAME), encoding="utf-8") as handle:
+            lines = [json.loads(line) for line in handle]
+        with psycopg.connect(self.harness.conninfo(self.name)) as conn:
+            owner_id = str(fetch_one(conn.execute("SELECT id FROM prks.users"))[0])
+        self.assertEqual([(line["event"], line["reason"], line["target"]) for line in lines],
+                         [("auth.login_unlock", "cleared", owner_id)])
+        self.assertNotIn("Owner", json.dumps(lines))
+
+    def test_a_partial_setting_is_checked_against_the_stored_log_policy(self) -> None:
+        log = os.path.join(self.root, security_events.FILE_NAME)
+        policy = log + ".policy"
+        with open(policy, "w", encoding="utf-8") as handle:
+            json.dump({"retention_days": 1, "max_bytes": 2 << 20}, handle)
+        os.chmod(policy, 0o600)
+        os.remove(log)
+        days, budget = security_events.ENV_RETENTION_DAYS, security_events.ENV_MAX_BYTES
+        cases = (({budget: str(2 << 20)}, True), ({days: "1"}, True), ({budget: str(4 << 20)}, False))
+        for environ, attached in cases:
+            with self.subTest(environ=environ):
+                security_events.detach()
+                self.addCleanup(security_events.detach)
+                written = len(open(log, encoding="utf-8").readlines()) if os.path.exists(log) else 0
+                with self.assertNoLogs("prks.security_events", level="CRITICAL") if attached else \
+                        self.assertLogs("prks.security_events", level="CRITICAL"):
+                    code, _out, err = self.run_cli("Straße Owner", environ=environ)
+                self.assertEqual((code, err), (admin.EXIT_OK, ""))
+                now = len(open(log, encoding="utf-8").readlines()) if os.path.exists(log) else 0
+                self.assertEqual(now, written + (1 if attached else 0))
+
+    def test_the_event_is_recorded_before_the_root_lease_is_released(self) -> None:
+        order: list[str] = []
+        acquire = admin.acquire_shared_root_lease
+
+        def acquire_noting_release(*args: Any, **kwargs: Any) -> Any:
+            lease = acquire(*args, **kwargs)
+            release = lease.release
+            lease.release = lambda: (order.append("release"), release())[1]
+            return lease
+
+        record = security_events.record
+        with mock.patch.object(admin, "acquire_shared_root_lease", acquire_noting_release), \
+                mock.patch.object(security_events, "record",
+                                  lambda *a, **k: (order.append("record"), record(*a, **k))):
+            code, _out, err = self.run_cli("Straße Owner")
+        self.assertEqual((code, err), (admin.EXIT_OK, ""))
+        self.assertEqual(order, ["record", "release"])
+
     def test_a_stale_copy_of_the_database_is_refused(self) -> None:
         stale = self.copy_of(self.name)  # taken before the next start
         self.start(self.name, self.root)  # the real database moves the root on
@@ -164,9 +226,13 @@ class UnlockLoginTests(RootPairingTestCase):
 
         broken = Broken(self.open_db(self.name).config)
         self.addCleanup(broken.close)
-        code, _out, err = self.run_cli("Straße Owner", open_database=lambda _env: broken)
+        with self.assertLogs("prks.security", level="INFO") as logs:
+            code, _out, err = self.run_cli("Straße Owner", open_database=lambda _env: broken)
         self.assertEqual(code, admin.EXIT_REFUSED)
         self.assertEqual(err, "unlock-login: The database could not be reached; nothing was changed.\n")
+        self.assertEqual([(line["event"], line["outcome"], line["reason"])
+                          for line in map(json.loads, (record.getMessage() for record in logs.records))],
+                         [("auth.login_unlock", "failure", "unavailable")])
         self.assertEqual(self.attempts(self.name)[ACCT], 6)
 
         def unconfigured(_env: Any) -> Database:

@@ -67,8 +67,11 @@ from backend.domain.identity.bootstrap_tokens import (
     check_token,
     consume_token,
     consumed_token,
+    record_setup_refusal,
 )
 from backend.domain.identity.errors import RootPairingRefused
+from backend.runtime import security_events
+from backend.runtime.security_events import Event, Outcome
 from backend.storage.errors import StorageRootError
 from backend.storage.file_lock import SharedFileLock
 from backend.storage.objects import root_holds_objects
@@ -467,13 +470,22 @@ def bootstrap(
     own first :func:`start_process` afterwards passes ``bump=False``.
     """
     _check_owner(owner)
-    claim = begin_bootstrap(
-        db, token=token, root=root, lease=lease, testing=testing, holds_objects=holds_objects
-    )
-    faults(FAULT_AFTER_INSTANCE_COMMIT)
-    claim_bootstrap_root(root, claim, lease=lease, holds_objects=holds_objects, faults=faults)
-    faults(FAULT_AFTER_CLAIM)
-    return finish_bootstrap(db, claim, owner, token=token, root=root, lease=lease, faults=faults)
+    try:
+        claim = begin_bootstrap(
+            db, token=token, root=root, lease=lease, testing=testing, holds_objects=holds_objects
+        )
+        faults(FAULT_AFTER_INSTANCE_COMMIT)
+        claim_bootstrap_root(root, claim, lease=lease, holds_objects=holds_objects, faults=faults)
+        faults(FAULT_AFTER_CLAIM)
+        result = finish_bootstrap(db, claim, owner, token=token, root=root, lease=lease, faults=faults)
+    except RootPairingRefused as exc:
+        record_setup_refusal(Event.SETUP_COMPLETE, exc)
+        raise
+    # The root is now this database's: from here on its own events go to its file.
+    security_events.attach_file(root)
+    if result.created:
+        security_events.record(Event.SETUP_COMPLETE, Outcome.SUCCESS, actor=result.user_id, library=result.library_id)
+    return result
 
 
 # --- start check and bump ----------------------------------------------------------

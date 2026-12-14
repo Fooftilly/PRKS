@@ -98,6 +98,9 @@ services:
       PRKS_SESSION_IDLE_DAYS: "${PRKS_SESSION_IDLE_DAYS:-}"
       PRKS_SESSION_MAX_DAYS: "${PRKS_SESSION_MAX_DAYS:-}"
       PRKS_DOCUMENT_MEMORY_BYTES: "${PRKS_DOCUMENT_MEMORY_BYTES:-}"
+      # web stores them for /data; admin commands run in web and apply the same pair.
+      PRKS_SECURITY_LOG_RETENTION_DAYS: "${PRKS_SECURITY_LOG_RETENTION_DAYS:-}"
+      PRKS_SECURITY_LOG_MAX_BYTES: "${PRKS_SECURITY_LOG_MAX_BYTES:-}"
       # Optional malware scan by an operator's clamd (docs/malware-scanning.md).
       PRKS_MALWARE_SCAN: "${PRKS_MALWARE_SCAN:-}"
       PRKS_CLAMD_ADDRESS: "${PRKS_CLAMD_ADDRESS:-}"

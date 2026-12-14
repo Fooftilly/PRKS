@@ -191,11 +191,26 @@ class SessionTests(IdentityTestCase):
     def test_sign_out_revokes(self) -> None:
         created = self.new()
         other = self.new()
-        self.assertTrue(sessions.revoke_session(self.db, created.token.reveal()))
+        revoked = sessions.revoke_session(self.db, created.token.reveal())
+        self.assertTrue(revoked is not None and revoked.live)
         self.assertFalse(sessions.revoke_session(self.db, created.token.reveal()))
         self.assertFalse(sessions.revoke_session(self.db, "garbage"))
         self.assertIsNone(sessions.resolve_session(self.db, created.token.reveal()))
         self.assertIsNotNone(sessions.resolve_session(self.db, other.token.reveal()))
+
+    def test_signing_out_of_an_expired_or_disabled_session_revokes_it_as_not_live(self) -> None:
+        expired, idle, disabled = self.new(), self.new(), self.new()
+        self.run_sql("UPDATE prks.sessions SET expires_at = now() - interval '1 second' WHERE id = %s",
+                     (expired.session_id,))
+        self.run_sql("UPDATE prks.sessions SET last_used_at = now() - interval '30 days' WHERE id = %s",
+                     (idle.session_id,))
+        for created in (expired, idle):
+            revoked = sessions.revoke_session(self.db, created.token.reveal())
+            self.assertEqual(revoked.live if revoked else None, False)
+        self.run_sql("UPDATE prks.users SET disabled_at = now() WHERE id = %s", (self.user_id,))
+        revoked = sessions.revoke_session(self.db, disabled.token.reveal())
+        self.assertEqual(revoked.live if revoked else None, False)
+        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.sessions WHERE revoked_at IS NULL"), [{"n": 0}])
 
     def test_revoke_every_session_of_a_user(self) -> None:
         first, second = self.new(), self.new()
@@ -398,17 +413,18 @@ class SessionTests(IdentityTestCase):
             lambda tx: sessions.create_session(tx, user_id=other_user, library_id=self.library_id)
         )
         self.assertIsNone(sessions.end_sessions(self.db, "nobody"))
-        self.assertEqual(sessions.end_sessions(self.db, "OWNER"), 1)
+        self.assertEqual(sessions.end_sessions(self.db, "OWNER"), sessions.EndedSessions(self.user_id, 1))
         self.assertIsNone(sessions.resolve_session(self.db, mine.token.reveal()))
         self.assertIsNotNone(sessions.resolve_session(self.db, theirs.token.reveal()))
-        self.assertEqual(sessions.end_sessions(self.db, "owner"), 0)
-        self.assertEqual(sessions.end_sessions(self.db, None), 1)
+        self.assertEqual(sessions.end_sessions(self.db, "owner"), sessions.EndedSessions(self.user_id, 0))
+        self.assertEqual(sessions.end_sessions(self.db, None), sessions.EndedSessions(None, 1))
         self.assertIsNone(sessions.resolve_session(self.db, theirs.token.reveal()))
 
     def test_end_sessions_counts_only_live_sessions(self) -> None:
         expired, live = self.new(), self.new()
         self.run_sql("UPDATE prks.sessions SET expires_at = now() - interval '1 day' WHERE id = %s",
                      (expired.session_id,))
-        self.assertEqual(sessions.end_sessions(self.db, "owner"), 1)
+        ended = sessions.end_sessions(self.db, "owner")
+        self.assertEqual(ended.count if ended else None, 1)
         self.assertIsNone(sessions.resolve_session(self.db, live.token.reveal()))
         self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.sessions WHERE revoked_at IS NULL"), [{"n": 0}])

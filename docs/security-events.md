@@ -1,0 +1,162 @@
+# Security events
+
+PRKS records security events through one interface,
+`backend/runtime/security_events.py`. This page is the inventory of PRKS
+logs and the contract for security events (ASVS 16.1.1).
+
+## Log stores
+
+| Store | Written by | Content | Where | Access | Retention |
+| --- | --- | --- | --- | --- | --- |
+| Security events | `serve`, `admin` | One JSON line per event (below) | stderr, and `<data root>/prks-security.log` once the process has proven the root belongs to its database | File mode 0600, owned by the PRKS user; a regular file with one name | One file per UTC day; `PRKS_SECURITY_LOG_RETENTION_DAYS` copies (default 90, 1 to 3650), all within `PRKS_SECURITY_LOG_MAX_BYTES` (below) |
+| Error log | `serve` | Metadata-only `key=value` lines from `ERROR` up (`PRKS_LOG_FILE_LEVEL`) | `PRKS_LOG_FILE`, default `<data root>/prks-errors.log` | File mode 0600 | One file per day; `PRKS_LOG_RETENTION_DAYS` copies (default 7) |
+| Process log | every role | Metadata-only lines from `PRKS_LOG_LEVEL` up | stderr | The operator's process supervisor | The supervisor's |
+| Diagnostics | `serve` | Aggregate request timings (Settings, Diagnostics) | Memory only | Library owner | Until restart or reset |
+
+Times are UTC. Log lines carry `Z`; security events carry
+milliseconds and `Z`.
+
+None of these stores holds research content, request bodies, query
+strings, titles, names, login names, file names, paths, URLs, headers,
+client addresses, passwords, tokens or exception text
+(`backend/AGENTS.md`, "Logging privacy").
+
+## Event format
+
+```json
+{"time":"2026-12-14T08:30:01.234Z","event":"auth.sign_in","outcome":"success","process":"web","actor":"U-1A2B","library":"LIB-3C4D","request_id":"5e6f7a8b9c0d"}
+```
+
+| Field | Always | Meaning |
+| --- | --- | --- |
+| `time` | yes | UTC, milliseconds |
+| `event` | yes | One name from the table below |
+| `outcome` | yes | `success`; `failure` (attempted, did not succeed); `refused` (a control refused it before it ran) |
+| `process` | yes | `web` or `admin` |
+| `reason` | no | A fixed code, such as `invalid_credentials` or `forbidden` |
+| `actor` | no | The account id that acted, or that a sign-in named (also when it was throttled). Absent for an unknown login name; for a sign-in with a login name or password that is not well formed, which PRKS refuses before any account lookup or attempt limit; for a database failure before the account was known; and for operator commands |
+| `target` | no | The account id an operator command acted on. Absent for `end-sessions --all` |
+| `library` | no | The Library id of the session |
+| `request_id` | no | The HTTP request id; the same id is in the process log and in error answers |
+
+Every free value passes the `[A-Za-z0-9_-]` filter of `log_safety.py`.
+A value that fails it is written as `invalid` (ids) or left out
+(`reason`), so a field cannot break the line or add a field.
+
+## Events
+
+| Event | Recorded by | Outcomes and reasons |
+| --- | --- | --- |
+| `auth.sign_in` | `login.login` | `success`; `failure` with the login outcome (`invalid_credentials`, `stored_hash_invalid`, `no_library`, `device_replaced`, `unavailable`); `refused` with `throttled_acct`, `throttled_ip` or `throttled_dev` |
+| `auth.sign_out` | `POST /api/logout` | `success` when a live session ended; `failure` with `unavailable` and no `actor` when the database call failed. Signing out of an expired or disabled account's session revokes it and records nothing |
+| `auth.password_change` | `credentials.change_password` | `success`; `failure` (`current_password_invalid`, `not_authenticated`, `password_changed`, `unavailable`); `refused` (the policy code, or `too_many_attempts`) |
+| `auth.password_reset` | `credentials.reset_password` (`admin reset-password`) | `success` with `target`; `failure` (`no_account`, `unavailable`); `refused` (the policy code) |
+| `auth.sessions_end` | `credentials.end_own_sessions`, `admin end-sessions` | `success` (`one_account` with `target`, or `all_accounts` for the operator command); `failure` (`no_account`, `unavailable`, or the web outcome); `refused` (`too_many_attempts`) |
+| `auth.login_unlock` | `admin unlock-login` | `success` (`cleared` or `not_set`) with `target`; `failure` (`no_account`, `unavailable`) |
+| `access.refused` | request admission | `refused` with `forbidden` or `not_authenticated`, for a request that holds a session. Epoch and maintenance answers are not events. A request without a session is a sign-in matter, not an event |
+| `setup.token_issue` | `bootstrap_tokens.issue_token`; `admin bootstrap issue-token` for a token file it cannot use or a ready instance | `success`; `refused` with the setup refusal code, `bootstrap_token_malformed` or `already_ready`; `failure` with `unavailable` when a database call fails (the setup state read or the issuance) |
+| `setup.complete` | `root_pairing.bootstrap`; `admin bootstrap complete` for a token it cannot use (malformed, missing) or a ready instance; browser setup (`POST /api/setup`, `web_setup`) for a malformed or refused token or too many attempts | `success` with the owner as `actor`; `refused` with the setup refusal code, `bootstrap_token_malformed` or `too_many_attempts`; `failure` with `unavailable` when a database call fails (the token check, the claim or the completion) |
+| `setup.choose_folder` | Browser setup (`POST /api/setup/storage`, `web_setup`), choosing the Library folder | `refused` with the token refusal code, `bootstrap_token_malformed` or `too_many_attempts` |
+| `log.capacity` | The security log file | `failure` with `daily_share_full` (the day's share is used) or `budget_full` (the files kept use the whole budget): the last line of that day's file |
+
+A caller records an outcome after the decision that owns it is final:
+after the commit that applied a change, or after the refusal was
+decided. `unavailable` means the database call failed: PRKS reports
+that nothing changed, but a commit whose answer was lost cannot be
+excluded. Recording never raises. A failed write is reported once on the
+error log (`security_event_not_recorded`) at `CRITICAL`, so no
+`PRKS_LOG_LEVEL` hides it, and the operation goes on. A
+`prks-security.log` that cannot be opened is reported the same way: the
+process starts, and its events still go to stderr. When the cause can pass
+(the lock is busy, an I/O error), a later event tries the file again: after
+1 second, then twice as long after each failure, up to 60 seconds. A
+refused file, invalid settings or a policy conflict are not tried again.
+The retry opens the file without holding up other events: they go on to
+stderr. A retry by the web service replaces only the policy file it read
+before its first attach; a policy stored after that read, also one stored
+while the first attach failed, is a conflict. PRKS opens the file
+for every event, only as a regular file with one name that the PRKS user
+owns: a symlink, a hard link, a FIFO, a directory or another user's file at
+that name is refused. A file readable by others is made owner-only first;
+when that fails, the event goes to stderr only. `PRKS_LOG_FILE` cannot name the
+security log or one of its copies.
+
+Events go to the file only after the start check (or setup) proved that
+the data root belongs to the process's database. A refused start against
+another instance's root writes to stderr only, so it never touches that
+instance's security log.
+
+## Storage budget
+
+`PRKS_SECURITY_LOG_MAX_BYTES` (default 1 GiB) bounds the file and its
+copies. Each retained day and today get an equal share (the budget
+divided by `PRKS_SECURITY_LOG_RETENTION_DAYS` + 1), which must be at
+least 1 MiB; PRKS refuses to start otherwise.
+
+One policy holds for the whole data root. The web service stores its
+`PRKS_SECURITY_LOG_RETENTION_DAYS` and `PRKS_SECURITY_LOG_MAX_BYTES` in
+`prks-security.log.policy` (owner-only) each time it starts; a different
+value replaces the stored one and logs `security_event_log_policy_changed`.
+To change the policy, change the web service's settings and restart it. An
+`admin` command applies the stored policy on every write, so its own
+defaults never shorten the retention or raise the budget. When an `admin`
+command sets one of the two settings explicitly to another value, it does
+not write the file: its events reach stderr only, and it logs
+`security_event_log_policy_conflict` once. It checks this on every write,
+so a policy the web service stores after the command started has the
+same effect. An `admin` command checks each
+setting alone when it starts; a setting it leaves unset comes from the
+stored policy, so the pair it uses is the stored one. Before the web
+service first starts, an `admin` command uses its own settings and their
+defaults, checked as a pair when it opens the file. The policy file must
+hold exactly the two fields as whole numbers in range; any other content
+(a string, an empty value, an extra field, trailing bytes) is damaged and
+leaves events on stderr only, with no pruning. This holds for direct installations and
+for Compose: `docker-compose.yml` passes both settings from `.env` to the
+web service, and `admin` commands run in that container with the same
+environment.
+
+Every process of a data root (`serve`, `admin`) writes the file under one
+lock, `prks-security.log.lock`: the day check, the budget check and the
+write are one step, so concurrent processes share one budget. An event
+waits at most 2 seconds in total for this lock and for the other threads of
+its process; after that it reaches stderr only, and the write failure is
+reported. The file
+belongs to the UTC day of its last write (its modification time), not to
+the time in its lines: a line made just before midnight and written just
+after it starts the new day's file. A file of another UTC day is renamed to
+`prks-security.log.YYYY-MM-DD`, and PRKS deletes the copies older than the
+retention. If a copy of that day already exists, because the clock went
+back, the file becomes `prks-security.log.YYYY-MM-DD.2` (then `.3` and
+up). One rename moves the file, so a failed rollover moves nothing and
+its retry never repeats a line. A file of a day after today (the clock
+went back) is moved the same way, so today starts a new file and does not
+inherit that day's `log.capacity` line. Before a write or a rollover,
+PRKS cuts the file after its last complete line: a write cut short by a
+crash or a full disk leaves no part of a line. PRKS cuts only after it read every byte it
+checks; a read that ends early fails the write and changes nothing. The rollover opens the
+file with the same checks as a write. Every write also deletes the copies past the retention, so a delete that failed
+(reported once as `security_event_log_prune_failed`) is retried. The budget counts the bytes the file and
+its copies hold now. A copy of today (the clock went back) counts in today's share, and its `log.capacity`
+line keeps the day closed. So after the budget or the retention is lowered, the
+copies already kept count in full: PRKS deletes none of them early.
+
+When today's file reaches its share, or the files kept reach the budget,
+PRKS writes one `log.capacity` line (left out when the whole budget has no room for it), reports `security_event_log_full` at
+`CRITICAL` on the error log, and sends later events to stderr only. That
+line ends the day for every process, also after a restart; the next day
+starts a new file. To make room under a lowered budget, archive and remove
+old copies yourself. A collector that reads stderr keeps every event.
+
+## Collecting events
+
+The events go to stderr as well as to the file, so a log collector that
+reads the process output (Docker, systemd) receives them. Filter on the
+lines that start with `{"time":`. The `PRKS_LOG_LEVEL` and
+`PRKS_LOG_FILE_LEVEL` settings do not filter security events.
+
+## Not recorded yet
+
+Backup and restore, configuration and membership changes, Origin and Host
+refusals, refusals inside a route after admission, and security control
+failures (TLS to providers) are not events yet (#1787).

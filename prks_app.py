@@ -656,9 +656,9 @@ def run_role(role, argv):
     configure_malware_scan()
     import logging
 
-    from backend.runtime.log_config import stderr_log_level
+    from backend.runtime.log_config import stderr_handler, stderr_log_level
 
-    logging.basicConfig(level=stderr_log_level(), format="%(asctime)s %(levelname)s %(message)s")
+    logging.basicConfig(level=stderr_log_level(), handlers=[stderr_handler()])
     return process_roles.run_worker(root=root, testing=testing, open_database=open_database)
 
 
@@ -1019,7 +1019,20 @@ def _parser_problems(environ, args, *, log_file=True):
         malware_settings_from_env(environ)
     except MalwareScanConfigError as exc:
         found["malware"] = str(exc)
+    from backend.runtime import security_events
+
+    try:
+        security_events.check_settings(environ)
+    except ValueError as exc:
+        found["security_log"] = str(exc)
     return found, storage
+
+
+def attach_security_log(root):
+    """Write security events to the paired root's ``prks-security.log`` too."""
+    from backend.runtime import security_events
+
+    security_events.attach_file(root)
 
 
 def select_config(args):
@@ -1066,6 +1079,8 @@ def serve_identity(args, config, identity, http_settings):
         )
         with startup_phase("startup_identity"), wait.watching():
             auth = start_identity(identity, bound_root, testing=testing, wait=wait)
+        # Only now is the root proven to be this database's (§11.1).
+        attach_security_log(bound_root.root_real)
         with startup_phase("startup_jobs"):
             jobs = start_jobs(auth)
         # Every later open stays beneath the root that was validated and leased,
@@ -1126,6 +1141,14 @@ if __name__ == "__main__":
             print(f"PRKS cannot select its storage root: {exc.message}", file=sys.stderr)
             raise SystemExit(2) from None
         refuse_source_checkout(config.mode == "testing")
+        from backend.runtime import security_events
+
+        try:
+            security_events.check_settings(os.environ)
+        except ValueError as exc:
+            print(f"PRKS cannot keep its security event log: {exc}", file=sys.stderr)
+            raise SystemExit(2) from None
+        security_events.configure("web", sets_log_policy=True)
         from backend.web.settings import HttpServerSettings, HttpSettingsError
 
         try:
