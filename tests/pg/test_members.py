@@ -941,11 +941,13 @@ class OwnerLockOrderTests(MembersTestCase):
 
         with mock.patch.object(members, "_disable", side_effect=sign_in_then_disable), \
                 mock.patch.object(members, "nullcontext", side_effect=change_then_go_on):
-            attempt(lambda: self.assertTrue(members.operator_set_disabled(self.db, "Editor", True)))
+            disabled: list[bool] = []
+            attempt(lambda: disabled.append(members.operator_set_disabled(self.db, "Editor", True)))
             login.join(30)
             for thread in changing:
                 thread.join(30)
         self.assertEqual(errors, [])
+        self.assertEqual(disabled, [True])
         self.assertEqual(self.live(editor), 0)
         # A deadlock aborts the password change, which answers unavailable.
         self.assertNotIn(credentials.ChangeOutcome.UNAVAILABLE, [result.outcome for result in changed])
@@ -975,12 +977,14 @@ class OwnerLockOrderTests(MembersTestCase):
             change = threading.Thread(target=change_password)
             change.start()
             self.assertTrue(holding.wait(10))
+            disabled: list[bool] = []
             try:
-                self.assertTrue(members.operator_set_disabled(self.db, "Editor", True))
+                disabled.append(members.operator_set_disabled(self.db, "Editor", True))
             except BaseException as exc:  # noqa: BLE001 - asserted below
                 errors.append(exc)
             change.join(30)
         self.assertEqual(errors, [])
+        self.assertEqual(disabled, [True])
         self.assertEqual([result.outcome for result in changed], [credentials.ChangeOutcome.CHANGED])
         self.assertEqual(self.live(editor), 0)
 
