@@ -192,7 +192,11 @@ for arg; do
       shift
       sql=""
       while (( $# )); do [[ "$1" == -c ]] && sql="$2"; shift; done
-      [[ "$sql" == *scram_iterations* ]] && { echo "$FAKE_ITERATIONS"; exit 0; }
+      if [[ "$sql" == *scram_iterations* ]]; then
+        # Another run creates this file between the staged-file check and staging.
+        [[ -n "${FAKE_RACE:-}" ]] && echo other > "$FAKE_RACE"
+        echo "$FAKE_ITERATIONS"; exit 0
+      fi
       [[ -n "$sql" ]] && { echo "$FAKE_EXPIRED"; exit 0; }
       script="$(cat)"
       if [[ "$script" == *"ALTER ROLE"* ]]; then
@@ -715,6 +719,27 @@ class RotateRunTests(unittest.TestCase):
                 for extra in (self.dir / "copy", self.owner_password):
                     extra.unlink(missing_ok=True)
                 self.owner_password.write_text("old\n", encoding="utf-8")
+
+    def test_a_symlinked_secret_file_is_refused(self) -> None:
+        real = self.dir / "real_password"
+        self.password.rename(real)
+        self.password.symlink_to(real)
+        done = self.rotate()
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("a symlink is refused", done.stderr)
+        self.assertEqual(real.read_text(encoding="utf-8"), "old\n")
+        self.assertEqual(self.transactions(), "")
+
+    def test_a_staged_file_another_run_created_is_left_alone(self) -> None:
+        foreign = Path(f"{self.url}.new")
+        self.env["FAKE_RACE"] = str(foreign)
+        done = self.rotate()
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("Nothing was changed.", done.stderr)
+        self.assertEqual(foreign.read_text(encoding="utf-8"), "other\n")
+        self.assertFalse(Path(f"{self.password}.new").exists())
+        self.assertFalse(Path(f"{self.password}.lock").exists())
+        self.assertEqual(self.transactions(), "")
 
     def test_a_service_that_does_not_start_with_the_installed_url_is_not_recreated(self) -> None:
         copy = Path(tempfile.mkdtemp(prefix="prks-worker-"), "worker_url")
