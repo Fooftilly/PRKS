@@ -128,7 +128,9 @@ the Compose acceptance run checks the deployed roles,
 | Planned | 0 | 5 | 3 | 8 |
 | **Total** | **70** | **183** | **92** | **345** |
 
-Of the 177 applicable Level 1 and 2 rows, 105 are verified (59%). Of the 74
+Verified includes 28 rows verified by review only, with no test (5 at
+L1, 13 at L2, 10 at L3; §1.2). Of the 177 applicable Level 1 and 2 rows,
+105 are verified (59%). Of the 74
 applicable Level 3 rows, 21 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
 stays Partial, Missing or Not verified and carries its disposition.
@@ -257,8 +259,8 @@ conditions start Remaining with their disposition (§1.3).
 | 4.1.5 | 3 | Missing | No per-message signatures. Restore and account changes travel over TLS only; behind a D4 proxy they cross two hops | **Deferred:** signed requests for restore and delegated agent actions (§5.4) | #47 |
 | 4.2.1 | 2 | Partial | PRKS component only: h11 frames by `Transfer-Encoding`; unread body closes the connection; uploads refuse `Transfer-Encoding` (§2.2). `tests/test_web_asgi.py` | The row covers every component. Check the documented D4 chain (Caddy in front of PRKS) on a disposable deployment with conflicting `Content-Length` and `Transfer-Encoding` requests | #1786 |
 | 4.2.2 | 3 | Partial | PRKS component: h11 refuses a response body longer or shorter than its `Content-Length` (`asgi.py`) | **Adopt:** Same D4 chain check as 4.2.1 | #1786 |
-| 4.2.3 | 3 | Not verified | PRKS speaks HTTP/1.1 only (h11, `asgi.py`), so it sends and accepts no HTTP/2 or HTTP/3 message (D1 to D3, D5). In D4 the proxy translates HTTP/2 or 3 | **Adopt:** the disposable D4 check of 4.2.1 sends HTTP/2 requests with connection-specific fields through the proxy | #1786 |
-| 4.2.4 | 3 | Not verified | As 4.2.3; h11 refuses CR or LF in header fields | **Adopt:** the same D4 check sends CR and LF in HTTP/2 header values | #1786 |
+| 4.2.3 | 3 | Not verified | PRKS speaks HTTP/1.1 only (h11, `asgi.py`), so it sends and accepts no HTTP/2 or HTTP/3 message (D1 to D3, D5). In D4 the proxy translates HTTP/2 or 3; the documented Caddy example publishes `443/udp` and leaves HTTP/3 on (`docs/https.md`) | **Adopt:** a disposable D4 check, for each protocol the supported proxy configuration enables (HTTP/2 and HTTP/3, or a verified statement that HTTP/3 is off): send requests with connection-specific header fields and check that the proxy refuses or strips them before PRKS; check that responses PRKS generates reach the client in HTTP/2 and HTTP/3 without connection-specific fields | #1786 |
+| 4.2.4 | 3 | Not verified | As 4.2.3; h11 refuses CR or LF in header fields | **Adopt:** the same D4 check, for every protocol the supported proxy configuration enables (HTTP/2 and HTTP/3, or a verified statement that HTTP/3 is off), sends CR, LF and CRLF in header names and in header values, and checks that the proxy refuses them and PRKS never receives a split header | #1786 |
 | 4.2.5 | 3 | Partial | Outbound URLs come from bounded fields (#370) and fixed hosts (`lookup.py`, `person_image.py`) | **Adopt:** Search terms travel in the query string (14.2.1), so a long search can exceed a proxy limit; no explicit length check before an outbound request | #1788 |
 | 4.3.1 | 2 | N/A | No GraphQL | | |
 | 4.3.2 | 2 | N/A | No GraphQL | | |
@@ -277,7 +279,7 @@ conditions start Remaining with their disposition (§1.3).
 | 5.2.3 | 2 | Verified | Entry count, declared uncompressed size, ratio and free space checked before any read (`archive.py` `Limits`). `tests/pg/test_restore_staging.py`, `INV-BACKUP-001` | | |
 | 5.2.4 | 3 | Missing | Per-upload limits only (TM §5.4) | **Adopt:** per-user storage quota and file count, with 15.2.2 | #1780 |
 | 5.2.5 | 3 | Verified | Backups are the only archive; a link or special entry is refused before any read and nothing is extracted (`archive.py` `_is_regular`). `tests/pg/test_restore_staging.py` `test_links_and_special_entries_are_refused` |  |  |
-| 5.2.6 | 3 | Partial | Remote fetch: at most 25 Mpx and 12 000 px per edge before decode, Pillow's bomb check fails closed (`person_image.py`). `tests/test_person_image_fetch.py` `test_dimension_and_pixel_limits`, `test_decompression_bomb_fail_closed`. Not covered: a restored backup brings portrait and remote-image objects that staging checks only by recorded size and SHA-256; no pixel limit applies to them | **Adopt:** apply the same pixel and edge limits to image objects that restore accepts, keep valid backup contents, and add a synthetic restore regression with an oversized image. The archive byte limits are not a pixel limit | #1780 |
+| 5.2.6 | 3 | Partial | Remote fetch: at most 25 Mpx and 12 000 px per edge before decode, Pillow's bomb check fails closed (`person_image.py`). `tests/test_person_image_fetch.py` `test_dimension_and_pixel_limits`, `test_decompression_bomb_fail_closed`. Not covered: a restored backup brings portrait and remote-image objects that staging checks only by recorded size and SHA-256; no pixel limit applies to them | **Adopt:** apply the same pixel and edge limits to image objects that restore accepts, keep valid backup contents, and add a synthetic restore regression with an oversized image; the same restore regression covers image metadata (row 14.2.8, #1801). The archive byte limits are not a pixel limit | #1780 |
 | 5.3.1 | 1 | Verified | Managed files live in the data root, outside the static root; served only as data with `nosniff` | | |
 | 5.3.2 | 1 | Verified | `StorageKey` and `resolved_child_path`; user file names never build a path. `INV-STORAGE-*` | | |
 | 5.3.3 | 3 | Verified | Member names never build a path: R0 refuses unsafe names and staging streams members into `COPY` or the storage backend (`archive.py`). `tests/pg/test_restore_staging.py` `test_unsafe_member_names_are_refused` |  |  |
@@ -469,7 +471,7 @@ added; reassess them then.
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
 | 12.1.1 | 1 | Partial | TLS 1.2 and 1.3 only (§2.2) | Not pinned in code: set an explicit minimum so a base-image change cannot lower it | #1789 |
-| 12.1.2 | 2 | Partial | AEAD suites only (§2.2) | Same: pin explicitly. L3 condition (forward secrecy only; owner #1786, #1789): **Adopt:** pin forward-secret suites in native TLS with 12.1.1 (#1789) and in the D4 proxy configuration (#1786). The §2.2 probe (ECDHE or TLS 1.3 only) is scoped evidence for the current image, not a pin | #1789 |
+| 12.1.2 | 2 | Partial | AEAD suites only (§2.2) | Same: pin explicitly. L3 condition (forward secrecy only; owner #1786, #1789): **Adopt:** pin forward-secret suites in native TLS with 12.1.1 (#1789) and in the D4 proxy configuration (#1786). The §2.2 probe (ECDHE or TLS 1.3 only) is evidence from the development host only, not from the release image, and not a pin; a check of the release image stays open. The probe also recorded accepted CBC suites (§2.2) | #1789 |
 | 12.1.3 | 2 | N/A | No mTLS | | |
 | 12.1.4 | 3 | Missing | PRKS's own TLS (D5) has no OCSP stapling: Uvicorn offers none. In D4 revocation is the proxy's. Let's Encrypt ended OCSP in 2025 and relies on short-lived certificates and CRLs | **Optional:** `docs/https.md` MAY describe stapling at the D4 proxy for a CA that offers OCSP | #1786 |
 | 12.1.5 | 3 | Missing | PRKS's own TLS (D5) has no ECH: Uvicorn offers none. In D4 ECH is a proxy setting (Caddy supports it) | **Optional:** document ECH for Internet-facing D4 | #1786 |
@@ -520,7 +522,7 @@ added; reassess them then.
 | 14.2.5 | 3 | Partial | Shared-cache rules for private responses are 14.2.2. An unknown path answers the application shell with `no-store` | **Adopt:** 404 for an unknown path that has a file extension (`static.serve_frontend` answers the shell for `/x.css`); plus 14.2.2 | #1786 |
 | 14.2.6 | 3 | Partial | No response carries a secret or hash (8.2.3); diagnostics are owner-only except performance (13.4.5) | **Adopt:** a DTO review for account and member data (who sees login names, session addresses) | #1780 |
 | 14.2.7 | 3 | Partial | Expired sessions and login devices pruned; log file kept 7 days; staging and scratch removed | **Adopt:** one retention table per data class (TM §4), with browser stores (#1784) and the sync ledger (#66); never prune research or pending intents | #1787 |
-| 14.2.8 | 3 | Partial (accepted exception) | Images are re-encoded without metadata (probe: EXIF dropped by `person_image` re-encode). PDFs are kept byte for byte, metadata included, as immutable originals | **Adopt** (#1801 Level 3 scope): identify sensitive embedded metadata; an explicit retention policy and uploader consent for preservation originals; a safe metadata-removal choice for derived, shared and exported copies that never changes the original, its provenance, annotations or page labels; regression tests for each and for image re-encoding. E15 covers only that the original bytes keep their metadata (§4.1) | #1801 |
+| 14.2.8 | 3 | Partial (accepted exception) | Remote fetch: images are re-encoded without metadata (probe: EXIF dropped by `person_image` re-encode). Not covered: restore accepts portrait and remote-image objects byte for byte, checked only by size, SHA-256 and image type, so their metadata is kept unchecked. PDFs are kept byte for byte, metadata included, as immutable originals | **Adopt** (#1801 Level 3 scope): identify sensitive embedded metadata; for image objects that restore accepts, remove or validate their metadata, or record a justified retention policy, with a synthetic restore regression that covers metadata (beside the pixel-limit regression of 5.2.6, #1780); an explicit retention policy and uploader consent for preservation originals; a safe metadata-removal choice for derived, shared and exported copies that never changes the original, its provenance, annotations or page labels; regression tests for each and for image re-encoding. E15 covers only that the original bytes keep their metadata (§4.1) | #1801 |
 | 14.3.1 | 1 | Missing | Offline stores keep Library data after sign-out by design | Restricted-device mode with cleanup; exception E3 for trusted devices | #1784 |
 | 14.3.2 | 2 | Partial | `no-store` on shell, PDFs, admission replies | ETag JSON `private, no-cache` stays in the browser cache | #1786 |
 | 14.3.3 | 2 | Missing | IndexedDB holds Library content by design (offline-first) | Exception E3 for trusted devices; restricted-device policy | #1784 |
@@ -614,7 +616,7 @@ then, the row stays Partial or Missing. An accepted exception is recorded as
 | E12 | 12.3.1 | User-named `http` image URLs are fetched | Public unicast only, pinned address, no redirects, size, type and pixel limits, re-encode; the browser never loads the remote URL |
 | E13 | 5.4.3 | Deployment-specific: a deployment that runs without `PRKS_MALWARE_SCAN=required` and a current clamd (D1 to D3 by default), including `on`, where a failed or skipped scan does not refuse the file. Never covers a deployment that sets `required`. **Accepted 2026-12-11 by the maintainer** (§4.1) | Every parse in a restricted child (TB10); images re-encoded; PDFs served as data with `nosniff`; members are invited, not anonymous; `required` available to any operator |
 | E14 | 1.2.10 | The backup's `db/*.csv` members keep a leading `=`, `+`, `-`, `@`, tab or NUL: restore needs the exact value, and the archive is a restore format, not a spreadsheet export. **Accepted 2026-12-14 by the maintainer** (§4.1) | RFC 4180 quoting by PostgreSQL `COPY`; the archive is an owner download; the backup guide says not to open its CSV files in a spreadsheet; any future CSV or spreadsheet export MUST escape |
-| E15 | 14.2.8 | Stored PDFs keep their metadata: the original file is kept byte for byte for preservation and provenance (#1801). **Accepted 2026-12-14 by the maintainer** (§4.1) | Only Library members read the file; images are re-encoded without metadata. Retention consent and removal for derived and export copies stay #1801 work (row 14.2.8) |
+| E15 | 14.2.8 | Stored PDFs keep their metadata: the original file is kept byte for byte for preservation and provenance (#1801). **Accepted 2026-12-14 by the maintainer** (§4.1) | Only Library members read the file; fetched images are re-encoded without metadata (restored image objects are not, row 14.2.8). Retention consent and removal for derived and export copies stay #1801 work (row 14.2.8) |
 
 E13 evaluation. PRKS supports an operator's clamd as an optional scanner
 (`docs/malware-scanning.md`); it does not ship ClamAV. ClamAV needs about
@@ -694,7 +696,8 @@ PDF originals keep their metadata.
 - Justification: the original is kept byte for byte for preservation and
   provenance; removing metadata changes the file and its hash.
 - Compensating controls: only members of the Library can read the file;
-  images are re-encoded without metadata.
+  fetched images are re-encoded without metadata. Restored image objects
+  keep theirs until #1801 handles them (row 14.2.8).
 - Residual risk: author names, software versions or edit history in the PDF
   reach the other members. Until #1801 adds the consent step, an uploader
   is not told this at upload time.
@@ -880,8 +883,9 @@ predecessor with its own link (`moved`, `split`, `merged`, `covers`,
 `deprecates`) and the CREs reached through that predecessor, the union of
 those CREs, and a relation for the row as a whole: `same` (moved, wording
 only, 24 rows), `modified` (90), `narrower` (split from a 4.0.3 row, 29),
-`broader` (merges or covers 4.0.3 rows, 37), `mixed` (split from one row and
-merges or covers others, 10) and `unmapped` (added in 5.0.0, 155). A
+`broader` (merges or covers 4.0.3 rows, 36), `deprecates` (makes a 4.0.3 row
+obsolete without folding it in, 1), `mixed` (split from one row and merges or
+covers others, 10) and `unmapped` (added in 5.0.0, 155). A
 relation is a lead for the semantic check, never a statement of
 equivalence. 190 of 345
 rows reach at least one CRE; 34 of the 92 Level 3 rows do. An unmapped row

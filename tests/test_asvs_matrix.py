@@ -106,6 +106,16 @@ def _owner_rows(**changes: tuple[str, str, str]) -> list[Row]:
 
 
 class AsvsMatrixTests(unittest.TestCase):
+    @staticmethod
+    def raw_rows() -> list[tuple[str, int, str, str]]:
+        """(id, level, status, Remaining) read from the matrix text, without the report's parser."""
+        rows = []
+        for line in MATRIX.read_text(encoding="utf-8").splitlines():
+            match = re.match(r"^\| (\d+\.\d+\.\d+) \| ([123]) \| ([^|]+?) \|", line)
+            if match:
+                rows.append((match.group(1), int(match.group(2)), match.group(3), ""))
+        return rows
+
     def setUp(self) -> None:
         self.rows = [(row.id, row.level, row.status, row.remaining) for row in matrix_rows()]
         self.crosswalk = json.loads(CROSSWALK.read_text(encoding="utf-8"))
@@ -172,7 +182,9 @@ class AsvsMatrixTests(unittest.TestCase):
         return text[text.index("### 2.4 Summary"):text.index("## 3. Matrix")]
 
     def test_the_summary_matches_the_rows(self) -> None:
-        counts = collections.Counter((STATUSES[row[2]], row[1]) for row in self.rows)
+        # The summary counts review rows as Verified (matrix §1.2).
+        counts = collections.Counter(("Verified" if row[2] == "Verified (review)" else STATUSES[row[2]], row[1])
+                                     for row in self.rows)
         for status in ("Verified", "Partial", "Missing", "N/A", "Not verified", "Planned"):
             with self.subTest(status=status):
                 match = re.search(rf"^\| {re.escape(status)} \| (\d+) \| (\d+) \| (\d+) \| (\d+) \|$", self.summary(), re.M)
@@ -212,6 +224,10 @@ class CrosswalkTests(unittest.TestCase):
         })
         self.assertEqual(relation(tags["2.2.1"]), "mixed")
         self.assertEqual(relation(tags["2.2.2"]), "unmapped")
+
+    def test_a_deprecated_predecessor_is_not_a_broader_row(self) -> None:
+        self.assertEqual(relation("ADDED, DEPRECATES v4.0.3-3.4.5"), "deprecates")
+        self.assertEqual(relation("MERGED FROM v4.0.3-1.1.1, DEPRECATES v4.0.3-3.4.5"), "broader")
 
     def test_the_bridge_must_cover_every_asvs_id(self) -> None:
         with self.assertRaises(SystemExit):
@@ -257,6 +273,8 @@ _FIXTURE_MATRIX = """\
 | 1.1.6 | 2 | Partial (accepted exception) | e | E1 | #3 |
 | 1.1.7 | 2 | Verified | e | L3 condition (nonces; owner #4): **Deferred:** later | |
 | 1.1.8 | 2 | Partial | e | L3 condition (HSM; owner none): **Deferred:** later | #5 |
+| 1.1.9 | 3 | Partial | e | finish it | #6 |
+| 1.1.10 | 2 | Verified (review) | Options: a \\| b | | #7 |
 """
 _FIXTURE_CROSSWALK = {
     "requirements": {
@@ -265,6 +283,7 @@ _FIXTURE_CROSSWALK = {
                   "asvs_4_0_3": {"9.9.1": {"link": "merged", "cre": ["111-111"]},
                                  "9.9.2": {"link": "covers", "cre": ["222-222"]}}},
         "1.1.5": {"cre": ["222-222"]},
+        "1.1.10": {"cre": ["333-333"]},
     },
     "cres": {"111-111": {"refs": ["CWE-1", "WSTG-X-01"]}, "222-222": {"refs": ["CWE-2"]},
              "333-333": {"refs": ["CWE-3"]}},
@@ -286,14 +305,24 @@ class ReportTests(unittest.TestCase):
     def test_status_counts_come_from_the_rows(self) -> None:
         text = report(self.rows, _FIXTURE_CROSSWALK)
         self.assertEqual(self.line(text, "| Verified |"), ["Verified", "1", "2", "0"])
-        self.assertEqual(self.line(text, "| Partial |"), ["Partial", "0", "2", "1"])
+        self.assertEqual(self.line(text, "| Verified (review) |"), ["Verified (review)", "0", "1", "0"])
+        self.assertEqual(self.line(text, "| Partial |"), ["Partial", "0", "2", "2"])
         self.assertEqual(self.line(text, "| N/A |"), ["N/A", "0", "0", "1"])
 
     def test_a_lower_level_row_counts_as_the_target_not_as_its_l3_condition(self) -> None:
         text = report(self.rows, _FIXTURE_CROSSWALK)
         # #2: the Missing L2 row with an Optional condition, and the Adopt L3 row.
-        self.assertEqual(self.line(text, "| #2 |"), ["#2", "2", "1", "1", "0", "0"])
-        self.assertEqual(self.line(text, "| #3 |"), ["#3", "2", "1", "1", "0", "0"])
+        self.assertEqual(self.line(text, "| #2 |"), ["#2", "2", "1", "1", "0", "0", "0"])
+        self.assertEqual(self.line(text, "| #3 |"), ["#3", "2", "1", "1", "0", "0", "0"])
+
+    def test_an_open_level_3_row_without_a_disposition_is_not_level_1_or_2_work(self) -> None:
+        text = report(self.rows, _FIXTURE_CROSSWALK)
+        self.assertEqual(self.line(text, "| #6 |"), ["#6", "1", "0", "0", "0", "0", "1"])
+
+    def test_an_escaped_pipe_stays_in_its_cell(self) -> None:
+        row = next(row for row in self.rows if row.id == "1.1.10")
+        self.assertEqual((row.status, row.remaining, row.owner), ("Verified (review)", "", "#7"))
+        self.assertFalse(row.is_open)
 
     def test_open_l3_conditions_are_listed_whatever_the_row_status(self) -> None:
         text = report(self.rows, _FIXTURE_CROSSWALK)
@@ -316,9 +345,9 @@ class ReportTests(unittest.TestCase):
 
     def test_a_reference_counts_only_through_row_status(self) -> None:
         text = report(self.rows, _FIXTURE_CROSSWALK, standard="CWE")
-        self.assertEqual(self.line(text, "| CWE-1 |"), ["CWE-1", "2", "1", "1.1.4"])
-        self.assertEqual(self.line(text, "| CWE-2 |"), ["CWE-2", "2", "0", "1.1.4"])
-        self.assertEqual(self.line(text, "| CWE-3 |"), ["CWE-3", "1", "1", ""])
+        self.assertEqual(self.line(text, "| CWE-1 |"), ["CWE-1", "2", "1", "0", "1.1.4"])
+        self.assertEqual(self.line(text, "| CWE-2 |"), ["CWE-2", "2", "0", "0", "1.1.4"])
+        self.assertEqual(self.line(text, "| CWE-3 |"), ["CWE-3", "2", "1", "1", ""])
         self.assertNotIn("WSTG-X-01", text)
         open_only = report(self.rows, _FIXTURE_CROSSWALK, standard="CWE", open_only=True)
         self.assertNotIn("| CWE-3 |", open_only)
@@ -327,8 +356,10 @@ class ReportTests(unittest.TestCase):
     def test_the_committed_files_produce_a_report(self) -> None:
         crosswalk = json.loads(CROSSWALK.read_text(encoding="utf-8"))
         text = report(matrix_rows(), crosswalk, standard="CWE")
-        counts = collections.Counter((row.state, row.level) for row in matrix_rows())
-        self.assertEqual(self.line(text, "| Verified |")[1:], [str(counts[("Verified", lvl)]) for lvl in (1, 2, 3)])
+        counts = collections.Counter((row[2], row[1]) for row in AsvsMatrixTests.raw_rows())
+        for status in ("Verified", "Verified (review)"):
+            with self.subTest(status=status):
+                self.assertEqual(self.line(text, f"| {status} |")[1:], [str(counts[(status, lvl)]) for lvl in (1, 2, 3)])
 
 
 if __name__ == "__main__":

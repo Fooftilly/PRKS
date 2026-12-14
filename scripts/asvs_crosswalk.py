@@ -115,13 +115,16 @@ def relation(tag: str) -> str:
     if not kinds:
         return "unmapped"
     narrower = "split" in kinds
-    broader = bool(kinds & {"merged", "covers", "deprecates"})
+    broader = bool(kinds & {"merged", "covers"})
     if narrower and broader:
         return "mixed"
     if narrower:
         return "narrower"
     if broader:
         return "broader"
+    # A deprecated predecessor is made obsolete, not folded in: no claim of a wider row.
+    if "deprecates" in kinds:
+        return "deprecates"
     if words & {"MODIFIED", "ADDED"}:
         return "modified"
     return "same"

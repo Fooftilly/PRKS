@@ -986,7 +986,7 @@
   "3.5.4": {
    "level": 2,
    "bridge": "ADDED, DEPRECATES v4.0.3-3.4.5",
-   "relation": "broader",
+   "relation": "deprecates",
    "asvs_4_0_3": {
     "3.4.5": {
      "link": "deprecates",

@@ -256,14 +256,14 @@ impact**.
 | Risky component | qpdf | C++ parser and writer of untrusted PDFs | Restricted child; the only program a child may run | #1785 |
 | Risky component | Pillow | C decoders of untrusted images | Restricted child; format allowlist; pixel limits; re-encode | #1785 |
 | Risky component | EmbedPDF / PDFium (WebAssembly) | Browser-side PDF parser | Browser sandbox; CSP `wasm-unsafe-eval` only | #1762 |
-| Risky component | DOMPurify, citeproc-js, legacy `innerHTML` writers | HTML built from Library content | DOMPurify allowlists; citeproc output as text; sink inventory | #1780 |
+| Risky component | DOMPurify, citeproc-js, legacy `innerHTML` writers | HTML built from Library content | DOMPurify allowlists; citeproc output as text. Planned: sink inventory and guard (#1780) | #1780 |
 | Risky component | Uvicorn and h11 | Parse every request | Head and body limits, timeouts (TM §5.4) | #1329 |
 | Dangerous function | Restore (`backend/domain/maintenance/`) | Replaces a Library; creates schemas | Owner only; archive checks (R0); DDL only through two owner functions | #1789 |
 | Dangerous function | Outbound fetch, implemented policies (`lookup.py`, `person_image.py`) | Server-side requests | Lookup: fixed provider hosts, no redirects, body bound, total deadline. Remote images: public unicast only, pinned address, no redirects, byte and pixel limits | #1788 |
 | Dangerous function | Outbound fetch, open: oEmbed (`backend/api/works.py` `fetch_youtube_oembed`) | Server-side request through its own client | Fixed host only. Follows redirects, no body bound, no total deadline (T-OUT-3). One shared outbound policy is #1788 work | #1788 |
 | Dangerous function | Child processes (`restricted_process.py`) | Native code and a program run | Fixed argv, no shell, Landlock, seccomp, limits | #1785 |
 | Dangerous function | Admin CLI (`backend/domain/identity/admin.py`) | Host operator powers | Host account, root pairing check | #1791 |
-| Dangerous function | File serving (`static.py`, asset routes) | Serves bytes from disk | Resolved child paths; `nosniff`; extension allowlist (#1786) | #1786 |
+| Dangerous function | File serving (`static.py`, asset routes) | Serves bytes from disk | Resolved child paths; `nosniff`. Planned: extension allowlist (#1786) | #1786 |
 | Dangerous function | Testing reset (`--testing --reset-db`) | Empties a database and a data root | Testing mark, pair proof, typed confirmation | #1789 |
 
 ## 6. Threats by area
