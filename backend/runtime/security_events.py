@@ -34,6 +34,7 @@ from enum import Enum
 from typing import Callable, Mapping, Optional
 
 from backend.storage.file_lock import ExclusiveFileLock, LockBusy, LockUnavailable
+from backend.storage.fs_durability import fsync_open_file
 from backend.runtime.log_safety import safe_log_id, safe_log_label
 from backend.storage.root_marker import SECURITY_LOG_NAME as FILE_NAME
 
@@ -324,7 +325,7 @@ def _append_to_archive(fd: int, dated: str) -> None:
         while chunk := _read_at(fd, 1 << 16, offset):
             _write_all(target, chunk)
             offset += len(chunk)
-        os.fsync(target)
+        fsync_open_file(target)
     finally:
         os.close(target)
 
