@@ -359,6 +359,7 @@ class EndOutcome(Enum):
     NOT_AUTHENTICATED = "not_authenticated"
     CURRENT_PASSWORD_INVALID = "current_password_invalid"
     NOT_FOUND = "session_not_found"  # no live session of the user has that id
+    MEMBER_NOT_FOUND = "not_found"  # the id is no member of the owner's Library
     THROTTLED = "too_many_attempts"
     UNAVAILABLE = "unavailable"
 
@@ -368,6 +369,7 @@ _END_STATUS = {
     EndOutcome.NOT_AUTHENTICATED: 401,
     EndOutcome.CURRENT_PASSWORD_INVALID: 403,
     EndOutcome.NOT_FOUND: 404,
+    EndOutcome.MEMBER_NOT_FOUND: 404,
     EndOutcome.THROTTLED: 429,
     EndOutcome.UNAVAILABLE: 503,
 }
@@ -554,7 +556,7 @@ def _end_member_sessions(
         sessions.lock_library_sessions(tx, member_id, session.library_id, asking=session.session_id)
         _as_owner(tx, session)
         if tx.execute(_IS_MEMBER_SQL, (session.library_id, member_id)).fetchone() is None:
-            return EndResult(EndOutcome.NOT_FOUND)
+            return EndResult(EndOutcome.MEMBER_NOT_FOUND)
         found[:] = [member_id]
         row = tx.execute(
             "WITH ended AS (UPDATE prks.sessions SET revoked_at = now()"

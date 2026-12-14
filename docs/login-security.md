@@ -338,7 +338,9 @@ The Library owner manages who may use the Library through `/api/members`
   sees or chooses it. Until the code is spent, the current password,
   sessions and login devices stay valid, so an issued code locks nobody
   out. Spending it ends every session and login device of the account and
-  clears its sign-in limits. The owner never issues a code for their own
+  clears its sign-in limits. The code accepts the current password too: a
+  refusal would tell the holder, who may be the owner, the member's
+  password. The owner never issues a code for their own
   account: they change their password in Settings, and an owner who forgot
   it needs another owner or the host operator. Adding the account to
   another Library deletes its outstanding code.

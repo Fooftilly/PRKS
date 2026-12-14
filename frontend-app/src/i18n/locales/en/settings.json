@@ -417,6 +417,7 @@
     "accountDisabled": "The account is disabled. Enable it first.",
     "oneOwner": "A local testing instance has one owner. Choose another role.",
     "notFound": "This member no longer exists. The list was read again.",
+    "membershipChanged": "The member's sessions changed while PRKS worked. Nothing was changed. Try again.",
     "failed": "PRKS could not change the member. Try again."
   }
 }

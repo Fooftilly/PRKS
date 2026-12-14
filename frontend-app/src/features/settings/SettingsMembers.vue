@@ -11,6 +11,7 @@ import {
   listMemberSessions,
   listMembers,
   memberErrorMessage,
+  memberListRefused,
   removeMember,
   setMemberDisabled,
   setMemberRole,
@@ -63,6 +64,8 @@ watch(settingsOpenCount, () => {
 
 const members = computed<Member[]>(() => list.data.value ?? [])
 const loadError = computed(() => (list.error.value ? memberErrorMessage(list.error.value) : ''))
+// A permission refusal does not change on another try.
+const refused = computed(() => memberListRefused(list.error.value))
 
 const busy = ref<string | null>(null)
 const formError = ref('')
@@ -242,9 +245,10 @@ async function end(target: string | 'all'): Promise<void> {
     const ended = await endMemberSessions(member.userId, ownerPassword.value, target)
     sessionsStatus.value = t('settings.members.sessionsEnded', { count: ended })
   } catch (error) {
-    const refused = endMemberSessionsError(error)
-    if (refused.field === 'current') passwordError.value = refused.message
-    else sessionsError.value = refused.message
+    const answer = endMemberSessionsError(error)
+    if (answer.field === 'current') passwordError.value = answer.message
+    else sessionsError.value = answer.message
+    if (answer.memberGone) await queryClient.invalidateQueries({ queryKey: prksQueryKeys.members.list() })
   } finally {
     ownerPassword.value = ''
     ending.value = null
@@ -262,7 +266,7 @@ async function end(target: string | 'all'): Promise<void> {
     <p class="prks-settings-hint">{{ t('settings.members.hint') }}</p>
     <template v-if="loadError">
       <PrksInlineMessage tone="error" status>{{ loadError }}</PrksInlineMessage>
-      <PrksButton variant="secondary" @click="list.refetch()">{{ t('settings.account.retry') }}</PrksButton>
+      <PrksButton v-if="!refused" variant="secondary" data-prks-members-retry @click="list.refetch()">{{ t('settings.account.retry') }}</PrksButton>
     </template>
     <p v-else-if="list.isPending.value" class="prks-settings-hint" aria-live="polite">{{ t('settings.members.loading') }}</p>
     <template v-else-if="mode.isError.value">

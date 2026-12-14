@@ -39,7 +39,7 @@
     const MIN_PASSWORD_CHARS = 15;
     const PASSWORD_REASONS = {
         empty: 'required', required: 'required', too_short: 'tooShort', too_long: 'tooLong',
-        common: 'common', context: 'context', unchanged: 'unchanged',
+        common: 'common', context: 'context',
     };
 
     /** The request coordinator (request-coordinator.js) owns the network, as for sign-in itself. */

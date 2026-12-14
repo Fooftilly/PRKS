@@ -162,18 +162,22 @@ class SetupCodeTests(MembersTestCase):
         self.assertEqual(setup_codes.set_password(self.db, reset.code.reveal(), NEW_PASSWORD).outcome,
                          setup_codes.SetOutcome.CODE_INVALID)
 
-    def test_a_reset_code_refuses_the_current_password_and_stays_usable(self) -> None:
+    def test_a_reset_to_the_current_password_tells_the_holder_nothing_and_still_ends_access(self) -> None:
         user_id, first = self.created()
         setup_codes.set_password(self.db, first.code.reveal(), NEW_PASSWORD, hasher=self.hasher)
-        reset = members.new_setup_code(self.db, self.owner_ctx, user_id, _key()).code
-        assert reset is not None
-        same = setup_codes.set_password(self.db, reset.code.reveal(), NEW_PASSWORD, hasher=self.hasher)
-        self.assertEqual((same.outcome, same.refusal),
-                         (setup_codes.SetOutcome.PASSWORD_REFUSED, "password_unchanged"))
-        self.run_sql("UPDATE prks.users SET password_hash = 'not an argon2 hash' WHERE id = %s", (user_id,))
-        recovered = setup_codes.set_password(self.db, reset.code.reveal(), NEW_PASSWORD, hasher=self.hasher)
-        self.assertEqual(recovered.outcome, setup_codes.SetOutcome.SET)
         self.assertEqual(self.login("Alice", NEW_PASSWORD).outcome.value, "succeeded")
+        self.assertEqual(self.live(user_id), 1)
+        answers = []
+        for password in (NEW_PASSWORD, NEW_PASSWORD + " again"):
+            reset = members.new_setup_code(self.db, self.owner_ctx, user_id, _key()).code
+            assert reset is not None
+            spent = setup_codes.set_password(self.db, reset.code.reveal(), password, hasher=self.hasher)
+            answers.append((spent.outcome, spent.refusal))
+            self.assertEqual((self.live(user_id), self.device_count(user_id)), (0, 0))
+            self.assertEqual(setup_codes.set_password(self.db, reset.code.reveal(), password).outcome,
+                             setup_codes.SetOutcome.CODE_INVALID)
+            self.assertEqual(self.login("Alice", password).outcome.value, "succeeded")
+        self.assertEqual(answers, [(setup_codes.SetOutcome.SET, None)] * 2)
 
     def test_a_sign_in_that_rehashes_the_password_keeps_the_reset_code_valid(self) -> None:
         user_id, first = self.created()
@@ -810,8 +814,8 @@ class MemberSessionLockTests(MembersTestCase):
         outsider = self.member("Outsider", "editor", self.lib_b)
         asking = self.session_for(self.owner_id)
         cases = (
-            (outsider, PASSWORD, "session_not_found", None),
-            ("x", PASSWORD, "session_not_found", None),
+            (outsider, PASSWORD, "not_found", None),
+            ("x", PASSWORD, "not_found", None),
             (editor, "not the passphrase at all", "current_password_invalid", None),
             (editor, PASSWORD, "ended", editor),
         )
