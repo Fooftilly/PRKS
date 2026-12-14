@@ -13,6 +13,8 @@ import http.client
 import io
 import json
 import os
+import shutil
+import tempfile
 import socket
 import sys
 import stat
@@ -39,11 +41,13 @@ from backend.domain.identity.web_setup import (
 from backend.domain.identity.web_start import settings_from_env
 from backend.server import start_setup_server
 from backend.web.hosts import parse_request_origin
+from backend.web.settings import ENV_TLS_CERT_FILE, ENV_TLS_KEY_FILE, HttpServerSettings
 from backend.storage import root_marker
 from backend.storage.bootstrap_config import BootstrapConfigStore, expect_absent, read_bootstrap_config
 from tests.contract_check import ContractCheck
 from tests.pg.harness import fixture_rows
 from tests.pg.test_root_pairing import Crash, RootPairingTestCase, crash_at
+from tests.tls_certificate import rsa_self_signed
 
 
 def _marker(root: str) -> root_marker.RootMarker:
@@ -614,6 +618,34 @@ class WaitingProcessTests(SetupTestCase):
             self.assertTrue(wait())
         self.assertIn("cannot serve its setup page (Address already in use)", stderr.getvalue())
         self.assertIn("admin bootstrap", stderr.getvalue())
+
+    def test_a_certificate_that_fails_after_validation_stops_the_start_and_frees_the_address(self) -> None:
+        name, root = self.database(), self.new_root()
+        phase = SetupPhase(self.db(name), self.settings(), root=root, lease=self.lease(root), testing=True,
+                           environ=self.environ)
+        directory = tempfile.mkdtemp(prefix="prks-tls-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        cert, key = rsa_self_signed(directory, 3072)
+        http = HttpServerSettings.from_env({ENV_TLS_CERT_FILE: cert, ENV_TLS_KEY_FILE: key})
+        weak_cert, weak_key = rsa_self_signed(directory, 2048)  # a renewal that fails the strength rule
+        shutil.copyfile(weak_cert, cert)
+        shutil.copyfile(weak_key, key)
+        with socket.create_server(("127.0.0.1", 0)) as probe:
+            port = int(probe.getsockname()[1])
+
+        def setup() -> Any:
+            return start_setup_server(phase, port=port, host="127.0.0.1", http=http, testing=True), phase
+
+        stderr = io.StringIO()
+        wait = prks_app.SetupWait(poll=0.01, stderr=stderr, step=0.01, setup=setup)
+        with mock.patch("sys.stderr", stderr), wait.watching(), self.assertRaises(SystemExit) as caught:
+            wait()
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn(f"PRKS cannot start its HTTP server: {ENV_TLS_CERT_FILE}", stderr.getvalue())
+        self.assertNotIn(directory, stderr.getvalue())
+        self.assertNotIn("waiting for setup", stderr.getvalue())
+        with socket.create_server(("127.0.0.1", port)):
+            pass
 
     def test_setup_url(self) -> None:
         self.assertEqual(prks_app.setup_url("127.0.0.1", 8080, tls=False), "http://127.0.0.1:8080/")

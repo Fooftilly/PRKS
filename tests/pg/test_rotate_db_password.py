@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import secrets
 import unittest
 
@@ -9,7 +10,7 @@ import psycopg
 from psycopg import sql
 
 from tests.pg.harness import get_harness
-from tests.test_rotate_db_password import NEW, run_helper
+from tests.test_rotate_db_password import NEW, SCRIPT, run_helper
 
 
 class StoredVerifierTests(unittest.TestCase):
@@ -65,6 +66,29 @@ class StoredVerifierTests(unittest.TestCase):
         assert row is not None
         self.assertTrue(row[0].startswith("SCRAM-SHA-256$8192:"))
         self.assertEqual(run_helper("matches", "password", stdin=f"{row[0]}\n{NEW}\n").stdout.strip(), "match")
+
+    def test_the_password_change_commits_durably_under_asynchronous_commit(self) -> None:
+        text = SCRIPT.read_text(encoding="utf-8")
+        match = re.search(r"read -r -d '' durable_commit <<'SQL' \|\| true\n(.*?)\nSQL\n", text, re.S)
+        assert match is not None
+        durable = match.group(1)
+        harness = get_harness()
+        name = harness.create_database("rotate", empty=True)
+        self.addCleanup(harness.drop_database, name)
+        with psycopg.connect(harness.admin_conninfo(name)) as conn:
+            for configured, during in (("off", "local"), ("on", "on"), ("remote_apply", "remote_apply")):
+                with self.subTest(synchronous_commit=configured):
+                    conn.execute(sql.SQL("SET synchronous_commit = {}").format(sql.Literal(configured)))
+                    conn.commit()
+                    conn.execute(durable)
+                    self.assertEqual(conn.execute("SHOW synchronous_commit").fetchone(), (during,))
+                    conn.rollback()
+            # The guard refuses on the connection itself when nothing raised the setting.
+            conn.execute("SET synchronous_commit = off")
+            conn.commit()
+            with self.assertRaises(psycopg.errors.RaiseException):
+                conn.execute(durable[durable.index("DO $$"):])
+            conn.rollback()
 
 
 if __name__ == "__main__":

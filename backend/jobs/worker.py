@@ -664,8 +664,3 @@ def main(
         root.release()
     LOGGER.info("worker_stopped")
     return EXIT_OK
-
-
-if __name__ == "__main__":  # pragma: no cover - exercised through main()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    sys.exit(main())

@@ -145,6 +145,31 @@ class SourceCheckoutTests(unittest.TestCase):
                     self.assertIn(self.REFUSAL, proc.stderr)
                     self.assertFalse(os.path.exists(os.path.join(root, "library")))
 
+    def test_the_launcher_is_the_only_way_to_start_a_role(self) -> None:
+        # A module that runs as a script would start outside the checkout refusal.
+        # admin has its own launcher route; the rest are confined children or reports.
+        entry_points = sorted(
+            os.path.relpath(os.path.join(folder, name), _ROOT)
+            for folder, _, names in os.walk(os.path.join(_ROOT, "backend"))
+            for name in names
+            if name.endswith(".py")
+            and '__name__ == "__main__"' in open(os.path.join(folder, name), encoding="utf-8").read()
+        )
+        self.assertEqual(entry_points, [
+            "backend/domain/identity/admin.py",
+            "backend/media/pdf_thumbnail.py",
+            "backend/media/person_image.py",
+            "backend/pdf/pdf_page_labels.py",
+            "backend/pdf/pdf_text.py",
+            "backend/runtime/config_reference.py",
+            "backend/runtime/restricted_process.py",
+        ])
+        self.assertEqual(
+            [name for name in ("worker", "migrate", "serve") if os.path.exists(
+                os.path.join(_ROOT, "backend", name, "__main__.py"))],
+            [],
+        )
+
 
 # What serve_identity reads to print the browser setup address (#612).
 _HTTP = SimpleNamespace(tls=None)

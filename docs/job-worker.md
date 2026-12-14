@@ -45,8 +45,6 @@ python prks_app.py worker [--storage-root /srv/prks] [--testing]
 It acts on the storage root `prks_app.py` selects for every role
 (`--storage-root`, `PRKS_STORAGE` or the bootstrap file), so `migrate`,
 `serve` and `worker` of one deployment name it the same way.
-`python -m backend.jobs.worker --root /srv/prks [--testing]` is the same
-worker with the root given directly.
 
 It joins a data root the web process already bound and holds that root's
 **shared** lease while it runs. The web process holds the root shared too,
