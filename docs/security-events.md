@@ -54,8 +54,8 @@ A value that fails it is written as `invalid` (ids) or left out
 | `auth.sessions_end` | `credentials.end_own_sessions`, `admin end-sessions` | `success` (`one_account` with `target`, or `all_accounts` for the operator command); `failure` (`no_account`, `unavailable`, or the web outcome); `refused` (`too_many_attempts`) |
 | `auth.login_unlock` | `admin unlock-login` | `success` (`cleared` or `not_set`) with `target`; `failure` (`no_account`, `unavailable`) |
 | `access.refused` | request admission | `refused` with `forbidden` or `not_authenticated`, for a request that holds a session. Epoch and maintenance answers are not events. A request without a session is a sign-in matter, not an event |
-| `setup.token_issue` | `bootstrap_tokens.issue_token`; `admin bootstrap issue-token` for a token file it cannot use or a ready instance | `success`; `refused` with the setup refusal code, `bootstrap_token_malformed` or `already_ready`; `failure` with `unavailable` when the setup state cannot be read |
-| `setup.complete` | `root_pairing.bootstrap`; `admin bootstrap complete` for a token it cannot use (malformed, missing) or a ready instance; browser setup (`POST /api/setup`, `web_setup`) for a malformed or refused token or too many attempts | `success` with the owner as `actor`; `refused` with the setup refusal code, `bootstrap_token_malformed` or `too_many_attempts` |
+| `setup.token_issue` | `bootstrap_tokens.issue_token`; `admin bootstrap issue-token` for a token file it cannot use or a ready instance | `success`; `refused` with the setup refusal code, `bootstrap_token_malformed` or `already_ready`; `failure` with `unavailable` when a database call fails (the setup state read or the issuance) |
+| `setup.complete` | `root_pairing.bootstrap`; `admin bootstrap complete` for a token it cannot use (malformed, missing) or a ready instance; browser setup (`POST /api/setup`, `web_setup`) for a malformed or refused token or too many attempts | `success` with the owner as `actor`; `refused` with the setup refusal code, `bootstrap_token_malformed` or `too_many_attempts`; `failure` with `unavailable` when a database call fails (the token check, the claim or the completion) |
 | `setup.choose_folder` | Browser setup (`POST /api/setup/storage`, `web_setup`), choosing the Library folder | `refused` with the token refusal code, `bootstrap_token_malformed` or `too_many_attempts` |
 | `log.capacity` | The security log file | `failure` with `daily_share_full` (the day's share is used) or `budget_full` (the files kept use the whole budget): the last line of that day's file |
 
@@ -67,7 +67,12 @@ excluded. Recording never raises. A failed write is reported once on the
 error log (`security_event_not_recorded`) at `CRITICAL`, so no
 `PRKS_LOG_LEVEL` hides it, and the operation goes on. A
 `prks-security.log` that cannot be opened is reported the same way: the
-process starts, and its events still go to stderr. PRKS opens the file
+process starts, and its events still go to stderr. When the cause can pass
+(the lock is busy, an I/O error), a later event tries the file again: after
+1 second, then twice as long after each failure, up to 60 seconds. A
+refused file, invalid settings or a policy conflict are not tried again. A
+retry by the web service stores its policy only where none is stored;
+another stored policy is a conflict. PRKS opens the file
 for every event, only as a regular file with one name that the PRKS user
 owns: a symlink, a hard link, a FIFO, a directory or another user's file at
 that name is refused. A file readable by others is made owner-only first;

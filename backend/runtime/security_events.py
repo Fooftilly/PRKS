@@ -34,6 +34,7 @@ import sys
 import threading
 from datetime import date, datetime, timedelta, timezone
 from enum import Enum
+from time import monotonic as _monotonic
 from typing import Callable, Mapping, NamedTuple, Optional
 
 from backend.storage.file_lock import ExclusiveFileLock, LockBusy, LockUnavailable
@@ -55,6 +56,10 @@ _LOCK_SUFFIX = ".lock"
 _POLICY_SUFFIX = ".policy"
 _POLICY_MAX_BYTES = 256
 _LOCK_WAIT_SECONDS = 2.0
+# A file that could not be attached for a passing reason is tried again on a
+# later event, after this delay; each failure doubles it up to the cap.
+_RETRY_FIRST_SECONDS = 1.0
+_RETRY_MAX_SECONDS = 60.0
 
 _LOGGER = logging.getLogger(LOGGER_NAME)
 _ERRORS = logging.getLogger("prks.security_events")
@@ -73,6 +78,9 @@ class _State:
     full_reported = False
     prune_failed = False
     policy_conflict = False
+    pending: Optional[tuple[str, Mapping[str, str]]] = None
+    retry_at = 0.0
+    retry_delay = _RETRY_FIRST_SECONDS
 
 
 _STATE = _State()
@@ -336,11 +344,15 @@ class _FileHandler(logging.Handler):
                 raise OSError("the security event log policy is not durable")
         return stored
 
-    def open_with_policy(self, days: Optional[int], budget: Optional[int], sets_policy: bool) -> Optional[Policy]:
+    def open_with_policy(
+        self, days: Optional[int], budget: Optional[int], sets_policy: bool, *, replace: bool = True,
+    ) -> Optional[Policy]:
         """Settle the policy and check the file opens; return the stored policy when an explicit setting conflicts.
 
         ``days`` and ``budget`` are this process's explicit settings (None: not
-        set). Raises ``OSError`` unless an event could be written now.
+        set). Without ``replace``, a setter stores its policy only where none
+        is stored; another stored policy is a conflict. Raises ``OSError``
+        unless an event could be written now.
         """
         conflict = None
         with self._locked():
@@ -349,6 +361,10 @@ class _FileHandler(logging.Handler):
                     own = _own_policy(days, budget)
                 except ValueError as exc:
                     raise _Refused("the security event log settings are not valid") from exc
+                if not replace:
+                    stored = self.stored_policy()
+                    if stored is not None and stored != own:
+                        return stored
                 replaced = self.store_policy(own)
                 if replaced is not None and replaced != own:
                     _ERRORS.warning(
@@ -559,18 +575,27 @@ def attach_file(root: str, environ: Optional[Mapping[str, str]] = None) -> bool:
     A file that cannot be opened is reported like a failed write and leaves
     stderr recording; the process goes on. Returns whether the file is attached.
     A process that does not set the policy applies the stored one; when its own
-    explicit setting differs, the file is not attached.
+    explicit setting differs, the file is not attached. A failure that can
+    pass (a busy lock, an I/O error) is tried again on later events, with a
+    growing delay; a refusal or a conflict is not.
     """
-    path = os.path.join(root, FILE_NAME)
     settings = _STATE.environ if environ is None else environ
+    return _attach(root, settings, replace=True)
+
+
+def _attach(root: str, settings: Mapping[str, str], *, replace: bool) -> bool:
+    path = os.path.join(root, FILE_NAME)
     try:
         days, budget = _explicit_days(settings), _explicit_bytes(settings)
     except ValueError:
+        with _LOCK:
+            _STATE.pending = None
         _write_failed()
         return False
     conflict: Optional[Policy] = None
     with _LOCK:
         if _STATE.file_path == path:
+            _STATE.pending = None
             return True
         if _STATE.file is not None:
             _LOGGER.removeHandler(_STATE.file)
@@ -578,21 +603,48 @@ def attach_file(root: str, environ: Optional[Mapping[str, str]] = None) -> bool:
             _STATE.file = None
             _STATE.file_path = None
         handler = _FileHandler(path, days=DEFAULT_RETENTION_DAYS, budget=DEFAULT_MAX_BYTES)
+        passing = False
         try:
-            conflict = handler.open_with_policy(days, budget, _STATE.sets_policy)
+            conflict = handler.open_with_policy(days, budget, _STATE.sets_policy, replace=replace)
+        except _Refused:
+            attached = False
         except OSError:
             attached = False
+            passing = True
         else:
             attached = conflict is None
         if attached:
             _STATE.file = handler
             _STATE.file_path = path
             _add(handler)
+        if passing:
+            delay = _STATE.retry_delay if _STATE.pending is not None and _STATE.pending[0] == root else _RETRY_FIRST_SECONDS
+            _STATE.pending = (root, settings)
+            _STATE.retry_at = _monotonic() + delay
+            _STATE.retry_delay = min(delay * 2, _RETRY_MAX_SECONDS)
+        else:
+            _STATE.pending = None
+            _STATE.retry_delay = _RETRY_FIRST_SECONDS
     if conflict is not None:
         _policy_conflict(conflict)
     elif not attached:
         _write_failed()
     return attached
+
+
+def _retry_attach() -> None:
+    """Attach the file a passing failure kept from this process, once its delay is over.
+
+    A setter does not replace a policy stored since its start: the retry
+    stores only where no policy is stored, and another one is a conflict.
+    """
+    with _LOCK:
+        pending = _STATE.pending
+        if pending is None or _monotonic() < _STATE.retry_at:
+            return
+        # One thread retries; the others record to stderr meanwhile.
+        _STATE.retry_at = float("inf")
+    _attach(*pending, replace=False)
 
 
 def detach() -> None:
@@ -612,6 +664,9 @@ def detach() -> None:
         _STATE.policy_conflict = False
         _STATE.sets_policy = False
         _STATE.environ = os.environ
+        _STATE.pending = None
+        _STATE.retry_at = 0.0
+        _STATE.retry_delay = _RETRY_FIRST_SECONDS
 
 
 def begin_request(request_id: str) -> None:
@@ -671,6 +726,7 @@ def record(
 ) -> None:
     """Record one event. Never raises."""
     try:
+        _retry_attach()
         _LOGGER.info(line(event, outcome, reason=reason, actor=actor, target=target, library=library))
     except Exception:
         _write_failed()
