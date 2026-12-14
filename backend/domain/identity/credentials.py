@@ -288,6 +288,8 @@ class EndOutcome(Enum):
     NOT_AUTHENTICATED = "not_authenticated"
     CURRENT_PASSWORD_INVALID = "current_password_invalid"
     NOT_FOUND = "session_not_found"  # no live session of the user has that id
+    MEMBER_NOT_FOUND = "not_found"  # the id is no member of the owner's Library
+    MEMBERSHIP_CHANGED = "membership_changed"  # the member kept signing in; nothing ended
     THROTTLED = "too_many_attempts"
     UNAVAILABLE = "unavailable"
 
@@ -297,6 +299,8 @@ _END_STATUS = {
     EndOutcome.NOT_AUTHENTICATED: 401,
     EndOutcome.CURRENT_PASSWORD_INVALID: 403,
     EndOutcome.NOT_FOUND: 404,
+    EndOutcome.MEMBER_NOT_FOUND: 404,
+    EndOutcome.MEMBERSHIP_CHANGED: 409,
     EndOutcome.THROTTLED: 429,
     EndOutcome.UNAVAILABLE: 503,
 }
@@ -391,6 +395,11 @@ SELECT id, created_at, last_used_at, deadline AS expires_at
  ORDER BY last_used_at DESC, id
 """
 _IS_MEMBER_SQL = "SELECT 1 FROM prks.library_memberships WHERE library_id = %s AND user_id = %s"
+_SESSION_SET_ATTEMPTS = 3
+
+
+class _SessionsOutgrown(Exception):
+    """The member gained a session after the write locked their sessions; start again."""
 
 
 def _as_owner(tx: Transaction, session: ValidSession) -> None:
@@ -476,14 +485,23 @@ def _end_member_sessions(
 
     def write(tx: Transaction) -> EndResult:
         # Membership changes lock in this order: the Library row, the asking session with the
-        # member's sessions there (id order), then what authorization reads. Locking only this
-        # Library's sessions keeps owners who sign each other out of two Libraries from deadlocking.
+        # member's sessions there (id order), the membership, then what authorization reads.
+        # Locking only this Library's sessions keeps owners who sign each other out of two
+        # Libraries from deadlocking.
         enter_library(tx, session.library_id)
         tx.execute("SELECT 1 FROM prks.libraries WHERE id = %s FOR NO KEY UPDATE", (session.library_id,))
-        sessions.lock_library_sessions(tx, member_id, session.library_id, asking=session.session_id)
+        locked = sessions.lock_library_sessions(tx, member_id, session.library_id, asking=session.session_id)
+        who = {"user_id": member_id, "library_id": session.library_id}
+        # A sign-in takes the membership FOR KEY SHARE to add a session, so this lock closes
+        # the session set; a session added before it was not locked above, and waiting on it
+        # later could deadlock with a writer that locked it first.
+        member = tx.execute(sessions.LOCK_MEMBERSHIP_SQL, who).fetchone()
+        live = {row["id"] for row in tx.execute(sessions.LIVE_LIBRARY_SESSIONS_SQL, who)}
+        if member is not None and not live <= locked:
+            raise _SessionsOutgrown()
         _as_owner(tx, session)
-        if tx.execute(_IS_MEMBER_SQL, (session.library_id, member_id)).fetchone() is None:
-            return EndResult(EndOutcome.NOT_FOUND)
+        if member is None:
+            return EndResult(EndOutcome.MEMBER_NOT_FOUND)
         found[:] = [member_id]
         row = tx.execute(
             "WITH ended AS (UPDATE prks.sessions SET revoked_at = now()"
@@ -499,7 +517,11 @@ def _end_member_sessions(
             return EndResult(EndOutcome.NOT_FOUND)
         return EndResult(EndOutcome.ENDED, ended=ended)
 
-    try:
-        return db.command(write)
-    except DatabaseError:
-        return EndResult(EndOutcome.UNAVAILABLE)
+    for _attempt in range(_SESSION_SET_ATTEMPTS):
+        try:
+            return db.command(write)
+        except _SessionsOutgrown:
+            continue
+        except DatabaseError:
+            return EndResult(EndOutcome.UNAVAILABLE)
+    return EndResult(EndOutcome.MEMBERSHIP_CHANGED)

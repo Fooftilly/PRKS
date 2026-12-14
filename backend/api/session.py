@@ -51,7 +51,9 @@ either runs the route (:class:`Admitted`) or sends the :class:`Reply`.
   true}``: after the owner's current password, counted under the owner's
   ``reauth:`` key, signs out that session or every one of the member here
   (:func:`credentials.end_member_sessions`); the owner's own session is never
-  ended. A reader or editor is refused 403 before any password check.
+  ended. 404 ``not_found`` for an id that is no member of this Library,
+  ``session_not_found`` for a session of the member that is not live; 409
+  ``membership_changed`` when the member kept signing in and nothing ended. A reader or editor is refused 403 before any password check.
 
 In loopback-owner mode there is no login, logout, password change, session
 list, password setup or member session list (404); every request acts as the owner.

@@ -331,5 +331,5 @@ class MemberSessionsTests(HttpAuthTestCase):
         before = self.revoked()
         self.assertEqual((self.listed(stranger).status, self.listed(stranger).body), (404, {"error": "not_found"}))
         res = self.end(stranger, all=True)
-        self.assertEqual((res.status, res.body), (404, {"error": "session_not_found"}))
+        self.assertEqual((res.status, res.body), (404, {"error": "not_found"}))
         self.assertEqual(self.revoked(), before)

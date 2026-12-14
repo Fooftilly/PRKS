@@ -117,6 +117,8 @@ IDENTITY_ROUTES = (
                     "not the Library owner (forbidden), or the Origin is not allowed (origin_not_allowed)."),
          404: error("No member of this Library has that id, or the session is not live (not_found, "
                     "session_not_found); or loopback-owner mode."),
+         409: error("The member kept signing in while the sessions were ended (membership_changed): "
+                    "nothing ended; send it again."),
          429: _throttled("Too many attempts (too_many_attempts)."),
          503: _UNAVAILABLE},
         request=body(EndMemberSessionsRequest), session="required",

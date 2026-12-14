@@ -168,7 +168,13 @@ const REFUSALS = {
   account_disabled: 'settings.members.accountDisabled',
   one_owner: 'settings.members.oneOwner',
   not_found: 'settings.members.notFound',
+  membership_changed: 'settings.members.membershipChanged',
 } as const
+
+/** True when the server refused the member list to this user: another try gets the same answer. */
+export function memberListRefused(error: unknown): boolean {
+  return error instanceof PrksApiError && !error.local && error.status === 403
+}
 
 /** The message for a refused member change. */
 export function memberErrorMessage(error: unknown): string {
@@ -186,12 +192,18 @@ export function memberErrorMessage(error: unknown): string {
 }
 
 /** Which field a refused session sign-out belongs to, and its message. */
-export function endMemberSessionsError(error: unknown): { field: 'current' | 'form'; message: string } {
+export function endMemberSessionsError(error: unknown): { field: 'current' | 'form'; message: string; memberGone?: true } {
   if (error instanceof PrksApiError && !error.local) {
     if (error.status === 403 && error.message === 'current_password_invalid') {
       return { field: 'current', message: t('settings.account.currentWrong') }
     }
+    if (error.status === 404 && error.message === 'not_found') {
+      return { field: 'form', message: t('settings.members.notFound'), memberGone: true }
+    }
     if (error.status === 404) return { field: 'form', message: t('settings.account.sessionGone') }
+    if (error.status === 409 && error.message === 'membership_changed') {
+      return { field: 'form', message: t('settings.members.membershipChanged') }
+    }
     if (error.status === 429) return { field: 'form', message: t('settings.account.tooMany') }
     if (error.status === 401) return { field: 'form', message: t('settings.account.sessionsSignedOut') }
   }

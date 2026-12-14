@@ -357,6 +357,14 @@ LOCK_LIBRARY_SESSIONS_SQL: LiteralString = (
 )
 
 
+LOCK_MEMBERSHIP_SQL: LiteralString = (
+    "SELECT 1 FROM prks.library_memberships WHERE library_id = %(library_id)s AND user_id = %(user_id)s FOR UPDATE"
+)
+LIVE_LIBRARY_SESSIONS_SQL: LiteralString = (
+    "SELECT id FROM prks.sessions WHERE user_id = %(user_id)s AND library_id = %(library_id)s AND revoked_at IS NULL"
+)
+
+
 def lock_library_sessions(tx: Transaction, user_id: str, library_id: str, *,
                           asking: Optional[uuid.UUID] = None) -> set[uuid.UUID]:
     """Lock the unrevoked sessions of ``user_id`` in ``library_id``, with the ``asking`` session, in id order.

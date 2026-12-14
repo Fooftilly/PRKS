@@ -224,12 +224,6 @@ class _Rows:
 
 
 _LOCK_LIBRARY_SQL: LiteralString = "SELECT 1 FROM prks.libraries WHERE id = %(library_id)s FOR NO KEY UPDATE"
-_LIVE_LIBRARY_SESSIONS_SQL: LiteralString = (
-    "SELECT id FROM prks.sessions WHERE user_id = %(user_id)s AND library_id = %(library_id)s AND revoked_at IS NULL"
-)
-_LOCK_MEMBERSHIP_SQL: LiteralString = (
-    "SELECT 1 FROM prks.library_memberships WHERE library_id = %(library_id)s AND user_id = %(user_id)s FOR UPDATE"
-)
 _LOCK_SESSIONS_SQL: LiteralString = (
     "SELECT id FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE"
 )
@@ -308,9 +302,9 @@ def _lock_membership(run: InLibrary, library_id: str, user_id: str, locked_sessi
     comes before any wait on another session or the user row.
     """
     who = {"user_id": user_id}
-    if run(_LOCK_MEMBERSHIP_SQL, who, library_id).fetchone() is None:
+    if run(sessions.LOCK_MEMBERSHIP_SQL, who, library_id).fetchone() is None:
         return False
-    if not {row["id"] for row in run(_LIVE_LIBRARY_SESSIONS_SQL, who, library_id)} <= locked_sessions:
+    if not {row["id"] for row in run(sessions.LIVE_LIBRARY_SESSIONS_SQL, who, library_id)} <= locked_sessions:
         raise _LocksOutgrown()
     return True
 

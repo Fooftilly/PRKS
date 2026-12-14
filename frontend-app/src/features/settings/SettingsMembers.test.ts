@@ -358,5 +358,53 @@ describe('SettingsMembers', () => {
     const wrapper = await mountPanel()
     expect(wrapper.text()).toContain('Only the Library owner manages members.')
     expect(wrapper.find('#prks-members-add').exists()).toBe(false)
+    expect(wrapper.find('[data-prks-members-retry]').exists()).toBe(false)
+  })
+
+  it('offers another try when the member list could not be read', async () => {
+    let fail = true
+    serve((method, url) => {
+      if (method === 'GET' && url.endsWith('/api/members') && fail) return { status: 503, body: { error: 'unavailable' } }
+      return undefined
+    })
+    const wrapper = await mountPanel()
+    fail = false
+    await wrapper.get('[data-prks-members-retry]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-prks-member="alice"]').exists()).toBe(true)
+  })
+
+  it('says a member is gone, not a session, and reads the list again', async () => {
+    let removed = false
+    const handler = serve((method, url) => {
+      if (method === 'GET' && url.endsWith('/U-ED/sessions')) {
+        return { status: 200, body: { sessions: [{ id: 's1', created_at: '2026-12-01T10:00:00+00:00',
+          last_used_at: '2026-12-02T10:00:00+00:00', expires_at: '2026-12-09T10:00:00+00:00' }] } }
+      }
+      if (method === 'POST' && url.endsWith('/U-ED/sessions/end')) {
+        removed = true
+        return { status: 404, body: { error: 'not_found' } }
+      }
+      if (method === 'GET' && url.endsWith('/api/members') && removed) return { status: 200, body: { members: [OWNER] } }
+      return undefined
+    })
+    const wrapper = await mountPanel()
+    await row(wrapper, 'alice').get('[data-prks-member-action="sessions"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('#prks-member-sessions-current').setValue('the owner passphrase here')
+    const reads = calls(handler, 'GET').filter((call) => call.url.endsWith('/api/members')).length
+    await row(wrapper, 'alice').get('form').trigger('submit')
+    await flushPromises()
+    expect(calls(handler, 'GET').filter((call) => call.url.endsWith('/api/members')).length).toBe(reads + 1)
+    expect(wrapper.find('[data-prks-member="alice"]').exists()).toBe(false)
+  })
+
+  it('says a change that kept meeting new sessions changed nothing', async () => {
+    serve((method, url) => method === 'PATCH' && url.endsWith('/U-ED')
+      ? { status: 409, body: { error: 'membership_changed' } } : undefined)
+    const wrapper = await mountPanel()
+    await row(wrapper, 'alice').get('select').setValue('reader')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Nothing was changed. Try again.')
   })
 })

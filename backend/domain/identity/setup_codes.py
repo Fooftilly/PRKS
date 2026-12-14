@@ -179,9 +179,8 @@ def _set_password(
         accepted = password_policy.check_new_password(new_password, context=holder.context)
     except PasswordRefused as exc:
         return SetResult(SetOutcome.PASSWORD_REFUSED, refusal=exc.reason), holder.user_id
-    # A reset that keeps the password would retire nothing; the code stays usable.
-    if password_policy.is_current(holder.password_hash, accepted, hasher=hasher):
-        return SetResult(SetOutcome.PASSWORD_REFUSED, refusal=password_policy.UNCHANGED), holder.user_id
+    # The current password is accepted: a refusal would tell the code holder, who may
+    # be the owner, what the member's password is.
     new_hash = password_policy.hash_new_password(accepted, hasher=hasher)
 
     def write(tx: Transaction) -> SetOutcome:
