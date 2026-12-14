@@ -69,6 +69,11 @@ _REQUEST_ID: contextvars.ContextVar[str] = contextvars.ContextVar("prks_security
 _LOCK = threading.Lock()
 
 
+class _Revision(NamedTuple):
+    identity: tuple[int, int, int, int, int]
+    policy: "Policy"
+
+
 class _State:
     process = "unknown"
     sets_policy = False
@@ -80,7 +85,7 @@ class _State:
     full_reported = False
     prune_failed = False
     policy_conflict = False
-    # (root, settings, the stored policy seen when the first attach failed)
+    # (root, settings, the stored revision read before the first attach)
     pending: Optional[tuple[str, Mapping[str, str], object]] = None
     retry_at = 0.0
     retry_delay = _RETRY_FIRST_SECONDS
@@ -321,13 +326,20 @@ class _FileHandler(logging.Handler):
 
     def stored_policy(self) -> Optional[Policy]:
         """The policy the web service stored for this root, or None before it stored one."""
+        revision = self.stored_revision()
+        return None if revision is None else revision.policy
+
+    def stored_revision(self) -> Optional["_Revision"]:
+        """The stored policy and the identity of the file that holds it, or None before one is stored."""
         try:
             fd = _open_owner_only(self.policy_path, os.O_RDONLY | _SAFE_FLAGS)
         except FileNotFoundError:
             return None
         try:
-            size = os.fstat(fd).st_size
-            raw = _read_at(fd, size, 0) if size <= _POLICY_MAX_BYTES else b""
+            st = os.fstat(fd)
+            # Every store renames a new file into place, so a new store changes this.
+            identity = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+            raw = _read_at(fd, st.st_size, 0) if st.st_size <= _POLICY_MAX_BYTES else b""
         except _ShortRead:
             raw = b""
         finally:
@@ -335,7 +347,7 @@ class _FileHandler(logging.Handler):
         try:
             if not raw:
                 raise ValueError("empty, too large or read short")
-            return _parse_stored(raw)
+            return _Revision(identity, _parse_stored(raw))
         except ValueError as exc:
             raise _Refused("the security event log policy is not valid") from exc
 
@@ -354,8 +366,8 @@ class _FileHandler(logging.Handler):
         """Settle the policy and check the file opens; return the stored policy when an explicit setting conflicts.
 
         ``days`` and ``budget`` are this process's explicit settings (None: not
-        set). A setter replaces only the stored policy ``replaces`` names
-        (any by default); another one was stored since and is a conflict.
+        set). A setter replaces only the stored revision ``replaces`` names
+        (None: no file; any by default); a policy stored since is a conflict.
         Raises ``OSError`` unless an event could be written now.
         """
         conflict = None
@@ -366,9 +378,10 @@ class _FileHandler(logging.Handler):
                 except ValueError as exc:
                     raise _Refused("the security event log settings are not valid") from exc
                 if replaces is not _ANY_POLICY:
-                    stored = self.stored_policy()
-                    if stored not in (None, own, replaces):
-                        return stored
+                    current = self.stored_revision()
+                    if current is not None and current.policy != own and (
+                            not isinstance(replaces, _Revision) or current.identity != replaces.identity):
+                        return current.policy
                 replaced = self.store_policy(own)
                 if replaced is not None and replaced != own:
                     _ERRORS.warning(
@@ -605,6 +618,12 @@ def _attach(root: str, settings: Mapping[str, str], *, replaces: object = _ANY_P
     conflict: Optional[Policy] = None
     attached = passing = False
     handler = _FileHandler(path, days=DEFAULT_RETENTION_DAYS, budget=DEFAULT_MAX_BYTES)
+    baseline: object = replaces
+    if sets_policy and replaces is _ANY_POLICY:
+        # Read before the attempt: a store after it must not become the one a retry replaces.
+        baseline = _UNREAD_POLICY
+        with contextlib.suppress(OSError):
+            baseline = handler.stored_revision()
     try:
         days, budget = _explicit_days(settings), _explicit_bytes(settings)
         conflict = handler.open_with_policy(days, budget, sets_policy, replaces=replaces)
@@ -614,10 +633,6 @@ def _attach(root: str, settings: Mapping[str, str], *, replaces: object = _ANY_P
         passing = True
     else:
         attached = conflict is None
-    seen: object = _UNREAD_POLICY
-    if passing and sets_policy:
-        with contextlib.suppress(OSError):
-            seen = handler.stored_policy()
     with _LOCK:
         if attempt != _STATE.attempt:
             handler.close()
@@ -629,8 +644,8 @@ def _attach(root: str, settings: Mapping[str, str], *, replaces: object = _ANY_P
         if passing:
             again = _STATE.pending is not None and _STATE.pending[0] == root
             delay = _STATE.retry_delay if again else _RETRY_FIRST_SECONDS
-            first_seen = _STATE.pending[2] if _STATE.pending is not None and again else seen
-            _STATE.pending = (root, settings, first_seen)
+            first = _STATE.pending[2] if _STATE.pending is not None and again else baseline
+            _STATE.pending = (root, settings, first)
             _STATE.retry_at = _monotonic() + delay
             _STATE.retry_delay = min(delay * 2, _RETRY_MAX_SECONDS)
         else:
@@ -647,8 +662,8 @@ def _retry_attach() -> None:
     """Attach the file a passing failure kept from this process, once its delay is over.
 
     The file is opened outside ``_LOCK``, so other events go on to stderr
-    meanwhile. A setter replaces only the policy it saw stored when its
-    first attach failed; a policy stored since is a conflict.
+    meanwhile. A setter replaces only the policy file it read before its
+    first attach; a policy stored since is a conflict.
     """
     with _LOCK:
         pending = _STATE.pending

@@ -43,6 +43,7 @@ disposable_tls "$temp/tls"
 export PRKS_TLS_DIR="$temp/tls"
 https=(--cacert "$temp/tls/cert.pem")
 export PRKS_SESSION_IDLE_DAYS=2 PRKS_SESSION_MAX_DAYS=9
+export PRKS_SECURITY_LOG_RETENTION_DAYS=30 PRKS_SECURITY_LOG_MAX_BYTES=268435456
 export UID
 GID="$(id -g)"
 export GID
@@ -182,6 +183,12 @@ if refusal=$(PRKS_TLS_CERT_FILE= PRKS_TLS_KEY_FILE= PRKS_PUBLIC_ORIGIN=https://p
 fi
 grep -q "needs PRKS_TRUSTED_PROXIES" <<<"$refusal" || fail "proxy web refused for another reason: $refusal"
 pass "web refuses plain HTTP off loopback, and a public origin without a trusted proxy"
+if refusal=$(PRKS_SECURITY_LOG_MAX_BYTES=1 "${compose[@]}" run --rm --no-deps web serve --host 0.0.0.0 2>&1); then
+  fail "web started with an invalid security log budget"
+fi
+grep -q "cannot keep its security event log" <<<"$refusal" \
+  || fail "web refused an invalid security log budget for another reason: $refusal"
+pass "web refuses an invalid security log setting"
 
 # --- first run --------------------------------------------------------------------
 
@@ -275,6 +282,15 @@ lifetime = lifetime_from_env(os.environ)
 print(lifetime.idle.days, lifetime.maximum.days)')"
 [[ "$lifetime" == "2 9" ]] || fail "web reads the session limits from .env as $lifetime"
 pass "web reads the session limits that .env sets"
+log_policy="$("${compose[@]}" exec -T web python -c 'import json
+with open("/data/prks-security.log.policy", "rb") as f:
+    stored = json.load(f)
+print(stored["retention_days"], stored["max_bytes"])
+with open("/data/prks-security.log", encoding="utf-8") as f:
+    print(any(json.loads(line).get("process") == "admin" for line in f))')"
+[[ "$log_policy" == $'30 268435456\nTrue' ]] \
+  || fail "web stores the security log settings from .env, and admin writes under them: $log_policy"
+pass "web stores the security log settings that .env sets; admin in web writes under the same policy"
 
 # --- an upgrade-style migrate beside the running stack ------------------------------
 

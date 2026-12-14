@@ -72,8 +72,9 @@ process starts, and its events still go to stderr. When the cause can pass
 1 second, then twice as long after each failure, up to 60 seconds. A
 refused file, invalid settings or a policy conflict are not tried again.
 The retry opens the file without holding up other events: they go on to
-stderr. A retry by the web service replaces only the policy it found when
-its first attach failed; a policy stored since then is a conflict. PRKS opens the file
+stderr. A retry by the web service replaces only the policy file it read
+before its first attach; a policy stored after that read, also one stored
+while the first attach failed, is a conflict. PRKS opens the file
 for every event, only as a regular file with one name that the PRKS user
 owns: a symlink, a hard link, a FIFO, a directory or another user's file at
 that name is refused. A file readable by others is made owner-only first;
@@ -109,7 +110,9 @@ defaults, checked as a pair when it opens the file. The policy file must
 hold exactly the two fields as whole numbers in range; any other content
 (a string, an empty value, an extra field, trailing bytes) is damaged and
 leaves events on stderr only, with no pruning. This holds for direct installations and
-for Compose, where both run with the same environment.
+for Compose: `docker-compose.yml` passes both settings from `.env` to the
+web service, and `admin` commands run in that container with the same
+environment.
 
 Every process of a data root (`serve`, `admin`) writes the file under one
 lock, `prks-security.log.lock`: the day check, the budget check and the

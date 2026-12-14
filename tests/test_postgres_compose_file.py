@@ -116,6 +116,8 @@ class PostgresComposeFileTests(unittest.TestCase):
         served = [name for name in offered
                   if BY_KEY[name].scope is Scope.DEPLOYMENT and "serve" in BY_KEY[name].roles]
         self.assertIn("PRKS_SESSION_MAX_DAYS", served)
+        self.assertIn("PRKS_SECURITY_LOG_RETENTION_DAYS", served)
+        self.assertIn("PRKS_SECURITY_LOG_MAX_BYTES", served)
         for name in served:
             with self.subTest(variable=name):
                 self.assertIn(f'{name}: "${{{name}:-}}"', web)

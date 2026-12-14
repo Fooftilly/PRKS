@@ -709,6 +709,28 @@ class RetryTests(_Isolated):
             self.assertFalse(os.path.exists(path))
             self.assertIsNone(security_events._STATE.pending)
 
+    def test_a_retry_does_not_replace_a_policy_stored_while_the_first_attempt_failed(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            older = security_events._FileHandler(path, days=1, budget=1)
+            older.store_policy(security_events.Policy(365, 1 << 30))
+
+            def busy_after_a_peer_stored(handler: "security_events._FileHandler") -> object:
+                older.store_policy(security_events.Policy(7, 1 << 28))
+                raise OSError("the security event log lock is not available")
+
+            with mock.patch("sys.stderr", io.StringIO()):
+                security_events.configure("web", sets_log_policy=True)
+            with mock.patch.object(security_events._FileHandler, "_locked", busy_after_a_peer_stored), \
+                    self.assertLogs("prks.security_events", level="CRITICAL"):
+                self.assertFalse(security_events.attach_file(root, {security_events.ENV_RETENTION_DAYS: "90"}))
+            self.now += security_events._RETRY_FIRST_SECONDS
+            with self.assertLogs("prks.security_events", level="CRITICAL") as logs:
+                security_events.record(Event.SIGN_IN, Outcome.SUCCESS, actor="U-1")
+            self.assertIn("security_event_log_policy_conflict stored_days=7", logs.output[0])
+            self.assertEqual(older.stored_policy(), security_events.Policy(7, 1 << 28))
+            self.assertFalse(os.path.exists(path))
+
     def test_a_retry_replaces_the_policy_stored_before_the_start(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             path = os.path.join(root, security_events.FILE_NAME)
