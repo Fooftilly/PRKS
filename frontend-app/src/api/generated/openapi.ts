@@ -11889,7 +11889,7 @@ export interface operations {
                     "application/json": components["schemas"]["MemberRefusal"];
                 };
             };
-            /** @description It belongs to another Library too (account_shared). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description It belongs to another Library too (account_shared), or it is an owner and a loopback-owner testing instance serves no other owner (one_owner). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

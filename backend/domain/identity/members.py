@@ -192,23 +192,29 @@ def _audited(event: Event, actor: Optional[str], audit: _Audit, fn: Callable[[],
 # --- the rows -----------------------------------------------------------------------------
 
 
+InLibrary = Callable[[LiteralString, Mapping[str, Any], str], psycopg.Cursor[DictRow]]
+
+
 @dataclass(frozen=True)
 class _Rows:
     """How a command reaches the rows.
 
-    ``run`` sees the Library the owner serves (row-level security) or, for
-    the operator, every Library; ``across()`` widens ``run`` to every Library
+    ``in_library(query, params, library_id)`` runs a statement on a
+    Library-scoped table with ``%(library_id)s`` bound to that Library; the
+    owner's binds only the Library the owner serves. ``run`` is for tables
+    without a Library column; ``across()`` widens ``run`` to every Library
     for one block.
     """
 
+    in_library: InLibrary
     run: Run
     across: Callable[[], AbstractContextManager[Any]]
 
 
-_LOCK_LIBRARY_SQL: LiteralString = "SELECT 1 FROM prks.libraries WHERE id = %s FOR NO KEY UPDATE"
+_LOCK_LIBRARY_SQL: LiteralString = "SELECT 1 FROM prks.libraries WHERE id = %(library_id)s FOR NO KEY UPDATE"
 _LOCK_LIBRARY_SESSIONS_SQL: LiteralString = (
-    "SELECT 1 FROM prks.sessions WHERE user_id = %s AND library_id = %s AND revoked_at IS NULL "
-    "ORDER BY id FOR NO KEY UPDATE"
+    "SELECT 1 FROM prks.sessions WHERE user_id = %(user_id)s AND library_id = %(library_id)s "
+    "AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE"
 )
 _LOCK_SESSIONS_SQL: LiteralString = (
     "SELECT 1 FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE"
@@ -216,7 +222,7 @@ _LOCK_SESSIONS_SQL: LiteralString = (
 _MEMBER_SQL: LiteralString = """
 SELECT m.role, u.disabled_at IS NOT NULL AS disabled, u.password_hash IS NULL AS setup_pending
   FROM prks.library_memberships m JOIN prks.users u ON u.id = m.user_id
- WHERE m.library_id = %s AND m.user_id = %s
+ WHERE m.library_id = %(library_id)s AND m.user_id = %(user_id)s
 """
 # A share lock on the user row lets the account's requests in other Libraries
 # go on; a change that can reach the account itself takes it for update.
@@ -235,11 +241,12 @@ _OWNED_SQL: LiteralString = (
 _OTHER_OWNERS_WHO_SIGN_IN_SQL: LiteralString = """
 SELECT count(*) AS n
   FROM prks.library_memberships m JOIN prks.users u ON u.id = m.user_id
- WHERE m.library_id = %s AND m.role = 'owner' AND m.user_id <> %s
+ WHERE m.library_id = %(library_id)s AND m.role = 'owner' AND m.user_id <> %(user_id)s
    AND u.disabled_at IS NULL AND u.password_hash IS NOT NULL
 """
 _REVOKE_LIBRARY_SESSIONS_SQL: LiteralString = (
-    "UPDATE prks.sessions SET revoked_at = now() WHERE user_id = %s AND library_id = %s AND revoked_at IS NULL"
+    "UPDATE prks.sessions SET revoked_at = now() "
+    "WHERE user_id = %(user_id)s AND library_id = %(library_id)s AND revoked_at IS NULL"
 )
 _REVOKE_SESSIONS_SQL: LiteralString = (
     "UPDATE prks.sessions SET revoked_at = now() WHERE user_id = %s AND revoked_at IS NULL"
@@ -270,9 +277,10 @@ def _lock_member(rows: _Rows, library_id: str, user_id: str, audit: _Audit, *, a
 
     ``account`` locks the user row for update, for a change to the account itself.
     """
-    rows.run(_LOCK_LIBRARY_SQL, (library_id,))
-    rows.run(_LOCK_LIBRARY_SESSIONS_SQL, (user_id, library_id))
-    row = rows.run(_MEMBER_SQL + (_FOR_ACCOUNT if account else _FOR_MEMBERSHIP), (library_id, user_id)).fetchone()
+    who = {"user_id": user_id}
+    rows.in_library(_LOCK_LIBRARY_SQL, {}, library_id)
+    rows.in_library(_LOCK_LIBRARY_SESSIONS_SQL, who, library_id)
+    row = rows.in_library(_MEMBER_SQL + (_FOR_ACCOUNT if account else _FOR_MEMBERSHIP), who, library_id).fetchone()
     if row is None:
         raise _refused(NOT_FOUND)
     audit.target = user_id
@@ -283,10 +291,10 @@ def _signs_in(member: _Member) -> bool:
     return not member.disabled and not member.setup_pending
 
 
-def _check_keeps_owner(run: Run, library_id: str, user_id: str, member: _Member) -> None:
+def _check_keeps_owner(rows: _Rows, library_id: str, user_id: str, member: _Member) -> None:
     if member.role != "owner" or not _signs_in(member):
         return
-    row = run(_OTHER_OWNERS_WHO_SIGN_IN_SQL, (library_id, user_id)).fetchone()
+    row = rows.in_library(_OTHER_OWNERS_WHO_SIGN_IN_SQL, {"user_id": user_id}, library_id).fetchone()
     if row is None or int(row["n"]) == 0:
         raise _refused(LAST_OWNER)
 
@@ -296,28 +304,34 @@ def _other_libraries(rows: _Rows, library_id: str, user_id: str) -> list[str]:
         return [row["library_id"] for row in rows.run(_OTHER_LIBRARIES_SQL, (user_id, library_id)).fetchall()]
 
 
-def _change_role(rows: _Rows, library_id: str, user_id: str, role: str, audit: _Audit) -> bool:
+def _change_role(rows: _Rows, library_id: str, user_id: str, role: str, audit: _Audit, *,
+                 one_owner: bool = False) -> bool:
+    """``one_owner`` refuses to make another owner (``ONE_OWNER``)."""
     member = _lock_member(rows, library_id, user_id, audit)
     if member.role == role:
         return False
+    if one_owner and role == "owner":
+        raise _refused(ONE_OWNER)
+    who = {"user_id": user_id}
     if _RANK[role] < _RANK[member.role]:
-        _check_keeps_owner(rows.run, library_id, user_id, member)
-        rows.run(_REVOKE_LIBRARY_SESSIONS_SQL, (user_id, library_id))
-    rows.run("UPDATE prks.library_memberships SET role = %s WHERE library_id = %s AND user_id = %s",
-             (role, library_id, user_id))
+        _check_keeps_owner(rows, library_id, user_id, member)
+        rows.in_library(_REVOKE_LIBRARY_SESSIONS_SQL, who, library_id)
+    rows.in_library("UPDATE prks.library_memberships SET role = %(role)s "
+                    "WHERE library_id = %(library_id)s AND user_id = %(user_id)s", {**who, "role": role}, library_id)
     return True
 
 
 def _remove(rows: _Rows, library_id: str, user_id: str, audit: _Audit) -> None:
     member = _lock_member(rows, library_id, user_id, audit)
-    _check_keeps_owner(rows.run, library_id, user_id, member)
+    _check_keeps_owner(rows, library_id, user_id, member)
     # Two removals of one account from two Libraries each see the other membership until it commits.
     # Locking what the last removal forgets makes them run one at a time without a user-row lock
     # that conflicts with the acting owners' authorization.
     rows.run(_LOCK_DEVICES_SQL, (user_id,))
     rows.run(_LOCK_CODE_SQL, (user_id,))
     # The membership's sessions go with it (ON DELETE CASCADE).
-    rows.run("DELETE FROM prks.library_memberships WHERE library_id = %s AND user_id = %s", (library_id, user_id))
+    rows.in_library("DELETE FROM prks.library_memberships WHERE library_id = %(library_id)s AND user_id = %(user_id)s",
+                    {"user_id": user_id}, library_id)
     if not _other_libraries(rows, library_id, user_id):
         rows.run(_FORGET_DEVICES_SQL, (user_id,))
         setup_codes.revoke(rows.run, user_id)
@@ -331,23 +345,33 @@ class _OwnedGrew(Exception):
         self.owned = owned
 
 
-def _disable(rows: _Rows, user_id: str, locked: Collection[str]) -> bool:
-    """Disable ``user_id``; ``locked`` are the Library rows this transaction holds."""
+def _disable(rows: _Rows, user_id: str, locked: Collection[str], *, sole: Optional[tuple[str, str]] = None) -> bool:
+    """Disable ``user_id``; ``locked`` are the Library rows this transaction holds.
+
+    ``sole`` is ``(library_id, role)`` when the account belongs to that
+    Library alone (an owner's request): the change stays inside it.
+    """
     row = rows.run(_LOCK_USER_SQL, (user_id,)).fetchone()
     if row is None:
         raise _refused(NOT_FOUND)
     if row["disabled"]:
         return False
-    # Under the user row lock the account's roles and memberships stay as they are.
-    with rows.across():
-        owned = [r["library_id"] for r in rows.run(_OWNED_SQL, (user_id,)).fetchall()]
-    if not set(owned) <= set(locked):
-        raise _OwnedGrew(owned)
+    if sole is None:
+        # Under the user row lock the account's roles and memberships stay as they are.
+        with rows.across():
+            owned = [r["library_id"] for r in rows.run(_OWNED_SQL, (user_id,)).fetchall()]
+        if not set(owned) <= set(locked):
+            raise _OwnedGrew(owned)
+    else:
+        owned = [sole[0]] if sole[1] == "owner" else []
     target = _Member("owner", False, bool(row["setup_pending"]))
     for library_id in owned:
-        _check_keeps_owner(rows.run, library_id, user_id, target)
+        _check_keeps_owner(rows, library_id, user_id, target)
     rows.run("UPDATE prks.users SET disabled_at = now() WHERE id = %s", (user_id,))
-    rows.run(_REVOKE_SESSIONS_SQL, (user_id,))
+    if sole is None:
+        rows.run(_REVOKE_SESSIONS_SQL, (user_id,))
+    else:
+        rows.in_library(_REVOKE_LIBRARY_SESSIONS_SQL, {"user_id": user_id}, sole[0])
     rows.run(_FORGET_DEVICES_SQL, (user_id,))
     setup_codes.revoke(rows.run, user_id)
     return True
@@ -408,7 +432,12 @@ def list_members(db: Database, ctx: RequestContext) -> list[dict[str, Any]]:
 
 
 def _owner_rows(scope: LibraryScope) -> _Rows:
-    return _Rows(scope.execute_unscoped, lambda: scope.instance_scope(InstanceScope.MEMBERSHIP))
+    def in_library(query: LiteralString, params: Mapping[str, Any], library_id: str) -> psycopg.Cursor[DictRow]:
+        if library_id != scope.library_id:
+            raise ValueError("an owner command acts on its own Library only")
+        return scope.execute(query, params)
+
+    return _Rows(in_library, scope.execute_unscoped, lambda: scope.instance_scope(InstanceScope.MEMBERSHIP))
 
 
 def _command(db: Database, ctx: RequestContext, fn: Callable[[LibraryScope, _Rows], T], *,
@@ -535,10 +564,10 @@ def set_role(db: Database, ctx: RequestContext, user_id: str, data: object, *,
     """
 
     def attempt(audit: _Audit) -> dict[str, Any]:
-        role = _role(data.get("role") if isinstance(data, Mapping) else None, one_owner=one_owner)
+        role = _role(data.get("role") if isinstance(data, Mapping) else None)
 
         def effect(scope: LibraryScope, rows: _Rows) -> dict[str, Any]:
-            _change_role(rows, scope.library_id, user_id, role, audit)
+            _change_role(rows, scope.library_id, user_id, role, audit, one_owner=one_owner)
             return _one(scope, ctx, user_id)
 
         return _command(db, ctx, effect, target=user_id)
@@ -552,20 +581,25 @@ def remove_member(db: Database, ctx: RequestContext, user_id: str) -> None:
         db, ctx, lambda scope, rows: _remove(rows, scope.library_id, user_id, audit), target=user_id))
 
 
-def set_disabled(db: Database, ctx: RequestContext, user_id: str, disabled: bool) -> dict[str, Any]:
-    """Disable or re-enable a member's account, when it belongs to this Library only."""
+def set_disabled(db: Database, ctx: RequestContext, user_id: str, disabled: bool, *,
+                 one_owner: bool = False) -> dict[str, Any]:
+    """Disable or re-enable a member's account, when it belongs to this Library only.
+
+    ``one_owner`` refuses to re-enable another owner (``ONE_OWNER``).
+    """
 
     def attempt(audit: _Audit) -> dict[str, Any]:
         def effect(scope: LibraryScope, rows: _Rows) -> dict[str, Any]:
             if disabled and user_id == ctx.user_id:
                 audit.target = user_id
                 raise _refused(OWN_ACCOUNT)
-            _lock_member(rows, scope.library_id, user_id, audit, account=True)
+            member = _lock_member(rows, scope.library_id, user_id, audit, account=True)
             if _other_libraries(rows, scope.library_id, user_id):
                 raise _refused(ACCOUNT_SHARED)
             if disabled:
-                # The account belongs to this Library only: its sessions are this Library's.
-                _disable(rows, user_id, [scope.library_id])
+                _disable(rows, user_id, [scope.library_id], sole=(scope.library_id, member.role))
+            elif member.disabled and one_owner and member.role == "owner":
+                raise _refused(ONE_OWNER)
             else:
                 _enable(rows.run, user_id)
             return _one(scope, ctx, user_id)
@@ -592,13 +626,16 @@ def _account_id(tx: Transaction, login: str, audit: _Audit) -> str:
 
 
 def _library(tx: Transaction, library_id: str, audit: _Audit) -> None:
-    if tx.execute(_LOCK_LIBRARY_SQL, (library_id,)).fetchone() is None:
+    if tx.execute(_LOCK_LIBRARY_SQL, {"library_id": library_id}).fetchone() is None:
         raise _refused(NO_LIBRARY)
     audit.library = library_id
 
 
 def _operator_rows(tx: Transaction) -> _Rows:
-    return _Rows(tx.execute, nullcontext)
+    def in_library(query: LiteralString, params: Mapping[str, Any], library_id: str) -> psycopg.Cursor[DictRow]:
+        return tx.execute(query, {**params, "library_id": library_id})
+
+    return _Rows(in_library, tx.execute, nullcontext)
 
 
 def _operator(db: Database, event: Event, fn: Callable[[Transaction, _Audit], T]) -> T:
@@ -662,7 +699,7 @@ def operator_set_disabled(db: Database, login: str, disabled: bool) -> bool:
             return _enable(tx.execute, user_id)
         owned = sorted({*known, *(row["library_id"] for row in tx.execute(_OWNED_SQL, (user_id,)).fetchall())})
         for library_id in owned:  # the Library rows first, in id order, as every membership command
-            tx.execute(_LOCK_LIBRARY_SQL, (library_id,))
+            tx.execute(_LOCK_LIBRARY_SQL, {"library_id": library_id})
         tx.execute(_LOCK_SESSIONS_SQL, (user_id,))
         return _disable(_operator_rows(tx), user_id, owned)
 
