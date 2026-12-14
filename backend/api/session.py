@@ -529,6 +529,7 @@ def _logout(auth: WebAuth, request: HttpRequest) -> Reply:
         try:
             revoked = sessions.revoke_session(auth.db, presented, lifetime=auth.settings.lifetime)
         except DatabaseError:
+            security_events.record(Event.SIGN_OUT, SecurityOutcome.FAILURE, reason="unavailable")
             return _UNAVAILABLE
         if revoked is not None and revoked.live:
             security_events.record(Event.SIGN_OUT, SecurityOutcome.SUCCESS, actor=revoked.user_id,

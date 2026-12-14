@@ -34,7 +34,6 @@ from enum import Enum
 from typing import Callable, Mapping, Optional
 
 from backend.storage.file_lock import ExclusiveFileLock, LockBusy, LockUnavailable
-from backend.storage.fs_durability import fsync_open_file
 from backend.runtime.log_safety import safe_log_id, safe_log_label
 from backend.storage.root_marker import SECURITY_LOG_NAME as FILE_NAME
 
@@ -151,18 +150,16 @@ class _Refused(OSError):
     """The file exists but is not a safe destination."""
 
 
-_OPEN_FLAGS = (os.O_RDWR | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
-               | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0))
-_ARCHIVE = re.compile(re.escape(FILE_NAME) + r"\.(\d{4}-\d{2}-\d{2})")
+# O_NONBLOCK: a FIFO without a reader fails at once instead of blocking.
+_SAFE_FLAGS = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
+_OPEN_FLAGS = os.O_RDWR | os.O_APPEND | os.O_CREAT | _SAFE_FLAGS
+_ARCHIVE = re.compile(re.escape(FILE_NAME) + r"\.(\d{4}-\d{2}-\d{2})(?:\.[1-9]\d*)?")
 _CAPACITY_MARK = b'"event":"log.capacity"'
 
 
-def _open_owner_only(path: str) -> int:
-    """A descriptor for appending to ``path``: a regular file with one name, owned by this user, owner-only.
-
-    O_NONBLOCK: a FIFO without a reader fails at once instead of blocking.
-    """
-    fd = os.open(path, _OPEN_FLAGS, 0o600)
+def _open_owner_only(path: str, flags: int = _OPEN_FLAGS) -> int:
+    """A descriptor for ``path``: a regular file with one name, owned by this user, owner-only."""
+    fd = os.open(path, flags, 0o600)
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
@@ -184,7 +181,32 @@ def _open_owner_only(path: str) -> int:
 def _write_all(fd: int, data: bytes) -> None:
     view = memoryview(data)
     while view:
-        view = view[os.write(fd, view):]
+        written = os.write(fd, view)
+        if written <= 0:
+            raise OSError("the security event log accepted no bytes")
+        view = view[written:]
+
+
+def _end_of_last_line(fd: int, st: os.stat_result) -> int:
+    """Cut the file after its last complete line and return the new size.
+
+    A write cut short (a crash, a full disk) leaves part of a line; the next
+    line would join it. The cut keeps the modification time: it names the
+    file's day.
+    """
+    size = end = st.st_size
+    while end:
+        start = max(0, end - (1 << 16))
+        chunk = _read_at(fd, end - start, start)
+        newline = chunk.rfind(b"\n")
+        if newline >= 0:
+            end = start + newline + 1
+            break
+        end = start
+    if end != size:
+        os.ftruncate(fd, end)
+        os.utime(fd, ns=(st.st_atime_ns, st.st_mtime_ns))
+    return end
 
 
 def _utc_now() -> datetime:
@@ -198,9 +220,10 @@ class _FileHandler(logging.Handler):
     write: the rollover, the budget check and the append. Every write
     stamps the file's modification time with the handler's clock, so the
     current file belongs to the UTC day of its last write, whatever time
-    its lines carry. A later day archives it as
-    ``prks-security.log.YYYY-MM-DD`` and deletes archives older than the
-    retention. The budget counts the bytes the files hold now, archives
+    its lines carry. Another day renames it to
+    ``prks-security.log.YYYY-MM-DD`` (``.YYYY-MM-DD.2`` and up when the
+    clock went back and that day is kept already) and deletes archives
+    older than the retention. The budget counts the bytes the files hold now, archives
     included, so a lowered budget is honoured without deleting anything.
     A day whose share or the whole budget is used ends with one
     ``log.capacity`` line; that line is the latch every process reads.
@@ -245,47 +268,63 @@ class _FileHandler(logging.Handler):
         self._roll_over(now.date().isoformat())
         fd = _open_owner_only(self.path)
         try:
-            size = os.fstat(fd).st_size
-            if size and _CAPACITY_MARK in _last_line(fd, size):
-                return True
-            total = size + self._archived_bytes()
-            room_today = self.daily_bytes - _CAPACITY_RESERVE - size
-            room_total = self.budget - _CAPACITY_RESERVE - total
-            if len(data) <= min(room_today, room_total):
-                _write_all(fd, data)
-                full = False
-            else:
-                reason = "daily_share_full" if room_total >= len(data) else "budget_full"
-                _write_all(fd, (line(Event.LOG_CAPACITY, Outcome.FAILURE, reason=reason) + "\n").encode("utf-8"))
-                full = True
-            os.utime(fd, (now.timestamp(), now.timestamp()))
-            return full
+            return self._write(fd, data)
         finally:
-            os.close(fd)
+            try:
+                os.utime(fd, (now.timestamp(), now.timestamp()))
+            finally:
+                os.close(fd)
+
+    def _write(self, fd: int, data: bytes) -> bool:
+        size = _end_of_last_line(fd, os.fstat(fd))
+        if size and _CAPACITY_MARK in _last_line(fd, size):
+            return True
+        total = size + self._archived_bytes()
+        room_today = self.daily_bytes - _CAPACITY_RESERVE - size
+        room_total = self.budget - _CAPACITY_RESERVE - total
+        if len(data) <= min(room_today, room_total):
+            full = False
+        else:
+            reason = "daily_share_full" if room_total >= len(data) else "budget_full"
+            data = (line(Event.LOG_CAPACITY, Outcome.FAILURE, reason=reason) + "\n").encode("utf-8")
+            full = True
+        try:
+            _write_all(fd, data)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.ftruncate(fd, size)
+            raise
+        return full
 
     def _roll_over(self, today: str) -> None:
+        """Rename a file of another day to a copy of that day; a day kept twice gets a numbered copy.
+
+        One rename moves the file, so a retry never repeats a line. A day
+        after today (the clock went back) is moved too, so today never
+        inherits that day's capacity line.
+        """
         try:
-            fd = os.open(self.path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+            fd = _open_owner_only(self.path, os.O_RDWR | _SAFE_FLAGS)
         except FileNotFoundError:
             return
         try:
             st = os.fstat(fd)
-            if not stat.S_ISREG(st.st_mode):
-                raise _Refused("the security event log is not a regular file")
-            if st.st_size == 0:
+            if _end_of_last_line(fd, st) == 0:
                 return
             day = datetime.fromtimestamp(st.st_mtime, timezone.utc).date().isoformat()
-            if day >= today:
+            if day == today:
                 return
             dated = f"{self.path}.{day}"
-            if os.path.lexists(dated):
-                _append_to_archive(fd, dated)
+            copy = 1
+            while os.path.lexists(dated):
+                copy += 1
+                dated = f"{self.path}.{day}.{copy}"
+            os.rename(self.path, dated)
+            moved = os.lstat(dated)
+            if (moved.st_dev, moved.st_ino) != (st.st_dev, st.st_ino):
+                raise _Refused("the security event log changed during the rollover")
         finally:
             os.close(fd)
-        if os.path.lexists(dated):
-            os.unlink(self.path)
-        else:
-            os.rename(self.path, dated)
         oldest = (date.fromisoformat(today) - timedelta(days=self.days)).isoformat()
         for name, archived in self._archives():
             if archived < oldest:
@@ -315,19 +354,6 @@ def _read_at(fd: int, size: int, offset: int) -> bytes:
         return os.pread(fd, size, offset)
     os.lseek(fd, offset, os.SEEK_SET)
     return os.read(fd, size)
-
-
-def _append_to_archive(fd: int, dated: str) -> None:
-    """Add the current file to an archive of its day that already exists (a clock that went back)."""
-    target = _open_owner_only(dated)
-    try:
-        offset = 0
-        while chunk := _read_at(fd, 1 << 16, offset):
-            _write_all(target, chunk)
-            offset += len(chunk)
-        fsync_open_file(target)
-    finally:
-        os.close(target)
 
 
 def _last_line(fd: int, size: int) -> bytes:

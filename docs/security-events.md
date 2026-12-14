@@ -34,7 +34,7 @@ client addresses, passwords, tokens or exception text
 | `outcome` | yes | `success`; `failure` (attempted, did not succeed); `refused` (a control refused it before it ran) |
 | `process` | yes | `web` or `admin` |
 | `reason` | no | A fixed code, such as `invalid_credentials` or `forbidden` |
-| `actor` | no | The account id that acted, or that a sign-in named (also when it was throttled). Absent for an unknown login name and for operator commands |
+| `actor` | no | The account id that acted, or that a sign-in named (also when it was throttled). Absent for an unknown login name; for a sign-in with a login name or password that is not well formed, which PRKS refuses before any account lookup or attempt limit; for a database failure before the account was known; and for operator commands |
 | `target` | no | The account id an operator command acted on. Absent for `end-sessions --all` |
 | `library` | no | The Library id of the session |
 | `request_id` | no | The HTTP request id; the same id is in the process log and in error answers |
@@ -48,7 +48,7 @@ A value that fails it is written as `invalid` (ids) or left out
 | Event | Recorded by | Outcomes and reasons |
 | --- | --- | --- |
 | `auth.sign_in` | `login.login` | `success`; `failure` with the login outcome (`invalid_credentials`, `stored_hash_invalid`, `no_library`, `device_replaced`, `unavailable`); `refused` with `throttled_acct`, `throttled_ip` or `throttled_dev` |
-| `auth.sign_out` | `POST /api/logout` | `success` when a live session ended. Signing out of an expired or disabled account's session revokes it and records nothing |
+| `auth.sign_out` | `POST /api/logout` | `success` when a live session ended; `failure` with `unavailable` and no `actor` when the database call failed. Signing out of an expired or disabled account's session revokes it and records nothing |
 | `auth.password_change` | `credentials.change_password` | `success`; `failure` (`current_password_invalid`, `not_authenticated`, `password_changed`, `unavailable`); `refused` (the policy code, or `too_many_attempts`) |
 | `auth.password_reset` | `credentials.reset_password` (`admin reset-password`) | `success` with `target`; `failure` (`no_account`, `unavailable`); `refused` (the policy code) |
 | `auth.sessions_end` | `credentials.end_own_sessions`, `admin end-sessions` | `success` (`one_account` with `target`, or `all_accounts` for the operator command); `failure` (`no_account`, `unavailable`, or the web outcome); `refused` (`too_many_attempts`) |
@@ -91,10 +91,17 @@ lock, `prks-security.log.lock`: the day check, the budget check and the
 write are one step, so concurrent processes share one budget. The file
 belongs to the UTC day of its last write (its modification time), not to
 the time in its lines: a line made just before midnight and written just
-after it starts the new day's file. A new UTC day renames the file to
-`prks-security.log.YYYY-MM-DD` and deletes the copies older than the
+after it starts the new day's file. A file of another UTC day is renamed to
+`prks-security.log.YYYY-MM-DD`, and PRKS deletes the copies older than the
 retention. If a copy of that day already exists, because the clock went
-back, the file is added to the end of that copy. The budget counts the bytes the file and
+back, the file becomes `prks-security.log.YYYY-MM-DD.2` (then `.3` and
+up). One rename moves the file, so a failed rollover moves nothing and
+its retry never repeats a line. A file of a day after today (the clock
+went back) is moved the same way, so today starts a new file and does not
+inherit that day's `log.capacity` line. Before a write or a rollover,
+PRKS cuts the file after its last complete line: a write cut short by a
+crash or a full disk leaves no part of a line. The rollover opens the
+file with the same checks as a write. The budget counts the bytes the file and
 its copies hold now. So after the budget or the retention is lowered, the
 copies already kept count in full: PRKS deletes none of them early.
 

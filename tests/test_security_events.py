@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import logging
@@ -11,6 +12,7 @@ import stat
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
+from typing import Iterator
 from unittest import mock
 
 from backend.runtime import security_events
@@ -146,15 +148,49 @@ class OutputTests(_Isolated):
             self.assertEqual(_events(f"{path}.2026-12-12"), ["auth.sign_out"])
             self.assertEqual(_events(path), ["auth.sign_in"])
 
-    def test_a_file_whose_day_is_already_archived_is_added_to_that_archive(self) -> None:
+    def test_a_file_whose_day_is_already_archived_becomes_another_copy_of_that_day(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             path = os.path.join(root, security_events.FILE_NAME)
             _seed(f"{path}.2026-12-11", "2026-12-11", 2)
+            _seed(f"{path}.2026-12-11.2", "2026-12-11", 1)
             _seed(path, "2026-12-11", 1)  # written after the clock went back
             _emit(_handler(path, days=5, budget=64 << 20, today="2026-12-12"), "auth.sign_out")
-            self.assertEqual(_events(f"{path}.2026-12-11"), ["auth.sign_in"] * 3)
+            self.assertEqual(_events(f"{path}.2026-12-11"), ["auth.sign_in"] * 2)
+            self.assertEqual(_events(f"{path}.2026-12-11.2"), ["auth.sign_in"])
+            self.assertEqual(_events(f"{path}.2026-12-11.3"), ["auth.sign_in"])
             self.assertEqual(_events(path), ["auth.sign_out"])
-            self.assertEqual(os.stat(f"{path}.2026-12-11").st_mode & 0o777, 0o600)
+            # Every copy leaves with its day.
+            _emit(_handler(path, days=1, budget=64 << 20, today="2026-12-14"), "auth.sign_in")
+            self.assertEqual([n for n in os.listdir(root) if not n.endswith(".lock")], [security_events.FILE_NAME])
+
+    def test_a_failed_rollover_moves_nothing_and_the_retry_moves_each_line_once(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            _seed(f"{path}.2026-12-11", "2026-12-11", 2)
+            _seed(path, "2026-12-11", 3)
+            handler = _handler(path, days=5, budget=64 << 20, today="2026-12-12")
+            with mock.patch("os.rename", side_effect=OSError(5, "I/O error")), \
+                    self.assertLogs("prks.security_events", level="CRITICAL"):
+                _emit(handler, "auth.sign_out")
+            self.assertEqual(_events(path), ["auth.sign_in"] * 3)
+            self.assertEqual(_events(f"{path}.2026-12-11"), ["auth.sign_in"] * 2)
+            _emit(handler, "auth.sign_out")
+            _emit(handler, "auth.sign_out")
+            kept = [e for n in os.listdir(root) if not n.endswith(".lock") for e in _events(os.path.join(root, n))]
+            self.assertEqual(sorted(kept), ["auth.sign_in"] * 5 + ["auth.sign_out"] * 2)
+
+    def test_a_file_from_a_later_day_is_kept_and_today_starts_a_new_file(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            ahead = _handler(path, days=5, budget=6 << 20, today="2026-12-13")
+            _emit(ahead, "auth.sign_in", pad=600_000)
+            _emit(ahead, "auth.sign_in", pad=600_000)  # fills the day's share
+            self.assertEqual(_events(path)[-1], "log.capacity")
+            back = _handler(path, days=5, budget=6 << 20, today="2026-12-12")
+            with mock.patch.object(security_events._STATE, "full_reported", False):
+                _emit(back, "auth.sign_out")
+            self.assertEqual(_events(path), ["auth.sign_out"])
+            self.assertEqual(_events(f"{path}.2026-12-13"), ["auth.sign_in", "log.capacity"])
 
     def test_invalid_retention_is_refused(self) -> None:
         for raw in ("0", "3651", "-1", "7d", "1.5", "٣"):
@@ -230,6 +266,58 @@ class NoticeTests(_Isolated):
 
 
 @unittest.skipUnless(os.name == "posix", "POSIX file types")
+class TornWriteTests(_Isolated):
+    def test_a_write_cut_short_is_removed_and_the_next_line_starts_clean(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            handler = _handler(path, days=5, budget=64 << 20, today="2026-12-12")
+            _emit(handler, "auth.sign_in")
+            real_write = os.write
+
+            def short_then_full(fd: int, data: object) -> int:
+                real_write(fd, bytes(data)[:7])  # type: ignore[call-overload]
+                raise OSError(28, "No space left on device")
+
+            with mock.patch("os.write", side_effect=short_then_full), \
+                    self.assertLogs("prks.security_events", level="CRITICAL"):
+                _emit(handler, "auth.sign_out")
+            self.assertEqual(_events(path), ["auth.sign_in"])
+            _emit(handler, "auth.password_change")
+            self.assertEqual(_events(path), ["auth.sign_in", "auth.password_change"])
+
+    def test_a_write_that_takes_no_bytes_fails_instead_of_looping(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            handler = _handler(path, days=5, budget=64 << 20, today="2026-12-12")
+            with mock.patch("os.write", return_value=0), \
+                    self.assertLogs("prks.security_events", level="CRITICAL"):
+                _emit(handler, "auth.sign_in")
+            self.assertEqual(os.path.getsize(path), 0)
+
+    def test_a_restart_after_a_torn_line_drops_only_the_fragment(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            _seed(path, "2026-12-12", 2)
+            with open(path, "ab") as handle:
+                handle.write(b'{"time":"2026-12-12T09:00')
+            written = datetime.fromisoformat("2026-12-12T09:00:00+00:00").timestamp()
+            os.utime(path, (written, written))
+            _emit(_handler(path, days=5, budget=64 << 20, today="2026-12-12"), "auth.sign_out")
+            self.assertEqual(_events(path), ["auth.sign_in", "auth.sign_in", "auth.sign_out"])
+
+    def test_a_torn_line_is_removed_before_its_day_is_archived(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            _seed(path, "2026-12-11", 1)
+            with open(path, "ab") as handle:
+                handle.write(b'{"time":')
+            written = datetime.fromisoformat("2026-12-11T08:00:00+00:00").timestamp()
+            os.utime(path, (written, written))
+            _emit(_handler(path, days=5, budget=64 << 20, today="2026-12-12"), "auth.sign_out")
+            self.assertEqual(_events(f"{path}.2026-12-11"), ["auth.sign_in"])
+            self.assertEqual(_events(path), ["auth.sign_out"])
+
+
 class DestinationTests(_Isolated):
     def refused(self, root: str) -> None:
         with self.assertLogs("prks.security_events", level="CRITICAL"):
@@ -282,6 +370,44 @@ class DestinationTests(_Isolated):
                     self.assertLogs("prks.security_events", level="CRITICAL"):
                 security_events.record(Event.SIGN_IN, Outcome.SUCCESS, actor="U-1")
             self.assertEqual(os.path.getsize(path), 0)
+
+    def test_the_rollover_refuses_what_the_append_refuses(self) -> None:
+        for name, unsafe in (("second name", self._second_name), ("symlink", self._symlink),
+                             ("another user", self._other_user)):
+            with self.subTest(file=name), tempfile.TemporaryDirectory() as root:
+                path = os.path.join(root, security_events.FILE_NAME)
+                _seed(path, "2026-12-11", 1)
+                with unsafe(path), self.assertLogs("prks.security_events", level="CRITICAL"):
+                    _emit(_handler(path, days=5, budget=64 << 20, today="2026-12-12"), "auth.sign_out")
+                self.assertFalse(os.path.lexists(f"{path}.2026-12-11"))
+                security_events.detach()
+
+    def test_the_rollover_makes_a_readable_file_owner_only_before_it_keeps_it(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            _seed(path, "2026-12-11", 1)
+            os.chmod(path, 0o644)
+            _emit(_handler(path, days=5, budget=64 << 20, today="2026-12-12"), "auth.sign_out")
+            self.assertEqual(stat.S_IMODE(os.stat(f"{path}.2026-12-11").st_mode), 0o600)
+
+    @staticmethod
+    @contextlib.contextmanager
+    def _second_name(path: str) -> Iterator[None]:
+        os.link(path, path + "-other")
+        yield
+
+    @staticmethod
+    @contextlib.contextmanager
+    def _symlink(path: str) -> Iterator[None]:
+        os.rename(path, path + "-target")
+        os.symlink(path + "-target", path)
+        yield
+
+    @staticmethod
+    @contextlib.contextmanager
+    def _other_user(path: str) -> Iterator[None]:
+        with mock.patch("os.geteuid", return_value=os.geteuid() + 1):
+            yield
 
     def test_a_file_of_another_user_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as root:

@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import logging
 from typing import Any
+from unittest import mock
 
+from backend.db.errors import DatabaseUnavailableError
 from backend.domain.identity import credentials, sessions
 from backend.domain.identity.login_limiter import LoginLimits
 from backend.runtime.security_events import LOGGER_NAME
@@ -86,6 +88,19 @@ class SecurityEventWiringTests(HttpAuthTestCase):
         self.assert_one("auth.sign_out", outcome="success", actor=self.owner, library=self.lib)
         self.call("POST", "/api/logout", cookies=cookies)
         self.assertEqual(self.taken("auth.sign_out"), [])
+
+    def test_a_sign_out_the_database_could_not_record_is_a_failure(self) -> None:
+        cookies = self.session_cookie()
+        self.events.lines.clear()
+        with mock.patch.object(sessions, "revoke_session", side_effect=DatabaseUnavailableError()):
+            self.assertEqual(self.call("POST", "/api/logout", cookies=cookies).status, 503)
+        self.assert_one("auth.sign_out", outcome="failure", reason="unavailable", actor=None)
+
+    def test_a_malformed_sign_in_is_refused_before_lookup_and_unattributed(self) -> None:
+        for password in ("", "x" * 1025):
+            with self.subTest(length=len(password)):
+                self.assertEqual(self.sign_in(password=password).status, 401)
+                self.assert_one("auth.sign_in", outcome="failure", reason="invalid_credentials", actor=None)
 
     def test_signing_out_of_an_expired_session_is_not_a_sign_out(self) -> None:
         cookies = self.session_cookie()
