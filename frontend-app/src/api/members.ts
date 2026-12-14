@@ -105,9 +105,12 @@ export async function createMember(
 }
 
 /** A new one-time code with which the member chooses a password; the earlier one stops working. */
-export async function issueMemberCode(userId: string): Promise<IssuedCode> {
-  const answer = record(await prksCoordinatedMutation(path(userId, '/setup-code')))
-  return { code: text(answer, 'setup_code'), expiresAt: text(answer, 'expires_at') }
+export async function issueMemberCode(userId: string, requestKey: string = newRequestId()): Promise<IssuedCode | null> {
+  // A replay of the same request key answers without the code: the server never records it.
+  const answer = record(await prksCoordinatedMutation(path(userId, '/setup-code'), { requestKey }))
+  return typeof answer.setup_code === 'string'
+    ? { code: answer.setup_code, expiresAt: text(answer, 'expires_at') }
+    : null
 }
 
 export async function setMemberRole(userId: string, role: MemberRole): Promise<Member> {

@@ -1330,7 +1330,7 @@ tokens use the new one, and searches would silently miss existing Works.
   `reader`. `backend/domain/identity/members.py` owns every change: the
   owner's `/api/members` commands act on their own Library only, and the
   host operator's `prks admin` membership commands are the recovery path.
-  A Library keeps at least one enabled owner. A change that shrinks access
+  A Library keeps at least one owner who can sign in. A change that shrinks access
   (demotion, removal, disable) revokes the affected sessions in its own
   transaction; changes of one Library run one at a time under the Library
   row lock (`docs/login-security.md` "Accounts and members").

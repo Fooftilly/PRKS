@@ -148,7 +148,9 @@ function changeRole(member: Member, event: Event): void {
 function issueCode(member: Member): void {
   void act(`code:${member.userId}`, async () => {
     forgetCode()
-    shownCode.value = { userId: member.userId, name: nameOf(member), issued: await issueMemberCode(member.userId) }
+    const issued = await issueMemberCode(member.userId)
+    if (!issued) return t('settings.members.codeNotShown', { name: nameOf(member) })
+    shownCode.value = { userId: member.userId, name: nameOf(member), issued }
   })
 }
 

@@ -89,17 +89,30 @@ describe('SettingsMembers', () => {
 
   it('shows the reset code once and forgets it when Settings reopens', async () => {
     const handler = serve((method, url) => method === 'POST' && url.endsWith('/U-ED/setup-code')
-      ? { status: 200, body: { setup_code: CODE, expires_at: '2026-12-17T10:00:00+00:00' } }
+      ? { status: 201, body: { setup_code: CODE, expires_at: '2026-12-17T10:00:00+00:00' } }
       : undefined)
     const wrapper = await mountPanel()
     await row(wrapper, 'alice').get('[data-prks-member-action="code"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('#prks-member-code').text()).toBe(CODE)
     expect(wrapper.text()).toContain('Give this code to Alice (alice)')
-    expect(calls(handler, 'POST').map((call) => call.url)).toEqual(['/api/members/U-ED/setup-code'])
+    const posts = calls(handler, 'POST')
+    expect(posts.map((call) => call.url)).toEqual(['/api/members/U-ED/setup-code'])
+    expect((posts[0].headers as Record<string, string>)['PRKS-Request-Key']).toBeTruthy()
     settingsOpenCount.value += 1
     await flushPromises()
     expect(wrapper.find('#prks-member-code').exists()).toBe(false)
+  })
+
+  it('says so when a replayed answer carries no code', async () => {
+    serve((method, url) => method === 'POST' && url.endsWith('/U-ED/setup-code')
+      ? { status: 200, body: { expires_at: '2026-12-17T10:00:00+00:00' } }
+      : undefined)
+    const wrapper = await mountPanel()
+    await row(wrapper, 'alice').get('[data-prks-member-action="code"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('#prks-member-code').exists()).toBe(false)
+    expect(wrapper.text()).toContain('A code was issued for Alice (alice), but its answer was lost.')
   })
 
   it('creates an account with one request key and shows its code', async () => {

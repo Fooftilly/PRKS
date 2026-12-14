@@ -66,6 +66,11 @@ class SetupCodeIssued(BaseModel):
     expires_at: str
 
 
+class SetupCodeAnswer(BaseModel):
+    model_config = _FORBID
+    expires_at: str
+
+
 class MemberRemoved(BaseModel):
     model_config = _FORBID
     removed: str

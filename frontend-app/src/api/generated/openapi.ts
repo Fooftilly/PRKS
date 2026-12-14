@@ -7474,6 +7474,10 @@ export interface components {
              */
             role: "owner" | "editor" | "reader";
         };
+        SetupCodeAnswer: {
+            /** Expires At */
+            expires_at: string;
+        };
         SetupCodeIssued: {
             /** Expires At */
             expires_at: string;
@@ -9149,6 +9153,7 @@ export type SessionsEnded = components['schemas']['SessionsEnded'];
 export type SessionState = components['schemas']['SessionState'];
 export type SessionUser = components['schemas']['SessionUser'];
 export type SetRoleRequest = components['schemas']['SetRoleRequest'];
+export type SetupCodeAnswer = components['schemas']['SetupCodeAnswer'];
 export type SetupCodeIssued = components['schemas']['SetupCodeIssued'];
 export type SetupDone = components['schemas']['SetupDone'];
 export type SetupRefusal = components['schemas']['SetupRefusal'];
@@ -12129,8 +12134,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
-                "PRKS-Library-Epoch": string;
+                /** @description The Library epoch the client acted on. A request without it, or with another epoch, is refused unless its key has a recorded outcome, which is answered in any epoch. */
+                "PRKS-Library-Epoch"?: string;
+                /** @description A UUID the client makes for this request and keeps across retries. The same key and body answer the recorded outcome and change nothing; another body is refused REQUEST_KEY_REUSED; a closed key is refused REQUEST_CLOSED (POST /api/request-outcomes/{request_key}/close). */
+                "PRKS-Request-Key": string;
             };
             path: {
                 user_id: string;
@@ -12139,8 +12146,17 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A new code; the earlier one no longer works. Spending it sets a new password and ends every session and login device of the account. */
+            /** @description The same request key again: the expiry, without a code; nothing changed. */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupCodeAnswer"];
+                };
+            };
+            /** @description A new code; the earlier one no longer works. Spending it sets a new password and ends every session and login device of the account. */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12160,7 +12176,7 @@ export interface operations {
                     "application/json": components["schemas"]["MemberRefusal"];
                 };
             };
-            /** @description It is your own account (own_account), it is disabled (account_disabled) or it belongs to another Library too (account_shared). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description It is your own account (own_account), it is disabled (account_disabled) or it belongs to another Library too (account_shared); or the request key was used for another request (REQUEST_KEY_REUSED) or closed (REQUEST_CLOSED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

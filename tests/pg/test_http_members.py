@@ -125,8 +125,11 @@ class HttpMembersTests(HttpAuthTestCase):
     def test_a_new_setup_code_replaces_the_old_one(self) -> None:
         created = self.create()
         user_id = created["member"]["user_id"]
-        res = self.send("POST", f"{MEMBERS}/{user_id}/setup-code")
-        self.assertEqual(res.status, 200)
+        key = [("PRKS-Request-Key", str(uuid.uuid4()))]
+        res = self.send("POST", f"{MEMBERS}/{user_id}/setup-code", headers=key)
+        self.assertEqual(res.status, 201)
+        replay = self.send("POST", f"{MEMBERS}/{user_id}/setup-code", headers=key)
+        self.assertEqual((replay.status, replay.body), (200, {"expires_at": res.body["expires_at"]}))
         old = self.call("POST", SETUP, body={"code": created["setup_code"], "new_password": NEW_PASSWORD})
         self.assertEqual(old.status, 403)
         new = self.call("POST", SETUP, body={"code": res.body["setup_code"], "new_password": NEW_PASSWORD})
@@ -136,7 +139,7 @@ class HttpMembersTests(HttpAuthTestCase):
         user_id = self.user("Editor", library=self.lib, role="editor")
         editor = self.session_cookie("Editor")
         res = self.send("POST", f"{MEMBERS}/{user_id}/setup-code")
-        self.assertEqual(res.status, 200)
+        self.assertEqual(res.status, 201)
         self.assertTrue(self.alive(editor))
         self.assertEqual(self.sign_in("Editor", PASSWORD).status, 200)
 

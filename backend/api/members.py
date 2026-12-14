@@ -12,10 +12,12 @@ left to the host operator.
   ``201`` with the member and its one-time ``setup_code``. The same key and
   body again answer ``200`` with the member only: the code is never
   recorded. A lost code is replaced with ``POST …/setup-code``.
-- ``POST /api/members/:id/setup-code``: a new one-time code with which the
-  member chooses a password: the first one, or a new one after they forgot
-  it. The earlier code stops working; the current password, sessions and
-  login devices stay valid until the code is spent.
+- ``POST /api/members/:id/setup-code`` with a ``PRKS-Request-Key``: a new
+  one-time code with which the member chooses a password: the first one, or
+  a new one after they forgot it. ``201`` with the code; the earlier code
+  stops working; the current password, sessions and login devices stay
+  valid until the code is spent. The same key again answers ``200`` with
+  the expiry only and issues no other code.
 - ``PATCH /api/members/:id`` ``{"role"}``; ``DELETE /api/members/:id``;
   ``POST /api/members/:id/disable`` and ``…/enable``.
 
@@ -37,6 +39,7 @@ from backend.api_contract.members import (
     MemberRefusal,
     MemberRemoved,
     SetRoleRequest,
+    SetupCodeAnswer,
     SetupCodeIssued,
 )
 from backend.api_contract.operation import Operation, body, error, ok
@@ -63,6 +66,14 @@ def _answer(req: Request, status: int, fn: Callable[[], dict[str, Any]]) -> Resp
         return _refusal(req, exc)
 
 
+def _fresh_or_replayed(req: Request, fn: Callable[[], dict[str, Any]]) -> Response:
+    """201 with the code; 200 with the recorded answer, without it, for a replay."""
+    response = _answer(req, 201, fn)
+    if response.status == 201 and req.keyed.replayed:
+        response.status = 200
+    return response
+
+
 def list_members(req: Request) -> Response:
     from backend.domain.identity import members
 
@@ -78,20 +89,19 @@ def create(req: Request) -> Response:
             return created.answer
         return {**created.answer, "setup_code": created.code.code.reveal()}
 
-    response = _answer(req, 201, run)
-    if response.status == 201 and req.keyed.replayed:
-        response.status = 200
-    return response
+    return _fresh_or_replayed(req, run)
 
 
 def setup_code(req: Request) -> Response:
     from backend.domain.identity import members
 
     def run() -> dict[str, Any]:
-        issued = members.new_setup_code(*req.actor, req.params["user_id"])
-        return {"setup_code": issued.code.reveal(), "expires_at": issued.expires_at.isoformat()}
+        issued = members.new_setup_code(*req.actor, req.params["user_id"], req.keyed)
+        if issued.code is None:
+            return issued.answer
+        return {**issued.answer, "setup_code": issued.code.code.reveal()}
 
-    return _answer(req, 200, run)
+    return _fresh_or_replayed(req, run)
 
 
 def set_role(req: Request) -> Response:
@@ -159,13 +169,15 @@ ROUTES = (
          404: _404,
          409: _409("It would leave the Library without an enabled owner (last_owner).")},
         description=_OWNER)),
-    route("POST", _ONE + "/setup-code", setup_code, Body.NONE, outcome=Outcome.IDEMPOTENT, contract=Operation(
+    route("POST", _ONE + "/setup-code", setup_code, Body.NONE, outcome=Outcome.KEYED, contract=Operation(
         "newMemberSetupCode", "Issue a member a one-time code to choose a password", _TAG,
-        {200: ok(SetupCodeIssued, "A new code; the earlier one no longer works. Spending it sets a new password "
+        {201: ok(SetupCodeIssued, "A new code; the earlier one no longer works. Spending it sets a new password "
                   "and ends every session and login device of the account."),
+         200: ok(SetupCodeAnswer, "The same request key again: the expiry, without a code; nothing changed."),
          404: _404,
-         409: _409("It is your own account (own_account), it is disabled (account_disabled) or it "
-                   "belongs to another Library too (account_shared).")},
+         409: _409("It is your own account (own_account), it is disabled (account_disabled) or it belongs to "
+                   "another Library too (account_shared); or the request key was used for another request "
+                   "(REQUEST_KEY_REUSED) or closed (REQUEST_CLOSED).")},
         description=_OWNER)),
     route("POST", _ONE + "/disable", disable, Body.NONE, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "disableMember", "Disable a member's account", _TAG,
