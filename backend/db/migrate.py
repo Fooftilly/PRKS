@@ -30,8 +30,7 @@ compares ``schema_migrations`` with the files (§4.4).
 Errors carry a stable ``reason`` and fixed text naming at most a schema file;
 they never include the connection string or the driver's message.
 
-Run from the repository root: ``python -m backend.db.migrate`` (reads
-``PRKS_DATABASE_URL`` or ``PRKS_DATABASE_URL_FILE``).
+``python prks_app.py migrate`` runs it as the schema owner.
 """
 
 from __future__ import annotations
@@ -39,7 +38,6 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -436,31 +434,3 @@ def verify_schema(conninfo: str, *, directory: str = SCHEMA_DIR) -> None:
         raise MigrationError(
             "pending", f"Schema file {pending[0].filename} is not applied yet; run migrate."
         )
-
-
-def main(argv: Sequence[str] | None = None) -> int:
-    from backend.db.config import load_database_config
-    from backend.db.errors import DatabaseConfigError
-
-    args = list(sys.argv[1:] if argv is None else argv)
-    if args:
-        print("usage: python -m backend.db.migrate", file=sys.stderr)
-        return 2
-    try:
-        config = load_database_config(role="web")
-        result = migrate(config.conninfo)
-    except DatabaseConfigError as exc:
-        print(f"migrate: {exc.message}", file=sys.stderr)
-        return 2
-    except MigrationError as exc:
-        print(f"migrate: {exc.message}", file=sys.stderr)
-        return 1
-    for filename in result.applied:
-        print(f"migrate: applied {filename}")
-    if not result.applied:
-        print("migrate: schema is up to date")
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

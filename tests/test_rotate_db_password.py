@@ -12,7 +12,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from psycopg.conninfo import conninfo_to_dict
 
@@ -100,7 +102,7 @@ class RotateHelperTests(unittest.TestCase):
             data, bin_dir = Path(tmp, "data"), Path(tmp, "bin")
             data.mkdir()
             bin_dir.mkdir()
-            (data / "postmaster.pid").write_text("42\n/var/lib/x\n1\n6543\n/run/pg-sock\n*\n", encoding="utf-8")
+            (data / "postmaster.pid").write_text("42\n/var/lib/x\n1\n6543\n/run/pg sock\n*\n", encoding="utf-8")
             psql = bin_dir / "psql"
             psql.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nenv | grep "^PG" || true\n', encoding="utf-8")
             psql.chmod(0o755)
@@ -110,12 +112,16 @@ class RotateHelperTests(unittest.TestCase):
                                   capture_output=True, text=True, timeout=30)
             self.assertEqual(done.returncode, 0, done.stderr)
             lines = done.stdout.splitlines()
-            self.assertIn("host=/run/pg-sock port=6543 user=postgres dbname=postgres", lines)
+            self.assertEqual(lines[lines.index("--host=/run/pg sock"):][:4],
+                             ["--host=/run/pg sock", "--port=6543", "--username=postgres", "--dbname=postgres"])
             self.assertEqual([line for line in lines if line.startswith("PG")], [])
-            (data / "postmaster.pid").write_text("42\n", encoding="utf-8")
-            stopped = subprocess.run(["sh", "-c", snippet, "sh"], env=env, capture_output=True, text=True, timeout=30)
-            self.assertNotEqual(stopped.returncode, 0)
-            self.assertEqual(stopped.stdout, "")
+            for pid in ("42\n", "42\n/var/lib/x\n1\n65x3\n/run/pg sock\n", "42\n/var/lib/x\n1\n6543\nrelative\n"):
+                with self.subTest(pid=pid):
+                    (data / "postmaster.pid").write_text(pid, encoding="utf-8")
+                    stopped = subprocess.run(["sh", "-c", snippet, "sh"], env=env, capture_output=True, text=True,
+                                             timeout=30)
+                    self.assertNotEqual(stopped.returncode, 0)
+                    self.assertEqual(stopped.stdout, "")
 
     def test_the_secret_paths_come_from_the_compose_configuration(self) -> None:
         config = {"secrets": {"prks_db_password": {"file": "/srv/a"}, "prks_database_url": {"file": "/srv/b"}}}
@@ -143,6 +149,8 @@ class RotateHelperTests(unittest.TestCase):
 # A stand-in for `docker`: answers `compose config` with the given secret files,
 # runs the image's Python locally (except `check`, answered by FAKE_CHECK, or
 # FAKE_CHECK_<SERVICE> for one service) and answers the db service's psql.
+# `docker run` (no service) logs as the service "isolated", and a service
+# reads its URL file from FAKE_URL_FILE_<SERVICE>.
 # Every call is logged to FAKE_LOG. The password transaction exits with
 # FAKE_ALTER_EXIT; when it succeeds, pg_authid answers the verifier it sent,
 # unless FAKE_VERIFIER_FAIL makes that read fail. FAKE_PGHOSTADDR_<SERVICE>
@@ -150,7 +158,7 @@ class RotateHelperTests(unittest.TestCase):
 FAKE_DOCKER = """#!/usr/bin/env bash
 for arg; do
   case "$arg" in
-    config) printf '%s' "$FAKE_CONFIG"; exit 0 ;;
+    config) [[ " $* " == *" --images "* ]] && { echo isolated; exit 0; }; printf '%s' "$FAKE_CONFIG"; exit 0 ;;
     up) echo "up $*" >> "$FAKE_LOG"; exit "${FAKE_UP_EXIT:-0}" ;;
     run)
       while [[ "$1" != -I ]]; do service="$1"; shift; done
@@ -158,6 +166,8 @@ for arg; do
       echo "run $service $2" >> "$FAKE_LOG"
       hostaddr="FAKE_PGHOSTADDR_${service^^}"
       [[ -n "${!hostaddr:-}" ]] && export PGHOSTADDR="${!hostaddr}"
+      url_file="FAKE_URL_FILE_${service^^}"
+      export PRKS_DATABASE_URL_FILE="${!url_file:-}"
       if [[ "$2" == check ]]; then
         cat >/dev/null
         answer="FAKE_CHECK_${service^^}"
@@ -232,11 +242,26 @@ class RotateRunTests(unittest.TestCase):
         config = {"secrets": {
             "prks_db_password": {"file": str(self.password)}, "prks_database_url": {"file": str(self.url)},
             "prks_db_owner_password": {"file": str(self.owner_password)},
-            "prks_owner_database_url": {"file": str(self.owner_url)}}}
+            "prks_owner_database_url": {"file": str(self.owner_url)}},
+            "services": {
+                "web": self.consumer("prks_database_url"), "worker": self.consumer("prks_database_url"),
+                "migrate": self.consumer("prks_owner_database_url")}}
         self.env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_CONFIG": json.dumps(config),
                     "FAKE_PYTHON": sys.executable, "FAKE_LOG": str(self.log), "FAKE_CHECK": "prks",
                     "FAKE_EXPIRED": "f", "FAKE_CONNECTABLE": "t", "FAKE_ITERATIONS": "4096",
-                    "FAKE_STORED": stored_verifier("old"), "FAKE_ALTER_EXIT": "2", "FAKE_SYNC_FAIL": ""}
+                    "FAKE_STORED": stored_verifier("old"), "FAKE_ALTER_EXIT": "2", "FAKE_SYNC_FAIL": "",
+                    "FAKE_URL_FILE_WEB": str(self.url), "FAKE_URL_FILE_WORKER": str(self.url),
+                    "FAKE_URL_FILE_MIGRATE": str(self.owner_url)}
+
+    @staticmethod
+    def consumer(secret: str) -> dict[str, object]:
+        return {"secrets": [{"source": secret, "target": f"/run/secrets/{secret}"}],
+                "environment": {"PRKS_DATABASE_URL_FILE": f"/run/secrets/{secret}", "PRKS_STORAGE": "/data"}}
+
+    def configure(self, change: Callable[[dict[str, Any]], None]) -> None:
+        config = json.loads(self.env["FAKE_CONFIG"])
+        change(config)
+        self.env["FAKE_CONFIG"] = json.dumps(config)
 
     def rotate(self, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(["bash", str(SCRIPT), *(args or ("prks",))], env=self.env, capture_output=True,
@@ -494,6 +519,79 @@ class RotateRunTests(unittest.TestCase):
         self.assertEqual(self.password.read_text(encoding="utf-8"), "old\n")
         self.assertIn("db_password.new", self.secrets())
 
+    def runs(self) -> list[str]:
+        return [line for line in self.log.read_text(encoding="utf-8").splitlines() if line.startswith("run ")]
+
+    def test_a_service_that_reads_another_url_secret_changes_nothing(self) -> None:
+        def worker_reads_the_owner_url(config: dict[str, Any]) -> None:
+            config["services"]["worker"] = self.consumer("prks_owner_database_url")
+        self.configure(worker_reads_the_owner_url)
+        done = self.rotate()
+        self.assert_nothing_changed(done)
+        self.assertIn("The worker service does not read its database URL from the secret prks_database_url", done.stderr)
+
+    def test_a_service_with_an_inline_url_or_another_target_changes_nothing(self) -> None:
+        def inline(config: dict[str, Any]) -> None:
+            config["services"]["worker"]["environment"]["PRKS_DATABASE_URL"] = "postgresql://prks:x@db/prks"
+
+        def target(config: dict[str, Any]) -> None:
+            config["services"]["worker"]["environment"]["PRKS_DATABASE_URL_FILE"] = "/run/secrets/other"
+
+        for change in (inline, target):
+            with self.subTest(change=change.__name__):
+                self.setUp()
+                self.configure(change)
+                self.assert_nothing_changed(self.rotate())
+
+    def test_a_service_that_reads_another_file_changes_nothing(self) -> None:
+        other = Path(tempfile.mkdtemp(prefix="prks-worker-"), "worker_url")
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(other.parent)], check=True)
+        other.write_text("postgresql://prks:other@db:5432/prks\n", encoding="utf-8")
+        self.env["FAKE_URL_FILE_WORKER"] = str(other)
+        done = self.rotate()
+        self.assert_nothing_changed(done)
+        self.assertIn("reads another database URL than the rotated secret file", done.stderr)
+
+    def test_a_service_that_does_not_start_with_the_installed_url_is_not_recreated(self) -> None:
+        copy = Path(tempfile.mkdtemp(prefix="prks-worker-"), "worker_url")
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(copy.parent)], check=True)
+        copy.write_text(self.url.read_text(encoding="utf-8"), encoding="utf-8")
+        self.env["FAKE_URL_FILE_WORKER"] = str(copy)
+        self.env["FAKE_ALTER_EXIT"] = "0"
+        done = self.rotate()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("The worker service does not start with the installed URL file.", done.stderr)
+        self.assertIn("the services were not recreated", done.stderr)
+        self.assertNotIn("up ", self.log.read_text(encoding="utf-8"))
+        self.assertIn("db_password.new", self.secrets())
+
+    def test_no_service_container_handles_another_role_s_password(self) -> None:
+        admin = Path(tempfile.mkdtemp(prefix="prks-admin-"), "db_admin_password")
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(admin.parent)], check=True)
+        admin.write_text("old\n", encoding="utf-8")
+        self.configure(lambda config: config["secrets"].update(prks_db_admin_password={"file": str(admin)}))
+        self.env["FAKE_ALTER_EXIT"] = "0"
+        for role, check, services in (("prks", "prks", {"web", "worker"}), ("prks_owner", "prks_owner", {"migrate"}),
+                                      ("postgres", "", set())):
+            with self.subTest(role=role):
+                self.log.unlink(missing_ok=True)
+                Path(f"{self.log}.stored").unlink(missing_ok=True)
+                self.env["FAKE_CHECK"] = check
+                done = self.rotate(role)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                runs = self.runs()
+                self.assertEqual({line.split()[1] for line in runs} - {"isolated"}, services)
+                self.assertIn("run isolated verifier", runs)
+                self.assertIn("run isolated matches", runs)
+                self.assertEqual([line for line in runs if line.split()[1] != "isolated"
+                                  and line.split()[2] in ("verifier", "matches", "paths")], [])
+        text = SCRIPT.read_text(encoding="utf-8")
+        isolated = text[text.index("isolated() {"):text.index("\n}\n", text.index("isolated() {"))]
+        for flag in ("--network none", "--read-only", "--cap-drop ALL", "--log-driver none"):
+            self.assertIn(flag, isolated)
+        for flag in ("--volume", "-v ", "--mount", "--env", "-e ", "--secret"):
+            self.assertNotIn(flag, isolated)
+
     def test_paths_with_quotes_rotate_and_finish(self) -> None:
         odd = self.dir / "it's here"
         odd.mkdir()
@@ -504,6 +602,7 @@ class RotateRunTests(unittest.TestCase):
         config["secrets"]["prks_db_password"]["file"] = str(self.password)
         config["secrets"]["prks_database_url"]["file"] = str(self.url)
         self.env["FAKE_CONFIG"] = json.dumps(config)
+        self.env["FAKE_URL_FILE_WEB"] = self.env["FAKE_URL_FILE_WORKER"] = str(self.url)
         self.env["FAKE_ALTER_EXIT"] = "0"
         self.env["FAKE_SYNC_FAIL"] = "installed"
         self.rotate()

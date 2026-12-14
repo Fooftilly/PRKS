@@ -137,6 +137,8 @@ scripts/rotate-db-password prks
 The script:
 
 - reads the secret files that Compose actually mounts (`docker compose config`), so a `PRKS_DB_*_FILE` override is followed;
+- refuses, before any change, a service that does not read its URL from the rotated secret alone: its `PRKS_DATABASE_URL_FILE` must name that secret's target, it must not set `PRKS_DATABASE_URL`, and inside the service the file it reads must hold the URL being rotated. After it installs the new files, it checks each service again before it recreates it;
+- hashes and compares passwords in a container of the PRKS image with no network, mount, secret or service environment, so the owner and superuser passwords never enter the `web` or `worker` container;
 - keeps the new password out of every process argument: it goes through files and standard input, and PostgreSQL receives only its SCRAM verifier, made with the server's `scram_iterations` (1 to 10 000 000);
 - changes the password through psql inside the `db` container, connected to the server that runs there (its `postmaster.pid` gives the port and socket), with no `PG*` variable of that service;
 - rotates only the Compose `db` service: a URL file that names another server, also through a `PGHOSTADDR` or `PGSERVICE` variable of the service that uses it, is refused, and nothing changes. For a database on another host, change the password on that server and update the files by hand;

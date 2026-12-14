@@ -562,8 +562,8 @@ class SchemaFileLoadingTests(unittest.TestCase):
 
 
 # Run as a child process: records any filesystem access under the root named
-# by argv[1] (exit 3 if there was one) while it runs the module named by
-# argv[2] as ``python -m``.
+# by argv[1] (exit 3 if there was one) while it runs the migration runner, or
+# the module named by argv[2] as ``python -m``.
 _AUDITED_MIGRATE = r"""
 import os, runpy, sys
 root = os.path.realpath(sys.argv[1])
@@ -584,7 +584,12 @@ sys.addaudithook(hook)
 module = sys.argv[2]
 sys.argv = [module]
 try:
-    runpy.run_module(module, run_name="__main__", alter_sys=True)
+    if module == "migrate":
+        from backend.db.config import load_database_config
+        from backend.db.migrate import migrate
+        print(*migrate(load_database_config(role="web").conninfo).applied, sep="\n")
+    else:
+        runpy.run_module(module, run_name="__main__", alter_sys=True)
 except SystemExit as exc:
     code = exc.code
 else:
@@ -600,7 +605,7 @@ class RunnerNeverTouchesTheDataRootTests(EmptyDatabaseTestCase):
     """§11.1, #624 post-merge correction: root claim and bump belong to L-ID-1."""
 
     def run_migrate(
-        self, root: str, module: str = "backend.db.migrate", **extra_env: str
+        self, root: str, module: str = "migrate", **extra_env: str
     ) -> subprocess.CompletedProcess[str]:
         env = {
             key: value
@@ -629,7 +634,7 @@ class RunnerNeverTouchesTheDataRootTests(EmptyDatabaseTestCase):
         root = os.path.join(parent, "absent")
         done = self.run_migrate(root)
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("applied 040_sync.sql", done.stdout)
+        self.assertIn("040_sync.sql", done.stdout.splitlines())
         self.assertFalse(os.path.exists(root))
         self.assertEqual(os.listdir(parent), [])
 
