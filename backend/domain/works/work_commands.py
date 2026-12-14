@@ -53,7 +53,8 @@ def catalog(db: Database, ctx: RequestContext) -> List[dict]:
 def browse_catalog(db: Database, ctx: RequestContext) -> List[dict]:
     """``GET /api/works?projection=browse``: the compact browse rows, by title."""
     cores = library_query(db, ctx, queries.works_by_title)
-    return [projection.work_browse(core) for core in cores]
+    # Pending folder filings use these rows for local publisher searches.
+    return [projection.work_browse(core, extra=("publisher",)) for core in cores]
 
 
 def recent_browse(db: Database, ctx: RequestContext, limit: int = RECENT_LIMIT) -> List[dict]:

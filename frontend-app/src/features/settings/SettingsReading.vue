@@ -28,45 +28,35 @@ function toggleRememberPage(): void {
 <template>
   <h4 class="prks-settings-panel__title">{{ t('settings.reading.title') }}</h4>
   <p class="prks-settings-hint">{{ t('settings.reading.storedHere') }}</p>
-  <div class="prks-setting-row">
-    <div class="prks-setting-row__text">
-      <span id="prks-lbl-force-mobile" class="prks-setting-row__label">{{ t('settings.reading.forceMobile') }}</span>
-      <p id="prks-hint-force-mobile" class="prks-settings-hint prks-setting-row__hint">{{ t('settings.reading.forceMobileHint') }}</p>
-    </div>
-    <SettingsSwitch
-      id="prks-setting-force-mobile"
-      :on="forceMobile"
-      labelled-by="prks-lbl-force-mobile"
-      described-by="prks-hint-force-mobile"
-      @click="toggleForceMobile"
-    />
-  </div>
-  <div class="prks-setting-row">
-    <div class="prks-setting-row__text">
-      <span id="prks-lbl-mobile-work-notes" class="prks-setting-row__label">{{ t('settings.reading.notesBeside') }}</span>
-      <I18nText id="prks-hint-mobile-work-notes" tag="p" class="prks-settings-hint prks-setting-row__hint" keypath="settings.reading.notesBesideHint">
-        <template #setting><strong>{{ t('settings.reading.forceMobile') }}</strong></template>
-      </I18nText>
-    </div>
-    <SettingsSwitch
-      id="prks-setting-mobile-work-notes-right"
-      :on="notesBeside"
-      labelled-by="prks-lbl-mobile-work-notes"
-      described-by="prks-hint-mobile-work-notes"
-      @click="toggleNotesBeside"
-    />
-  </div>
-  <div class="prks-setting-row">
-    <div class="prks-setting-row__text">
-      <span id="prks-lbl-pdf-remember" class="prks-setting-row__label">{{ t('settings.reading.rememberPage') }}</span>
-      <p id="prks-hint-pdf-remember-page" class="prks-settings-hint prks-setting-row__hint">{{ t('settings.reading.rememberPageHint') }}</p>
-    </div>
-    <SettingsSwitch
-      id="prks-setting-pdf-remember-page"
-      :on="rememberPage"
-      labelled-by="prks-lbl-pdf-remember"
-      described-by="prks-hint-pdf-remember-page"
-      @click="toggleRememberPage"
-    />
-  </div>
+  <SettingsSwitch
+    id="prks-setting-force-mobile"
+    icon="smartphone"
+    :on="forceMobile"
+    :label="t('settings.reading.forceMobile')"
+    labelled-by="prks-lbl-force-mobile"
+    described-by="prks-hint-force-mobile"
+    @click="toggleForceMobile"
+  >{{ t('settings.reading.forceMobileHint') }}</SettingsSwitch>
+  <SettingsSwitch
+    id="prks-setting-mobile-work-notes-right"
+    icon="columns-2"
+    :on="notesBeside"
+    :label="t('settings.reading.notesBeside')"
+    labelled-by="prks-lbl-mobile-work-notes"
+    described-by="prks-hint-mobile-work-notes"
+    @click="toggleNotesBeside"
+  >
+    <I18nText keypath="settings.reading.notesBesideHint">
+      <template #setting><strong>{{ t('settings.reading.forceMobile') }}</strong></template>
+    </I18nText>
+  </SettingsSwitch>
+  <SettingsSwitch
+    id="prks-setting-pdf-remember-page"
+    icon="bookmark"
+    :on="rememberPage"
+    :label="t('settings.reading.rememberPage')"
+    labelled-by="prks-lbl-pdf-remember"
+    described-by="prks-hint-pdf-remember-page"
+    @click="toggleRememberPage"
+  >{{ t('settings.reading.rememberPageHint') }}</SettingsSwitch>
 </template>

@@ -215,7 +215,10 @@ class FrontendWorkCardTests(unittest.TestCase):
             _PROJECT_DIR, "frontend-app", "src", "features", "folder-library", "FolderTree.vue"))
         self.assertIn("No folders yet.", src)
         self.assertIn("data-prks-create-folder-query", src)
-        self.assertIn("New folder", src)
+        self.assertIn("New File", src)
+        route = _read(os.path.join(
+            _PROJECT_DIR, "frontend-app", "src", "features", "folder-library", "FolderLibraryRoute.vue"))
+        self.assertIn("New folder", route)
         self.assertNotIn("function prksFolderLibraryTreeInnerHtml", _read(_FOLDERS))
 
     def test_empty_recently_added_exposes_new_file_action(self):

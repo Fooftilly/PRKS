@@ -1,11 +1,12 @@
 """Shared modal lifecycle: Escape, unsaved confirmation, focus, New Person reset."""
 from __future__ import annotations
 
+import json
 import os
 import unittest
 from urllib.parse import urlparse
 
-from tests.e2e.fixtures import PERSON_DISPLAY, seed_library
+from tests.e2e.fixtures import PERSON_DISPLAY, seed_library, seed_person_profile_draft_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.test_app import _open_details_drawer_if_tiled, _open_work_from_home
 
@@ -133,6 +134,25 @@ class ModalLifecycleTests(unittest.TestCase):
 
         self._open_menu_action(page, "new-folder")
         _wait_baseline(page, "folder-modal")
+        # The shared creation controls keep their target size on desktop too.
+        for selector in ("#folder-modal .close-btn", "#save-folder-btn"):
+            size = page.locator(selector).evaluate("el => Math.min(el.offsetWidth, el.offsetHeight)")
+            self.assertGreaterEqual(size, 44, selector)
+        page.locator("#folder-description").press("Tab")
+        # Leave room for the complete focus outline, including below the last control.
+        self.assertTrue(page.locator("#save-folder-btn").evaluate("""button => {
+            const style = getComputedStyle(button);
+            if (!button.matches(':focus-visible') || !parseFloat(style.outlineWidth)) return false;
+            const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+            const box = button.getBoundingClientRect();
+            for (let p = button.parentElement; p; p = p.parentElement) {
+                const bounds = p.getBoundingClientRect();
+                const clip = getComputedStyle(p);
+                if (clip.overflowX !== 'visible' && box.left - ring < bounds.left) return false;
+                if (clip.overflowY !== 'visible' && box.bottom + ring > bounds.bottom) return false;
+            }
+            return true;
+        }"""), "The focused Create action must fit inside the dialog")
         page.keyboard.press("Escape")
         page.locator("#folder-modal").wait_for(state="hidden")
         self._assert_focus(
@@ -158,6 +178,145 @@ class ModalLifecycleTests(unittest.TestCase):
             }""",
             "Escape should return focus to New Person",
         )
+
+    def test_creation_dialogs_reopen_at_first_field_in_landscape(self):
+        page = self._start()
+        page.set_viewport_size({"width": 670, "height": 312})
+        for modal_id, first_field in (
+            ("folder-modal", "folder-title"),
+            ("group-modal", "group-name"),
+            ("playlist-modal", "playlist-title"),
+            ("person-modal", "person-fname"),
+        ):
+            with self.subTest(dialog=modal_id):
+                modal = page.locator("#" + modal_id)
+                scrollport = modal.locator(".modal-body") if modal_id == "person-modal" else modal
+                page.evaluate("id => { window.openModal(id); }", modal_id)
+                _wait_baseline(page, modal_id)
+                scrollport.evaluate("el => { el.scrollTop = el.scrollHeight; }")
+                self.assertGreater(scrollport.evaluate("el => el.scrollTop"), 0)
+                page.keyboard.press("Escape")
+                modal.wait_for(state="hidden")
+
+                page.evaluate("id => { window.openModal(id); }", modal_id)
+                _wait_baseline(page, modal_id)
+                self.assertTrue(scrollport.evaluate("""(el, id) => {
+                    const input = document.getElementById(id);
+                    const field = input.getBoundingClientRect();
+                    const top = el.getBoundingClientRect().top + el.clientTop;
+                    return el.scrollTop === 0 && input.matches(':focus')
+                        && field.top >= top && field.bottom <= top + el.clientHeight;
+                }""", first_field), "The first field should be focused and fully visible on reopen")
+                page.keyboard.press("Escape")
+                modal.wait_for(state="hidden")
+
+    def test_profile_template_opens_on_json_and_keeps_edits_through_the_guide(self):
+        server = AppServer(seed_fn=seed_person_profile_draft_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin)
+        self.addCleanup(context.close)
+        self.addCleanup(collector.assert_clean)
+        page.wait_for_selector(".prks-folder-library__tabs")
+        page.evaluate("id => { void prksNavigate('#/people/' + id); }", server.ids["person_a"])
+        page.locator(".person-profile__summary").first.wait_for()
+        page.set_viewport_size({"width": 320, "height": 720})
+
+        def assert_editor_ready():
+            field = page.locator("#pd-first-name")
+            field.wait_for()
+            self.assertFalse(page.evaluate("document.body.classList.contains('prks-right-panel-open')"))
+            page.wait_for_function("""() => {
+                const el = document.getElementById('pd-first-name');
+                if (!el || document.activeElement !== el) return false;
+                const box = el.getBoundingClientRect();
+                return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === el;
+            }""")
+
+        details = page.locator("#prks-mobile-details-btn")
+        panel = page.locator(".person-sidebar-summary")
+        details.click()
+        panel.get_by_role("button", name="Edit profile").press("Enter")
+        assert_editor_ready()
+        page.locator(".person-panel-edit").get_by_role("button", name="Cancel").click()
+        details.click()
+        self.assertFalse(panel.locator("details").evaluate("el => el.open"))
+        summary = panel.locator("summary")
+        summary.press("Enter")
+        delete = panel.get_by_role("button", name="Delete person")
+        self.assertTrue(delete.is_enabled())
+        delete.press("Escape")
+        self.assertFalse(panel.locator("details").evaluate("el => el.open"))
+        self.assertTrue(summary.evaluate("el => el.matches(':focus')"))
+        self.assertTrue(page.evaluate("document.body.classList.contains('prks-right-panel-open')"))
+        template = panel.get_by_role("button", name="Edit using template")
+        self.assertGreaterEqual(template.evaluate("el => el.offsetHeight"), 44)
+        template.click()
+        _wait_baseline(page, "person-template-modal")
+        modal = page.locator("#person-template-modal")
+        field = modal.locator("textarea")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "person-template-json")
+        self.assertTrue(modal.evaluate("""m => {
+            const bounds = m.getBoundingClientRect();
+            return m.scrollWidth <= m.clientWidth && [...m.querySelectorAll('textarea, button')].every(el => {
+                const box = el.getBoundingClientRect();
+                return el.offsetHeight >= 44 && box.top >= bounds.top && box.bottom <= bounds.bottom;
+            });
+        }"""))
+        modal.get_by_role("radio", name="Field guide").click()
+        page.keyboard.press("Escape")
+        modal.wait_for(state="hidden")
+        template.click()
+        _wait_baseline(page, "person-template-modal")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "person-template-json")
+        draft = json.loads(field.input_value())
+        draft["first_name"] = "Revised"
+        field.fill(json.dumps(draft))
+        modal.get_by_role("radio", name="Field guide").click()
+        guide = modal.get_by_role("region", name="Field guide")
+        self.assertTrue(guide.evaluate("el => el.scrollWidth <= el.clientWidth && el.scrollHeight > el.clientHeight"))
+        page.keyboard.press("ArrowLeft")
+        field.wait_for()
+        self.assertEqual(json.loads(field.input_value()), draft)
+        modal.get_by_role("button", name="Apply template").press("Enter")
+        modal.wait_for(state="hidden")
+        assert_editor_ready()
+        self.assertEqual(page.locator("#pd-first-name").input_value(), "Revised")
+
+    def test_link_person_starts_in_file_and_keeps_credit_with_the_selected_person(self):
+        server = AppServer(seed_fn=seed_person_profile_draft_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin)
+        self.addCleanup(context.close)
+        self.addCleanup(collector.assert_clean)
+        page.wait_for_selector("#sidebar")
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.evaluate("id => { window.openModal('role-modal', { personId: id }); }", server.ids["person_a"])
+        _wait_baseline(page, "role-modal")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "role-work-search")
+        self.assertFalse(page.locator("#role-work-results").is_visible())
+        page.locator("#role-work-search").click()
+        page.locator("#role-work-results .result-item", has_text=server.ids["work_a_title"]).first.wait_for()
+        page.keyboard.press("Escape")
+        page.locator("#role-work-results").wait_for(state="hidden")
+        self.assertTrue(_modal_open(page, "role-modal"))
+        roles = page.locator('#role-modal [role="radio"]')
+        self.assertEqual(roles.count(), 8)
+        self.assertTrue(roles.evaluate_all("""buttons => buttons.every(b =>
+            b.offsetHeight >= 44 && b.scrollWidth <= b.clientWidth + 1
+        )"""))
+        credit = page.locator("#role-link-credit-input")
+        self.assertFalse(credit.is_visible())
+        page.locator('#role-link-credit-aliases [data-alias="A. Alpha"]').click()
+        self.assertTrue(credit.is_visible())
+        self.assertEqual(credit.input_value(), "A. Alpha")
+        page.locator("#role-person-search").fill("Bea")
+        self.assertFalse(page.locator("#role-link-credit-wrap").is_visible())
+        page.locator("#role-person-results .result-item--person-pick").first.click()
+        page.locator('label[for="role-link-credit-enable"]').click()
+        self.assertTrue(credit.is_visible())
+        self.assertEqual(credit.input_value(), "")
 
     def test_dirty_escape_confirms_and_does_not_fall_through(self):
         page = self._start()

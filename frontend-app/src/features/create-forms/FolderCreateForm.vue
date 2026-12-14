@@ -9,7 +9,7 @@ import { finishFolderCreate, type FolderDraft, type PendingAttach } from './fold
 import { folderTitleConflicts, type FolderTitleRow } from './folder-rules'
 import { createFolderSaveGate } from './folder-save'
 import { serverRuleRefusal } from './server-rules'
-import { bindComboboxKeys, createSubmitKeyHandler, focusField, markComboboxRendered } from './keyboard'
+import { bindComboboxKeys, createSubmitKeyHandler, focusField, focusInitialField, markComboboxRendered } from './keyboard'
 
 interface FolderWindow {
   fetchFolders?: () => Promise<FolderTitleRow[] | null>
@@ -210,7 +210,7 @@ function onSave(): void {
 const onKeydown = createSubmitKeyHandler(['folder-title'], onSave)
 
 function focusInitial(): void {
-  focusField('folder-title')
+  focusInitialField('folder-title')
 }
 
 /** A closed dialog drops its draft, so the next New Folder starts blank (#373). */
@@ -271,7 +271,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="form-pane" @keydown="onKeydown">
-    <p class="modal-helper">{{ t('createForms.folder.intro') }}</p>
     <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.title')" for-id="folder-title" :error="folderError">
       <input
         id="folder-title"

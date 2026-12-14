@@ -22,6 +22,7 @@ _RETAINED_FLAGS = (
     "samePlaylistsWorkspace",
     "samePeopleWorkspace",
     "samePersonGroupsWorkspace",
+    "sameSearchWorkspace",
     "sameFolderWorkspace",
 )
 

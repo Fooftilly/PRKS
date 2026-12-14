@@ -1,8 +1,9 @@
+import '../../../../frontend/js/research-links.js'
+import { filterNames } from '../name-filter'
 import { describe, expect, it } from 'vitest'
 import {
   acceptTagRows,
   buildTagsProjection,
-  filterMergeCandidates,
   safeTagCssColor,
   tagCloudScale,
   tagSearchHash,
@@ -46,9 +47,9 @@ describe('Tags projection', () => {
     ])
     expect(rows[0]?.searchHash).toBe('#/search?tag=Alpha')
     expect(rows[0]?.encodedName).toBe('Alpha')
-    expect(filterMergeCandidates(rows, '1', '').map((row) => row.id)).toEqual(['2', '3'])
-    expect(filterMergeCandidates(rows, '1', 'ALP').map((row) => row.id)).toEqual(['3'])
-    expect(filterMergeCandidates(rows, '1', 'nope')).toEqual([])
+    expect(filterNames(rows, '', '1').matches.map(({ row }) => row.id)).toEqual(['2', '3'])
+    expect(filterNames(rows, 'ALP', '1').matches.map(({ row }) => row.id)).toEqual(['3'])
+    expect(filterNames(rows, 'nope', '1').matches).toEqual([])
   })
 
   it('reopens the alias dialog only for a tag that is still in the list', () => {

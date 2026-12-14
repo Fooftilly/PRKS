@@ -120,7 +120,7 @@ type Observed = { shown: Draft; server: Draft; status: string; error: boolean }
 const STATUS_CLAIMS: Record<string, { claim: string; holds: (o: Observed, w: World) => boolean }> = {
   '': { claim: 'nothing to save', holds: (_o, w) => !dirty(w) },
   'Saving…': { claim: 'a save is in flight', holds: (_o, w) => w.submitted !== null },
-  'Unsaved changes. Save the draft before importing.': { claim: 'the shown draft is not saved', holds: (_o, w) => dirty(w) },
+  'Unsaved changes.': { claim: 'the shown draft is not saved', holds: (_o, w) => dirty(w) },
   // The card cannot see a later save from elsewhere; it claims its own save's answer.
   'Draft saved.': { claim: 'this card\'s last save stored the shown draft', holds: (o, w) => w.saved !== null && same(o.shown, w.saved) },
 }
@@ -158,12 +158,12 @@ const EXITS: Record<string, Exit> = {
       : o.prompts === 0 && o.answer === null && same(o.draft, w.typed),
   },
   import: {
-    rule: 'Import is unavailable while the draft is unsaved or saving',
+    rule: 'Import must save a dirty card first and stay unavailable while saving',
     probe: async () => {
-      const disabled = card().querySelector<HTMLButtonElement>('[data-processing-import]')!.disabled
-      return { prompts: 0, answer: disabled ? 'unavailable' : null, draft: shown() }
+      const button = card().querySelector<HTMLButtonElement>('[data-processing-import]')!
+      return { prompts: 0, answer: button.disabled ? 'unavailable' : button.textContent?.trim() ?? '', draft: shown() }
     },
-    accepts: (o, w) => (o.answer === 'unavailable') === (dirty(w) || w.submitted !== null),
+    accepts: (o, w) => o.answer === (w.submitted !== null ? 'unavailable' : dirty(w) ? 'Save and import' : 'Import'),
   },
 }
 

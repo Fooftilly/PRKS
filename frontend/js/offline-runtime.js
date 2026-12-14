@@ -1343,13 +1343,13 @@
         ];
 
         /* Some synchronized fields also live in a cached LIST. `publisher` is
-         * carried by `recently-added:index` because that tab filters locally
-         * over it, so an acknowledgement has to land there too -- otherwise the
+         * searched in Recently Added and in files moved into a folder offline.
+         * An acknowledgement has to land in both catalogs, otherwise the
          * pending overlay disappears on retirement and the row reverts to a
          * value the server no longer holds.
          *
          * The row is PATCHED rather than the whole list invalidated: dropping
-         * the snapshot would cost Recently Added its offline availability for a
+         * the snapshot would cost the catalog its offline availability for a
          * change we already know the exact shape of.
          */
         /** @type {Readonly<Record<string, string>>} */

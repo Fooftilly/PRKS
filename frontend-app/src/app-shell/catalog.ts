@@ -1,5 +1,5 @@
 import { PEOPLE_ROLES, type PeopleRole } from '../domain/people-roles'
-import { WORK_STATUSES, isWorkStatus, type WorkStatus } from '../domain/work-status'
+import { isWorkStatus, progressNavigationOrder } from '../domain/work-status'
 import { workStatusLabel } from '../domain/labels'
 import { t } from '../i18n'
 import { progressCanonicalHash } from '../routing/route-model'
@@ -12,17 +12,6 @@ export interface NavLinkItem extends NavTarget {
   icon: string
   /** People role vocabulary. The icon registry owns the glyph. */
   role?: string
-}
-
-/**
- * Sidebar lists the domain statuses with the last two swapped.
- * `WORK_STATUSES` ends Completed, Paused; the sidebar lists Paused, then Completed.
- */
-function sidebarProgressOrder(): readonly WorkStatus[] {
-  const earlier = WORK_STATUSES.slice(0, -2)
-  const beforeLast = WORK_STATUSES[WORK_STATUSES.length - 2]
-  const last = WORK_STATUSES[WORK_STATUSES.length - 1]
-  return [...earlier, last, beforeLast]
 }
 
 const PEOPLE_SHORTCUT_LABEL: Record<PeopleRole, PlainMessageKey> = {
@@ -77,7 +66,7 @@ export function peopleRoleLinks(): NavLinkItem[] {
 }
 
 export function progressLinks(): NavLinkItem[] {
-  return sidebarProgressOrder().map((status) => ({
+  return progressNavigationOrder().map((status) => ({
     href: progressCanonicalHash(status),
     labelKey: null,
     icon: '',

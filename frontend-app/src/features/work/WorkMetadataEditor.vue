@@ -558,7 +558,7 @@ watch(() => props.draft.doc_type, () => {
 
     <div class="prks-form-actions prks-form-actions--split form-actions work-meta-editor__sticky-actions">
       <PrksButton @click="closeEditor">{{ t('common.action.close') }}</PrksButton>
-      <PrksButton id="save-work-metadata-btn" variant="primary" :disabled="editsSaveDisabled" @click="saveEdits">{{ t('work.meta.save') }}</PrksButton>
+      <PrksButton icon="check" id="save-work-metadata-btn" variant="primary" :disabled="editsSaveDisabled" @click="saveEdits">{{ t('work.meta.save') }}</PrksButton>
     </div>
   </div>
 </template>

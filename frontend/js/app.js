@@ -1844,7 +1844,8 @@ function prksIsBrowseCardRowShape(row) {
 function prksIsWorksBrowseRowShape(row) {
     if (!prksIsBrowseCardRowShape(row)) return false;
     if (!Object.prototype.hasOwnProperty.call(row, 'abstract_excerpt')) return false;
-    return typeof row.abstract_excerpt === 'string';
+    // Pending folder filings search publisher. Older snapshots predate this field.
+    return typeof row.abstract_excerpt === 'string' && prksIsOptionalString(row.publisher);
 }
 
 function prksIsWorksBrowseIndexShape(value) {
@@ -2082,8 +2083,8 @@ function prksIsFoldersIndexShape(value) {
 function prksIsWorkCardRowShape(row) {
     if (!prksHasUsableRowId(row)) return false;
     return prksIsOptionalString(row.title) && prksIsOptionalString(row.year) &&
-        prksIsOptionalString(row.published_date) && prksIsOptionalString(row.status) &&
-        prksIsOptionalString(row.doc_type) && prksIsOptionalString(row.file_path) &&
+        prksIsOptionalString(row.published_date) && prksIsOptionalString(row.publisher) &&
+        prksIsOptionalString(row.status) && prksIsOptionalString(row.doc_type) && prksIsOptionalString(row.file_path) &&
         prksIsOptionalString(row.author_text) && prksIsOptionalString(row.linked_authors) &&
         prksIsOptionalString(row.primary_author) && prksIsOptionalString(row.primary_editor) &&
         prksIsOptionalString(row.thumb_url) &&
@@ -2437,6 +2438,7 @@ const PRKS_RETAINED_VUE_ROUTE_FEATURES = new Set([
     'person',
     'person-groups',
     'person-group-detail',
+    'search',
 ]);
 
 /**
@@ -2948,6 +2950,18 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
     if (samePersonGroupsWorkspace) {
         ctx.__prksRetainPersonGroupsSurface = true;
     }
+    // Keep the draft only for a background refresh of this pane's current
+    // search. Navigation and offline fallback still tear down the old form.
+    const searchOffline = route.name === 'search' &&
+        typeof prksOfflineRuntimeState === 'function' && prksOfflineRuntimeState() !== 'online';
+    const sameSearchWorkspace = !!(
+        internalRefresh && route.name === 'search' && !searchOffline &&
+        ctx.route && ctx.route.canonicalHash === route.canonicalHash &&
+        contentDiv.querySelector('[data-prks-search-view]')
+    );
+    if (sameSearchWorkspace) {
+        ctx.__prksRetainSearchSurface = true;
+    }
     /* Folder→Folder keeps the Vue hierarchy shell. Detect before beginRoute so
      * the retain-aware cleanup sees the flag. The live shell, not lastResolvedRoute,
      * is the signal: beginRoute clears that record. */
@@ -2959,6 +2973,9 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
         ctx.__prksRetainFolderDetailSurface = true;
     }
     const generation = ctx.beginRoute(route);
+    if (sameSearchWorkspace) {
+        ctx.__prksRetainSearchSurface = false;
+    }
     if (sameConceptsWorkspace) {
         ctx.__prksRetainConceptsSurface = false;
     }
@@ -3047,6 +3064,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
         !samePlaylistsWorkspace &&
         !samePeopleWorkspace &&
         !samePersonGroupsWorkspace &&
+        !sameSearchWorkspace &&
         typeof window.prksReleaseLazyWorkThumbs === 'function'
     ) {
         window.prksReleaseLazyWorkThumbs(contentDiv);
@@ -3060,7 +3078,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
     if (typeof window.prksReleaseWorkThumbPreview === 'function') {
         window.prksReleaseWorkThumbPreview(contentDiv);
     }
-    if (!sameFolderWorkspace && !sameConceptsWorkspace && !sameFolderLibraryWorkspace && !samePositionsWorkspace && !sameArgumentsWorkspace && !samePlaylistsWorkspace && !samePeopleWorkspace && !samePersonGroupsWorkspace) {
+    if (!sameFolderWorkspace && !sameConceptsWorkspace && !sameFolderLibraryWorkspace && !samePositionsWorkspace && !sameArgumentsWorkspace && !samePlaylistsWorkspace && !samePeopleWorkspace && !samePersonGroupsWorkspace && !sameSearchWorkspace) {
         // One route-surface session per owner, so one dismiss covers every
         // route feature this context painted.
         if (typeof window.prksVueDismissRoute === 'function') {
@@ -3076,8 +3094,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
         if (typeof prksSetFolderPendingOwnerInert === 'function') {
             prksSetFolderPendingOwnerInert(ctx, contentDiv, true);
         }
-    } else if (sameFolderLibraryWorkspace || sameConceptsWorkspace || samePositionsWorkspace || sameArgumentsWorkspace || samePlaylistsWorkspace || samePeopleWorkspace || samePersonGroupsWorkspace) {
-        // Folder Library / Concepts / Positions / Arguments / Playlists / People / Groups in-place refresh: keep the Vue host; mark busy until paint.
+    } else if (sameFolderLibraryWorkspace || sameConceptsWorkspace || samePositionsWorkspace || sameArgumentsWorkspace || samePlaylistsWorkspace || samePeopleWorkspace || samePersonGroupsWorkspace || sameSearchWorkspace) {
+        // In-place refresh: keep the Vue host and mark busy until paint.
         contentDiv.setAttribute('aria-busy', 'true');
     }
 
@@ -3742,8 +3760,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 break;
             }
             case 'search': {
-                if (typeof prksOfflineRuntimeState === 'function' &&
-                    prksOfflineRuntimeState() !== 'online') {
+                if (searchOffline) {
                     prksOfflineRenderUnavailable(
                         contentDiv,
                         'Search requires a connection');
@@ -3768,6 +3785,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     publisher,
                     resultCount: Array.isArray(rows) ? rows.length : 0,
                 });
+                titleOpts = { skipPageEnter: sameSearchWorkspace };
                 prksPresentVueRoute(ctx, contentDiv, 'search', {
                     request: { q: query, tag, author, publisher, any },
                     canonicalHash: route.canonicalHash,
@@ -4887,6 +4905,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             samePlaylistsWorkspace ||
             samePeopleWorkspace ||
             samePersonGroupsWorkspace ||
+            sameSearchWorkspace ||
             sameFolderWorkspace;
         if (retainedRouteSurface && typeof window.prksVueDismissRoute === 'function') {
             window.prksVueDismissRoute(ctx);

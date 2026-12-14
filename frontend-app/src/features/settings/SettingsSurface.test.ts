@@ -2,6 +2,7 @@ import { nextTick } from 'vue'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { i18nRuntime } from '../../i18n'
 import { createPrksQueryClient } from '../../query/client'
 import { resetPerformanceDiagnosticsActivationForTests } from '../performance-diagnostics/activation'
 import { SETTINGS_NARROW_MEDIA_QUERY } from './categories'
@@ -102,6 +103,170 @@ describe('Settings navigation', () => {
 })
 
 describe('Settings surface', () => {
+  it('focuses the signed-in sessions field after its own delayed query', async () => {
+    installMatchMedia(false)
+    let finish!: (response: Response) => void
+    const sessions = new Promise<Response>((resolve) => { finish = resolve })
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).endsWith('/api/session')) return Response.json({ auth_mode: 'session' })
+      if (String(url).endsWith('/api/account/sessions')) return sessions
+      throw new Error('Unexpected request')
+    }))
+    mountSurface()
+    await nextTick()
+    const search = document.querySelector<HTMLInputElement>('.prks-settings-search input')!
+    search.value = 'current password'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    const results = Array.from(document.querySelectorAll<HTMLButtonElement>('.prks-settings-results button'))
+    results.find((el) => el.textContent?.includes('Signed-in sessions'))!.click()
+    await vi.waitFor(() => expect(document.getElementById('prks-account-sign-out')).not.toBeNull())
+    expect(document.activeElement?.id).toBe('prks-settings-panel-account')
+    const time = '2026-12-01T10:00:00+00:00'
+    finish(Response.json({ sessions: [{ id: 'bbbb', created_at: time, last_used_at: time, expires_at: time, current: false }] }))
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe('prks-account-sessions-current'))
+  })
+
+  it('keeps the sessions heading but drops its password result when only this browser is signed in', async () => {
+    installMatchMedia(false)
+    const time = '2026-12-01T10:00:00+00:00'
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).endsWith('/api/session')) return Response.json({ auth_mode: 'session' })
+      if (String(url).endsWith('/api/account/sessions')) return Response.json({
+        sessions: [{ id: 'aaaa', created_at: time, last_used_at: time, expires_at: time, current: true }],
+      })
+      throw new Error('Unexpected request')
+    }))
+    mountSurface()
+    await nextTick()
+    activateSettingsCategory('account')
+    await vi.waitFor(() => expect(document.querySelector('[data-session-current="true"]')).not.toBeNull())
+    const search = document.querySelector<HTMLInputElement>('.prks-settings-search input')!
+    search.value = 'current password'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(document.querySelector('.prks-settings-results')?.textContent).not.toContain('Signed-in sessions')
+    search.value = 'signed-in sessions'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(document.querySelector('.prks-settings-results button')?.textContent).toContain('Signed-in sessions')
+  })
+
+  it('finds lazy password fields before the first Account visit', async () => {
+    installMatchMedia(false)
+    mountSurface()
+    await nextTick()
+    expect(document.getElementById('prks-account-new')).toBeNull()
+    const search = document.querySelector<HTMLInputElement>('.prks-settings-search input')!
+    search.value = 'new password'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    const match = document.querySelector<HTMLButtonElement>('.prks-settings-results button')!
+    expect(match.textContent).toContain('New password')
+    expect(settingsActiveCategory.value).toBe('general')
+    match.click()
+    await nextTick()
+    expect(settingsActiveCategory.value).toBe('account')
+  })
+
+  it.each(['Language', 'Display language', 'English'])('finds %s once and focuses the current language', async (query) => {
+    installMatchMedia(true)
+    mountSurface()
+    activateSettingsCategory('reading')
+    await nextTick()
+    const search = document.querySelector<HTMLInputElement>('.prks-settings-search input')!
+    search.value = query
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    const matches = document.querySelectorAll<HTMLButtonElement>('.prks-settings-results button')
+    expect(matches).toHaveLength(1)
+    expect(matches[0].textContent).toContain('Display language')
+    const active = document.querySelector('#prks-settings-language [aria-pressed="true"]')
+    matches[0].click()
+    await nextTick()
+    expect(settingsActiveCategory.value).toBe('general')
+    expect(document.activeElement).toBe(active)
+    expect(active?.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it.each(['system', 'en-XA'])('follows a language change from %s while the search result stays open', async (initial) => {
+    installMatchMedia(true)
+    const runtime = i18nRuntime()
+    const previous = runtime.preference
+    try {
+      runtime.setPreference(initial)
+      const wrapper = mountSurface()
+      await nextTick()
+      await wrapper.get('.prks-settings-search input').setValue('English')
+      const result = wrapper.get('.prks-settings-results button')
+      const english = wrapper.get('#prks-settings-language button[value="en"]')
+      await english.trigger('click')
+      expect(runtime.preference).toBe('en')
+      expect(english.attributes('aria-pressed')).toBe('true')
+      await result.trigger('click')
+      expect(document.activeElement).toBe(english.element)
+      expect(runtime.preference).toBe('en')
+    } finally {
+      runtime.setPreference(previous)
+    }
+  })
+
+  it('focuses the theme chosen while the search result stays open without applying it twice', async () => {
+    installMatchMedia(true)
+    const commit = vi.fn()
+    vi.stubGlobal('prksCommitTheme', commit)
+    const wrapper = mountSurface()
+    await nextTick()
+    await wrapper.get('.prks-settings-search input').setValue('Appearance')
+    const result = wrapper.get('.prks-settings-results button')
+    const dark = wrapper.get('[data-prks-theme="dark"]')
+    await dark.trigger('click')
+    await result.trigger('click')
+    expect(document.activeElement).toBe(dark.element)
+    expect(commit).toHaveBeenCalledExactlyOnceWith('dark')
+  })
+
+  it.each(['Appearance', 'theme'])('finds %s and focuses the active theme without applying it', async (query) => {
+    installMatchMedia(true)
+    vi.stubGlobal('prksReadStoredTheme', () => 'dark')
+    const commit = vi.fn()
+    vi.stubGlobal('prksCommitTheme', commit)
+    mountSurface()
+    activateSettingsCategory('reading')
+    await nextTick()
+    const search = document.querySelector<HTMLInputElement>('.prks-settings-search input')!
+    search.value = query
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    const match = document.querySelector<HTMLButtonElement>('.prks-settings-results button')!
+    expect(match.textContent).toContain('Appearance')
+    match.click()
+    await nextTick()
+    expect(settingsActiveCategory.value).toBe('general')
+    expect(document.activeElement).toBe(document.querySelector('[data-prks-theme="dark"]'))
+    expect(document.activeElement?.getAttribute('aria-pressed')).toBe('true')
+    expect(commit).not.toHaveBeenCalled()
+  })
+
+  it('finds an inactive preference without changing it or remounting the backup panel', async () => {
+    installMatchMedia(true)
+    mountSurface()
+    await nextTick()
+    const backup = document.getElementById('prks-backup-download-btn')
+    const search = document.querySelector<HTMLInputElement>('.prks-settings-search input')!
+    const toggle = document.getElementById('prks-setting-pdf-remember-page')!
+    const before = toggle.getAttribute('aria-checked')
+    search.value = 'remember'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    document.querySelector<HTMLButtonElement>('.prks-settings-results button')!.click()
+    await nextTick()
+    expect(settingsActiveCategory.value).toBe('reading')
+    expect(document.activeElement).toBe(toggle)
+    expect(toggle.getAttribute('aria-checked')).toBe(before)
+    expect(document.getElementById('prks-backup-download-btn')).toBe(backup)
+  })
+
   it('switches categories from the keyboard without removing inactive panels', async () => {
     installMatchMedia(false)
     window.prksLoadAppSettings = vi.fn(async () => ({}))
@@ -160,6 +325,28 @@ describe('Settings surface', () => {
     vi.useRealTimers()
   })
 
+  it('uses one switch for the label, description and track of a reading preference', async () => {
+    installMatchMedia(true)
+    const save = vi.fn()
+    vi.stubGlobal('prksGetMobileWorkNotesRightEnabled', () => false)
+    vi.stubGlobal('prksSetMobileWorkNotesRightEnabled', save)
+    const wrapper = mountSurface()
+    await wrapper.get('#prks-settings-tab-reading').trigger('click')
+    const control = wrapper.get('#prks-setting-mobile-work-notes-right')
+    expect(control.attributes('role')).toBe('switch')
+    expect(control.attributes('aria-checked')).toBe('false')
+    const label = control.get('#' + control.attributes('aria-labelledby'))
+    const hint = control.get('#' + control.attributes('aria-describedby'))
+    expect(label.text()).toContain('Research notes')
+    expect(hint.text()).toContain('Split-view tiles')
+    await label.trigger('click')
+    expect(control.attributes('aria-checked')).toBe('true')
+    await hint.get('strong').trigger('click')
+    expect(control.attributes('aria-checked')).toBe('false')
+    await control.get('.prks-toggle__track').trigger('click')
+    expect(save.mock.calls).toEqual([[true], [false], [true]])
+  })
+
   it('writes device toggles through the existing preference functions', async () => {
     installMatchMedia(false)
     window.prksLoadAppSettings = vi.fn(async () => ({}))
@@ -176,8 +363,8 @@ describe('Settings surface', () => {
     const setItem = vi.spyOn(Storage.prototype, 'setItem')
     mountSurface()
     await nextTick()
-    document.getElementById('prks-setting-ui-hints')?.click()
-    expect(setHints).toHaveBeenCalledWith(true)
+    document.getElementById('prks-lbl-ui-hints')?.click()
+    expect(setHints).toHaveBeenCalledExactlyOnceWith(true)
     expect(applyHints).toHaveBeenCalled()
     expect(closeHints).toHaveBeenCalled()
     document.getElementById('prks-settings-tab-reading')?.click()
@@ -212,6 +399,10 @@ describe('Settings surface', () => {
     await nextTick()
     expect(first?.getAttribute('aria-checked')).toBe('false')
     expect(summary?.textContent).toBe('1 of 2 fields included')
+    document.getElementById('prks-lbl-bibtex-export-author')?.click()
+    await nextTick()
+    expect(first?.getAttribute('aria-checked')).toBe('true')
+    expect(summary?.textContent).toBe('2 of 2 fields included')
   })
 
   it('does not restore a backup until the separate confirmation is submitted', async () => {

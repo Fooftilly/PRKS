@@ -20,6 +20,7 @@ afterEach(() => {
   delete window.prksScheduleFolderLibraryGlance
   delete window.prksBindFolderOfflineState
   delete window.prksOfflineRecentlyAddedFetch
+  delete window.prksOpenFolderModalFromLibrarySearch
   delete window.prksResolveOfflineRecentlyAdded
 })
 
@@ -42,6 +43,29 @@ function stubFolderLibraryWindow(): void {
 }
 
 describe('Folder Library route bridge', () => {
+  it('opens New File from the empty state and New folder from the toolbar', () => {
+    stubFolderLibraryWindow()
+    const openFile = vi.fn()
+    vi.stubGlobal('openModal', openFile)
+    const openFolder = vi.fn()
+    window.prksOpenFolderModalFromLibrarySearch = openFolder
+    const el = host()
+    presentFolderLibrary({ owner: owner(), host: el, folders: [], generation: 1 })
+    const toolbar = el.querySelector('.prks-folder-library__folders-toolbar')
+    const newFolder = toolbar?.querySelector<HTMLButtonElement>('.prks-folder-library__toolbar-actions button')
+    expect(newFolder?.textContent?.trim()).toBe('New folder')
+    newFolder?.click()
+    expect(openFolder).toHaveBeenCalledWith('')
+    const emptyState = el.querySelector('.prks-folder-tree__empty-state')
+    const newFile = emptyState?.querySelector<HTMLButtonElement>('button')
+    expect(newFile?.textContent?.trim()).toBe('New File')
+    const search = toolbar?.querySelector<HTMLInputElement>('input')
+    search?.focus()
+    expect(document.activeElement).toBe(search)
+    newFile?.click()
+    expect(openFile).toHaveBeenCalledWith('work-modal', { returnFocus: newFile })
+  })
+
   it('renders independent Main and Secondary owners', () => {
     stubFolderLibraryWindow()
     const main = owner('main')

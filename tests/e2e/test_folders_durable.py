@@ -327,7 +327,10 @@ class DurableFolderTests(unittest.TestCase):
     # ---- filing -------------------------------------------------------------
 
     def test_filing_a_file_offline_shows_on_both_the_file_and_the_folder(self):
+        from backend.domain.works import work_commands
         server, page, context = self.start()
+        self.db_for(server).run(work_commands.update_metadata, server.ids['work_a'],
+                                {'publisher': 'Meridian Press'})
         destination = page.evaluate("() => createFolder('Destination', '')")
         self.settled(page)
         self.prepare_work(page, server.ids['work_a'])
@@ -341,6 +344,15 @@ class DurableFolderTests(unittest.TestCase):
         # The folder's own page lists it ...
         self.detail(page, destination)
         o._wait_content_contains(page, WORK_A_TITLE, timeout=30000)
+        # The destination was cached empty. Its new card comes from the offline
+        # browse catalog, with no publisher edit to supply a missing value.
+        search = page.locator('.prks-tile--main .folder-file-search')
+        card = page.locator('.prks-tile--main [data-work-id="' + server.ids['work_a'] + '"]')
+        search.fill('Unrelated Press')
+        card.wait_for(state='hidden')
+        search.fill('Meridian')
+        card.wait_for(state='visible')
+        search.clear()
         # ... and the file's own page names the folder. The folder card lives
         # in the right panel rather than the route's own root.
         o._open_work_from_home(page, WORK_A_TITLE)

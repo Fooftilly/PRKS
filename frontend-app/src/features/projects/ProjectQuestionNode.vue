@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, reactive, ref, toRefs, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
 import type { EditStatus } from '../../components/edit-status'
@@ -187,45 +188,43 @@ async function save(): Promise<void> {
         <h4 :id="headingId" class="prks-project-question__statement">{{ question.statement }}</h4>
       </div>
       <div v-if="!open" class="prks-project-question__actions">
-        <PrksButton variant="ghost" size="sm" :disabled="busy" data-prks-role="project-question-edit" @click="startEdit">
-          {{ t('common.action.edit') }}
-        </PrksButton>
+        <PrksButton icon="pencil" :compact-label="t('common.action.edit')" variant="ghost" size="sm" :disabled="busy" data-prks-role="project-question-edit" @click="startEdit" />
         <PrksButton
+          icon="list-plus"
+          :compact-label="t('projects.question.addSubquestion')"
           variant="ghost"
           size="sm"
           :disabled="busy"
           data-prks-role="project-question-add-sub"
           @click="act((ops) => ops.addQuestion(question.kind, question))"
-        >
-          {{ t('projects.question.addSubquestion') }}
-        </PrksButton>
+        />
         <PrksButton
+          icon="arrowUp"
+          :compact-label="t('projects.question.moveUp')"
           variant="ghost"
           size="sm"
           :disabled="busy || index <= 0"
           :aria-label="t('projects.question.moveUp')"
           @click="act((ops) => ops.moveQuestion(siblings, question.id, -1))"
-        >
-          ↑
-        </PrksButton>
+        />
         <PrksButton
+          icon="arrowDown"
+          :compact-label="t('projects.question.moveDown')"
           variant="ghost"
           size="sm"
           :disabled="busy || index < 0 || index >= siblings.length - 1"
           :aria-label="t('projects.question.moveDown')"
           @click="act((ops) => ops.moveQuestion(siblings, question.id, 1))"
-        >
-          ↓
-        </PrksButton>
+        />
         <PrksButton
+          icon="trash"
+          :compact-label="t('common.action.delete')"
           variant="quiet-danger"
           size="sm"
           :disabled="busy"
           data-prks-role="project-question-delete"
           @click="act((ops) => ops.deleteQuestion(question))"
-        >
-          {{ t('common.action.delete') }}
-        </PrksButton>
+        />
       </div>
     </div>
 
@@ -259,23 +258,15 @@ async function save(): Promise<void> {
         >
       </PrksField>
       <ProjectSavedElsewhere :for-id="`${formId}-statement`" field="statement" :value="elsewhere.statement" />
-      <PrksField
-        v-slot="{ labelledBy, describedBy }"
-        :also-described-by="elsewhereNoteId(`${formId}-state`, elsewhere.state)"
+      <PrksChoiceGroup
+        :id="`${formId}-state`"
+        v-model="draft.state"
         :label="t('projects.question.state')"
-        :for-id="`${formId}-state`"
-      >
-        <select
-          :id="`${formId}-state`"
-          v-model="draft.state"
-          :disabled="busy"
-          class="prks-select"
-          :aria-labelledby="labelledBy"
-          :aria-describedby="describedBy"
-        >
-          <option v-for="state in QUESTION_STATES" :key="state" :value="state">{{ questionStateLabel(state) }}</option>
-        </select>
-      </PrksField>
+        :choices="QUESTION_STATES"
+        :label-for="questionStateLabel"
+        :disabled="busy"
+        :described-by="elsewhereNoteId(`${formId}-state`, elsewhere.state)"
+      />
       <ProjectSavedElsewhere :for-id="`${formId}-state`" field="state" :value="elsewhere.state && questionStateLabel(elsewhere.state)" />
       <PrksField
         v-slot="{ labelledBy, describedBy }"
@@ -313,10 +304,10 @@ async function save(): Promise<void> {
       </PrksField>
       <ProjectSavedElsewhere :for-id="`${formId}-resolution`" field="resolution" :value="elsewhere.resolution" />
       <div class="prks-project-form__actions">
-        <PrksButton type="submit" variant="primary" size="sm" :busy="busy" :busy-label="t('common.status.saving')">
+        <PrksButton icon="check" type="submit" variant="primary" size="sm" :busy="busy" :busy-label="t('common.status.saving')">
           {{ t('common.action.save') }}
         </PrksButton>
-        <PrksButton variant="ghost" size="sm" :disabled="busy" @click="cancel">
+        <PrksButton icon="x" variant="ghost" size="sm" :disabled="busy" @click="cancel">
           {{ t('common.action.cancel') }}
         </PrksButton>
       </div>
@@ -351,15 +342,26 @@ async function save(): Promise<void> {
           {{ t('projects.link.addContrary') }}
         </PrksButton>
       </template>
-      <PrksButton
-        v-else
-        size="sm"
-        :disabled="busy"
-        data-prks-role="project-question-link"
-        @click="act((ops) => ops.linkRecord(question, 'related'))"
-      >
-        {{ t('projects.link.linkRecord') }}
-      </PrksButton>
+      <template v-else>
+        <PrksButton
+          size="sm"
+          :disabled="busy"
+          icon="link"
+          data-prks-role="project-question-link"
+          @click="act((ops) => ops.linkRecord(question, 'related'))"
+        >
+          {{ t('projects.link.linkRecord') }}
+        </PrksButton>
+        <PrksButton
+          size="sm"
+          :disabled="busy"
+          icon="reply"
+          data-prks-role="project-question-answer"
+          @click="act((ops) => ops.linkRecord(question, 'answer'))"
+        >
+          {{ t('projects.link.pickAnswer') }}
+        </PrksButton>
+      </template>
     </div>
 
     <ol v-if="node.children.length" class="prks-project-questions prks-project-questions--nested">

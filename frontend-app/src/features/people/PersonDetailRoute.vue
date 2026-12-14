@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
+import PrksIcon from '../../components/PrksIcon.vue'
 import { roleLabel } from '../../domain/labels'
-import { computed, inject, onUpdated, ref, watch } from 'vue'
+import { computed, inject, onUpdated, ref, useId, watch } from 'vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -42,6 +43,21 @@ const intents = inject(peopleIntentsKey)
 const { actionBusy, actionBlocked, resetPending, withBusy } = usePeoplePendingAction()
 const rootEl = ref<HTMLElement | null>(null)
 const editorEl = ref<HTMLElement | null>(null)
+watch(editorEl, (editor, _, onCleanup) => {
+  const search = editor?.querySelector<HTMLInputElement>('#pd-group-search')
+  const results = editor?.querySelector<HTMLElement>('#pd-group-results')
+  if (search && results && window.prksBindComboboxKeys) {
+    onCleanup(window.prksBindComboboxKeys(search, results))
+  }
+}, { flush: 'post' })
+const modeHost = ref<HTMLElement | null>(null)
+const modeId = useId()
+watch(modeHost, (host) => {
+  if (!host) return
+  host.innerHTML = window.prksWorkBrowseModeToggleHtml?.('prks-person-mode-' + modeId) ?? ''
+  window.prksBindWorkBrowseMode?.(host)
+}, { flush: 'post' })
+
 const worksHost = ref<HTMLElement | null>(null)
 const draft = ref<PersonFieldDraft>(emptyFields())
 const fieldBaseline = ref<PersonFieldDraft>(emptyFields())
@@ -199,6 +215,14 @@ async function onSave(): Promise<void> {
   })
 }
 
+function worksLayout(): string {
+  return window.prksWorkBrowseCollectionClass?.() ?? 'card-grid'
+}
+
+function linkFile(event: MouseEvent): void {
+  window.openModal?.('role-modal', { returnFocus: event.currentTarget as HTMLElement, personId: props.projection.personId })
+}
+
 function onToggleWorks(): void {
   intents?.toggleWorks(person.value?.id || '')
 }
@@ -317,33 +341,42 @@ useWorkCardCollection(worksHost, {
               <textarea id="pd-links-other" v-model="draft.links_other" class="textarea-sm" :placeholder="t('people.detail.otherLinksPlaceholder')" :aria-labelledby="labelledBy" :aria-describedby="describedBy"></textarea>
             </PrksField>
           </section>
-          <section class="person-edit-section" aria-labelledby="person-edit-groups-heading">
-            <h4 id="person-edit-groups-heading">{{ t('people.detail.groups') }}</h4>
-            <fieldset class="person-groups-fieldset">
-              <legend class="sr-only">{{ t('people.detail.groups') }}</legend>
-              <I18nText tag="p" class="meta-row" keypath="people.detail.groupsHelp">
-                <template #add><strong>{{ t('people.detail.groupsAdd') }}</strong></template>
-                <template #browse><a href="#/people/groups">{{ t('people.detail.browseGroups') }}</a></template>
-              </I18nText>
-              <div id="pd-group-chips" class="tag-cloud person-groups-fieldset__chips"></div>
-              <label for="pd-group-search">{{ t('people.detail.addGroup') }}</label>
-              <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
-                <div class="tag-add-shell__field">
-                  <input id="pd-group-search" class="tag-add-shell__input" type="text" :placeholder="t('people.detail.groupSearch')" autocomplete="off" :aria-label="t('people.detail.groupSearchLabel')" />
-                </div>
-                <input id="pd-group-pick-id" type="hidden" value="" />
-                <div id="pd-group-results" class="combobox-results combobox-results--tag-panel hidden"></div>
+          <section class="person-edit-section person-edit-groups" aria-labelledby="person-edit-groups-heading">
+            <div class="person-edit-groups__header">
+              <h4 id="person-edit-groups-heading">{{ t('people.detail.groups') }}</h4>
+              <a href="#/people/groups" class="route-sidebar__link">
+                <PrksIcon name="users" size="sm" />{{ t('people.detail.browseGroups') }}
+              </a>
+            </div>
+            <div id="pd-group-chips" class="tag-cloud" aria-live="polite"></div>
+            <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
+              <div class="tag-add-shell__field">
+                <span class="tag-add-shell__icon"><PrksIcon name="search" size="sm" /></span>
+                <input
+                  id="pd-group-search"
+                  class="tag-add-shell__input"
+                  type="text"
+                  :placeholder="t('people.detail.groupSearch')"
+                  autocomplete="off"
+                  :aria-label="t('people.detail.groupSearchLabel')"
+                  aria-describedby="pd-group-hint"
+                />
+                <PrksButton icon="plus" id="pd-group-add-btn" :aria-label="t('people.detail.addGroup')">
+                  {{ t('people.detail.groupsAdd') }}
+                </PrksButton>
               </div>
-              <PrksButton id="pd-group-add-btn" variant="primary" class="person-groups-fieldset__action">
-                {{ t('people.detail.addGroup') }}
-              </PrksButton>
-            </fieldset>
+              <div id="pd-group-results" class="combobox-results combobox-results--tag-panel hidden"></div>
+            </div>
+            <I18nText tag="p" id="pd-group-hint" class="prks-field__help" keypath="people.detail.groupsHelp">
+              <template #add><strong>{{ t('people.detail.groupsAdd') }}</strong></template>
+            </I18nText>
           </section>
         </div>
         <PrksInlineMessage v-if="statusText" tone="error" data-prks-role="person-save-status">{{ statusText }}</PrksInlineMessage>
         <div class="form-actions prks-form-actions--split person-edit-footer">
-          <PrksButton data-prks-person-cancel @click="onCancel">{{ t('common.action.cancel') }}</PrksButton>
+          <PrksButton icon="x" data-prks-person-cancel @click="onCancel">{{ t('common.action.cancel') }}</PrksButton>
           <PrksButton
+            icon="check"
             id="pd-save-btn"
             variant="primary"
             :busy="actionBusy('save')"
@@ -409,20 +442,32 @@ useWorkCardCollection(worksHost, {
               <h2 id="person-profile-works-heading" class="person-profile__works-title">{{ t('people.detail.linkedFiles') }}</h2>
               <span class="person-profile__works-count">{{ person.works.length }}</span>
               <PrksButton
+                icon="link"
+                :compact-label="t('people.linkFile')"
+                v-if="!projection.worksEditing"
+                size="sm"
+                data-prks-role="person-mutation-control"
+                @click="linkFile"
+              />
+              <PrksButton
                 v-if="person.works.length || projection.worksEditing"
                 size="sm"
                 class="person-profile__works-action"
+                :icon="projection.worksEditing ? 'check' : 'pencil'"
+                :compact-label="projection.worksEditing ? undefined : t('people.detail.editRelationships')"
                 :data-prks-role="projection.worksEditing ? undefined : 'person-mutation-control'"
                 @click="onToggleWorks"
               >
-                {{ projection.worksEditing ? t('common.action.done') : t('people.detail.editRelationships') }}
+                {{ t('common.action.done') }}
               </PrksButton>
+              <div v-if="person.works.length" ref="modeHost"></div>
             </div>
             <PrksInlineMessage v-if="!person.works.length">{{ t('people.detail.noWorks') }}</PrksInlineMessage>
             <div
               v-if="person.works.length"
               ref="worksHost"
               class="person-profile__works-list"
+              :class="worksLayout()"
             >
               <div
                 v-for="work in person.works"

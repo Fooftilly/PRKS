@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, reactive, toRefs, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
 import type { EditStatus } from '../../components/edit-status'
@@ -182,6 +183,7 @@ async function remove(): Promise<void> {
       <span class="prks-project-link__kind">{{ kindLine }}</span>
       <span class="prks-project-link__actions">
         <PrksButton
+          icon="arrowRight"
           v-if="pageOpens"
           variant="ghost"
           size="sm"
@@ -191,42 +193,32 @@ async function remove(): Promise<void> {
         >
           {{ t('passages.goTo') }}
         </PrksButton>
-        <PrksButton v-if="!open" variant="ghost" size="sm" :disabled="busy" @click="startEdit">
-          {{ t('common.action.edit') }}
-        </PrksButton>
+        <PrksButton icon="pencil" :compact-label="t('common.action.edit')" v-if="!open" variant="ghost" size="sm" :disabled="busy" @click="startEdit" />
         <PrksButton
+          icon="x"
+          :compact-label="t('common.action.remove')"
           variant="quiet-danger"
           size="sm"
           :disabled="busy"
           :aria-label="t('projects.link.remove')"
           data-prks-role="project-link-remove"
           @click="remove"
-        >
-          {{ t('common.action.remove') }}
-        </PrksButton>
+        />
       </span>
     </div>
     <blockquote v-if="quote" class="prks-project-link__quote">{{ quote }}</blockquote>
     <p v-if="link.note && !open" class="prks-project-text prks-project-link__note">{{ link.note }}</p>
     <form v-if="open" class="prks-project-form" @submit.prevent="save">
-      <PrksField
+      <PrksChoiceGroup
         v-if="onQuestion"
-        v-slot="{ labelledBy, describedBy }"
-        :also-described-by="elsewhereNoteId(`${formId}-role`, elsewhere.role)"
+        :id="`${formId}-role`"
+        v-model="draft.role"
         :label="t('projects.link.role')"
-        :for-id="`${formId}-role`"
-      >
-        <select
-          :id="`${formId}-role`"
-          v-model="draft.role"
-          :disabled="busy"
-          class="prks-select"
-          :aria-labelledby="labelledBy"
-          :aria-describedby="describedBy"
-        >
-          <option v-for="role in LINK_ROLES" :key="role" :value="role">{{ linkRoleLabel(role) }}</option>
-        </select>
-      </PrksField>
+        :choices="LINK_ROLES"
+        :label-for="linkRoleLabel"
+        :disabled="busy"
+        :described-by="elsewhereNoteId(`${formId}-role`, elsewhere.role)"
+      />
       <ProjectSavedElsewhere v-if="onQuestion" :for-id="`${formId}-role`" field="role" :value="elsewhere.role && linkRoleLabel(elsewhere.role)" />
       <PrksField
         v-if="link.target.type === 'work'"
@@ -268,10 +260,10 @@ async function remove(): Promise<void> {
       </PrksField>
       <ProjectSavedElsewhere :for-id="`${formId}-note`" field="note" :value="elsewhere.note" />
       <div class="prks-project-form__actions">
-        <PrksButton type="submit" variant="primary" size="sm" :busy="busy" :busy-label="t('common.status.saving')">
+        <PrksButton icon="check" type="submit" variant="primary" size="sm" :busy="busy" :busy-label="t('common.status.saving')">
           {{ t('common.action.save') }}
         </PrksButton>
-        <PrksButton variant="ghost" size="sm" :disabled="busy" @click="cancel">
+        <PrksButton icon="x" variant="ghost" size="sm" :disabled="busy" @click="cancel">
           {{ t('common.action.cancel') }}
         </PrksButton>
       </div>

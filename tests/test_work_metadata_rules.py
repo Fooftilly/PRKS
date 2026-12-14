@@ -45,7 +45,7 @@ class RegistryTests(unittest.TestCase):
                          ["abstract", "author_text", "doc_type", "published_date",
                           "publisher", "source_url", "status", "thumb_page", "title", "year"])
         self.assertEqual(meta.FIELD_PROJECTIONS["abstract"], ("works-browse",))
-        self.assertEqual(meta.FIELD_PROJECTIONS["publisher"], ("recently-added",))
+        self.assertEqual(meta.FIELD_PROJECTIONS["publisher"], ("works-browse", "recently-added"))
         for field in ("year", "published_date", "status", "author_text", "thumb_page",
                       "doc_type", "title", "source_url"):
             self.assertEqual(meta.FIELD_PROJECTIONS[field], ("works-browse", "recent", "recently-added"), field)

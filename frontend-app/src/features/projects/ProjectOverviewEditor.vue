@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { inject, nextTick, onMounted, reactive, ref, toRefs, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
 import type { EditStatus } from '../../components/edit-status'
@@ -168,24 +169,15 @@ async function save(): Promise<void> {
       >
     </PrksField>
     <ProjectSavedElsewhere :for-id="`${uid}-title`" field="title" :value="elsewhere.title" />
-    <PrksField
-      v-slot="{ labelledBy, describedBy }"
-      :also-described-by="elsewhereNoteId(`${uid}-state`, elsewhere.state)"
+    <PrksChoiceGroup
+      :id="`${uid}-state`"
+      v-model="draft.state"
       :label="t('projects.detail.state')"
-      :for-id="`${uid}-state`"
-    >
-      <select
-        :id="`${uid}-state`"
-        data-field="state"
-        v-model="draft.state"
-        :disabled="busy"
-        class="prks-select"
-        :aria-labelledby="labelledBy"
-        :aria-describedby="describedBy"
-      >
-        <option v-for="state in PROJECT_STATES" :key="state" :value="state">{{ projectStateLabel(state) }}</option>
-      </select>
-    </PrksField>
+      :choices="PROJECT_STATES"
+      :label-for="projectStateLabel"
+      :disabled="busy"
+      :described-by="elsewhereNoteId(`${uid}-state`, elsewhere.state)"
+    />
     <ProjectSavedElsewhere :for-id="`${uid}-state`" field="state" :value="elsewhere.state && projectStateLabel(elsewhere.state)" />
     <PrksField
       v-slot="{ labelledBy, describedBy }"

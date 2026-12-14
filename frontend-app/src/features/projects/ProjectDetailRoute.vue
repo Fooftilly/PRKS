@@ -33,6 +33,21 @@ useConnected(retry)
 
 const rootEl = ref<HTMLElement | null>(null)
 
+const sections = [
+  ['overview', 'projects.detail.overview', 'clipboardList'],
+  ['questions', 'projects.detail.questions', 'circle-help'],
+  ['problems', 'projects.detail.openProblems', 'flag'],
+  ['links', 'projects.detail.links', 'link'],
+] as const
+
+function jumpTo(section: typeof sections[number][0]): void {
+  const target = rootEl.value?.querySelector<HTMLElement>('[aria-labelledby="prks-project-' + section + '-h"]')
+  if (!target) return
+  target.tabIndex = -1
+  target.focus({ preventScroll: true })
+  target.scrollIntoView?.({ block: 'start' })
+}
+
 function onViewGraph(): void {
   const hash = window.prksGraphFocusHash?.('project', props.projectId)
   if (hash) window.prksNavigate?.(hash)
@@ -148,18 +163,16 @@ watch(project, refreshIcons, { flush: 'post' })
             <PrksRelSummary :parts="summaryParts" />
           </div>
           <div class="page-header__actions">
-            <PrksButton id="prks-project-view-graph" @click="onViewGraph">
-              {{ t('common.action.viewGraph') }}
-            </PrksButton>
+            <PrksButton icon="share-2" :compact-label="t('common.action.viewGraph')" id="prks-project-view-graph" @click="onViewGraph" />
             <PrksButton
+              icon="trash"
+              :compact-label="t('projects.detail.deleteProject')"
               id="prks-project-delete"
               variant="quiet-danger"
               :busy="deleting"
               :busy-label="t('common.status.deleting')"
               @click="onDelete"
-            >
-              {{ t('projects.detail.deleteProject') }}
-            </PrksButton>
+            />
           </div>
         </div>
       </div>
@@ -170,6 +183,11 @@ watch(project, refreshIcons, { flush: 'post' })
         </PrksButton>
       </PrksInlineMessage>
 
+      <nav class="prks-toolbar project-sections" :aria-label="project.title">
+        <PrksButton v-for="[section, label, icon] in sections" :icon="icon" :key="section" @click="jumpTo(section)">
+          {{ t(label) }}
+        </PrksButton>
+      </nav>
       <div class="research-entity prks-project">
         <ProjectRefusedChanges :project-id="projectId" :intents="intents" />
         <ProjectRecoveredDrafts v-if="!deleting" :intents="intents" />
@@ -204,6 +222,7 @@ watch(project, refreshIcons, { flush: 'post' })
             :title="t('projects.detail.questions')"
             heading-id="prks-project-questions-h"
             :count="forest.questions.length"
+            action-icon="plus"
             action-id="prks-project-add-question"
             :action-busy="adding"
             :action-label="t('projects.detail.addQuestion')"
@@ -226,6 +245,7 @@ watch(project, refreshIcons, { flush: 'post' })
             heading-id="prks-project-problems-h"
             :count="forest.openProblems.length"
             :sub="t('projects.detail.openProblemHelp')"
+            action-icon="plus"
             action-id="prks-project-add-problem"
             :action-busy="adding"
             :action-label="t('projects.detail.addOpenProblem')"
@@ -248,6 +268,7 @@ watch(project, refreshIcons, { flush: 'post' })
             :title="t('projects.detail.links')"
             heading-id="prks-project-links-h"
             :count="projectLinkCount"
+            action-icon="link"
             action-id="prks-project-link-record"
             :action-busy="adding"
             :action-label="t('projects.link.linkRecord')"
@@ -267,3 +288,58 @@ watch(project, refreshIcons, { flush: 'post' })
     </template>
   </div>
 </template>
+
+<style scoped>
+[data-prks-project-detail-view] {
+  container: project / inline-size;
+  max-width: 46rem;
+}
+.page-header__title-row { flex-wrap: wrap; }
+.page-header__title-row > :first-child { flex: 1 1 11rem; min-width: 0; }
+.page-header__actions { max-width: 100%; }
+.project-sections {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  margin-bottom: var(--space-md);
+}
+.prks-project > section { scroll-margin-top: 7rem; }
+.prks-project :deep(.prks-project-form) {
+  gap: var(--space-md);
+  max-width: none;
+  margin-block: var(--space-sm);
+}
+.prks-project :deep(.prks-project-question__actions),
+.prks-project :deep(.prks-project-link__actions) {
+  max-width: 100%;
+}
+.prks-project :deep(.prks-project-question__link-actions) {
+  margin-top: var(--space-sm);
+}
+@container project (max-width: 36rem) {
+  .project-sections { align-items: stretch; }
+  .project-sections .prks-btn {
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: var(--space-xs);
+    min-width: 0;
+    padding: var(--space-sm) var(--space-xs);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: var(--text-xs);
+  }
+  .prks-project-overview { grid-template-columns: minmax(0, 1fr); }
+  .prks-project-overview dd + dt { margin-top: var(--space-sm); }
+  .prks-project :deep(.prks-project-question__actions) {
+    flex-shrink: 1;
+    column-gap: 0;
+  }
+  .prks-project :deep(.prks-project-question__actions .prks-btn) { padding-inline: var(--space-xs); }
+}
+@media (pointer: coarse), (max-width: 900px) {
+  .prks-project :deep(.prks-btn) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+</style>

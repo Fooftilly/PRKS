@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
+import PrksIcon from './PrksIcon.vue'
 import {
   WORK_THUMB_PLACEHOLDER,
   workCardCreditText,
@@ -72,12 +73,13 @@ watch(
     :data-prks-route="href || undefined"
     data-prks-middleclick-nav="1"
   >
-    <a v-if="href" class="work-card__link" :href="href" :aria-label="title">
+    <a v-if="href" class="work-card__link" :href="href" :aria-label="title" :aria-description="options.timestamp ? subtitle : undefined">
       <div
         v-if="thumbSrc"
         :key="thumbSrc"
         class="work-card__thumb work-card__thumb--loading"
         :class="thumbKindClass"
+        :data-cover-title="title"
         data-prks-thumb-state="loading"
         :data-prks-thumb-preview-kind="isVideoKind ? 'video' : 'pdf'"
         :data-prks-thumb-page="thumbPage || undefined"
@@ -88,6 +90,7 @@ watch(
         v-else
         class="work-card__thumb work-card__thumb--empty"
         :class="thumbKindClass"
+        :data-cover-title="title"
         data-prks-thumb-state="empty"
         :title="emptyTitle"
         aria-hidden="true"
@@ -95,7 +98,12 @@ watch(
       <div class="work-card__body">
         <div class="card-title" :title="title">{{ title }}</div>
         <div v-if="meta" class="meta-row work-card__meta">{{ meta }}</div>
-        <div v-if="subtitle" class="work-card__context">{{ subtitle }}</div>
+        <div v-if="options.timestamp" class="work-card__context work-card__timestamp" :title="subtitle">
+          <PrksIcon class="work-card__date-icon" :name="options.timestamp.icon" size="sm" />
+          <span class="work-card__date" aria-hidden="true">{{ options.timestamp.text }}</span>
+          <span class="work-card__date-fallback">{{ subtitle }}</span>
+        </div>
+        <div v-else-if="subtitle" class="work-card__context">{{ subtitle }}</div>
         <div class="work-card__badges">
           <div class="work-card__badges-left">
             <span v-if="status" class="status-badge" :class="statusClass">
@@ -111,3 +119,23 @@ watch(
     </a>
   </div>
 </template>
+
+<style scoped>
+.work-card__timestamp.work-card__context {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--text-secondary);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.work-card__timestamp .work-card__date-icon {
+  display: inline-flex;
+  flex: none;
+}
+.work-card__timestamp:not(:has(svg)) .work-card__date-icon,
+.work-card__timestamp:not(:has(svg)) .work-card__date,
+.work-card__timestamp:has(svg) .work-card__date-fallback {
+  display: none;
+}
+</style>

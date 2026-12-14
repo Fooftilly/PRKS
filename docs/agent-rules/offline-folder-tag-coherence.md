@@ -25,6 +25,11 @@ offline-unavailable, and the two must not be collapsed. Folder search and
 expand/collapse are local projections of the cached list and issue zero
 requests offline.
 
+When a file move is pending, Folder detail takes the incoming card from
+`works-browse:index`. Its publisher must be searchable offline even when
+the publisher itself has no pending edit. Existing members use the folder's
+embedded summaries. Both paths apply pending metadata when rendering.
+
 The Folder Library's **Recently added** tab is backed by the disposable
 `recently-added:index` list (coherence domain `recently-added`), the same
 compact projection as `#/recent` and browse. Offline it reopens from cache when
@@ -42,7 +47,7 @@ detail additionally `private_notes`, a null-or-valid `parent` summary, and
 straight to `PrksWorkCard`, `prksIsWorkCardRowShape()` validates that
 card's row contract — `title`, `year`, `published_date`, `status`, `doc_type`,
 `file_path`, `author_text`, `linked_authors`, `primary_author`,
-`primary_editor`, `thumb_url` and a non-negative `file_size_bytes`. Validating
+`primary_editor`, `publisher`, `thumb_url` and a non-negative `file_size_bytes`. Validating
 `id` alone would let a cached row render "NaN MB". This is still the card's
 contract, not the whole Work detail schema. Backend hierarchy rules (cycle
 detection, parent existence, unique titles, count correctness) stay canonical

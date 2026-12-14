@@ -53,9 +53,10 @@ This leaf contains current Work metadata/source/open/tag durable-operation rules
   value strands the pending operation.
 - A conflicted or possibly-sent field is busy; the other six stay editable.
 - **Being invisible on a card is not the same as being unused.**
-  `recently-added:index` selects `works.publisher` because Home -> Recently
-  Added filters locally over it, so a pending publisher must reach that
-  projection's filtering. `FIELD_PROJECTIONS` names that dependency on both
+  Recently Added searches `recently-added:index`. Folder search uses
+  `works-browse:index` for files with a pending move into the folder.
+  Both catalogs must carry publisher, apply pending edits and reconcile
+  acknowledged values. `FIELD_PROJECTIONS` names these dependencies on both
   sides and the parity is pinned by a test. Before adding a field here, check
   the fan-out table in [docs/local-first-sync.md](../local-first-sync.md) --
   and check what *filters* on it, not only what renders it.

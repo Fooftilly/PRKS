@@ -162,13 +162,13 @@ class DurablePersonGroupTests(unittest.TestCase):
         # The picker MOUNTS asynchronously: the button exists before its
         # handler is bound, and clicking in that window does nothing at all.
         page.wait_for_function(
-            "() => !!document.querySelector('#group-add-member-btn')?.onclick",
+            "() => !!document.querySelector('[data-group-add-member-btn]')?.onclick",
             timeout=15000)
 
     def add_member(self, page, person_id):
-        page.evaluate("id => { document.getElementById('group-add-member-id').value = id; }",
+        page.evaluate("id => { document.querySelector('[data-group-add-member-id]').value = id; }",
                       person_id)
-        page.locator('#group-add-member-btn').click()
+        page.locator('[data-group-add-member-btn]').click()
 
     def save_editor(self, page):
         """Click Save and wait for the editor to CLOSE.
@@ -341,8 +341,8 @@ class DurablePersonGroupTests(unittest.TestCase):
         self.detail(page, child)
         self.open_editor(page)
         page.evaluate("""id => {
-            document.getElementById('gd-parent-id').value = id;
-            document.getElementById('gd-parent-search').value = 'Taken Group';
+            document.querySelector('[data-gd-parent-id]').value = id;
+            document.querySelector('[data-gd-parent-search]').value = 'Taken Group';
         }""", group)
         self.save_editor(page)
         wait_for_async(

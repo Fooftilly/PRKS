@@ -105,6 +105,51 @@ class NamedWorkspacesTests(unittest.TestCase):
         except Exception:
             self.assertEqual(page.locator("#prks-workspace-status").inner_text(), expected)
 
+    def test_narrow_dialog_keeps_every_action_in_reach(self):
+        _server, page = self.start()
+        page.set_viewport_size({"width": 320, "height": 720})
+        self.open_dialog(page)
+        save = page.locator("#prks-workspace-save")
+        save.locator("svg").wait_for()
+        field = page.locator("#prks-workspace-name")
+        self.assertGreaterEqual(field.evaluate("input => input.offsetWidth"), 160)
+        self.assertTrue(save.evaluate("""button => {
+            const input = document.getElementById('prks-workspace-name');
+            return button.offsetWidth >= 44 && button.offsetHeight >= 44 &&
+                button.getBoundingClientRect().top < input.getBoundingClientRect().bottom;
+        }"""))
+        name = "Chapter 3 · Mapping the public library network"
+        self.save_as(page, name)
+        row = page.locator(".prks-workspaces__row")
+        self.assertTrue(row.evaluate("""row => {
+            const list = row.closest('.prks-workspaces');
+            const buttons = [...row.querySelectorAll('.prks-workspaces__actions button')];
+            const title = row.querySelector('.prks-workspaces__name');
+            return list.scrollWidth <= list.clientWidth && title.scrollWidth <= title.clientWidth &&
+                buttons.length === 5 && buttons.every(b => b.offsetWidth >= 44 && b.offsetHeight >= 44);
+        }"""))
+        page.get_by_role("button", name="Archive " + name).click()
+        page.locator(".prks-workspaces__archived summary").click()
+        page.get_by_role("button", name="Restore " + name).click()
+        page.locator(".prks-workspaces__name", has_text=name).wait_for()
+
+        # Expanded text must stay usable if Lucide cannot paint any of the icons.
+        page.evaluate("() => window.prksI18n.setPreference('en-XA')")
+        save.filter(has_text="⟦").wait_for()
+        page.locator(".prks-workspaces .prks-btn__icon").evaluate_all(
+            "icons => icons.forEach(icon => icon.replaceChildren())"
+        )
+        self.assertGreaterEqual(field.evaluate("input => input.offsetWidth"), 160)
+        self.assertTrue(page.locator(".prks-workspaces").evaluate("""form => {
+            const input = form.querySelector('input').getBoundingClientRect();
+            const save = form.querySelector('#prks-workspace-save').getBoundingClientRect();
+            const buttons = [...form.querySelectorAll('.prks-btn')];
+            return save.top >= input.bottom && form.scrollWidth <= form.clientWidth &&
+                buttons.length === 6 && buttons.every(button =>
+                    button.offsetWidth >= 44 && button.offsetHeight >= 44 &&
+                    button.scrollWidth <= button.clientWidth);
+        }"""))
+
     def test_save_switch_reload_rename_delete_and_skip_deleted_work(self):
         server, page = self.start()
         work_a = "#/works/" + server.ids["work_a"]

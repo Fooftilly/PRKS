@@ -136,6 +136,31 @@ describe('People route surface', () => {
     expect(sideHost.textContent).toContain('No people yet.')
   })
 
+  it('explains an alias hit, opens the only match and clears back to the search field', async () => {
+    window.prksNavigate = vi.fn()
+    const el = host()
+    presentPeopleIndex({ owner: owner('p'), host: el, items: [ada, grace], generation: 1 })
+    const search = el.querySelector<HTMLInputElement>('#prks-people-library-search')!
+    const type = async (value: string) => {
+      search.value = value
+      search.dispatchEvent(new Event('input'))
+      await nextTick()
+    }
+    await type('a')
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    expect(window.prksNavigate).not.toHaveBeenCalled()
+    await type('a. love')
+    expect(el.textContent).toContain('Alias · A. Lovelace')
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true }))
+    expect(window.prksNavigate).not.toHaveBeenCalled()
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    expect(window.prksNavigate).toHaveBeenCalledWith('#/people/P1', { tabId: 'p' })
+    el.querySelector<HTMLButtonElement>('#prks-people-library-search-clear')!.click()
+    await nextTick()
+    expect(document.activeElement).toBe(search)
+    expect(el.querySelectorAll('.prks-people-list__row')).toHaveLength(2)
+  })
+
   it('filters a role view from the same collection and keeps search local', async () => {
     window.prksNavigate = vi.fn()
     const pane = owner()

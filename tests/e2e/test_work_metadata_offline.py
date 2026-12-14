@@ -216,15 +216,15 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         self.field(page, 'doi', '10.1234/offline')
         self.save(page)
         self.pending(page, 1)
-        self.assertIn('10.1234/offline', self.bib_rows(page),
-                      'the effective Work shows the pending value')
+        # The operation can be durable before Vue fills the read panel's
+        # Teleport host. Verify the actual value both here and after reload.
+        self.wait_for_bib_rows(page, '10.1234/offline')
         self.assertEqual([url for method, url in seen if method != 'GET'], [],
                          'nothing is sent while PRKS is unreachable')
 
         page.reload()
         page.wait_for_selector('#sidebar')
-        self.assertIn('10.1234/offline', self.bib_rows(page),
-                      'the overlay is rebuilt from durable storage, not tab memory')
+        self.wait_for_bib_rows(page, '10.1234/offline')
         self.pending(page, 1)
 
         self.reconnect(page, context)

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, shallowReactive, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import {
   annotationPopupEscapeYields,
@@ -183,51 +183,54 @@ function deleteFocusAlreadyRestored(): boolean {
   return active instanceof HTMLElement && active.classList.contains('annotation-row__delete')
 }
 
+const deleting = ref(new Set<string>())
+
 async function deleteAnnotation(event: MouseEvent, annId: string) {
+  if (deleting.value.has(annId)) return
   const button = event.currentTarget
-  const busy = (window as Window & {
-    prksSetButtonBusy?: (
-      button: HTMLButtonElement,
-      busy: boolean,
-      options?: { busyLabel?: string },
-    ) => void
-  }).prksSetButtonBusy
-  // The confirm dialog records document.activeElement synchronously. Disabling
-  // this focused button first would move focus away and capture the wrong opener.
+  // Let the modal capture the focused opener before the button becomes disabled.
   const pending = props.onDelete(annId, ticket())
-  if (button instanceof HTMLButtonElement && typeof busy === 'function') {
-    busy(button, true, { busyLabel: t('work.annotations.deleting') })
-  }
+  const busy = deleting.value
+  busy.add(annId)
   try {
     await pending
   } finally {
-    if (button instanceof HTMLButtonElement && typeof busy === 'function') {
-      busy(button, false)
-    }
-    // Cancel restores the opener while this button is still disabled, and a
-    // disabled control cannot take focus. Focus it once it is idle again,
-    // unless a repaint already focused the owner-scoped replacement.
+    busy.delete(annId)
+    // Wait for PrksButton to enable the opener before restoring focus.
+    await nextTick()
     if (button instanceof HTMLButtonElement && button.isConnected && !deleteFocusAlreadyRestored()) {
       focusAfterAnnotationPopupClose(button, null)
     }
   }
 }
 
-async function copyLink(event: MouseEvent, annId: string) {
-  const button = event.currentTarget
-  const ok = await props.onCopy(annId, ticket())
-  if (!(button instanceof HTMLButtonElement)) return
-  const flash = (window as Window & {
-    prksFlashButtonLabel?: (
-      button: HTMLButtonElement,
-      ok: boolean,
-      options: { successLabel: string; errorLabel: string; restoreMs: number },
-    ) => void
-  }).prksFlashButtonLabel
-  if (typeof flash === 'function') {
-    flash(button, ok, { successLabel: t('common.status.copied'), errorLabel: t('common.status.copyFailed'), restoreMs: 1200 })
-  }
+type CopyFeedback = { ok?: boolean; timer?: number }
+const copies = shallowReactive(new Map<string, CopyFeedback>())
+
+function copyLabel(annId: string) {
+  const ok = copies.get(annId)?.ok
+  if (ok === undefined) return t('work.annotations.copyLink')
+  return ok ? t('common.status.copied') : t('common.status.copyFailed')
 }
+
+async function copyLink(annId: string) {
+  window.clearTimeout(copies.get(annId)?.timer)
+  const attempt = {}
+  copies.set(annId, attempt)
+  const ok = await props.onCopy(annId, ticket())
+  // The drawer may have closed or a newer copy may have finished first.
+  if (copies.get(annId) !== attempt) return
+  const timer = window.setTimeout(() => copies.delete(annId), 1200)
+  copies.set(annId, { ok, timer })
+}
+
+function resetActions() {
+  for (const { timer } of copies.values()) window.clearTimeout(timer)
+  copies.clear()
+  deleting.value = new Set()
+}
+
+watch([() => props.state.viewerToken, () => props.state.generation, () => props.tabId], resetActions)
 
 watch(
   () => props.state.open,
@@ -241,6 +244,7 @@ watch(
         closeRef.value?.focus()
       })
     } else if (!open && wasOpen.value) {
+      resetActions()
       document.removeEventListener('keydown', onDocumentKeydown)
       restoreOpener()
     }
@@ -266,6 +270,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  resetActions()
   clearDrawerWidth()
   document.removeEventListener('keydown', onDocumentKeydown)
   if (wasOpen.value) restoreOpener()
@@ -296,6 +301,7 @@ onBeforeUnmount(() => {
       <h3 class="pdf-annotation-drawer__title">{{ t('work.annotations.heading') }}</h3>
       <PrksButton
         size="sm"
+        :icon="actuallyPinned() ? 'pin-off' : 'pin'"
         :aria-pressed="actuallyPinned() ? 'true' : 'false'"
         :disabled="!actuallyPinned() && !state.pinEnabled"
         :title="actuallyPinned() ? t('work.annotations.unpinTitle') : (state.pinEnabled ? t('work.annotations.pinTitle') : t('work.annotations.pinNarrow'))"
@@ -306,10 +312,10 @@ onBeforeUnmount(() => {
       <PrksButton
         ref="closeRef"
         size="sm"
+        icon="x"
+        :compact-label="t('common.action.close')"
         @click="onClose(ticket())"
-      >
-        {{ t('common.action.close') }}
-      </PrksButton>
+      />
     </header>
     <div class="annotation-list-status">{{ state.status }}</div>
     <div class="pdf-annotation-drawer__list annotation-fallback-list" role="list">
@@ -327,18 +333,28 @@ onBeforeUnmount(() => {
           <button type="button" class="annotation-row__page-jump" @click="onJump(item.id, ticket())">
             {{ item.pageLabel }}
           </button>
-          <button
-            type="button"
+          <PrksButton
+            size="sm"
             class="annotation-row__copy-link"
             :title="t('work.annotations.copyLinkTitle')"
-            @click="copyLink($event, item.id)"
-          >{{ t('work.annotations.copyLink') }}</button>
-          <button type="button" class="annotation-row__edit-comment" @click="onEdit(item.id, ticket())">
-            {{ t('work.annotations.editComment') }}
-          </button>
-          <button type="button" class="annotation-row__delete" @click="deleteAnnotation($event, item.id)">
-            {{ t('work.annotations.delete') }}
-          </button>
+            aria-live="polite"
+            @click="copyLink(item.id)"
+          >{{ copyLabel(item.id) }}</PrksButton>
+          <PrksButton
+            class="annotation-row__edit-comment"
+            icon="message-square"
+            :compact-label="t('work.annotations.editComment')"
+            @click="onEdit(item.id, ticket())"
+          />
+          <PrksButton
+            class="annotation-row__delete"
+            variant="quiet-danger"
+            icon="trash"
+            :busy="deleting.has(item.id)"
+            :busy-label="t('work.annotations.deleting')"
+            :compact-label="t('work.annotations.delete')"
+            @click="deleteAnnotation($event, item.id)"
+          />
         </div>
         <button type="button" class="annotation-row__jump" @click="onJump(item.id, ticket())">
           <span class="annotation-row__text">{{ item.text }}</span>

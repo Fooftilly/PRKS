@@ -29,7 +29,23 @@ PRKS keeps source identity separate from descriptive metadata. Video identity in
 
 ## Folders and browse views
 
+**Cards** shows covers and **List** lines up file details for comparison. Switching views preserves the selection and filters. The layout is shared with linked files on a person’s profile.
+
+On desktop, use **Collapse navigation** beside the search box to give the library more room. Use **Expand navigation** or **More** to bring back the full sidebar.
+
+Choose **New subfolder** in the folder header to start a folder with that parent already filled in. **Delete Folder** sits below the file list. It becomes available when the folder has no files or subfolders.
+
+Inside a folder or on **Recently added**, search by title, author, editor, year, publisher, file type or progress. Inside a folder, the number beside **Files** shows how many files match. Use **Select** next to Cards and List to choose files. Clearing the search restores the full list and keeps your selection.
+
+On a phone, use the bottom buttons for Library, Search, New, Projects and More. On a tablet, the same destinations sit on the left. More opens the full navigation drawer. Search in Settings jumps to a category or control without changing its value.
+
 Folders provide the main hierarchical organization for the library. Browse surfaces also include Progress, File types, Recently opened, Recently added, search results, and Saved Views.
+
+In **Recently Opened**, a clock marks the local date and time you last opened each file. In **Recently added**, a calendar with a plus sign marks the date the file joined the library.
+
+In **My Progress**, select a status above the files to switch lists. Each shortcut shows the number of files in that status. On phones, the shortcuts use the same icons and order as the sidebar. The heading names the selected status.
+
+**File types** shows the total number of files and a count beside each type. Select a row or focus it and press Enter to see those files. In those results, Recently Opened and My Progress, use **Cards** or **List** to change the layout and **Select** beside them to start a bulk action.
 
 On a Folder detail page at a normal desktop width, a persistent **hierarchy tree** sits beside the current Folder’s contents so you can jump elsewhere in the library without leaving the page. On a narrow pane, tile, or small viewport, that tree yields to a compact **folder navigation** band (Library path crumbs, nearby Folders, and **Browse hierarchy**). Choosing a Folder uses the same Folder routes as the Folder library (including the current workspace tab or split pane).
 
@@ -39,7 +55,25 @@ Supported work-list pages provide bulk selection for operations such as progress
 
 Tags are reusable vocabulary. They can be attached to Works and Folders. Tag creation/deletion/merge and several tag-assignment paths are part of the local-first system; use the rollout-status document for the exact current coverage.
 
+In **All tags**, filter by name or alias. File and folder icons show how often each tag is used. Select the name to open matching files, or press **Enter** when the filter finds one tag. **Escape** clears the directory filter.
+
+Use the pencil to edit alternate names. To combine tags, choose the merge icon on the tag you want to retire, then find the tag to keep by name or alias. When one target matches, **Enter** opens the review step. Check both names before choosing **Merge**. **Back** keeps your search. The retired name becomes an alias of the tag you kept.
+
+## Publishers
+
+Open **Publishers** and type part of a name or an alias in the filter. If an alias matches, you can see it under the publisher’s name. Select the name to see its files, or press **Enter** in the filter when only one publisher matches. **Escape** clears the filter.
+
+To create a group, enter its name in **New publisher name** and choose **Add**. Use the pencil beside a publisher to add or remove alternate spellings. Grouping spellings leaves the metadata on your files unchanged.
+
 ## People, roles, and groups
+
+In **People**, search by name, alias, biography, role or group. If an alias matches, it appears below the name. Select a group under a person to open that group directly.
+
+In **People groups**, the people icon counts members and the folders icon counts subgroups. Use the arrow beside a group to expand it, or the arrow beside search to expand or collapse the whole tree. Searching opens matching branches and shows their parents and children for context. Only names that match count toward the result total.
+
+In either list, press **Enter** to open a single match or **Escape** to clear the search. Clearing a group search restores the branches you had open.
+
+Use **Link file** on a person’s profile to choose a file and role for that person. Use **Edit relationships** to remove a link.
 
 People are first-class records rather than free-text author strings. A Work can link to People through Roles/credits. Person Groups organize related people separately from Work Folders.
 
@@ -47,21 +81,41 @@ Remote profile images are optional and deliberately constrained: PRKS accepts di
 
 ## Playlists
 
-Playlists organize Works in an explicit order and can be useful for video/research sequences. Playlist changes participate in the durable local-first model where documented by the current rollout status.
+Open **Playlists** to see the number of items in each list. Search by title. Press **Enter** to open a single match or **Escape** to clear the search. The **+** button creates a playlist.
+
+Choose **Edit** in the playlist header or in **Details**. Use **Save** for the title, description and original URL. **Done** closes the editor and asks before discarding unsaved changes.
+
+Video changes apply separately. Use the arrows to move a video, the pencil to rename the Work throughout your library, and the list with a minus sign to remove it from this playlist. Removing a video leaves the Work in your library. On phones the controls sit below each title.
+
+## Saved workspaces
+
+Open **Workspaces** from the tab strip. Enter a name and press **Enter** or use the save icon beside the field. Select a saved name to reopen its tabs and panes. The highlighted row shows the current workspace.
+
+The icons beside each name update the saved layout, rename it, duplicate it, archive it or delete it. On a phone they sit below the name in the same order. Expand **Archived** to restore a workspace.
 
 ## Command palette
 
 Open the command palette with Ctrl+K (Cmd+K on macOS), or use **Search or jump**.
 
-It can navigate to major entities and sections, search the library, create common records, and open Settings/actions. Type part of a Research Project title to open that Project. This also works offline for Projects that this device listed in Projects or made. Alt+Enter can route supported destinations into split view.
+Type a query and choose **All fields**, **Keywords**, **People** or **Publishers** to search the library. Use the backspace icon inside the field to clear the query and keep typing. Choose **Close** (×) or press Escape to return to where you started. Use the up and down arrows to move through results and Enter to open one.
+
+It can navigate to major entities and sections, search the library, create common records, and open Settings/actions. Type part of a Research Project title to open that Project. This also works offline for Projects that this device listed in Projects or made. Alt+Enter can route supported destinations into split view. The highlighted result also offers **Split** on wide screens or **New tab** on narrow ones when eligible.
 
 **Open in split view** (from the workspace Split control or pane menu) opens the same palette in a restricted mode: only tile-capable detail pages appear (Works, People, Playlists, Concepts, Positions, Arguments, Folders). Library index destinations such as the Folder library, Recent, Saved Views, and Progress stay main-only; the empty state explains that when a query matches one of them.
+
+## Searching research lists
+
+In Projects, Concepts, Positions and Arguments & Stances, search within the open list. Press **Enter** to open the only match or **Escape** to clear the query. The **+** button creates a record. Arguments and Stances have separate creation buttons. Use the tabs to narrow the list by kind.
+
+When a result matches a concept alias, a project purpose, or an argument’s source or target, the row shows what matched. Long position descriptions show an excerpt near the search term. Clearing the search restores the usual list. Alternate spellings such as **Straße** and **Strasse** match across these lists.
 
 ## Notes and research context
 
 Research Notes live with a Work and use durable local-first operations. An image in Markdown (`![caption](https://…)`) and a video's thumbnail are shown from a copy PRKS saves the first time an editor views them, so the other site never sees who reads the note and the image survives if the site goes away. Only static JPEG, PNG, WebP or GIF images are saved (an animated GIF or an SVG is not), up to 1600 pixels on the longer edge. PRKS also supports structured research entities—Concepts, Positions, Arguments and Stances—described in [Research Network](Research-Network.md).
 
 ## Processing queue
+
+Use **Upload PDFs** (the up arrow on a phone) or drop PDFs on the **Files for Processing** header. Choose a filename to review it. The eye opens or closes the PDF preview. The disk saves your draft and the trash button removes the queued file. Moving between drafts keeps your edits. **Save draft** leaves a PDF in the queue. **Save and import** saves edits first and stops if saving fails or you make another edit while it saves. Select one or more files to show **Import selected**. Save each edited draft before importing a batch.
 
 The Processing Files surface is for files that still need to be imported/organized. It also imports a BibTeX (`.bib`) or RIS (`.ris`) file saved as UTF-8 text. **Import .bib or .ris** shows every entry first, with any entry PRKS cannot read and any entry that matches a Work by DOI or ISBN. You choose the entries, and **Import** creates them as Works without a PDF, in Uncategorized. Nothing is created if any chosen entry is refused. If PRKS does not confirm an import, for example because the connection dropped, use **Try the import again**: PRKS creates each entry only once. It is operational UI rather than a normal research document surface, so not every workspace behavior necessarily applies to it.
 
@@ -74,6 +128,12 @@ See [Offline and Sync](Offline-and-Sync.md) for the model.
 
 ## Bulk organization
 
+After selecting files you can reach **Status**, **Folder**, **Tags** and **Cite** directly, including on a phone. Check the file count and change before applying.
+
+In **Folder**, search by folder name or parent path. Choose **No folder** to unfile the selection. Searching again clears a destination that no longer matches.
+
+In **Tags**, choose **Add tags** or **Remove tags**. Search for each tag in turn. Checked tags stay selected across searches. Use **Show selected** to review them together before applying the change. Cached choices can be searched offline. Applying a bulk change requires a connection.
+
 On supported work-list pages (folder, recent, search, file type, progress, and Saved View results), choose **Select**, pick files, and use the bulk toolbar to change progress, move or clear folders, or add and remove tags.
 
 A bulk action is one request and one database transaction. If any selected file or target is invalid, none of the selected files are changed.
@@ -81,6 +141,8 @@ A bulk action is one request and one database transaction. If any selected file 
 ## Saved Views
 
 Run a search and choose **Save View**. Saved Views remember the search definition, not the current result list. Opening a Saved View always shows the files that match now.
+
+Choose a view’s name or search summary to open its results. **Open as Search** lets you try different filters without changing the saved view. To update the view itself, choose the pencil, edit the name or filters, then choose **Save changes** or press Enter in a text field.
 
 Saved Views are stored in the main PRKS database and included in backups. They are also searchable/openable from Ctrl/Cmd+K.
 
@@ -92,7 +154,13 @@ Settings > Account > Change password changes your password. Enter the current pa
 
 ## Language
 
-Settings > General > Language sets the interface language on this device. **System default** follows the browser's languages. Dates and numbers use the browser's region for the chosen language, if the browser lists one. With **System default** and no translation for the browser's languages, the text is English and dates and numbers follow the browser's first language. A chosen language always sets the formats itself: English on a French browser formats in English. PRKS never translates library content: titles, notes, names and tags stay as you typed them. English is the only complete translation; a message that a language lacks is shown in English.
+In **Settings > General**, choose a theme or language with one click. Search for a language name to jump to the current choice without changing it. The language setting applies to this device. **System default** follows the browser's languages. Dates and numbers use the browser's region for the chosen language, if the browser lists one. With **System default** and no translation for the browser's languages, the text is English and dates and numbers follow the browser's first language. A chosen language always sets the formats itself: English on a French browser formats in English. PRKS never translates library content: titles, notes, names and tags stay as you typed them. English is the only complete translation; a message that a language lacks is shown in English.
+
+## Reading and export settings
+
+Tap anywhere in a switch row to change it, or focus the row and press Space. In **Settings > Reading & layout**, choose whether to reopen each PDF at its last page, use mobile navigation or show notes beside a PDF in narrow stacked views. These choices apply to this device.
+
+In **Settings > Export**, tap a field name to include it in or omit it from copied BibTeX. The count above the fields updates as you go. These choices apply across the library and leave the saved metadata intact.
 
 ## Command palette reference
 

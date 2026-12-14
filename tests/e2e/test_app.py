@@ -261,7 +261,25 @@ class AppShellAndNavigationTests(_BrowserE2E):
         server, page, _collector = self._start_app()
         page.keyboard.press("Control+k")
         page.wait_for_selector("#prks-command-palette:not([hidden])")
-        page.locator("#prks-command-palette-input").fill(WORK_A_TITLE)
+        page.set_viewport_size({"width": 320, "height": 720})
+        field = page.locator("#prks-command-palette-input")
+        field.fill("research & notes")
+        scopes = page.locator(".prks-command-palette__scope")
+        scopes.first.wait_for()
+        self.assertEqual(scopes.count(), 4)
+        self.assertTrue(scopes.evaluate_all("""items =>
+            new Set(items.map(el => el.offsetTop)).size === 2 &&
+            items.every(el => el.offsetHeight >= 44 && el.scrollWidth <= el.clientWidth &&
+                el.getAttribute('aria-label').includes('research & notes'))
+        """))
+        page.locator("[data-palette-clear]").click()
+        self.assertEqual(field.input_value(), "")
+        self.assertTrue(field.evaluate("el => document.activeElement === el"))
+        page.locator("[data-palette-close]").click()
+        page.locator("#prks-command-palette").wait_for(state="hidden")
+        page.set_viewport_size({"width": 1280, "height": 900})
+        page.keyboard.press("Control+k")
+        field.fill(WORK_A_TITLE)
         work_label = page.locator(
             ".prks-command-palette__option-label",
             has_text=re.compile("^" + re.escape(WORK_A_TITLE) + "$"),
@@ -271,7 +289,10 @@ class AppShellAndNavigationTests(_BrowserE2E):
         page.wait_for_function("() => location.hash.indexOf('#/works/') === 0")
         page.locator("#prks-command-palette").wait_for(state="hidden")
         self.assertIn(server.ids["work_a"], page.evaluate("() => location.hash"))
-        page.locator(".prks-pdf-toolbar__title, h2.page-header--work-title", has_text=WORK_A_TITLE).first.wait_for()
+        title = page.locator(".prks-pdf-toolbar__title, h2.page-header--work-title", has_text=WORK_A_TITLE).first
+        title.wait_for()
+        # A fractional sliver next to the type badge can pass Playwright's visibility check.
+        self.assertGreaterEqual(title.evaluate("el => el.getBoundingClientRect().width"), 40)
 
 
 class ResearchNoteConceptGraphTests(_BrowserE2E):
@@ -391,11 +412,17 @@ class PersonGraphFocusTests(_BrowserE2E):
             "Biography, portrait, and external links are in the main column.",
             page.locator(".person-sidebar-summary").inner_text(),
         )
-        advanced_summary = page.locator(".person-sidebar__advanced > summary")
+        panel = page.locator(".person-sidebar-summary")
+        panel.get_by_role("heading", name=PERSON_DISPLAY).wait_for()
+        panel.get_by_role("button", name="Edit using template").wait_for()
+        advanced_summary = panel.locator(".person-sidebar__advanced > summary")
         advanced_summary.focus()
         advanced_summary.press("Enter")
-        page.locator(".person-sidebar__advanced", has_text="Edit using template").wait_for()
-        self.assertTrue(page.locator(".person-sidebar__advanced button", has_text="Delete person").is_disabled())
+        panel.get_by_role("button", name="Merge into…").wait_for()
+        delete = panel.get_by_role("button", name="Delete person")
+        self.assertTrue(delete.is_disabled())
+        self.assertEqual(delete.get_attribute("aria-describedby"), "person-sidebar-unlink-hint")
+        panel.get_by_text("Unlink all files to delete this person.").wait_for()
         advanced_summary.press("Escape")
         self.assertFalse(page.locator(".person-sidebar__advanced").evaluate("el => el.open"))
         self.assertEqual(page.evaluate("() => document.activeElement.tagName"), "SUMMARY")
@@ -492,8 +519,10 @@ def _add_person_group_through_editor(page, name):
     result = page.locator("#pd-group-results .result-item", has_text=re.compile("^" + re.escape(name) + "$"))
     result.wait_for(state="visible")
     result.click()
-    page.locator("#pd-group-add-btn").click()
     page.locator("#pd-group-chips .pd-group-chip", has_text=name).wait_for()
+    query = page.locator("#pd-group-search")
+    if query.input_value():
+        raise AssertionError("Picking a group should clear the search")
 
 
 def _person_group_chip_names(page):
@@ -547,6 +576,14 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
             arg=secondary_id,
             timeout=15000,
         )
+        # A wide desktop can still have a narrow directory in its secondary pane.
+        page.set_viewport_size({"width": 1400, "height": 900})
+        header = page.locator(".prks-tile--secondary .prks-people-library__header")
+        self.assertTrue(header.evaluate("""el => {
+            const title = el.querySelector('h2').getBoundingClientRect()
+            const search = el.querySelector('input').getBoundingClientRect()
+            return el.clientWidth < 640 && search.top >= title.bottom
+        }"""))
         page.locator(".prks-tile--secondary #prks-people-header-new").click()
         page.wait_for_selector("#person-modal:not(.hidden)", timeout=10000)
         page.fill("#person-lname", "Secondary Created")
@@ -621,6 +658,47 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
                 error for error in collector.console_errors if "409 (Conflict)" not in error
             ]
             page_b.close()
+
+    def test_profile_group_picker_adds_by_keyboard_and_excludes_selected_groups(self):
+        server, page, _collector = self._start_app(seed_fn=seed_person_profile_draft_library)
+        page.evaluate("id => { void prksNavigate('#/people/' + id); }", server.ids["person_a"])
+        page.locator(".person-profile__summary").first.wait_for()
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.locator("#prks-mobile-details-btn").click()
+        _open_focused_person_editor(page, server.ids["person_a"])
+        search = page.locator("#pd-group-search")
+        search.fill("Group")
+        results = page.locator("#pd-group-results.is-open")
+        results.get_by_role("option", name="Group Beta").wait_for()
+        self.assertEqual(results.get_by_role("option", name="Group Alpha").count(), 0)
+        # The old list must stop offering clicks before the next read resolves.
+        old_row_detached = search.evaluate("""el => {
+            const oldRow = document.querySelector('#pd-group-results .result-item');
+            el.value = 'Group Alpha';
+            el.dispatchEvent(new Event('input', {bubbles: true}));
+            oldRow.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}));
+            return !oldRow.isConnected;
+        }""")
+        self.assertTrue(old_row_detached)
+        results.get_by_text("Already added.").wait_for()
+        self.assertEqual(_person_group_chip_names(page), {"Group Alpha"})
+        search.fill("Group")
+        results.get_by_role("option", name="Group Beta").wait_for()
+        search.press("ArrowDown")
+        search.press("Enter")
+        self.assertEqual(_person_group_chip_names(page), {"Group Alpha", "Group Beta"})
+        self.assertEqual(search.input_value(), "")
+        self.assertTrue(search.evaluate("el => el.matches(':focus')"))
+        search.click()
+        results.get_by_role("option", name="Group Gamma").wait_for()
+        self.assertEqual(results.get_by_role("option", name="Group Beta").count(), 0)
+        search.press("Escape")
+        results.wait_for(state="hidden")
+        remove = page.locator("#pd-group-chips").get_by_role("button", name="Remove Group Beta")
+        self.assertGreaterEqual(remove.evaluate("el => el.offsetWidth"), 44)
+        remove.click()
+        results.get_by_role("option", name="Group Beta").wait_for()
+        self.assertEqual(_person_group_chip_names(page), {"Group Alpha"})
 
     def test_a_refocused_group_search_keeps_its_results_open(self):
         server, page, _collector = self._start_app(seed_fn=seed_person_profile_draft_library)
@@ -1471,6 +1549,30 @@ class PeopleSearchEmptyRoleTests(_BrowserE2E):
 
 
 class PersonGroupPolishTests(_BrowserE2E):
+    def test_mobile_group_edit_uncovers_fields_and_allows_parent_reset(self):
+        server, page, _collector = self._start_app(seed_fn=seed_person_profile_draft_library)
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.evaluate("id => { void prksNavigate('#/people/groups/' + id); }", server.ids["group_alpha"])
+        page.locator("#group-description-heading").wait_for()
+        page.locator("#prks-mobile-details-btn").click()
+        page.locator('[data-prks-action="person-group-edit"]').click()
+        page.locator("#gd-name:focus").wait_for()
+        self.assertEqual(page.locator("body.prks-right-panel-open").count(), 0)
+        page.locator("#gd-name").click()
+        query = page.locator("[data-gd-parent-search]")
+        page.wait_for_function("() => !!document.querySelector('[data-gd-parent-search]')?.oninput")
+        query.fill("Group Beta")
+        page.locator("[data-gd-parent-results]").get_by_role("option", name="Group Beta").wait_for()
+        query.press("ArrowDown")
+        query.press("Enter")
+        self.assertEqual(page.locator("[data-gd-parent-id]").input_value(), server.ids["group_beta"])
+        page.get_by_role("button", name="Clear parent group").click()
+        self.assertEqual(query.input_value(), "")
+        self.assertEqual(page.locator("[data-gd-parent-id]").input_value(), "")
+        query.press("Escape")
+        page.locator("[data-prks-group-edit-cancel]").click()
+        page.locator("#group-description-heading").wait_for()
+
     def test_member_mode_resets_when_navigating_to_another_group(self):
         _server, page, _collector = self._start_app()
         page.evaluate("() => window.prksNavigate('#/people/groups')")
@@ -1494,13 +1596,75 @@ class PersonGroupPolishTests(_BrowserE2E):
         page.evaluate("id => window.prksNavigate('#/people/groups/' + id)", group_a)
         page.wait_for_function("id => location.hash === '#/people/groups/' + id", arg=group_a)
         page.locator(".group-detail__section-head button", has_text="Manage members").click()
-        page.locator("#group-add-member-search").wait_for()
+        page.locator("[data-group-add-member-search]").wait_for()
 
         page.evaluate("id => window.prksNavigate('#/people/groups/' + id)", group_b)
         page.wait_for_function("id => location.hash === '#/people/groups/' + id", arg=group_b)
-        self.assertEqual(page.locator("#group-add-member-search").count(), 0)
+        self.assertEqual(page.locator("[data-group-add-member-search]").count(), 0)
         page.locator(".group-detail__section-head button", has_text="Manage members").wait_for()
         self.assertFalse(page.evaluate("() => window.prksGetFocusedTabContext().ui.personGroupMembersEditing"))
+
+    def test_group_member_remove_stays_visible_without_lucide(self):
+        server, page, _collector = self._start_app(seed_fn=seed_person_profile_draft_library)
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.evaluate("id => { void prksNavigate('#/people/groups/' + id); }", server.ids["group_alpha"])
+        toggle = page.locator("[data-prks-group-members-toggle]")
+        toggle.wait_for()
+        page.evaluate("() => { window.lucide = undefined; }")
+        toggle.click()
+        remove = page.locator("[data-remove-member]")
+        remove.wait_for(state="visible")
+        self.assertEqual(remove.inner_text().strip(), "×")
+        self.assertGreaterEqual(remove.evaluate("el => el.offsetWidth"), 44)
+        self.assertIn(page.locator(".group-detail__members .prks-people-list__title").inner_text(),
+                      remove.get_attribute("aria-label"))
+
+    def test_group_member_keyboard_pick_needs_explicit_add(self):
+        server, page, _collector = self._start_app(seed_fn=seed_person_profile_draft_library)
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.evaluate("id => { void prksNavigate('#/people/groups/' + id); }", server.ids["group_alpha"])
+        page.locator("[data-prks-group-members-toggle]").click()
+        search = page.locator("[data-group-add-member-search]")
+        page.wait_for_function("() => !!document.querySelector('[data-group-add-member-btn]')?.onclick")
+        self.assertTrue(search.evaluate("el => el.matches(':focus')"))
+        # Observe the command synchronously, even while its first read is pending.
+        page.evaluate("""() => {
+            const write = window.prksSetPersonGroupMembership;
+            window.membershipWrites = [];
+            window.prksSetPersonGroupMembership = (...args) => {
+                window.membershipWrites.push(args.slice(0, 3));
+                return write(...args);
+            };
+            const suggestions = Array.from({length: 100}, (_, i) => ({
+                id: 'suggestion-' + i, first_name: 'Example', last_name: String(i)
+            }));
+            window.allPersons = suggestions.concat(window.allPersons);
+        }""")
+        search.blur()
+        search.focus()
+        suggestions = page.locator("[data-group-add-member-results] .result-item--person-pick")
+        self.assertEqual(suggestions.count(), 20)
+        search.fill("Bea Beta")
+        page.locator("[data-group-add-member-results]").get_by_role("option", name="Bea Beta").wait_for()
+        search.press("ArrowDown")
+        add = page.locator("[data-group-add-member-btn]")
+        page.keyboard.down("Enter")
+        try:
+            self.assertTrue(add.evaluate("el => el.matches(':focus')"))
+            self.assertEqual(page.evaluate("window.membershipWrites"), [])
+            page.keyboard.down("Enter")  # Native key repeat after focus moved to Add.
+        finally:
+            page.keyboard.up("Enter")
+        self.assertEqual(page.evaluate("window.membershipWrites"), [])
+        self.assertEqual(page.locator("[data-remove-member]").count(), 1)
+        person_id = page.locator("[data-group-add-member-id]").input_value()
+        add.press("Enter")
+        remove = page.get_by_role("button", name="Remove Bea Beta from group")
+        remove.wait_for()
+        self.assertGreaterEqual(remove.evaluate("el => el.offsetWidth"), 44)
+        self.assertEqual(search.input_value(), "")
+        _wait_sync_settled(page)
+        self.assertEqual(page.evaluate("window.membershipWrites"), [[server.ids["group_alpha"], person_id, True]])
 
     def test_group_detail_separates_metadata_from_membership_management(self):
         server, page, _collector = self._start_app()
@@ -1514,17 +1678,17 @@ class PersonGroupPolishTests(_BrowserE2E):
         page.wait_for_function("() => location.hash.indexOf('#/people/groups/') === 0")
         page.locator("#group-description-heading", has_text="Description").wait_for()
         page.locator(".group-detail__description", has_text="A rendered Group description.").wait_for()
-        self.assertEqual(page.locator("#group-add-member-search").count(), 0)
+        self.assertEqual(page.locator("[data-group-add-member-search]").count(), 0)
         self.assertEqual(page.locator("[data-remove-member]").count(), 0)
 
         page.locator("#panel-content button", has_text="Edit group").click()
         page.locator("#gd-name").wait_for()
         self.assertEqual(page.locator("[data-remove-member]").count(), 0)
-        self.assertEqual(page.locator("#group-add-member-search").count(), 0)
+        self.assertEqual(page.locator("[data-group-add-member-search]").count(), 0)
         page.locator(".group-sidebar__sticky-actions button", has_text="Cancel").click()
 
         page.locator(".group-detail__section-head button", has_text="Manage members").click()
-        page.locator("#group-add-member-search").wait_for()
+        page.locator("[data-group-add-member-search]").wait_for()
         self.assertEqual(page.locator("#gd-name").count(), 0)
         # Membership is durable now: one semantic operation per changed PAIR,
         # and no canonical /members request at all.
@@ -1539,17 +1703,17 @@ class PersonGroupPolishTests(_BrowserE2E):
         # result list (30s Locator.click timeout with empty results). Wait for
         # the picker row the same way Work→Person linking does.
         page.wait_for_function(
-            "() => typeof document.getElementById('group-add-member-search')?.oninput === 'function'"
+            "() => typeof document.querySelector('[data-group-add-member-search]')?.oninput === 'function'"
         )
-        page.locator("#group-add-member-search").fill(PERSON_DISPLAY)
-        pick = page.locator("#group-add-member-results .result-item--person-pick").first
+        page.locator("[data-group-add-member-search]").fill(PERSON_DISPLAY)
+        pick = page.locator("[data-group-add-member-results] .result-item--person-pick").first
         pick.wait_for(state="visible")
         pick.click()
-        page.locator("#group-add-member-btn").click()
+        page.locator("[data-group-add-member-btn]").click()
         page.locator(".prks-people-list__title", has_text=PERSON_DISPLAY).wait_for()
         self.assertEqual(member_requests, [])
         self.assertEqual(page.locator(".prks-people-list__title", has_text=PERSON_DISPLAY).count(), 1)
-        page.locator("#group-add-member-search").wait_for()
+        page.locator("[data-group-add-member-search]").wait_for()
         page.locator("[data-remove-member]").wait_for()
         page.locator(".group-detail__section-head button", has_text="Done").wait_for()
 
@@ -1561,11 +1725,11 @@ class PersonGroupPolishTests(_BrowserE2E):
         page.locator("#prks-modal-confirm-ok").click()
         page.locator(".prks-people-list__title", has_text=PERSON_DISPLAY).wait_for(state="detached")
         self.assertEqual(member_requests, [])
-        page.locator("#group-add-member-search").wait_for()
+        page.locator("[data-group-add-member-search]").wait_for()
         page.locator(".group-detail__section-head button", has_text="Done").wait_for()
         self.assertEqual(page.locator("[data-remove-member]").count(), 0)
         page.locator(".group-detail__section-head button", has_text="Done").click()
-        self.assertEqual(page.locator("#group-add-member-search").count(), 0)
+        self.assertEqual(page.locator("[data-group-add-member-search]").count(), 0)
         self.assertEqual(page.locator("[data-remove-member]").count(), 0)
         page.locator(".group-detail__section-head button", has_text="Manage members").wait_for()
         page.evaluate("id => window.prksNavigate('#/people/' + id)", server.ids["person"])
@@ -2228,10 +2392,12 @@ class ResearchIndexAndDetailPolishTests(_BrowserE2E):
         )
         self.assertIn("Culture", rows.first.inner_text())
 
+        self.assertIn("Alias · Kulturindustrie", rows.first.inner_text())
         search.fill("Culture")
         page.wait_for_function(
             "() => document.querySelectorAll('#prks-concept-rows .prks-research-row').length === 2"
         )
+        self.assertNotIn("Kulturindustrie", rows.all_inner_texts()[0])
 
         seen = []
 
@@ -3121,9 +3287,11 @@ class PdfPersistenceTests(_BrowserE2E):
         )
 
         row = page.locator(".annotation-row").first
-        row.hover()
+        page.mouse.move(0, 0)
         copy_btn = row.locator(".annotation-row__copy-link")
-        copy_btn.wait_for(state="visible")
+        self.assertTrue(copy_btn.is_visible(), "Copy link must not depend on hovering the row")
+        row.locator(".annotation-row__page-jump").press("Tab")
+        self.assertTrue(copy_btn.evaluate("el => el.matches(':focus')"))
         self.assertEqual(copy_btn.inner_text(), "Copy link")
 
         copy_btn.click()
@@ -14207,7 +14375,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.locator("#prks-ribbon-new-more").click()
         page.wait_for_selector("#prks-create-menu:not([hidden])")
         labels = [t.strip() for t in page.locator("#prks-create-menu [role='menuitem']").all_text_contents()]
-        self.assertEqual(labels, ["New File", "New Folder", "New Person", "New Group"])
+        self.assertEqual(labels, ["New File", "New Folder", "New Person", "New Group", "New Project", "Import PDFs or citations"])
         page.keyboard.press("ArrowDown")
         page.keyboard.press("Enter")
         page.wait_for_selector("#folder-modal:not(.hidden)")
@@ -15841,16 +16009,27 @@ class SettingsCategoryWorkflowTests(_BrowserE2E):
         _server, page, _collector = self._start_app()
         _open_settings(page)
         page.locator("#prks-settings-tab-export").click()
-        page.wait_for_selector("#prks-bibtex-export-fields button.prks-toggle")
-        total = page.locator("#prks-bibtex-export-fields button.prks-toggle").count()
+        page.set_viewport_size({"width": 320, "height": 720})
+        fields = page.locator("#prks-bibtex-export-fields")
+        switches = fields.get_by_role("switch")
+        switches.first.click(trial=True)
+        total = switches.count()
+        self.assertTrue(fields.evaluate("""group => {
+            const buttons = [...group.querySelectorAll('button[role=switch]')]
+            const columns = new Set(buttons.map(b => b.offsetLeft))
+            return columns.size === 2 && group.scrollWidth <= group.clientWidth &&
+                buttons.every(b => b.offsetHeight >= 44 && b.scrollWidth <= b.clientWidth)
+        }"""))
         summary_before = page.locator("#prks-bibtex-export-summary").inner_text()
         self.assertIn(f"of {total} fields included", summary_before)
-        page.locator("#prks-bibtex-export-fields button.prks-toggle").first.click()
+        switches.first.locator(".prks-setting-row__label").click()
         page.wait_for_function(
             "total => document.getElementById('prks-bibtex-export-summary').textContent"
             ".indexOf((total - 1) + ' of ' + total) !== -1",
             arg=total,
         )
+        switches.first.press("Space")
+        self.assertEqual(page.locator("#prks-bibtex-export-summary").inner_text(), summary_before)
 
     def test_device_local_setting_persists_across_reload(self):
         _server, page, _collector = self._start_app()

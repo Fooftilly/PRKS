@@ -3,6 +3,7 @@ import { processingItemRow } from './processing-items.fixtures'
 import {
   newUploadKey,
   deleteProcessingItem,
+  importProcessingItem,
   importProcessingItems,
   listProcessingItems,
   parseProcessingItem,
@@ -91,6 +92,16 @@ describe('Processing queue client', () => {
     stub(503, { error: 'SERVICE_UNAVAILABLE' })
     const error = await deleteProcessingItem('item-1').catch((e: unknown) => e)
     expect(processingErrorMessage(error, 'Could not remove the item.')).toBe('Could not remove the item.')
+  })
+
+  it('binds Save and import to the saved revision and keeps plain imports unversioned', async () => {
+    const response = { item_id: 'a', work_id: 'W-1', created: true }
+    const saved = stub(201, response)
+    await importProcessingItem('a', { revision: 2 })
+    expect(JSON.parse(saved()[1].body as string)).toEqual({ revision: 2 })
+    const plain = stub(201, response)
+    await importProcessingItem('a')
+    expect(JSON.parse(plain()[1].body as string)).toEqual({})
   })
 
   it('answers a result per item for a batch', async () => {

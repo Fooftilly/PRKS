@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dismissRouteSurface, readRouteSurface } from '../../route-surface/lifecycle'
@@ -77,6 +78,66 @@ const playlist = {
 }
 
 describe('Playlists route surface', () => {
+  it('matches equivalent Unicode titles without changing their display text', async () => {
+    const el = host()
+    const navigate = vi.fn()
+    vi.stubGlobal('prksNavigate', navigate)
+    const title = 'Éditions musicales · Straße · ΟΔΟΣ'
+    presentPlaylistsIndex({
+      owner: owner(),
+      host: el,
+      items: [{ id: 'PL-1', title, description: '', item_count: 1 }],
+      generation: 1,
+    })
+    const search = el.querySelector<HTMLInputElement>('#prks-playlists-search')!
+    for (const term of ['\u00a0 ', 'E\u0301ditions', 'STRASSE', 'σ']) {
+      search.value = term
+      search.dispatchEvent(new Event('input'))
+      await nextTick()
+      expect(el.querySelector('.playlists-page__name')?.textContent, term).toBe(title)
+      search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+      expect(navigate).toHaveBeenCalledTimes(term.trim() ? 1 : 0)
+      navigate.mockClear()
+    }
+  })
+
+  it('opens the single matching playlist in the originating pane and ignores stale Edit clicks', async () => {
+    const pane = owner('side')
+    const el = host()
+    const navigate = vi.fn()
+    const toggle = vi.fn()
+    vi.stubGlobal('prksNavigate', navigate)
+    vi.stubGlobal('prksTogglePlaylistEdit', toggle)
+    presentPlaylistsIndex({
+      owner: pane,
+      host: el,
+      items: [
+        { id: 'PL/1', title: 'Course outline', description: '', item_count: 2 },
+        { id: 'PL-2', title: 'Course resources', description: '', item_count: 1 },
+      ],
+      generation: 1,
+    })
+    const search = el.querySelector<HTMLInputElement>('#prks-playlists-search')!
+    for (const term of ['course', 'outline']) {
+      search.value = term
+      search.dispatchEvent(new Event('input'))
+      await nextTick()
+      search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    }
+    expect(navigate).toHaveBeenCalledOnce()
+    expect(navigate).toHaveBeenCalledWith('#/playlists/PL%2F1', { tabId: 'side' })
+
+    presentPlaylistDetail({ owner: pane, host: el, playlist, editing: false, generation: 2 })
+    await nextTick()
+    const edit = el.querySelector<HTMLButtonElement>('#prks-playlist-toggle-edit')!
+    window.prksTabContextOwnsEntityRoute = () => false
+    edit.click()
+    expect(toggle).not.toHaveBeenCalled()
+    window.prksTabContextOwnsEntityRoute = () => true
+    edit.click()
+    expect(toggle).toHaveBeenCalledWith(pane)
+  })
+
   it('renders ready, empty, and unavailable indexes independently', () => {
     window.prksOpenNewPlaylistModalFromPlaylistsPage = vi.fn()
     const main = owner('main')
@@ -449,7 +510,7 @@ describe('Playlists route surface', () => {
     expect(search).not.toBeNull()
     search!.value = 'Extra'
     search!.dispatchEvent(new Event('input'))
-    search!.dispatchEvent(new FocusEvent('focus'))
+    search!.focus()
     await nextTick()
 
     expect(results()?.classList.contains('is-open')).toBe(true)
@@ -465,10 +526,7 @@ describe('Playlists route surface', () => {
     expect(results()?.textContent).toContain('No videos found')
     expect(results()?.querySelector('button')).toBeNull()
 
-    search!.dispatchEvent(new FocusEvent('blur'))
-    await new Promise((resolve) => {
-      setTimeout(resolve, 250)
-    })
+    search!.blur()
     await nextTick()
     expect(results()?.classList.contains('is-open')).toBe(false)
     expect(results()?.classList.contains('hidden')).toBe(true)
@@ -488,9 +546,16 @@ describe('Playlists route surface', () => {
     const search = el.querySelector<HTMLInputElement>('#prks-playlist-add-search')!
     search.value = 'untitled'
     search.dispatchEvent(new Event('input'))
-    search.dispatchEvent(new FocusEvent('focus'))
+    search.focus()
     await vi.waitFor(() => expect(el.querySelector('#prks-playlist-add-results button')).not.toBeNull())
-    expect(el.querySelector('#prks-playlist-add-results')?.textContent).toContain('Untitled')
+    const results = el.querySelector<HTMLElement>('#prks-playlist-add-results')!
+    expect(results.textContent).toContain('Untitled')
+    results.querySelector('button')!.focus()
+    await nextTick()
+    expect(results.classList.contains('is-open')).toBe(true)
+    el.querySelector<HTMLInputElement>('#prks-playlist-edit-title')!.focus()
+    await nextTick()
+    expect(results.classList.contains('hidden')).toBe(true)
   })
 
   it('opens the unavailable catalogue message in the add-video panel', async () => {
@@ -646,7 +711,9 @@ describe('Playlists route surface', () => {
     const el = host()
     presentPlaylistDetail({ owner: pane, host: el, playlist, editing: true, generation: 1 })
     await nextTick()
-    const up = () => el.querySelector<HTMLButtonElement>('[data-pl-up="W1"]')
+    expect(el.querySelector<HTMLButtonElement>('[data-pl-up="W1"]')?.disabled).toBe(true)
+    expect(el.querySelector<HTMLButtonElement>('[data-pl-down="W2"]')?.disabled).toBe(true)
+    const up = () => el.querySelector<HTMLButtonElement>('[data-pl-up="W2"]')
     expect(up()?.disabled).toBe(false)
     const description = el.querySelector<HTMLTextAreaElement>('#prks-playlist-edit-desc')
     description!.value = 'Changed while saving'

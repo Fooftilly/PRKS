@@ -7,6 +7,7 @@ import {
   resetRouteSurfaceForTests,
   type RouteSurfaceOwner,
 } from '../../route-surface/lifecycle'
+import { filterNames } from '../name-filter'
 import { closeTagsAliasModals, closeTagsMergeModals } from './closers'
 import { browserTagsIntents, type TagsIntentOwner } from './intents'
 import { buildTagsProjection, type TagsProjection, type TagsResume } from './projection'
@@ -56,12 +57,19 @@ function resumeFromDialog(dialog: TagsDialogState): TagsResume | null {
   return null
 }
 
-const refreshSinks = new WeakMap<object, TagsRefreshSink>()
+// A successful write remounts the route in this generation. Keep the
+// current filter through that repaint, without sharing it across panes.
+interface TagsPane extends TagsRefreshSink {
+  generation: number
+  filter: string
+}
 
-function refreshSinkFor(owner: object): TagsRefreshSink {
+const refreshSinks = new WeakMap<object, TagsPane>()
+
+function paneFor(owner: object, generation: number): TagsPane {
   let sink = refreshSinks.get(owner)
-  if (!sink) {
-    sink = { set: null }
+  if (!sink || sink.generation !== generation) {
+    sink = { set: null, generation, filter: '' }
     refreshSinks.set(owner, sink)
   }
   return sink
@@ -110,13 +118,25 @@ export function presentTags(input: TagsPresentInput): void {
         mergeSourceId: projection.openMergeSourceId,
         mergeTargetId: projection.openMergeTargetId,
       }
+      const pane = paneFor(owner, generation)
+      // A queued merge hides the source before the server returns its
+      // aliases on the target. Follow the kept name if the filter went empty.
+      const merged = resume?.merged
+      if (merged && pane.filter === merged.filter
+          && !projection.rows.some(row => row.id === merged.sourceId)
+          && !filterNames(projection.rows, pane.filter).matches.length) {
+        const kept = projection.rows.find(row => row.id === merged.targetId)
+        if (kept) pane.filter = kept.name
+      }
       return createVNode(TagsRoute, {
         projection,
         intents: browserTagsIntents(owner, generation, {
           currentDialog: () => resumeFromDialog(dialogState),
         }),
         dialogState,
-        refreshSink: refreshSinkFor(owner),
+        refreshSink: pane,
+        initialFilter: pane.filter,
+        onFilterChange: (value: string) => { pane.filter = value },
       })
     },
   })

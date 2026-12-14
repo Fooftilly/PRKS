@@ -7738,6 +7738,8 @@ export interface components {
             provider_id: string | null;
             /** Published Date */
             published_date: string | null;
+            /** Publisher */
+            publisher: string | null;
             /** Source Kind */
             source_kind: ("pdf" | "video") | null;
             /** Source Url */

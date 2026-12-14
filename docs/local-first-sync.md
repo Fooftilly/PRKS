@@ -634,10 +634,9 @@ subtly wrong in both directions: editing a field back to its server value would
 look like no change and quietly strand the pending operation, and a field still
 displaying an untouched pending value would look dirty on every save.
 
-A field carried by another cached projection needs that projection's rows
-overlaid too, and `publisher` is the only one today. The rules live in
-`work-metadata-state.js`; the Folder component only says "repaint", so there is
-one interpretation of operation semantics rather than two that can drift.
+`work-metadata-state.js` overlays pending fields on each cached projection
+that carries them. Both Recently Added and Folder detail filter these effective
+rows, including files moved into a folder while offline.
 
 The durable queue is read ONCE into a `workId -> {field: value}` map, not once
 per row: Recently Added filters up to 50 rows synchronously on every keystroke,
@@ -650,13 +649,10 @@ a longer fuse. The memoized render is refused when either the coherence
 generation or the overlay generation moves, and an overlay change repaints
 without refetching, because nothing on the server moved.
 
-On acknowledgement the projection row is **patched in place** rather than the
-list invalidated: dropping the snapshot would cost Recently Added its offline
-availability for a change whose exact shape is already known. The
-`recently-added` domain generation is bumped before the read, so a
-`GET /api/recently-added` that began earlier cannot publish over it. A Work the
-projection does not carry, or no cached projection at all, is nothing to
-reconcile rather than a failure.
+Acknowledgement patches each cached row in place to preserve offline
+availability. Each affected domain advances its generation before the read
+so an earlier GET cannot overwrite the patch. Missing rows and missing
+snapshots stay absent.
 
 ### Per-field save and conflicts
 
@@ -726,7 +722,7 @@ value.
 
 | Field | Projection | Column | Transform |
 | --- | --- | --- | --- |
-| `publisher` | `recently-added` | `publisher` | copied |
+| `publisher` | `works-browse`, `recently-added` | `publisher` | copied |
 | `abstract` | `works-browse` | `abstract_excerpt` | **derived** (first 100 code points) |
 | `year` | `works-browse`, `recent`, `recently-added` | `year` | copied |
 | `published_date` | `works-browse`, `recent`, `recently-added` | `published_date` | copied |
@@ -756,10 +752,9 @@ Argument or Graph surface displays them, so a pending value needs no optimistic
 propagation beyond the Work itself, and an acknowledgement invalidates no browse
 catalog.
 
-The exceptions are listed below, and each one cost a milestone. `publisher` is COPIED into
-`recently-added:index`, which 2E exists because of: **being invisible on a card
-is not the same as being unused** -- that projection selects `works.publisher`
-because Home -> Recently Added filters LOCALLY over it. `abstract` is DERIVED
+Local search uses `publisher` in `recently-added:index` and in
+`works-browse:index`. The latter supplies cards for files moved into a
+folder while its server snapshot still lacks those files. `abstract` is DERIVED
 into `works-browse:index.abstract_excerpt`, which Progress renders, and 2F
 exists because of that. `FIELD_PROJECTIONS` in
 `backend/domain/works/metadata_rules.py` and `work-metadata-state.js` names both

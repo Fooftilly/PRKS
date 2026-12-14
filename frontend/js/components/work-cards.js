@@ -163,6 +163,7 @@ function prksWorkBrowseModeToggleHtml(hiddenId) {
                 compact: true,
                 labelOf: labelOf,
                 icons: { Cards: 'layout-grid', List: 'list' },
+                showLabels: true,
             }) +
             `</div>`
         );

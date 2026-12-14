@@ -96,6 +96,7 @@ describe('Argument projections', () => {
     expect(otherEditor()).not.toBe(draft.targets[0]?.rowKey)
     draft.targets.push({
       rowKey: 'extra',
+      initialVerdictId: 'opposes',
       type: 'argument',
       id: 'A9',
       name: 'Other',

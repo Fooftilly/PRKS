@@ -13,10 +13,9 @@ projection carries them, yet no Work card, browse catalog, Folder, Person,
 Playlist or Graph surface displays them.
 
 The exceptions are exceptions in different ways, and each one cost a milestone.
-`recently-added:index` carries `publisher` because Home -> Recently Added
-filters LOCALLY over it, so a pending publisher has to reach that projection's
-filtering even though no card renders it -- being invisible is not the same as
-being unused. `works-browse:index` carries `abstract_excerpt`, which Progress
+Recently Added and pending folder filings both filter by publisher. Their
+cached lists carry it even though the cards do not display it.
+`works-browse:index` carries `abstract_excerpt`, which Progress
 renders, so a pending Abstract reaches it through a DERIVATION rather than a
 copy. `abstract` and `author_text` are the BYTE_LIMITS fields: large enough
 that their bound is a storage concern rather than a display one, so they are
@@ -190,8 +189,6 @@ SYNCED_FIELDS = {
 
 # Cached projections that carry a synchronized field and therefore have to be
 # reconciled when it is acknowledged. Absent means "the Work detail only".
-# `recently-added:index` selects `publisher` for its local filter, so this is a
-# real dependency even though no Work card renders the value.
 # A field in BYTE_LIMITS is measured in UTF-8 BYTES; every other size-limited
 # field keeps the code-point limit it has had since 2D. The distinction is
 # deliberate, not an oversight. A byte bound exists to keep a durable
@@ -221,7 +218,7 @@ def preview(value):
 
 # Cached LIST projections that carry a synchronized field.
 FIELD_PROJECTIONS = {
-    "publisher": ("recently-added",),
+    "publisher": ("works-browse", "recently-added"),
     # DERIVED, unlike publisher: what reaches `works-browse:index` is not the
     # abstract but its first 100 code points, which Progress renders.
     "abstract": ("works-browse",),

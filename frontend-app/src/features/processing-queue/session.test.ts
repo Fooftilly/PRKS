@@ -63,7 +63,8 @@ describe('Processing queue page', () => {
     folder.value = 'F-1'
     folder.dispatchEvent(new Event('change'))
     await nextTick()
-    expect(card!.querySelector<HTMLButtonElement>('[data-processing-import]')!.disabled).toBe(true)
+    expect(card!.querySelector('[data-processing-import]')?.textContent?.trim()).toBe('Save and import')
+    expect(fake.importOne).not.toHaveBeenCalled()
     expect(card!.querySelector('[data-processing-save-status]')?.textContent).toContain('Unsaved changes')
     card!.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'))
     await flush()

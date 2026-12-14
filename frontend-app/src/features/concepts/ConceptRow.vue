@@ -2,14 +2,21 @@
 import { t } from '../../i18n'
 import { computed } from 'vue'
 import PrksResearchRow from '../../components/PrksResearchRow.vue'
+import { matchedConceptAlias } from './match'
 import type { ConceptIndexItem } from './types'
 
 const props = defineProps<{
+  query?: string
   item: ConceptIndexItem
   iconHtml?: string
 }>()
 
 const href = computed(() => `#/concepts/${encodeURIComponent(props.item.id)}`)
+
+const aliasLabel = computed(() => {
+  const alias = matchedConceptAlias(props.item, props.query ?? '')
+  return alias ? t('aliases.matchedAlias', { alias }) : ''
+})
 
 const parentLabel = computed(() => {
   const names = props.item.parents.map((p) => p.name || p.id).filter(Boolean)
@@ -30,6 +37,6 @@ const notesLabel = computed(() => {
     :href="href"
     :title="item.name || t('common.kind.concept')"
     :icon-html="iconHtml"
-    :meta="[parentLabel, subsLabel, notesLabel]"
+    :meta="[aliasLabel, parentLabel, item.subconcept_count ? subsLabel : '', item.mention_count ? notesLabel : ''].filter(Boolean)"
   />
 </template>

@@ -25,8 +25,9 @@
 
 .prks-pdf-toolbar__identity {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 2px 6px;
     min-width: 3rem;
     max-width: 16rem;
     flex: 1 1 7rem;
@@ -34,6 +35,8 @@
 }
 
 .prks-pdf-toolbar__title {
+    /* Wrap the badge before it can squeeze the title down to zero. */
+    flex: 1 1 5rem;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -45,10 +48,11 @@
 }
 
 .prks-pdf-toolbar__type {
+    box-sizing: border-box;
     flex-shrink: 0;
     display: inline-flex;
     align-items: center;
-    max-width: 7.5rem;
+    max-width: min(7.5rem, 100%);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

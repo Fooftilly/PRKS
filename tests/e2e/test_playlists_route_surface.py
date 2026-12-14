@@ -92,6 +92,43 @@ class PlaylistsRouteSurfaceTests(unittest.TestCase):
             1,
         )
 
+    def test_phone_search_edit_and_keep_draft_without_opening_details(self):
+        server, page = self.start()
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.evaluate("() => prksNavigate('#/playlists')")
+        search = page.locator("#prks-playlists-search")
+        search.fill("missing")
+        page.get_by_text("No playlists match your search.").wait_for()
+        self.assertEqual(page.locator("#prks-playlists-empty-new").count(), 0)
+        search.press("Escape")
+        self.assertEqual(search.input_value(), "")
+        self.assertEqual(page.locator(".playlists-page__list-item").count(), 2)
+        search.fill("  CACHED  ")
+        search.press("Enter")
+        toggle = page.locator("#prks-playlist-toggle-edit")
+        toggle.click()
+        self.assertTrue(page.url.endswith("#/playlists/" + server.ids["playlist_a"]))
+        page.locator("[data-pl-rename]").first.click()
+        rename = page.locator(".prks-playlist-item__rename-input")
+        rename.wait_for()
+        self.assertTrue(rename.evaluate("""input => {
+            const row = input.closest('.prks-playlist-item__row');
+            const buttons = [...row.querySelectorAll('button')];
+            return input.clientWidth > row.clientWidth * 0.8 &&
+                row.scrollWidth <= row.clientWidth && buttons.length === 5 &&
+                buttons.every(b => b.offsetWidth >= 44 && b.offsetHeight >= 44);
+        }"""))
+        page.locator("[data-pl-rename-cancel]").click()
+        title = page.locator("#prks-playlist-edit-title")
+        title.fill("Draft title")
+        toggle.click()
+        page.locator("#prks-modal-confirm-cancel").click()
+        self.assertEqual(title.input_value(), "Draft title")
+        toggle.click()
+        page.locator("#prks-modal-confirm-ok").click()
+        title.wait_for(state="detached")
+        self.assertEqual(toggle.get_attribute("aria-expanded"), "false")
+
     def test_detail_host_survives_same_tab_refresh(self):
         server, page = self.start()
         playlist_id = server.ids["playlist_a"]

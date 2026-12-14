@@ -1,9 +1,15 @@
+<script lang="ts">
+// Group panes are separate Vue roots, so useId() alone would repeat IDs.
+let memberPickerSequence = 0
+</script>
+
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, inject, onMounted, onUpdated, ref, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, onUpdated, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import type { EditStatus } from '../../components/edit-status'
+import PrksIcon from '../../components/PrksIcon.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { personGroupIntentsKey, type PersonGroupSaveResult } from './intents'
@@ -43,6 +49,29 @@ const parentHint = computed(() =>
     : '',
 )
 
+const parentSearchId = computed(() => `gd-parent-search-${encodeURIComponent(intents?.ownerTabId() ?? '')}`)
+const parentSearch = ref<HTMLInputElement | null>(null)
+const parentResults = ref<HTMLElement | null>(null)
+const parentId = ref<HTMLInputElement | null>(null)
+watch(parentSearch, (input, _, onCleanup) => {
+  if (input && parentResults.value && window.prksBindComboboxKeys) {
+    onCleanup(window.prksBindComboboxKeys(input, parentResults.value))
+  }
+}, { flush: 'post' })
+
+function resetParentId(): void {
+  if (parentId.value) parentId.value.value = ''
+}
+
+function clearParent(): void {
+  const input = parentSearch.value
+  if (!input) return
+  resetParentId()
+  input.value = ''
+  if (input.matches(':focus')) input.dispatchEvent(new Event('input', { bubbles: true }))
+  else input.focus()
+}
+
 function memberName(member: PersonGroupMemberItem): string {
   return `${member.firstName} ${member.lastName}`.trim() || t('people.index.person')
 }
@@ -55,8 +84,10 @@ function groupHref(id: string): string {
   return `#/people/groups/${encodeURIComponent(id)}`
 }
 
-function headerIcon(): string {
-  return typeof window.prksPageHeaderIconHtml === 'function' ? window.prksPageHeaderIconHtml('folders') : ''
+function jumpToMembers(): void {
+  const toggle = rootEl.value?.querySelector<HTMLButtonElement>('[data-prks-group-members-toggle]')
+  toggle?.scrollIntoView?.({ block: 'center' })
+  toggle?.focus({ preventScroll: true })
 }
 
 function readDraft(root: HTMLElement): PersonGroupFieldDraft {
@@ -67,8 +98,8 @@ function readDraft(root: HTMLElement): PersonGroupFieldDraft {
   return {
     name: value('#gd-name').trim(),
     description: value('#gd-description'),
-    parent_id: value('#gd-parent-id').trim(),
-    parent_name: value('#gd-parent-search'),
+    parent_id: (parentId.value?.value ?? '').trim(),
+    parent_name: parentSearch.value?.value ?? '',
   }
 }
 
@@ -116,8 +147,22 @@ function onCancel(): void {
   intents?.cancelEdit()
 }
 
-function onToggleMembers(): void {
+const memberPickerId = `group-members-${++memberPickerSequence}`
+const memberSearch = ref<HTMLInputElement | null>(null)
+const memberResults = ref<HTMLElement | null>(null)
+watch(memberSearch, (input, _, onCleanup) => {
+  if (input && memberResults.value && window.prksBindComboboxKeys) {
+    onCleanup(window.prksBindComboboxKeys(input, memberResults.value))
+  }
+}, { flush: 'post' })
+
+async function onToggleMembers(): Promise<void> {
+  const opening = !membersEditing.value
   intents?.toggleMembers()
+  if (opening) {
+    await nextTick()
+    memberSearch.value?.focus()
+  }
 }
 
 function stampEditor(): void {
@@ -142,10 +187,8 @@ function stampEditor(): void {
       name.dataset.prksGroupDraft = session
       const descriptionField = editor.querySelector('#gd-description')
       if (descriptionField instanceof HTMLTextAreaElement) descriptionField.value = baseline.description
-      const hidden = editor.querySelector('#gd-parent-id')
-      const search = editor.querySelector('#gd-parent-search')
-      if (hidden instanceof HTMLInputElement) hidden.value = baseline.parent_id
-      if (search instanceof HTMLInputElement) search.value = baseline.parent_name
+      if (parentId.value) parentId.value.value = baseline.parent_id
+      if (parentSearch.value) parentSearch.value.value = baseline.parent_name
     } else if (!fieldBaseline.value) {
       fieldBaseline.value = intents?.capturedBaseline(current.id) || null
     }
@@ -176,19 +219,29 @@ onUpdated(stampEditor)
       <p class="meta-row"><a href="#/people/groups" class="route-sidebar__link">{{ t('personGroups.detail.back') }}</a></p>
     </template>
     <template v-else-if="group">
-      <div class="prks-page-header page-header page-header--split">
-        <h2 class="prks-page-title">
-          <span v-if="headerIcon()" v-html="headerIcon()"></span>
-          {{ group.name }}
-        </h2>
+      <div class="prks-page-header page-header group-detail__header">
+        <div class="group-detail__title">
+          <h2 class="prks-page-title">
+            <PrksIcon name="folders" size="nav" />
+            <span>{{ group.name }}</span>
+          </h2>
+          <PrksButton
+            icon="users"
+            class="group-detail__jump"
+            :aria-label="t('personGroups.index.members', { count: group.members.length })"
+            :title="t('personGroups.detail.members')"
+            @click="jumpToMembers"
+          >{{ group.members.length }}</PrksButton>
+        </div>
       </div>
-      <p class="meta-row meta-row--lede">
+      <nav class="group-detail__path" :aria-label="t('personGroups.detail.hierarchy')">
         <a href="#/people/groups" class="route-sidebar__link">{{ t('personGroups.detail.all') }}</a>
-        <template v-if="group.parent">
-          <span aria-hidden="true"> › </span>
-          <a :href="groupHref(group.parent.id)" class="route-sidebar__link">{{ group.parent.name }}</a>
-        </template>
-      </p>
+        <a v-if="group.parent" :href="groupHref(group.parent.id)" class="route-sidebar__link">
+          <PrksIcon name="chevronRight" size="sm" />
+          <span><span class="sr-only">{{ t('personGroups.detail.parent') }} </span>{{ group.parent.name }}</span>
+        </a>
+        <span v-else>{{ t('personGroups.detail.topLevel') }}</span>
+      </nav>
       <div
         class="document-view document-view--person document-view--group-detail"
         :class="{ 'is-group-members-editing': membersEditing }"
@@ -206,25 +259,30 @@ onUpdated(stampEditor)
               <section class="group-sidebar-form__section">
                 <h4>{{ t('personGroups.detail.hierarchy') }}</h4>
                 <div class="group-sidebar__label-with-hint">
-                  <label for="gd-parent-search" class="group-sidebar__label-text">{{ t('personGroups.detail.parentGroup') }}</label>
+                  <label :for="parentSearchId" class="group-sidebar__label-text">{{ t('personGroups.detail.parentGroup') }}</label>
                   <span v-if="parentHint" v-html="parentHint"></span>
                 </div>
-                <p class="meta-row">
+                <p class="meta-row" :id="`${parentSearchId}-help`">
                   {{ t('personGroups.detail.parentHelp') }}
                 </p>
                 <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
                   <div class="tag-add-shell__field">
                     <input
-                      id="gd-parent-search"
+                      ref="parentSearch"
+                      :id="parentSearchId"
+                      data-gd-parent-search
+                      @input="resetParentId"
                       type="text"
                       class="tag-add-shell__input"
                       :placeholder="t('personGroups.detail.parentSearch')"
                       autocomplete="off"
+                      :aria-describedby="`${parentSearchId}-help`"
                       :aria-label="t('personGroups.detail.parentSearchLabel')"
                     />
+                    <PrksButton icon="x" class="group-sidebar__clear" :compact-label="t('personGroups.detail.clearParent')" @click="clearParent" />
                   </div>
-                  <input id="gd-parent-id" type="hidden" value="" />
-                  <div id="gd-parent-results" class="combobox-results combobox-results--tag-panel hidden"></div>
+                  <input ref="parentId" data-gd-parent-id type="hidden" value="" />
+                  <div ref="parentResults" data-gd-parent-results class="combobox-results combobox-results--tag-panel hidden"></div>
                 </div>
               </section>
               <section class="group-sidebar-form__section">
@@ -234,14 +292,15 @@ onUpdated(stampEditor)
               </section>
             </div>
             <div class="form-actions prks-form-actions--split group-sidebar__sticky-actions">
-              <PrksButton data-prks-group-edit-cancel @click="onCancel">{{ t('common.action.cancel') }}</PrksButton>
-              <PrksButton id="gd-save-btn" variant="primary">{{ t('personGroups.detail.saveChanges') }}</PrksButton>
+              <PrksButton icon="x" data-prks-group-edit-cancel @click="onCancel">{{ t('common.action.cancel') }}</PrksButton>
+              <PrksButton icon="check" id="gd-save-btn" variant="primary">{{ t('personGroups.detail.saveChanges') }}</PrksButton>
             </div>
             <PrksEditStatus id="gd-edit-status" data-prks-role="group-edit-status" :status="status" />
             <details class="group-sidebar__advanced">
               <summary>{{ t('personGroups.detail.advanced') }}</summary>
               <PrksButton
                 id="gd-delete-btn"
+                icon="trash"
                 variant="danger"
                 class="group-sidebar__delete"
                 :busy="actionBusy('delete')"
@@ -255,31 +314,24 @@ onUpdated(stampEditor)
             <h3 id="group-description-heading">{{ t('personGroups.detail.description') }}</h3>
             <p class="group-detail__description">{{ description || t('personGroups.detail.noDescription') }}</p>
           </section>
-          <section class="group-detail__section" aria-labelledby="group-hierarchy-heading">
-            <h3 id="group-hierarchy-heading">{{ t('personGroups.detail.hierarchy') }}</h3>
-            <div class="group-detail__relationship">
-              <span>{{ t('personGroups.detail.parent') }}</span>
-              <span>
-                <a v-if="group.parent" :href="groupHref(group.parent.id)" class="route-sidebar__link">{{ group.parent.name }}</a>
-                <template v-else>{{ t('personGroups.detail.topLevel') }}</template>
-              </span>
-            </div>
-            <div class="group-detail__relationship">
-              <span>{{ t('personGroups.detail.subgroups', { count: group.children.length }) }}</span>
-              <ul v-if="group.children.length" class="person-link-list group-detail__relationship-list">
-                <li v-for="child in group.children" :key="child.id">
-                  <a :href="groupHref(child.id)" class="route-sidebar__link">{{ child.name }}</a>
-                </li>
-              </ul>
-              <span v-else class="meta-row">{{ t('personGroups.detail.noSubgroups') }}</span>
-            </div>
+          <section v-if="group.children.length" class="group-detail__section" aria-labelledby="group-hierarchy-heading">
+            <h3 id="group-hierarchy-heading">{{ t('personGroups.detail.subgroups', { count: group.children.length }) }}</h3>
+            <ul class="group-detail__children">
+              <li v-for="child in group.children" :key="child.id">
+                <a :href="groupHref(child.id)" class="route-sidebar__link">
+                  <PrksIcon name="folder" size="sm" />
+                  <span>{{ child.name }}</span>
+                </a>
+              </li>
+            </ul>
           </section>
-          <section class="group-detail__section group-detail__members" aria-labelledby="group-members-heading">
+          <section class="group-detail__section group-detail__members" :aria-labelledby="`${memberPickerId}-heading`">
             <div class="group-detail__section-head">
-              <h3 id="group-members-heading">{{ t('personGroups.detail.members') }}</h3>
+              <h3 :id="`${memberPickerId}-heading`">{{ t('personGroups.detail.members') }}</h3>
               <span class="group-detail__count">{{ group.members.length }}</span>
               <PrksButton
-                size="sm"
+                :icon="membersEditing ? 'check' : 'user-plus'"
+                :aria-expanded="membersEditing"
                 data-prks-group-members-toggle
                 :data-prks-role="membersEditing ? undefined : 'group-mutation-control'"
                 @click="onToggleMembers"
@@ -288,12 +340,15 @@ onUpdated(stampEditor)
               </PrksButton>
             </div>
             <div v-if="membersEditing" class="group-detail__member-add">
-              <p class="tag-add-field__caption">{{ t('personGroups.detail.addPerson') }}</p>
+              <label :for="memberPickerId" class="sr-only">{{ t('personGroups.detail.addPerson') }}</label>
               <div class="tag-add-shell combobox-container">
-                <input id="group-add-member-id" type="hidden" value="" />
+                <input data-group-add-member-id type="hidden" value="" />
                 <div class="tag-add-shell__field">
+                  <span class="tag-add-shell__icon"><PrksIcon name="search" size="sm" /></span>
                   <input
-                    id="group-add-member-search"
+                    ref="memberSearch"
+                    :id="memberPickerId"
+                    data-group-add-member-search
                     type="text"
                     class="tag-add-shell__input"
                     :placeholder="t('personGroups.detail.memberSearch')"
@@ -302,9 +357,11 @@ onUpdated(stampEditor)
                     :aria-label="t('personGroups.detail.memberSearchLabel')"
                   />
                 </div>
-                <div id="group-add-member-results" class="combobox-results combobox-results--tag-panel hidden"></div>
+                <div ref="memberResults" data-group-add-member-results class="combobox-results combobox-results--tag-panel hidden"></div>
               </div>
-              <PrksButton id="group-add-member-btn" variant="primary">{{ t('personGroups.detail.addToGroup') }}</PrksButton>
+              <PrksButton icon="user-plus" data-group-add-member-btn variant="primary" :aria-label="t('personGroups.detail.addToGroup')">
+                {{ t('personGroups.detail.add') }}
+              </PrksButton>
             </div>
             <div
               v-if="group.members.length"
@@ -325,12 +382,11 @@ onUpdated(stampEditor)
                     type="button"
                     class="prks-people-list__remove"
                     :data-remove-member="member.id"
-                    :aria-label="t('personGroups.detail.removeFromGroup')"
+                    :aria-label="t('personGroups.detail.removeNamed', { name: memberName(member) })"
                     :title="t('personGroups.detail.removeFromGroup')"
                   >
                     &times;
                   </button>
-                  <span class="prks-people-list__toggle-spacer" aria-hidden="true"></span>
                   <div class="prks-people-list__body">
                     <a class="prks-people-list__link" :href="personHref(member.id)">
                       <span class="prks-people-list__title-row">

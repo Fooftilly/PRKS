@@ -88,9 +88,7 @@ watch(
             <PrksRelSummary :parts="summaryParts" />
           </div>
           <div class="page-header__actions">
-            <PrksButton id="prks-position-view-graph" @click="onViewGraph">
-              {{ t('common.action.viewGraph') }}
-            </PrksButton>
+            <PrksButton icon="share-2" :compact-label="t('common.action.viewGraph')" id="prks-position-view-graph" @click="onViewGraph" />
           </div>
         </div>
       </div>

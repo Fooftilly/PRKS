@@ -29,15 +29,32 @@ Positions represent claims or positions that a researcher wants to track explici
 
 ## Arguments and Stances
 
-Arguments/Stances connect sources and targets in the research model and support structured reasoning relationships.
+Choose **Edit** on an Argument or Stance to change its kind and main text.
+Under **Responds to**, choose a verdict for each target. Changing the kind
+leaves existing verdicts alone. A new target starts with **Supports** for
+an Argument or **Holds** for a Stance.
+
+Under **Sources**, choose a file and enter the relevant pages. **Save** and
+**Cancel** stay together at the bottom of the editor as you scroll.
+While offline, saved edits sync when the connection returns.
 
 ## Research Projects
+
+To link evidence, choose a whole file directly or use **Passages** beside it to expand the saved quotes in place. In the reader, **Add to Project** offers a whole-project link as Related. Use **Choose question** to see the questions and open problems, then select the role to save the passage and its link together.
+
+In Research Graph, **Connections** lists the relationships that match the graph filters. Search either end of a relationship and choose a name to open that record. **Map** returns to the diagram.
 
 A Research Project holds one inquiry: its purpose and scope, its questions and
 subquestions, its open problems, and the records it uses. A link attaches a
 Work, Person, Concept, Position, Argument or question to the Project or to one
 question, as related, supporting, contrary or answering material. A Work link
 can name pages or a section.
+
+On a question, choose **Add an answer** to link a record directly as an answer.
+Use **Link record** for related material. Adding an answer leaves the question
+state unchanged. Choose **Edit** beside the overview
+or a question to select its state, or beside a question link to change its role.
+Choose **Save** to keep the selection or **Cancel** to leave it unchanged.
 
 Projects work without a connection. A change shows at once and is sent when
 PRKS is reachable again. If another device changed the same fields first, the

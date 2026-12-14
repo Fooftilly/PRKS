@@ -186,8 +186,7 @@ function groupPathLabel(groupId, byId) {
     return parts.join(' → ');
 }
 
-function prksGroupRowLabel(g, allList) {
-    const byId = new Map((allList || []).map((x) => [x.id, x]));
+function prksGroupRowLabel(g, allList, byId = new Map((allList || []).map((x) => [x.id, x]))) {
     const path = groupPathLabel(g.id, byId);
     return path === g.name ? g.name : `${g.name} (${path})`;
 }
@@ -204,44 +203,51 @@ async function prksEnsureAllGroupsCache() {
 }
 
 /**
- * Searchable group picker: sets hidden id when user picks a row; clears hidden when typing.
- * excludedIds: Set of group ids not shown (e.g. self + descendants when editing).
+ * Parent selection stores an id for Save. A profile pick instead adds an
+ * existing group to the live draft immediately, without creating a group.
  */
-function prksBindGroupSearchComboboxElements(input, results, hidden, excludedIds, isLive) {
-    if (!input || !results || !hidden) return;
-    const stillLive = typeof isLive === 'function' ? isLive : () => true;
-
-    const excluded =
-        excludedIds instanceof Set ? excludedIds : new Set(Array.isArray(excludedIds) ? excludedIds : []);
+function prksBindGroupSearchComboboxElements(input, results, { hidden, excludedIds, isLive, onPick }) {
+    if (!input || !results || (!hidden && !onPick)) return;
+    let request = 0;
+    let reopenOnClick = false;
 
     function renderList() {
-        if (!stillLive()) return;
         const list = window.allGroups || [];
         const byId = new Map(list.map((x) => [x.id, x]));
-        const val = (input.value || '').toLowerCase().trim();
-        const filtered = list.filter((g) => {
-            if (excluded.has(g.id)) return false;
-            const label = prksGroupRowLabel(g, list).toLowerCase();
-            return !val || label.includes(val) || String(g.name || '').toLowerCase().includes(val);
-        });
+        const excluded = excludedIds();
+        const query = input.value;
+        const val = query.toLowerCase().trim();
         results.innerHTML = '';
-        if (filtered.length === 0) {
-            results.innerHTML =
-                '<div class="result-item no-results">' + escapeHtmlGroup(prksI18n.t('personGroups.detail.parentNoMatch')) + '</div>';
-        } else {
-            filtered.slice(0, 80).forEach((g) => {
-                const div = document.createElement('div');
-                div.className = 'result-item';
-                div.textContent = prksGroupRowLabel(g, list);
-                div.onmousedown = (e) => {
-                    if (!stillLive() || input.disabled) return;
-                    e.preventDefault();
+        for (const g of list) {
+            if (excluded.has(String(g.id))) continue;
+            const label = prksGroupRowLabel(g, list, byId);
+            if (val && !label.toLowerCase().includes(val)) continue;
+            const div = document.createElement('div');
+            div.className = 'result-item';
+            div.textContent = label;
+            div.onmousedown = (e) => {
+                if (e.button !== 0 || !isLive() || input.disabled) return;
+                e.preventDefault();
+                // A pointer event can still target a row from the previous query.
+                if (input.value !== query) return;
+                request++;
+                reopenOnClick = true;
+                if (onPick) onPick(g.id, g.name);
+                else {
                     hidden.value = g.id;
-                    input.value = prksGroupRowLabel(g, list);
-                    prksHideInlineComboboxResults(results);
-                };
-                results.appendChild(div);
-            });
+                    input.value = label;
+                }
+                prksHideInlineComboboxResults(results);
+            };
+            results.appendChild(div);
+            if (results.childElementCount === 80) break;
+        }
+        if (!results.childElementCount) {
+            const match = onPick && prksPersonEditFindGroupByNameInsensitive(val, list);
+            const message = !onPick ? prksI18n.t('personGroups.detail.parentNoMatch')
+                : match && excluded.has(String(match.id)) ? prksI18n.t('personGroups.chips.selected')
+                : prksI18n.t('personGroups.chips.noMatch');
+            results.innerHTML = '<div class="result-item no-results">' + escapeHtmlGroup(message) + '</div>';
         }
         if (typeof prksShowInlineComboboxResults === 'function') {
             prksShowInlineComboboxResults(input, results);
@@ -250,24 +256,41 @@ function prksBindGroupSearchComboboxElements(input, results, hidden, excludedIds
         }
     }
 
-    input.onfocus = () => {
-        if (input.disabled) return;
+    function refresh() {
+        if (!isLive() || input.disabled) return;
+        reopenOnClick = false;
+        const current = ++request;
         void prksEnsureAllGroupsCache().then(() => {
-            if (stillLive()) renderList();
+            if (current === request && isLive() && !input.disabled) renderList();
         });
-    };
+    }
+
+    input.onfocus = refresh;
     input.oninput = () => {
-        if (!stillLive() || input.disabled) return;
-        hidden.value = '';
-        void prksEnsureAllGroupsCache().then(() => {
-            if (stillLive()) renderList();
-        });
+        if (hidden) hidden.value = '';
+        // A profile result is a one-click action. Retire it immediately so
+        // it cannot offer a tap that the stale-query guard will discard.
+        if (onPick) results.replaceChildren();
+        refresh();
+    };
+    if (onPick) {
+        // Picking keeps the field focused. Tapping it again reopens the list.
+        input.onclick = () => {
+            if (reopenOnClick) refresh();
+        };
+    }
+    input.onkeydown = (event) => {
+        if (event.key === 'Escape') {
+            request++;
+            reopenOnClick = true;
+        }
     };
     input.onblur = () => {
+        request++;
         setTimeout(() => {
             // A refocus within the delay reopened the list; this stale blur must not close it.
             if (document.activeElement === input) return;
-            if (stillLive()) prksHideInlineComboboxResults(results);
+            if (isLive()) prksHideInlineComboboxResults(results);
         }, 200);
     };
 }
@@ -485,13 +508,14 @@ function renderPersonGroupSummarySidebarHtml(g, notice) {
     const nSub = Array.isArray(g.children) ? g.children.length : 0;
     const shown = notice && String(notice.groupId) === String(g.id) ? notice : null;
     return `
-        <div class="group-sidebar-pane">
+        <div class="group-sidebar-pane group-sidebar-summary">
             <p class="saved-view-detail__kicker">${escapeHtmlGroup(prksI18n.t('personGroups.index.fallbackName'))}</p>
+            <strong class="group-sidebar__name">${escapeHtmlGroup(g.name || '')}</strong>
             <ul class="person-sidebar__stats">
                 <li>${escapeHtmlGroup(prksI18n.t('personGroups.index.members', { count: nMem }))}</li>
                 <li>${escapeHtmlGroup(prksI18n.t('personGroups.index.subgroups', { count: nSub }))}</li>
             </ul>
-            <button type="button" class="prks-btn prks-btn--primary group-sidebar__primary-btn" data-prks-role="group-mutation-control" data-prks-action="person-group-edit">${escapeHtmlGroup(prksI18n.t('personGroups.detail.edit'))}</button>
+            <button type="button" class="prks-btn prks-btn--primary group-sidebar__primary-btn" data-prks-role="group-mutation-control" data-prks-action="person-group-edit">${typeof prksIcon === 'function' ? prksIcon('pencil', { size: 'sm' }) : ''}${escapeHtmlGroup(prksI18n.t('personGroups.detail.edit'))}</button>
             <div class="prks-edit-status" aria-live="polite" data-prks-group-edit-notice="${prksEscapeHtml(String(g.id))}">${prksPersonGroupEditNoticeHtml(shown)}</div>
             <p class="route-sidebar__action"><a href="#/people/groups" class="route-sidebar__link">${escapeHtmlGroup(prksI18n.t('personGroups.detail.all'))}</a></p>
         </div>`;
@@ -606,6 +630,23 @@ function openPersonGroupEdit(owner) {
     }
     prksRefreshPersonGroupMain(ctx);
     if (typeof updatePanelContent === 'function') updatePanelContent('details');
+    // The metadata editor lives in the page, underneath the mobile drawer.
+    if (typeof prksIsSmallScreen === 'function' && prksIsSmallScreen() &&
+        ctx === prksFocusedPersonGroupContext() && document.body.classList.contains('prks-right-panel-open')) {
+        const session = ctx.ui.personGroupEditSession;
+        const generation = ctx.generation;
+        const opener = document.activeElement;
+        prksToggleRightPanelOverlay(false);
+        requestAnimationFrame(() => {
+            if (ctx !== prksFocusedPersonGroupContext() || generation !== ctx.generation ||
+                !prksPersonGroupEditSessionStill(ctx, g.id, session) || prksAnyModalOpen()) return;
+            if (document.body.classList.contains('prks-right-panel-open')) return;
+            if (document.activeElement !== document.body && document.activeElement !== opener) return;
+            const name = ctx.root?.querySelector('#gd-name');
+            name?.scrollIntoView({ block: 'center' });
+            name?.focus({ preventScroll: true });
+        });
+    }
 }
 
 function closePersonGroupEdit(owner) {
@@ -767,19 +808,14 @@ async function prksBindPersonGroupParentSearch(editor, group, ownerCtx) {
     const live = () => editor.isConnected && ownerCtx.ui && ownerCtx.ui.personGroupEditing &&
         prksPersonGroupRouteStill(ownerCtx, group.id);
     prksBindGroupSearchComboboxElements(
-        editor.querySelector('#gd-parent-search'),
-        editor.querySelector('#gd-parent-results'),
-        editor.querySelector('#gd-parent-id'),
-        descendants,
-        live
+        editor.querySelector('[data-gd-parent-search]'),
+        editor.querySelector('[data-gd-parent-results]'),
+        { hidden: editor.querySelector('[data-gd-parent-id]'), excludedIds: () => descendants, isLive: live }
     );
-    const searchEl = editor.querySelector('#gd-parent-search');
-    const hidEl = editor.querySelector('#gd-parent-id');
-    if (group.parent && searchEl && hidEl && !searchEl.value && !hidEl.value) {
-        hidEl.value = group.parent.id;
-        const prow = all.find((x) => x.id === group.parent.id);
-        searchEl.value = prow ? prksGroupRowLabel(prow, all) : group.parent.name;
-    }
+    const searchEl = editor.querySelector('[data-gd-parent-search]');
+    // Vue already populated the baseline. Never restore the old parent over
+    // a clear or an edit made while the catalogue was loading.
+    if (searchEl && document.activeElement === searchEl) searchEl.onfocus();
 }
 
 function prksBindPersonGroupDetailChrome(ownerCtx) {
@@ -857,7 +893,7 @@ function prksReplacePersonGroupMemberExclude(input, members) {
 
 /** Members-section searchable Person combobox. */
 async function mountPersonGroupAddMemberControls(g, ownerCtx) {
-    const input = ownerCtx && ownerCtx.query ? ownerCtx.query('#group-add-member-search') : null;
+    const input = ownerCtx && ownerCtx.query ? ownerCtx.query('[data-group-add-member-search]') : null;
     if (!input || input.__prksMemberMounting) return;
     if (input.__prksMemberBound) {
         const liveGroup = ownerCtx && ownerCtx.getEntity ? ownerCtx.getEntity('personGroup') : null;
@@ -882,7 +918,7 @@ async function mountPersonGroupAddMemberControls(g, ownerCtx) {
         }
     })();
     const liveGroup = ownerCtx && ownerCtx.getEntity ? ownerCtx.getEntity('personGroup') : null;
-    const liveInput = ownerCtx && ownerCtx.query ? ownerCtx.query('#group-add-member-search') : null;
+    const liveInput = ownerCtx && ownerCtx.query ? ownerCtx.query('[data-group-add-member-search]') : null;
     if (
         !ownerCtx ||
         (typeof generation === 'number' && typeof ownerCtx.isCurrent === 'function' && !ownerCtx.isCurrent(generation)) ||
@@ -899,16 +935,29 @@ async function mountPersonGroupAddMemberControls(g, ownerCtx) {
     allPersons = persons;
     window.allPersons = persons;
     const memberIds = prksReplacePersonGroupMemberExclude(input, liveGroup.members || []);
+    const addBtn = ownerCtx.query('[data-group-add-member-btn]');
+    let deferredPick = '';
     initSearchableCombobox('group-add-member-search', 'group-add-member-results', 'group-add-member-id', 'person', {
+        lookup: (key) => ownerCtx.query('[data-' + key + ']'),
         excludePersonIds: memberIds,
+        initialPersonLimit: 20,
+        onPersonPick: (person) => {
+            deferredPick = addBtn?.disabled ? String(person.id) : '';
+            if (!deferredPick) addBtn?.focus({ preventScroll: true });
+        },
     });
-    const addBtn = ownerCtx && ownerCtx.query ? ownerCtx.query('#group-add-member-btn') : null;
+    // Manage can focus the field before the offline catalogue finishes loading.
+    if (input.ownerDocument?.activeElement === input) input.onfocus();
     if (addBtn) {
         const session = ownerCtx.ui.personGroupMemberSession;
+        // Holding Enter to pick a result must not also confirm the addition.
+        addBtn.onkeydown = (event) => {
+            if (event.key === 'Enter' && event.repeat) event.preventDefault();
+        };
         addBtn.onclick = async () => {
             const stillOwns = () => prksPersonGroupMemberSessionStill(ownerCtx, g.id, session);
             if (!stillOwns()) return;
-            const idInput = ownerCtx && ownerCtx.query ? ownerCtx.query('#group-add-member-id') : null;
+            const idInput = ownerCtx && ownerCtx.query ? ownerCtx.query('[data-group-add-member-id]') : null;
             const pid = idInput ? idInput.value : '';
             if (!pid) {
                 await prksAlertMessage(prksI18n.t('personGroups.addMember.choose'), prksI18n.t('common.dialogTitle.validation'));
@@ -917,13 +966,21 @@ async function mountPersonGroupAddMemberControls(g, ownerCtx) {
             if (typeof prksSetButtonBusy === 'function') prksSetButtonBusy(addBtn, true, { busyLabel: prksI18n.t('common.status.adding') });
             try {
                 if (!await prksSetPersonGroupMembership(g.id, pid, true, false, stillOwns)) return;
-                if (idInput) idInput.value = '';
+                if (idInput && idInput.value === pid) {
+                    idInput.value = '';
+                    input.value = '';
+                }
                 await prksRerenderPersonGroupDetail(ownerCtx, g.id);
             } catch (e) {
                 console.error(e);
                 if (stillOwns()) await prksAlertMessage(prksI18n.t('personGroups.addMember.failed'), prksI18n.t('common.dialogTitle.error'));
             } finally {
                 if (typeof prksSetButtonBusy === 'function') prksSetButtonBusy(addBtn, false);
+                if (deferredPick && idInput?.value === deferredPick &&
+                    input.ownerDocument.activeElement === input && stillOwns()) {
+                    addBtn.focus({ preventScroll: true });
+                }
+                deferredPick = '';
             }
         };
     }
@@ -972,9 +1029,8 @@ async function prksMountPersonProfileGroupPicker(ctx, person, editor) {
     const chips = editor.querySelector('#pd-group-chips');
     const search = editor.querySelector('#pd-group-search');
     const results = editor.querySelector('#pd-group-results');
-    const hidden = editor.querySelector('#pd-group-pick-id');
     const addBtn = editor.querySelector('#pd-group-add-btn');
-    if (!chips || !search || !results || !hidden || !addBtn || !draft) return;
+    if (!chips || !search || !results || !addBtn || !draft) return;
 
     const logicalSessionCurrent = () =>
         typeof prksPersonProfileEditSessionCurrent === 'function' &&
@@ -988,7 +1044,6 @@ async function prksMountPersonProfileGroupPicker(ctx, person, editor) {
             editor.querySelector('#pd-group-chips') === chips &&
             editor.querySelector('#pd-group-search') === search &&
             editor.querySelector('#pd-group-results') === results &&
-            editor.querySelector('#pd-group-pick-id') === hidden &&
             editor.querySelector('#pd-group-add-btn') === addBtn
         );
     };
@@ -1020,7 +1075,11 @@ async function prksMountPersonProfileGroupPicker(ctx, person, editor) {
     prksRenderPersonGroupChips(chips, draft.groups);
     await prksEnsureAllGroupsCache();
     if (!originalEditorCurrent()) return;
-    prksBindGroupSearchComboboxElements(search, results, hidden, new Set(), originalEditorCurrent);
+    prksBindGroupSearchComboboxElements(search, results, {
+        excludedIds: selectedFromDraft,
+        isLive: originalEditorCurrent,
+        onPick: addGroupId,
+    });
     prksRenderPersonGroupChips(chips, draft.groups);
 
     chips.onclick = (ev) => {
@@ -1031,10 +1090,14 @@ async function prksMountPersonProfileGroupPicker(ctx, person, editor) {
         const id = String(rm.getAttribute('data-group-id') || '');
         const selected = selectedFromDraft();
         selected.delete(id);
-        if (replaceDraftGroups(selected)) prksRenderPersonGroupChips(chips, draft.groups);
+        if (!replaceDraftGroups(selected)) return;
+        prksRenderPersonGroupChips(chips, draft.groups);
+        // Some browsers keep the input focused when a remove button is tapped.
+        if (document.activeElement === search) search.onfocus();
+        else search.focus();
     };
 
-    function addGroupId(gid, nameHint) {
+    function addGroupId(gid, nameHint, typedAtPick = search.value.trim()) {
         if (!logicalSessionCurrent() || !gid) return;
         const selected = selectedFromDraft();
         const key = String(gid);
@@ -1044,21 +1107,12 @@ async function prksMountPersonProfileGroupPicker(ctx, person, editor) {
         selected.set(key, { id: meta.id, name: meta.name });
         if (!replaceDraftGroups(selected)) return;
         renderOwnedDraftGroups();
-        if (originalEditorCurrent()) {
-            search.value = '';
-            hidden.value = '';
-        }
+        if (originalEditorCurrent() && search.value.trim() === typedAtPick) search.value = '';
     }
 
     addBtn.onclick = async () => {
         if (!originalEditorCurrent()) return;
-        const hid = hidden.value.trim();
         const typed = search.value.trim();
-        if (hid) {
-            const g = (window.allGroups || []).find((x) => String(x.id) === hid);
-            addGroupId(hid, g ? g.name : '');
-            return;
-        }
         if (!typed) {
             await prksAlertMessage(prksI18n.t('personGroups.chips.pickOrType'), prksI18n.t('common.dialogTitle.validation'));
             return;
@@ -1080,7 +1134,7 @@ async function prksMountPersonProfileGroupPicker(ctx, person, editor) {
             const created = await prksCreatePersonGroupDurably({ name: typed, description: '' });
             await prksEnsureAllGroupsCache();
             if (!logicalSessionCurrent()) return;
-            addGroupId(created.entity_id, typed);
+            addGroupId(created.entity_id, typed, typed);
         } catch (error) {
             if (logicalSessionCurrent() && typeof prksRightPanelOwnedBy === 'function' && prksRightPanelOwnedBy(ctx)) {
                 await prksAlertMessage(

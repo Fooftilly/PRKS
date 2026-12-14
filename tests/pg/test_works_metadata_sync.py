@@ -610,10 +610,12 @@ class ProjectionTests(MetadataSyncTestCase):
                  " WHERE scope_type = 'work-field' AND scope_id = %s", (metadata.scope_id(self.work, "doi"),))
         snapshot("revision only")
 
-    def test_recently_added_carries_publisher_for_its_local_filter(self) -> None:
+    def test_local_folder_and_recently_added_filters_receive_publisher(self) -> None:
         self.patch({"publisher": "Fixture Press"})
-        row = next(r for r in work_commands.recently_added_browse(self.db, self.ctx) if r["id"] == self.work)
-        self.assertEqual(row["publisher"], "Fixture Press")
+        for catalog in (work_commands.browse_catalog, work_commands.recently_added_browse):
+            with self.subTest(catalog=catalog.__name__):
+                row = next(r for r in catalog(self.db, self.ctx) if r["id"] == self.work)
+                self.assertEqual(row["publisher"], "Fixture Press")
 
     def test_year_and_published_date_are_independent_conflict_units(self) -> None:
         self.put("year", "1998")

@@ -74,7 +74,7 @@ function attachGraph(input: ResearchGraphPresentInput): void {
 export function presentResearchGraph(input: ResearchGraphPresentInput): void {
   if (!input || !input.owner || typeof input.owner !== 'object') return
   const owner = input.owner
-  const focus = input.focus || ''
+  const focus = input.attach?.focus || input.focus || ''
   const includePeople = !!input.includePeople
   const chrome = input.chrome
   const route: Omit<ResearchGraphRouteInstance, 'generation'> & { generation?: number } = {
@@ -91,6 +91,7 @@ export function presentResearchGraph(input: ResearchGraphPresentInput): void {
     render: () =>
       createVNode(ResearchGraphRoute, {
         owner,
+        focus,
         includePeople,
         chrome,
       }),

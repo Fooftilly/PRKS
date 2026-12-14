@@ -197,7 +197,11 @@ describe('Saved Views index route', () => {
     expect(main.querySelector('.prks-page-title')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Saved Views')
     expect(main.querySelector('.saved-views-page__summary')?.textContent).toBe('All: x')
     expect(main.querySelector('a.saved-views-page__list-main')?.getAttribute('href')).toBe('#/views/SV%201')
-    expect(main.querySelector('a.prks-btn')?.textContent).toBe('Open')
+    const row = main.querySelector('.saved-views-page__list-item')!
+    expect(row.querySelectorAll('a')).toHaveLength(1)
+    expect(row.querySelector('a')?.textContent).toContain('Critical theory')
+    expect(row.querySelector('a')?.textContent).toContain('All: x')
+    expect(row.querySelector('[role="group"]')?.getAttribute('aria-label')).toBe('Critical theory')
     expect(rowIds(other)).toEqual(['SV 1', 'SV 2'])
   })
 
@@ -259,7 +263,7 @@ describe('Saved Views index route', () => {
     const button = (root: HTMLElement, kind: 'edit' | 'delete', id: string) =>
       root.querySelector(`[data-sv-index-${kind}="${id}"]`) as HTMLButtonElement
 
-    expect(button(main, 'delete', 'SV 1').classList.contains('prks-btn--danger')).toBe(true)
+    expect(button(main, 'delete', 'SV 1').classList.contains('prks-btn--quiet-danger')).toBe(true)
     expect(button(main, 'delete', 'SV 1').classList.contains('prks-btn--sm')).toBe(true)
     expect(main.innerHTML).not.toContain('style="display: contents"')
 
@@ -482,7 +486,8 @@ describe('Saved View detail route', () => {
     })
     const searchHost = host()
     presentSearch({ owner: owner('other'), host: searchHost, request: { q: 'x', any: '1' }, rows, generation: 1 })
-    expect(viewHost.querySelector('.saved-view-detail__kicker')?.textContent).toBe('Saved View')
+    expect(viewHost.querySelector('.saved-view-detail__summary')?.textContent).toBe('All: x')
+    expect(viewHost.querySelector('.page-header__actions [data-prks-work-selection-host]')).not.toBeNull()
     expect(viewHost.querySelector('.prks-page-title')?.textContent).toBe('Critical theory')
     expect(viewHost.querySelector('a[href="#/search?any=1&q=x"]')?.textContent).toBe('Open as Search')
     expect(viewHost.querySelector('#prks-saved-view-delete')?.getAttribute('data-sv-delete')).toBe('SV 1')

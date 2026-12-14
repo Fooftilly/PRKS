@@ -15,7 +15,6 @@ window.prksTHtml = prksTHtml;
 const PRKS_AUTOSIZE_TEXTAREA_SELECTOR = [
     '#pd-about',
     '#pd-links-other',
-    '#person-template-json',
     '#person-about',
     '#person-links-other',
     '#folder-description',
@@ -370,36 +369,6 @@ async function prksCopyTextToClipboard(text) {
     }
 }
 
-const PRKS_BUTTON_LABEL_FLASH_MS = 1500;
-const _prksButtonLabelFlashTimers = new WeakMap();
-
-/**
- * Brief success/error text flash for textual (non-icon-only) buttons, e.g. the
- * annotation-list "Copy link" action. Mirrors prksFlashInlineCopyButton's
- * icon-flash contract but swaps textContent instead of innerHTML/icon.
- * @param {HTMLElement|null|undefined} btn
- * @param {boolean} ok
- * @param {{successLabel?: string, errorLabel?: string, restoreMs?: number}} [options]
- */
-function prksFlashButtonLabel(btn, ok = true, options = {}) {
-    if (!btn || !(btn instanceof HTMLElement)) return;
-    const prev = _prksButtonLabelFlashTimers.get(btn);
-    if (prev) clearTimeout(prev);
-    if (btn.dataset.prksLabelRestore == null) {
-        btn.dataset.prksLabelRestore = btn.textContent || '';
-    }
-    const successLabel = options.successLabel != null ? String(options.successLabel) : 'Copied';
-    const errorLabel = options.errorLabel != null ? String(options.errorLabel) : 'Copy failed';
-    const restoreMs = typeof options.restoreMs === 'number' ? options.restoreMs : PRKS_BUTTON_LABEL_FLASH_MS;
-    btn.textContent = ok ? successLabel : errorLabel;
-    const t = setTimeout(() => {
-        btn.textContent = btn.dataset.prksLabelRestore || '';
-        delete btn.dataset.prksLabelRestore;
-        _prksButtonLabelFlashTimers.delete(btn);
-    }, restoreMs);
-    _prksButtonLabelFlashTimers.set(btn, t);
-}
-
 /**
  * Shared destructive-confirm for both PDF annotation-delete entry points
  * (annotation editor Delete, annotation-list row Delete) so the copy and
@@ -559,6 +528,7 @@ function openModal(id, options) {
     // prepares (the role linker's Person or File, an index's create origin).
     if (id === 'role-modal') {
         prksCaptureRoleModalOrigin(openGeneration);
+        if (options?.personId) window.__prksRoleModalOrigin.personId = String(options.personId);
     } else if (id === 'person-modal') {
         if (window.__prksPersonIndexCreateArmed) {
             window.__prksPersonIndexCreateArmed = false;
@@ -972,7 +942,8 @@ function initMobileShell() {
     if (!window.__prksMobileShellKeyBound) {
         window.__prksMobileShellKeyBound = true;
         document.addEventListener('keydown', (e) => {
-            if (e.key !== 'Escape') return;
+            // Let a disclosure inside the drawer consume the first Escape.
+            if (e.key !== 'Escape' || e.defaultPrevented) return;
             if (prksAnyModalOpen()) return;
             const anyOverlay =
                 document.body.classList.contains('prks-sidebar-open') ||
@@ -1105,7 +1076,6 @@ window.prksConfirmDestructive = prksConfirmDestructive;
 window.prksConfirmUnsavedRouteLeave = prksConfirmUnsavedRouteLeave;
 window.prksPromptTextDialog = prksPromptTextDialog;
 window.prksSetButtonBusy = prksSetButtonBusy;
-window.prksFlashButtonLabel = prksFlashButtonLabel;
 window.prksCopyTextToClipboard = prksCopyTextToClipboard;
 window.prksConfirmDeletePdfAnnotation = prksConfirmDeletePdfAnnotation;
 
@@ -4629,28 +4599,31 @@ async function prksClosePlaylistEdit(ctx) {
     if (typeof prksRefreshPlaylistDetailMain === 'function') prksRefreshPlaylistDetailMain(ctx);
 }
 
+function prksTogglePlaylistEdit(ctx) {
+    if (!ctx || !ctx.ui || ctx.destroyed) return;
+    if (ctx.ui.playlistEditing) {
+        void prksClosePlaylistEdit(ctx);
+        return;
+    }
+    const pl = ctx.getEntity ? ctx.getEntity('playlist') : null;
+    const staleId = pl && pl.id != null ? String(pl.id) : '';
+    if (staleId && ctx.ui.playlistStale === staleId) {
+        /* A refused Save showed a held version; Edit opens only on the current one. */
+        void prksReopenStalePlaylistEdit(ctx, staleId);
+        return;
+    }
+    ctx.ui.playlistEditing = true;
+    updatePanelContent('details');
+    if (typeof prksRefreshPlaylistDetailMain === 'function') prksRefreshPlaylistDetailMain(ctx);
+}
+
 function prksBindPlaylistSummaryEditBtn() {
     const btn = document.getElementById('prks-playlist-edit-btn');
     if (!btn || btn.dataset.bound === '1') return;
     btn.dataset.bound = '1';
     btn.onclick = () => {
         const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
-        if (ctx && ctx.ui) {
-            const pl = ctx.getEntity ? ctx.getEntity('playlist') : null;
-            const staleId = pl && pl.id != null ? String(pl.id) : '';
-            if (ctx.ui.playlistEditing) {
-                void prksClosePlaylistEdit(ctx);
-                return;
-            } else if (staleId && ctx.ui.playlistStale === staleId) {
-                /* A refused Save showed a held version; Edit opens only on the current one. */
-                void prksReopenStalePlaylistEdit(ctx, staleId);
-                return;
-            } else {
-                ctx.ui.playlistEditing = true;
-            }
-        }
-        updatePanelContent('details');
-        if (typeof prksRefreshPlaylistDetailMain === 'function') prksRefreshPlaylistDetailMain(ctx);
+        prksTogglePlaylistEdit(ctx);
     };
 }
 
@@ -5529,7 +5502,7 @@ function renderFolderDetailsPanel(folder) {
         window.__prksFolderDetailEditing &&
         typeof window.__prksFolderDetailEditing === 'object' &&
         window.__prksFolderDetailEditing[folder.id] === true;
-    const editLabel = escapeHtml(editing ? prksI18n.t('folders.panel.done') : prksI18n.t('folders.panel.editFolder'));
+    const editLabel = escapeHtml(editing ? prksI18n.t('folders.panel.done') : prksI18n.t('folders.panel.manageFiles'));
     const searchBlock = editing
         ? `
             <div class="tag-add-shell combobox-container">
@@ -5580,7 +5553,7 @@ function renderFolderDetailsPanel(folder) {
         <div class="doc-meta-card">
             <div class="card-heading-row">
                 <h3>${escapeHtml(prksI18n.t('folders.panel.files'))}</h3>
-                <button type="button" class="prks-btn prks-btn--secondary" id="prks-folder-library-edit-btn">${editLabel}</button>
+                <button type="button" class="prks-btn prks-btn--secondary" id="prks-folder-library-edit-btn" aria-expanded="${editing ? 'true' : 'false'}">${editLabel}</button>
             </div>
             <p class="meta-row">${escapeHtml(prksI18n.t('folders.panel.filesHelp'))}</p>
             ${searchBlock}
@@ -5706,7 +5679,7 @@ function prksSegmentedControlHtml(hiddenId, ariaLabel, labels, selectedValue, va
                 return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio" aria-label="${prksEscapeAttr(l)}"${titleAttr}>${iconWrap}<span class="prks-segmented__btn-label">${escapeHtml(l)}</span></button>`;
             }
             if (icons && icons[l] && typeof prksIcon === 'function') {
-                return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio" aria-label="${prksEscapeAttr(shown(l))}" title="${prksEscapeAttr(shown(l))}"><span class="prks-segmented__btn-icon">${prksIcon(icons[l], { size: 'sm' })}</span></button>`;
+                return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio" aria-label="${prksEscapeAttr(shown(l))}" title="${prksEscapeAttr(shown(l))}"><span class="prks-segmented__btn-icon">${prksIcon(icons[l], { size: 'sm' })}</span>${opts.showLabels ? '<span class="prks-segmented__btn-label">' + escapeHtml(shown(l)) + '</span>' : ''}</button>`;
             }
             return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio"${titleAttr}>${escapeHtml(shown(l))}</button>`;
         })
@@ -6452,10 +6425,11 @@ function prksShowInlineComboboxResults(input, results) {
 }
 
 function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOptions = {}) {
-    const input = document.getElementById(inputId);
-    const results = document.getElementById(resultsId);
-    const hidden = document.getElementById(hiddenId);
-    if (!input || !results) return;
+    const lookup = comboboxOptions.lookup || ((id) => document.getElementById(id));
+    const input = lookup(inputId);
+    const results = lookup(resultsId);
+    const hidden = lookup(hiddenId);
+    if (!input || !results || !hidden) return;
 
     const excludePersonIds =
         comboboxOptions.excludePersonIds instanceof Set ? comboboxOptions.excludePersonIds : null;
@@ -6491,19 +6465,19 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
         const hostWorkInputId = comboboxOptions.hostWorkInputId;
         const hostWorkEl = hostWorkInputId ? document.getElementById(hostWorkInputId) : null;
         const hostWorkId = hostWorkEl && hostWorkEl.value ? String(hostWorkEl.value).trim() : '';
-        const filtered = data.filter(item => {
-            if (type === 'person' && excludePersonIds && excludePersonIds.has(String(item.id))) {
-                return false;
-            }
-            if (type === 'work' && hostWorkId && String(item.id) === hostWorkId) {
-                return false;
-            }
+        // Bound suggestions on focus. A typed query always searches the whole catalogue.
+        const limit = type === 'person' && !val.trim() ? comboboxOptions.initialPersonLimit : null;
+        const filtered = [];
+        for (const item of data) {
             if (type === 'person') {
-                return personMatchesComboboxQuery(item, val);
+                if (excludePersonIds?.has(String(item.id)) || !personMatchesComboboxQuery(item, val)) continue;
+            } else {
+                if (type === 'work' && hostWorkId && String(item.id) === hostWorkId) continue;
+                if (!(item.title || '').toLowerCase().includes(val)) continue;
             }
-            const label = item.title || '';
-            return label.toLowerCase().includes(val);
-        });
+            filtered.push(item);
+            if (limit && filtered.length >= limit) break;
+        }
 
         results.innerHTML = '';
         if (type === 'person' && valRaw.trim() && typeof comboboxOptions.onQuickCreate === 'function') {
@@ -6524,9 +6498,10 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
                 data.length > 0 &&
                 data.every((item) => excludePersonIds.has(String(item.id)));
             if (results.childElementCount === 0) {
-                results.innerHTML = `<div class="result-item no-results">${
-                    allExcluded ? 'Everyone is already in this group.' : 'No results found'
-                }</div>`;
+                const empty = document.createElement('div');
+                empty.className = 'result-item no-results';
+                empty.textContent = allExcluded ? prksI18n.t('personGroups.detail.allMembers') : prksI18n.t('common.noResults');
+                results.appendChild(empty);
             }
         } else {
             filtered.forEach(item => {

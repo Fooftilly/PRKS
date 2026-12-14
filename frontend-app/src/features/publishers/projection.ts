@@ -1,3 +1,4 @@
+import { indexName, type IndexedName } from '../name-filter'
 import { t } from '../../i18n'
 import type { PublisherInUse } from '../../api/publishers'
 
@@ -6,11 +7,9 @@ import type { PublisherInUse } from '../../api/publishers'
  * case-insensitive). The typed client has already checked the wire shape.
  */
 
-export interface PublisherRow {
-  readonly id: string
+export interface PublisherRow extends IndexedName {
   readonly name: string
   readonly workCount: number
-  readonly aliases: readonly string[]
   readonly stats: string
   readonly searchHash: string
   readonly encodedName: string
@@ -30,6 +29,7 @@ export function publisherRows(publishers: readonly PublisherInUse[]): PublisherR
   return publishers.map((publisher) => ({
     id: publisher.id,
     name: publisher.name,
+    ...indexName(publisher.name, publisher.aliases),
     workCount: publisher.work_count,
     aliases: publisher.aliases,
     stats: publisherStatsLabel(publisher.work_count, publisher.aliases.length),

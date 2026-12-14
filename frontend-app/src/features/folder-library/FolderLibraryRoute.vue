@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { useDebounceFn } from '@vueuse/core'
+import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import FolderIcon from './FolderIcon.vue'
@@ -482,8 +483,12 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
-        <div v-if="hasCollapsible" class="prks-folder-library__toolbar-actions">
+        <div v-if="treeView.empty || hasCollapsible" class="prks-folder-library__toolbar-actions">
+          <PrksButton v-if="treeView.empty" variant="secondary" @click="onCreateFolder('')">
+            {{ t('folders.tree.new') }}
+          </PrksButton>
           <button
+            v-if="hasCollapsible"
             ref="expandToggleBtn"
             type="button"
             id="prks-folder-library-expand-toggle"
@@ -541,6 +546,7 @@ onBeforeUnmount(() => {
               :expanded-ids="expandedIds"
               @toggle="onToggleFolder"
               @create="onCreateFolder"
+              @new-file="intents?.openWorkModal($event)"
             />
           </div>
         </div>

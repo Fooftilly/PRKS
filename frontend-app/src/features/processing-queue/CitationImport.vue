@@ -187,6 +187,7 @@ function byline(entry: ImportEntry): string {
         :busy="busy === 'reading'"
         :busy-label="t('processing.citation.reading')"
         :disabled="busy === 'importing' || unconfirmed !== null"
+        icon="file-input"
         data-citation-import-choose
         @click="pick"
       >{{ t('processing.citation.choose', { bib: '.bib', ris: '.ris' }) }}</PrksButton>
@@ -200,7 +201,7 @@ function byline(entry: ImportEntry): string {
         @change="picked"
       >
     </div>
-    <p class="meta-row">{{ t('processing.citation.help') }}</p>
+    <p v-if="loaded" class="meta-row">{{ t('processing.citation.help') }}</p>
     <PrksInlineMessage v-if="errorText" tone="error" status data-citation-import-error>{{ errorText }}</PrksInlineMessage>
     <ul v-if="created.length" class="prks-citation-import__created" data-citation-import-created aria-live="polite">
       <I18nText v-for="work in created" :key="work.workId" tag="li" class="meta-row" keypath="processing.citation.imported">
@@ -285,18 +286,25 @@ function byline(entry: ImportEntry): string {
 
 <style scoped>
 .prks-citation-import {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm) var(--space-md);
+  align-items: center;
   margin-bottom: var(--space-md);
 }
+.prks-citation-import > .meta-row { flex: 1 1 18rem; margin: 0; }
+.prks-citation-import > :not(.prks-citation-import__head, .meta-row) { flex-basis: 100%; }
 
 .prks-citation-import__head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--space-sm);
 }
 
 .prks-citation-import__title {
   margin: 0;
+  font-size: var(--text-md);
 }
 
 .prks-citation-import__review {

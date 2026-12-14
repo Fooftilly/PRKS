@@ -53,6 +53,13 @@
         return typeof document !== 'undefined' ? document.getElementById('page-content') : null;
     }
 
+    // The toolbar and command palette can also enter selection without
+    // clicking the disabled Select button. Scope the guard to the main pane.
+    function searchRefreshPending() {
+        const host = root.prksGetMainTabContext?.()?.root || pageContent();
+        return !!host?.querySelector?.('[data-prks-work-selection-host][disabled]');
+    }
+
     function countLabel(n) {
         const count = Number(n) || 0;
         return T('bulk.selected', { count: count });
@@ -99,6 +106,14 @@
         return t || 'file';
     }
 
+    function selectionAction(attribute, icon, label) {
+        const name = esc(label);
+        const glyph = root.prksIcon?.(icon, { size: 'nav' }) || '';
+        return '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" ' +
+            attribute + ' title="' + name + '">' + glyph +
+            '<span class="prks-btn__label">' + name + '</span></button>';
+    }
+
     function ensureToolbar() {
         if (typeof document === 'undefined') return null;
         let bar = document.getElementById('prks-bulk-toolbar');
@@ -109,18 +124,19 @@
         bar.setAttribute('role', 'toolbar');
         bar.setAttribute('aria-label', T('bulk.toolbar'));
         bar.innerHTML =
-            '<span class="prks-bulk-toolbar__count" data-bulk-count>' + esc(T('bulk.selected', { count: 0 })) + '</span>' +
-            '<div class="prks-bulk-toolbar__actions prks-bulk-toolbar__actions--desktop">' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-open="status">' + esc(T('bulk.status')) + '</button>' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-open="folder">' + esc(T('bulk.folder')) + '</button>' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-open="tags">' + esc(T('bulk.tags')) + '</button>' +
+            '<span class="prks-bulk-toolbar__count"><span data-bulk-count></span>' +
+            '<span data-bulk-number aria-hidden="true"></span></span>' +
+            '<div class="prks-bulk-toolbar__actions">' +
+            selectionAction('data-bulk-open="status"', 'circle-check', T('bulk.status')) +
+            selectionAction('data-bulk-open="folder"', 'folder', T('bulk.folder')) +
+            selectionAction('data-bulk-open="tags"', 'tags', T('bulk.tags')) +
+            selectionAction('data-bulk-open="cite"', 'quote', T('bulk.citeMenu')) +
             '</div>' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm prks-bulk-toolbar__organize" data-bulk-open="organize">' + esc(T('bulk.organizeMenu')) + '</button>' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-open="cite">' + esc(T('bulk.citeMenu')) + '</button>' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-select-all>' + esc(T('bulk.selectAll')) + '</button>' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-clear>' + esc(T('bulk.clear')) + '</button>' +
-            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm prks-bulk-toolbar__exit" data-bulk-exit aria-label="' + esc(T('bulk.exit')) + '">&times;</button>';
+            selectionAction('data-bulk-select-all', 'list-checks', T('bulk.selectAll')) +
+            selectionAction('data-bulk-clear', 'square-dashed', T('bulk.clear')) +
+            selectionAction('data-bulk-exit', 'x', T('bulk.exit'));
         document.body.appendChild(bar);
+        root.prksRefreshIcons?.();
         bar.addEventListener('click', onToolbarClick);
         return bar;
     }
@@ -139,9 +155,9 @@
         sheet.innerHTML =
             '<div class="prks-bulk-sheet__scrim" data-bulk-cancel="1"></div>' +
             '<div class="prks-bulk-sheet__panel">' +
-            '<h3 class="prks-bulk-sheet__title" id="prks-bulk-sheet-title"></h3>' +
+            '<h3 class="prks-bulk-sheet__title" tabindex="-1" id="prks-bulk-sheet-title"></h3>' +
             '<div class="prks-bulk-sheet__body"></div>' +
-            '<p class="prks-bulk-sheet__confirm"></p>' +
+            '<p class="prks-bulk-sheet__confirm" role="status"></p>' +
             '<p class="prks-bulk-sheet__error" role="alert"></p>' +
             '<div class="prks-bulk-sheet__actions">' +
             '<button type="button" class="prks-btn prks-btn--secondary" data-bulk-cancel="1">' + esc(T('common.action.cancel')) + '</button>' +
@@ -159,6 +175,7 @@
         if (!bar) return {};
         return {
             bar: bar,
+            number: bar.querySelector('[data-bulk-number]'),
             count: bar.querySelector('[data-bulk-count]'),
             applyBtns: bar.querySelectorAll('[data-bulk-open]'),
         };
@@ -178,6 +195,7 @@
         const label = countLabel(n);
         const els = toolbarEls();
         if (els.count) els.count.textContent = label;
+        if (els.number) els.number.textContent = root.prksI18n.format.number(n);
         if (els.applyBtns) {
             els.applyBtns.forEach((btn) => {
                 btn.disabled = n === 0 || state.submitting;
@@ -191,7 +209,7 @@
             if (clear) clear.disabled = n === 0 || state.submitting;
         }
         const apply = document.querySelector('#prks-bulk-sheet [data-bulk-apply]');
-        if (apply && state.sheetKind && state.sheetKind !== 'organize' && state.sheetKind !== 'cite') {
+        if (apply && state.sheetKind && state.sheetKind !== 'cite') {
             apply.disabled = !canApplySheet() || state.submitting;
         }
     }
@@ -293,13 +311,23 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'prks-btn prks-btn--secondary prks-btn--sm prks-work-select-btn';
-        btn.textContent = T('bulk.select');
+        btn.title = T('bulk.select');
+        btn.innerHTML = (root.prksIcon?.('square-check', { size: 'nav' }) || '') +
+            '<span class="prks-btn__label">' + esc(btn.title) + '</span>';
         btn.setAttribute('aria-pressed', 'false');
         btn.addEventListener('click', function (e) {
             e.preventDefault();
             e.stopPropagation();
             enterSelection();
         });
+        // Folder detail groups Select with its file controls in both layouts.
+        const slot = contentDiv.querySelector('[data-prks-work-selection-host]');
+        if (slot) {
+            slot.appendChild(btn);
+            root.prksRefreshIcons?.();
+            btn.hidden = !!state.active;
+            return;
+        }
         const h2 = header.querySelector('h2');
         if (h2 && header.classList.contains('page-header--search')) {
             let row = header.querySelector('.page-header__title-row');
@@ -310,6 +338,7 @@
                 row.appendChild(h2);
             }
             row.appendChild(btn);
+            root.prksRefreshIcons?.();
             btn.hidden = !!state.active;
             return;
         }
@@ -328,12 +357,13 @@
             header.appendChild(actions);
         }
         actions.appendChild(btn);
+        root.prksRefreshIcons?.();
         btn.hidden = !!state.active;
     }
 
     function enterSelection() {
         const route = currentRoute();
-        if (!isSupportedRoute(route)) return;
+        if (!isSupportedRoute(route) || searchRefreshPending()) return;
         state.active = true;
         setToolbarVisible(true);
         const btn = document.querySelector('.prks-work-select-btn');
@@ -345,11 +375,26 @@
         syncCountUi();
     }
 
+    function dismissSheet() {
+        const opener = document.querySelector(
+            '#prks-bulk-toolbar [data-bulk-open="' + cssEscape(state.sheetKind) + '"]'
+        );
+        closeSheet();
+        if (opener) opener.focus();
+    }
+
     function closeSheet() {
         const sheet = document.getElementById('prks-bulk-sheet');
         if (sheet) {
             sheet.classList.add('hidden');
             sheet.setAttribute('aria-hidden', 'true');
+            const cancel = sheet.querySelector('button[data-bulk-cancel]');
+            if (cancel) cancel.disabled = false;
+            const body = sheet.querySelector('.prks-bulk-sheet__body');
+            if (body) {
+                body.inert = false;
+                body.textContent = '';
+            }
         }
         state.sheetKind = null;
         state.catalogueReady = false;
@@ -375,6 +420,7 @@
     }
 
     function setSelected(id, on) {
+        if (searchRefreshPending()) return;
         const wid = String(id || '').trim();
         if (!wid) return;
         if (on) state.ids.add(wid);
@@ -396,6 +442,7 @@
     }
 
     function selectAllVisible() {
+        if (searchRefreshPending()) return;
         workCards(false).forEach((card) => {
             const id = String(card.getAttribute('data-work-id') || '').trim();
             if (id) state.ids.add(id);
@@ -448,15 +495,32 @@
         setSelected(card.getAttribute('data-work-id'), !!target.checked);
     }
 
+    function higherModalOpen() {
+        return root.prksAnyModalOpen?.() || root.prksIsModalConfirmOpen?.() || root.prksIsModalUnsavedConfirmOpen?.();
+    }
+
     function onKeydownCapture(e) {
-        if (!state.active) return;
+        if (!state.active || higherModalOpen()) return;
+        if (state.sheetKind && e.key === 'Tab') {
+            const sheet = document.getElementById('prks-bulk-sheet');
+            if (!sheet) return;
+            const controls = Array.from(sheet.querySelectorAll('input:enabled, button:enabled'))
+                .filter(el => !el.closest('[inert]') && el.getClientRects().length);
+            const first = controls[0];
+            const last = controls[controls.length - 1];
+            if (!first || !controls.includes(e.target) || e.target === (e.shiftKey ? first : last)) {
+                e.preventDefault();
+                const next = (e.shiftKey ? last : first) || sheet.querySelector('.prks-bulk-sheet__title');
+                if (next) next.focus();
+            }
+            return;
+        }
         if (e.key === 'Escape') {
-            if (typeof root.prksAnyModalOpen === 'function' && root.prksAnyModalOpen()) return;
             e.preventDefault();
             e.stopPropagation();
             if (state.sheetKind) {
                 if (state.submitting) return;
-                closeSheet();
+                dismissSheet();
                 syncCountUi();
                 return;
             }
@@ -570,7 +634,7 @@
     }
 
     function canApplySheet() {
-        if (state.ids.size === 0) return false;
+        if (state.ids.size === 0 || searchRefreshPending()) return false;
         if (state.sheetKind === 'status') return !!selectedStatus();
         if (state.sheetKind === 'folder') {
             return state.catalogueReady && selectedFolderId() !== undefined;
@@ -610,11 +674,7 @@
         }
         parts.confirm.textContent = text;
         if (parts.apply) {
-            const applyLabel =
-                state.sheetKind === 'status'
-                    ? T('bulk.setStatusFor', { files: filesText(n) })
-                    : T('bulk.apply');
-            if (!state.submitting) parts.apply.textContent = applyLabel;
+            if (!state.submitting) parts.apply.textContent = applyIdleLabel();
             parts.apply.disabled = !canApplySheet() || state.submitting;
         }
     }
@@ -622,7 +682,7 @@
     function renderStatusBody() {
         const values = statusValues();
         let html =
-            '<div class="prks-segmented-wrap prks-segmented-wrap--status-row"><div class="prks-segmented prks-segmented--status prks-segmented--single-row" role="radiogroup" aria-label="' + esc(T('bulk.fileStatus')) + '">';
+            '<div class="prks-segmented-wrap prks-segmented-wrap--status-row"><div class="prks-segmented prks-segmented--status prks-segmented--single-row" role="group" aria-label="' + esc(T('bulk.fileStatus')) + '">';
         values.forEach((v) => {
             const icon =
                 typeof root.prksProgressStatusIconHtml === 'function'
@@ -631,7 +691,7 @@
             html +=
                 '<button type="button" class="prks-segmented__btn" data-value="' +
                 esc(v) +
-                '" aria-pressed="false" role="radio">' +
+                '" aria-pressed="false">' +
                 (icon ? '<span class="prks-segmented__btn-icon">' + icon + '</span>' : '') +
                 '<span class="prks-segmented__btn-label">' +
                 esc(statusLabel(v)) +
@@ -657,11 +717,93 @@
             .sort((a, b) => String(a.label).localeCompare(String(b.label), undefined, { sensitivity: 'base' }));
     }
 
+    function choiceSearch(folders) {
+        const label = esc(T(folders ? 'folders.library.searchFolders' : 'tags.searchTags'));
+        const icon = typeof root.prksTagSearchIconHtml === 'function' ? root.prksTagSearchIconHtml() : '';
+        return '<div class="tag-add-shell tag-add-shell--flush prks-bulk-search">' +
+            '<div class="tag-add-shell__field">' + icon +
+            '<input type="search" class="tag-add-shell__input" data-bulk-search maxlength="300" autocomplete="off" ' +
+            'aria-label="' + label + '" placeholder="' + label + '">' +
+            '<button type="button" class="tag-add-shell__clear" aria-label="' + esc(T('common.clearSearch')) +
+            '" data-bulk-reset hidden>&times;</button></div></div>' +
+            '<div class="prks-bulk-results"><span role="status" data-bulk-results></span>' +
+            (folders ? '' : '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-review></button>') +
+            '</div>';
+    }
+
+    // The catalog belongs to this opening only. Keep the original inputs so
+    // selected tags survive a new query and the existing payload stays authoritative.
+    function bindChoiceSearch(parts, folders) {
+        const body = parts.body;
+        const search = body.querySelector('[data-bulk-search]');
+        if (!search) return;
+        const reset = body.querySelector('[data-bulk-reset]');
+        const review = body.querySelector('[data-bulk-review]');
+        const results = body.querySelector('[data-bulk-results]');
+        const list = body.querySelector('.prks-bulk-choice-list');
+        const choices = Array.from(list.querySelectorAll('label'), label => ({
+            label, input: label.querySelector('input'), text: label.textContent.toLocaleLowerCase(),
+        }));
+        let selectedOnly = false;
+
+        function filter() {
+            const query = search.value.trim().toLocaleLowerCase();
+            const hasTags = review && choices.some(choice => choice.input.checked);
+            if (!hasTags) selectedOnly = false;
+            let matches = 0;
+            for (const { label, input, text } of choices) {
+                const unfile = folders && input.value === '';
+                const shown = selectedOnly ? input.checked : !query || (!unfile && text.includes(query));
+                label.hidden = !shown;
+                // A hidden destination must never remain actionable.
+                if (folders && !shown) input.checked = false;
+                if (shown && !unfile) matches++;
+            }
+            reset.hidden = !search.value;
+            if (review) {
+                review.disabled = !hasTags;
+                review.textContent = T(selectedOnly ? 'bulk.showAll' : 'bulk.showSelected');
+            }
+            results.textContent = matches
+                ? T(folders ? 'bulk.folderCount' : 'bulk.tagCount', { count: matches })
+                : T(folders ? 'folders.tree.noMatch' : 'bulk.noTagMatches');
+            updateSheetConfirm();
+        }
+
+        function showMatches() {
+            selectedOnly = false;
+            list.scrollTop = 0;
+            filter();
+        }
+        search.addEventListener('input', showMatches);
+        reset.addEventListener('click', () => {
+            search.value = '';
+            showMatches();
+            search.focus();
+        });
+        if (review) {
+            review.addEventListener('click', () => {
+                selectedOnly = !selectedOnly;
+                search.value = '';
+                list.scrollTop = 0;
+                filter();
+            });
+            list.addEventListener('change', event => {
+                const focused = event.target === document.activeElement;
+                filter();
+                // Unchecking a reviewed tag hides its row. Keep keyboard focus in the list.
+                if (selectedOnly && focused) list.querySelector('input:checked').focus();
+            });
+        }
+        filter();
+        if (document.activeElement === parts.title && root.matchMedia?.('(pointer: fine)').matches) search.focus();
+    }
+
     function renderFolderBody(folders) {
         const rows = flattenFolders(folders);
         let html =
             '<label class="prks-bulk-choice"><input type="radio" name="prks-bulk-folder" value="">' +
-            '<span class="prks-bulk-folder-label">No folder</span></label>';
+            '<span class="prks-bulk-folder-label">' + esc(T('bulk.noFolder')) + '</span></label>';
         rows.forEach((f) => {
             html +=
                 '<label class="prks-bulk-choice"><input type="radio" name="prks-bulk-folder" value="' +
@@ -670,7 +812,7 @@
                 esc(f.label) +
                 '</span></label>';
         });
-        return '<div class="prks-bulk-choice-list">' + html + '</div>';
+        return (rows.length ? choiceSearch(true) : '') + '<div class="prks-bulk-choice-list">' + html + '</div>';
     }
 
     function renderTagsBody(tags) {
@@ -679,15 +821,14 @@
             String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' })
         );
         let html =
-            '<div class="prks-segmented-wrap prks-segmented-wrap--compact"><div class="prks-segmented prks-segmented--normal" role="radiogroup" aria-label="Tag operation">' +
-            '<button type="button" class="prks-segmented__btn prks-segmented__btn--active" data-tag-op="add" aria-pressed="true">Add selected tags</button>' +
-            '<button type="button" class="prks-segmented__btn" data-tag-op="remove" aria-pressed="false">Remove selected tags</button>' +
-            '</div></div>';
+            '<div class="prks-segmented prks-segmented--normal prks-bulk-tag-op" role="group" aria-label="' + esc(T('bulk.tagOperation')) + '">' +
+            '<button type="button" class="prks-segmented__btn prks-segmented__btn--active" data-tag-op="add" aria-pressed="true">' + esc(T('bulk.addTags')) + '</button>' +
+            '<button type="button" class="prks-segmented__btn" data-tag-op="remove" aria-pressed="false">' + esc(T('bulk.removeTags')) + '</button>' +
+            '</div>';
         if (!list.length) {
-            html += '<p class="meta-row">No tags in the library yet. Create tags from the Tags page.</p>';
-            return html;
+            return '<p class="meta-row">' + esc(T('bulk.emptyTags')) + '</p>';
         }
-        html += '<div class="prks-bulk-choice-list">';
+        html += choiceSearch(false) + '<div class="prks-bulk-choice-list">';
         list.forEach((t) => {
             html +=
                 '<label class="prks-bulk-choice"><input type="checkbox" name="prks-bulk-tag" value="' +
@@ -698,16 +839,6 @@
         });
         html += '</div>';
         return html;
-    }
-
-    function renderOrganizeBody() {
-        return (
-            '<div class="prks-bulk-organize-actions">' +
-            '<button type="button" class="prks-btn prks-btn--primary" data-bulk-open="status">' + esc(T('bulk.status')) + '</button>' +
-            '<button type="button" class="prks-btn prks-btn--primary" data-bulk-open="folder">' + esc(T('bulk.folder')) + '</button>' +
-            '<button type="button" class="prks-btn prks-btn--primary" data-bulk-open="tags">' + esc(T('bulk.tags')) + '</button>' +
-            '</div>'
-        );
     }
 
     /* Citation export (#41). The Vue citations module owns the request, the
@@ -747,6 +878,7 @@
     }
 
     async function runCite(button) {
+        if (searchRefreshPending()) return;
         const kind = button.getAttribute('data-bulk-cite');
         const api = root.prksCitations;
         const parts = sheetParts();
@@ -775,40 +907,36 @@
     }
 
     async function openSheet(kind) {
+        if (searchRefreshPending()) return;
         if (!state.active) return;
-        if (kind !== 'organize' && state.ids.size === 0) return;
+        if (state.ids.size === 0) return;
         const parts = sheetParts();
         if (!parts.body) return;
         const loadId = ++state.catalogueLoadId;
         state.sheetKind = kind;
-        state.catalogueReady = kind === 'status' || kind === 'organize';
+        state.catalogueReady = kind === 'status';
         setSheetError('');
         parts.sheet.classList.remove('hidden');
         parts.sheet.setAttribute('aria-hidden', 'false');
-        if (kind === 'organize') {
-            parts.title.textContent = T('bulk.organize');
-            parts.body.innerHTML = renderOrganizeBody();
-            if (parts.apply) parts.apply.hidden = true;
-            parts.confirm.textContent = '';
-            return;
-        }
         if (kind === 'cite') {
-            const n = state.ids.size;
-            parts.title.textContent = T('bulk.cite.title', { files: filesText(n) });
+            parts.title.textContent = T('bulk.cite.title', { files: filesText(state.ids.size) });
             parts.body.innerHTML = renderCiteBody();
             if (parts.apply) parts.apply.hidden = true;
             parts.confirm.textContent = '';
+            if (parts.title.focus) parts.title.focus();
             return;
         }
         if (parts.apply) parts.apply.hidden = false;
         if (kind === 'status') {
             parts.title.textContent = T('bulk.setProgress');
             parts.body.innerHTML = renderStatusBody();
+            if (parts.title.focus) parts.title.focus();
         } else if (kind === 'folder' || kind === 'tags') {
             const folders = kind === 'folder';
             parts.title.textContent = T(folders ? 'bulk.moveToFolder' : 'bulk.tags');
             parts.body.innerHTML = '<p class="meta-row">' + esc(T(folders ? 'bulk.load.folders' : 'bulk.load.tags')) + '</p>';
             updateSheetConfirm();
+            if (parts.title.focus) parts.title.focus();
             let result;
             try {
                 const fn = kind === 'folder' ? root.fetchFolders : root.fetchTags;
@@ -834,7 +962,8 @@
                 ? '<p class="meta-row">' + esc(T(folders ? 'bulk.load.cachedFolders' : 'bulk.load.cachedTags')) + '</p>'
                 : '';
             parts.body.innerHTML = note +
-                (kind === 'folder' ? renderFolderBody(result.rows) : renderTagsBody(result.rows));
+                (folders ? renderFolderBody(result.rows) : renderTagsBody(result.rows));
+            bindChoiceSearch(parts, folders);
         }
         if (typeof root.prksRefreshIcons === 'function') root.prksRefreshIcons(parts.sheet);
         updateSheetConfirm();
@@ -845,7 +974,7 @@
         if (!t || !t.closest) return;
         if (t.closest('[data-bulk-cancel]')) {
             if (state.submitting) return;
-            closeSheet();
+            dismissSheet();
             return;
         }
         const retry = t.closest('[data-bulk-retry]');
@@ -898,7 +1027,7 @@
         if (!state.sheetKind) return;
         const t = e.target;
         if (!t) return;
-        if (t.name === 'prks-bulk-folder' || t.name === 'prks-bulk-tag') updateSheetConfirm();
+        if (t.name === 'prks-bulk-folder') updateSheetConfirm();
     }
 
     function buildPayload() {
@@ -919,7 +1048,10 @@
     function applyIdleLabel() {
         if (state.sheetKind === 'status') {
             const n = state.ids.size;
-            return T('bulk.setStatusFor', { files: filesText(n) });
+            const status = selectedStatus();
+            return status
+                ? T('bulk.markStatus', { files: filesText(n), status: statusLabel(status) })
+                : T('bulk.setStatusFor', { files: filesText(n) });
         }
         return T('bulk.apply');
     }
@@ -927,14 +1059,17 @@
     function setSubmitting(on) {
         state.submitting = !!on;
         const parts = sheetParts();
+        // Keep a focus target while every control is disabled. An offline
+        // alert can then restore focus to the heading when it closes.
+        if (on && state.sheetKind && !higherModalOpen()) parts.title?.focus?.();
+        if (parts.body) parts.body.inert = !!on;
         if (parts.apply) {
             parts.apply.disabled = on || !canApplySheet();
             parts.apply.textContent = on ? T('common.status.working') : applyIdleLabel();
         }
-        const cancels = document.querySelectorAll('#prks-bulk-sheet [data-bulk-cancel]');
-        cancels.forEach((el) => {
-            if (el.tagName === 'BUTTON') el.disabled = !!on;
-        });
+        const cancel = parts.sheet && parts.sheet.querySelector('button[data-bulk-cancel]');
+        if (cancel) cancel.disabled = !!on;
+        if (!on && state.sheetKind && !higherModalOpen()) parts.apply?.focus?.();
         syncCountUi();
     }
 
@@ -944,7 +1079,10 @@
             root.prksCaptureCurrentRouteState(route);
         }
         if (typeof root.prksNavigate === 'function') {
-            root.prksNavigate(route.canonicalHash || route.hash, { replace: true });
+            root.prksNavigate(route.canonicalHash || route.hash, {
+                replace: true,
+                internalRefresh: route.name === 'search',
+            });
         } else if (typeof root.handleRoute === 'function') {
             void root.handleRoute();
         }
@@ -959,6 +1097,7 @@
     }
 
     async function runBulkPayload(payload) {
+        if (searchRefreshPending()) return;
         if (!payload || state.submitting) return;
         const captured = {
             gen: typeof root.prksFocusedRouteGeneration === 'function' ? root.prksFocusedRouteGeneration() : 0,
@@ -1012,6 +1151,16 @@
     function onRouteFinished(route, contentDiv) {
         mountSelectButton(contentDiv, route);
         if (state.active && isSupportedRoute(route)) {
+            // A background refresh can also finish while selection was already
+            // active. Never keep an absent Work in the next bulk operation.
+            if (route.name === 'search' && contentDiv === (root.prksGetMainTabContext?.()?.root || pageContent())) {
+                const current = new Set(Array.from(contentDiv.querySelectorAll('.project-card--work-card[data-work-id]'),
+                    (card) => card.getAttribute('data-work-id')));
+                for (const id of state.ids) {
+                    if (!current.has(id)) state.ids.delete(id);
+                }
+                updateSheetConfirm();
+            }
             decorateAll();
             setToolbarVisible(true);
             syncCountUi();
@@ -1073,7 +1222,7 @@
 
     const api = {
         PRKS_BULK_SUPPORTED_ROUTES: PRKS_BULK_SUPPORTED_ROUTES,
-        prksWorkSelectionIsSupportedRoute: isSupportedRoute,
+        prksWorkSelectionIsSupportedRoute: (route) => isSupportedRoute(route) && !searchRefreshPending(),
         prksWorkSelectionIsActive: function () {
             return !!state.active;
         },

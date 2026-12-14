@@ -12,3 +12,14 @@ export type WorkStatus = (typeof WORK_STATUSES)[number]
 export function isWorkStatus(value: string): value is WorkStatus {
   return (WORK_STATUSES as readonly string[]).indexOf(value) >= 0
 }
+
+/**
+ * Progress navigation lists the domain statuses with the last two swapped.
+ * `WORK_STATUSES` ends Completed, Paused; navigation lists Paused, then Completed.
+ */
+export function progressNavigationOrder(): readonly WorkStatus[] {
+  const earlier = WORK_STATUSES.slice(0, -2)
+  const beforeLast = WORK_STATUSES[WORK_STATUSES.length - 2]
+  const last = WORK_STATUSES[WORK_STATUSES.length - 1]
+  return [...earlier, last, beforeLast]
+}

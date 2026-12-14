@@ -173,7 +173,17 @@ describe('Research Projects session', () => {
       ;(el.querySelector('[data-prks-project-question="RQ-1"] [data-prks-role="project-question-edit"]') as HTMLButtonElement).click()
     }
     await flush()
+    const groupNames = new Set<string>()
     for (const el of panes) {
+      const groups = el.querySelectorAll('[role="radiogroup"]')
+      expect(groups).toHaveLength(2)
+      for (const group of groups) {
+        const inputs = group.querySelectorAll<HTMLInputElement>('input[type="radio"]')
+        expect(inputs).toHaveLength(4)
+        expect([...inputs].every((input) => input.name === group.id)).toBe(true)
+        expect(group.querySelectorAll(':checked')).toHaveLength(1)
+        groupNames.add(group.id)
+      }
       const labels = el.querySelectorAll<HTMLLabelElement>('form label[for]')
       expect(labels.length).toBeGreaterThan(5)
       for (const label of labels) {
@@ -181,6 +191,11 @@ describe('Research Projects session', () => {
         expect(el.contains(document.getElementById(label.htmlFor))).toBe(true)
       }
     }
+    expect(groupNames.size).toBe(4)
+    panes[0]!.querySelector<HTMLInputElement>('input[value="paused"]')!.click()
+    await flush()
+    expect(panes[0]!.querySelector('input[value="paused"]:checked')).not.toBeNull()
+    expect(panes[1]!.querySelector('input[value="active"]:checked')).not.toBeNull()
   })
 
   it('asks before leaving a dirty Project editor and forgets it once closed', async () => {
@@ -1408,32 +1423,40 @@ describe('Research Projects session', () => {
     expect(queue.rows).toEqual([])
   })
 
-  it('offers the Passages of a picked Work and links one with its quote and page', async () => {
+  it.each([false, true])('links a passage with its quote and page (only pending captures available: %s)', async (pending) => {
     const { queue, el } = await openDetail()
     window.prksOfflineWorksBrowseFetch = vi.fn(async () => ({ value: [{ id: 'W-2', title: 'Doktor Faustus' }] }))
     const passage = {
       id: 'PS-1', work_id: 'W-2', asset_id: 'AS-1', source_state: 'current', page_index_start: 4, page_index_end: 4,
-      page_label_start: '3', page_label_end: '3', quote: 'the devil speaks', capture_method: 'pdf_text', title: '',
+      page_label_start: '3', page_label_end: '3', quote: 'the devil speaks', capture_method: 'pdf_text', title: 'Coda',
       revision: 0,
     }
-    window.prksReadWorkPassages = vi.fn(async () => ({ value: [passage] }))
-    window.prksEffectiveWorkPassages = (rows) => rows
-    const pickers: { title: string; items: () => { id: string; pickType: string; label: string }[] }[] = []
+    window.prksReadWorkPassages = vi.fn(async () => pending ? null : { value: [passage] })
+    window.prksEffectiveWorkPassages = (rows) => pending ? [{ ...passage, pending: true }] : rows
+    const host = document.createElement('div')
+    let dispose: (() => void) | undefined
     window.prksOpenResearchPicker = vi.fn((options) => {
-      pickers.push(options)
-      if (pickers.length === 1) options.onPick('W-2', 'work')
-      else options.onPick('PS-1', 'passage')
+      dispose = options.mountChoices?.(host, 'W-2', 'work', () => options.onClose?.())
     })
     ;(el.querySelector('[data-prks-project-question="RQ-2"] [data-prks-role="project-add-supporting"]') as HTMLButtonElement).click()
     await flush()
-    expect(pickers).toHaveLength(2)
-    expect(pickers[1].items().map((item) => [item.pickType, item.id])).toEqual([['work', 'W-2'], ['passage', 'PS-1']])
+    expect(window.prksOpenResearchPicker).toHaveBeenCalledTimes(1)
+    expect(window.prksReadWorkPassages).not.toHaveBeenCalled()
+    host.querySelector('button')!.click()
+    await flush()
+    expect(!!host.querySelector('[role="status"]')).toBe(pending)
+    if (pending) expect(host.textContent).toContain('PRKS could not read the saved Passages.')
+    expect(host.textContent).toContain('Coda')
+    expect(host.textContent).toContain('the devil speaks')
+    host.querySelector<HTMLButtonElement>('.choice-row button')!.click()
+    dispose?.()
+    await flush()
     const link = queue.last('CREATE_PROJECT_LINK')
     expect(link.payload).toMatchObject({ role: 'supports', target: { type: 'passage', id: 'PS-1' } })
     expect(link.local_context).toEqual({
-      label: 'the devil speaks',
+      label: 'Coda',
       passage: {
-        title: '', quote: 'the devil speaks', work_id: 'W-2', work_title: 'Doktor Faustus', asset_id: 'AS-1', asset_primary: false,
+        title: 'Coda', quote: 'the devil speaks', work_id: 'W-2', work_title: 'Doktor Faustus', asset_id: 'AS-1', asset_primary: false,
         asset_state: 'active', source_sha256: null, source_state: 'current',
         page_index_start: 4, page_index_end: 4, page_label_start: '3', page_label_end: '3',
       },

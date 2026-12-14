@@ -250,6 +250,7 @@ export function draftFromArgument(
     main_text: argument.main_text,
     targets: argument.targets.map((target) => ({
       rowKey: nextRowKey(),
+      initialVerdictId: target.verdict_id,
       type: target.type,
       id: target.id,
       name: target.name,

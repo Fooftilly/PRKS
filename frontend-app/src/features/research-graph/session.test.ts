@@ -8,6 +8,7 @@ import {
 } from './session'
 
 afterEach(() => {
+  vi.unstubAllGlobals()
   resetResearchGraphSessionForTests()
   document.body.innerHTML = ''
   delete window.prksVuePresentRoute
@@ -38,6 +39,30 @@ function owner(tabId: string): RouteSurfaceOwner & {
 }
 
 describe('Research Graph route bridge', () => {
+  it('opens a focused phone route on the map even when the project is beyond the first page of links', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    window.renderResearchGraph = vi.fn(async () => {})
+    const target = 'project:RP-42'
+    const el = host()
+    presentResearchGraph({ owner: owner('project'), host: el, focus: target, attach: {} })
+    const graph = el.querySelector('.research-graph')!
+    const edges = Array.from({ length: 41 }, (_, i) => ({
+      id: String(i), source: i === 40 ? target : 'work:1', target: 'work:2', label: 'Link',
+    }))
+    graph.dispatchEvent(new CustomEvent('prks-connections', { detail: {
+      nodes: [{ id: target, label: 'Project' }, { id: 'work:1', label: 'One' }, { id: 'work:2', label: 'Two' }],
+      edges,
+    } }))
+    await nextTick()
+    expect(window.renderResearchGraph).toHaveBeenCalledWith(el, expect.objectContaining({ focus: target }))
+    expect(graph.querySelector('.prks-segmented__btn')?.getAttribute('aria-pressed')).toBe('true')
+    expect(graph.querySelector('.graph-list-active')).toBeNull()
+    const plain = host()
+    presentResearchGraph({ owner: owner('plain'), host: plain, attach: {} })
+    await nextTick()
+    expect(plain.querySelector('.prks-segmented__btn')?.getAttribute('aria-pressed')).toBe('false')
+  })
+
   it('paints each owner and asks the coordinator to mount that owner only', async () => {
     const mounts: object[] = []
     window.renderResearchGraph = vi.fn(async (_container, options) => {
@@ -77,6 +102,26 @@ describe('Research Graph route bridge', () => {
     expect(secondaryHost.querySelector<HTMLInputElement>('[data-graph-filter="people"]')?.checked).toBe(true)
     expect(secondaryHost.querySelector('#find-main')).toBeNull()
     expect(mounts).toEqual([main, secondary])
+    const graph = mainHost.querySelector('.research-graph')!
+    const other = secondaryHost.querySelector('.research-graph')!
+    other.querySelectorAll<HTMLButtonElement>('.prks-segmented__btn')[1].click()
+    const findResults = graph.querySelector<HTMLElement>('[data-prks-role="graph-find-results"]')!
+    findResults.hidden = false
+    graph.dispatchEvent(new CustomEvent('prks-connections', { detail: {
+      nodes: [{ id: 'work:1', label: 'A book' }, { id: 'person:1', label: 'An author' }],
+      edges: [{ id: 'author', source: 'work:1', target: 'person:1', label: 'Author' }],
+    } }))
+    graph.querySelectorAll<HTMLButtonElement>('.prks-segmented__btn')[1].click()
+    await nextTick()
+    expect(graph.querySelector('[data-graph-open="work:1"]')?.textContent).toBe('A book')
+    expect(findResults.style.display).toBe('none')
+    expect(other.querySelector('[data-graph-open="work:1"]')).toBeNull()
+    expect(other.querySelector('input[type="search"]:not([data-prks-role])')).not.toBeNull()
+    const search = graph.querySelector<HTMLInputElement>('input[type="search"]:not([data-prks-role])')!
+    search.value = 'unrelated'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(graph.querySelector('[data-graph-open]')).toBeNull()
     expect(readRouteSurface(main)).toMatchObject({
       name: 'research-graph',
       ownsMainShell: true,

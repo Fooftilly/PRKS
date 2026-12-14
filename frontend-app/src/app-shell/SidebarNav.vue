@@ -24,7 +24,7 @@ import {
   useAppChrome,
   type NavFamily,
 } from './chrome'
-import ShellIcon from './ShellIcon.vue'
+import ShellIcon from '../components/PrksIcon.vue'
 import { t } from '../i18n'
 
 const chrome = useAppChrome()
@@ -199,7 +199,7 @@ function toggleSidebar(forceOpen?: boolean): void {
     </li>
 
     <li
-      class="nav-disclosure nav-disclosure--section-break"
+      class="nav-disclosure"
       :class="{ 'nav-disclosure--open': peopleOpen, 'nav-disclosure--contains-current': peopleContains }"
       data-nav-disclosure="people"
     >
@@ -247,7 +247,7 @@ function toggleSidebar(forceOpen?: boolean): void {
     </li>
 
     <li
-      class="nav-disclosure nav-disclosure--section-break"
+      class="nav-disclosure"
       :class="{ 'nav-disclosure--open': researchOpen, 'nav-disclosure--contains-current': researchContains }"
       data-nav-disclosure="research"
     >

@@ -37,7 +37,7 @@ export interface RecentlyAddedCacheHint {
 
 export interface FolderLibraryIntents {
   createFolder(initialTitle?: string): void
-  openWorkModal(): void
+  openWorkModal(opener?: HTMLElement): void
   navigateFolder(folderId: string): void
   switchTab(tab: FolderLibraryTab): void
   readTreeChrome(): FolderTreeChromeRead
@@ -162,8 +162,8 @@ export function browserFolderLibraryIntents(
       if (typeof fn === 'function') fn(initialTitle)
     },
 
-    openWorkModal() {
-      if (typeof window.openModal === 'function') window.openModal('work-modal')
+    openWorkModal(opener) {
+      window.openModal?.('work-modal', opener ? { returnFocus: opener } : undefined)
     },
 
     navigateFolder(folderId) {

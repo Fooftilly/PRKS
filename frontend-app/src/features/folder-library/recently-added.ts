@@ -1,3 +1,4 @@
+import { workCardSearchFields } from '../../components/work-card'
 import { parseServerInstant } from '../../domain/server-time'
 import { formatters } from '../../i18n'
 import type { FolderRow, RecentlyAddedWork } from './types'
@@ -24,24 +25,13 @@ export function recentlyAddedMatchesQuery(
   query: string,
   folders: readonly FolderRow[],
 ): boolean {
-  const q = String(query || '').trim().toLowerCase()
+  const q = String(query || '').trim().toLocaleLowerCase()
   if (!q || !work) return true
-  const hay: unknown[] = [
-    work.title,
-    work.author_text,
-    work.linked_authors,
-    work.primary_author,
-    work.primary_editor,
-    work.year,
-    work.published_date,
-    work.publisher,
-    work.status,
-    work.doc_type,
-  ]
+  const hay = workCardSearchFields(work)
   const fid = work.folder_id != null ? String(work.folder_id).trim() : ''
   if (fid) {
     const folder = folders.find((f) => f.id === fid)
     if (folder) hay.push(folder.title)
   }
-  return hay.some((v) => v != null && String(v).toLowerCase().includes(q))
+  return hay.some((v) => v != null && String(v).toLocaleLowerCase().includes(q))
 }

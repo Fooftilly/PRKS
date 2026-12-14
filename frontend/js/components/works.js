@@ -1014,6 +1014,7 @@ function prksCurrentPdfPagesForWork(workId, ctx) {
 function prksCloseResearchPicker() {
     const el = document.getElementById('prks-research-picker');
     if (!el) return;
+    if (el.__prksDisposeChoices) el.__prksDisposeChoices();
     if (el.parentNode) el.parentNode.removeChild(el);
     const onClose = el.__prksOnClose;
     el.__prksOnClose = null;
@@ -1055,7 +1056,18 @@ function prksOpenResearchPicker(opts) {
     d.body.appendChild(overlay);
     const q = overlay.querySelector('.prks-research-picker__q');
     const list = overlay.querySelector('.prks-research-picker__list');
+    if (opts.context) {
+        const context = d.createElement('p');
+        context.className = 'prks-picker-context';
+        context.textContent = opts.context;
+        q.before(context);
+    }
+    const disposers = [];
+    overlay.__prksDisposeChoices = function () {
+        disposers.splice(0).forEach(function (dispose) { dispose(); });
+    };
     function render() {
+        overlay.__prksDisposeChoices();
         const query = (q.value || '').trim().toLowerCase();
         const rows = opts.items() || [];
         const filtered = [];
@@ -1112,6 +1124,19 @@ function prksOpenResearchPicker(opts) {
         }
         if (!html) html = '<p class="meta-row">No matches.</p>';
         list.innerHTML = html;
+        if (opts.mountChoices) {
+            list.removeAttribute('role');
+            list.querySelectorAll('button[data-id]').forEach(function (button) {
+                const host = d.createElement('div');
+                const dispose = opts.mountChoices(host, button.dataset.id, button.dataset.pickType, closeOwn);
+                if (!dispose) return;
+                disposers.push(dispose);
+                const row = d.createElement('div');
+                row.className = 'prks-picker-choice';
+                button.replaceWith(row);
+                row.append(button, host);
+            });
+        }
     }
     function pick(id, createName, createKind, pickType) {
         overlay.__prksOnClose = null;

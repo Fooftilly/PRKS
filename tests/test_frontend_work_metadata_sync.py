@@ -199,7 +199,7 @@ class WorkMetadataSyncFrontendTests(unittest.TestCase):
         self.assertEqual(sorted(client['projections']), sorted(server))
         for field, domains in server.items():
             self.assertEqual(list(client['projections'][field]), list(domains), field)
-        self.assertEqual(server['publisher'], ('recently-added',))
+        self.assertEqual(server['publisher'], ('works-browse', 'recently-added'))
         self.assertEqual(server['abstract'], ('works-browse',))
         # Every Work card shows a year, a Status badge and a credit line, and
         # Status additionally decides Progress group membership -- so all four
@@ -517,8 +517,12 @@ class WorkMetadataSyncFrontendTests(unittest.TestCase):
         helper = (app / 'recently-added.ts').read_text()
         haystack = helper[helper.index('export function recentlyAddedMatchesQuery('):]
         haystack = haystack[: haystack.index('\n}')]
+        self.assertIn('workCardSearchFields(work)', haystack)
+        card = (app.parents[1] / 'components' / 'work-card.ts').read_text()
+        fields = card[card.index('export function workCardSearchFields('):]
+        fields = fields[: fields.index('\n}')]
         for field in ('year', 'published_date', 'publisher'):
-            self.assertIn('work.%s' % field, haystack, field)
+            self.assertIn('work.%s' % field, fields, field)
         folders = (FRONTEND / 'components' / 'folders.js').read_text()
         self.assertNotIn('prksRecentlyAddedWorkMatchesQuery', folders)
 

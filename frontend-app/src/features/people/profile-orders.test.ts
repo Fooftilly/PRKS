@@ -383,15 +383,23 @@ describe('Person profile defect sequences', () => {
     await runOrder(fixed(['open']))
     const root = (ctx as unknown as { root: HTMLElement }).root
     root.innerHTML = `<div class="person-panel-edit" data-person-edit-id="${PERSON}"><div id="pd-group-chips"></div>` +
-      '<input id="pd-group-search"><div id="pd-group-results"></div><input id="pd-group-pick-id"><button id="pd-group-add-btn"></button></div>'
+      '<input id="pd-group-search"><div id="pd-group-results"></div><button id="pd-group-add-btn"></button></div>'
     await win.prksMountPersonProfileGroupPicker(ctx, person(), root.querySelector('.person-panel-edit') as HTMLElement)
     const unload = () => {
       const event = new Event('beforeunload', { cancelable: true })
       window.dispatchEvent(event)
       return event.defaultPrevented
     }
-    ;(root.querySelector('#pd-group-pick-id') as HTMLInputElement).value = 'G1'
-    ;(root.querySelector('#pd-group-add-btn') as HTMLButtonElement).click()
+    win.prksHideInlineComboboxResults = (el: HTMLElement) => el.classList.add('hidden')
+    const search = root.querySelector<HTMLInputElement>('#pd-group-search')!
+    search.focus()
+    await settle()
+    root.querySelector<HTMLElement>('.result-item')!.dispatchEvent(new MouseEvent('mousedown', { cancelable: true }))
+    expect(search.value).toBe('')
+    expect(root.querySelector('#pd-group-results')!.classList.contains('hidden')).toBe(true)
+    search.click()
+    await settle()
+    expect(root.querySelector('.result-item:not(.no-results)')).toBeNull()
     await settle()
     expect(ctx.ui.personProfileDraft!.groups).toEqual([{ id: 'G1', name: 'Ethicists' }])
     expect(unload(), 'a Group-only edit warns').toBe(true)
@@ -399,6 +407,9 @@ describe('Person profile defect sequences', () => {
     await settle()
     expect(ctx.ui.personProfileDraft!.groups).toEqual([])
     expect(unload(), 'the undone Group edit does not warn').toBe(false)
+    search.click()
+    await settle()
+    expect(root.querySelector('.result-item')!.textContent).toBe('Ethicists')
   })
 
   it('closes a clean editor on Done without asking', async () => {

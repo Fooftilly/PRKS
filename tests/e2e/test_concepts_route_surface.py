@@ -38,6 +38,29 @@ class ConceptsRouteSurfaceTests(unittest.TestCase):
         self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
         return server, page, context
 
+    def test_research_directory_shortcuts_on_a_phone(self):
+        _server, page, _context = self.start()
+        page.set_viewport_size({"width": 320, "height": 720})
+        for kind, term in (("concept", "Culture"), ("position", "Unrelated"), ("argument", "Sourced")):
+            route = f"#/{kind}s"
+            page.evaluate("hash => prksNavigate(hash)", route)
+            search = page.locator(f"#prks-{kind}-search")
+            search.fill("no-such-record")
+            search.press("Escape")
+            self.assertEqual(search.input_value(), "")
+            self.assertTrue(search.evaluate("input => input === document.activeElement"))
+            self.assertTrue(search.evaluate("""input => {
+                const root = input.closest('.prks-research-directory');
+                return root.scrollWidth <= root.clientWidth;
+            }"""))
+            search.fill(term)
+            link = page.locator(".prks-research-directory a.prks-research-row")
+            link.wait_for()
+            href = link.get_attribute("href")
+            self.assertTrue(href and href.startswith(route + "/"))
+            search.press("Enter")
+            page.wait_for_function("hash => location.hash === hash", arg=href)
+
     def test_index_search_survives_same_tab_concepts_refresh(self):
         _server, page, _context = self.start()
         page.evaluate("() => prksNavigate('#/concepts')")

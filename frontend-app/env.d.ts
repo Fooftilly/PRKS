@@ -46,6 +46,9 @@ interface PrksClassicGlobals {
   prksBrowserScope?: import('./src/api/account').BrowserScopeSignOut
   /** The page's one message runtime, installed by `frontend/js/i18n.js` (`src/i18n/runtime-entry.ts`). */
   prksI18n?: import('./src/i18n/runtime').PrksI18nRuntime
+  /** Shared NFC, whitespace and case folding from research-links.js, loaded before Vue. */
+  prksCanonicalConceptName: (text: string) => string
+  prksNormalizeConceptKey: (text: string) => string
   requestModalClose?: (reason?: string) => boolean
   prksDismissModalInnerEscapeLayer?: () => boolean
   prksCloseStandalonePageModal?: (modal: Element) => boolean
@@ -145,6 +148,7 @@ interface PrksClassicGlobals {
   prksResetRequestCoordinatorDiagnostics?: () => void
   PRKS_REQUEST_MAX_READS?: number
   prksAbstractExcerpt?: (value: unknown) => string
+  prksDocTypeMeta?: (docType: unknown) => { label: string }
   prksDocTypeBadgeHtml?: (docType: string) => string
   prksWorkBrowseModeToggleHtml?: (hiddenId?: string) => string
   prksWorkBrowseCollectionClass?: (extraClass?: string) => string
@@ -171,11 +175,7 @@ interface PrksClassicGlobals {
   prksReloadTagsVocabulary?: (
     owner: object,
     generation: number,
-    resume?: {
-      aliasTagId?: string | null
-      mergeSourceId?: string | null
-      mergeTargetId?: string | null
-    } | null,
+    resume?: import('./src/features/tags/projection').TagsResume | null,
   ) => Promise<boolean>
   prksTagsAddAlias?: (tagId: string, alias: string) => Promise<TagsMutationOutcome>
   prksTagsRemoveAlias?: (tagId: string, alias: string) => Promise<TagsMutationOutcome>
@@ -208,7 +208,7 @@ interface PrksClassicGlobals {
       onOpen?: () => void
       onEscape?: () => void
     },
-  ) => void
+  ) => () => void
   prksComboboxRenderEpoch?: (input: HTMLInputElement) => number
   prksComboboxRendered?: (input: HTMLInputElement, epoch: number) => void
   prksTagMatchesQuery?: (tag: { name?: string; aliases?: string[] }, query: string) => boolean
@@ -221,7 +221,6 @@ interface PrksClassicGlobals {
     personId: string,
     roleType: string,
   ) => boolean
-  prksTagPlusIconHtml?: () => string
   prksOpenCommandPalette?: (options?: {
     scope?: 'all' | 'create'
     navigationTarget?: 'current' | 'new-tab' | 'tile'
@@ -395,7 +394,7 @@ interface PrksClassicGlobals {
   prksReleaseWorkThumbPreview?: (root: ParentNode | null) => void
   prksReleaseLazyWorkThumbs?: (root: ParentNode | null) => void
   /** `returnFocus` names the opener when it no longer holds focus (a busy button). */
-  openModal?: (id: string, options?: { returnFocus?: HTMLElement | null }) => void
+  openModal?: (id: string, options?: { returnFocus?: HTMLElement | null; personId?: string }) => void
   __prksFolderDashboardState?: {
     vueOwned?: boolean
     container?: HTMLElement | null
@@ -566,6 +565,7 @@ interface PrksClassicGlobals {
   prksAlertMessage?: (message: string, title?: string) => Promise<void> | void
   prksApplyPlaylistOfflineState?: (container: ParentNode | null) => void
   prksOpenNewPlaylistModalFromPlaylistsPage?: (owner?: object) => void
+  prksTogglePlaylistEdit?: (ctx: unknown) => void
   prksReloadPlaylistDetail?: (ctx: unknown, playlistId: string) => Promise<unknown>
   updatePlaylist?: (
     playlistId: string,
@@ -596,6 +596,8 @@ interface PrksClassicGlobals {
   prksOpenResearchPicker?: (opts: {
     title: string
     items: () => Array<{ id: string; label: string; kind: string; pickType: string; haystack: string }>
+    mountChoices?: (host: HTMLElement, id: string, type: string, close: () => void) => (() => void) | undefined
+    context?: string
     onPick: (id: string, pickType?: string) => void
     /** Called once when the picker closes without a pick. */
     onClose?: () => void
@@ -690,11 +692,6 @@ interface PrksClassicGlobals {
   prksEnsureWorkNotesBase?: unknown
   prksExtractYoutubeVideoId?: (url: string) => string
   prksFindPersonInCache?: (personId: string) => import('./src/features/create-forms/new-file/runtime').PersonRow | null
-  prksFlashButtonLabel?: (
-    button: HTMLButtonElement,
-    ok: boolean,
-    options: { successLabel: string; errorLabel: string; restoreMs: number },
-  ) => void
   prksFlushPendingPrivateNotes?: (ctx: unknown) => void
   prksFlushPendingWorkResearchNotes?: (ctx: unknown) => void
   prksFocusedEntity?: (type: string) => Partial<Record<import('./src/features/create-forms/person-template/template').PersonTemplateKey, unknown>> | null
@@ -713,6 +710,8 @@ interface PrksClassicGlobals {
   prksIsSmallScreen?: unknown
   prksLayoutAnnotationDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksLibraryEpochHeaders?: () => Promise<Record<string, string>>
+  /** Captured when opening Link file, before the role form reads its catalogues. */
+  __prksRoleModalOrigin?: { personId?: string } | null
   prksLinkPersonFromRoleModal?: (input: {
     person_id: string
     work_id: string
@@ -780,7 +779,6 @@ interface PrksClassicGlobals {
   prksRestoreAnnotationDrawerWidth?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksRestoreResearchNotesRecovery?: unknown
   prksRestoreWorkPrivateNoteRecovery?: unknown
-  prksRoleTypeShortLabel?: (role: string) => string
   prksRouteSupportsTile?: (route: string) => boolean
   prksSetPersonCatalogue?: (persons: import('./src/features/create-forms/new-file/runtime').PersonRow[]) => void
   prksSetProcessingAttentionCount?: (count: number | null) => void

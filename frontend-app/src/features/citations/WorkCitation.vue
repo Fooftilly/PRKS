@@ -41,6 +41,7 @@ const styleLabel = computed(() => citationStyleLabel(style.value))
 let disclosure: HTMLDetailsElement | null = null
 let controller: AbortController | null = null
 let copyTimer = 0
+let copyAttempt = 0
 let loaded = ''
 
 function key(): string {
@@ -101,14 +102,23 @@ function onToggle(): void {
   if (disclosure?.open) void load()
 }
 
+function resetFeedback(): void {
+  ++copyAttempt
+  window.clearTimeout(copyTimer)
+  copyState.value = 'idle'
+}
+
 async function copy(): Promise<void> {
   const shown = entry.value
-  if (!shown) return
+  if (!shown || state.value !== 'ready' || loaded !== key()) return
+  const attempt = ++copyAttempt
   window.clearTimeout(copyTimer)
   try {
     await copyRichText(shown.html, shown.text)
+    if (attempt !== copyAttempt) return
     copyState.value = 'copied'
   } catch {
+    if (attempt !== copyAttempt) return
     copyState.value = 'failed'
   }
   copyTimer = window.setTimeout(() => {
@@ -123,22 +133,40 @@ onMounted(() => {
 })
 
 watch(key, () => {
+  resetFeedback()
+  controller?.abort()
+  state.value = 'idle'
+  entry.value = null
   void load()
 })
 
 onBeforeUnmount(() => {
   disclosure?.removeEventListener('toggle', onToggle)
   controller?.abort()
-  window.clearTimeout(copyTimer)
+  resetFeedback()
 })
 </script>
 
 <template>
   <div ref="root" class="work-citation" data-prks-role="work-citation">
-    <p class="meta-row work-citation__heading">
-      <strong>{{ t('citations.heading') }}</strong>
-      <span class="work-citation__style" data-prks-role="work-citation-style">{{ styleLabel }}</span>
-    </p>
+    <div class="work-citation__header">
+      <p class="meta-row work-citation__heading">
+        <strong>{{ t('citations.heading') }}</strong>
+        <span class="work-citation__style" data-prks-role="work-citation-style">{{ styleLabel }}</span>
+      </p>
+      <!-- Keep the same focusable element during retry. The copy handler
+           rejects activation until the displayed entry is ready. -->
+      <PrksButton
+        size="sm"
+        :icon="state === 'error' ? 'refresh-cw' : copyState === 'copied' ? 'check' : 'copy'"
+        :compact-label="state !== 'error' && copyState === 'idle' ? copyLabel : undefined"
+        class="work-citation__copy"
+        :data-prks-role="state === 'error' ? 'work-citation-retry' : 'work-citation-copy'"
+        :aria-disabled="state === 'loading' || state === 'idle' ? 'true' : undefined"
+        aria-live="polite"
+        @click="state === 'error' ? load() : copy()"
+      >{{ state === 'error' ? t('common.action.retry') : copyLabel }}</PrksButton>
+    </div>
     <p class="work-citation__text" data-prks-role="work-citation-text" aria-live="polite">
       <template v-if="state === 'ready' && entry">
         <template v-for="(run, index) in entry.runs" :key="index">
@@ -149,13 +177,5 @@ onBeforeUnmount(() => {
       <span v-else-if="state === 'error'" class="meta-row--muted-italic">{{ t('citations.failed') }}</span>
       <span v-else class="meta-row--muted-italic">{{ t('citations.formatting') }}</span>
     </p>
-    <PrksButton
-      size="sm"
-      class="work-citation__copy"
-      data-prks-role="work-citation-copy"
-      :disabled="state !== 'ready'"
-      aria-live="polite"
-      @click="copy"
-    >{{ copyLabel }}</PrksButton>
   </div>
 </template>

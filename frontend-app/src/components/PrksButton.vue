@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import PrksIcon from './PrksIcon.vue'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'quiet-danger'
 type Size = 'sm' | 'md' | 'lg'
 
 const props = withDefaults(
   defineProps<{
+    /** Trusted Lucide key. Keep a visible slot label for unfamiliar actions. */
+    icon?: string
+    /** Localized name and tooltip for a compact icon action. */
+    compactLabel?: string
     variant?: Variant
     size?: Size
     disabled?: boolean
@@ -46,8 +51,10 @@ defineExpose({ focus })
   <button
     ref="root"
     :type="type"
+    :title="busy && busyLabel ? undefined : compactLabel"
     class="prks-btn"
     :class="{
+      'prks-btn--compact': icon && compactLabel && !(busy && busyLabel),
       'prks-btn--primary': variant === 'primary',
       'prks-btn--secondary': variant === 'secondary',
       'prks-btn--ghost': variant === 'ghost',
@@ -61,7 +68,11 @@ defineExpose({ focus })
     :aria-busy="busy ? 'true' : undefined"
     @click="onClick"
   >
-    <slot v-if="!(busy && busyLabel)" />
-    <template v-else>{{ busyLabel }}</template>
+    <template v-if="busy && busyLabel">{{ busyLabel }}</template>
+    <template v-else>
+      <PrksIcon v-if="icon" class="prks-btn__icon" :name="icon" size="nav" />
+      <span v-if="compactLabel" class="prks-btn__label">{{ compactLabel }}</span>
+      <slot v-else />
+    </template>
   </button>
 </template>

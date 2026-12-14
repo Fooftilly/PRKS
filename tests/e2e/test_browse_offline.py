@@ -15,11 +15,25 @@ from urllib.parse import urlparse
 
 from tests.e2e import test_offline as o
 from tests.e2e.fixtures import (
+    FOLDER_PARENT_TITLE,
+    FOLDER_TAG_NAME,
     WORK_A_TITLE,
     WORK_B_TITLE,
+    open_library,
     seed_folders_library,
 )
-from tests.e2e.harness import AppServer, open_app_page, require_chromium
+from tests.e2e.harness import AppServer, PageCollector, open_app_page, require_chromium
+
+
+def _seed_bulk_selection(storage_root: str) -> dict:
+    """One selectable Work without a PDF or a background thumbnail request."""
+    from backend.storage.config import StorageConfig
+    from tests import works_fixtures
+    from tests.acting_context import current_context
+
+    db = open_library(StorageConfig.for_testing(storage_root))
+    work = works_fixtures.add_work(db.database, current_context(), db.storage, WORK_A_TITLE, status="In Progress")
+    return {"work_a": work}
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -173,6 +187,146 @@ class BrowseOfflineTests(unittest.TestCase):
 
     # ---- cached rendering ---------------------------------------------------
 
+    def test_bulk_controls_keep_local_digits_and_tablet_touch_targets(self):
+        server = AppServer(seed_fn=_seed_bulk_selection)
+        self.addCleanup(server.stop_later)
+        server.start()
+        context = _BROWSER.new_context(
+            locale="fa-IR", has_touch=True, viewport={"width": 390, "height": 844},
+            service_workers="block",
+        )
+        self.addCleanup(context.close)
+        page = context.new_page()
+        collector = PageCollector(page, server.origin)
+        self.addCleanup(collector.assert_clean)
+        page.goto(server.origin + "/#/progress?status=In%20Progress", wait_until="domcontentloaded")
+        controls = page.locator(".prks-tile--main .prks-work-browse-header .page-header__actions")
+        select = controls.locator(".prks-work-select-btn")
+        select.wait_for()
+        buttons = controls.locator("button:visible")
+        self.assertEqual(buttons.count(), 3)
+        self.assertTrue(buttons.evaluate_all("""items => {
+            const boxes = items.map(b => b.getBoundingClientRect())
+            return boxes.every(b => b.width >= 44 && b.height >= 44 &&
+                Math.abs(b.top - boxes[0].top) <= 2 && b.right <= innerWidth)
+        }"""))
+        controls.locator('[data-value="List"]').tap()
+        page.locator(".prks-tile--main .work-browse-collection--list").wait_for()
+        active_list = controls.locator('[data-value="List"][aria-checked="true"]')
+        active_list.wait_for()
+        active_list.locator("svg").wait_for()
+        self.assertTrue(controls.evaluate("""group => {
+            const weight = checked => parseFloat(getComputedStyle(
+                group.querySelector('[aria-checked="' + checked + '"] svg')
+            ).strokeWidth)
+            return weight(true) > weight(false)
+        }"""))
+        select.tap()
+        page.locator(".work-card__checkbox:visible").first.check()
+        bar = page.locator("#prks-bulk-toolbar")
+        self.assertTrue(bar.locator("[data-bulk-number]").is_visible())
+        self.assertEqual(bar.locator("[data-bulk-number]").text_content(), "۱")
+        self.assertIn("۱", bar.locator("[data-bulk-count]").text_content() or "")
+
+        page.set_viewport_size({"width": 1024, "height": 768})
+        self.assertTrue(page.evaluate("matchMedia('(pointer: coarse)').matches"))
+        sizes = bar.locator("button:visible").evaluate_all(
+            "buttons => buttons.map(b => [b.offsetWidth, b.offsetHeight])"
+        )
+        self.assertEqual(len(sizes), 7)
+        for width, height in sizes:
+            self.assertGreaterEqual(min(width, height), 44)
+
+    def test_bulk_choice_search_uses_cached_paths_and_keeps_checked_tags(self):
+        server, page, context, _c = self.start()
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.evaluate("() => fetchTags({requireAvailable: true})")
+        self.progress(page)
+        page.locator(".prks-work-select-btn:visible").first.click()
+        page.locator(".work-card__checkbox:visible").first.check()
+        self.offline(page, context)
+        panel = page.locator("#prks-bulk-sheet")
+        search = panel.get_by_role("searchbox")
+        apply = panel.locator("[data-bulk-apply]")
+        folder_button = page.locator('[data-bulk-open="folder"]')
+        folder_button.click()
+        search.wait_for()
+        seen = self.all_paths(page)
+        search.fill(FOLDER_PARENT_TITLE)
+        child = panel.locator(f'input[value="{server.ids["folder_child"]}"]')
+        child.check()
+        self.assertTrue(apply.is_enabled())
+        search.fill("unknown destination")
+        self.assertFalse(child.is_checked())
+        self.assertTrue(apply.is_disabled())
+        panel.get_by_role("button", name="Clear search").click()
+        self.assertTrue(search.evaluate("el => el === document.activeElement"))
+        page.keyboard.press("Escape")
+        self.assertTrue(folder_button.evaluate("el => el === document.activeElement"))
+        self.assertNotIn("/api/folders", seen)
+
+        page.locator('[data-bulk-open="tags"]').click()
+        tag = panel.get_by_role("checkbox", name=FOLDER_TAG_NAME)
+        tag.check()
+        self.assertEqual(search.get_attribute("aria-label"), "Search tags…")
+        self.assertEqual(search.get_attribute("placeholder"), "Search tags…")
+        seen.clear()
+        search.fill("unrelated")
+        self.assertFalse(tag.is_visible())
+        panel.get_by_role("button", name="Show selected").click()
+        self.assertTrue(tag.is_checked())
+        self.assertTrue(apply.is_enabled())
+        self.assertNotIn("/api/tags", seen)
+
+        # Hold the call before the real offline guard presents its alert.
+        page.evaluate("""() => {
+            const submit = window.bulkUpdateWorks;
+            window.bulkUpdateWorks = async payload => {
+                await new Promise(resolve => { window.releaseBulk = resolve; });
+                window.bulkUpdateWorks = submit;
+                prksOfflineNoteRequestFailure();
+                return submit(payload);
+            };
+        }""")
+        apply.press("Enter")
+        self.assertTrue(apply.is_disabled())
+        self.assertTrue(panel.evaluate("el => el.contains(document.activeElement)"))
+        page.keyboard.press("Tab")
+        self.assertTrue(panel.evaluate("el => el.contains(document.activeElement)"))
+        page.evaluate("() => window.releaseBulk()")
+        ok = page.locator("#prks-modal-confirm-ok")
+        page.locator("#prks-modal-confirm-ok:focus").wait_for()
+        page.keyboard.press("Tab")
+        self.assertTrue(ok.evaluate("el => el === document.activeElement"))
+        ok.click()
+        panel.get_by_role("alert").wait_for()
+        panel.locator(":focus").wait_for()
+        self.assertTrue(apply.is_enabled())
+        page.keyboard.press("Shift+Tab")
+        self.assertTrue(panel.evaluate("el => el.contains(document.activeElement)"))
+        self.assertNotIn("/api/works/bulk", seen)
+
+    def test_progress_shortcuts_follow_main_pane_width(self):
+        server, page, _context, _collector = self.start(seed=_seed_bulk_selection)
+        page.set_viewport_size({"width": 1440, "height": 900})
+        self.progress(page)
+        nav = page.locator(".prks-tile--main .progress-nav")
+        nav.locator("a svg").nth(4).wait_for()
+        self.assertEqual(nav.locator(".progress-nav__label:visible").count(), 5)
+
+        page.evaluate("id => prksNavigate('#/works/' + id, { target: 'tile' })", server.ids["work_a"])
+        splitter = page.locator(".prks-workspace-canvas > .prks-splitter")
+        splitter.press("Home")
+        self.assertGreater(page.locator("#main-content").evaluate("el => el.clientWidth"), 680)
+        self.assertLess(nav.evaluate("el => el.clientWidth"), 680)
+        self.assertEqual(nav.locator(".progress-nav__label:visible").count(), 0)
+        counts = nav.locator(".progress-nav__count:visible")
+        self.assertEqual(counts.all_text_contents(), ["0", "0", "1", "0", "0"])
+        self.assertTrue(counts.evaluate_all("""items => items.every(item =>
+            item.getBoundingClientRect().top === items[0].getBoundingClientRect().top)"""))
+        splitter.press("End")
+        self.assertEqual(nav.locator(".progress-nav__label:visible").count(), 5)
+
     def test_progress_renders_offline_from_the_cached_catalog(self):
         server, page, context, _c = self.start()
         self.progress(page)
@@ -185,11 +339,31 @@ class BrowseOfflineTests(unittest.TestCase):
         self.assertIn(WORK_A_TITLE, text)
         # work_b is 'Not Started', so it must not appear under 'In Progress'.
         self.assertNotIn(WORK_B_TITLE, text)
+        # Switch directly from the cached list, without opening the sidebar.
+        page.set_viewport_size({"width": 320, "height": 720})
+        shortcuts = page.locator(".prks-tile--main .progress-nav a")
+        self.assertTrue(shortcuts.evaluate_all("""links => {
+            const boxes = links.map(link => link.getBoundingClientRect());
+            return boxes.length === 5 && boxes.every(box =>
+                box.width >= 44 && box.height >= 44 && box.top === boxes[0].top &&
+                box.left >= 0 && box.right <= innerWidth);
+        }"""))
+        current = page.locator('.prks-tile--main .progress-nav a[aria-current="page"]')
+        self.assertTrue(current.evaluate("link => link.classList.contains('prks-segmented__btn--active')"))
+        self.assertEqual(current.evaluate("link => getComputedStyle(link).boxShadow"), "none")
+        target = page.locator('.prks-tile--main .progress-nav a[href="#/progress?status=Not%20Started"]')
+        target.press("Enter")
+        page.locator('.prks-tile--main .progress-nav a[aria-current="page"][href$="Not%20Started"]').wait_for()
+        o._wait_offline_banner(page)
+        text = o._content_text(page)
+        self.assertIn(WORK_B_TITLE, text)
+        self.assertNotIn(WORK_A_TITLE, text)
         # Filtering is a pure local projection of the cached catalog.
         self.assertEqual([p for p in seen if p.startswith('/api/works/')], [])
 
     def test_types_and_type_detail_render_offline_from_one_cache(self):
         server, page, context, _c = self.start()
+        page.set_viewport_size({"width": 320, "height": 720})
         # Visiting Types alone must warm the same catalog Type detail uses.
         self.types(page)
         o._wait_list_cached(page, 'works-browse:index')
@@ -197,7 +371,11 @@ class BrowseOfflineTests(unittest.TestCase):
         self.types(page)
         o._wait_offline_banner(page)
         self.assertIn('File types', o._content_text(page))
-        self.type_detail(page, 'book')
+        book = page.locator('.prks-tile--main a[href="#/types/book"]')
+        book.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_selector(".prks-tile--main [data-prks-types-detail]")
+        self.assertEqual(page.evaluate("location.hash"), "#/types/book")
         o._wait_offline_banner(page)
         detail = o._content_text(page)
         self.assertIn(WORK_A_TITLE, detail)
@@ -230,7 +408,11 @@ class BrowseOfflineTests(unittest.TestCase):
         o._wait_offline_banner(page)
         text = o._content_text(page)
         self.assertIn(WORK_A_TITLE, text)
-        self.assertIn('Last opened', text)
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.locator('.prks-tile--main .work-browse-mode [data-value="List"]').click()
+        page.locator('.prks-tile--main .work-browse-collection--list').wait_for()
+        card = page.locator('.prks-tile--main .work-card__link', has_text=WORK_A_TITLE).first
+        self.check_card_date(card, "Last opened: ")
 
     def test_recently_added_renders_offline_and_is_no_longer_disabled(self):
         server, page, context, _c = self.start()
@@ -245,20 +427,36 @@ class BrowseOfflineTests(unittest.TestCase):
         self.assertFalse(tab.is_disabled(), 'Recently added is cached now')
         page.evaluate("() => prksSwitchFolderLibraryTab('recently-added')")
         # Wait for the actual cached Recently Added pane, not a fixed 700ms
-        # after the tab switch. The visible title and Added label must both
-        # appear inside that pane before checking the page as a whole.
+        # after the tab switch. Check the title and date in that pane.
         page.wait_for_function(
             """title => {
                 const pane = document.querySelector('[data-pane="recently-added"]');
                 const text = pane && pane.textContent || '';
                 return !!pane && pane.getAttribute('aria-hidden') === 'false'
-                    && text.includes(title) && text.includes('Added');
+                    && text.includes(title) && !!pane.querySelector('.work-card__timestamp');
             }""",
             arg=WORK_A_TITLE,
         )
         text = o._content_text(page)
         self.assertIn(WORK_A_TITLE, text)
-        self.assertIn('Added', text)
+        card = page.locator('#prks-folder-library-recently-added .work-card__link', has_text=WORK_A_TITLE).first
+        self.check_card_date(card, "Added ")
+
+    def check_card_date(self, card, prefix):
+        stamp = card.locator('.work-card__timestamp')
+        icon = stamp.locator('svg')
+        icon.wait_for()
+        date = stamp.locator('.work-card__date')
+        date.wait_for()
+        value = date.inner_text()
+        self.assertTrue(value.strip())
+        self.assertEqual(stamp.inner_text(), value)
+        description = prefix + value
+        self.assertEqual(card.get_attribute('aria-description'), description)
+        self.assertEqual(stamp.get_attribute('title'), description)
+        self.assertTrue(stamp.evaluate("el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight"))
+        icon.evaluate("svg => svg.remove()")
+        self.assertEqual(stamp.inner_text(), description)
 
     def test_cached_browse_routes_request_no_thumbnails(self):
         server, page, context, _c = self.start()

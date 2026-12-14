@@ -181,9 +181,9 @@ describe('Processing queue', () => {
       update,
     }))
     await queue.load()
-    await expect(queue.save('a', { title: 'T' })).resolves.toBe(true)
+    await expect(queue.save('a', { title: 'T' })).resolves.toBe(2)
     expect(update.mock.calls[0]).toEqual(['a', 1, { title: 'T' }])
-    await expect(queue.save('a', { title: 'U' })).resolves.toBe(false)
+    await expect(queue.save('a', { title: 'U' })).resolves.toBeNull()
     expect(update.mock.calls[1]).toEqual(['a', 2, { title: 'U' }])
     expect(queue.state.items[0].revision).toBe(5)
     expect(queue.state.errors.a?.()).toBe('The item changed since that revision.')

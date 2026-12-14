@@ -29394,6 +29394,17 @@
             "description": "The abstract's first 100 code points.",
             "title": "Abstract Excerpt",
             "type": "string"
+          },
+          "publisher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher"
           }
         },
         "required": [
@@ -29420,7 +29431,8 @@
           "linked_authors",
           "linked_people",
           "file_size_bytes",
-          "abstract_excerpt"
+          "abstract_excerpt",
+          "publisher"
         ],
         "type": "object"
       },

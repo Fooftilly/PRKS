@@ -9,6 +9,7 @@ defineProps<{
   sub?: string
   actionId?: string
   actionLabel?: string
+  actionIcon?: string
   actionRole?: string
   /** The action's write is in flight. */
   actionBusy?: boolean
@@ -28,12 +29,14 @@ const emit = defineEmits<{
         <PrksButton
           v-if="actionId"
           :id="actionId"
+          :icon="actionIcon && actionLabel ? actionIcon : 'pencil'"
+          :compact-label="actionIcon && actionLabel ? undefined : actionLabel || t('components.sectionHead.edit')"
           size="sm"
           :data-prks-role="actionRole"
           :busy="actionBusy"
           @click="emit('action')"
         >
-          {{ actionLabel || t('components.sectionHead.edit') }}
+          {{ actionLabel }}
         </PrksButton>
       </div>
     </div>

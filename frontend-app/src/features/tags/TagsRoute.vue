@@ -4,19 +4,28 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import I18nText from '../../i18n/I18nText'
-import { NO_TEXT, t, type LiveText } from '../../i18n'
+import { formatters, NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import { registerTagsAliasCloser, registerTagsMergeCloser } from './closers'
 import type { TagsIntents } from './intents'
 import type { TagsDialogKind, TagsDialogState, TagsRefreshSink } from './session'
-import { filterMergeCandidates, type TagCloudRow, type TagsProjection } from './projection'
+import PrksIcon from '../../components/PrksIcon.vue'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import PrksScopeLine from '../../components/PrksScopeLine.vue'
+import { filterNames } from '../name-filter'
+import type { TagCloudRow, TagsProjection } from './projection'
 
 const props = defineProps<{
   projection: TagsProjection
   intents: TagsIntents
   dialogState?: TagsDialogState
   refreshSink?: TagsRefreshSink
+  initialFilter?: string
 }>()
+
+const emit = defineEmits<{ filterChange: [value: string] }>()
+const filter = ref(props.initialFilter ?? '')
+watch(filter, value => emit('filterChange', value), { flush: 'sync' })
 
 const { actionBusy, actionBlocked, withBusy } = usePendingAction()
 const rootEl = ref<HTMLElement | null>(null)
@@ -39,12 +48,22 @@ const rows = computed(() => props.projection.rows)
 const aliasTag = computed(() => rows.value.find((row) => row.id === aliasTagId.value) ?? null)
 const mergeSource = computed(() => rows.value.find((row) => row.id === mergeSourceId.value) ?? null)
 const mergeTarget = computed(() => rows.value.find((row) => row.id === mergeTargetId.value) ?? null)
-const mergeCandidates = computed(() =>
-  mergeSourceId.value ? filterMergeCandidates(rows.value, mergeSourceId.value, mergeFilter.value) : [],
+const results = computed(() => filterNames(rows.value, filter.value))
+const mergeResults = computed(() =>
+  filterNames(rows.value, mergeFilter.value, mergeSourceId.value ?? undefined),
 )
-const aliasIcon = computed(() => window.prksIcon?.('ellipsis', { size: 'sm' }) ?? '')
-const mergeIcon = computed(() => window.prksIcon?.('arrowRight', { size: 'sm' }) ?? '')
-const closeIcon = computed(() => window.prksIcon?.('x', { size: 'sm' }) ?? '')
+
+function openMatch(): void {
+  const { needle, matches } = results.value
+  if (needle && matches.length === 1) props.intents.openTag(matches[0].row.name)
+}
+
+function usage(row: TagCloudRow): string {
+  const files = t('tags.files', { count: row.workCount })
+  const folders = t('tags.folders', { count: row.folderCount })
+  if (!row.folderCount) return files
+  return row.workCount ? t('tags.usage', { files, folders }) : folders
+}
 
 let unregisterAlias: (() => void) | null = null
 let unregisterMerge: (() => void) | null = null
@@ -71,7 +90,9 @@ function mergeRowButton(tagId: string): HTMLElement | null {
 
 function restoreFocus(trigger: HTMLElement | null, fallback: HTMLElement | null): void {
   const root = rootEl.value
-  const target = trigger && trigger.isConnected && root?.contains(trigger) ? trigger : fallback
+  const target = trigger && trigger.isConnected && root?.contains(trigger)
+    ? trigger
+    : fallback ?? root?.querySelector<HTMLInputElement>('#tags-page-filter')
   if (!target || typeof target.focus !== 'function') return
   try {
     target.focus()
@@ -90,6 +111,7 @@ function publishDialog(): void {
 }
 
 function closeAlias(): void {
+  if (!aliasTagId.value) return
   const trigger = aliasTrigger.value
   const tagId = aliasTagId.value
   aliasTagId.value = null
@@ -100,6 +122,7 @@ function closeAlias(): void {
 }
 
 function closeMerge(): void {
+  if (!mergeSourceId.value) return
   const trigger = mergeTrigger.value
   const sourceId = mergeSourceId.value
   mergeSourceId.value = null
@@ -131,7 +154,6 @@ function closeMergeFor(modal?: Element | null): boolean {
 
 function chipStyle(row: TagCloudRow): Record<string, string> {
   return {
-    '--tag-scale': row.scale,
     '--tag-accent': row.color,
     '--tag-border-width': row.borderWidth,
   }
@@ -167,7 +189,8 @@ function focusMergeFilter(): void {
 }
 
 function focusMergeConfirm(): void {
-  rootEl.value?.querySelector<HTMLElement>('#tags-page-merge-confirm-btn')?.focus()
+  // A held Enter on the picker must never activate the destructive action.
+  rootEl.value?.querySelector<HTMLElement>('#tags-page-merge-confirm-text')?.focus()
 }
 
 function clearAliasActionErrors(): void {
@@ -236,8 +259,16 @@ function removeTag(): void {
   })
 }
 
+function previewMatch(): void {
+  const { needle, matches } = mergeResults.value
+  if (needle && matches.length === 1) pickMergeTarget(matches[0].row.id)
+}
+
 function pickMergeTarget(id: string): void {
   mergeTargetId.value = id
+  void nextTick(() => {
+    if (mergeTargetId.value === id) focusMergeConfirm()
+  })
 }
 
 function backToMergePick(): void {
@@ -251,8 +282,10 @@ function confirmMerge(): void {
   if (!source || !target) return
   const sourceId = source.id
   const targetId = target.id
+  const query = results.value.needle && results.value.matches.some(({ row }) => row.id === sourceId)
+    ? filter.value : undefined
   void withBusy('merge', async () => {
-    const outcome = await props.intents.merge(sourceId, targetId)
+    const outcome = await props.intents.merge(sourceId, targetId, query)
     if (mergeSourceId.value !== sourceId || mergeTargetId.value !== targetId) return
     if (outcome.status === 'error') mergeError.value = outcome.message
     else if (outcome.status === 'success') closeMerge()
@@ -283,7 +316,6 @@ watch(mergeTargetId, () => {
 })
 
 onMounted(() => {
-  window.prksRefreshIcons?.(rootEl.value)
   // Owner-scoped callback slot, not component state. Vue forbids assigning
   // to props, but this sink is a WeakMap handle the session owns.
   // eslint-disable-next-line vue/no-mutating-props -- refresh sink protocol
@@ -305,48 +337,65 @@ onUnmounted(() => {
 <template>
   <div ref="rootEl" class="tags-page" data-prks-tags-page>
     <div class="prks-page-header page-header tags-page__header">
-      <h2 class="prks-page-title">{{ t('tags.title') }}</h2>
-      <p class="tags-page__sub">{{ t('tags.intro') }}</p>
+      <div class="page-header__title-row">
+        <h2 class="prks-page-title"><PrksIcon name="tags" size="nav" />{{ t('tags.title') }}</h2>
+        <PrksScopeLine :total="rows.length" :shown="results.matches.length" :filter="results.needle" />
+      </div>
+      <PrksNameFilter
+        v-if="rows.length || filter"
+        v-model="filter"
+        input-id="tags-page-filter"
+        @submit="openMatch"
+      />
     </div>
     <PrksInlineMessage v-if="refreshError" tone="error" status data-tags-refresh-error>
       {{ refreshError }}
     </PrksInlineMessage>
-    <div id="tags-page-cloud" class="tag-cloud tag-cloud--page">
+    <div id="tags-page-cloud" class="tags-page__list">
       <p v-if="!rows.length" class="tags-page__empty">
         {{ t('tags.empty') }}
       </p>
+      <p v-else-if="!results.matches.length" class="tags-page__empty">{{ t('tags.noResults') }}</p>
       <span
-        v-for="row in rows"
+        v-for="{ row, matchedAlias } in results.matches"
         :key="row.id"
-        class="tag tag--page tag--page-with-actions"
+        class="tags-page__row"
         :style="chipStyle(row)"
       >
         <span
-          class="tag--page__nav"
+          class="tags-page__nav"
           role="button"
           tabindex="0"
           :data-prks-route="row.searchHash"
           data-prks-middleclick-nav="1"
           :data-tag-nav="row.encodedName"
           @keydown="onTagKeydown(row, $event)"
-        >{{ row.name }}</span>
+        >
+          <span class="tags-page__label">
+            <span class="tags-page__name">{{ row.name }}</span>
+            <span v-if="matchedAlias" class="meta-row">{{ t('aliases.matchedAlias', { alias: matchedAlias }) }}</span>
+          </span>
+          <span class="tags-page__counts" :title="usage(row)" aria-hidden="true">
+            <span v-if="row.workCount || !row.folderCount"><PrksIcon name="fileText" size="sm" />{{ formatters().number(row.workCount) }}</span>
+            <span v-if="row.folderCount"><PrksIcon name="folder" size="sm" />{{ formatters().number(row.folderCount) }}</span>
+          </span>
+          <span class="prks-sr-only">{{ usage(row) }}</span>
+        </span>
         <PrksIconButton
-          size="sm"
           :label="t('aliases.editFor', { name: row.name })"
           :title="t('aliases.aliases')"
           :data-tag-alias-edit="row.id"
           @click="openAlias(row, $event)"
         >
-          <span v-if="aliasIcon" class="work-html-slot" v-html="aliasIcon"></span>
+          <PrksIcon name="pencil" size="nav" />
         </PrksIconButton>
         <PrksIconButton
-          size="sm"
           :label="t('tags.mergeNamed', { name: row.name })"
           :title="t('tags.mergeInto')"
           :data-tag-merge="row.id"
           @click="openMerge(row, $event)"
         >
-          <span v-if="mergeIcon" class="work-html-slot" v-html="mergeIcon"></span>
+          <PrksIcon name="merge" size="nav" />
         </PrksIconButton>
       </span>
     </div>
@@ -374,42 +423,14 @@ onUnmounted(() => {
             :label="t('common.action.close')"
             @click="closeAlias"
           >
-            <span v-if="closeIcon" class="work-html-slot" v-html="closeIcon"></span>
+            <PrksIcon name="x" size="nav" />
           </PrksIconButton>
         </div>
-        <div class="modal-body tags-page-alias-modal__body">
+        <div class="modal-body modal-body--scroll tags-page-alias-modal__body">
           <p class="modal-helper">{{ t('tags.aliasHelp') }}</p>
           <I18nText tag="p" class="tags-page-alias-panel__for" keypath="aliases.canonical">
             <template #name><strong id="tags-page-alias-canonical">{{ aliasTag.name }}</strong></template>
           </I18nText>
-          <ul id="tags-page-alias-list" class="tags-page-alias-list">
-            <li v-if="!aliasTag.aliases.length" class="tags-page-alias-list__none">{{ t('aliases.none') }}</li>
-            <li v-for="alias in aliasTag.aliases" :key="alias" class="tags-page-alias-list__item">
-              <span class="tags-page-alias-list__text">{{ alias }}</span>
-              <PrksIconButton
-                variant="danger"
-                size="sm"
-                :class="{ 'tags-page-alias-remove--busy': actionBusy(`alias-remove:${alias}`) }"
-                :data-alias-remove="alias"
-                :label="t('aliases.remove')"
-                :busy="actionBusy(`alias-remove:${alias}`)"
-                :disabled="actionBlocked(`alias-remove:${alias}`)"
-                :busy-label="t('common.status.removing')"
-                @click="removeAlias(alias)"
-              >
-                <span v-if="closeIcon" class="work-html-slot" v-html="closeIcon"></span>
-              </PrksIconButton>
-            </li>
-          </ul>
-          <PrksInlineMessage
-            v-if="aliasRemoveError()"
-            id="tags-page-alias-remove-error"
-            tone="error"
-            status
-            data-tags-alias-remove-error
-          >
-            {{ aliasRemoveError() }}
-          </PrksInlineMessage>
           <div class="tags-page-alias-add">
             <input
               id="tags-page-alias-input"
@@ -426,14 +447,15 @@ onUnmounted(() => {
             >
             <PrksButton
               id="tags-page-alias-add-btn"
+              icon="plus"
+              :aria-label="actionBusy('alias-add') ? t('common.status.adding') : t('aliases.add')"
               variant="secondary"
-              size="sm"
               :busy="actionBusy('alias-add')"
               :disabled="actionBlocked('alias-add')"
               :busy-label="t('common.status.adding')"
               @click="addAlias"
             >
-              {{ t('aliases.add') }}
+              {{ t('aliases.addShort') }}
             </PrksButton>
           </div>
           <PrksInlineMessage
@@ -445,10 +467,39 @@ onUnmounted(() => {
           >
             {{ aliasAddError() }}
           </PrksInlineMessage>
+          <ul id="tags-page-alias-list" class="tags-page-alias-list">
+            <li v-if="!aliasTag.aliases.length" class="tags-page-alias-list__none">{{ t('aliases.none') }}</li>
+            <li v-for="alias in aliasTag.aliases" :key="alias" class="tags-page-alias-list__item">
+              <span class="tags-page-alias-list__text">{{ alias }}</span>
+              <PrksIconButton
+                variant="danger"
+                :class="{ 'tags-page-alias-remove--busy': actionBusy(`alias-remove:${alias}`) }"
+                :data-alias-remove="alias"
+                :label="t('aliases.removeAlias', { alias })"
+                :title="t('aliases.remove')"
+                :busy="actionBusy(`alias-remove:${alias}`)"
+                :disabled="actionBlocked(`alias-remove:${alias}`)"
+                :busy-label="t('common.status.removing')"
+                @click="removeAlias(alias)"
+              >
+                <PrksIcon name="x" size="nav" />
+              </PrksIconButton>
+            </li>
+          </ul>
+          <PrksInlineMessage
+            v-if="aliasRemoveError()"
+            id="tags-page-alias-remove-error"
+            tone="error"
+            status
+            data-tags-alias-remove-error
+          >
+            {{ aliasRemoveError() }}
+          </PrksInlineMessage>
           <div class="tags-page-alias-delete">
             <PrksButton
               id="tags-page-alias-delete-btn"
-              variant="danger"
+              icon="trash"
+              variant="quiet-danger"
               :busy="actionBusy('alias-delete')"
               :disabled="actionBlocked('alias-delete')"
               :busy-label="t('common.status.deleting')"
@@ -493,31 +544,27 @@ onUnmounted(() => {
             :label="t('common.action.close')"
             @click="closeMerge"
           >
-            <span v-if="closeIcon" class="work-html-slot" v-html="closeIcon"></span>
+            <PrksIcon name="x" size="nav" />
           </PrksIconButton>
         </div>
-        <div class="modal-body tags-page-merge-modal__body">
-          <p class="modal-helper">{{ t('tags.mergeHelp') }}</p>
-          <I18nText id="tags-page-merge-source-label" tag="p" class="tags-page-merge-source-label" keypath="tags.merging">
+        <div class="modal-body modal-body--scroll tags-page-merge-modal__body">
+          <I18nText v-if="!mergeTarget" id="tags-page-merge-source-label" tag="p" class="tags-page-merge-source-label" keypath="tags.merging">
             <template #name><strong>{{ mergeSource.name }}</strong></template>
           </I18nText>
           <div v-if="!mergeTarget" id="tags-page-merge-pick">
             <label class="tags-page-merge-filter-label" for="tags-page-merge-filter">{{ t('tags.mergeTarget') }}</label>
-            <input
-              id="tags-page-merge-filter"
+            <PrksNameFilter
               v-model="mergeFilter"
-              type="search"
-              class="prks-input tags-page-merge-filter"
-              maxlength="120"
-              :placeholder="t('tags.searchTags')"
-              autocomplete="off"
-              :aria-label="t('tags.filterTargets')"
-            >
+              input-id="tags-page-merge-filter"
+              class="tags-page-merge-filter"
+              :label="t('tags.filterTargets')"
+              @submit="previewMatch"
+            />
             <ul id="tags-page-merge-target-list" class="tags-page-merge-list">
-              <li v-if="!mergeCandidates.length" class="tags-page-merge-list__none">
+              <li v-if="!mergeResults.matches.length" class="tags-page-merge-list__none">
                 {{ t('tags.noMatch') }}
               </li>
-              <li v-for="candidate in mergeCandidates" :key="candidate.id" class="tags-page-merge-list__item">
+              <li v-for="{ row: candidate, matchedAlias } in mergeResults.matches" :key="candidate.id" class="tags-page-merge-list__item">
                 <PrksButton
                   variant="secondary"
                   class="tags-page-merge-pick-btn"
@@ -525,13 +572,17 @@ onUnmounted(() => {
                   :style="{ '--tag-accent': candidate.color }"
                   @click="pickMergeTarget(candidate.id)"
                 >
-                  {{ candidate.name }}
+                  <span>
+                    {{ candidate.name }}
+                    <span v-if="matchedAlias" class="meta-row">{{ t('aliases.matchedAlias', { alias: matchedAlias }) }}</span>
+                  </span>
+                  <PrksIcon name="chevronRight" size="sm" />
                 </PrksButton>
               </li>
             </ul>
           </div>
           <div v-else id="tags-page-merge-confirm" class="tags-page-merge-confirm">
-            <I18nText id="tags-page-merge-confirm-text" tag="p" class="tags-page-merge-confirm-text" keypath="tags.mergeConfirm">
+            <I18nText id="tags-page-merge-confirm-text" tabindex="-1" tag="p" class="tags-page-merge-confirm-text" keypath="tags.mergeConfirm">
               <template #source><strong>{{ mergeSource.name }}</strong></template>
               <template #target><strong>{{ mergeTarget.name }}</strong></template>
             </I18nText>
@@ -547,6 +598,7 @@ onUnmounted(() => {
             <div class="tags-page-merge-confirm-actions">
               <PrksButton
                 id="tags-page-merge-back-btn"
+                icon="chevronLeft"
                 variant="secondary"
                 :disabled="actionBusy('merge') || actionBlocked('merge')"
                 @click="backToMergePick"
@@ -555,6 +607,7 @@ onUnmounted(() => {
               </PrksButton>
               <PrksButton
                 id="tags-page-merge-confirm-btn"
+                icon="merge"
                 variant="primary"
                 :busy="actionBusy('merge')"
                 :disabled="actionBlocked('merge')"

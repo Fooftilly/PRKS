@@ -612,11 +612,11 @@ describe('Playlist form sequences', () => {
     expect(heading()).toBe('')
   })
 
-  // Panel Done does not ask about a pressed Save, so it MUST NOT end that Save either.
-  it('queues and shows a Save pressed before the pin read lands when panel Done closes the form', async () => {
+  // Neither Done action may abandon the accepted save.
+  it.each(['prks-playlist-edit-btn', 'prks-playlist-toggle-edit'])('queues and shows a pending Save after Done via %s', async (id) => {
     const held = await saveWithHeldPin()
     const before = confirms
-    ctx.root.ownerDocument.getElementById('prks-playlist-edit-btn')!.click()
+    ctx.root.ownerDocument.getElementById(id)!.click()
     await flush()
     expect(confirms - before).toBe(0)
     expect(formOpen()).toBe(false)
@@ -634,6 +634,27 @@ describe('Playlist form sequences', () => {
     reads[0]!.resolve(reads[0]!.answer)
     await flush()
     expect(heading()).toContain('Course kept')
+    expect(formOpen()).toBe(false)
+  })
+
+  it('keeps a new draft when an older save completes after header Done', async () => {
+    const held = await saveWithHeldPin()
+    const toggle = () => ctx.root.querySelector<HTMLButtonElement>('#prks-playlist-toggle-edit')!.click()
+    toggle()
+    await flush()
+    expect(formOpen()).toBe(false)
+    toggle()
+    await flush()
+    control('title')!.value = 'Next draft'
+    control('title')!.dispatchEvent(new Event('input'))
+    held.resolve(null)
+    await flush()
+    expect(saves[0]!.changes).toEqual({ title: 'Course kept' })
+    saves[0]!.resolve({})
+    await flush()
+    expect(formOpen()).toBe(true)
+    expect(control('title')!.value).toBe('Next draft')
+    expect(unloadWarns()).toBe(true)
   })
 
   // A new edit session judges its own draft: an older session's pressed Save does not make it clean.

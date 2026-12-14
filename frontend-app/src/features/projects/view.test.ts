@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { describe, expect, it } from 'vitest'
 import type { ProjectLink, ProjectQuestion, ProjectSummary } from '../../api/projects'
 import {
@@ -146,6 +147,13 @@ describe('Research Project view helpers', () => {
       updated_at: '',
     }
     expect(matchesProject(summary, '  beethoven ')).toBe(true)
+    expect(projectSummaryMeta(summary, 'beethoven')[0]).toBe(summary.purpose)
+    expect(projectSummaryMeta(summary, 'late')).toEqual(projectSummaryMeta(summary))
+    expect(matchesProject({ ...summary, title: 'Straße' }, 'STRASSE')).toBe(true)
+    expect(matchesProject(summary, '\u0085\u001c')).toBe(true)
+    expect(matchesProject(summary, '\uFEFFLate')).toBe(false)
+    const purpose = 'ß ' + 'word\u0085'.repeat(250) + 'needle ' + 'tail '.repeat(80)
+    expect(projectSummaryMeta({ ...summary, purpose }, 'needle')[0]).toContain('needle')
     expect(matchesProject(summary, 'Kant')).toBe(false)
     expect(matchesProject({ ...summary, purpose: 'Adorno\n  on Beethoven' }, 'adorno on  beethoven')).toBe(true)
     expect(projectSummaryMeta(summary)).toEqual(['Active', '2 questions', '1 open problem'])

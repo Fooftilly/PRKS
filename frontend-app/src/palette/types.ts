@@ -3,11 +3,13 @@ export interface PaletteRowView {
   index: number
   id: string
   label: string
+  shortLabel?: string
   subtitle: string
   icon: string
   section: string
   /** Section heading rendered before this row, or empty when the section continues. */
   heading: string
+  canSplit?: boolean
 }
 
 export type PaletteScope = 'all' | 'create'
@@ -30,6 +32,7 @@ export interface PaletteView {
   rows: readonly PaletteRowView[]
   status: string
   hints: string
+  orientation?: string
   showHints: boolean
   revision: number
 }
