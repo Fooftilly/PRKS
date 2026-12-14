@@ -621,7 +621,7 @@ def run_role(role, argv):
     testing = config.mode == "testing"
     refuse_source_checkout(testing)
     testing_runtime = None
-    database = {}
+    open_database = None
     if testing:
         from backend.db.config import load_database_config, testing_owner_conninfo
         from backend.db.errors import DatabaseConfigError
@@ -646,12 +646,12 @@ def run_role(role, argv):
         elif conninfo is not None:
             proven = refuse_untested_database(conninfo)
         if proven is not None:
-            database = {"open_database": proven_database(proven, "web" if role == "migrate" else "worker")}
+            open_database = proven_database(proven, "web" if role == "migrate" else "worker")
     from backend.runtime import process_roles
 
     if role == "migrate":
         return process_roles.run_migrate(
-            root=root, testing=testing, testing_runtime_conninfo=testing_runtime, **database
+            root=root, testing=testing, testing_runtime_conninfo=testing_runtime, open_database=open_database
         )
     configure_malware_scan()
     import logging
@@ -659,7 +659,7 @@ def run_role(role, argv):
     from backend.runtime.log_config import stderr_log_level
 
     logging.basicConfig(level=stderr_log_level(), format="%(asctime)s %(levelname)s %(message)s")
-    return process_roles.run_worker(root=root, testing=testing, **database)
+    return process_roles.run_worker(root=root, testing=testing, open_database=open_database)
 
 
 def proven_database(conninfo, role):

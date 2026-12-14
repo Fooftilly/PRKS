@@ -616,7 +616,7 @@ def main(
     *,
     environ: Optional[Mapping[str, str]] = None,
     stderr: Optional[TextIO] = None,
-    open_database: DatabaseFactory = open_worker_database,
+    open_database: Optional[DatabaseFactory] = None,
     settings: WorkerSettings = WorkerSettings(),
     registry: HandlerRegistry = REGISTRY,
     run_worker: Callable[[Worker], None] = run_with_signals,
@@ -637,7 +637,7 @@ def main(
     # once the start check has paired the root they act on.
     worker_registry = registry.copy()
     try:
-        db = open_database(env)
+        db = (open_database or open_worker_database)(env)
     except DatabaseConfigError as exc:
         print(f"prks worker: {exc.message}", file=err)
         return EXIT_USAGE
