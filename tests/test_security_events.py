@@ -93,8 +93,8 @@ class OutputTests(_Isolated):
         stream = io.StringIO()
         with mock.patch("sys.stderr", stream):
             security_events.configure("admin")
+        self.addCleanup(logging.getLogger().setLevel, logging.getLogger().level)
         logging.getLogger().setLevel(logging.CRITICAL)
-        self.addCleanup(logging.getLogger().setLevel, logging.WARNING)
         security_events.record(Event.LOGIN_UNLOCK, Outcome.SUCCESS, reason="cleared")
         lines = stream.getvalue().splitlines()
         self.assertEqual(len(lines), 1)
@@ -374,6 +374,7 @@ class TornWriteTests(_Isolated):
             self.assertEqual(_events(path), ["log.capacity"])
 
 
+@unittest.skipUnless(os.name == "posix", "POSIX file types, modes and owners")
 class DestinationTests(_Isolated):
     def refused(self, root: str) -> None:
         with self.assertLogs("prks.security_events", level="CRITICAL"):
@@ -619,11 +620,17 @@ class BudgetTests(_Isolated):
             context = multiprocessing.get_context("spawn")
             start = context.Barrier(6)
             workers = [context.Process(target=_write_many, args=(path, start)) for _ in range(6)]
-            for worker in workers:
-                worker.start()
-            for worker in workers:
-                worker.join(60)
-                self.assertEqual(worker.exitcode, 0)
+            try:
+                for worker in workers:
+                    worker.start()
+                for worker in workers:
+                    worker.join(60)
+            finally:
+                for worker in workers:
+                    if worker.is_alive():
+                        worker.kill()
+                        worker.join(10)
+            self.assertEqual([worker.exitcode for worker in workers], [0] * 6)
             with open(f"{path}.{yesterday}", "rb") as handle:
                 self.assertEqual(handle.read(), seeded)
             limit = (64 << 10) // 2 - 1024
@@ -638,7 +645,7 @@ class BudgetTests(_Isolated):
 def _write_many(path: str, start: object) -> None:
     handler = security_events._FileHandler(path, days=1, budget=64 << 10)  # 32 KiB a day
     handler.setFormatter(logging.Formatter("%(message)s"))
-    start.wait()  # type: ignore[attr-defined]
+    start.wait(30)  # type: ignore[attr-defined]
     for _ in range(60):  # 6 x 60 x about 150 bytes: well over the share
         text = json.dumps({"time": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
                            "event": "auth.sign_in", "pad": "x" * 100}, separators=(",", ":"))
@@ -658,16 +665,18 @@ class ContentionTests(_Isolated):
             path = os.path.join(root, security_events.FILE_NAME)
             security_events.configure("web", sets_log_policy=True)
             self.assertTrue(security_events.attach_file(root, {}))
-            held = ExclusiveFileLock.acquire(path + ".lock", timeout=1)
             took: list[float] = []
+            together = threading.Barrier(4, timeout=10)
 
             def sign_in(actor: str) -> None:
+                together.wait()
                 started = time.monotonic()
                 security_events.record(Event.SIGN_IN, Outcome.SUCCESS, actor=actor)
                 took.append(time.monotonic() - started)
 
             threads = [threading.Thread(target=sign_in, args=(f"U-{n}",)) for n in range(4)]
-            with self.assertLogs("prks.security_events", level="CRITICAL"):
+            with ExclusiveFileLock.acquire(path + ".lock", timeout=1), \
+                    self.assertLogs("prks.security_events", level="CRITICAL"):
                 for thread in threads:
                     thread.start()
                 for thread in threads:
@@ -675,7 +684,6 @@ class ContentionTests(_Isolated):
             self.assertEqual(len(took), 4)
             self.assertLess(max(took), 2 * wait)
             self.assertEqual(stderr.getvalue().count('"event":"auth.sign_in"'), 4)
-            held.release()
             security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-0")
             self.assertEqual(_events(path), ["auth.sign_out"])
 
@@ -791,18 +799,20 @@ class RetryTests(_Isolated):
                 return real_locked(handler, deadline)
 
             lock = os.path.join(root, security_events.FILE_NAME + ".lock")
-            held = ExclusiveFileLock.acquire(lock, timeout=1)
+            retry = threading.Thread(
+                target=security_events.record, args=(Event.SIGN_IN, Outcome.SUCCESS), kwargs={"actor": "U-1"})
             with mock.patch.object(security_events, "_LOCK_WAIT_SECONDS", 30), \
                     mock.patch.object(security_events._FileHandler, "_locked", locked):
-                retry = threading.Thread(
-                    target=security_events.record, args=(Event.SIGN_IN, Outcome.SUCCESS), kwargs={"actor": "U-1"})
-                retry.start()
-                self.assertTrue(waiting.wait(10))
-                security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-2")
-                self.assertIn('"event":"auth.sign_out"', self.stderr.getvalue())
-                self.assertTrue(retry.is_alive())
-                held.release()
-                retry.join(10)
+                try:
+                    with ExclusiveFileLock.acquire(lock, timeout=1):
+                        retry.start()
+                        self.assertTrue(waiting.wait(10))
+                        security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-2")
+                        self.assertIn('"event":"auth.sign_out"', self.stderr.getvalue())
+                        self.assertTrue(retry.is_alive())
+                finally:
+                    if retry.ident is not None:
+                        retry.join(40)
             self.assertFalse(retry.is_alive())
             self.assertEqual(_events(os.path.join(root, security_events.FILE_NAME)), ["auth.sign_in"])
 
@@ -816,6 +826,7 @@ class RetryTests(_Isolated):
             handler = security_events._FileHandler(path, days=1, budget=1)
             self.assertEqual(handler.stored_policy(), security_events.Policy(30, security_events.DEFAULT_MAX_BYTES))
 
+    @unittest.skipUnless(os.name == "posix", "POSIX FIFO")
     def test_a_refusal_is_not_retried(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             os.mkfifo(os.path.join(root, security_events.FILE_NAME))
@@ -832,7 +843,8 @@ class PolicyTests(_Isolated):
 
     def writer(self, process: str, root: str, environ: dict[str, str]) -> bool:
         security_events.detach()
-        with mock.patch("sys.stderr", io.StringIO()):
+        self.stderr = io.StringIO()
+        with mock.patch("sys.stderr", self.stderr):
             security_events.configure(process, sets_log_policy=process == "web")
         return security_events.attach_file(root, environ)
 
@@ -875,6 +887,7 @@ class PolicyTests(_Isolated):
                         "CRITICAL:prks.security_events:security_event_log_policy_conflict "
                         f"stored_days=365 stored_bytes={1 << 30}"])
                     security_events.record(Event.LOGIN_UNLOCK, Outcome.SUCCESS, actor="U-1")
+                    self.assertIn('"event":"auth.login_unlock"', self.stderr.getvalue())
                     self.assertTrue(os.path.exists(copy))
                     self.assertEqual(_events(os.path.join(root, security_events.FILE_NAME)), [])
             self.assertTrue(self.writer("admin", root, {self.DAYS: "365", self.BYTES: str(1 << 30)}))
@@ -892,6 +905,7 @@ class PolicyTests(_Isolated):
             self.assertEqual(logs.output, [
                 "CRITICAL:prks.security_events:security_event_log_policy_conflict "
                 f"stored_days=90 stored_bytes={1 << 30}"])
+            self.assertIn('"event":"auth.login_unlock"', self.stderr.getvalue())
             self.assertTrue(os.path.exists(copy))
             self.assertEqual(_events(path), [])
 
@@ -917,7 +931,8 @@ class PolicyTests(_Isolated):
                 f"WARNING:prks.security_events:security_event_log_policy_changed days=365->90 "
                 f"bytes={1 << 30}->{1 << 30}"])
             policy = os.path.join(root, security_events.FILE_NAME + ".policy")
-            self.assertEqual(stat.S_IMODE(os.stat(policy).st_mode), 0o600)
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(os.stat(policy).st_mode), 0o600)
             security_events.record(Event.SIGN_IN, Outcome.SUCCESS, actor="U-1")
             self.assertFalse(os.path.exists(copy))
 
@@ -952,6 +967,7 @@ class PolicyTests(_Isolated):
                 with self.assertLogs("prks.security_events", level="CRITICAL"):
                     self.assertFalse(self.writer("admin", root, {}))
                 security_events.record(Event.LOGIN_UNLOCK, Outcome.SUCCESS, actor="U-1")
+                self.assertIn('"event":"auth.login_unlock"', self.stderr.getvalue())
                 self.assertTrue(os.path.exists(copy))
                 self.assertFalse(os.path.exists(os.path.join(root, security_events.FILE_NAME)))
                 with open(policy, encoding="utf-8") as handle:

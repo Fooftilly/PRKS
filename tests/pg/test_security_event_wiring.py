@@ -146,6 +146,7 @@ class SecurityEventWiringTests(HttpAuthTestCase):
 
     def test_requests_without_a_session_and_epoch_answers_are_not_access_events(self) -> None:
         self.assertEqual(self.add_tag(None).status, 401)
+        self.assertEqual(self.taken("access.refused"), [])
         cookies = self.session_cookie()
         self.events.lines.clear()
         self.assertEqual(self.add_tag(cookies, epoch=self.library_epoch() + 1).status, 409)

@@ -477,6 +477,7 @@ class TestPlacement(RootTestCase):
             os.path.join(cfg_dir, ".", "config.json"),
             os.path.join(root, root_marker.SECURITY_LOG_NAME),
             os.path.join(root, root_marker.SECURITY_LOG_NAME + ".2026-01-01"),
+            os.path.join(root, root_marker.SECURITY_LOG_NAME.upper()),
         )
         for log_file in aliases:
             with self.subTest(log_file=log_file):

@@ -395,12 +395,14 @@ def _check_log_file_not_operational(
     # Its rotation names the archives <name>.<date>[.<n>], so the whole namespace is reserved,
     # and no other name may reach one of its files.
     try:
-        kept = [os.path.join(root_real, name) for name in os.listdir(root_real) if name.startswith(SECURITY_LOG_NAME)]
+        kept = [os.path.join(root_real, name) for name in os.listdir(root_real)
+                if name.casefold().startswith(SECURITY_LOG_NAME)]
     except OSError:
         kept = []
     if (
         _same_path(os.path.dirname(log_real), root_real)
-        and os.path.basename(log_real).startswith(SECURITY_LOG_NAME)
+        # Case-insensitive file systems (macOS by default) give another case the same file.
+        and os.path.basename(log_real).casefold().startswith(SECURITY_LOG_NAME)
     ) or _shares_a_file(log_real, [security, *kept]):
         raise InvalidStorageRoot(
             "log_file_operational",
