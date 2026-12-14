@@ -80,10 +80,25 @@ class ResetPasswordTests(RootPairingTestCase):
         self.assertEqual(self.sql("SELECT count(*) FROM prks.password_setup_codes")[0], 1)
 
     def test_a_database_failure_after_the_root_opened_is_one_refusal(self) -> None:
-        with mock.patch.object(members, "enter_instance_scope", side_effect=DatabaseUnavailableError()):
+        with self.assertLogs("prks.security", level="INFO") as logs, \
+                mock.patch.object(members, "enter_instance_scope", side_effect=DatabaseUnavailableError()):
             code, out, err = self.run_cli("owner")
         self.assertEqual((code, out), (admin.EXIT_REFUSED, ""))
         self.assertIn("could not be reached", err)
+        events = [json.loads(record.getMessage()) for record in logs.records]
+        self.assertEqual([(e["event"], e["outcome"], e.get("reason"), e.get("target")) for e in events],
+                         [("account.setup_code", "failure", "unavailable", None)])
+
+    def test_a_code_refuses_the_current_password_but_recovers_an_unusable_hash(self) -> None:
+        db = self.open_db()
+        setup_codes.set_password(db, self.printed_code(self.run_cli("owner")[1]), NEW)
+        printed = self.printed_code(self.run_cli("owner")[1])
+        same = setup_codes.set_password(db, printed, NEW)
+        self.assertEqual((same.outcome, same.refusal), (setup_codes.SetOutcome.PASSWORD_REFUSED, "password_unchanged"))
+        with psycopg.connect(self.harness.conninfo(self.name)) as conn:
+            conn.execute("UPDATE prks.users SET password_hash = 'not an argon2 hash'")
+        self.assertEqual(setup_codes.set_password(db, printed, NEW).outcome, setup_codes.SetOutcome.SET)
+        self.assertTrue(passwords.verify_password(self.sql("SELECT password_hash FROM prks.users")[0], NEW))
 
     def test_an_unknown_or_disabled_account_gets_no_code(self) -> None:
         code, out, err = self.run_cli("nobody")

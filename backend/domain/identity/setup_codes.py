@@ -113,7 +113,7 @@ class SetResult:
 # The account's context words come with the code, so the policy runs before
 # the hash, and the hash only for a code that exists.
 _HOLDER_SQL = """
-SELECT u.id, u.login_name, u.login_key, u.display_name,
+SELECT u.id, u.login_name, u.login_key, u.display_name, u.password_hash,
        coalesce(array_agg(l.name ORDER BY l.id) FILTER (WHERE l.id IS NOT NULL), '{}') AS library_names
   FROM prks.password_setup_codes c
   JOIN prks.users u ON u.id = c.user_id
@@ -125,7 +125,7 @@ SELECT u.id, u.login_name, u.login_key, u.display_name,
 
 # The account's sessions, then its user row, then its code row: the order of
 # every password write and membership command. The clock is read after the waits.
-_LOCK_USER_SQL = "SELECT 1 FROM prks.users WHERE id = %s AND disabled_at IS NULL FOR UPDATE"
+_LOCK_USER_SQL = "SELECT password_hash FROM prks.users WHERE id = %s AND disabled_at IS NULL FOR UPDATE"
 _LOCK_CODE_SQL = "SELECT expires_at FROM prks.password_setup_codes WHERE user_id = %s AND token_sha256 = %s FOR UPDATE"
 
 
@@ -134,6 +134,7 @@ class _Holder:
     user_id: str
     login_key: str
     context: tuple[str, ...]
+    password_hash: Optional[str]
 
 
 def _holder(db: Database, code: SetupCode) -> Optional[_Holder]:
@@ -145,7 +146,7 @@ def _holder(db: Database, code: SetupCode) -> Optional[_Holder]:
     if row is None:
         return None
     context = password_policy.context_words(row["login_name"], row["display_name"], *row["library_names"])
-    return _Holder(row["id"], row["login_key"], context)
+    return _Holder(row["id"], row["login_key"], context, row["password_hash"])
 
 
 def set_password(
@@ -178,12 +179,17 @@ def _set_password(
         accepted = password_policy.check_new_password(new_password, context=holder.context)
     except PasswordRefused as exc:
         return SetResult(SetOutcome.PASSWORD_REFUSED, refusal=exc.reason), holder.user_id
+    # A reset that keeps the password would retire nothing; the code stays usable.
+    if password_policy.is_current(holder.password_hash, accepted, hasher=hasher):
+        return SetResult(SetOutcome.PASSWORD_REFUSED, refusal=password_policy.UNCHANGED), holder.user_id
     new_hash = password_policy.hash_new_password(accepted, hasher=hasher)
 
     def write(tx: Transaction) -> SetOutcome:
         with enter_instance_scope(tx, InstanceScope.SESSION):
             lock_unrevoked_sessions(tx, holder.user_id)
-            if tx.execute(_LOCK_USER_SQL, (holder.user_id,)).fetchone() is None:
+            account = tx.execute(_LOCK_USER_SQL, (holder.user_id,)).fetchone()
+            # Every other password write deletes the code, so a moved hash means a spent code.
+            if account is None or account["password_hash"] != holder.password_hash:
                 return SetOutcome.CODE_INVALID
             locked = tx.execute(_LOCK_CODE_SQL, (holder.user_id, code.digest)).fetchone()
             if locked is None:

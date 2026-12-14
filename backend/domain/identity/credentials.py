@@ -283,15 +283,6 @@ def _change_password(
         return ChangeResult(ChangeOutcome.UNAVAILABLE)
 
 
-def _is_current(stored: Optional[str], password: password_policy.NewPassword, hasher: PasswordHasher) -> bool:
-    if stored is None:
-        return False
-    try:
-        return passwords.verify_password(stored, password.text, hasher=hasher)
-    except passwords.PasswordHashInvalid:
-        return False
-
-
 class EndOutcome(Enum):
     ENDED = "ended"
     NOT_AUTHENTICATED = "not_authenticated"

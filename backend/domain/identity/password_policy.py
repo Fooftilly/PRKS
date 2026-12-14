@@ -164,6 +164,16 @@ def check_new_password(password: object, *, context: Iterable[str]) -> NewPasswo
     return NewPassword(password)
 
 
+def is_current(stored: Optional[str], password: NewPassword, *, hasher: Optional[PasswordHasher] = None) -> bool:
+    """True when ``password`` is the account's working password; a missing or unusable hash is none."""
+    if stored is None:
+        return False
+    try:
+        return passwords.verify_password(stored, password.text, hasher=hasher)
+    except passwords.PasswordHashInvalid:
+        return False
+
+
 def hash_new_password(password: NewPassword, *, hasher: Optional[PasswordHasher] = None) -> str:
     """The stored hash of a password the policy accepted."""
     if not isinstance(password, NewPassword):

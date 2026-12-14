@@ -24,13 +24,13 @@ afterEach(() => {
 })
 
 type Answer = { status: number; body: unknown }
-type Route = (method: string, url: string, body: unknown) => Answer | undefined
+type Route = (method: string, url: string, body: unknown) => Answer | undefined | Promise<Answer | undefined>
 
 function serve(route: Route, members: unknown[] = [OWNER, EDITOR]): ReturnType<typeof vi.fn> {
   const handler = vi.fn(async (url: string, init?: RequestInit) => {
     const method = (init?.method ?? 'GET').toUpperCase()
     const body = init?.body ? JSON.parse(String(init.body)) as unknown : null
-    const answer = route(method, String(url), body)
+    const answer = (await route(method, String(url), body))
       ?? (method === 'GET' && String(url).endsWith('/api/members') ? { status: 200, body: { members } } : undefined)
       ?? { status: 500, body: {} }
     return new Response(JSON.stringify(answer.body), { status: answer.status, headers: { 'Content-Type': 'application/json' } })
@@ -198,6 +198,79 @@ describe('SettingsMembers', () => {
       .toEqual([{ current_password: 'the owner passphrase here', all: true }])
     expect((wrapper.get('#prks-member-sessions-current').element as HTMLInputElement).value).toBe('')
     expect(wrapper.text()).toContain('1 session was signed out.')
+  })
+
+  it('shows no code that answers after Settings reopened, for a new code or a new account', async () => {
+    const created = { ...EDITOR, user_id: 'U-NEW', login: 'bob', display_name: 'bob', setup_pending: true }
+    let answer: (value: Answer) => void = () => undefined
+    serve((method, url) => method === 'POST' && (url.endsWith('/setup-code') || url.endsWith('/api/members'))
+      ? new Promise<Answer>((resolve) => { answer = resolve })
+      : undefined)
+    const wrapper = await mountPanel()
+    const steps: Array<[() => Promise<void>, Answer, string]> = [
+      [() => row(wrapper, 'alice').get('[data-prks-member-action="code"]').trigger('click'),
+        { status: 201, body: { setup_code: CODE, expires_at: '2026-12-17T10:00:00+00:00' } },
+        'A code was issued for Alice (alice), but its answer was lost.'],
+      [async () => {
+        await wrapper.get('#prks-member-login').setValue('bob')
+        await wrapper.get('#prks-members-add').trigger('submit')
+      }, { status: 201, body: { member: created, setup_code: CODE } }, 'bob was added.'],
+    ]
+    for (const [start, reply, said] of steps) {
+      await start()
+      await flushPromises()
+      settingsOpenCount.value += 1
+      await flushPromises()
+      answer(reply)
+      await flushPromises()
+      expect(wrapper.find('#prks-member-code').exists()).toBe(false)
+      expect(wrapper.text()).toContain(said)
+    }
+  })
+
+  it('keeps the add form as sent while the account is created', async () => {
+    let answer: (value: Answer) => void = () => undefined
+    serve((method, url) => method === 'POST' && url.endsWith('/api/members')
+      ? new Promise<Answer>((resolve) => { answer = resolve })
+      : undefined)
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-member-login').setValue('bob')
+    await wrapper.get('#prks-members-add').trigger('submit')
+    await flushPromises()
+    for (const id of ['#prks-member-login', '#prks-member-name', '#prks-member-new-role']) {
+      expect((wrapper.get(id).element as HTMLInputElement).disabled).toBe(true)
+    }
+    answer({ status: 409, body: { error: 'login_taken' } })
+    await flushPromises()
+    expect((wrapper.get('#prks-member-login').element as HTMLInputElement).disabled).toBe(false)
+    expect((wrapper.get('#prks-member-login').element as HTMLInputElement).value).toBe('bob')
+  })
+
+  it('keeps the sessions panel on its member until the sign-out answers', async () => {
+    const reader = { ...EDITOR, user_id: 'U-RD', login: 'carol', display_name: 'Carol', role: 'reader' }
+    let answer: (value: Answer) => void = () => undefined
+    serve((method, url) => {
+      if (method === 'GET' && url.includes('/sessions')) {
+        return { status: 200, body: { sessions: [{ id: 's1', created_at: '2026-12-01T10:00:00+00:00',
+          last_used_at: '2026-12-02T10:00:00+00:00', expires_at: '2026-12-09T10:00:00+00:00' }] } }
+      }
+      if (method === 'POST' && url.endsWith('/U-ED/sessions/end')) {
+        return new Promise<Answer>((resolve) => { answer = resolve })
+      }
+      return undefined
+    }, [OWNER, EDITOR, reader])
+    const wrapper = await mountPanel()
+    await row(wrapper, 'alice').get('[data-prks-member-action="sessions"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('#prks-member-sessions-current').setValue('the owner passphrase here')
+    await row(wrapper, 'alice').get('form').trigger('submit')
+    await flushPromises()
+    const other = row(wrapper, 'carol').get('[data-prks-member-action="sessions"]')
+    expect((other.element as HTMLButtonElement).disabled).toBe(true)
+    answer({ status: 200, body: { ended: 1 } })
+    await flushPromises()
+    expect(row(wrapper, 'alice').text()).toContain('1 session was signed out.')
+    expect((other.element as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('tells a non-owner that only the owner manages members', async () => {
