@@ -283,6 +283,38 @@ class AppTests(unittest.TestCase):
         self.assertEqual(db_config.testing_owner_conninfo(env), db_config.TESTING_OWNER_DATABASE_URL)
         named = db_config.with_testing_default({"PRKS_DATABASE_URL": "postgresql://u:pw@db/x"})
         self.assertIsNone(db_config.testing_owner_conninfo(named))
+        # The URL scripts/dev-postgres prints, exported: the documented alternative to unsetting.
+        printed = db_config.with_testing_default({"PRKS_DATABASE_URL": db_config.TESTING_DEFAULT_DATABASE_URL})
+        self.assertEqual(db_config.testing_owner_conninfo(printed), db_config.TESTING_OWNER_DATABASE_URL)
+        other_owner = "postgresql://o:pw@127.0.0.1:55433/prks_testing"
+        kept = db_config.with_testing_default({"PRKS_DATABASE_URL": db_config.TESTING_DEFAULT_DATABASE_URL,
+                                               "PRKS_TESTING_OWNER_DATABASE_URL": other_owner})
+        self.assertEqual(db_config.testing_owner_conninfo(kept), other_owner)
+        from_file = db_config.with_testing_default({"PRKS_DATABASE_URL_FILE": "/run/secrets/url"})
+        self.assertIsNone(db_config.testing_owner_conninfo(from_file))
+
+    def test_the_printed_dev_postgres_url_is_the_testing_default(self) -> None:
+        from backend.db import config as db_config
+
+        script = (ROOT / "scripts" / "dev-postgres").read_text(encoding="utf-8")
+        port = re.search(r"^PORT=(\d+)$", script, re.M)
+        url = re.search(r'^URL="(.*)"$', script, re.M)
+        assert port is not None and url is not None
+        self.assertEqual(url.group(1).replace("${PORT}", port.group(1)), db_config.TESTING_DEFAULT_DATABASE_URL)
+
+    def test_reset_with_the_printed_url_uses_the_local_owner(self) -> None:
+        from backend.db import config as db_config
+        from backend.db.testing_guard import TestingTarget
+
+        config = mock.Mock(root="/nonexistent-root")
+        env = {"PRKS_DATABASE_URL": db_config.TESTING_DEFAULT_DATABASE_URL}
+        prks_app.enter_testing_mode(env)
+        pinned = TestingTarget(runtime_conninfo="runtime-pinned", owner_conninfo="owner-pinned")
+        with mock.patch.object(prks_app, "refuse_untested_pair", return_value=pinned) as pair, \
+                mock.patch("backend.runtime.testing_reset.main_reset") as main_reset:
+            prks_app.reset_testing_instance(config, env)
+        pair.assert_called_once_with(db_config.TESTING_DEFAULT_DATABASE_URL, db_config.TESTING_OWNER_DATABASE_URL)
+        main_reset.assert_called_once()
 
     def test_config_check_accepts_a_safe_log_file_over_an_unsafe_default(self) -> None:
         # The root's default log is a link to its marker; a start uses the
