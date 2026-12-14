@@ -2266,6 +2266,7 @@ export interface MessageParams {
   'settings.members.login': never
   'settings.members.loginInvalid': never
   'settings.members.loginTaken': never
+  'settings.members.modeFailed': never
   'settings.members.nameInvalid': never
   'settings.members.newSetupCode': never
   'settings.members.noSessions': never

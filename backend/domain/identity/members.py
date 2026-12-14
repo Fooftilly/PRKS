@@ -247,10 +247,6 @@ _LOCK_DEVICES_SQL: LiteralString = (
     "SELECT 1 FROM prks.login_device_tokens WHERE user_id = %s ORDER BY token_sha256 FOR UPDATE"
 )
 _LOCK_CODE_SQL: LiteralString = "SELECT 1 FROM prks.password_setup_codes WHERE user_id = %s FOR UPDATE"
-_LOCK_ASKING_AND_TARGET_SQL: LiteralString = (
-    "SELECT 1 FROM prks.sessions WHERE library_id = %s AND revoked_at IS NULL AND (user_id = %s OR id = %s) "
-    "ORDER BY id FOR NO KEY UPDATE"
-)
 
 
 @dataclass(frozen=True)
@@ -417,7 +413,8 @@ def _command(db: Database, ctx: RequestContext, fn: Callable[[LibraryScope, _Row
     library_id, asking = ctx.library_id, ctx.session_id
 
     def lock_first(tx: Transaction) -> None:
-        tx.execute(_LOCK_ASKING_AND_TARGET_SQL, (library_id, target, asking))
+        if target is not None and library_id is not None:
+            sessions.lock_library_sessions(tx, target, library_id, asking=asking)
 
     return library_command(db, ctx, Capability.ADMIN_LIBRARY, lambda scope: fn(scope, _owner_rows(scope)),
                            updates_library=True, lock_first=None if target is None else lock_first)

@@ -227,6 +227,33 @@ describe('SettingsMembers', () => {
     expect(row(wrapper, 'alice').findAll('.prks-account-sessions__row')).toHaveLength(1)
   })
 
+  it('recovers the member sessions control after a failed mode read', async () => {
+    let modeUp = false
+    serve((method, url) => (method === 'GET' && url.endsWith('/api/session')
+      ? (modeUp ? { status: 200, body: { auth_mode: 'session' } } : { status: 503, body: {} })
+      : undefined))
+    const wrapper = await mountPanel()
+    expect(row(wrapper, 'alice').find('[data-prks-member-action="sessions"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('PRKS could not check how this instance signs in')
+    modeUp = true
+    await wrapper.get('[data-prks-members-mode-retry]').trigger('click')
+    await flushPromises()
+    expect(row(wrapper, 'alice').find('[data-prks-member-action="sessions"]').exists()).toBe(true)
+  })
+
+  it('reads a failed mode again when Settings reopens', async () => {
+    let modeUp = false
+    serve((method, url) => (method === 'GET' && url.endsWith('/api/session')
+      ? (modeUp ? { status: 200, body: { auth_mode: 'session' } } : { status: 503, body: {} })
+      : undefined))
+    const wrapper = await mountPanel()
+    expect(row(wrapper, 'alice').find('[data-prks-member-action="sessions"]').exists()).toBe(false)
+    modeUp = true
+    settingsOpenCount.value += 1
+    await flushPromises()
+    expect(row(wrapper, 'alice').find('[data-prks-member-action="sessions"]').exists()).toBe(true)
+  })
+
   it('offers no member sessions to a loopback owner', async () => {
     serve(() => undefined, [OWNER, EDITOR], 'loopback-owner')
     const wrapper = await mountPanel()

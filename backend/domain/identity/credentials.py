@@ -546,12 +546,12 @@ def _end_member_sessions(
         return EndResult(EndOutcome(exc.outcome), retry_after_seconds=exc.retry_after_seconds)
 
     def write(tx: Transaction) -> EndResult:
-        # Membership changes lock in this order: the Library row, the member's sessions there,
-        # then the memberships and users that authorization reads. Locking only this Library's
-        # sessions keeps owners who sign each other out of two Libraries from deadlocking.
+        # Membership changes lock in this order: the Library row, the asking session with the
+        # member's sessions there (id order), then what authorization reads. Locking only this
+        # Library's sessions keeps owners who sign each other out of two Libraries from deadlocking.
         enter_library(tx, session.library_id)
         tx.execute("SELECT 1 FROM prks.libraries WHERE id = %s FOR NO KEY UPDATE", (session.library_id,))
-        sessions.lock_library_sessions(tx, member_id, session.library_id)
+        sessions.lock_library_sessions(tx, member_id, session.library_id, asking=session.session_id)
         _as_owner(tx, session)
         if tx.execute(_IS_MEMBER_SQL, (session.library_id, member_id)).fetchone() is None:
             return EndResult(EndOutcome.NOT_FOUND)
