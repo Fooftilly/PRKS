@@ -389,6 +389,15 @@ python -m backend.domain.identity.admin enable-account <login> --root /path/to/d
 They keep the same rules, except that the operator acts on any Library and
 on shared accounts. Each change is a security event (`docs/security-events.md`).
 
+The boundary of these commands is the host shell. Who can run them can
+already read the data root and the database credentials, so the commands
+do not ask `authorize()`: an admin context gets every instance capability
+without a check. They enter the identity administration scope directly,
+the same way as the other host identity commands, because the served
+application MUST NOT build an admin context
+(`tests/pg/test_identity_hardening.py`). Accepted by the maintainer on
+2026-12-14.
+
 ## Sign-in modes
 
 | Variable | Values |
