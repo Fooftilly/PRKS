@@ -504,6 +504,13 @@ class MigrateTests(EmptyDatabaseTestCase):
                     self.assertIn("more than data access", error.message)
                 finally:
                     revoke()
+        database = sql.Identifier(str(conninfo_to_dict(self.conninfo)["dbname"]))
+        as_owner(sql.SQL("GRANT CREATE ON DATABASE {} TO {}").format(database, role))
+        try:
+            error = self.assert_refused("privileged_role", verify_schema, self.runtime_conninfo)
+            self.assertIn("can create schemas", error.message)
+        finally:
+            as_owner(sql.SQL("REVOKE CREATE ON DATABASE {} FROM {}").format(database, role))
         # A direct DML grant stays within the contract.
         as_owner(sql.SQL("GRANT SELECT ON prks.works TO {}").format(role))
         verify_schema(self.runtime_conninfo)
