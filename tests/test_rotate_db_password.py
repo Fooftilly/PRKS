@@ -589,6 +589,38 @@ class RotateRunTests(unittest.TestCase):
         self.assertIn("does not hold the staged password", done.stderr)
         self.assertNotIn("ALTER ROLE prks VALID UNTIL", self.transactions())
 
+    def test_finish_renews_nothing_for_a_staged_url_it_would_refuse(self) -> None:
+        for case in ("another endpoint", "another password"):
+            with self.subTest(case=case):
+                self.setUp()
+                self.expire_after_the_change()
+                if case == "another endpoint":
+                    self.env["FAKE_PGHOSTADDR_WORKER"] = "10.0.0.5"
+                else:
+                    (self.dir / "database_url.new").write_text("postgresql://prks:other@db:5432/prks\n",
+                                                                encoding="utf-8")
+                done = self.rotate("prks", "--finish", "--valid-until", "2030-01-01")
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertIn("staged URL", done.stderr)
+                self.assertNotIn("ALTER ROLE prks VALID UNTIL", self.transactions())
+
+    def test_a_cleanup_renews_nothing_for_an_installed_url_it_would_refuse(self) -> None:
+        self.env["FAKE_ALTER_EXIT"] = "0"
+        self.assertEqual(self.rotate().returncode, 0)
+        (self.dir / "database_url.new").write_text(self.url.read_text(encoding="utf-8"), encoding="utf-8")
+        self.env["FAKE_EXPIRED"] = "t"
+        self.env["FAKE_PGHOSTADDR_WORKER"] = "10.0.0.5"
+        done = self.rotate("prks", "--finish", "--valid-until", "2030-01-01")
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("installed URL", done.stderr)
+        self.assertNotIn("ALTER ROLE prks VALID UNTIL", self.transactions())
+        self.assertIn("database_url.new", self.secrets())
+        del self.env["FAKE_PGHOSTADDR_WORKER"]
+        done = self.rotate("prks", "--finish", "--valid-until", "2030-01-01")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("ALTER ROLE prks VALID UNTIL :'valid_until';", self.transactions())
+        self.assertNotIn("database_url.new", self.secrets())
+
     def test_finish_takes_only_a_validity_and_never_for_postgres(self) -> None:
         for args in (("prks", "--finish", "--current-password-unknown"),
                      ("postgres", "--finish", "--valid-until", "2030-01-01")):
