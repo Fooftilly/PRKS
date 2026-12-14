@@ -186,7 +186,7 @@ pass "web refuses plain HTTP off loopback, and a public origin without a trusted
 if refusal=$(PRKS_SECURITY_LOG_MAX_BYTES=1 "${compose[@]}" run --rm --no-deps web serve --host 0.0.0.0 2>&1); then
   fail "web started with an invalid security log budget"
 fi
-grep -q "cannot keep its security event log" <<<"$refusal" \
+grep -q "PRKS_SECURITY_LOG_MAX_BYTES must be" <<<"$refusal" \
   || fail "web refused an invalid security log budget for another reason: $refusal"
 pass "web refuses an invalid security log setting"
 
