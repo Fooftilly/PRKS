@@ -88,7 +88,7 @@ Every `serve`, `migrate` and `worker` start checks that the database and the dat
 
 ### A database on another host
 
-PRKS passes the database URL to libpq unchanged, so its `sslmode` decides how the connection is protected. The default, `prefer`, uses TLS only if the server offers it and falls back to plain text. `require` encrypts but does not check the server. A database that is not on the same host or the private Compose network MUST use `sslmode=verify-full` with `sslrootcert` naming the CA file that signed the server certificate. Then libpq refuses the connection unless the certificate chains to that CA and names the host in the URL:
+PRKS passes the database URL to libpq unchanged, so its `sslmode` decides how the connection is protected. The default, `prefer`, uses TLS only if the server offers it and falls back to plain text. `require` encrypts but does not check the server. A database that is not on the same host or the private Compose network MUST use `sslmode=verify-full` with `sslrootcert` naming the CA file that signed the server certificate. Then libpq refuses the connection unless the certificate chains to that CA and names the host in the URL. Every role checks this at start: a URL whose host is not `db`, a loopback address, `localhost` or a Unix socket, and that does not set `sslmode=verify-full`, is refused before PRKS connects. The check also reads the `PGHOST`, `PGHOSTADDR` and `PGSSLMODE` variables, which libpq uses for a part the URL leaves out. A URL that names a connection service (`service=`, `PGSERVICE`) is refused, because the service file can change the host after the check:
 
 ```text
 postgresql://prks:<password>@db.example.internal:5432/prks?sslmode=verify-full&sslrootcert=/run/secrets/prks_db_ca.pem

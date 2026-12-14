@@ -16,6 +16,7 @@ that belongs to the lanes that build them, not to this pool configuration.
 
 from __future__ import annotations
 
+import ipaddress
 import math
 import os
 import re
@@ -151,6 +152,67 @@ def _validate_conninfo(conninfo: str) -> None:
         raise DatabaseConfigError("invalid_url", "The database URL cannot be parsed.") from None
 
 
+# Hosts where a plain or unverified connection is accepted (exception E6):
+# the private Compose service, loopback and Unix sockets. Every other host
+# needs ``sslmode=verify-full``.
+COMPOSE_DATABASE_HOST = "db"
+
+
+def _is_local_host(host: str, hostaddr: str) -> bool:
+    if hostaddr:
+        return _is_loopback_address(hostaddr)
+    if not host or host.startswith(("/", "@")):
+        return True
+    name = host.lower()
+    return name in {"localhost", COMPOSE_DATABASE_HOST} or _is_loopback_address(name)
+
+
+def _is_loopback_address(text: str) -> bool:
+    try:
+        return ipaddress.ip_address(text).is_loopback
+    except ValueError:
+        return False
+
+
+def require_verified_tls(conninfo: str, variable: str = ENV_DATABASE_URL) -> None:
+    """Refuse a connection beyond ``db``, loopback or a socket without ``sslmode=verify-full``.
+
+    libpq fills a parameter the URL leaves out from ``PG*`` variables, so the
+    check reads its defaults too. A connection service is refused: its file
+    can change the host and the TLS mode after this check.
+    """
+    from psycopg import pq
+    from psycopg.conninfo import conninfo_to_dict
+
+    given = {key: str(value) for key, value in conninfo_to_dict(conninfo).items() if value is not None}
+    defaults = {
+        option.keyword.decode(): option.val.decode()
+        for option in pq.Conninfo.get_defaults()
+        if option.val is not None
+    }
+    effective = {**defaults, **given}
+    if effective.get("service"):
+        raise DatabaseConfigError(
+            "service_unsupported",
+            f"{variable} uses a connection service. Put the host and sslmode in the URL instead.",
+        )
+    hosts = effective.get("host", "").split(",")
+    hostaddrs = effective.get("hostaddr", "").split(",")
+    if hosts == [""]:
+        hosts = [""] * len(hostaddrs)
+    elif hostaddrs == [""]:
+        hostaddrs = [""] * len(hosts)
+    local = len(hostaddrs) == len(hosts) and all(
+        _is_local_host(host.strip(), hostaddr.strip()) for host, hostaddr in zip(hosts, hostaddrs)
+    )
+    if not local and effective.get("sslmode") != "verify-full":
+        raise DatabaseConfigError(
+            "tls_unverified",
+            f"{variable} names a database host other than {COMPOSE_DATABASE_HOST}, loopback or a "
+            "Unix socket. Add sslmode=verify-full and the server's CA (sslrootcert).",
+        )
+
+
 def _pool_max(environ: Mapping[str, str], role: str) -> int:
     raw = environ.get(ENV_POOL_MAX)
     if raw is None or raw.strip() == "":
@@ -195,6 +257,7 @@ def testing_owner_conninfo(environ: Mapping[str, str]) -> str | None:
         raise DatabaseConfigError(
             "invalid_owner_url", f"{ENV_TESTING_OWNER_DATABASE_URL} cannot be parsed."
         ) from None
+    require_verified_tls(owner, ENV_TESTING_OWNER_DATABASE_URL)
     return owner
 
 
@@ -228,6 +291,7 @@ def load_database_config(
     if not conninfo:
         raise DatabaseConfigError("empty_url", "The database URL is empty.")
     _validate_conninfo(conninfo)
+    require_verified_tls(conninfo, ENV_DATABASE_URL_FILE if has_file else ENV_DATABASE_URL)
     # PRKS_DB_POOL_MAX sizes the web pool only; the worker keeps its own
     # ceiling (§4.3).
     pool_max = _pool_max(env, role) if role == "web" else DEFAULT_POOL_MAX[role]
