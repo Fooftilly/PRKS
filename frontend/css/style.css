@@ -2757,9 +2757,27 @@ body.prks-workspace-dragging * {
     color: inherit;
 }
 
-.prks-quick-nav .quick-new {
-    background: var(--accent-strong);
-    color: var(--text-inverse);
+#prks-ribbon-new-file {
+    gap: var(--space-xs);
+}
+
+.prks-quick-nav .quick-new__icons {
+    display: inline-flex;
+    align-items: center;
+}
+
+.prks-quick-nav .quick-new[aria-expanded="true"] {
+    position: relative;
+    background: var(--surface-selected);
+    color: var(--text-primary);
+}
+
+.prks-quick-nav .quick-new[aria-expanded="true"]::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 2px;
+    background: var(--accent);
 }
 
 .prks-quick-nav :focus-visible {
@@ -2800,6 +2818,10 @@ body.prks-workspace-dragging * {
         overflow-y: auto;
         background: var(--surface);
         border-top: 2px solid var(--accent-strong);
+    }
+
+    #prks-create-menu [data-create-id="import"] {
+        border-top: 1px solid var(--border);
     }
 
     #prks-create-menu .prks-workspace-menu__item {

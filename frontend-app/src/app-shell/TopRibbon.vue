@@ -279,8 +279,12 @@ function openSyncDiagnostics(): void {
         <ShellIcon name="folder" size="nav" />{{ t('shell.nav.library') }}
       </a>
       <PrksButton variant="ghost" @click="openPalette"><ShellIcon name="search" size="nav" />{{ t('shell.searchAction') }}</PrksButton>
-      <PrksButton variant="ghost" class="quick-new" aria-haspopup="menu" :aria-expanded="menuOpen" @click="showCreate">
-        <ShellIcon name="plus" size="nav" />{{ t('shell.newAction') }}
+      <PrksButton variant="ghost" class="quick-new" aria-haspopup="menu" :aria-expanded="!!mobileTrigger && menuOpen" :aria-controls="menuOpen ? 'prks-create-menu' : undefined" @click="showCreate">
+        <span class="quick-new__icons" aria-hidden="true">
+          <ShellIcon name="plus" size="nav" />
+          <ShellIcon :name="mobileTrigger && menuOpen ? 'chevron-down' : 'chevron-up'" size="sm" />
+        </span>
+        {{ t('shell.newAction') }}
       </PrksButton>
       <a :href="PROJECTS_LINK.href" :aria-current="chrome.activeHref === PROJECTS_LINK.href ? 'page' : undefined">
         <ShellIcon name="telescope" size="nav" />{{ t('shell.nav.projects') }}
