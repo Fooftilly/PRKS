@@ -10,6 +10,64 @@
  */
 
 export interface paths {
+    "/api/account/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the signed-in user's passkeys and recovery codes left */
+        get: operations["listAccountPasskeys"];
+        put?: never;
+        /**
+         * Register another passkey
+         * @description The first answer ends the ceremony; a repeat is refused ceremony_expired, so a client that lost the answer lists the passkeys.
+         */
+        post: operations["addPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/passkeys/{passkey_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                passkey_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove one of the user's passkeys */
+        delete: operations["removePasskey"];
+        options?: never;
+        head?: never;
+        /** Rename one of the user's passkeys */
+        patch: operations["renamePasskey"];
+        trace?: never;
+    };
+    "/api/account/passkeys/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start registering another passkey */
+        post: operations["newPasskeyOptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/account/password": {
         parameters: {
             query?: never;
@@ -21,6 +79,26 @@ export interface paths {
         put?: never;
         /** Change the signed-in user's password */
         post: operations["changePassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replace the user's recovery codes
+         * @description A repeat makes another set: only the set of the last answer works.
+         */
+        post: operations["newRecoveryCodes"];
         delete?: never;
         options?: never;
         head?: never;
@@ -92,6 +170,43 @@ export interface paths {
         put?: never;
         /** Start registering the first passkey with a one-time setup code */
         post: operations["setupPasskeyOptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/step-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prove a passkey again for the routes that need a step-up
+         * @description The first answer ends the ceremony, right or wrong.
+         */
+        post: operations["stepUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/step-up/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a step-up with a passkey */
+        post: operations["stepUpOptions"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2801,6 +2916,35 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description ``GET /api/account/passkeys``: the signed-in user's passkeys and recovery codes. */
+        AccountFactors: {
+            /**
+             * Passkeys
+             * @description Oldest first.
+             */
+            passkeys: components["schemas"]["AccountPasskey"][];
+            /** Recovery Codes Left */
+            recovery_codes_left: number;
+            /**
+             * Step Up Seconds Left
+             * @description How long this session's last passkey or recovery code still admits a step-up route; 0 when none.
+             */
+            step_up_seconds_left: number;
+        };
+        /** @description One passkey of the signed-in user. */
+        AccountPasskey: {
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: string;
+            /**
+             * Last Used At
+             * @description The last sign-in or step-up with it; null when never used.
+             */
+            last_used_at: string | null;
+            /** Name */
+            name: string;
+        };
         /** @description One live session of the signed-in user. */
         AccountSession: {
             /** Created At */
@@ -2821,6 +2965,15 @@ export interface components {
         AccountSessions: {
             /** Sessions */
             sessions: components["schemas"]["AccountSession"][];
+        };
+        AddPasskeyRequest: {
+            credential: components["schemas"]["PasskeyCredential"];
+            /**
+             * Name
+             * @description Up to 100 characters; empty or left out: Passkey.
+             * @default null
+             */
+            name?: string | null;
         };
         /** @description The user markup only the bytes held, now stored; the rest counted by why it was skipped. */
         Adopted: {
@@ -4978,6 +5131,9 @@ export interface components {
              */
             value: string;
         };
+        NewPasskeyOptions: {
+            passkey: components["schemas"]["PasskeyCreationOptions"];
+        };
         /** @description ``501 not_ported`` (``backend.web.dispatch.not_ported``): a route PostgreSQL does not serve yet. */
         NotPortedEnvelope: {
             /**
@@ -5300,6 +5456,16 @@ export interface components {
             type: "public-key";
         } & {
             [key: string]: unknown;
+        };
+        PasskeyOptions: {
+            passkey: components["schemas"]["PasskeyRequestOptions"];
+        };
+        PasskeyRemoved: {
+            /**
+             * Removed
+             * @constant
+             */
+            removed: true;
         };
         /** @description ``PublicKeyCredentialRequestOptionsJSON`` for ``navigator.credentials.get``. */
         PasskeyRequestOptions: {
@@ -7309,12 +7475,26 @@ export interface components {
             /** Year */
             year: string | null;
         };
+        RecoveryCodes: {
+            /**
+             * Recovery Codes
+             * @description The new codes, shown once; every earlier code no longer works.
+             */
+            recovery_codes: string[];
+        };
         RecoverySignInRequest: {
             /**
              * Code
              * @description One unused recovery code; spaces and hyphens are ignored.
              */
             code: string;
+        };
+        RenamePasskeyRequest: {
+            /**
+             * Name
+             * @description 1 to 100 printable characters after trimming.
+             */
+            name: string;
         };
         /** @description The final outcome of a keyed request: ``closed`` (it never runs) or ``committed`` with its answer. */
         RequestOutcome: {
@@ -7765,6 +7945,13 @@ export interface components {
             persons: number | null;
             /** Works */
             works: number | null;
+        };
+        SteppedUp: {
+            /** Step Up Seconds Left */
+            step_up_seconds_left: number;
+        };
+        StepUpRequest: {
+            credential: components["schemas"]["PasskeyCredential"];
         };
         StorageChoiceRequest: {
             /**
@@ -8956,6 +9143,15 @@ export interface components {
                 "application/json": components["schemas"]["ApiErrorEnvelope"];
             };
         };
+        /** @description The session's role lacks the route's capability, the Origin is not allowed, or no passkey or recovery code was proved in the last 5 minutes (step_up_required: POST /api/account/step-up, then send it again). */
+        ForbiddenOrStepUp: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiErrorEnvelope"];
+            };
+        };
         /** @description The body is not one JSON object, or not JSON (invalid_request). */
         InvalidRequest: {
             headers: {
@@ -9016,8 +9212,11 @@ export interface components {
     headers: never;
     pathItems: never;
 }
+export type AccountFactors = components['schemas']['AccountFactors'];
+export type AccountPasskey = components['schemas']['AccountPasskey'];
 export type AccountSession = components['schemas']['AccountSession'];
 export type AccountSessions = components['schemas']['AccountSessions'];
+export type AddPasskeyRequest = components['schemas']['AddPasskeyRequest'];
 export type Adopted = components['schemas']['Adopted'];
 export type AdoptRequest = components['schemas']['AdoptRequest'];
 export type AnnotationList = components['schemas']['AnnotationList'];
@@ -9174,6 +9373,7 @@ export type MergeTags = components['schemas']['MergeTags'];
 export type MergeVersions = components['schemas']['MergeVersions'];
 export type MergeWorkRef = components['schemas']['MergeWorkRef'];
 export type MetadataFieldValue = components['schemas']['MetadataFieldValue'];
+export type NewPasskeyOptions = components['schemas']['NewPasskeyOptions'];
 export type NotPortedEnvelope = components['schemas']['NotPortedEnvelope'];
 export type PageLabelRange = components['schemas']['PageLabelRange'];
 export type PageLabels = components['schemas']['PageLabels'];
@@ -9187,6 +9387,8 @@ export type PassageGeometryPage = components['schemas']['PassageGeometryPage'];
 export type PassageUpdateRequest = components['schemas']['PassageUpdateRequest'];
 export type PasskeyCreationOptions = components['schemas']['PasskeyCreationOptions'];
 export type PasskeyCredential = components['schemas']['PasskeyCredential'];
+export type PasskeyOptions = components['schemas']['PasskeyOptions'];
+export type PasskeyRemoved = components['schemas']['PasskeyRemoved'];
 export type PasskeyRequestOptions = components['schemas']['PasskeyRequestOptions'];
 export type PasskeySignInRequest = components['schemas']['PasskeySignInRequest'];
 export type PasskeyStep = components['schemas']['PasskeyStep'];
@@ -9282,7 +9484,9 @@ export type QuestionOrderRequest = components['schemas']['QuestionOrderRequest']
 export type QuestionUpdateRequest = components['schemas']['QuestionUpdateRequest'];
 export type RecentlyAddedWork = components['schemas']['RecentlyAddedWork'];
 export type RecentWork = components['schemas']['RecentWork'];
+export type RecoveryCodes = components['schemas']['RecoveryCodes'];
 export type RecoverySignInRequest = components['schemas']['RecoverySignInRequest'];
+export type RenamePasskeyRequest = components['schemas']['RenamePasskeyRequest'];
 export type RequestOutcome = components['schemas']['RequestOutcome'];
 export type ResearchGraph = components['schemas']['ResearchGraph'];
 export type ResearchRefs = components['schemas']['ResearchRefs'];
@@ -9318,6 +9522,8 @@ export type SignedOut = components['schemas']['SignedOut'];
 export type SourceAuthor = components['schemas']['SourceAuthor'];
 export type SourceInput = components['schemas']['SourceInput'];
 export type StagedSummary = components['schemas']['StagedSummary'];
+export type SteppedUp = components['schemas']['SteppedUp'];
+export type StepUpRequest = components['schemas']['StepUpRequest'];
 export type StorageChoiceRequest = components['schemas']['StorageChoiceRequest'];
 export type StorageChosen = components['schemas']['StorageChosen'];
 export type StorageDatabase = components['schemas']['StorageDatabase'];
@@ -9369,6 +9575,7 @@ export type ResponseBadRequest = components['responses']['BadRequest'];
 export type ResponseEpochChanged = components['responses']['EpochChanged'];
 export type ResponseEpochRequired = components['responses']['EpochRequired'];
 export type ResponseForbidden = components['responses']['Forbidden'];
+export type ResponseForbiddenOrStepUp = components['responses']['ForbiddenOrStepUp'];
 export type ResponseInvalidRequest = components['responses']['InvalidRequest'];
 export type ResponseNotAuthenticated = components['responses']['NotAuthenticated'];
 export type ResponseRequestTooLarge = components['responses']['RequestTooLarge'];
@@ -9377,6 +9584,347 @@ export type ResponseUnavailableOrMaintenance = components['responses']['Unavaila
 export type ResponseUnsupportedMediaType = components['responses']['UnsupportedMediaType'];
 export type $defs = Record<string, never>;
 export interface operations {
+    listAccountPasskeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The passkeys, the recovery codes left and the step-up time left; not cached. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountFactors"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The session's user is not a member of the Library. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    addPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddPasskeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Registered. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountPasskey"];
+                };
+            };
+            /** @description The body is not an object (invalid_request), or the name is longer than 100 characters or not printable (invalid_name). Also: The body is not one JSON object, or not JSON (invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No step-up in the last five minutes (step_up_required), the answer is no new passkey (passkey_refused), the session's user is not a member, or the Origin is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No open registration (ceremony_expired: start again), or the account has 20 passkeys (too_many_passkeys). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    removePasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                passkey_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed; it no longer signs in. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyRemoved"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No step-up in the last five minutes (step_up_required: POST /api/account/step-up), the session's user is not a member, or the Origin is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No passkey of the user has that id (not_found), or loopback-owner mode. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description It is the user's last passkey (last_passkey): add another first. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    renamePasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                passkey_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenamePasskeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Renamed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountPasskey"];
+                };
+            };
+            /** @description The body is not an object (invalid_request), or the name is empty, longer than 100 characters or not printable (invalid_name). Also: The body is not one JSON object, or not JSON (invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The session's user is not a member, or the Origin is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No passkey of the user has that id (not_found), or loopback-owner mode. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    newPasskeyOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Creation options for navigator.credentials.create, valid five minutes; the user's passkeys are excluded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewPasskeyOptions"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No step-up in the last five minutes (step_up_required: POST /api/account/step-up), the session's user is not a member, or the Origin is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The account has 20 passkeys (too_many_passkeys). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
     changePassword: {
         parameters: {
             query?: never;
@@ -9453,6 +10001,62 @@ export interface operations {
                 headers: {
                     /** @description Seconds to wait. */
                     "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    newRecoveryCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ten new codes, shown once; every earlier code no longer works. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No step-up in the last five minutes (step_up_required: POST /api/account/step-up), the session's user is not a member, or the Origin is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content: {
@@ -9724,6 +10328,151 @@ export interface operations {
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             /** @description The database is unavailable (unavailable), or the server is still in first-run setup (setup_pending). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    stepUp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepUpRequest"];
+            };
+        };
+        responses: {
+            /** @description This session may use the step-up routes for five minutes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SteppedUp"];
+                };
+            };
+            /** @description The body is not an object (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The answer proves no passkey of the user (passkey_refused), the session's user is not a member, or the Origin is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No open ceremony of this kind, or it timed out (ceremony_expired): start again. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    stepUpOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request options for navigator.credentials.get, valid five minutes. A new request replaces the open ceremony of this session. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The session's user is not a member, or the Origin is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The account has no passkey (no_passkey). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The database is unavailable (unavailable). */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -10388,7 +11137,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["NotAuthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["ForbiddenOrStepUp"];
             /** @description No published archive with that token (unknown_token). */
             404: {
                 headers: {
@@ -10475,7 +11224,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["NotAuthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["ForbiddenOrStepUp"];
             /** @description The restore failed and nothing changed (`reason`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
@@ -12135,7 +12884,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["NotAuthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["ForbiddenOrStepUp"];
             /** @description Another account has that login (login_taken), a loopback-owner testing instance grants no other owner (one_owner), or the request key was used for another request (REQUEST_KEY_REUSED) or closed (REQUEST_CLOSED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
@@ -12175,7 +12924,7 @@ export interface operations {
             };
             400: components["responses"]["EpochRequired"];
             401: components["responses"]["NotAuthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["ForbiddenOrStepUp"];
             /** @description No member of this Library has that id (not_found). */
             404: {
                 headers: {
@@ -12234,7 +12983,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["NotAuthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["ForbiddenOrStepUp"];
             /** @description No member of this Library has that id (not_found). */
             404: {
                 headers: {
@@ -12283,7 +13032,7 @@ export interface operations {
             };
             400: components["responses"]["EpochRequired"];
             401: components["responses"]["NotAuthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["ForbiddenOrStepUp"];
             /** @description No member of this Library has that id (not_found). */
             404: {
                 headers: {
@@ -12330,7 +13079,7 @@ export interface operations {
             };
             400: components["responses"]["EpochRequired"];
             401: components["responses"]["NotAuthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["ForbiddenOrStepUp"];
             /** @description No member of this Library has that id (not_found). */
             404: {
                 headers: {
@@ -12547,7 +13296,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["NotAuthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["ForbiddenOrStepUp"];
             /** @description No member of this Library has that id (not_found). */
             404: {
                 headers: {
