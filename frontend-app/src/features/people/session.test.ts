@@ -260,6 +260,14 @@ describe('People route surface', () => {
       window.prksI18n!.setPreference('en')
       await flushView()
       expect(status()).toBe('Last name is required.')
+      expect(document.activeElement).toBe(last)
+      expect(last.getAttribute('aria-describedby')).toBe('pd-name-error')
+      expect(last.getAttribute('aria-invalid')).toBe('true')
+      last.value = 'Lovelace'
+      last.dispatchEvent(new Event('input', { bubbles: true }))
+      await flushView()
+      expect(status()).toBeUndefined()
+      expect(last.hasAttribute('aria-invalid')).toBe(false)
       expect(unlink()).toBe('Remove link to Untitled (Author)')
       expect(window.savePersonProfileDraft).not.toHaveBeenCalled()
     } finally {

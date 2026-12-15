@@ -11359,6 +11359,27 @@ textarea[data-prks-autosize="1"] {
         height: 44px;
     }
 }
+/* The stacked workspace scrolls at main-content. Avoid trapping the
+   sticky editor actions inside the full-height document tile. */
+#main-content:has(.prks-workspace-canvas--stacked .person-panel-edit) {
+    padding-bottom: 0;
+}
+.prks-workspace-canvas--stacked .prks-tile__body:has(.person-panel-edit) {
+    overflow: visible;
+}
+.person-edit-form .form-grid-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+}
+.person-edit-form :is(input, textarea, button, a) {
+    scroll-margin-block-end: 5rem;
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+    .person-edit-form .prks-field :is(input, textarea) {
+        min-height: 44px;
+        font-size: max(1rem, 16px);
+    }
+}
 .person-edit-section {
     display: flex;
     flex-direction: column;
@@ -11377,12 +11398,22 @@ textarea[data-prks-autosize="1"] {
     color: var(--text-primary);
 }
 
+@container prks-main (min-width: 36rem) {
+    .person-edit-footer.prks-form-actions--split > .prks-btn {
+        flex: 0 1 auto;
+    }
+}
+.person-edit-footer .prks-btn {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
 .person-edit-footer {
     position: sticky;
+    justify-content: flex-end;
     z-index: 1;
     bottom: 0;
     margin: 0;
-    padding-top: var(--space-sm);
+    padding-block: var(--space-sm);
     border-top: 1px solid var(--border);
     background: var(--surface);
 }
