@@ -337,6 +337,13 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
                                                  body={"base_revision": 0, "ranges": [],
                                                        "base_document_version": "@pdfwork.document"}),
     "GET /api/bibtex/{work_id}": Case(path={"work_id": "@work"}),
+    "PATCH /api/members/{user_id}": Case(path={"user_id": "@member"}, body={"role": "reader"}),
+    "DELETE /api/members/{user_id}": Case(path={"user_id": "@member"}),
+    "POST /api/members/{user_id}/setup-code": Case(path={"user_id": "@member"}, ok=(201,)),
+    "POST /api/members/{user_id}/disable": Case(path={"user_id": "@member"}),
+    # Disabled first in both Libraries, so a crossed enable that went through would show.
+    "POST /api/members/{user_id}/enable": Case(path={"user_id": "@member"},
+                                               setup=_link("POST", "/api/members/@member/disable")),
     "DELETE /api/works/{work_id}": Case(path={"work_id": "@work"}),
     "POST /api/works/{work_id}/opened": Case(path={"work_id": "@work"}, body={}),
     "POST /api/works/{work_id}/merge-preview": Case(path={"work_id": "@work"},
@@ -592,6 +599,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "path.playlist_id": (200, "removed"),
         "path.work_id": (200, "removed"),
     },
+    "DELETE /api/members/{user_id}": {"path.user_id": (404, "not_found")},
     "DELETE /api/passages/{passage_id}": {"path.passage_id": (404, "not_found")},
     "DELETE /api/positions/{position_id}": {"path.position_id": (404, "not_found")},
     "DELETE /api/processing-items/{item_id}": {"path.item_id": (404, "ENTITY_NOT_FOUND")},
@@ -817,6 +825,10 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "body.targets[].id(position)": (404, "position_not_found"),
         "path.argument_id": (404, "not_found"),
     },
+    "PATCH /api/members/{user_id}": {"path.user_id": (404, "not_found")},
+    "POST /api/members/{user_id}/disable": {"path.user_id": (404, "not_found")},
+    "POST /api/members/{user_id}/enable": {"path.user_id": (404, "not_found")},
+    "POST /api/members/{user_id}/setup-code": {"path.user_id": (404, "not_found")},
     "PUT /api/concepts/{concept_id}/aliases": {"path.concept_id": (404, "not_found")},
     "PUT /api/works/{work_id}/page-labels": {"path.work_id": (404, "Work not found")},
     "PUT /api/concepts/{concept_id}/parents": {
@@ -837,6 +849,7 @@ LISTS: dict[str, tuple[str, ...]] = {
     "/api/arguments": ("", "?kind=argument"), "/api/positions": ("",), "/api/research-graph": ("", "?people=1"),
     "/api/saved-views": ("",), "/api/search": ("?q=Xlib", "?q=Xlib&any=1"), "/api/citation-styles": ("",),
     "/api/processing-items": ("", "?limit=500"), "/api/projects": ("",), "/api/projects/graph": ("",),
+    "/api/members": ("",),
 }
 # This test's servers run no job worker and no readiness probe: those routes answer so.
 _UNSERVED = {"/api/diagnostics/jobs": 404, "/readyz": 503}
@@ -858,7 +871,19 @@ _WORLD: tuple[tuple[str, str, Any], ...] = (
                                                                          "manifestation_id": None}]}),
     ("PUT", "/api/arguments/@argument/targets", {"targets": [_POSITION_TARGET]}),
 )
-_WORLD_KINDS = ("video", "portrait", "view", "style", "item", "backup", "work", "link", "passage")
+# The members' account state that no table with a library_id holds: a refused member command
+# MUST NOT enable, disable, set a password, issue or delete a code, forget devices or end sessions.
+_ACCOUNTS_SQL = (
+    "SELECT 'accounts', count(*), md5(coalesce(string_agg(a.v, ',' ORDER BY a.v), '')) FROM ("
+    " SELECT concat_ws('|', u.id, u.disabled_at IS NULL, u.password_hash,"
+    "  (SELECT string_agg(encode(c.token_sha256, 'hex'), ',') FROM prks.account_setup_codes c"
+    "   WHERE c.user_id = u.id),"
+    "  (SELECT count(*) FROM prks.login_device_tokens d WHERE d.user_id = u.id),"
+    "  (SELECT string_agg(s.id::text || ':' || (s.revoked_at IS NULL)::text, ',' ORDER BY s.id)"
+    "   FROM prks.sessions s WHERE s.user_id = u.id AND s.library_id = %(library)s)) AS v"
+    " FROM prks.users u JOIN prks.library_memberships m ON m.user_id = u.id AND m.library_id = %(library)s) a"
+)
+_WORLD_KINDS = ("video", "portrait", "view", "style", "item", "backup", "work", "link", "passage", "member")
 
 
 # Kinds one POST makes: the route and the body for a name.
@@ -979,6 +1004,11 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
                 "annotations_json": json.dumps([annotation]), "canonical_annotation_set_revision": 0})
             made["document"] = self.ok(side, "GET", f"/api/works/{made['id']}/page-labels")["document_version"]
 
+    def _make_member(self, side: str, made: dict[str, Any]) -> None:
+        """An account with no password yet, in this Library only."""
+        made["name"] = made["name"].replace(" ", "-")
+        made["id"] = self.ok(side, "POST", "/api/members", {"login": made["name"], "role": "editor"})["member"]["user_id"]
+
     def _make_question(self, side: str, made: dict[str, Any]) -> None:
         """A question with a sibling, in a new Research Project."""
         made["project"] = self.make(side, "project")["id"]
@@ -1038,7 +1068,10 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         return {**NOT_LIBRARY_INPUTS["*"], **NOT_LIBRARY_INPUTS.get(name, {})}
 
     def fingerprint(self) -> dict[tuple[str, str], tuple[int, str]]:
-        """Each Library-scoped table's rows, per Library (sessions record each request, so they are left out)."""
+        """Each Library-scoped table's rows, and its members' accounts, per Library.
+
+        Sessions record each request, so only which of them are revoked counts.
+        """
         out = {}
         for side in (A, B):
             library = self.sides[side].library
@@ -1047,6 +1080,7 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
                      for table in self._library_tables if table != "prks.sessions"]
             parts.append("SELECT 'prks.libraries', count(*), md5(string_agg(x::text, ',')) FROM prks.libraries x"
                          " WHERE x.id = %(library)s")
+            parts.append(_ACCOUNTS_SQL)
             for row in self.run_sql(" UNION ALL ".join(parts), {"library": library}):
                 out[(library, row["t"])] = (row["n"], row["h"])
         return out

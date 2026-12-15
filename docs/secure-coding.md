@@ -127,6 +127,9 @@ its own tests, and names it in this table.
   `authorize()` through `library_command`, `library_query` or
   `instance_command`. A client flag, a hidden control or a route name MUST
   NOT grant access.
+  Host operator commands are the one exception: the host shell is their
+  boundary, and they enter the identity administration scope directly
+  (`docs/login-security.md` "Accounts and members").
 - A command MUST ask for the smallest capability that it needs. A reader
   MUST NOT reach an edit path, and an editor MUST NOT reach an administration
   path.

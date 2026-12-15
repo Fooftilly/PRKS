@@ -37,8 +37,15 @@ either runs the route (:class:`Admitted`) or sends the :class:`Reply`.
   that is not a live session of the user. Ending this browser's own session
   clears its cookie.
 
-In loopback-owner mode there is no login, logout, password change or
-session list (404); every request acts as the owner.
+- ``POST /api/account/setup`` ``{"code", "new_password"}``: needs no
+  session. The holder of a one-time setup code (:mod:`setup_codes`) chooses
+  the account's password; then they sign in. 403 ``setup_code_invalid`` for
+  a code that is unknown, used, replaced or expired, or whose account is
+  disabled; 400 ``password_refused`` with the policy ``reason`` (the code
+  still works).
+
+In loopback-owner mode there is no login, logout, password change, session
+list or password setup (404); every request acts as the owner.
 
 **Every other ``/api/`` route** needs a live session for the one Library this
 process serves (401), then ``authorize()`` for the route's capability in its
@@ -93,7 +100,7 @@ from backend.web.http import Headers
 from typing import Any, Optional, Union
 
 from backend.db.errors import DatabaseError, TransientDatabaseError
-from backend.domain.identity import credentials, sessions
+from backend.domain.identity import credentials, sessions, setup_codes
 from backend.domain.identity.authorization import AccessRefused, Capability, Refusal
 from backend.domain.identity.credentials import ChangeOutcome, EndOutcome
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
@@ -107,6 +114,7 @@ from backend.domain.identity.secret_tokens import (
     SESSION_COOKIE,
 )
 from backend.domain.identity.sessions import ValidSession
+from backend.domain.identity.setup_codes import SetOutcome
 from backend.domain.identity.web_start import AuthMode, Origin, OriginParser, WebAuth, WebAuthSettings
 from backend.runtime import security_events
 from backend.runtime.security_events import Event
@@ -119,6 +127,7 @@ SESSION_PATH = "/api/session"
 PASSWORD_PATH = "/api/account/password"
 SESSIONS_PATH = "/api/account/sessions"
 END_SESSIONS_PATH = "/api/account/sessions/end"
+SETUP_PASSWORD_PATH = "/api/account/setup"
 
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _READ_METHODS = frozenset({"GET", "HEAD"})
@@ -342,9 +351,10 @@ def _epoch_claim(request: HttpRequest) -> Optional[int]:
 
 
 def route_capability(method: str, path: str) -> Capability:
-    """What a route needs (§9.4): backups, settings, imported citation styles, job diagnostics and the API reference are Library administration."""
-    if path == "/api/backups" or path.startswith("/api/backups/"):
-        return Capability.ADMIN_LIBRARY
+    """What a route needs (§9.4): backups, members, settings, imported citation styles, job diagnostics and the API reference are Library administration."""
+    for admin in ("/api/backups", "/api/members"):
+        if path == admin or path.startswith(admin + "/"):
+            return Capability.ADMIN_LIBRARY
     if method in _MUTATING_METHODS:
         if path in _ADMIN_MUTATIONS or path == _CITATION_STYLES or path.startswith(_CITATION_STYLES + "/"):
             return Capability.ADMIN_LIBRARY
@@ -625,13 +635,27 @@ def _end_sessions(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered
     return Reply(200, {"ended": result.ended, "signed_out": result.ended_current}, headers)
 
 
+def _setup_password(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
+    data = request.read_json()
+    if isinstance(data, _Answered):
+        return data
+    if not isinstance(data, dict):
+        return _error(400, "invalid_request")
+    result = setup_codes.set_password(auth.db, data.get("code"), data.get("new_password"), hasher=auth.hasher)
+    if result.outcome is SetOutcome.PASSWORD_REFUSED:
+        return Reply(400, {"error": result.outcome.value, "reason": result.refusal})
+    if result.outcome is not SetOutcome.SET:
+        return _error(result.http_status, result.outcome.value)
+    return Reply(200, {"password_set": True})
+
+
 def _identity_route(auth: WebAuth, request: HttpRequest) -> Optional[Outcome]:
     path, method = request.path, request.method
     if path == SESSION_PATH:
         if method not in _READ_METHODS:
             return _error(405, "method_not_allowed", (("Allow", "GET, HEAD"),))
         return _get_session(auth, request)
-    if path not in (LOGIN_PATH, LOGOUT_PATH, PASSWORD_PATH, SESSIONS_PATH, END_SESSIONS_PATH):
+    if path not in (LOGIN_PATH, LOGOUT_PATH, PASSWORD_PATH, SESSIONS_PATH, END_SESSIONS_PATH, SETUP_PASSWORD_PATH):
         return None
     if auth.mode is AuthMode.LOOPBACK_OWNER:
         return _error(404, "not_found")
@@ -645,6 +669,8 @@ def _identity_route(auth: WebAuth, request: HttpRequest) -> Optional[Outcome]:
         return _change_password(auth, request)
     if path == END_SESSIONS_PATH:
         return _end_sessions(auth, request)
+    if path == SETUP_PASSWORD_PATH:
+        return _setup_password(auth, request)
     return _login(auth, request) if path == LOGIN_PATH else _logout(auth, request)
 
 
