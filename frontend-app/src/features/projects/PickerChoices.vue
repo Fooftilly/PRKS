@@ -6,7 +6,7 @@ import { t } from '../../i18n'
 export interface Choice {
   label: string
   detail?: string
-  actions: { label: string; select: () => void }[]
+  actions: { label: string; icon?: string; select: () => void }[]
 }
 
 export interface ChoiceList {
@@ -55,8 +55,10 @@ async function toggle(): Promise<void> {
       <div v-for="(row, i) in results.slice(0, limit)" :key="i" class="choice-row">
         <strong>{{ row.label }}</strong>
         <p v-if="row.detail">{{ row.detail }}</p>
-        <div class="prks-toolbar">
-          <PrksButton v-for="action in row.actions" :key="action.label" @click="action.select">{{ action.label }}</PrksButton>
+        <div class="choice-actions" :class="{ 'choice-actions--roles': row.actions.length === 4 }" role="group" :aria-label="row.label">
+          <PrksButton v-for="action in row.actions" :key="action.label" :icon="action.icon" @click="action.select">
+            {{ action.label }}
+          </PrksButton>
         </div>
       </div>
       <PrksButton v-if="results.length > limit" @click="limit += 40">{{ t('common.action.loadMore') }}</PrksButton>
@@ -67,10 +69,44 @@ async function toggle(): Promise<void> {
 <style scoped>
 .picker-choices {
   grid-column: 1 / -1;
-  padding: var(--space-md);
+  container: picker-choices / inline-size;
+  min-width: 0;
+  padding: var(--space-sm);
   background: var(--surface-muted);
   overflow-wrap: anywhere;
 }
-.choice-row { padding-block: var(--space-sm); border-bottom: 1px solid var(--border); }
+.choice-row {
+  display: grid;
+  gap: var(--space-sm);
+  padding-block: var(--space-md);
+  border-bottom: 1px solid var(--border);
+}
+.choice-row:last-child { border-bottom: 0; }
+.choice-actions { display: flex; }
+.choice-actions--roles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-xs);
+}
+.choice-actions .prks-btn {
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: var(--space-xs);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+}
+.choice-actions .prks-btn:hover { background: var(--hover-overlay); }
+@container picker-choices (max-width: 27rem) {
+  .choice-actions--roles .prks-btn {
+    flex-direction: column;
+    gap: var(--space-xs);
+    font-size: var(--text-xs);
+    padding-block: var(--space-xs);
+  }
+}
+@container picker-choices (max-width: 16rem) {
+  .choice-actions--roles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .choice-row > p { max-height: 8em; overflow: auto; }
 </style>
