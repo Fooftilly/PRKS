@@ -216,16 +216,26 @@ archive="$(docker exec "$container" sh -c 'ls /tmp/prks-backup/*.prks-backup')"
 make_tag "$epoch" "dropped-by-restore"
 [[ "$(tag_names)" == '["dropped-by-restore","kept-by-backup"]' ]]
 "${admin_root[@]}" restore --root /data --library "$library" --archive "$archive" --owner owner
-for attempt in $(seq 1 30); do
-  # A restore gives the Library a new epoch; sign in again, as a client would.
-  sign_in || true
-  names="$(tag_names 2>/dev/null)" && [[ "$names" == '["kept-by-backup"]' ]] && break
-  if [[ "$attempt" -eq 30 ]]; then
+# A restore gives the Library a new epoch; sign in again, as a client would.
+# The jar keeps the session from before the restore, so a tag read counts only
+# after a sign-in that succeeded.
+await_restored_tags() {
+  local attempt names="" signed_in=0
+  for attempt in $(seq 1 30); do
+    if sign_in; then
+      signed_in=1
+      names="$(tag_names 2>/dev/null)" && [[ "$names" == '["kept-by-backup"]' ]] && return 0
+    fi
+    sleep 1
+  done
+  if [[ "$signed_in" -eq 0 ]]; then
+    echo "::error::After restore the owner could not sign in."
+  else
     echo "::error::After restore the Tags are ${names:-unreadable}, not the backed-up set."
-    exit 1
   fi
-  sleep 1
-done
+  return 1
+}
+await_restored_tags
 echo "Backup and restore round trip: PASS"
 
 echo "Production Docker startup, works API, byte-matched JS bundles and service worker: PASS"
