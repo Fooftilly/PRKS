@@ -14,6 +14,7 @@ import { repaintDraft, type ProcessingQueueOption } from './queue'
 const props = defineProps<{
   item: ProcessingItem
   folders: ProcessingQueueOption[]
+  recentFolder?: string
   docTypes: ProcessingQueueOption[]
   selected: boolean
   busy: boolean
@@ -28,6 +29,7 @@ const emit = defineEmits<{
   remove: []
   select: [on: boolean]
   dirty: [on: boolean]
+  folderPicked: [id: string]
 }>()
 
 /** A viewer the page mounted: the PRKS PDF viewer in read-only preview mode. */
@@ -130,6 +132,19 @@ const size = computed(() => {
 
 const uploaded = computed(() => formatters().date(parseServerInstant(props.item.created_at)) || props.item.created_at)
 
+const folderQuery = ref('')
+const matches = computed(() => {
+  const query = folderQuery.value.trim().toLowerCase()
+  return query ? props.folders.filter((choice) => choice.label.toLowerCase().includes(query)) : []
+})
+const lastFolder = computed(() => props.folders.find((choice) => choice.value === props.recentFolder))
+
+function chooseFolder(id: string): void {
+  draft.target_folder_id = id
+  folderQuery.value = ''
+  if (id) emit('folderPicked', id)
+}
+
 const folderChoices = computed(() => {
   const id = draft.target_folder_id
   if (!id || props.folders.some((one) => one.value === id)) return props.folders
@@ -141,6 +156,15 @@ const docTypeChoices = computed(() => {
   if (!value || props.docTypes.some((one) => one.value === value)) return props.docTypes
   return [...props.docTypes, { value, label: value }]
 })
+
+const quickTypes = computed(() => props.docTypes.filter((choice) =>
+  ['article', 'book'].includes(choice.value),
+))
+
+const isQuickType = computed(() => quickTypes.value.some((choice) => choice.value === draft.doc_type))
+const otherTypes = computed(() => docTypeChoices.value.filter((choice) =>
+  !quickTypes.value.some((quick) => quick.value === choice.value),
+))
 
 /** A lookup fills only the fields this card shows; the Work editor takes the rest after import. */
 const LOOKUP_ACCEPTS: readonly LookupField[] = ['title', 'author_text', 'year', 'doc_type', 'doi', 'isbn']
@@ -190,16 +214,51 @@ watch(draft, () => {
         <input :id="`${domId}-year`" v-model="draft.year" type="text" inputmode="numeric" :disabled="importing" data-field="year" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
       </PrksField>
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('processing.card.type')" :for-id="`${domId}-type`">
-        <select :id="`${domId}-type`" v-model="draft.doc_type" :disabled="importing" data-field="doc_type" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
-          <option value="">{{ t('processing.card.notSet') }}</option>
-          <option v-for="option in docTypeChoices" :key="option.value" :value="option.value">{{ option.label }}</option>
-        </select>
+        <div class="processing-types" role="group" :aria-labelledby="labelledBy">
+          <PrksButton
+            v-for="choice in quickTypes" :key="choice.value"
+            :data-quick-type="choice.value"
+            :aria-pressed="choice.value === draft.doc_type"
+            :disabled="importing"
+            :variant="choice.value === draft.doc_type ? 'primary' : 'secondary'"
+            size="sm"
+            @click="draft.doc_type = choice.value"
+          >{{ choice.label }}</PrksButton>
+          <select
+            :id="`${domId}-type`" data-field="doc_type"
+            :value="isQuickType ? '__more' : draft.doc_type"
+            :disabled="importing" :aria-labelledby="labelledBy" :aria-describedby="describedBy"
+            @change="draft.doc_type = ($event.target as HTMLSelectElement).value"
+          >
+            <option v-if="isQuickType" value="__more" disabled>{{ t('processing.card.moreTypes') }}</option>
+            <option value="">{{ t('processing.card.notSet') }}</option>
+            <option v-for="option in otherTypes" :key="option.value" :value="option.value">{{ option.label }}</option>
+          </select>
+        </div>
       </PrksField>
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('processing.card.folder')" :for-id="`${domId}-folder`">
-        <select :id="`${domId}-folder`" v-model="draft.target_folder_id" :disabled="importing" data-field="target_folder_id" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
+        <select :id="`${domId}-folder`" :value="draft.target_folder_id" @change="chooseFolder(($event.target as HTMLSelectElement).value)" :disabled="importing" data-field="target_folder_id" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
           <option value="">{{ t('processing.card.noFolder') }}</option>
           <option v-for="option in folderChoices" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
+        <input
+          v-if="folders.length > 6"
+          v-model="folderQuery" type="search" autocomplete="off" data-processing-folder-query
+          :placeholder="t('processing.card.findFolder')" :aria-label="t('processing.card.findFolder')"
+          :disabled="importing" @keydown.enter.prevent
+        >
+        <div v-if="folders.length > 6 && folderQuery.trim()" class="processing-folder-matches">
+          <PrksButton
+            v-for="choice in matches" :key="choice.value" size="sm" variant="ghost" :disabled="importing"
+            @click="chooseFolder(choice.value)"
+          >{{ choice.label }}</PrksButton>
+          <span v-if="!matches.length" role="status" class="meta-row">{{ t('common.noResults') }}</span>
+        </div>
+        <PrksButton
+          v-else-if="lastFolder && lastFolder.value !== draft.target_folder_id"
+          size="sm" variant="ghost" icon="folder" :disabled="importing" class="processing-recent-folder"
+          @click="chooseFolder(lastFolder.value)"
+        >{{ t('processing.card.reuseFolder', { name: lastFolder.label }) }}</PrksButton>
       </PrksField>
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.doi')" :for-id="`${domId}-doi`">
         <input :id="`${domId}-doi`" v-model="draft.doi" type="text" autocomplete="off" :disabled="importing" data-field="doi" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
@@ -263,10 +322,38 @@ watch(draft, () => {
 @container review-card (min-width: 270px) {
   .prks-processing-card__core { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
   .prks-processing-card__core > * { grid-column: 1 / -1; }
-  .prks-processing-card__core > .prks-field:has([data-field="author_text"]),
-  .prks-processing-card__core > .prks-field:has([data-field="doc_type"]) { grid-column: 1; }
-  .prks-processing-card__core > .prks-field:has([data-field="year"]),
-  .prks-processing-card__core > .prks-field:has([data-field="target_folder_id"]) { grid-column: 2; }
+  .prks-processing-card__core > .prks-field:has([data-field="author_text"]) { grid-column: 1; }
+  .prks-processing-card__core > .prks-field:has([data-field="year"]) { grid-column: 2; }
+}
+
+.prks-processing-card__core .processing-types select {
+  flex: 1 1 6rem;
+  min-width: 0;
+  width: auto;
+}
+.processing-types {
+  display: flex;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+}
+[data-processing-folder-query] { margin-top: var(--space-xs); }
+.processing-folder-matches {
+  max-height: 12rem;
+  overflow: auto;
+  padding: var(--space-xs);
+  display: grid;
+}
+.processing-folder-matches .prks-btn, .processing-recent-folder, .processing-types .prks-btn {
+  justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  min-width: 0;
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+  .prks-processing-card :is(.prks-btn, select, input[type="search"]) { min-height: 44px; }
+
 }
 
 .prks-processing-card__header {

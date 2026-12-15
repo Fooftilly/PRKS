@@ -1670,14 +1670,17 @@ export interface MessageParams {
   'positions.index.title': never
   'positions.index.unavailable': never
   'processing.card.author': never
+  'processing.card.findFolder': never
   'processing.card.folder': never
   'processing.card.hidePreview': never
   'processing.card.meta': { date: string | number; size: string | number }
+  'processing.card.moreTypes': never
   'processing.card.noFolder': never
   'processing.card.notSet': never
   'processing.card.preview': never
   'processing.card.previewFailed': never
   'processing.card.previewOf': { file: string | number }
+  'processing.card.reuseFolder': { name: string | number }
   'processing.card.saveDraft': never
   'processing.card.saved': never
   'processing.card.saving': never
