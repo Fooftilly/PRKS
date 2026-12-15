@@ -17,12 +17,16 @@ and the embedded worker runs the jobs the seed queued.
 
 from __future__ import annotations
 
+import base64
+import json
 import os
 import threading
 from contextlib import contextmanager
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Any, Optional
+
+from tests.software_authenticator import SoftwareAuthenticator
 
 
 AUTH_MODE = "loopback-owner"
@@ -31,8 +35,11 @@ OWNER_LOGIN = "owner"
 OWNER_DISPLAY_NAME = "E2E Owner"
 LIBRARY_NAME = "E2E Library"
 # Every E2E account's password. Loopback-owner never signs in; session-mode
-# tests sign in through POST /api/login with it.
+# tests sign in with it and the account's passkey (:func:`sign_in`).
 PASSWORD = "e2e account passphrase"
+# A session-mode server is opened at http://localhost: browsers refuse an IP
+# address as a WebAuthn relying party.
+SESSION_HOST = "localhost"
 
 _hash_lock = threading.Lock()
 _owner_hash: Optional[str] = None
@@ -54,6 +61,8 @@ class E2ELibrary:
     auth: str = AUTH_MODE
     # Login name -> user id: the owner and every member added with it.
     accounts: Mapping[str, str] = field(default_factory=dict)
+    # Login name -> the passkey of that account (session mode only).
+    passkeys: Mapping[str, SoftwareAuthenticator] = field(default_factory=dict, compare=False, repr=False)
 
     def server_env(self) -> dict[str, str]:
         """Environment for ``prks_app.py --testing`` on this database.
@@ -202,6 +211,10 @@ def provision_library(
             accounts = {OWNER_LOGIN: result.user_id}
             for login in members:
                 accounts[login] = _add_member(db, result.library_id, login)
+            passkeys = (
+                {login: _add_passkey(db, user_id) for login, user_id in accounts.items()}
+                if auth == SESSION_MODE else {}
+            )
         finally:
             db.close()
     except BaseException:
@@ -215,6 +228,7 @@ def provision_library(
         library_id=result.library_id,
         auth=auth,
         accounts=accounts,
+        passkeys=passkeys,
     )
 
 
@@ -274,3 +288,70 @@ def _add_member(db, library_id: str, login: str) -> str:
 
     db.command(add)
     return user_id
+
+
+def _add_passkey(db, user_id: str) -> SoftwareAuthenticator:
+    from tests.pg.harness import instance_scope
+
+    authenticator = SoftwareAuthenticator(f"http://{SESSION_HOST}", user_handle=user_id.encode("ascii"))
+
+    def add(tx) -> None:
+        instance_scope(tx)
+        tx.execute(
+            "INSERT INTO prks.passkeys (user_id, credential_id, public_key, name) VALUES (%s, %s, %s, 'E2E')",
+            (user_id, authenticator.credential_id, authenticator.cose_key),
+        )
+
+    db.command(add)
+    return authenticator
+
+
+def sign_in(request, origin: str, library: E2ELibrary, login: str, password: str = PASSWORD):
+    """Both sign-in steps through a Playwright ``APIRequestContext``: the password, then the account's passkey.
+
+    Returns the last answer: the password step's when it did not ask for the
+    passkey.
+    """
+    headers = {"Content-Type": "application/json", "Origin": origin}
+    first = request.post(origin + "/api/login", data=json.dumps({"login": login, "password": password}),
+                         headers=headers)
+    if first.status != 200 or first.json().get("signed_in") is not False:
+        return first
+    credential = library.passkeys[login].get(first.json()["passkey"], origin=origin)
+    return request.post(origin + "/api/login/passkey", data=json.dumps({"credential": credential}),
+                        headers=headers)
+
+
+def add_virtual_authenticator(page, *credentials: SoftwareAuthenticator | dict[str, Any]) -> dict[str, Any]:
+    """A Chromium virtual platform authenticator for ``page``, holding ``credentials``.
+
+    The authenticator verifies the user and answers without a prompt. A
+    credential is a :class:`SoftwareAuthenticator`, or a CDP credential that
+    :func:`virtual_credentials` read from another page. A software credential
+    gets the next signature counter of its Python copy, so the browser must be
+    the only one to use it afterwards. Returns the CDP session and
+    authenticator id for :func:`virtual_credentials`.
+    """
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("WebAuthn.enable", {"enableUI": False})
+    authenticator_id = cdp.send("WebAuthn.addVirtualAuthenticator", {"options": {
+        "protocol": "ctap2", "transport": "internal", "hasResidentKey": True,
+        "hasUserVerification": True, "isUserVerified": True, "automaticPresenceSimulation": True,
+    }})["authenticatorId"]
+    for credential in credentials:
+        if isinstance(credential, SoftwareAuthenticator):
+            credential = {
+                "credentialId": base64.b64encode(credential.credential_id).decode("ascii"),
+                "isResidentCredential": False,
+                "rpId": SESSION_HOST,
+                "privateKey": credential.private_key_pkcs8,
+                "signCount": credential.counter + 1,
+            }
+        cdp.send("WebAuthn.addCredential", {"authenticatorId": authenticator_id, "credential": credential})
+    return {"cdp": cdp, "authenticatorId": authenticator_id}
+
+
+def virtual_credentials(authenticator: dict[str, Any]) -> list[dict[str, Any]]:
+    """The credentials a virtual authenticator holds now (CDP ``WebAuthn.getCredentials``)."""
+    return authenticator["cdp"].send(
+        "WebAuthn.getCredentials", {"authenticatorId": authenticator["authenticatorId"]})["credentials"]

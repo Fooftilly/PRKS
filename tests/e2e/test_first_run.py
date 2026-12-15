@@ -3,11 +3,13 @@
 The server starts on a migrated database with no instance, so it serves the
 setup page instead of the Library. The browser walks the three steps with a
 token issued as ``prks_app.py admin bootstrap issue-token`` would, lands in
-the empty Library signed in as the new owner, and then:
+the sign-in page with the owner's one-time code filled in. The owner adds a
+passkey with it (a Chromium virtual authenticator), signs in with the
+password and the passkey, and then:
 
 - a reload, a restart and a second tab never show setup again;
 - a new browser (no session) gets the sign-in dialog, not setup, and the
-  owner signs in there with the password chosen during setup.
+  owner signs in there with the password and the same passkey.
 
 The 409 for a second setup request is covered without a browser in
 ``tests/pg/test_readiness.py``.
@@ -24,7 +26,7 @@ import os
 import unittest
 
 from tests.e2e.harness import AppServer, PageCollector, require_chromium
-from tests.e2e.postgres_identity import issue_setup_token
+from tests.e2e.postgres_identity import add_virtual_authenticator, issue_setup_token, virtual_credentials
 
 OWNER_LOGIN = "first-owner"
 OWNER_PASSWORD = "first run owner passphrase"
@@ -75,6 +77,14 @@ class FirstRunSetupTests(unittest.TestCase):
         self.assertEqual(page.locator("#prks-setup-heading").count(), 0)
         self.assertEqual(page.locator("#prks-sign-in").count(), 0)
 
+    def sign_in(self, page):
+        page.fill("#prks-sign-in-login", OWNER_LOGIN)
+        page.fill("#prks-sign-in-password", OWNER_PASSWORD)
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            page.click("#prks-sign-in button[type=submit]")
+        page.wait_for_selector(".prks-folder-library")
+        self.assertEqual(page.locator("#prks-sign-in").count(), 0)
+
     def test_setup_in_the_browser_then_restart_and_a_new_browser_sign_in(self):
         context = self.new_context()
         self.assertEqual(self.setup_state(context), "unconfigured")
@@ -82,6 +92,7 @@ class FirstRunSetupTests(unittest.TestCase):
         self.assertEqual(context.request.get(self.server.origin + "/api/works").status, 503)
 
         page = self.new_page(context)
+        authenticator = add_virtual_authenticator(page)
         page.goto(self.server.origin + "/", wait_until="domcontentloaded")
         heading = page.locator("#prks-setup-heading")
         heading.wait_for()
@@ -103,9 +114,19 @@ class FirstRunSetupTests(unittest.TestCase):
         page.get_by_role("heading", name="Review").wait_for()
         page.get_by_role("button", name="Finish setup").click()
 
-        # Setup signs the owner in and hands over to the Library.
-        page.wait_for_selector(".prks-folder-library", timeout=30000)
+        # Setup hands the owner's code to the sign-in page. The code adds the
+        # first passkey; the owner keeps the password chosen during setup.
+        page.locator("#prks-sign-in-code-form").wait_for(timeout=30000)
         self.assertEqual(self.setup_state(context), "ready")
+        self.assertTrue(page.input_value("#prks-sign-in-code"))
+        self.assertIsNone(page.evaluate("() => sessionStorage.getItem('prks-setup-code')"))
+        page.fill("#prks-sign-in-new-password", OWNER_PASSWORD)
+        page.fill("#prks-sign-in-new-again", OWNER_PASSWORD)
+        page.click("#prks-sign-in-code-form button[type=submit]")
+        page.locator("#prks-sign-in-recovery-code-list li").first.wait_for()
+        self.assertEqual(page.locator("#prks-sign-in-recovery-code-list li").count(), 10)
+        page.click("#prks-sign-in-recovery-codes-done")
+        self.sign_in(page)
         page.reload(wait_until="domcontentloaded")
         page.wait_for_selector(".prks-folder-library")
 
@@ -119,17 +140,15 @@ class FirstRunSetupTests(unittest.TestCase):
         self.open_library(self.new_page(context))
 
         # A new browser is a new device: it signs in, it never sees setup.
+        # The owner's passkey is synced to it, as a platform passkey would be.
+        passkey, = virtual_credentials(authenticator)
         other = self.new_context()
         page = self.new_page(other)
+        add_virtual_authenticator(page, passkey)
         page.goto(self.server.origin + "/", wait_until="domcontentloaded")
         page.wait_for_selector("#prks-sign-in")
         self.assertEqual(page.locator("#prks-setup-heading").count(), 0)
-        page.fill("#prks-sign-in-login", OWNER_LOGIN)
-        page.fill("#prks-sign-in-password", OWNER_PASSWORD)
-        with page.expect_navigation(wait_until="domcontentloaded"):
-            page.click("#prks-sign-in button[type=submit]")
-        page.wait_for_selector(".prks-folder-library")
-        self.assertEqual(page.locator("#prks-sign-in").count(), 0)
+        self.sign_in(page)
         self.open_library(self.new_page(other))
 
 
@@ -188,7 +207,7 @@ class ChooseFolderSetupTests(unittest.TestCase):
         page.get_by_role("button", name="Continue").click()
         page.get_by_role("heading", name="Review").wait_for()
         page.get_by_role("button", name="Finish setup").click()
-        page.wait_for_selector(".prks-folder-library", timeout=30000)
+        page.locator("#prks-sign-in-code-form").wait_for(timeout=30000)
 
         # Setup claimed the chosen folder, so it can no longer change.
         self.assertEqual(self.setup_status(context), {"state": "ready", "storage": "fixed"})

@@ -24,7 +24,6 @@ PG-C1).
   the restore never stores the restored Library's bytes (PR 3c).
 """
 
-import json
 import os
 import unittest
 
@@ -33,7 +32,7 @@ import psycopg
 from backend.storage.config import StorageConfig
 from tests.e2e.fixtures import seed_folders_library, seed_library
 from tests.e2e.harness import AppServer, PageCollector, require_chromium, wait_for_async
-from tests.e2e.postgres_identity import OWNER_LOGIN, PASSWORD
+from tests.e2e.postgres_identity import OWNER_LOGIN, sign_in
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -254,12 +253,9 @@ class LibraryEpochReviewSignOutTests(unittest.TestCase):
         self.work_id = self.server.ids["work_a"]
         self.context = _BROWSER.new_context(viewport={"width": 1400, "height": 900}, service_workers="block")
         self.addCleanup(self.context.close)
-        response = self.context.request.post(
-            self.server.origin + "/api/login",
-            data=json.dumps({"login": OWNER_LOGIN, "password": PASSWORD}),
-            headers={"Content-Type": "application/json", "Origin": self.server.origin},
-        )
+        response = sign_in(self.context.request, self.server.origin, self.server.library, OWNER_LOGIN)
         self.assertEqual(response.status, 200, response.text())
+        self.assertTrue(response.json()["signed_in"])
 
     open_page = LibraryEpochQueueTests.open_page
 
@@ -281,12 +277,9 @@ class LibraryEpochReviewSignOutTests(unittest.TestCase):
         other.close()
 
     def assert_kept_for_the_account(self):
-        response = self.context.request.post(
-            self.server.origin + "/api/login",
-            data=json.dumps({"login": OWNER_LOGIN, "password": PASSWORD}),
-            headers={"Content-Type": "application/json", "Origin": self.server.origin},
-        )
+        response = sign_in(self.context.request, self.server.origin, self.server.library, OWNER_LOGIN)
         self.assertEqual(response.status, 200, response.text())
+        self.assertTrue(response.json()["signed_in"])
         again = self.open_page()
         restored = again.evaluate("async () => (await prksSync.store.listRestored()).map((r) => r.payload.text)")
         self.assertEqual(restored, [TYPED], "nothing stored was removed")
@@ -484,12 +477,9 @@ class LibraryEpochPdfCacheTests(unittest.TestCase):
         self.pdf_path = self.server.ids["pdf_path"]
         self.context = _BROWSER.new_context(viewport={"width": 1400, "height": 900})
         self.addCleanup(self.context.close)
-        response = self.context.request.post(
-            self.server.origin + "/api/login",
-            data=json.dumps({"login": OWNER_LOGIN, "password": PASSWORD}),
-            headers={"Content-Type": "application/json", "Origin": self.server.origin},
-        )
+        response = sign_in(self.context.request, self.server.origin, self.server.library, OWNER_LOGIN)
         self.assertEqual(response.status, 200, response.text())
+        self.assertTrue(response.json()["signed_in"])
 
     def open_controlled_page(self):
         page = self.context.new_page()
