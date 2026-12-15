@@ -389,7 +389,7 @@ async function end(target: string | 'all'): Promise<void> {
         </div>
         <div v-if="shownCode?.userId === member.userId" class="prks-members__code" role="group"
           :aria-label="t('settings.members.codeLabel')">
-          <p>{{ t('settings.members.codeHint', { name: shownCode.name, time: when(shownCode.issued.expiresAt) }) }}</p>
+          <p>{{ t('settings.members.codeHint', { name: shownCode.name, time: when(shownCode.issued.expiresAt), action: t('signIn.useCode') }) }}</p>
           <code id="prks-member-code" class="prks-members__code-value" translate="no">{{ shownCode.issued.code }}</code>
           <PrksButton variant="ghost" @click="forgetCode">{{ t('settings.members.hideCode') }}</PrksButton>
         </div>

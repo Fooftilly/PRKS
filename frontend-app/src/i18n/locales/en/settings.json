@@ -388,7 +388,7 @@
     "confirmRemove": "Remove {{name}} from this Library? Their sessions here end now.",
     "confirmDisable": "Disable {{name}}? Every session and saved sign-in of the account ends now.",
     "codeLabel": "One-time code",
-    "codeHint": "Give this code to {{name}}. They choose their password with it on the sign-in page (Set a password with a code). It works once, until {{time}}. PRKS does not show it again.",
+    "codeHint": "Give this code to {{name}}. On the sign-in page they select “{{action}}”, enter the code and choose a password. An account without a passkey also adds its passkey there. The code works once, until {{time}}. PRKS does not show it again.",
     "hideCode": "Hide code",
     "roleChanged": "{{name}} is now {{role}}.",
     "removed": "{{name}} was removed.",

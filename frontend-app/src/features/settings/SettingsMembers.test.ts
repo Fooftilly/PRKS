@@ -97,7 +97,7 @@ describe('SettingsMembers', () => {
     await row(wrapper, 'alice').get('[data-prks-member-action="code"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('#prks-member-code').text()).toBe(CODE)
-    expect(wrapper.text()).toContain('Give this code to Alice (alice)')
+    expect(wrapper.text()).toContain('Give this code to Alice (alice). On the sign-in page they select “Set up with a code”')
     const posts = calls(handler, 'POST')
     expect(posts.map((call) => call.url)).toEqual(['/api/members/U-ED/setup-code'])
     expect((posts[0].headers as Record<string, string>)['PRKS-Request-Key']).toBeTruthy()

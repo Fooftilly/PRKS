@@ -2241,7 +2241,7 @@ export interface MessageParams {
   'settings.members.addHeading': never
   'settings.members.addHint': never
   'settings.members.cancel': never
-  'settings.members.codeHint': { name: string | number; time: string | number }
+  'settings.members.codeHint': { action: string | number; name: string | number; time: string | number }
   'settings.members.codeLabel': never
   'settings.members.codeNotShown': { name: string | number }
   'settings.members.confirmDisable': { name: string | number }
