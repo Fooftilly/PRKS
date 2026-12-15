@@ -931,6 +931,36 @@ Promise.resolve()
         assertEq('folder hash', navCalls[0] && navCalls[0].hash, '#/folders/F-1');
 
         root.prksOpenCommandPalette();
+        root.prksCommandPaletteSetQuery('  THEODOR   Adorno ');
+        return new Promise(function (r) { setTimeout(r, 0); });
+    })
+    .then(async function () {
+        assertEq('exact person above a credit or note hit', ids()[0], 'open-person-P-1');
+        assert('the related work remains reachable', ids().includes('open-work-W-1'));
+        root.prksCommandPaletteHandleKey(keyEvent('ArrowDown'));
+        root.prksCommandPaletteSetQuery('adorno');
+        await new Promise(function (r) { setTimeout(r, 0); });
+        assertEq('partial name preserves normal order', ids()[0], 'open-work-W-1');
+        assertEq('a new query resets the keyboard choice', root.prksCommandPaletteGetActiveIndex(), 0);
+
+        root.prksCloseCommandPalette();
+        let finishConcepts;
+        root.fetchConcepts = function () { return new Promise(function (resolve) { finishConcepts = resolve; }); };
+        root.prksOpenCommandPalette();
+        root.prksCommandPaletteSetQuery('Aesthetics');
+        await new Promise(function (r) { setTimeout(r, 0); });
+        root.prksCommandPaletteHandleKey(keyEvent('ArrowDown'));
+        const chosen = ids()[root.prksCommandPaletteGetActiveIndex()];
+        finishConcepts([{ id: 'C-1', name: 'Aesthetics' }]);
+        await new Promise(function (r) { setTimeout(r, 0); });
+        assertEq('exact concept above a mention', ids()[0], 'open-concept-C-1');
+        assertEq('late exact hit preserves chosen option', ids()[root.prksCommandPaletteGetActiveIndex()], chosen);
+        root.prksCommandPaletteSetQuery('Retorika');
+        await new Promise(function (r) { setTimeout(r, 0); });
+        assertEq('exact work remains first', ids()[0], 'open-work-W-1');
+        root.prksCloseCommandPalette();
+        delete root.fetchConcepts;
+        root.prksOpenCommandPalette();
         root.prksCommandPaletteSetQuery('adorno');
         return new Promise(function (r) { setTimeout(r, 0); });
     })
