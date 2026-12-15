@@ -234,10 +234,11 @@
                 if (made.answer) body.passkey = made.answer;
                 if (onSend) onSend(made.answer ? made.answer.rawId : null);
                 return postJson(fetchImpl, SETUP_PATH, body).then(function (result) {
-                    // A lost or unreadable answer may follow a committed spend, whose
-                    // recovery codes were only in that answer: it is no refusal.
+                    // A lost, unreadable or server-error answer may follow a committed spend,
+                    // whose recovery codes were only in that answer: it is no refusal.
                     const lost = result.ok ? result.body.password_set !== true
-                        : result.error === 'unreachable' || (result.status >= 200 && result.status < 300);
+                        : result.error === 'unreachable' || result.status >= 500
+                            || (result.status >= 200 && result.status < 300);
                     if (lost) return { ok: false, error: 'result_lost', passkeyId: made.answer ? made.answer.rawId : null };
                     if (!result.ok) return result;
                     const codes = Array.isArray(result.body.recovery_codes) ? result.body.recovery_codes : null;

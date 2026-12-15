@@ -1220,6 +1220,9 @@ async function testSignIn() {
         'a 200 without password_set': () => Promise.resolve(json({ recovery_codes: ['AAAA'] }, 200)),
         'a connection lost after sending': () => Promise.reject(new TypeError('reset')),
         'a gateway 504': () => Promise.resolve(json({}, 504)),
+        'a proxy 500 without a body': () => Promise.resolve({ ok: false, status: 500, json: () => Promise.reject(new SyntaxError('html')) }),
+        'a server 500 with an error body': () => Promise.resolve(json({ error: 'internal_error' }, 500)),
+        'a server 503 with an error body': () => Promise.resolve(json({ error: 'unavailable' }, 503)),
     };
     for (const [name, answer] of Object.entries(finalAnswers)) {
         const lostFetch = (url) => url === '/api/account/setup/passkey'

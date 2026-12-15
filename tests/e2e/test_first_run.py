@@ -184,6 +184,33 @@ class FirstRunSetupTests(unittest.TestCase):
         self.assertIsNone(page.evaluate("() => sessionStorage.getItem('prks-setup-code')"))
         self.assertIsNone(page.evaluate("() => sessionStorage.getItem('prks-setup-lost')"))
 
+    def test_a_server_error_after_the_first_passkey_commits_keeps_the_lost_notice(self):
+        page = self.new_page(self.new_context())
+        add_virtual_authenticator(page)
+        page.goto(self.server.origin + "/", wait_until="domcontentloaded")
+        page.locator("#prks-setup-heading").wait_for()
+        self.finish_setup(page)
+        page.locator("#prks-sign-in-code-form").wait_for(timeout=30000)
+        handed = page.input_value("#prks-sign-in-code")
+        committed = []
+
+        def fail_after_commit(route):
+            committed.append(route.fetch().status)
+            route.fulfill(status=500, content_type="application/json", body='{"error": "internal_error"}')
+
+        page.route("**/api/account/setup", fail_after_commit)
+        page.fill("#prks-sign-in-new-password", OWNER_PASSWORD)
+        page.fill("#prks-sign-in-new-again", OWNER_PASSWORD)
+        page.click("#prks-sign-in-code-form button[type=submit]")
+        self.assert_lost_spend_notice(page)
+        self.assertEqual(committed, [200])
+        page.unroute("**/api/account/setup")
+        page.reload(wait_until="domcontentloaded")
+        self.assert_lost_spend_notice(page)
+        self.assertEqual(page.evaluate("() => sessionStorage.getItem('prks-setup-code')"), handed)
+        self.sign_in(page)
+        self.assertIsNone(page.evaluate("() => sessionStorage.getItem('prks-setup-lost')"))
+
     def assert_lost_spend_notice(self, page):
         notice = page.locator("#prks-sign-in-notice")
         notice.wait_for(state="visible")
