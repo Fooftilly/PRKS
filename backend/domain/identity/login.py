@@ -706,8 +706,11 @@ def _finish_attempt(
         recovery_code = ""
     try:
         pending = _take_pending(db, token)
-        if pending is None:
-            return LoginResult(LoginOutcome.SIGN_IN_EXPIRED), None
+    except DatabaseError:
+        return LoginResult(LoginOutcome.UNAVAILABLE), None
+    if pending is None:
+        return LoginResult(LoginOutcome.SIGN_IN_EXPIRED), None
+    try:
         return db.command(functools.partial(
             _finish, pending=pending, rp=rp, answer=passkey_answer, recovery_code=recovery_code,
             library_id=library_id, lifetime=lifetime,

@@ -258,7 +258,7 @@ class HttpAuthTestCase(IdentityTestCase):
         first = self.sign_in_password(login, password, **kwargs)
         if first.status != 200 or (first.body or {}).get("signed_in") is not False:
             return first
-        return self.finish_with_passkey(first, **kwargs)
+        return self.answer_passkey(first, **kwargs)
 
     @staticmethod
     def set_cookies(answer: Response) -> dict[str, dict[str, str]]:
@@ -284,8 +284,8 @@ class HttpAuthTestCase(IdentityTestCase):
                 return {name: parsed["value"]}
         raise AssertionError("no waiting sign-in cookie")
 
-    def finish_with_passkey(self, first: Response, *, cookies: Optional[dict[str, str]] = None,
-                            answer: Optional[dict[str, Any]] = None, **kwargs: Any) -> Response:
+    def answer_passkey(self, first: Response, *, cookies: Optional[dict[str, str]] = None,
+                       answer: Optional[dict[str, Any]] = None, **kwargs: Any) -> Response:
         options = first.body["passkey"]
         ids = [entry["id"] for entry in options["allowCredentials"]]
         origin = kwargs.get("origin", _SENTINEL)

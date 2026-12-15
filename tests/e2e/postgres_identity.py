@@ -24,9 +24,11 @@ import threading
 from contextlib import contextmanager
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
-from tests.software_authenticator import SoftwareAuthenticator
+# The planner imports this module without the runtime dependencies.
+if TYPE_CHECKING:
+    from tests.software_authenticator import SoftwareAuthenticator
 
 
 AUTH_MODE = "loopback-owner"
@@ -292,6 +294,7 @@ def _add_member(db, library_id: str, login: str) -> str:
 
 def _add_passkey(db, user_id: str) -> SoftwareAuthenticator:
     from tests.pg.harness import instance_scope
+    from tests.software_authenticator import SoftwareAuthenticator
 
     authenticator = SoftwareAuthenticator(f"http://{SESSION_HOST}", user_handle=user_id.encode("ascii"))
 
@@ -306,7 +309,7 @@ def _add_passkey(db, user_id: str) -> SoftwareAuthenticator:
     return authenticator
 
 
-def sign_in(request, origin: str, library: E2ELibrary, login: str, password: str = PASSWORD):
+def sign_in(request, origin: str, library: Optional[E2ELibrary], login: str, password: str = PASSWORD):
     """Both sign-in steps through a Playwright ``APIRequestContext``: the password, then the account's passkey.
 
     Returns the last answer: the password step's when it did not ask for the
@@ -317,6 +320,7 @@ def sign_in(request, origin: str, library: E2ELibrary, login: str, password: str
                          headers=headers)
     if first.status != 200 or first.json().get("signed_in") is not False:
         return first
+    assert library is not None, "the server has no provisioned Library"
     credential = library.passkeys[login].get(first.json()["passkey"], origin=origin)
     return request.post(origin + "/api/login/passkey", data=json.dumps({"credential": credential}),
                         headers=headers)
@@ -332,6 +336,8 @@ def add_virtual_authenticator(page, *credentials: SoftwareAuthenticator | dict[s
     the only one to use it afterwards. Returns the CDP session and
     authenticator id for :func:`virtual_credentials`.
     """
+    from tests.software_authenticator import SoftwareAuthenticator
+
     cdp = page.context.new_cdp_session(page)
     cdp.send("WebAuthn.enable", {"enableUI": False})
     authenticator_id = cdp.send("WebAuthn.addVirtualAuthenticator", {"options": {

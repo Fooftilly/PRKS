@@ -41,6 +41,10 @@ from fido2.webauthn import (
     AttestationConveyancePreference,
     AttestedCredentialData,
     AuthenticationResponse,
+    PublicKeyCredentialDescriptor,
+    PublicKeyCredentialRpEntity,
+    PublicKeyCredentialType,
+    PublicKeyCredentialUserEntity,
     ResidentKeyRequirement,
     UserVerificationRequirement,
 )
@@ -98,7 +102,7 @@ def new_challenge() -> bytes:
 
 def _server(rp: RelyingParty) -> Fido2Server:
     return Fido2Server(
-        {"id": rp.rp_id, "name": RP_NAME},
+        PublicKeyCredentialRpEntity(name=RP_NAME, id=rp.rp_id),
         attestation=AttestationConveyancePreference.NONE,
         verify_origin=rp.accepts_origin,
         verify_top_origin=reject_cross_origin,
@@ -127,13 +131,13 @@ def registration_options(
 ) -> dict[str, Any]:
     """``PublicKeyCredentialCreationOptions`` as JSON, for ``navigator.credentials.create``."""
     options, _ = _server(rp).register_begin(
-        {"id": user_handle(user_id), "name": login, "displayName": display_name},
-        credentials=[{"type": "public-key", "id": credential_id} for credential_id in existing],
+        PublicKeyCredentialUserEntity(name=login, id=user_handle(user_id), display_name=display_name),
+        credentials=_descriptors(existing),
         user_verification=UserVerificationRequirement.REQUIRED,
         resident_key_requirement=ResidentKeyRequirement.PREFERRED,
         challenge=challenge,
     )
-    return dict(options)["publicKey"]
+    return dict(options.public_key)
 
 
 def verify_registration(rp: RelyingParty, challenge: bytes, response: object) -> NewPasskey:
@@ -153,16 +157,28 @@ def verify_registration(rp: RelyingParty, challenge: bytes, response: object) ->
 def assertion_options(rp: RelyingParty, *, challenge: bytes, credential_ids: Sequence[bytes]) -> dict[str, Any]:
     """``PublicKeyCredentialRequestOptions`` as JSON, for ``navigator.credentials.get``."""
     options, _ = _server(rp).authenticate_begin(
-        [{"type": "public-key", "id": credential_id} for credential_id in credential_ids],
+        _descriptors(credential_ids),
         user_verification=UserVerificationRequirement.REQUIRED,
         challenge=challenge,
     )
-    return dict(options)["publicKey"]
+    return dict(options.public_key)
+
+
+def _descriptors(credential_ids: Sequence[bytes]) -> list[PublicKeyCredentialDescriptor]:
+    return [PublicKeyCredentialDescriptor(type=PublicKeyCredentialType.PUBLIC_KEY, id=credential_id)
+            for credential_id in credential_ids]
+
+
+def _cose_map(encoded: bytes) -> Mapping[int, Any]:
+    decoded = cbor.decode(encoded)
+    if not isinstance(decoded, Mapping):
+        raise PasskeyRefused("stored key is not a COSE map")
+    return decoded
 
 
 def _attested(passkey: StoredPasskey) -> AttestedCredentialData:
     return AttestedCredentialData.create(
-        Aaguid.NONE, passkey.credential_id, CoseKey.parse(cbor.decode(passkey.public_key))
+        Aaguid.NONE, passkey.credential_id, CoseKey.parse(_cose_map(passkey.public_key))
     )
 
 

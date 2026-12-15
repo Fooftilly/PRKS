@@ -872,7 +872,9 @@ class BrowserScopeTests(unittest.TestCase):
         page.locator("#prks-sign-in-back").click()
 
         # The right password asks for the passkey, which the browser's authenticator gives.
-        add_virtual_authenticator(page, self.server.library.passkeys[OWNER_LOGIN])
+        library = self.server.library
+        assert library is not None
+        add_virtual_authenticator(page, library.passkeys[OWNER_LOGIN])
         page.fill("#prks-sign-in-login", OWNER_LOGIN)
         page.fill("#prks-sign-in-password", PASSWORD)
         with page.expect_navigation(wait_until="domcontentloaded"):
