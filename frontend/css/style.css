@@ -13330,6 +13330,18 @@ a.prks-project-link__title:focus-visible {
 
 .research-graph__toolbar {
     margin-bottom: 0;
+    gap: var(--space-xs);
+}
+
+.research-graph__toolbar .prks-btn[aria-expanded="true"] {
+    background: var(--surface-selected);
+    border-color: var(--accent);
+}
+
+.research-graph__toolbar .prks-filter-toggle {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    padding-inline: var(--space-xs);
 }
 
 .research-graph__find-label {
@@ -13341,7 +13353,7 @@ a.prks-project-link__title:focus-visible {
 }
 
 .research-graph__toolbar .prks-input {
-    min-width: 12rem;
+    min-width: min(12rem, 100%);
     flex: 1 1 12rem;
 }
 

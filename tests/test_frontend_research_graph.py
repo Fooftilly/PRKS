@@ -194,7 +194,7 @@ class FrontendResearchGraphTests(unittest.TestCase):
         self.assertIn("graph-dim", graph)
         self.assertIn("nodeDimensionsIncludeLabels: true", graph)
         vue = _read(_GRAPH_VUE)
-        self.assertIn('data-prks-role="graph-fit">Fit', vue)
+        self.assertIn('compact-label="Fit" data-prks-role="graph-fit"', vue)
         self.assertIn("function legendIcon", vue)
         self.assertIn("legendIcon('network'", vue)
         self.assertIn("prksLucideSvgDataUri", graph)
@@ -219,12 +219,12 @@ class FrontendResearchGraphTests(unittest.TestCase):
         vue = _read(_GRAPH_VUE)
         # Permanent primary toolbar lives in the Vue shell: Find, Fit, Reset, Filters, Legend.
         self.assertIn('data-prks-role="graph-find"', vue)
-        self.assertIn('data-prks-role="graph-fit">Fit', vue)
-        self.assertIn('data-prks-role="graph-reset">Reset layout', vue)
+        self.assertIn('compact-label="Fit" data-prks-role="graph-fit"', vue)
+        self.assertIn('compact-label="Reset layout" data-prks-role="graph-reset"', vue)
         self.assertIn('data-prks-role="graph-filters-toggle"', vue)
         self.assertIn('data-prks-role="graph-legend-toggle"', vue)
-        self.assertIn(">Filters</PrksDisclosureButton>", vue)
-        self.assertIn(">Legend</PrksDisclosureButton>", vue)
+        self.assertIn(">Filters</span>", vue)
+        self.assertIn(">Legend</span>", vue)
         # Filters/legend are real disclosure buttons, not a floating popover.
         # Vue starts collapsed; classic graph JS mutates the live aria-expanded.
         self.assertIn(':expanded="false"', vue)
