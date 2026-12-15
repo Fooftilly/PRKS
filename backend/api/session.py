@@ -576,49 +576,46 @@ def _finish_sign_in(auth: WebAuth, request: HttpRequest, *, recovery: bool) -> U
     if not isinstance(data, dict):
         return _error(400, "invalid_request", (cleared,))
     presented = _read_cookie(auth, request, SIGN_IN_COOKIE)
+    earlier = _read_cookie(auth, request, SESSION_COOKIE)
     if recovery:
         code = data.get("code")
         if not isinstance(code, str):
             return _error(400, "invalid_request", (cleared,))
         result = login_module.finish(auth.db, presented, recovery_code=code, library_id=auth.library_id,
-                                     lifetime=auth.settings.lifetime)
+                                     lifetime=auth.settings.lifetime, earlier_session=earlier)
     else:
         result = login_module.finish(auth.db, presented, rp=relying_party(request, auth),
                                      passkey_answer=data.get("credential"), library_id=auth.library_id,
-                                     lifetime=auth.settings.lifetime)
-    return _finished(auth, request, result, cleared)
+                                     lifetime=auth.settings.lifetime, earlier_session=earlier)
+    return _signed_in(auth, request, result, cleared)
 
 
-def _finished(auth: WebAuth, request: HttpRequest, result: LoginResult, cleared: tuple[str, str]) -> Reply:
-    if result.outcome is not LoginOutcome.SUCCEEDED or result.session is None or result.device_token is None:
+def _signed_in(auth: WebAuth, request: HttpRequest, result: LoginResult, cleared: tuple[str, str]) -> Reply:
+    """Answer the second step. A success needs no more database work: the sign-in transaction read the view."""
+    session, view = result.session, result.view
+    if result.outcome is not LoginOutcome.SUCCEEDED or session is None or result.device_token is None or view is None:
         return _error(result.http_status, result.public_reason, (cleared,))
-    reply = _signed_in(auth, request, result.session.token.reveal(), result.device_token.reveal())
-    body = dict(reply.body)
-    if result.recovery_codes_left is not None and reply.status == 200:
+    body: dict[str, Any] = {
+        "signed_in": True,
+        "session": {
+            "auth_mode": auth.mode.value,
+            "instance_id": auth.instance_id,
+            "user": {"id": session.user_id, "display_name": view.display_name},
+            "library": {
+                "id": session.library_id,
+                "name": view.library_name,
+                "role": view.role,
+                "epoch": view.epoch,
+                "content": auth.library_content,
+            },
+            "expires_at": session.expires_at.astimezone(timezone.utc).isoformat(),
+        },
+    }
+    if result.recovery_codes_left is not None:
         body["recovery_codes_left"] = result.recovery_codes_left
-    return Reply(reply.status, body, (cleared, *reply.headers))
-
-
-def _signed_in(auth: WebAuth, request: HttpRequest, token: str, device_token: str) -> Reply:
-    """Answer a successful login: replace the browser's earlier session and set both cookies."""
-    headers = [_device_cookie(auth, request, device_token)]
-    try:
-        session = sessions.resolve_session(auth.db, token, lifetime=auth.settings.lifetime, library_id=auth.library_id)
-        if session is None:
-            # Signed out or removed in the meantime, or a Library this process
-            # does not serve; the browser's earlier session is left as it was.
-            sessions.revoke_session(auth.db, token)
-            return _error(401, "invalid_credentials", tuple(headers))
-        previous = _read_cookie(auth, request, SESSION_COOKIE)
-        if previous is not None and previous != token:
-            sessions.revoke_session(auth.db, previous)  # the browser's earlier session, if any
-        body, epoch = _session_payload(auth, session)
-    except AccessRefused:
-        return _error(401, "invalid_credentials", tuple(headers))
-    except DatabaseError:
-        return Reply(503, {"error": "unavailable"}, tuple(headers))
-    headers += [session_cookie(auth.settings, request, token), (EPOCH_HEADER, str(epoch))]
-    return Reply(200, {"signed_in": True, "session": body}, tuple(headers))
+    headers = (cleared, _device_cookie(auth, request, result.device_token.reveal()),
+               session_cookie(auth.settings, request, session.token.reveal()), (EPOCH_HEADER, str(view.epoch)))
+    return Reply(200, body, headers)
 
 
 def _logout(auth: WebAuth, request: HttpRequest) -> Reply:

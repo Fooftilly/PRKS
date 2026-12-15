@@ -295,6 +295,25 @@ def revoke_session(
     return db.command(run)
 
 
+def lock_presented_session(tx: Transaction, cookie: object) -> Optional[uuid.UUID]:
+    """The id of the unrevoked session a cookie value names, locked for :func:`revoke_session_id`."""
+    token = SessionToken.parse(cookie)
+    if token is None:
+        return None
+    with enter_instance_scope(tx, InstanceScope.SESSION):
+        row = tx.execute(
+            "SELECT id FROM prks.sessions WHERE token_sha256 = %s AND revoked_at IS NULL FOR NO KEY UPDATE",
+            (token.digest,),
+        ).fetchone()
+    return None if row is None else row["id"]
+
+
+def revoke_session_id(tx: Transaction, session_id: uuid.UUID) -> None:
+    """Revoke one session, inside the caller's transaction."""
+    with enter_instance_scope(tx, InstanceScope.SESSION):
+        tx.execute("UPDATE prks.sessions SET revoked_at = now() WHERE id = %s AND revoked_at IS NULL", (session_id,))
+
+
 def revoke_user_sessions(tx: Transaction, user_id: str) -> int:
     """Revoke every live session of ``user_id`` (a password change, a disabled account)."""
     with enter_instance_scope(tx, InstanceScope.SESSION):

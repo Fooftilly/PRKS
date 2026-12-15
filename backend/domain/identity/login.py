@@ -36,8 +36,10 @@
    assertion or spends a recovery code. Under the account's row lock the
    stored hash must still be the one the password matched. A success raises
    the passkey's signature counter, resets the key that gated the attempt,
-   replaces the presented device token and creates the session in one
-   transaction. A refused second step keeps the attempt counted.
+   replaces the presented device token, creates the session, revokes the
+   browser's earlier session and reads what the answer shows, all in one
+   transaction: a failure leaves the recovery code unspent. A refused second
+   step keeps the attempt counted.
 
 Results are stable codes (:class:`LoginOutcome`); :attr:`LoginResult.public_reason`
 maps the ones that must look alike to callers (an invalid stored hash looks
@@ -71,6 +73,8 @@ from backend.domain.identity.sessions import (
     NewSession,
     SessionLifetime,
     create_session,
+    lock_presented_session,
+    revoke_session_id,
 )
 
 # The prks_login_device cookie lives one year; its row is valid as long.
@@ -128,13 +132,24 @@ class PendingSignIn:
 
 
 @dataclass(frozen=True)
+class SignedInView:
+    """What the sign-in answer shows of the new session, read in the transaction that made it."""
+
+    display_name: str
+    library_name: str
+    role: str
+    epoch: int
+
+
+@dataclass(frozen=True)
 class LoginResult:
     """The outcome of one login attempt.
 
     ``pending`` is set only on ``PASSKEY_REQUIRED``. ``session`` and
     ``device_token`` are set only on ``SUCCEEDED``; the HTTP layer sets the
     token as the new ``prks_login_device`` cookie, since the old one no
-    longer works. ``recovery_codes_left`` is set after a recovery code.
+    longer works, and ``view`` is what the answer shows of the session.
+    ``recovery_codes_left`` is set after a recovery code.
     ``retry_after_seconds`` and ``throttled_kind`` are set only on ``THROTTLED``.
     """
 
@@ -145,6 +160,7 @@ class LoginResult:
     throttled_kind: Optional[str] = None
     pending: Optional[PendingSignIn] = None
     recovery_codes_left: Optional[int] = None
+    view: Optional[SignedInView] = None
 
     @property
     def public_reason(self) -> str:
@@ -638,10 +654,20 @@ def _second_factor(
     return None
 
 
+_VIEW_SQL = (
+    "SELECT u.display_name, l.name AS library_name, m.role, l.epoch FROM prks.library_memberships m"
+    " JOIN prks.libraries l ON l.id = m.library_id JOIN prks.users u ON u.id = m.user_id"
+    " WHERE m.library_id = %s AND m.user_id = %s"
+)
+
+
 def _finish(
     tx: Transaction, *, pending: _Pending, rp: Optional[RelyingParty], answer: object,
     recovery_code: Optional[str], library_id: Optional[str], lifetime: SessionLifetime,
+    earlier_session: object,
 ) -> LoginResult:
+    # Sessions lock before the user row, as in a password change. The browser's earlier session ends only on success.
+    earlier = lock_presented_session(tx, earlier_session)
     library = _library_of(tx, pending.user_id, library_id)
     current = tx.execute(
         "SELECT password_hash FROM prks.users WHERE id = %s AND disabled_at IS NULL FOR UPDATE",
@@ -661,7 +687,16 @@ def _finish(
         raise _DeviceGone()
     login_limiter.reset(tx, pending.gating_key)
     session = create_session(tx, user_id=pending.user_id, library_id=library, lifetime=lifetime)
-    return LoginResult(LoginOutcome.SUCCEEDED, session=session, device_token=token, recovery_codes_left=checked)
+    if earlier is not None:
+        revoke_session_id(tx, earlier)
+    # Read here, so a failure rolls back the spent recovery code with the session it would have made.
+    with enter_instance_scope(tx, InstanceScope.SESSION):
+        row = tx.execute(_VIEW_SQL, (library, pending.user_id)).fetchone()
+    if row is None:  # pragma: no cover - the membership and user rows are locked above
+        raise RuntimeError("signed-in view lost its rows")
+    view = SignedInView(row["display_name"], row["library_name"], row["role"], row["epoch"])
+    return LoginResult(LoginOutcome.SUCCEEDED, session=session, device_token=token, recovery_codes_left=checked,
+                       view=view)
 
 
 class _DeviceGone(Exception):
@@ -677,14 +712,18 @@ def finish(
     recovery_code: Optional[object] = None,
     library_id: Optional[str] = None,
     lifetime: SessionLifetime = DEFAULT_LIFETIME,
+    earlier_session: object = None,
 ) -> LoginResult:
     """The second step of a sign-in: a passkey answer (with ``rp``) or a recovery code.
+
+    ``earlier_session`` is this browser's session cookie: a success revokes it.
 
     The waiting sign-in ends at the first answer, right or wrong: a refused
     one starts again at the password, which the limiter counts. A right one
     commits what step 6 of the module notes describes, and a recovery code is spent.
     """
-    result, actor = _finish_attempt(db, sign_in_cookie, rp, passkey_answer, recovery_code, library_id, lifetime)
+    result, actor = _finish_attempt(db, sign_in_cookie, rp, passkey_answer, recovery_code, library_id, lifetime,
+                                    earlier_session)
     method = "recovery_code" if recovery_code is not None else "passkey"
     if result.outcome is LoginOutcome.SUCCEEDED:
         assert result.session is not None
@@ -698,6 +737,7 @@ def finish(
 def _finish_attempt(
     db: Database, sign_in_cookie: object, rp: Optional[RelyingParty], passkey_answer: object,
     recovery_code: Optional[object], library_id: Optional[str], lifetime: SessionLifetime,
+    earlier_session: object,
 ) -> tuple[LoginResult, Optional[str]]:
     token = SignInToken.parse(sign_in_cookie)
     if token is None:
@@ -713,7 +753,7 @@ def _finish_attempt(
     try:
         return db.command(functools.partial(
             _finish, pending=pending, rp=rp, answer=passkey_answer, recovery_code=recovery_code,
-            library_id=library_id, lifetime=lifetime,
+            library_id=library_id, lifetime=lifetime, earlier_session=earlier_session,
         )), pending.user_id
     except _DeviceGone:
         return LoginResult(LoginOutcome.DEVICE_REPLACED), pending.user_id

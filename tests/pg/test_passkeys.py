@@ -423,6 +423,35 @@ class PasskeyHttpTests(HttpAuthTestCase):
         self.assertEqual((done.status, done.body["recovery_codes_left"]), (200, 9), done.raw)
         self.assertIn("prks_session", done.cookies)
 
+    def test_a_failure_while_answering_keeps_the_recovery_code(self) -> None:
+        self.serve()
+        codes = self.db.command(lambda tx: login_module.recovery_codes.replace(tx, self.owner))
+        first = self.sign_in_password()
+        with mock.patch.object(login_module, "_VIEW_SQL", "SELECT 1 / 0"):
+            failed = self.call("POST", "/api/login/recovery", body={"code": codes[0]},
+                               cookies=self.sign_in_cookie(first))
+        self.assertEqual((failed.status, failed.body), (503, {"error": "unavailable"}), failed.raw)
+        self.assertNotIn("prks_session", failed.cookies)
+        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.sessions"), [{"n": 0}])
+        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.recovery_codes"), [{"n": 10}])
+        # The waiting sign-in stays used up; a fresh password step spends the same code.
+        again = self.call("POST", "/api/login/recovery", body={"code": codes[0]}, cookies=self.sign_in_cookie(first))
+        self.assertEqual((again.status, again.body), (401, {"error": "sign_in_expired"}))
+        done = self.call("POST", "/api/login/recovery", body={"code": codes[0]},
+                         cookies=self.sign_in_cookie(self.sign_in_password()))
+        self.assertEqual((done.status, done.body["recovery_codes_left"]), (200, 9), done.raw)
+        self.assertIn("prks_session", done.cookies)
+
+    def test_a_second_sign_in_ends_the_browsers_earlier_session(self) -> None:
+        self.serve()
+        first = self.answer_passkey(self.sign_in_password())
+        earlier = first.cookies["prks_session"]["value"]
+        second = self.answer_passkey(self.sign_in_password(), cookies={"prks_session": earlier})
+        self.assertEqual(second.status, 200, second.raw)
+        self.assertEqual(self.call("GET", "/api/session", cookies={"prks_session": earlier}).status, 401)
+        self.assertEqual(self.call("GET", "/api/session", cookies={
+            "prks_session": second.cookies["prks_session"]["value"]}).status, 200)
+
     def test_an_account_without_a_passkey_is_told_to_set_one_up(self) -> None:
         self.serve()
         self.user("Alice", library=self.lib, role="editor", passkey=False)
