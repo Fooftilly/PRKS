@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import re
+from typing import Any
 from unittest import mock
 
 import psycopg
@@ -35,6 +36,9 @@ class ResetPasswordTests(RootPairingTestCase):
         with psycopg.connect(self.harness.conninfo(self.name)) as conn:
             conn.execute("SELECT set_config('prks.scope', 'instance', true)")
             return fetch_one(conn.execute(query))  # type: ignore[arg-type]
+
+    def events(self, logs: Any) -> list[dict[str, Any]]:
+        return [json.loads(record.getMessage()) for record in logs.records]
 
     def run_cli(self, login: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
@@ -67,9 +71,15 @@ class ResetPasswordTests(RootPairingTestCase):
             for key in seeded:
                 conn.execute("INSERT INTO prks.login_attempts (key, attempts, window_start) VALUES (%s, 5, now())",
                              (key,))
-        code, out, err = self.run_cli("owner")
+        with self.assertLogs("prks.security", level="INFO") as logs:
+            code, out, err = self.run_cli("owner")
         self.assertEqual((code, err), (admin.EXIT_OK, ""))
         printed = self.printed_code(out)
+        (event,) = self.events(logs)
+        self.assertEqual({k: v for k, v in event.items() if k != "time"},
+                         {"event": "account.setup_code", "outcome": "success", "process": "admin",
+                          "reason": "operator", "target": user_id})
+        self.assertNotIn(printed, logs.records[0].getMessage())
         self.assertIn("Set a password with a code", out)
         self.assertEqual(self.sql("SELECT password_hash FROM prks.users")[0], before)
         self.assertEqual(self.sql("SELECT count(*) FROM prks.sessions WHERE revoked_at IS NULL")[0], 1)
@@ -116,8 +126,13 @@ class ResetPasswordTests(RootPairingTestCase):
         self.assertTrue(passwords.verify_password(self.sql("SELECT password_hash FROM prks.users")[0], NEW))
 
     def test_an_unknown_or_disabled_account_gets_no_code(self) -> None:
-        code, out, err = self.run_cli("nobody")
+        with self.assertLogs("prks.security", level="INFO") as logs:
+            code, out, err = self.run_cli("nobody")
         self.assertEqual((code, out, err), (admin.EXIT_REFUSED, "", "reset-password: No account has that login.\n"))
+        (event,) = self.events(logs)
+        self.assertEqual({k: v for k, v in event.items() if k != "time"},
+                         {"event": "account.setup_code", "outcome": "refused", "process": "admin",
+                          "reason": "not_found"})
         with psycopg.connect(self.harness.conninfo(self.name)) as conn:
             conn.execute("UPDATE prks.users SET disabled_at = now()")
         with self.assertLogs("prks.security", level="INFO") as logs:
