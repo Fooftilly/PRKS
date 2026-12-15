@@ -12296,7 +12296,7 @@ textarea[data-prks-autosize="1"] {
 .document-view--work .work-workspace:has(.work-notes-focus[data-writing="true"]) .work-pdf-pane {
     visibility: hidden;
 }
-.document-view--work .work-workspace:not(.work-workspace--notes-collapsed):has(.work-notes-focus[data-writing="true"]) .work-notes-pane {
+.document-view--work .work-workspace:not(.work-workspace--notes-collapsed):has(.work-notes-focus[data-writing="true"]) .work-notes-pane:not([data-notes-keyboard]) {
     position: absolute;
     inset: 0;
     z-index: 6;
