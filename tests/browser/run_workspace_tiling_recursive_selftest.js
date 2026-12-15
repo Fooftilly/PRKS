@@ -636,9 +636,11 @@ function run() {
     const dragSep = dragContainer.__children[1];
     assertEq('drag separator has aria-orientation vertical', dragSep.getAttribute('aria-orientation'), 'vertical');
 
-    dragSep.dispatch('pointerdown', { pointerType: 'mouse', button: 0, pointerId: 3, preventDefault: function () {} });
+    dragSep.__left = 500;
+    dragSep.dispatch('pointerdown', { pointerType: 'mouse', button: 0, pointerId: 3, clientX: 484, clientY: 0, preventDefault: function () {} });
     h.sandbox.document.dispatch('pointermove', { clientX: 700, preventDefault: function () {} }, true);
     const ratioAfterDrag = h.getSnap().secondaryTree.ratio;
+    assert('nested drag keeps the grab offset', Math.abs(ratioAfterDrag * 999 - 716) < 0.1, 'ratio=' + ratioAfterDrag);
     assert('nested drag updated that split ratio away from default 0.5', Math.abs(ratioAfterDrag - 0.5) > 0.05, 'ratio=' + ratioAfterDrag);
     assert('nested drag applied a percentage CSS var (not px)', true);
     h.sandbox.document.dispatch('pointerup', {}, true);
