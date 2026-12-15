@@ -128,6 +128,28 @@ describe('SettingsAccountPasskeys', () => {
     expect(wrapper.find('#prks-account-recovery-codes').exists()).toBe(false)
   })
 
+  it('shows no recovery codes that answer after Settings reopened', async () => {
+    let answer: (response: Response) => void = () => undefined
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/api/account/recovery-codes') && init?.method === 'POST') {
+        return new Promise<Response>((resolve) => { answer = resolve })
+      }
+      return new Response(JSON.stringify({ passkeys: [KEY_A], recovery_codes_left: 10, step_up_seconds_left: 300 }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-recovery-codes-new').trigger('click')
+    await wrapper.get('#prks-recovery-codes-confirm').trigger('click')
+    await flushPromises()
+    settingsOpenCount.value += 1
+    await flushPromises()
+    answer(new Response(JSON.stringify({ recovery_codes: CODES }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    await flushPromises()
+    expect(wrapper.find('#prks-account-recovery-codes').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('New recovery codes were made.')
+  })
+
   it('adds a passkey with the name and renames one without a step-up', async () => {
     const created = { id: 'n', rawId: 'n', type: 'public-key' }
     window.prksCreatePasskey = vi.fn(async () => created)

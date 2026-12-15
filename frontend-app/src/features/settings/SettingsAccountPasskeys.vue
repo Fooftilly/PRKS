@@ -72,15 +72,22 @@ function when(value: string | null): string {
   return value ? formatters().dateTime(value) || value : t('settings.passkeys.neverUsed')
 }
 
-async function act(key: string, run: () => Promise<string>): Promise<void> {
+/**
+ * Run one action. An answer that arrives after Settings reopened shows
+ * nothing, so a reopening still hides the recovery codes.
+ */
+async function act(key: string, run: (current: () => boolean) => Promise<string>): Promise<void> {
   if (busy.value) return
   busy.value = key
   formError.value = ''
   status.value = ''
+  const opening = settingsOpenCount.value
+  const current = () => settingsOpenCount.value === opening
   try {
-    status.value = await run()
+    const message = await run(current)
+    if (current()) status.value = message
   } catch (error) {
-    formError.value = factorErrorMessage(error)
+    if (current()) formError.value = factorErrorMessage(error)
   } finally {
     busy.value = null
     await queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.passkeys() })
@@ -88,9 +95,9 @@ async function act(key: string, run: () => Promise<string>): Promise<void> {
 }
 
 function add(): void {
-  void act('add', async () => {
+  void act('add', async (current) => {
     const added = await addPasskey(newName.value)
-    newName.value = ''
+    if (current()) newName.value = ''
     return t('settings.passkeys.added', { name: added.name })
   })
 }
@@ -107,25 +114,28 @@ function saveRename(key: AccountPasskey): void {
     renameError.value = t('settings.passkeys.enterName')
     return
   }
-  void act(`rename:${key.id}`, async () => {
+  void act(`rename:${key.id}`, async (current) => {
     const renamed = await renamePasskey(key.id, name)
-    renaming.value = null
+    if (current()) renaming.value = null
     return t('settings.passkeys.renamed', { name: renamed.name })
   })
 }
 
 function remove(key: AccountPasskey): void {
-  void act(`remove:${key.id}`, async () => {
+  void act(`remove:${key.id}`, async (current) => {
     await removePasskey(key.id)
-    confirmingRemove.value = null
+    if (current()) confirmingRemove.value = null
     return t('settings.passkeys.removed', { name: key.name })
   })
 }
 
 function replaceCodes(): void {
-  void act('codes', async () => {
-    codes.value = await newRecoveryCodes()
-    confirmingCodes.value = false
+  void act('codes', async (current) => {
+    const made = await newRecoveryCodes()
+    if (current()) {
+      codes.value = made
+      confirmingCodes.value = false
+    }
     return t('settings.passkeys.codesMade')
   })
 }
