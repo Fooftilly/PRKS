@@ -12895,7 +12895,7 @@ a.prks-project-link__title:focus-visible {
     padding-bottom: 0;
 }
 
-.prks-workspace-canvas--stacked .prks-tile__body:has(.prks-arg-form) {
+.prks-workspace-canvas--stacked .prks-tile__body:has(.prks-arg-form, [data-project-editor="overview"]) {
     overflow: visible;
 }
 

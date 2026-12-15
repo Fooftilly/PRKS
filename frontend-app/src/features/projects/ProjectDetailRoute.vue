@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -53,6 +53,13 @@ function onViewGraph(): void {
   if (hash) window.prksNavigate?.(hash)
 }
 const editingOverview = ref(false)
+
+function finishOverview(): void {
+  const focused = rootEl.value?.querySelector('[data-project-editor="overview"]')?.contains(document.activeElement)
+  editingOverview.value = false
+  if (focused) void nextTick(() => rootEl.value?.querySelector<HTMLButtonElement>('#prks-project-overview-edit')?.focus())
+}
+
 const deleting = ref(false)
 const adding = ref(false)
 const addStatus = ref<EditStatus | null>(null)
@@ -195,12 +202,13 @@ watch(project, refreshIcons, { flush: 'post' })
         <section class="research-entity__section" aria-labelledby="prks-project-overview-h">
           <PrksResearchSectionHead
             :title="t('projects.detail.overview')"
+            v-if="!editingOverview"
             heading-id="prks-project-overview-h"
-            :action-id="editingOverview ? undefined : 'prks-project-overview-edit'"
-            :action-label="editingOverview ? undefined : t('common.action.edit')"
+            action-id="prks-project-overview-edit"
+            :action-label="t('common.action.edit')"
             @action="editingOverview = true"
           />
-          <ProjectOverviewEditor v-if="editingOverview" :project="project" @done="editingOverview = false" />
+          <ProjectOverviewEditor v-if="editingOverview" :project="project" @done="finishOverview" />
           <dl v-else class="prks-project-overview">
             <dt>{{ t('projects.detail.purpose') }}</dt>
             <dd class="prks-project-text" data-prks-role="project-purpose">

@@ -1042,6 +1042,20 @@ describe('Research Projects session', () => {
     await flush()
   }
 
+  it('keeps one overview heading and returns focus to Edit on cancel', async () => {
+    const { el } = await openDetail(() => detail(4))
+    const edit = () => el.querySelector<HTMLButtonElement>('#prks-project-overview-edit')!
+    edit().click()
+    await flush()
+    expect(el.querySelectorAll('#prks-project-overview-h')).toHaveLength(1)
+    const cancel = el.querySelector<HTMLButtonElement>('[data-project-editor=overview] button[type=button]')!
+    cancel.focus()
+    cancel.click()
+    await flush()
+    expect(el.querySelector('[data-project-editor=overview]')).toBeNull()
+    expect(document.activeElement).toBe(edit())
+  })
+
   it('queues one edit with the changed fields on the revision read, and shows it at once', async () => {
     let served = detail(4)
     const { queue, el, reads } = await openDetail(() => served)
