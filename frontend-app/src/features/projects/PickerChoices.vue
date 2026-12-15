@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue'
+import { computed, nextTick, ref, shallowRef } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import { projectEditorDomId } from './view'
 import { t } from '../../i18n'
 
 export interface Choice {
@@ -15,6 +17,8 @@ export interface ChoiceList {
 }
 
 const props = defineProps<{ label: string; parent: string; load: () => Promise<ChoiceList> }>()
+const trigger = ref<InstanceType<typeof PrksButton> | null>(null)
+const filterId = projectEditorDomId('choice-search')
 const notice = ref('')
 const expanded = ref(false)
 const loading = ref(false)
@@ -26,9 +30,24 @@ const results = computed(() => rows.value.filter((row) =>
   (row.label + ' ' + (row.detail ?? '')).toLocaleLowerCase().includes(term.value.trim().toLocaleLowerCase()),
 ))
 
-async function toggle(): Promise<void> {
+function toggle(): void {
   expanded.value = !expanded.value
-  if (!expanded.value || loading.value) return
+  term.value = ''
+  limit.value = 40
+  if (expanded.value) void loadChoices()
+  void nextTick(() => trigger.value?.focus())
+}
+
+function escape(event: KeyboardEvent): void {
+  if (!expanded.value || event.isComposing || event.defaultPrevented) return
+  event.preventDefault()
+  event.stopPropagation()
+  toggle()
+}
+
+async function loadChoices(): Promise<void> {
+  if (loading.value) return
+  if (failed.value) trigger.value?.focus()
   loading.value = true
   failed.value = false
   try {
@@ -44,14 +63,34 @@ async function toggle(): Promise<void> {
 </script>
 
 <template>
-  <PrksButton :aria-expanded="expanded" :aria-label="label + ' · ' + parent" @click="toggle">{{ label }}</PrksButton>
-  <div v-if="expanded" class="picker-choices">
+  <PrksButton
+    ref="trigger"
+    class="choice-toggle"
+    :icon="expanded ? 'arrow-left' : undefined"
+    :aria-expanded="expanded"
+    :aria-label="(expanded ? t('common.action.back') : label) + ' · ' + parent"
+    @keydown.esc="escape"
+    @click="toggle"
+  >
+    {{ expanded ? t('common.action.back') : label }}
+  </PrksButton>
+  <strong v-if="expanded" class="choice-parent">{{ parent }}</strong>
+  <div v-if="expanded" class="picker-choices" @keydown.esc="escape">
     <p v-if="loading" role="status">{{ t('common.status.loading') }}</p>
-    <p v-else-if="failed" role="alert">{{ t('projects.readFailed') }}</p>
+    <div v-else-if="failed" class="choice-retry">
+      <span role="alert">{{ t('projects.readFailed') }}</span>
+      <PrksButton icon="refresh-cw" @click="loadChoices">{{ t('common.action.retry') }}</PrksButton>
+    </div>
     <template v-else>
       <p v-if="notice" role="status">{{ notice }}</p>
-      <input v-if="rows.length > 4" v-model="term" type="search" class="prks-input" :aria-label="label" :placeholder="t('work.notes.pickerSearch')">
-      <p v-if="!results.length" role="status">{{ t('projects.noChoices') }}</p>
+      <PrksNameFilter
+        v-if="rows.length > 4"
+        v-model="term"
+        :input-id="filterId"
+        :label="label"
+        :placeholder="t('work.notes.pickerSearch')"
+      />
+      <p v-if="!results.length" role="status">{{ rows.length ? t('common.noResults') : t('projects.noChoices') }}</p>
       <div v-for="(row, i) in results.slice(0, limit)" :key="i" class="choice-row">
         <strong>{{ row.label }}</strong>
         <p v-if="row.detail">{{ row.detail }}</p>
@@ -67,14 +106,42 @@ async function toggle(): Promise<void> {
 </template>
 
 <style scoped>
+.choice-toggle {
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.choice-toggle:focus-visible { outline-offset: -2px; }
+.choice-parent { overflow-wrap: anywhere; }
+.choice-retry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+.choice-retry .prks-btn { min-height: 44px; }
+.picker-choices :deep(.prks-input) {
+  width: 100%;
+  min-height: 44px;
+  font-size: max(1rem, 16px);
+  background: var(--surface);
+}
+.picker-choices :deep(.prks-icon-btn) {
+  width: 44px;
+  height: 44px;
+}
 .picker-choices {
   grid-column: 1 / -1;
   container: picker-choices / inline-size;
+  overflow: auto;
+  overscroll-behavior: contain;
   min-width: 0;
   padding: var(--space-sm);
   background: var(--surface-muted);
   overflow-wrap: anywhere;
 }
+.picker-choices > p { margin-block: var(--space-sm); }
 .choice-row {
   display: grid;
   gap: var(--space-sm);
