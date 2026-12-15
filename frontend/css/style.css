@@ -12967,33 +12967,78 @@ button.tag-add-shell__icon:focus-visible {
 /* Research indexes, pickers, graph chrome, person profile */
 .prks-research-picker {
     position: fixed;
-    inset: 0;
+    inset: var(--picker-top, 0px) 0 auto;
+    height: var(--picker-height, 100dvh);
+    box-sizing: border-box;
     z-index: var(--z-modal-backdrop);
     background: rgba(15, 15, 18, 0.45);
     display: flex;
     align-items: flex-start;
     justify-content: center;
-    padding: 12vh 1rem 1rem;
+    padding: clamp(var(--space-sm), calc(var(--picker-height, 100dvh) - 640px), 10vh) var(--space-sm) var(--space-sm);
 }
 
 .prks-research-picker__dialog {
-    min-width: min(420px, 92vw);
-    max-width: 520px;
-    max-height: 70vh;
+    width: min(100%, 520px);
+    max-height: 100%;
     display: flex;
     flex-direction: column;
     overflow: hidden;
 }
 
+.prks-research-picker__dialog .prks-dialog__header {
+    padding: var(--space-xs) var(--space-sm) var(--space-xs) var(--space-md);
+    gap: var(--space-xs);
+    overflow-wrap: anywhere;
+}
+
+.prks-research-picker__dialog .prks-dialog__title {
+    font-size: var(--text-md);
+}
+
+.prks-research-picker__close {
+    flex: 0 0 44px;
+    height: 44px;
+    font-size: 1.25rem;
+}
+
 .prks-research-picker__dialog .prks-dialog__body {
     min-height: 0;
+    display: flex;
+    flex-direction: column;
     overflow: auto;
-    padding-top: var(--space-md);
-    padding-bottom: var(--space-md);
+    padding: var(--space-md);
+}
+
+.prks-research-picker .prks-name-filter {
+    flex-shrink: 0;
+}
+
+.prks-research-picker__clear {
+    width: 44px;
+    height: 44px;
+}
+
+.prks-research-picker__clear[hidden] {
+    display: none;
 }
 
 .prks-research-picker__q {
     width: 100%;
+    min-height: 44px;
+    font-size: max(1rem, 16px);
+}
+
+.prks-research-picker__list .prks-research-picker__item {
+    flex-shrink: 0;
+    min-height: 44px;
+    align-items: center;
+    padding-block: var(--space-sm);
+    overflow-wrap: anywhere;
+}
+
+.prks-research-picker__item:focus-visible {
+    outline-offset: -2px;
 }
 
 .prks-picker-choice {
@@ -13016,8 +13061,10 @@ button.tag-add-shell__icon:focus-visible {
 }
 
 .prks-research-picker__list {
-    max-height: 40vh;
+    max-height: 28rem;
+    min-height: min(44px, 100%);
     overflow: auto;
+    overscroll-behavior: contain;
     margin-top: var(--space-sm);
     display: flex;
     flex-direction: column;
@@ -13041,6 +13088,20 @@ button.tag-add-shell__icon:focus-visible {
     border-top: 1px solid var(--border);
     color: var(--accent-text);
     font-weight: var(--weight-medium);
+}
+
+.prks-research-picker__dialog:has(.prks-research-picker__q:focus) .prks-research-picker__default {
+    background: var(--surface-selected);
+    color: var(--text-primary);
+}
+
+.prks-research-picker__default > .prks-icon {
+    color: var(--accent);
+    flex-shrink: 0;
+}
+
+.prks-research-picker__dialog:not(:has(.prks-research-picker__q:focus)) .prks-research-picker__default > .prks-icon {
+    visibility: hidden;
 }
 
 .prks-research-index {

@@ -2739,12 +2739,39 @@ class ResearchPickerTests(_BrowserE2E):
         self.assertNotEqual(bg, "rgb(255, 255, 255)")
         self.assertNotEqual(bg, "rgba(0, 0, 0, 0)")
         q.fill("E2E")
+        picker = page.locator("#prks-research-picker")
+        picker.get_by_role("button", name="Clear search").click()
+        self.assertEqual(q.input_value(), "")
+        self.assertTrue(q.evaluate("el => document.activeElement === el"))
+        q.fill("E2E")
+        q.press("ArrowDown")
+        self.assertTrue(picker.locator(".prks-research-picker__default").evaluate("el => document.activeElement === el"))
+        page.keyboard.press("ArrowUp")
+        self.assertTrue(q.evaluate("el => document.activeElement === el"))
         q.press("Enter")
         page.wait_for_function("() => !document.getElementById('prks-research-picker')")
         saved = page.evaluate("() => { const ed = %s; return ed && ed.value && ed.value(); }" % _FOCUSED_WORK_NOTES)
         self.assertIn("[[concept:", saved)
         page.locator(".editor-toolbar button.prks-insert-argument").click()
         page.wait_for_selector("#prks-research-picker .prks-dialog")
+        # A short phone viewport should leave the query visible and both
+        # creation choices separately tappable, even for a wrapped label.
+        viewport = page.viewport_size
+        page.set_viewport_size({"width": 320, "height": 360})
+        q.fill("A long name for a new argument about coastal water levels and habitats")
+        create_rows = page.locator("#prks-research-picker [data-create]")
+        self.assertEqual(create_rows.count(), 2)
+        self.assertTrue(create_rows.evaluate_all("""rows => rows.every(row =>
+            row.offsetHeight >= 44 && row.scrollHeight <= row.clientHeight + 1 &&
+            row.scrollWidth <= row.clientWidth + 1
+        )"""))
+        create_rows.last.scroll_into_view_if_needed()
+        self.assertTrue(q.evaluate("""input => {
+            const box = input.getBoundingClientRect()
+            return box.top >= 0 && box.bottom <= window.innerHeight
+        }"""))
+        if viewport:
+            page.set_viewport_size(viewport)
         page.locator("#prks-research-picker input.prks-input").fill("E2E Picker Argument")
         page.locator("#prks-research-picker [data-create='argument']").click()
         page.wait_for_function("() => !document.getElementById('prks-research-picker')")
