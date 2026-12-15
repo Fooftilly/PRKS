@@ -372,16 +372,19 @@ onBeforeUnmount(() => {
       </div>
       <div class="modal-footer editor-recovery-review__actions">
         <template v-if="selected && comparing">
-          <PrksButton variant="danger" :busy="busy === 'replace'" :busy-label="t('editorRecovery.review.replacing')" :disabled="!!busy" data-prks-role="editor-recovery-replace" @click="replace">{{ t('editorRecovery.review.replace') }}</PrksButton>
-          <PrksButton :disabled="!!busy" data-prks-role="editor-recovery-copy-current" @click="copy('current', details ? details.current.text : null)">{{ copyLabel.current?.() || t('editorRecovery.review.copyCurrent') }}</PrksButton>
-          <PrksButton variant="quiet-danger" :disabled="!!busy" data-prks-role="editor-recovery-discard" @click="discard">{{ t('editorRecovery.review.keepCurrent') }}</PrksButton>
           <PrksButton variant="ghost" :disabled="!!busy" data-prks-role="editor-recovery-back" @click="back">{{ t('common.action.back') }}</PrksButton>
+          <PrksButton :disabled="!!busy" data-prks-role="editor-recovery-copy-current" @click="copy('current', details ? details.current.text : null)">{{ copyLabel.current?.() || t('editorRecovery.review.copyCurrent') }}</PrksButton>
+          <div class="editor-recovery-review__destructive">
+            <PrksButton variant="danger" :busy="busy === 'replace'" :busy-label="t('editorRecovery.review.replacing')" :disabled="!!busy" data-prks-role="editor-recovery-replace" @click="replace">{{ t('editorRecovery.review.replace') }}</PrksButton>
+            <PrksButton variant="quiet-danger" :disabled="!!busy" data-prks-role="editor-recovery-discard" @click="discard">{{ t('editorRecovery.review.keepCurrent') }}</PrksButton>
+          </div>
         </template>
         <template v-else-if="selected">
           <PrksButton v-if="selected.action === 'restore'" variant="primary" :busy="busy === 'restore'" :busy-label="t('editorRecovery.review.restoring')" :disabled="!!busy" data-prks-role="editor-recovery-restore" @click="restore">{{ t('editorRecovery.review.restore') }}</PrksButton>
           <PrksButton v-if="selected.action === 'reconcile'" variant="primary" :disabled="!!busy" data-prks-role="editor-recovery-compare-btn" @click="startCompare">{{ t('editorRecovery.review.compare') }}</PrksButton>
           <PrksButton :disabled="!!busy || selected.body === null" data-prks-role="editor-recovery-copy" @click="copy('draft', selected.body)">{{ copyLabel.draft?.() || t('editorRecovery.review.copyText') }}</PrksButton>
           <PrksButton
+            class="editor-recovery-review__discard"
             v-if="selected.lineage !== 'self-live' && selected.lineage !== 'other-live'"
             variant="quiet-danger"
             :busy="busy === 'discard'"
