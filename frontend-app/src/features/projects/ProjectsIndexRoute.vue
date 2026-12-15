@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -9,11 +9,11 @@ import PrksState from '../../components/PrksState.vue'
 import { t } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import { useResearchIndexList } from '../../research-index/useResearchIndexList'
-import type { ProjectSummary } from '../../api/projects'
+import { PROJECT_STATES, type ProjectState, type ProjectSummary } from '../../api/projects'
 import { useConnected } from './connected'
 import type { ProjectIntents } from './intents'
 import { useProjectsList } from './records'
-import { matchesProject, projectHref, projectSummaryMeta } from './view'
+import { matchesProject, projectHref, projectStateLabel, projectSummaryMeta } from './view'
 
 const props = defineProps<{
   intents: ProjectIntents
@@ -24,6 +24,13 @@ const { projects, loaded, loading, loadFailed, refreshFailed, retry } = useProje
 const { actionBusy, actionBlocked, withBusy } = usePendingAction()
 // The list does not refetch on reconnect by itself.
 useConnected(retry)
+
+const selectedState = ref<ProjectState | null>(null)
+// Derive the choices from the entire list so typing never removes a filter.
+const availableStates = computed(() => PROJECT_STATES.filter(state => projects.value.some(item => item.state === state)))
+watch(availableStates, (states) => {
+  if (states.length < 2 || (selectedState.value && !states.includes(selectedState.value))) selectedState.value = null
+})
 
 const rootEl = ref<HTMLElement | null>(null)
 const titleIconHost = ref<HTMLElement | null>(null)
@@ -40,7 +47,9 @@ const {
   openSingleMatch,
 } = useResearchIndexList<ProjectSummary>({
   icon: 'telescope',
-  filter: (items, query) => items.filter((item) => matchesProject(item, query)),
+  filter: (items, query) => items.filter((item) =>
+    (!selectedState.value || item.state === selectedState.value) && matchesProject(item, query),
+  ),
   items: projects,
   unavailable: computed(() => false),
   generation: computed(() => props.generation),
@@ -61,7 +70,7 @@ function onCreate(): void {
           <span ref="titleIconHost" aria-hidden="true"></span>
           {{ t('projects.index.title') }}
         </h2>
-        <PrksScopeLine v-if="showToolbar" v-bind="scopeLine" />
+        <PrksScopeLine v-if="showToolbar" v-bind="scopeLine" :filter="!!selectedState || scopeLine.filter" />
       </div>
       <div class="page-header__actions">
         <PrksButton
@@ -81,6 +90,21 @@ function onCreate(): void {
           :label="t('projects.index.search')"
           @submit="openSingleMatch"
         />
+      </div>
+      <div
+        v-if="showToolbar && availableStates.length > 1"
+        class="prks-segmented prks-segmented--normal project-states"
+        role="group"
+        :aria-label="t('projects.detail.state')"
+      >
+        <button
+          v-for="state in [null, ...availableStates]"
+          :key="state ?? 'all'"
+          class="prks-segmented__btn"
+          type="button"
+          :aria-pressed="state === selectedState"
+          @click="selectedState = state"
+        >{{ state ? projectStateLabel(state) : t('common.filterAll') }}</button>
       </div>
     </div>
     <PrksInlineMessage v-if="refreshFailed" tone="error" status data-prks-projects-refresh-error>
@@ -127,3 +151,33 @@ function onCreate(): void {
     </template>
   </div>
 </template>
+
+<style scoped>
+.project-states {
+  grid-column: 1 / -1;
+  justify-self: start;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.project-states .prks-segmented__btn {
+  flex: 1 1 auto;
+  min-width: 44px;
+  min-height: 36px;
+  overflow-wrap: anywhere;
+}
+.project-states .prks-segmented__btn:focus-visible { outline-offset: -2px; }
+@media (pointer: coarse) {
+  .project-states .prks-segmented__btn { min-height: 44px; }
+}
+@container prks-directory (max-width: 40rem) {
+  .project-states { justify-self: stretch; }
+  .project-states .prks-segmented__btn {
+    min-height: 44px;
+    padding-inline: var(--space-xs);
+  }
+  .prks-directory-header__tools :deep(input) {
+    font-size: max(1rem, 16px);
+    outline-offset: -2px;
+  }
+}
+</style>
