@@ -648,7 +648,8 @@ def run(engines: tuple[str, ...], output: Path | None = None) -> dict:
                         server.ids["work_b"], engine=engine,
                     )
                     first_run_setup(browser, setup_server, engine=engine)
-                    assert session_server.library is not None
+                    if session_server.library is None:
+                        raise RuntimeError("session server has no Library")
                     password_session(
                         browser, session_server.origin,
                         session_server.library.passkeys[OWNER_LOGIN], engine=engine,
