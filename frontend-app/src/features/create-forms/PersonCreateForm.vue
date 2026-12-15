@@ -12,6 +12,7 @@ import { createSubmitKeyHandler, focusField, focusInitialField } from './keyboar
 
 const personBusy = ref(false)
 const imageError = ref<string | null>(null)
+const links = ref<HTMLDetailsElement | null>(null)
 const gate = createPersonSaveGate()
 
 interface PersonWindow {
@@ -86,7 +87,9 @@ async function onSave(): Promise<void> {
   }
   checkImage()
   if (imageError.value) {
+    if (links.value) links.value.open = true
     focusField('person-image-url')
+    document.getElementById('person-image-url')?.scrollIntoView?.({ block: 'center' })
     return
   }
   await gate.save({
@@ -132,6 +135,7 @@ const FIELD_IDS = [
  * profile editor in the right panel is a separate form and is not touched.
  */
 function resetForOpening(): void {
+  if (links.value) links.value.open = false
   window._personAliasesManual = false
   for (const id of FIELD_IDS) {
     setFieldValue(id, '')
@@ -153,7 +157,7 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
 </script>
 
 <template>
-  <div class="form-pane" @keydown="onKeydown">
+  <div class="form-pane person-create" @keydown="onKeydown">
     <div class="form-grid-2">
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.firstName')" for-id="person-fname">
         <input
@@ -214,71 +218,113 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
       </PrksField>
       <p id="person-date-help" class="prks-field__help">{{ t('createForms.person.dateHelp') }}</p>
     </div>
-    <PrksField
-      v-slot="{ labelledBy, describedBy }"
-      :label="t('createForms.person.portrait')"
-      for-id="person-image-url"
-      :error="imageError"
-    >
-      <input
-        id="person-image-url"
-        type="url"
-        placeholder="https://…"
-        translate="no"
-        :aria-labelledby="labelledBy"
-        :aria-describedby="describedBy"
-        :aria-invalid="imageError ? 'true' : undefined"
-        @input="checkImage"
-      >
-    </PrksField>
-    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.wikipedia')" for-id="person-link-wikipedia">
-      <input
-        id="person-link-wikipedia"
-        type="url"
-        placeholder="https://en.wikipedia.org/wiki/…"
-        translate="no"
-        :aria-labelledby="labelledBy"
-        :aria-describedby="describedBy"
-      >
-    </PrksField>
-    <PrksField
-      v-slot="{ labelledBy, describedBy }"
-      :label="t('createForms.person.sep')"
-      for-id="person-link-stanford"
-    >
-      <input
-        id="person-link-stanford"
-        type="url"
-        placeholder="https://plato.stanford.edu/entries/…"
-        translate="no"
-        :aria-labelledby="labelledBy"
-        :aria-describedby="describedBy"
-      >
-    </PrksField>
-    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.iep')" for-id="person-link-iep">
-      <input
-        id="person-link-iep"
-        type="url"
-        placeholder="https://iep.utm.edu/…"
-        translate="no"
-        :aria-labelledby="labelledBy"
-        :aria-describedby="describedBy"
-      >
-    </PrksField>
-    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.otherLinks')" for-id="person-links-other">
-      <textarea
-        id="person-links-other"
-        :placeholder="t('createForms.person.otherLinksPlaceholder')"
-        :aria-labelledby="labelledBy"
-        :aria-describedby="describedBy"
-      ></textarea>
-    </PrksField>
-    <PrksButton
-      id="save-person-btn"
-      variant="primary"
-      :busy="personBusy"
-      :busy-label="t('createForms.person.saving')"
-      @click="onSave"
-    >{{ t('createForms.person.save') }}</PrksButton>
+    <details ref="links" class="person-links">
+      <summary>{{ t('people.detail.portrait') }} · {{ t('people.detail.references') }}</summary>
+      <div class="person-links__fields">
+        <PrksField
+          v-slot="{ labelledBy, describedBy }"
+          :label="t('createForms.person.portrait')"
+          for-id="person-image-url"
+          :error="imageError"
+        >
+          <input
+            id="person-image-url"
+            type="url"
+            placeholder="https://…"
+            translate="no"
+            :aria-labelledby="labelledBy"
+            :aria-describedby="describedBy"
+            :aria-invalid="imageError ? 'true' : undefined"
+            @input="checkImage"
+          >
+        </PrksField>
+        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.wikipedia')" for-id="person-link-wikipedia">
+          <input
+            id="person-link-wikipedia"
+            type="url"
+            placeholder="https://en.wikipedia.org/wiki/…"
+            translate="no"
+            :aria-labelledby="labelledBy"
+            :aria-describedby="describedBy"
+          >
+        </PrksField>
+        <PrksField
+          v-slot="{ labelledBy, describedBy }"
+          :label="t('createForms.person.sep')"
+          for-id="person-link-stanford"
+        >
+          <input
+            id="person-link-stanford"
+            type="url"
+            placeholder="https://plato.stanford.edu/entries/…"
+            translate="no"
+            :aria-labelledby="labelledBy"
+            :aria-describedby="describedBy"
+          >
+        </PrksField>
+        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.iep')" for-id="person-link-iep">
+          <input
+            id="person-link-iep"
+            type="url"
+            placeholder="https://iep.utm.edu/…"
+            translate="no"
+            :aria-labelledby="labelledBy"
+            :aria-describedby="describedBy"
+          >
+        </PrksField>
+        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.otherLinks')" for-id="person-links-other">
+          <textarea
+            id="person-links-other"
+            :placeholder="t('createForms.person.otherLinksPlaceholder')"
+            :aria-labelledby="labelledBy"
+            :aria-describedby="describedBy"
+          ></textarea>
+        </PrksField>
+      </div>
+    </details>
+    <div class="person-create-actions">
+      <PrksButton
+        id="save-person-btn"
+        variant="primary"
+        icon="plus"
+        :busy="personBusy"
+        :busy-label="t('createForms.person.saving')"
+        @click="onSave"
+      >{{ t('createForms.person.save') }}</PrksButton>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.person-links summary {
+  padding: var(--space-md);
+  min-height: 44px;
+  background: var(--surface-muted);
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+.person-links summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.person-links__fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md);
+  padding-top: var(--space-sm);
+}
+.person-create :is(input, textarea, summary) {
+  scroll-margin-bottom: 4.5rem;
+}
+.person-create-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--surface);
+  padding-top: var(--space-xs);
+}
+.person-create-actions .prks-btn {
+  width: 100%;
+}
+</style>
