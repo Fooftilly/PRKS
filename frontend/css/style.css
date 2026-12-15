@@ -10639,11 +10639,11 @@ textarea[data-prks-autosize="1"] {
 }
 .prks-work-merge__option:has(:focus-visible) {
     outline: 2px solid var(--focus-ring);
-    outline-offset: 1px;
+    outline-offset: 2px;
 }
 .prks-work-merge__option:has(:checked) {
-    background: var(--surface-inset);
-    border-color: var(--accent);
+    background: var(--surface-selected);
+    border-color: var(--border-strong);
 }
 @container (min-width: 22rem) {
     .prks-work-merge__decision[data-merge-choice] {
