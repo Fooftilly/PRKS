@@ -281,7 +281,6 @@ interface PrksClassicGlobals {
   closePersonGroupEdit?: (owner?: object) => void
   prksTogglePersonGroupMembersEdit?: (owner?: object) => void
   prksBindPersonGroupDetailChrome?: (owner?: object) => void
-  prksSetButtonBusy?: (button: HTMLElement | null, busy: boolean, options?: { busyLabel?: string }) => void
   prksHintBtnHtml?: (hintType: string, ariaLabel: string, extraClass?: string) => string
   savePersonGroupEditor?: (
     owner: object | null | undefined,
