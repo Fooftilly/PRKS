@@ -3,7 +3,7 @@
   "chooseQuestion": "Choose question",
   "linkPassage": "Link passage",
   "wholeProject": "Whole project · Related",
-  "readFailed": "Could not load choices. Close and try again.",
+  "readFailed": "Could not load choices.",
   "noChoices": "No choices available.",
   "index": {
     "title": "Research Projects",

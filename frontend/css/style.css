@@ -13051,6 +13051,27 @@ button.tag-add-shell__icon:focus-visible {
 
 .prks-picker-choice > div { display: contents; }
 
+/* A project question or a Work passage is a second step in this picker.
+ * Leave the first query mounted so Back restores the same result set. */
+.prks-research-picker__dialog:has(.picker-choices) .prks-dialog__body > .prks-name-filter,
+.prks-research-picker__list:has(.picker-choices) > :not(:has(.picker-choices)),
+.prks-picker-choice:has(.picker-choices) > .prks-research-picker__item {
+    display: none;
+}
+
+/* Keep Back in view as the questions scroll. In a very short viewport,
+ * let the outer list scroll too so the controls are still reachable. */
+.prks-picker-choice:has(.picker-choices) {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(7rem, 1fr);
+    min-height: 0;
+}
+
+.prks-picker-choice .picker-choices {
+    align-self: stretch;
+    min-height: 0;
+}
+
 .prks-picker-context {
     flex: 0 1 auto;
     max-height: min(6em, calc(var(--picker-height, 100dvh) * 0.2));
