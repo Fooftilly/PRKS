@@ -5892,6 +5892,10 @@ a.tag {
     overflow-wrap: anywhere;
 }
 
+.playlists-page .prks-name-filter :focus-visible {
+    outline-offset: -3px;
+}
+
 .playlists-page__list-item {
     grid-template-columns: auto minmax(0, 1fr) auto auto;
     min-height: 48px;
