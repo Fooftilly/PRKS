@@ -133,6 +133,10 @@ describe('Folder detail route bridge', () => {
     search.dispatchEvent(new Event('input'))
     await nextTick()
     expect(count.textContent).toBe('۰ of ۱')
+    main.querySelector<HTMLButtonElement>('[data-prks-role="folder-clear-query"]')!.click()
+    await nextTick()
+    expect(search.value).toBe('')
+    expect(count.textContent).toBe('۱')
   })
 
   it('filters by displayed card fields while preserving selection and card identity', async () => {
@@ -395,6 +399,37 @@ describe('Folder detail route bridge', () => {
       shell: false,
     })
     expect(preview.__prksWorkThumbPreviewSource).toBe(thumb)
+  })
+
+  it('retries a failed hierarchy load in place only once while pending', async () => {
+    const pane = owner()
+    const el = host()
+    presentFolderDetail({
+      owner: pane,
+      host: el,
+      folder: { id: 'f1', title: 'First', works: [], children: [] },
+      generation: 1,
+    })
+    const tree = el.querySelector('[data-prks-folder-detail-tree-host]') as HTMLElement & {
+      __prksApplyFolderDetailTree?: (value: unknown) => void
+    }
+    const load = vi.fn(async () => {})
+    window.prksFillFolderDetailTree = load
+    try {
+      tree.__prksApplyFolderDetailTree?.({ status: 'error' })
+      await nextTick()
+      const retry = tree.querySelector<HTMLButtonElement>('button')!
+      retry.click()
+      retry.click()
+      await nextTick()
+      expect(load).toHaveBeenCalledTimes(1)
+      expect(tree.querySelector('button')).toBeNull()
+      tree.__prksApplyFolderDetailTree?.({ status: 'error' })
+      await nextTick()
+      expect(tree.querySelector('button')).toBeTruthy()
+    } finally {
+      delete window.prksFillFolderDetailTree
+    }
   })
 
   it('drops the hierarchy host callback when the route unmounts', async () => {
