@@ -19,6 +19,7 @@ watch(() => props.generation, paintMode, { flush: 'post' })
 
 <template>
   <div class="prks-page-header page-header prks-work-browse-header">
+    <slot name="context" />
     <div class="page-header__title-row">
       <div class="prks-work-browse-header__heading">
         <slot />
