@@ -1,3 +1,4 @@
+import { rankNames } from '../../research-index/rankNames'
 import { nameFilterKey } from '../name-filter'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import { t, type PlainMessageKey } from '../../i18n'
@@ -41,7 +42,7 @@ export function filterArgumentIndexItems(
   query: string | null | undefined,
 ): ArgumentIndexItem[] {
   if (!query) return items.slice()
-  return items.filter((item) => matchArgumentIndexItem(item, query))
+  return rankNames(items.filter((item) => matchArgumentIndexItem(item, query)), query)
 }
 
 export function normalizeArgumentKindFilter(kind: string | null | undefined): ArgumentKindFilter {
