@@ -1345,6 +1345,44 @@ const PRKS_EASYMDE_TOOLBAR_ICONS = {
     'prks-notes-help': 'circle-help',
 };
 
+// EasyMDE gives every tool tabindex=-1. Keep one entry point per pane and
+// delegate activation to the original buttons, including their mutation locks.
+function prksNotesToolbarTabStop(toolbar, preferred) {
+    const buttons = Array.from(toolbar.querySelectorAll('button'));
+    const available = buttons.filter((button) => !button.disabled);
+    const current = available.includes(preferred) ? preferred : available.find((button) => button.tabIndex === 0) || available[0];
+    for (const button of buttons) button.tabIndex = button === current ? 0 : -1;
+}
+
+function prksBindNotesToolbar(toolbar) {
+    if (!toolbar) return;
+    toolbar.setAttribute('role', 'toolbar');
+    toolbar.setAttribute('aria-label', prksI18n.t('work.surface.researchNotes'));
+    toolbar.setAttribute('data-i18n-attr', 'aria-label:work.surface.researchNotes');
+    prksNotesToolbarTabStop(toolbar);
+    toolbar.addEventListener('keydown', (event) => {
+        if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.defaultPrevented) return;
+        const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
+        if (!keys.includes(event.key)) return;
+        const buttons = Array.from(toolbar.querySelectorAll('button')).filter((button) => !button.disabled && button.getClientRects().length);
+        const index = buttons.indexOf(event.target);
+        if (index < 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        let next = event.key === 'Home' ? 0 : buttons.length - 1;
+        if (event.key.startsWith('Arrow')) {
+            const direction = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
+            next = (index + direction + buttons.length) % buttons.length;
+            if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                const peer = buttons.findIndex((button) => button !== event.target && button.offsetLeft === event.target.offsetLeft);
+                if (peer !== -1) next = peer;
+            }
+        }
+        prksNotesToolbarTabStop(toolbar, buttons[next]);
+        buttons[next].focus();
+    });
+}
+
 function prksPaintEasyMDEToolbarIcons(toolbar) {
     if (!toolbar) return;
     toolbar.querySelectorAll('button').forEach((btn) => {
@@ -1603,6 +1641,7 @@ function initEasyMDE(ctx, work, ticket) {
     prksAttachWikiLinkAutocomplete(easyMDE.codemirror, ctx);
     const toolbarHost = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap .editor-toolbar') : null;
     prksPaintEasyMDEToolbarIcons(toolbarHost);
+    prksBindNotesToolbar(toolbarHost);
 
     const wrap = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap') : null;
     if (wrap) {
@@ -2082,6 +2121,7 @@ function prksSetEasyMDEToolbarMutationEnabled(ctx, enabled) {
         if (enabled) btn.removeAttribute('aria-disabled');
         else btn.setAttribute('aria-disabled', 'true');
     });
+    prksNotesToolbarTabStop(toolbar);
 }
 
 function prksDestroyWorkNotesEditor(ctx) {

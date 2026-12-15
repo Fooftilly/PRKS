@@ -226,6 +226,37 @@ vm.runInNewContext(
     sandbox
 );
 
+function testNotesToolbarNavigation() {
+    const keys = {};
+    const buttons = Array.from({ length: 14 }, (_, i) => ({
+        disabled: i === 1,
+        tabIndex: -1,
+        offsetLeft: (i % 7) * 36,
+        getClientRects: () => [{}],
+        focus() { active = this; },
+    }));
+    let active = buttons[0];
+    sandbox.prksBindNotesToolbar({
+        querySelectorAll: () => buttons,
+        setAttribute() {},
+        addEventListener(name, fn) { keys[name] = fn; },
+    });
+    function press(key) {
+        keys.keydown({ key, target: active, preventDefault() {}, stopPropagation() {} });
+    }
+    assertEq('notes toolbar has one entry point', buttons.filter(b => b.tabIndex === 0).length, 1);
+    press('ArrowRight');
+    assert('arrow skips locked commands', active === buttons[2]);
+    press('ArrowDown');
+    assert('second row keeps the column', active === buttons[9]);
+    press('Home');
+    assert('Home returns to the first tool', active === buttons[0]);
+    press('ArrowLeft');
+    assert('left wraps to Help', active === buttons[13]);
+    assertEq('only the current tool is tabbable', buttons.filter(b => b.tabIndex === 0).length, 1);
+}
+testNotesToolbarNavigation();
+
 sandbox.prksReapplyWorkNotesSplitLayout(ctxA);
 assert('A workspace side width set', !!wsA._vars['--work-notes-width']);
 assert('B workspace untouched', !wsB._vars['--work-notes-width'] && !wsB._vars['--work-notes-height']);

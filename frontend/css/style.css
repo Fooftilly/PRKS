@@ -14280,6 +14280,53 @@ a.prks-project-link__title:focus-visible {
     flex-shrink: 0;
 }
 
+/* Align all fourteen actions in the same order as the editor's shortcuts.
+ * A narrow sidecar keeps two rows instead of orphaning Help on a third. */
+.work-notes-editor-wrap {
+    container: notes-tools / inline-size;
+}
+
+.document-view--work .work-notes-editor-wrap .editor-toolbar:not(.fullscreen) {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(32px, 1fr));
+    padding: 0;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+}
+
+.work-notes-editor-wrap .editor-toolbar:not(.fullscreen) .separator {
+    display: none;
+}
+
+.document-view--work .work-notes-editor-wrap .editor-toolbar:not(.fullscreen) button {
+    width: 100%;
+    height: var(--control-height-md);
+    padding: 0;
+}
+
+.work-notes-editor-wrap .editor-toolbar button:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+}
+
+@container notes-tools (min-width: 504px) {
+    .document-view--work .work-notes-editor-wrap .editor-toolbar:not(.fullscreen) {
+        grid-template-columns: repeat(14, minmax(36px, 44px));
+    }
+}
+
+@media (any-pointer: coarse) {
+    .document-view--work .work-notes-editor-wrap .editor-toolbar:not(.fullscreen) button {
+        height: 44px;
+    }
+}
+
+@container notes-tools (max-width: 320px) {
+    .document-view--work .work-notes-editor-wrap .editor-statusbar {
+        display: none;
+    }
+}
+
 /* CodeMirror wiki [[…]] autocomplete (addon appends to body; raise above EasyMDE fullscreen) */
 .CodeMirror-hints {
     z-index: 10050;
