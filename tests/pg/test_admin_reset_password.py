@@ -1,11 +1,11 @@
-"""``prks admin reset-password`` (#1781): operator recovery of a forgotten password."""
+"""``prks admin reset-password`` (#1781, #1791): a one-time code for a forgotten password."""
 
 from __future__ import annotations
 
 import io
 import json
-import os
-from typing import Optional
+import re
+from typing import Any
 from unittest import mock
 
 import psycopg
@@ -13,12 +13,12 @@ import psycopg
 from backend.db.config import DatabaseConfig
 from backend.db.database import Database
 from backend.db.errors import DatabaseUnavailableError
-from backend.domain.identity import admin, credentials, passwords, sessions
+from backend.domain.identity import admin, members, passwords, sessions, setup_codes
 from backend.domain.identity.root_pairing import OwnerSpec
 from tests.pg.harness import fetch_one
 from tests.pg.test_root_pairing import OWNER, RootPairingTestCase
 
-NEW = "the operator chose this long passphrase"
+NEW = "the holder chose this long passphrase"
 
 
 class ResetPasswordTests(RootPairingTestCase):
@@ -37,24 +37,14 @@ class ResetPasswordTests(RootPairingTestCase):
             conn.execute("SELECT set_config('prks.scope', 'instance', true)")
             return fetch_one(conn.execute(query))  # type: ignore[arg-type]
 
-    def secret_file(self, text: str) -> str:
-        path = os.path.join(self.tmp, "secret")
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(text + "\n")
-        os.chmod(path, 0o600)
-        return path
+    def events(self, logs: Any) -> list[dict[str, Any]]:
+        return [json.loads(record.getMessage()) for record in logs.records]
 
-    def run_cli(self, login: str, *, file_text: Optional[str] = NEW,
-                prompts: Optional[list[str]] = None) -> tuple[int, str, str]:
+    def run_cli(self, login: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
-        argv = ["reset-password", login, "--root", self.root, "--testing"]
-        if file_text is not None:
-            argv += ["--password-file", self.secret_file(file_text)]
-        answers = list(prompts or [])
         code = admin.main(
-            argv, environ={}, stdin=io.StringIO(), stdout=out, stderr=err,
-            prompt=(lambda _label: answers.pop(0)) if prompts is not None else None,
-            open_database=lambda _env: self.open_db(),
+            ["reset-password", login, "--root", self.root, "--testing"], environ={}, stdin=io.StringIO(),
+            stdout=out, stderr=err, open_database=lambda _env: self.open_db(),
         )
         return code, out.getvalue(), err.getvalue()
 
@@ -63,50 +53,109 @@ class ResetPasswordTests(RootPairingTestCase):
         user, lib = self.sql("SELECT user_id, library_id FROM prks.library_memberships")
         db.command(lambda tx: sessions.create_session(tx, user_id=user, library_id=lib))
 
-    def test_sets_the_password_and_ends_every_session(self) -> None:
+    def printed_code(self, out: str) -> str:
+        match = re.search(r"^One-time code: (\S+)$", out, re.M)
+        assert match is not None, out
+        return match.group(1)
+
+    def limiter_keys(self) -> list[str]:
+        with psycopg.connect(self.harness.conninfo(self.name)) as conn:
+            return [row[0] for row in conn.execute("SELECT key FROM prks.login_attempts ORDER BY key").fetchall()]
+
+    def test_prints_a_code_that_changes_nothing_until_its_holder_spends_it(self) -> None:
         self.open_session()
-        self.open_session()
-        code, out, err = self.run_cli("owner")
+        before = self.sql("SELECT password_hash FROM prks.users")[0]
+        user_id = self.sql("SELECT id FROM prks.users")[0]
+        seeded = sorted(["acct:owner", f"reauth:{user_id}", "ip:192.0.2.0/24"])
+        with psycopg.connect(self.harness.conninfo(self.name)) as conn:
+            for key in seeded:
+                conn.execute("INSERT INTO prks.login_attempts (key, attempts, window_start) VALUES (%s, 5, now())",
+                             (key,))
+        with self.assertLogs("prks.security", level="INFO") as logs:
+            code, out, err = self.run_cli("owner")
         self.assertEqual((code, err), (admin.EXIT_OK, ""))
-        self.assertIn("signed out 2 sessions", out)
-        self.assertNotIn(NEW, out)
-        stored = self.sql("SELECT password_hash FROM prks.users")[0]
-        self.assertTrue(passwords.verify_password(stored, NEW))
+        printed = self.printed_code(out)
+        (event,) = self.events(logs)
+        self.assertEqual({k: v for k, v in event.items() if k != "time"},
+                         {"event": "account.setup_code", "outcome": "success", "process": "admin",
+                          "reason": "operator", "target": user_id})
+        self.assertNotIn(printed, logs.records[0].getMessage())
+        self.assertIn("Set a password with a code", out)
+        self.assertEqual(self.sql("SELECT password_hash FROM prks.users")[0], before)
+        self.assertEqual(self.sql("SELECT count(*) FROM prks.sessions WHERE revoked_at IS NULL")[0], 1)
+        self.assertEqual(self.limiter_keys(), seeded)
+
+        result = setup_codes.set_password(self.open_db(), printed, NEW)
+        self.assertEqual(result.outcome, setup_codes.SetOutcome.SET)
+        # The spend clears this account's sign-in and reauthentication counts, not another client's.
+        self.assertEqual(self.limiter_keys(), ["ip:192.0.2.0/24"])
+        self.assertTrue(passwords.verify_password(self.sql("SELECT password_hash FROM prks.users")[0], NEW))
         self.assertEqual(self.sql("SELECT count(*) FROM prks.sessions WHERE revoked_at IS NULL")[0], 0)
+        self.assertEqual(setup_codes.set_password(self.open_db(), printed, NEW + " again").outcome,
+                         setup_codes.SetOutcome.CODE_INVALID)
 
-    def test_a_prompted_password_is_asked_twice(self) -> None:
-        code, _out, err = self.run_cli("owner", file_text=None, prompts=[NEW, NEW + "x"])
-        self.assertEqual((code, err.strip()), (admin.EXIT_REFUSED, "reset-password: The two passwords differ."))
-        code, _out, _err = self.run_cli("owner", file_text=None, prompts=[NEW, NEW])
-        self.assertEqual(code, admin.EXIT_OK)
+    def test_the_code_spends_only_a_password_the_policy_accepts_for_this_account(self) -> None:
+        self.open_session()
+        before = self.sql("SELECT password_hash FROM prks.users")[0]
+        printed = self.printed_code(self.run_cli("owner")[1])
+        db = self.open_db()
+        cases = {"short": "password_too_short", "123456789qwerty": "password_common",
+                 "Owner Owner Owner 1": "password_context", "library-library-library!": "password_context"}
+        for candidate, reason in cases.items():
+            with self.subTest(reason=reason, candidate=candidate):
+                result = setup_codes.set_password(db, printed, candidate)
+                self.assertEqual((result.outcome, result.refusal), (setup_codes.SetOutcome.PASSWORD_REFUSED, reason))
+                self.assertEqual(self.sql("SELECT password_hash FROM prks.users")[0], before)
+                self.assertEqual(self.sql("SELECT count(*) FROM prks.sessions WHERE revoked_at IS NULL")[0], 1)
+        self.assertEqual(setup_codes.set_password(db, printed, NEW).outcome, setup_codes.SetOutcome.SET)
+        self.assertTrue(passwords.verify_password(self.sql("SELECT password_hash FROM prks.users")[0], NEW))
 
-    def test_a_database_failure_after_the_root_opened_is_one_failure_event(self) -> None:
-        with mock.patch.object(credentials, "_reset_password", side_effect=DatabaseUnavailableError()), \
-                self.assertLogs("prks.security", level="INFO") as logs:
+    def test_a_new_code_replaces_the_earlier_one(self) -> None:
+        first = self.printed_code(self.run_cli("owner")[1])
+        second = self.printed_code(self.run_cli("owner")[1])
+        self.assertNotEqual(first, second)
+        self.assertEqual(setup_codes.set_password(self.open_db(), first, NEW).outcome,
+                         setup_codes.SetOutcome.CODE_INVALID)
+        self.assertEqual(self.sql("SELECT count(*) FROM prks.account_setup_codes")[0], 1)
+
+    def test_a_database_failure_after_the_root_opened_is_one_refusal(self) -> None:
+        with self.assertLogs("prks.security", level="INFO") as logs, \
+                mock.patch.object(members, "enter_instance_scope", side_effect=DatabaseUnavailableError()):
             code, out, err = self.run_cli("owner")
         self.assertEqual((code, out), (admin.EXIT_REFUSED, ""))
         self.assertIn("could not be reached", err)
-        self.assertEqual([(line["event"], line["outcome"], line["reason"])
-                          for line in map(json.loads, (record.getMessage() for record in logs.records))],
-                         [("auth.password_reset", "failure", "unavailable")])
+        events = [json.loads(record.getMessage()) for record in logs.records]
+        self.assertEqual([(e["event"], e["outcome"], e.get("reason"), e.get("target")) for e in events],
+                         [("account.setup_code", "failure", "unavailable", None)])
 
-    def test_refusals_change_nothing(self) -> None:
-        before = self.sql("SELECT password_hash FROM prks.users")[0]
-        cases = {
-            "short": "at least 15 characters",
-            "123456789qwerty": "breached passwords",
-            "Owner Library 2026": "too close to the login",
-        }
-        for candidate, message in cases.items():
-            with self.subTest(candidate=candidate):
-                code, out, err = self.run_cli("owner", file_text=candidate)
-                self.assertEqual((code, out), (admin.EXIT_REFUSED, ""))
-                self.assertIn(message, err)
-                self.assertNotIn(candidate, err)
-        code, _out, err = self.run_cli("nobody")
-        self.assertEqual((code, err), (admin.EXIT_REFUSED, "reset-password: No enabled account has that login.\n"))
+    def test_a_code_spent_on_the_current_password_still_ends_access(self) -> None:
+        db = self.open_db()
+        setup_codes.set_password(db, self.printed_code(self.run_cli("owner")[1]), NEW)
+        printed = self.printed_code(self.run_cli("owner")[1])
+        self.assertEqual(setup_codes.set_password(db, printed, NEW).outcome, setup_codes.SetOutcome.SET)
+        self.assertEqual(setup_codes.set_password(db, printed, NEW).outcome, setup_codes.SetOutcome.CODE_INVALID)
+        self.assertTrue(passwords.verify_password(self.sql("SELECT password_hash FROM prks.users")[0], NEW))
+        with psycopg.connect(self.harness.conninfo(self.name)) as conn:
+            conn.execute("UPDATE prks.users SET password_hash = 'not an argon2 hash'")
+        printed = self.printed_code(self.run_cli("owner")[1])
+        self.assertEqual(setup_codes.set_password(db, printed, NEW).outcome, setup_codes.SetOutcome.SET)
+        self.assertTrue(passwords.verify_password(self.sql("SELECT password_hash FROM prks.users")[0], NEW))
+
+    def test_an_unknown_or_disabled_account_gets_no_code(self) -> None:
+        with self.assertLogs("prks.security", level="INFO") as logs:
+            code, out, err = self.run_cli("nobody")
+        self.assertEqual((code, out, err), (admin.EXIT_REFUSED, "", "reset-password: No account has that login.\n"))
+        (event,) = self.events(logs)
+        self.assertEqual({k: v for k, v in event.items() if k != "time"},
+                         {"event": "account.setup_code", "outcome": "refused", "process": "admin",
+                          "reason": "not_found"})
         with psycopg.connect(self.harness.conninfo(self.name)) as conn:
             conn.execute("UPDATE prks.users SET disabled_at = now()")
-        code, _out, _err = self.run_cli("owner")
-        self.assertEqual(code, admin.EXIT_REFUSED)
-        self.assertEqual(self.sql("SELECT password_hash FROM prks.users")[0], before)
+        with self.assertLogs("prks.security", level="INFO") as logs:
+            code, out, err = self.run_cli("owner")
+        self.assertEqual((code, out), (admin.EXIT_REFUSED, ""))
+        self.assertIn("disabled", err)
+        self.assertEqual(self.sql("SELECT count(*) FROM prks.account_setup_codes")[0], 0)
+        self.assertIn(("account.setup_code", "refused", "account_disabled"),
+                      [(line["event"], line["outcome"], line["reason"])
+                       for line in map(json.loads, (record.getMessage() for record in logs.records))])

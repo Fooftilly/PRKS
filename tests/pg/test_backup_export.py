@@ -48,7 +48,7 @@ class BackupTestCase(ObjectsTestCase):
 
     def backup(self, library_id: Optional[str] = None, **kwargs: Any) -> BackupResult:
         return backup.write_backup(self.conninfo, self.objects, library_id or self.actor.library_id,
-                                   self.out, prks_version=VERSION, **kwargs)
+                                   self.out, prks_version=VERSION, **{"originator": None, **kwargs})
 
     def member(self, result: BackupResult, name: str) -> bytes:
         with zipfile.ZipFile(result.path) as archive:

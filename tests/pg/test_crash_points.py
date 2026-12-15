@@ -261,7 +261,7 @@ class BackupCrashTests(CrashPointTestCase):
         self.assert_consistent()
         # And the next backup publishes.
         result = backup_module.write_backup(self.db.config.conninfo, self.objects, self.actor.library_id,
-                                            self.out, prks_version="0.8.0-test")
+                                            self.out, prks_version="0.8.0-test", originator=None)
         self.assertEqual(os.listdir(self.out), [os.path.basename(result.path)])
 
 

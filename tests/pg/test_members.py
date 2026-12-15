@@ -277,9 +277,14 @@ class SetupCodeTests(MembersTestCase):
                          setup_codes.SetOutcome.SET)
 
     def test_a_password_set_another_way_ends_the_code(self) -> None:
-        user_id, issued = self.created()
-        self.assertEqual(credentials.reset_password(self.db, "Alice", PASSWORD, hasher=self.hasher), 0)
-        self.assertEqual(setup_codes.set_password(self.db, issued.code.reveal(), NEW_PASSWORD).outcome,
+        user_id, first = self.created()
+        setup_codes.set_password(self.db, first.code.reveal(), NEW_PASSWORD, hasher=self.hasher)
+        reset = members.new_setup_code(self.db, self.owner_ctx, user_id, _key()).code
+        assert reset is not None
+        changed = credentials.change_password(self.db, self.session_for(user_id), NEW_PASSWORD, PASSWORD,
+                                              hasher=self.hasher)
+        self.assertEqual(changed.outcome.value, "changed")
+        self.assertEqual(setup_codes.set_password(self.db, reset.code.reveal(), NEW_PASSWORD + " again").outcome,
                          setup_codes.SetOutcome.CODE_INVALID)
         self.assertEqual(self.login("Alice", PASSWORD).outcome.value, "succeeded")
         self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.account_setup_codes WHERE user_id = %s",

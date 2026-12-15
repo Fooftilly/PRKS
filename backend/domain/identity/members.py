@@ -738,6 +738,21 @@ def operator_remove_member(db: Database, login: str, library_id: str) -> None:
     _operator(db, Event.MEMBER_REMOVE, run)
 
 
+def operator_issue_code(db: Database, login: str) -> IssuedCode:
+    """``prks admin reset-password``: a one-time code with which the account's holder chooses a new password."""
+
+    def run(tx: Transaction, audit: _Audit) -> IssuedCode:
+        user_id = _account_id(tx, login, audit)
+        tx.execute(_LOCK_SESSIONS_SQL, (user_id,))
+        row = tx.execute(_LOCK_USER_SQL, (user_id,)).fetchone()
+        if row is not None and row["disabled"]:
+            raise _refused(ACCOUNT_DISABLED)
+        audit.reason = "operator"
+        return setup_codes.issue(tx.execute, user_id)
+
+    return _operator(db, Event.SETUP_CODE_ISSUE, run)
+
+
 def operator_set_disabled(db: Database, login: str, disabled: bool) -> bool:
     """``prks admin disable-account`` / ``enable-account``; False when nothing changed."""
 

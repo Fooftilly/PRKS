@@ -12,7 +12,7 @@ A code is 256 random bits. The database keeps only its SHA-256, one row per
 account (``prks.account_setup_codes``), so a new code replaces the old one.
 Setting the password deletes the row in the same transaction that writes the
 hash, ends every session and login device of the account and clears its
-limiter rows. Every other password write (a change, the operator's reset),
+limiter rows. A password change by the signed-in holder,
 disabling the account, adding it to another Library and removing its last
 membership delete the row too, each under the account's user row lock, so
 a code never outlives a password set another way.

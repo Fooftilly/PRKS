@@ -150,7 +150,7 @@ A Saved View is not a snapshot of matching work IDs. If files, tags, authors, pu
 
 ## Account
 
-Settings > Account > Change password changes your password. Enter the current password and the new one twice. A new password needs at least 15 characters; a long passphrase works well, and any characters are allowed. PRKS refuses passwords from a list of breached passwords and passwords built mostly from your login, your name, the Library's name or the word PRKS. After a change every other browser and device is signed out; the browser you changed it in stays signed in. A forgotten password is reset by whoever runs PRKS, on the host, with `admin reset-password` ([login security](https://github.com/Fooftilly/PRKS/blob/master/docs/login-security.md), "Changing and resetting a password").
+Settings > Account > Change password changes your password. Enter the current password and the new one twice. A new password needs at least 15 characters; a long passphrase works well, and any characters are allowed. PRKS refuses passwords from a list of breached passwords and passwords built mostly from your login, your name, the Library's name or the word PRKS. After a change every other browser and device is signed out; the browser you changed it in stays signed in. If you forget your password, ask the Library owner (Settings > Members > Reset password) or whoever runs PRKS (`admin reset-password`) for a one-time code. On the sign-in page, choose **Set a password with a code**, then enter the code and your new password ([login security](https://github.com/Fooftilly/PRKS/blob/master/docs/login-security.md), "Changing and resetting a password").
 
 ## Language
 
