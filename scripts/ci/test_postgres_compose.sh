@@ -273,8 +273,10 @@ admin=("${compose[@]}" exec -T -e PRKS_BOOTSTRAP_TOKEN_FILE=/tmp/bootstrap-token
        python /app/prks_app.py admin bootstrap)
 "${admin[@]}" issue-token --root /data
 # The one-time code is a credential: count it, never print it to the log.
-printed="$("${admin[@]}" complete --root /data --login owner --password-file /tmp/owner-password \
-  | grep -c '^One-time code: ' || true)"
+completed="$("${admin[@]}" complete --root /data --login owner --password-file /tmp/owner-password)" \
+  || fail "bootstrap complete failed"
+printed="$(grep -c '^One-time code: ' <<<"$completed" || true)"
+unset completed
 [[ "$printed" == 1 ]] || fail "bootstrap complete printed no one-time code"
 # The claim is generation 1; web and the worker each bump once when they see setup ready.
 wait_settled 3
