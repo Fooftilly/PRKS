@@ -1,4 +1,6 @@
 {
+  "frequent": "Most used",
+  "remaining": "Other tags",
   "title": "All tags",
   "empty": "No tags in use yet. Add tags to files or folders from the details panel.",
   "mergeNamed": "Merge {{name}} into another tag",
