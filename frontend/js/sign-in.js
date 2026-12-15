@@ -388,7 +388,7 @@
         const codesView = element(doc, 'div', { id: DIALOG_ID + '-recovery-codes', class: 'prks-stack' });
         codesView.appendChild(element(doc, 'h4', {}, T('signIn.recoveryCodesTitle')));
         codesView.appendChild(element(doc, 'p', { class: 'prks-field__help' }, T('signIn.recoveryCodesHint')));
-        const codesList = element(doc, 'ul', { id: DIALOG_ID + '-recovery-code-list', class: 'prks-recovery-codes' });
+        const codesList = element(doc, 'ul', { id: DIALOG_ID + '-recovery-code-list', class: 'prks-recovery-codes', translate: 'no' });
         codesView.appendChild(codesList);
         const codesActions = element(doc, 'div', { class: 'prks-form-actions' });
         const codesDone = element(doc, 'button', { id: DIALOG_ID + '-recovery-codes-done', type: 'button', class: 'prks-btn prks-btn--primary' },
@@ -545,7 +545,7 @@
 
         function showRecoveryCodes(codes) {
             while (codesList.firstChild) codesList.removeChild(codesList.firstChild);
-            codes.forEach(function (text) { codesList.appendChild(element(doc, 'li', { class: 'prks-mono' }, text)); });
+            codes.forEach(function (text) { codesList.appendChild(element(doc, 'li', {}, text)); });
             codeForm.replaceWith(codesView);
             codesDone.focus();
         }
