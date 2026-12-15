@@ -200,6 +200,11 @@
         let dragging = true;
         const pointerId = e.pointerId;
         const el = cfg.el;
+        // Ratios use the leading edge of the track. Keep that edge the
+        // same distance from the pointer even when the grip extends past it.
+        const track = el.getBoundingClientRect();
+        const offsetX = e.clientX - track.left;
+        const offsetY = e.clientY - track.top;
         if (el.classList) el.classList.add('is-dragging');
         beginDragCursor(cfg.axis);
         try {
@@ -209,7 +214,7 @@
         function onMove(ev) {
             if (!dragging) return;
             ev.preventDefault();
-            cfg.commit(cfg.ratioFromClientPoint(container, ev.clientX, ev.clientY));
+            cfg.commit(cfg.ratioFromClientPoint(container, ev.clientX - offsetX, ev.clientY - offsetY));
         }
 
         /* Idempotent: safe to invoke more than once (pointerup+lostpointercapture can both fire,

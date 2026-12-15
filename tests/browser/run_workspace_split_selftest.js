@@ -287,9 +287,15 @@ function runDomRegressions() {
     ratioState = 0.58;
     sandbox.prksWorkspaceSyncSplitSeparator(canvas, true, { mainSplitRatio: 0.58 });
 
-    sep.dispatch('pointerdown', { pointerType: 'mouse', button: 0, pointerId: 7, preventDefault: function () {} });
+    const start = 0.58 * (canvas.clientWidth - 1);
+    sep.getBoundingClientRect = () => ({ left: start, top: 0 });
+    sep.dispatch('pointerdown', { pointerType: 'mouse', button: 0, pointerId: 7, clientX: start + 18, clientY: 0, preventDefault: function () {} });
     assert('drag: is-dragging set on pointerdown', sep.classList.contains('is-dragging'));
     assert('drag: body resizing state set on pointerdown', body.classList.contains('prks-resizing-split'));
+
+    documentMock.dispatch('pointermove', { clientX: start + 19, clientY: 0, preventDefault: function () {} });
+    assert('drag: a one-pixel movement from the edge moves the track one pixel',
+        Math.abs(ratioState * (canvas.clientWidth - 1) - start - 1) < 0.1, 'ratio=' + ratioState);
 
     documentMock.dispatch('pointermove', { clientX: 1000, preventDefault: function () {} });
     assert('drag: pointermove committed a ratio change', Math.abs(ratioState - 0.58) > 0.01, 'ratio=' + ratioState);
