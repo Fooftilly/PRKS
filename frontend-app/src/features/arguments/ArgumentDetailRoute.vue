@@ -43,6 +43,7 @@ function kindName(kind: (typeof kinds)[number]): string {
 }
 
 const editing = ref(false)
+const targetSection = ref<HTMLElement | null>(null)
 const sourceSection = ref<HTMLElement | null>(null)
 const draft = ref<ArgumentEditorForm | null>(null)
 /* The base the open editor's form was built on, pinned when Edit opened it. */
@@ -169,14 +170,24 @@ function addTarget(): void {
   void withBusy('add-target', async () => {
     const verdict = defaultArgumentVerdict(body.kind)
     await intents?.pickTarget(current.id, (picked) => {
+      const rowKey = nextRowKey()
       body.targets.push({
-        rowKey: nextRowKey(),
+        rowKey,
         initialVerdictId: verdict,
         type: picked.type,
         id: picked.id,
         name: picked.name || picked.id,
         kind: picked.kind,
         verdict_id: verdict,
+      })
+      void nextTick(() => {
+        if (draft.value !== body) return
+        const group = targetSection.value?.querySelector<HTMLElement>('#prks-arg-verdict-' + rowKey)
+        const choice = group?.matches('select')
+          ? group
+          : group?.querySelector<HTMLInputElement>('input:checked') ?? group?.querySelector<HTMLInputElement>('input')
+        choice?.focus({ preventScroll: true })
+        group?.scrollIntoView?.({ block: 'center' })
       })
     })
   })
@@ -205,22 +216,18 @@ function addSource(): void {
   })
 }
 
-function removeTarget(rowKey: string): void {
+function removeRow(kind: 'source' | 'target', rowKey: string): void {
   const body = draft.value
   if (!body) return
-  body.targets = body.targets.filter((row) => row.rowKey !== rowKey)
-}
-
-function removeSource(rowKey: string): void {
-  const body = draft.value
-  if (!body) return
-  const index = body.sources.findIndex(row => row.rowKey === rowKey)
-  body.sources = body.sources.filter((row) => row.rowKey !== rowKey)
+  const rows = kind === 'target' ? body.targets : body.sources
+  const index = rows.findIndex(row => row.rowKey === rowKey)
+  if (index < 0) return
+  rows.splice(index, 1)
   void nextTick(() => {
-    const section = sourceSection.value
+    const section = kind === 'target' ? targetSection.value : sourceSection.value
     if (!section || draft.value !== body) return
-    const picks = section.querySelectorAll<HTMLButtonElement>('[data-pick="source"]')
-    const next = picks[index] ?? picks[index - 1] ?? section.querySelector<HTMLButtonElement>('#prks-arg-add-source')
+    const picks = section.querySelectorAll<HTMLButtonElement>('[data-pick]')
+    const next = picks[index] ?? picks[index - 1] ?? section.querySelector<HTMLButtonElement>('#prks-arg-add-' + kind)
     next?.focus()
   })
 }
@@ -409,70 +416,76 @@ watch(
         <PrksField v-slot="{ labelledBy, describedBy }" :label="t('arguments.detail.mainText')" for-id="prks-arg-text">
           <textarea id="prks-arg-text" v-model="draft.main_text" :disabled="actionBusy('save')" class="textarea-md" rows="6" :aria-labelledby="labelledBy" :aria-describedby="describedBy"></textarea>
         </PrksField>
-        <h3>{{ t('arguments.detail.respondsTo') }}</h3>
-        <div id="prks-arg-targets">
-          <p v-if="!draft.targets.length" class="meta-row">{{ t('common.noneYet') }}</p>
-          <div v-for="row in draft.targets" :key="row.rowKey" class="prks-arg-row">
+        <div class="argument-relations" ref="targetSection">
+          <div class="argument-relations__head">
+            <h3>{{ t('arguments.detail.respondsTo') }}</h3>
             <PrksButton
-              class="prks-arg-rel__pick"
-              :id="`prks-arg-target-${row.rowKey}`"
-              data-pick="target"
-              :busy="actionBusy(`target:${row.rowKey}`)"
-              :disabled="actionBlocked(`target:${row.rowKey}`)"
-              :busy-label="t('common.status.choosing')"
-              @click="repaintTarget(row)"
+              icon="plus"
+              id="prks-arg-add-target"
+              size="sm"
+              :busy="actionBusy('add-target')"
+              :disabled="actionBlocked('add-target')"
+              :busy-label="t('common.status.adding')"
+              @click="addTarget"
             >
-              <span class="prks-research-row__kicker">{{ targetKindLabel(row) }}</span>
-              <span>{{ row.name || row.id || t('arguments.form.choose') }}</span>
+              {{ t('arguments.form.addTarget') }}
             </PrksButton>
-            <PrksButton
-              icon="x"
-              :compact-label="t('common.action.remove')"
-              variant="ghost"
-              data-remove="target"
-              :disabled="actionBusy('save')"
-              @click="removeTarget(row.rowKey)"
-            />
-            <PrksChoiceGroup
-              v-if="showVerdictButtons(row.initialVerdictId)"
-              data-field="verdict"
-              :id="`prks-arg-verdict-${row.rowKey}`"
-              v-model="row.verdict_id"
-              :choices="verdictIds"
-              :label="t('arguments.form.verdict')"
-              :label-for="verdictLabel"
-              :described-by="`prks-arg-target-${row.rowKey}`"
-              :disabled="actionBusy('save')"
-            />
-            <template v-else>
-              <label class="form-field-label" :for="`prks-arg-verdict-${row.rowKey}`">{{ t('arguments.form.verdict') }}</label>
-              <select
+          </div>
+          <div id="prks-arg-targets">
+            <p v-if="!draft.targets.length" class="meta-row">{{ t('common.noneYet') }}</p>
+            <div v-for="row in draft.targets" :key="row.rowKey" class="prks-arg-row">
+              <PrksButton
+                class="prks-arg-rel__pick"
+                :id="`prks-arg-target-${row.rowKey}`"
+                data-pick="target"
+                :busy="actionBusy(`target:${row.rowKey}`)"
+                :disabled="actionBlocked(`target:${row.rowKey}`)"
+                :busy-label="t('common.status.choosing')"
+                @click="repaintTarget(row)"
+              >
+                <span class="prks-research-row__kicker">{{ targetKindLabel(row) }}</span>
+                <span>{{ row.name || row.id || t('arguments.form.choose') }}</span>
+              </PrksButton>
+              <PrksButton
+                icon="x"
+                :compact-label="t('common.action.remove')"
+                variant="ghost"
+                data-remove="target"
+                :aria-describedby="`prks-arg-target-${row.rowKey}`"
+                :disabled="actionBusy('save')"
+                @click="removeRow('target', row.rowKey)"
+              />
+              <PrksChoiceGroup
+                v-if="showVerdictButtons(row.initialVerdictId)"
+                data-field="verdict"
                 :id="`prks-arg-verdict-${row.rowKey}`"
                 v-model="row.verdict_id"
-                data-field="verdict"
+                :choices="verdictIds"
+                :label="t('arguments.form.verdict')"
+                :label-for="verdictLabel"
+                :described-by="`prks-arg-target-${row.rowKey}`"
                 :disabled="actionBusy('save')"
-                :aria-label="t('arguments.form.verdict')"
-              >
-                <option v-for="choice in verdictChoices(row.initialVerdictId)" :key="choice.id" :value="choice.id">
-                  {{ choice.label }}
-                </option>
-              </select>
-            </template>
+              />
+              <template v-else>
+                <label class="form-field-label" :for="`prks-arg-verdict-${row.rowKey}`">{{ t('arguments.form.verdict') }}</label>
+                <select
+                  :id="`prks-arg-verdict-${row.rowKey}`"
+                  v-model="row.verdict_id"
+                  data-field="verdict"
+                  :aria-describedby="`prks-arg-target-${row.rowKey}`"
+                  :disabled="actionBusy('save')"
+                  :aria-label="t('arguments.form.verdict')"
+                >
+                  <option v-for="choice in verdictChoices(row.initialVerdictId)" :key="choice.id" :value="choice.id">
+                    {{ choice.label }}
+                  </option>
+                </select>
+              </template>
+            </div>
           </div>
         </div>
-        <PrksButton
-          icon="plus"
-          id="prks-arg-add-target"
-          size="sm"
-          :busy="actionBusy('add-target')"
-          :disabled="actionBlocked('add-target')"
-          :busy-label="t('common.status.adding')"
-          @click="addTarget"
-        >
-          {{ t('arguments.form.addTarget') }}
-        </PrksButton>
-        <div ref="sourceSection" class="argument-sources">
-          <div class="argument-sources__head">
+        <div ref="sourceSection" class="argument-relations argument-sources">
+          <div class="argument-relations__head">
             <h3>{{ t('arguments.detail.sources') }}</h3>
             <PrksButton
               icon="plus"
@@ -519,7 +532,7 @@ watch(
                 data-remove="source"
                 :aria-describedby="`prks-arg-work-${row.rowKey}`"
                 :disabled="actionBusy('save')"
-                @click="removeSource(row.rowKey)"
+                @click="removeRow('source', row.rowKey)"
               />
             </div>
           </div>
@@ -538,25 +551,25 @@ watch(
 </template>
 
 <style scoped>
-.argument-sources {
+.argument-relations {
   display: grid;
   gap: var(--space-sm);
   min-width: 0;
 }
-.argument-sources__head {
+.argument-relations__head {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--space-xs);
 }
-.argument-sources__head h3 { margin: 0; }
+.argument-relations__head h3 { margin: 0; }
 .argument-sources .prks-arg-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(7rem, 10rem) auto;
 }
 .argument-sources .form-field-label { margin: 0; }
-.argument-sources [data-remove] { min-width: 44px; }
+.argument-relations [data-remove] { min-width: 44px; }
 .argument-sources [data-field="pages"] { width: 100%; }
 @container argument-detail (max-width: 34rem) {
   .argument-sources .prks-arg-row {
