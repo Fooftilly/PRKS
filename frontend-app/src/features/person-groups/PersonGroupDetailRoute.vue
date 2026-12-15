@@ -35,35 +35,9 @@ const unavailable = computed(() => props.projection.availability === 'unavailabl
 const notFound = computed(() => !unavailable.value && (props.projection.availability === 'not-found' || !group.value))
 const description = computed(() => group.value?.description.trim() || '')
 
-// Filter the projected list only. The add picker must still exclude every member.
-const memberQuery = ref('')
-const memberKey = computed(() => memberQuery.value.trim().toLowerCase())
-const filteredMembers = computed(() => {
-  const members = group.value?.members ?? []
-  if (!memberKey.value) return members
-  return members.filter(member => memberName(member).toLowerCase().includes(memberKey.value))
-})
-
-function openOnlyMember(): void {
-  if (memberKey.value && filteredMembers.value.length === 1) {
-    rootEl.value?.querySelector<HTMLAnchorElement>('.group-detail__members .prks-people-list__link')?.click()
-  }
-}
-
-function clearMemberFilter(): void {
-  memberQuery.value = ''
-  memberSearch.value?.focus()
-}
-
-// After adding or removing a member, show the updated full list.
-watch(() => group.value?.members.length, () => {
-  if (membersEditing.value) memberQuery.value = ''
-})
-
 watch(
   () => group.value?.id || '',
   () => {
-    memberQuery.value = ''
     resetPending()
   },
 )
@@ -182,6 +156,31 @@ watch(memberSearch, (input, _, onCleanup) => {
     onCleanup(window.prksBindComboboxKeys(input, memberResults.value))
   }
 }, { flush: 'post' })
+
+// Filter the projected list only. The add picker must still exclude every member.
+const memberQuery = ref('')
+const memberKey = computed(() => memberQuery.value.trim().toLowerCase())
+const filteredMembers = computed(() => {
+  const members = group.value?.members ?? []
+  if (!memberKey.value) return members
+  return members.filter(member => memberName(member).toLowerCase().includes(memberKey.value))
+})
+
+function openOnlyMember(): void {
+  if (memberKey.value && filteredMembers.value.length === 1) {
+    rootEl.value?.querySelector<HTMLAnchorElement>('.group-detail__members .prks-people-list__link')?.click()
+  }
+}
+
+function clearMemberFilter(): void {
+  memberQuery.value = ''
+  memberSearch.value?.focus()
+}
+
+// After adding or removing a member, show the updated full list.
+watch([() => group.value?.id, () => group.value?.members.length], ([id], [previous]) => {
+  if (id !== previous || membersEditing.value) memberQuery.value = ''
+})
 
 async function onToggleMembers(): Promise<void> {
   const opening = !membersEditing.value
