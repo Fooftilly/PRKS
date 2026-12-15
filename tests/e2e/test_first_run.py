@@ -163,16 +163,13 @@ class FirstRunSetupTests(unittest.TestCase):
         def hold(route):
             # The server commits the spend; the page never gets the answer.
             committed.append(route.fetch().status)
+            page.evaluate("() => { window.__prksSpendHeld = true; }")
 
         page.route("**/api/account/setup", hold)
         page.fill("#prks-sign-in-new-password", OWNER_PASSWORD)
         page.fill("#prks-sign-in-new-again", OWNER_PASSWORD)
         page.click("#prks-sign-in-code-form button[type=submit]")
-        # Route handlers run while Playwright waits; poll until the server answered the held spend.
-        for _ in range(300):
-            if committed:
-                break
-            page.wait_for_timeout(100)
+        page.wait_for_function("() => window.__prksSpendHeld === true")
         self.assertEqual(committed, [200])
         # With the answer still out, the tab already holds the spend and the passkey it sent.
         pending = page.evaluate("() => JSON.parse(sessionStorage.getItem('prks-setup-lost'))")
