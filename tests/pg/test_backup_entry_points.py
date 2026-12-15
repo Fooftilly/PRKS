@@ -113,6 +113,20 @@ class BackupJobTests(BackupTestCase):
                              "ON CONFLICT (library_id, user_id) DO UPDATE SET role = 'owner'",
                              (library, owner))
 
+    def change_at_first_phase(self, statement: str, params: Any, changed: list[bool]) -> Any:
+        def start(run: JobRun) -> None:
+            real = run.heartbeat
+
+            def beat(*args: Any) -> None:
+                if not changed:
+                    self.sql(statement, params)
+                    changed.append(True)
+                real(*args)
+
+            run.heartbeat = beat  # type: ignore[method-assign]
+
+        return start
+
     def test_an_originator_who_loses_ownership_during_the_backup_gets_no_archive(self) -> None:
         self.create(self.put(b"%PDF read before the change"))
         owner = self.actor.context.user_id
@@ -141,23 +155,12 @@ class BackupJobTests(BackupTestCase):
                 self.sql("DELETE FROM prks.jobs WHERE kind <> %s", (backup_jobs.BACKUP_KIND,))
                 job = queue.claim(self.db, "test", lease=timedelta(minutes=5))
                 assert job is not None
-                changed: list[str] = []
-
-                def change_at_first_phase(run: JobRun) -> None:
-                    real = run.heartbeat
-
-                    def beat(*args: Any) -> None:
-                        if not changed:
-                            self.sql(change, params)
-                            changed.append(name)
-                        real(*args)
-
-                    run.heartbeat = beat  # type: ignore[method-assign]
-
+                changed: list[bool] = []
                 try:
                     outcome = runner.run_job(self.db, job, registry=registry, lease=timedelta(minutes=5),
-                                             heartbeat_every=timedelta(hours=1), on_start=change_at_first_phase)
-                    self.assertEqual(changed, [name])  # the change came after the start check
+                                             heartbeat_every=timedelta(hours=1),
+                                             on_start=self.change_at_first_phase(change, params, changed))
+                    self.assertEqual(changed, [True])  # the change came after the start check
                     self.assertIs(outcome, runner.Outcome.FAILED)
                     self.assertEqual(
                         self.sql("SELECT state, last_error, progress FROM prks.jobs WHERE id = %s", (job_id,)),
