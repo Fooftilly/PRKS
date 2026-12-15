@@ -389,9 +389,16 @@ def setup_url(host, port, *, tls, public_origin=None):
     if public_origin is not None:
         scheme, hostname, origin_port = public_origin
         return f"{scheme}://{authority(hostname)}" + (f":{origin_port}" if origin_port else "") + "/"
+    import ipaddress
+
     scheme = "https" if tls else "http"
     any_address = host in ("0.0.0.0", "::", "")  # nosec B104 - a bind, printed
-    shown = "this computer's address" if any_address else authority(host)
+    try:
+        loopback = ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        loopback = False
+    # Browsers refuse an IP address as a passkey relying party.
+    shown = "this computer's address" if any_address else "localhost" if loopback else authority(host)
     return f"{scheme}://{shown}:{port}/"
 
 
