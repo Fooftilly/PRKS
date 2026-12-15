@@ -1,6 +1,13 @@
+<script lang="ts">
+// Split panes mount separate Vue roots.
+let progressFilterSequence = 0
+</script>
+
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import PrksIcon from '../../components/PrksIcon.vue'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkBrowseHeader from '../../components/PrksWorkBrowseHeader.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
@@ -10,7 +17,7 @@ import { isWorkStatus, progressNavigationOrder, type WorkStatus } from '../../do
 import { formatters, t } from '../../i18n'
 import { progressCanonicalHash } from './status'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
-import { workCardCollectionFingerprint, workCardThumbOptions } from '../../components/work-card'
+import { workCardCollectionFingerprint, workCardSearchFields, workCardThumbOptions } from '../../components/work-card'
 import { progressCardSubtitle, progressFileCountLabel, progressPageTitle, progressVisibleRows } from './rows'
 import type { ProgressSnapshot } from './state'
 
@@ -23,6 +30,17 @@ const offlineCached = computed(() => props.snapshot.offlineCached === true)
 const visible = computed(() => progressVisibleRows(props.snapshot.rows, status.value))
 const title = computed(() => progressPageTitle(status.value))
 const countLabel = computed(() => progressFileCountLabel(visible.value.length))
+const filterId = `progress-filter-${++progressFilterSequence}`
+const filter = ref('')
+watch(status, () => { filter.value = '' })
+// As in Folder detail, keep selection-owned cards mounted. Select all skips hidden cards.
+const matching = computed(() => {
+  const needle = filter.value.trim().toLocaleLowerCase()
+  if (!needle) return null
+  return new Set(visible.value.filter(work =>
+    workCardSearchFields(work).some(field => String(field ?? '').toLocaleLowerCase().includes(needle)),
+  ))
+})
 const shortcuts = computed(() => {
   const counts = new Map<WorkStatus, number>()
   for (const { status } of props.snapshot.rows) {
@@ -57,29 +75,43 @@ useWorkCardCollection(collectionEl, {
     :generation="snapshot.generation"
   >
     <h2 class="prks-page-title">{{ title }}</h2>
-    <PrksScopeLine :text="countLabel" />
+    <PrksScopeLine v-if="matching" :shown="matching.size" :total="visible.length" :filter="filter" />
+    <PrksScopeLine v-else :text="countLabel" />
   </PrksWorkBrowseHeader>
-  <nav class="progress-nav prks-segmented prks-segmented--normal" :aria-label="t('shell.nav.progress')">
-    <a
-      v-for="item in shortcuts"
-      :key="item.value"
-      class="prks-segmented__btn"
-      :class="{ 'prks-segmented__btn--active': item.value === status }"
-      :href="item.href"
-      :data-prks-route="item.href"
-      data-prks-middleclick-nav="1"
-      :aria-current="item.value === status ? 'page' : undefined"
-      :aria-label="item.name"
-      :title="item.name"
-    >
-      <PrksIcon :status="item.value" />
-      <span class="progress-nav__label">{{ item.label }}</span>
-      <span class="progress-nav__count">{{ formatters().number(item.count) }}</span>
-    </a>
-  </nav>
+  <div class="progress-tools">
+    <nav class="progress-nav prks-segmented prks-segmented--normal" :aria-label="t('shell.nav.progress')">
+      <a
+        v-for="item in shortcuts"
+        :key="item.value"
+        class="prks-segmented__btn"
+        :class="{ 'prks-segmented__btn--active': item.value === status }"
+        :href="item.href"
+        :data-prks-route="item.href"
+        data-prks-middleclick-nav="1"
+        :aria-current="item.value === status ? 'page' : undefined"
+        :aria-label="item.name"
+        :title="item.name"
+      >
+        <PrksIcon :status="item.value" />
+        <span class="progress-nav__label">{{ item.label }}</span>
+        <span class="progress-nav__count">{{ formatters().number(item.count) }}</span>
+      </a>
+    </nav>
+    <PrksNameFilter
+      v-if="visible.length > 1 || filter"
+      v-model="filter"
+      :input-id="filterId"
+      :label="t('progress.filter')"
+      :placeholder="t('progress.filter')"
+    />
+  </div>
+  <PrksInlineMessage v-if="visible.length && matching?.size === 0" status>
+    {{ t('folders.recent.noMatch') }}
+  </PrksInlineMessage>
   <div v-if="visible.length" ref="collectionEl" :class="collectionClass">
     <PrksWorkCard
       v-for="work in visible"
+      v-show="!matching || matching.has(work)"
       :key="String(work.id ?? '')"
       :work="work"
       :options="workCardThumbOptions(offlineCached, { subtitle: progressCardSubtitle(work) })"
@@ -89,10 +121,24 @@ useWorkCardCollection(collectionEl, {
 </template>
 
 <style scoped>
+.progress-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
+}
+.progress-tools .prks-name-filter {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.progress-tools :deep(.prks-name-filter :focus-visible) {
+  outline-offset: -2px;
+}
 .progress-nav.prks-segmented {
   display: flex;
   flex-wrap: wrap;
-  margin-bottom: var(--space-sm);
+  flex: 3 1 44rem;
+  min-width: 0;
 }
 .progress-nav .prks-segmented__btn {
   min-height: var(--control-height-md);
@@ -114,6 +160,9 @@ useWorkCardCollection(collectionEl, {
   .progress-nav a:has(svg) .progress-nav__label { display: none; }
 }
 @media (max-width: 900px), (any-pointer: coarse) {
+  .progress-tools :deep(.prks-icon-btn) { min-width: 44px; }
+  .progress-tools :deep(.prks-icon-btn),
+  .progress-tools :deep(.prks-input),
   .progress-nav .prks-segmented__btn { min-height: 44px; }
 }
 </style>

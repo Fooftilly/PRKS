@@ -58,6 +58,43 @@ describe('ProgressView', () => {
     expect(el.querySelector('nav a[href$="In%20Progress"]')?.getAttribute('aria-label')).toBe('In Progress · 0 files')
   })
 
+  it('narrows the active status in place without replacing selected cards or changing status totals', async () => {
+    installBrowseChrome()
+    const el = host()
+    const pane = owner()
+    const rows = [
+      { id: 'a', title: 'Shore', status: 'Paused' },
+      { id: 'b', title: 'Survey', author_text: 'Kovac', status: 'Paused' },
+      { id: 'c', title: 'Study', status: 'Planned' },
+    ]
+    const show = (status: 'Paused' | 'Planned', generation: number) =>
+      presentProgress({ owner: pane, host: el, status, rows, offlineCached: true, generation })
+    show('Paused', 1)
+    const input = el.querySelector<HTMLInputElement>('input[type=search]')!
+    const apply = async (value: string) => {
+      input.value = value
+      input.dispatchEvent(new Event('input'))
+      await nextTick()
+    }
+    const first = el.querySelector<HTMLElement>('[data-work-id="a"]')!
+    await apply(' KOVAC ')
+    expect(first.style.display).toBe('none')
+    expect(el.querySelector('.progress-nav [aria-current] .progress-nav__count')?.textContent).toBe('2')
+    expect(el.querySelector('.prks-scope-line')?.textContent).toContain('1 of 2')
+    await apply('Study')
+    expect(el.textContent).toContain('No files match')
+    expect(el.textContent).not.toContain('No files with this progress')
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(el.querySelector('[data-work-id="a"]')).toBe(first)
+    expect(first.style.display).toBe('')
+    await apply('Shore')
+    show('Planned', 2)
+    await nextTick()
+    expect(el.querySelector('input[type=search]')).toBeNull()
+    expect(el.querySelector<HTMLElement>('[data-work-id="c"]')?.style.display).toBe('')
+  })
+
   it('renders each status, alphabetical cards, the file count, and the empty state', async () => {
     installBrowseChrome()
     const el = host()
