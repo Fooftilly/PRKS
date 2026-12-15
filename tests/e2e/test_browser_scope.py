@@ -398,6 +398,78 @@ class BrowserScopeTests(unittest.TestCase):
         page.locator("#prks-sign-in").wait_for(state="visible", timeout=20000)
         self.assertEqual(page.evaluate(_SERVER_SESSION), 401)
 
+    def _member_code(self, page, login, action=None):
+        if action:
+            page.locator(f'[data-prks-member="{login}"] [data-prks-member-action="{action}"]').click()
+        code = page.locator("#prks-member-code")
+        code.wait_for(state="visible")
+        return code.inner_text().strip()
+
+    def _set_password_with_code(self, code, password):
+        context = _BROWSER.new_context(viewport={"width": 1000, "height": 800}, service_workers="block")
+        self.addCleanup(context.close)
+        page = context.new_page()
+        PageCollector(page, self.server.origin)
+        page.goto(self.server.origin + "/#/folders", wait_until="domcontentloaded")
+        page.locator("#prks-sign-in").wait_for(state="visible")
+        page.locator("#prks-sign-in-use-code").click()
+        self.assertEqual(page.evaluate("() => document.activeElement.id"), "prks-sign-in-code")
+        self.assertEqual(page.locator("#prks-sign-in-password").count(), 0)
+        page.fill("#prks-sign-in-code", code)
+        page.fill("#prks-sign-in-new-password", password)
+        page.fill("#prks-sign-in-new-again", password)
+        held = []
+        page.route("**/api/account/setup", lambda route: held.append(route))
+        with page.expect_request("**/api/account/setup"):
+            page.locator("#prks-sign-in-code-form button[type=submit]").click()
+        page.wait_for_function("() => document.querySelector('#prks-sign-in-back').disabled")
+        self.assertEqual(len(held), 1)
+        held[0].continue_()
+        page.unroute("**/api/account/setup")
+        notice = page.locator("#prks-sign-in-notice")
+        notice.wait_for(state="visible")
+        self.assertEqual(notice.inner_text(), "Password set. Sign in with your login and new password.")
+        return page
+
+    def _signs_in(self, login, password):
+        response = _PW.request.new_context(base_url=self.server.origin)
+        self.addCleanup(response.dispose)
+        answer = response.post("/api/login", data=json.dumps({"login": login, "password": password}),
+                               headers={"Content-Type": "application/json", "Origin": self.server.origin})
+        return answer.status
+
+    def test_the_owner_adds_a_member_and_resets_a_forgotten_password_with_one_time_codes(self):
+        """#1791: only the code holder chooses the password, for a new account and for a reset."""
+        self.sign_in(OWNER_LOGIN)
+        page = self.open_page()
+        page.locator("button.settings-btn").click()
+        page.wait_for_selector("#settings-modal:not(.hidden)")
+        page.locator("#prks-settings-tab-members").click()
+        page.locator('[data-prks-member="reader"]').wait_for(state="visible")
+
+        page.fill("#prks-member-login", "newcomer")
+        page.select_option("#prks-member-new-role", "editor")
+        page.locator("#prks-members-create").click()
+        first = self._member_code(page, "newcomer")
+        self.assertIn("No password yet", page.locator('[data-prks-member="newcomer"]').inner_text())
+
+        password = "a newcomer passphrase of words"
+        holder = self._set_password_with_code(first, password)
+        holder.fill("#prks-sign-in-login", "newcomer")
+        holder.fill("#prks-sign-in-password", password)
+        holder.keyboard.press("Enter")
+        holder.wait_for_selector(".prks-folder-library", timeout=20000)
+
+        reset = self._member_code(page, "newcomer", "code")
+        self.assertNotEqual(reset, first)
+        self.assertEqual(self._signs_in("newcomer", password), 200, "an issued code locked the member out")
+        renewed = "another newcomer passphrase"
+        self._set_password_with_code(reset, renewed)
+        self.assertEqual(self._signs_in("newcomer", password), 401)
+        self.assertEqual(self._signs_in("newcomer", renewed), 200)
+        wait_for_async(holder, "async () => (await fetch('/api/session')).status === 401",
+                       message="the reset left the member's earlier session signed in")
+
     def test_a_session_answer_older_than_a_sign_out_never_restores_the_account(self):
         self.sign_in(OWNER_LOGIN)
         signer = self.open_page()
@@ -745,11 +817,13 @@ class BrowserScopeTests(unittest.TestCase):
         page.fill("#prks-sign-in-password", "not the password")
         held = []
         page.route("**/api/login", lambda route: held.append(route))
-        page.keyboard.press("Enter")
+        with page.expect_request("**/api/login"):
+            page.keyboard.press("Enter")
         button = page.locator("#prks-sign-in button[type=submit]")
         page.wait_for_function(
             "() => document.querySelector('#prks-sign-in button[type=submit]').getAttribute('aria-busy') === 'true'")
         self.assertTrue(button.is_disabled())
+        self.assertTrue(page.locator("#prks-sign-in-use-code").is_disabled(), "the form switched during sign-in")
         self.assertEqual(button.inner_text().strip(), "Signing in…")
         self.assertEqual(len(held), 1)
         held[0].continue_()
@@ -762,7 +836,27 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertIsNone(button.get_attribute("aria-busy"))
         self.assertTrue(button.is_enabled())
         self.assertEqual(button.inner_text().strip(), "Sign in")
+        self.assertTrue(page.locator("#prks-sign-in-use-code").is_enabled())
 
+        # A refused code answers in the code form, which stays until the answer came.
+        page.locator("#prks-sign-in-use-code").click()
+        page.fill("#prks-sign-in-code", "A" * 43)
+        page.fill("#prks-sign-in-new-password", "a long new passphrase here")
+        page.fill("#prks-sign-in-new-again", "a long new passphrase here")
+        page.route("**/api/account/setup", lambda route: held.append(route))
+        with page.expect_request("**/api/account/setup"):
+            page.locator("#prks-sign-in-code-form button[type=submit]").click()
+        page.wait_for_function("() => document.querySelector('#prks-sign-in-back').disabled")
+        self.assertEqual(len(held), 2)
+        held[1].continue_()
+        page.unroute("**/api/account/setup")
+        code_error = page.locator("#prks-sign-in-code-error")
+        code_error.wait_for(state="visible")
+        self.assertTrue(code_error.inner_text().startswith("This code does not work."))
+        self.assertTrue(page.locator("#prks-sign-in-back").is_enabled())
+        page.locator("#prks-sign-in-back").click()
+
+        page.fill("#prks-sign-in-login", OWNER_LOGIN)
         page.fill("#prks-sign-in-password", PASSWORD)
         with page.expect_navigation(wait_until="domcontentloaded"):
             page.click("#prks-sign-in button[type=submit]")

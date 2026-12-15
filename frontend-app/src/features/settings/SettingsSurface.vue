@@ -19,6 +19,7 @@ import SettingsDiagnostics from './SettingsDiagnostics.vue'
 import SettingsExport from './SettingsExport.vue'
 import SettingsGeneral from './SettingsGeneral.vue'
 import SettingsMaintenance from './SettingsMaintenance.vue'
+import SettingsMembers from './SettingsMembers.vue'
 import SettingsPanel from './SettingsPanel.vue'
 import SettingsReading from './SettingsReading.vue'
 import SettingsStorage from './SettingsStorage.vue'
@@ -197,6 +198,9 @@ onMounted(() => {
           @password-ready="focusAccountField"
           @sessions-password-available="sessionsPasswordAvailable = $event"
         />
+      </SettingsPanel>
+      <SettingsPanel category="members" :active="settingsActiveCategory === 'members'">
+        <SettingsMembers />
       </SettingsPanel>
       <SettingsPanel category="reading" :active="settingsActiveCategory === 'reading'">
         <SettingsReading />

@@ -13,19 +13,20 @@ left to the host operator.
   body again answer ``200`` with the member only: the code is never
   recorded. A lost code is replaced with ``POST …/setup-code``.
 - ``POST /api/members/:id/setup-code`` with a ``PRKS-Request-Key``: a new
-  code for an account that has no password yet, ``201`` with the code; the
-  earlier code stops working. The same key again answers ``200`` with the
-  expiry only and issues no other code.
+  one-time code with which the member chooses a password: the first one, or
+  a new one after they forgot it. ``201`` with the code; the earlier code
+  stops working; the current password, sessions and login devices stay
+  valid until the code is spent. The same key again answers ``200`` with
+  the expiry only and issues no other code.
 - ``PATCH /api/members/:id`` ``{"role"}``; ``DELETE /api/members/:id``;
   ``POST /api/members/:id/disable`` and ``…/enable``.
 
 Refusals are ``{"error": code}``: ``invalid_request`` (400, with ``field``),
 ``not_found`` (404), and ``login_taken``, ``last_owner``, ``own_account``,
-``account_shared``, ``account_has_password``, ``account_disabled``,
-``one_owner`` (409: a loopback-owner testing instance grants no other owner),
-and ``membership_changed`` (409: the member's sessions kept changing while
-the command ran; nothing was changed, and the same request can be sent
-again).
+``account_shared``, ``account_disabled``, ``one_owner`` (409: a
+loopback-owner testing instance grants no other owner), and
+``membership_changed`` (409: the member's sessions kept changing while the
+command ran; nothing was changed, and the same request can be sent again).
 """
 
 from __future__ import annotations
@@ -189,13 +190,14 @@ ROUTES = (
                    "or the member's sessions kept changing (membership_changed: nothing changed, send it again).")},
         description=_OWNER)),
     route("POST", _ONE + "/setup-code", setup_code, Body.NONE, outcome=Outcome.KEYED, contract=Operation(
-        "newMemberSetupCode", "Replace a member's setup code", _TAG,
-        {201: ok(SetupCodeIssued, "A new code; the earlier one no longer works."),
+        "newMemberSetupCode", "Issue a member a one-time code to choose a password", _TAG,
+        {201: ok(SetupCodeIssued, "A new code; the earlier one no longer works. Spending it sets a new password "
+                  "and ends every session and login device of the account."),
          200: ok(SetupCodeAnswer, "The same request key again: the expiry, without a code; nothing changed."),
          400: error("The PRKS-Request-Key header is not one UUID (invalid_request).", MemberRefusal),
          404: _404,
-         409: _409("The account has a password (account_has_password), is disabled (account_disabled) or "
-                   "belongs to another Library too (account_shared); the member's sessions kept changing "
+         409: _409("It is your own account (own_account), it is disabled (account_disabled) or it belongs to "
+                   "another Library too (account_shared); the member's sessions kept changing "
                    "(membership_changed: nothing changed, the same key can be sent again); or the request key "
                    "was used for another request (REQUEST_KEY_REUSED) or closed (REQUEST_CLOSED).")},
         description=_OWNER)),

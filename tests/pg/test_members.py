@@ -10,13 +10,13 @@ from unittest import mock
 from backend.db.errors import DatabaseError, DatabaseUnavailableError
 from backend.domain.identity import credentials, members, sessions, setup_codes
 from backend.domain.identity import login as login_module
-from backend.domain.identity.authorization import Capability, Refusal
+from backend.domain.identity.authorization import AccessRefused, Capability, Refusal
 from backend.domain.identity.library_scope import library_command
 from backend.domain.identity.login_limiter import ClientAddress
 from backend.domain.identity.members import MemberRefused
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.request_outcomes import RequestKey
-from tests.pg.identity_fixtures import PASSWORD
+from tests.pg.identity_fixtures import PASSWORD, CountingHasher
 from tests.pg.scope_fixtures import Paused, ScopeTestCase, bump
 
 NEW_PASSWORD = "a long unremarkable sentence of words"
@@ -142,8 +142,125 @@ class SetupCodeTests(MembersTestCase):
                          setup_codes.SetOutcome.CODE_INVALID)
         self.assertEqual(setup_codes.set_password(self.db, new.code.reveal(), NEW_PASSWORD).outcome,
                          setup_codes.SetOutcome.SET)
-        self.refused("account_has_password",
-                     lambda: members.new_setup_code(self.db, self.owner_ctx, user_id, _key()))
+
+    def test_a_member_who_forgot_their_password_gets_a_reset_code(self) -> None:
+        user_id, first = self.created()
+        setup_codes.set_password(self.db, first.code.reveal(), NEW_PASSWORD)
+        self.session_for(user_id)
+        self.devices(user_id)
+        password = self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (user_id,))
+
+        reset = members.new_setup_code(self.db, self.owner_ctx, user_id, _key()).code
+        assert reset is not None
+        self.assertEqual(self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (user_id,)), password)
+        self.assertEqual((self.live(user_id), self.device_count(user_id)), (1, 1))
+
+        self.assertEqual(setup_codes.set_password(self.db, reset.code.reveal(), NEW_PASSWORD + " again").outcome,
+                         setup_codes.SetOutcome.SET)
+        self.assertNotEqual(self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (user_id,)), password)
+        self.assertEqual((self.live(user_id), self.device_count(user_id)), (0, 0))
+        self.assertEqual(setup_codes.set_password(self.db, reset.code.reveal(), NEW_PASSWORD).outcome,
+                         setup_codes.SetOutcome.CODE_INVALID)
+
+    def test_a_reset_to_the_current_password_tells_the_holder_nothing_and_still_ends_access(self) -> None:
+        user_id, first = self.created()
+        setup_codes.set_password(self.db, first.code.reveal(), NEW_PASSWORD, hasher=self.hasher)
+        self.assertEqual(self.login("Alice", NEW_PASSWORD).outcome.value, "succeeded")
+        self.assertEqual(self.live(user_id), 1)
+        answers = []
+        for password in (NEW_PASSWORD, NEW_PASSWORD + " again"):
+            reset = members.new_setup_code(self.db, self.owner_ctx, user_id, _key()).code
+            assert reset is not None
+            spent = setup_codes.set_password(self.db, reset.code.reveal(), password, hasher=self.hasher)
+            answers.append((spent.outcome, spent.refusal))
+            self.assertEqual((self.live(user_id), self.device_count(user_id)), (0, 0))
+            self.assertEqual(setup_codes.set_password(self.db, reset.code.reveal(), password).outcome,
+                             setup_codes.SetOutcome.CODE_INVALID)
+            self.assertEqual(self.login("Alice", password).outcome.value, "succeeded")
+        self.assertEqual(answers, [(setup_codes.SetOutcome.SET, None)] * 2)
+
+    def test_a_sign_in_that_rehashes_the_password_keeps_the_reset_code_valid(self) -> None:
+        user_id, first = self.created()
+        setup_codes.set_password(self.db, first.code.reveal(), NEW_PASSWORD, hasher=CountingHasher(time_cost=2))
+        reset = members.new_setup_code(self.db, self.owner_ctx, user_id, _key()).code
+        assert reset is not None
+        before = self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (user_id,))
+        original = setup_codes._holder
+
+        def read_then_sign_in(*args: Any) -> Any:
+            holder = original(*args)
+            self.assertEqual(self.login("Alice", NEW_PASSWORD).outcome.value, "succeeded")
+            return holder
+
+        with mock.patch.object(setup_codes, "_holder", side_effect=read_then_sign_in):
+            spent = setup_codes.set_password(self.db, reset.code.reveal(), NEW_PASSWORD + " again",
+                                             hasher=self.hasher)
+        self.assertEqual(spent.outcome, setup_codes.SetOutcome.SET)
+        self.assertNotEqual(self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (user_id,)), before)
+        self.assertEqual(self.login("Alice", NEW_PASSWORD + " again").outcome.value, "succeeded")
+
+    def test_a_sign_in_during_a_redemption_meets_no_password_change_deadlock(self) -> None:
+        user_id, first = self.created()
+        setup_codes.set_password(self.db, first.code.reveal(), NEW_PASSWORD, hasher=self.hasher)
+        self.session_for(user_id)
+        reset = members.new_setup_code(self.db, self.owner_ctx, user_id, _key()).code
+        assert reset is not None
+        original = setup_codes.lock_user_sessions
+        changed: list[Any] = []
+
+        def change(session: Any) -> None:
+            changed.append(credentials.change_password(self.db, session, NEW_PASSWORD, NEW_PASSWORD + " changed",
+                                                       hasher=self.hasher))
+
+        changing = threading.Thread(target=lambda: change(added))
+        added: Any = None
+
+        def sign_in_then_change(tx: Any, *args: Any) -> Any:
+            nonlocal added
+            locked = original(tx, *args)
+            if added is None:
+                # The new session sorts first: the change locks it, then waits on the sessions held here.
+                signed_in = self.session_for(user_id)
+                low = uuid.UUID(int=1)
+                self.run_sql("UPDATE prks.sessions SET id = %s WHERE id = %s", (low, signed_in.session_id))
+                added = type(signed_in)(low, signed_in.user_id, signed_in.library_id, signed_in.expires_at)
+                changing.start()
+                self.wait_until(lambda: not changing.is_alive() or self.lock_waiters(), "the password change")
+            return locked
+
+        with mock.patch.object(setup_codes, "lock_user_sessions", side_effect=sign_in_then_change):
+            spent = setup_codes.set_password(self.db, reset.code.reveal(), NEW_PASSWORD + " reset",
+                                             hasher=self.hasher)
+        changing.join(30)
+        # The redemption stepped back; the change won and deleted the code.
+        self.assertEqual([c.outcome for c in changed], [credentials.ChangeOutcome.CHANGED])
+        self.assertEqual(spent.outcome, setup_codes.SetOutcome.CODE_INVALID)
+        self.assertEqual(self.login("Alice", NEW_PASSWORD + " changed").outcome.value, "succeeded")
+
+    def test_adding_the_account_to_another_library_waits_for_a_code_being_issued(self) -> None:
+        user_id, _ = self.created()
+        original = setup_codes.issue
+        added: list[bool] = []
+        adder = threading.Thread(
+            target=lambda: added.append(members.operator_add_member(self.db, "Alice", self.lib_b, "reader")))
+
+        def held(*args: Any, **kwargs: Any) -> Any:
+            adder.start()
+            self.wait_until(self.lock_waiters, "the new membership to wait")
+            return original(*args, **kwargs)
+
+        with mock.patch.object(setup_codes, "issue", side_effect=held):
+            issued = members.new_setup_code(self.db, self.owner_ctx, user_id, _key()).code
+        adder.join(30)
+        assert issued is not None
+        self.assertEqual(added, [True])
+        self.assertEqual(setup_codes.set_password(self.db, issued.code.reveal(), NEW_PASSWORD).outcome,
+                         setup_codes.SetOutcome.CODE_INVALID)
+
+    def test_an_owner_issues_no_code_for_their_own_account(self) -> None:
+        before = self.state()
+        self.refused("own_account", lambda: members.new_setup_code(self.db, self.owner_ctx, self.owner_id, _key()))
+        self.assertEqual(self.state(), before)
 
     def test_a_replayed_request_keeps_the_code_it_issued(self) -> None:
         user_id, _ = self.created()
@@ -619,6 +736,199 @@ class AuditTests(MembersTestCase):
                          [("account.disable", "failure", "unavailable", None)])
 
 
+class MemberSessionLockTests(MembersTestCase):
+    """The owner's sign-out of a member: locks in one Library, and what its event names (ASVS 7.4.5)."""
+
+    def write_call_pauses(self, pause: Any) -> Any:
+        """Patch the owner check so the second call in a thread, the one inside the write, runs ``pause``."""
+        original = credentials._as_owner
+        calls = threading.local()
+
+        def wrapped(tx: Any, session: Any) -> None:
+            original(tx, session)
+            calls.n = getattr(calls, "n", 0) + 1
+            if calls.n == 2:
+                pause()
+
+        return mock.patch.object(credentials, "_as_owner", side_effect=wrapped)
+
+    def run_both(self, first: Any, second: Any) -> list[Any]:
+        results: list[Any] = [None, None]
+
+        def run(i: int, fn: Any) -> None:
+            results[i] = fn()
+
+        threads = [threading.Thread(target=run, args=(i, fn)) for i, fn in enumerate((first, second))]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(30)
+        return results
+
+    def test_two_owners_sign_each_other_out_of_two_libraries(self) -> None:
+        other = self.member("Other", "owner")
+        for user_id in (self.owner_id, other):
+            self.join(user_id, self.lib_b, "owner")
+        owner_in_a, other_in_b = self.session_for(self.owner_id), self.session_for(other, self.lib_b)
+        self.session_for(self.owner_id, self.lib_b)
+        self.session_for(other)
+        both_inside = threading.Barrier(2, timeout=10)
+        with self.write_call_pauses(both_inside.wait):
+            ends = self.run_both(
+                lambda: credentials.end_member_sessions(self.db, owner_in_a, PASSWORD, other, target=None),
+                lambda: credentials.end_member_sessions(self.db, other_in_b, PASSWORD, self.owner_id, target=None))
+        self.assertEqual([r.outcome for r in ends], [credentials.EndOutcome.ENDED] * 2)
+        self.assertEqual((self.live(other, self.lib_a), self.live(self.owner_id, self.lib_b)), (0, 0))
+        self.assertEqual((self.live(self.owner_id, self.lib_a), self.live(other, self.lib_b)), (2, 1))
+
+    def test_an_owner_signs_themselves_out_while_changing_the_password(self) -> None:
+        asking = self.session_for(self.owner_id)
+        changing = self.session_for(self.owner_id)
+        low = uuid.UUID(int=0)
+        self.run_sql("UPDATE prks.sessions SET id = %s WHERE id = %s", (low, changing.session_id))
+        changing = type(changing)(low, changing.user_id, changing.library_id, changing.expires_at)
+        inside, release = threading.Event(), threading.Event()
+
+        def pause() -> None:
+            inside.set()
+            release.wait(10)
+
+        def change() -> Any:
+            self.assertTrue(inside.wait(10))
+            try:
+                return credentials.change_password(self.db, changing, PASSWORD, NEW_PASSWORD)
+            finally:
+                release.set()
+
+        def watch() -> None:
+            self.wait_until(lambda: release.is_set() or self.lock_waiters(), "the change to wait on a lock")
+            release.set()
+
+        watcher = threading.Thread(target=watch)
+        with self.write_call_pauses(pause):
+            watcher.start()
+            ended, changed = self.run_both(
+                lambda: credentials.end_member_sessions(self.db, asking, PASSWORD, self.owner_id, target=None),
+                change)
+        watcher.join(10)
+        self.assertEqual(ended.outcome, credentials.EndOutcome.ENDED)
+        self.assertNotEqual(changed.outcome, credentials.ChangeOutcome.UNAVAILABLE)
+
+    def test_a_sign_out_and_an_instance_wide_sign_out_run_one_at_a_time(self) -> None:
+        editor = self.member("Editor", "editor")
+        self.session_for(editor)
+        asking = self.session_for(self.owner_id)
+        oldest = uuid.UUID(int=0)
+        self.run_sql("UPDATE prks.sessions SET id = %s WHERE id = %s", (oldest, asking.session_id))
+        asking = type(asking)(oldest, asking.user_id, asking.library_id, asking.expires_at)
+        original = credentials._as_owner
+        calls: list[int] = []
+        errors: list[BaseException] = []
+
+        def end_all() -> None:
+            try:
+                sessions.end_sessions(self.db, None)
+            except BaseException as exc:  # noqa: BLE001 - asserted below
+                errors.append(exc)
+
+        ending = threading.Thread(target=end_all)
+
+        def end_all_before_authorizing(tx: Any, session: Any) -> None:
+            calls.append(1)
+            if len(calls) == 2:
+                # The write holds its session locks; the other writer locks in id order, oldest first.
+                ending.start()
+                self.wait_until(lambda: not ending.is_alive() or self.lock_waiters(), "the instance-wide sign-out")
+            original(tx, session)
+
+        with mock.patch.object(credentials, "_as_owner", side_effect=end_all_before_authorizing):
+            ended = credentials.end_member_sessions(self.db, asking, PASSWORD, editor, target=None)
+            ending.join(30)
+        self.assertFalse(ending.is_alive())
+        self.assertEqual((ended.outcome, errors), (credentials.EndOutcome.ENDED, []))
+        self.assertEqual(self.live(editor), 0)
+
+    def sign_in_after_the_session_lock(self, member: str, then: Any, *, times: int) -> Any:
+        """Patch the session lock so the member signs in, with a session that sorts first, right after it."""
+        original = sessions.lock_library_sessions
+        calls: list[int] = []
+
+        def wrapped(tx: Any, *args: Any, **kwargs: Any) -> Any:
+            locked = original(tx, *args, **kwargs)
+            calls.append(1)
+            if len(calls) > times:
+                return locked
+            added = self.session_for(member)
+            self.run_sql("UPDATE prks.sessions SET id = %s WHERE id = %s", (uuid.UUID(int=1), added.session_id))
+            then()
+            return locked
+
+        return mock.patch.object(sessions, "lock_library_sessions", side_effect=wrapped)
+
+    def test_a_sign_in_after_the_session_lock_meets_no_instance_wide_sign_out(self) -> None:
+        editor = self.member("Editor", "editor")
+        self.session_for(editor)
+        asking = self.session_for(self.owner_id)
+        errors: list[BaseException] = []
+
+        def end_all() -> None:
+            try:
+                sessions.end_sessions(self.db, None)
+            except BaseException as exc:  # noqa: BLE001 - asserted below
+                errors.append(exc)
+
+        ending = threading.Thread(target=end_all)
+
+        def start_ending() -> None:
+            # It locks the new, lowest session first, then waits on the sessions the write holds.
+            ending.start()
+            self.wait_until(lambda: not ending.is_alive() or self.lock_waiters(), "the instance-wide sign-out")
+
+        # The write steps back instead of waiting on the new session; the instance-wide sign-out
+        # then ends every session, the owner's that asked too.
+        with self.sign_in_after_the_session_lock(editor, start_ending, times=1), \
+                self.assertRaises(AccessRefused) as refused:
+            credentials.end_member_sessions(self.db, asking, PASSWORD, editor, target=None)
+        ending.join(30)
+        self.assertFalse(ending.is_alive())
+        self.assertEqual((refused.exception.refusal, errors), (Refusal.NOT_AUTHENTICATED, []))
+        self.assertEqual((self.live(editor), self.live(self.owner_id)), (0, 0))
+
+    def test_a_member_who_keeps_signing_in_is_refused_and_nothing_ends(self) -> None:
+        editor = self.member("Editor", "editor")
+        self.session_for(editor)
+        asking = self.session_for(self.owner_id)
+        added: list[int] = []
+
+        def count() -> None:
+            added.append(1)
+            self.run_sql("UPDATE prks.sessions SET id = gen_random_uuid() WHERE id = %s", (uuid.UUID(int=1),))
+
+        with self.sign_in_after_the_session_lock(editor, count, times=credentials._SESSION_SET_ATTEMPTS):
+            refused = credentials.end_member_sessions(self.db, asking, PASSWORD, editor, target=None)
+        self.assertEqual((refused.outcome, refused.http_status), (credentials.EndOutcome.MEMBERSHIP_CHANGED, 409))
+        self.assertEqual(len(added), credentials._SESSION_SET_ATTEMPTS)
+        self.assertEqual(self.live(editor), 1 + len(added))
+
+    def test_the_sign_out_event_names_only_a_member_found_in_the_library(self) -> None:
+        editor = self.member("Editor", "editor")
+        outsider = self.member("Outsider", "editor", self.lib_b)
+        asking = self.session_for(self.owner_id)
+        cases = (
+            (outsider, PASSWORD, "not_found", None),
+            ("x", PASSWORD, "not_found", None),
+            (editor, "not the passphrase at all", "current_password_invalid", None),
+            (editor, PASSWORD, "ended", editor),
+        )
+        for member_id, current, reason, target in cases:
+            with self.subTest(reason=reason, member=member_id):
+                with mock.patch.object(credentials.security_events, "record") as record:
+                    credentials.end_member_sessions(self.db, asking, current, member_id, target=None)
+                (call,) = record.call_args_list
+                self.assertEqual((call.kwargs["reason"], call.kwargs["target"]),
+                                 ("member" if reason == "ended" else reason, target))
+
+
 class OwnerLockOrderTests(MembersTestCase):
     """Owner commands lock the asking session with the target's sessions, before authorization."""
 
@@ -941,6 +1251,7 @@ class OwnerLockOrderTests(MembersTestCase):
             except BaseException as exc:  # noqa: BLE001 - asserted below
                 errors.append(exc)
             ending.join(30)
+        self.assertFalse(ending.is_alive())
         self.assertEqual(errors, [])
         self.assertIsNone(self.role(editor))
         self.assertEqual(self.live(self.owner_id), 0)

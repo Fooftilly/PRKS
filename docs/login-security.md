@@ -330,8 +330,27 @@ The Library owner manages who may use the Library through `/api/members`
   the owner asks for a new one, and the old one stops working. An answer
   that a request key replays never shows the code again, and the same
   request key never issues a second code. An answer with a code is
-  `Cache-Control: no-store`. A password set any other way,
-  and adding the account to another Library, delete the code.
+  `Cache-Control: no-store`. A password set any other way deletes the
+  code.
+- **Reset a forgotten password.** The owner issues the member a new
+  one-time code in the same way. The member spends it at
+  `POST /api/account/setup` and chooses the new password; the owner never
+  sees or chooses it. Until the code is spent, the current password,
+  sessions and login devices stay valid, so an issued code locks nobody
+  out. Spending it ends every session and login device of the account and
+  clears its sign-in limits. The code accepts the current password too: a
+  refusal would tell the holder, who may be the owner, the member's
+  password. The owner never issues a code for their own
+  account: they change their password in Settings, and an owner who forgot
+  it needs another owner or the host operator. Adding the account to
+  another Library deletes its outstanding code.
+- **Where the code goes.** PRKS has no mail delivery yet, so the owner
+  sees the code once in Settings > Members and hands it over. The person
+  enters it on the sign-in page (**Set a password with a code**) together
+  with the new password, in one step: the code is never a password and no
+  session starts on it. When SMTP delivery exists, a code will go to the
+  account's address by email and the owner will not see it; without SMTP
+  the shown code stays the method.
 - **Change a role.** A lower role ends the member's sessions in this
   Library at once; they sign in again with the new role.
 - **Remove a member.** The membership and its sessions end. When the
@@ -344,7 +363,7 @@ Every change is refused when it would leave the Library without an owner
 who can sign in: enabled, with a password (`last_owner`). An owner who has
 not set a password yet does not count. An owner never disables their own account
 (`own_account`). An account can belong to several Libraries, so one owner
-never disables, re-enables or issues a setup code for an account that also
+never disables, re-enables or issues a password code for an account that also
 belongs to another Library (`account_shared`); the host operator does.
 An owner never sees or reaches the members of another Library: any other
 account id answers `not_found`. A `loopback-owner` testing instance acts as
