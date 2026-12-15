@@ -2420,6 +2420,7 @@ export interface MessageParams {
   'setup.openedTitle': never
   'setup.opening': never
   'setup.optional': never
+  'setup.ownerLoginUnknown': { logins: string | number; ownerLogin: string | number }
   'setup.password': never
   'setup.passwordAgain': never
   'setup.reload': never

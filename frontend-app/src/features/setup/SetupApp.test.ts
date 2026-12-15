@@ -161,6 +161,67 @@ describe('SetupApp', () => {
     wrapper.unmount()
   })
 
+  it('keeps the login of a lost submission when the next one names another', async () => {
+    let attempt = 0
+    vi.stubGlobal('fetch', vi.fn(async (_path: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return json(200, { state, storage })
+      attempt += 1
+      if (attempt === 1) return new Response('', { status: 502 })
+      return json(409, { error: 'already_ready' })
+    }))
+    const { wrapper } = await mounted()
+    await fillToReview(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text() === 'Back')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('#prks-setup-login').setValue('alice2')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(attempt).toBe(2)
+    expect(wrapper.get('[data-testid="setup-reset-command"]').text()).toBe(
+      'python prks_app.py admin reset-passkeys --root DATA_ROOT -- alice',
+    )
+    expect(wrapper.get('[data-testid="setup-reset-command-testing"]').text()).toBe(
+      'python prks_app.py admin reset-passkeys --root DATA_ROOT --testing -- alice',
+    )
+    wrapper.unmount()
+  })
+
+  it('names no login when lost submissions named different logins', async () => {
+    let attempt = 0
+    vi.stubGlobal('fetch', vi.fn(async (_path: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return json(200, { state, storage })
+      attempt += 1
+      if (attempt <= 2) return new Response('', { status: 502 })
+      return json(409, { error: 'already_ready' })
+    }))
+    const { wrapper } = await mounted()
+    await fillToReview(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text() === 'Back')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('#prks-setup-login').setValue('alice2')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(attempt).toBe(3)
+    expect(wrapper.get('[data-testid="setup-reset-command"]').text()).toBe(
+      'python prks_app.py admin reset-passkeys --root DATA_ROOT -- OWNER_LOGIN',
+    )
+    expect(wrapper.get('[data-testid="setup-reset-command-testing"]').text()).toBe(
+      'python prks_app.py admin reset-passkeys --root DATA_ROOT --testing -- OWNER_LOGIN',
+    )
+    expect(wrapper.get('[data-testid="setup-code-lost"]').text()).toContain('it is one of: alice, alice2.')
+    wrapper.unmount()
+  })
+
   it.each([
     [200, false],
     [401, true],

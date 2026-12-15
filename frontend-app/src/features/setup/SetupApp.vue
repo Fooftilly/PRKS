@@ -55,6 +55,7 @@ const props = withDefaults(
 )
 
 const DATA_ROOT = 'DATA_ROOT'
+const OWNER_LOGIN = 'OWNER_LOGIN'
 
 /** `text` as one POSIX shell argument. */
 function shellArgument(text: string): string {
@@ -83,6 +84,8 @@ const codeUnavailable = ref(false)
 // A setup answer may have been lost after setup committed it, code and all.
 const answerLost = ref(false)
 const codeLost = ref(false)
+// The logins of submissions whose answer was lost: any of them may be the owner PRKS created.
+const lostLogins = ref<string[]>([])
 const resumed = ref(false)
 const storage = ref<SetupStorage>('fixed')
 const folder = ref('')
@@ -93,12 +96,16 @@ const heading = ref<HTMLElement | null>(null)
 
 const stepNumber = computed(() => (step.value === 'token' ? 1 : step.value === 'account' ? 2 : 3))
 const shownDisplayName = computed(() => displayName.value.trim() || login.value.trim())
+const resetLogin = computed(() => {
+  if (lostLogins.value.length > 1) return OWNER_LOGIN
+  return shellArgument(lostLogins.value[0] ?? login.value.trim())
+})
 const resetCommand = computed(
-  () => `python prks_app.py admin reset-passkeys --root ${DATA_ROOT} -- ${shellArgument(login.value.trim())}`,
+  () => `python prks_app.py admin reset-passkeys --root ${DATA_ROOT} -- ${resetLogin.value}`,
 )
 // A testing instance refuses an admin command without --testing (testing_mismatch).
 const testingResetCommand = computed(
-  () => `python prks_app.py admin reset-passkeys --root ${DATA_ROOT} --testing -- ${shellArgument(login.value.trim())}`,
+  () => `python prks_app.py admin reset-passkeys --root ${DATA_ROOT} --testing -- ${resetLogin.value}`,
 )
 const shownLibraryName = computed(() => libraryName.value.trim() || DEFAULT_LIBRARY_NAME)
 
@@ -277,6 +284,7 @@ async function finish(): Promise<void> {
   if (busy.value) return
   busy.value = true
   finishError.value = ''
+  const sentLogin = login.value.trim()
   try {
     const result = await submitSetup({
       token: token.value,
@@ -290,13 +298,17 @@ async function finish(): Promise<void> {
       passwordAgain.value = ''
       token.value = ''
       answerLost.value = false
+      lostLogins.value = []
       if (result.setupCode !== null && !handOffSetupCode(result.setupCode)) unsentCode.value = result.setupCode
       codeUnavailable.value = result.codeUnavailable
       await opening()
       return
     }
     // No answer from PRKS itself: setup may have committed before it was lost.
-    if (['unreachable', 'unavailable', 'result_lost'].includes(result.error)) answerLost.value = true
+    if (['unreachable', 'unavailable', 'result_lost'].includes(result.error)) {
+      answerLost.value = true
+      if (!lostLogins.value.includes(sentLogin)) lostLogins.value = [...lostLogins.value, sentLogin]
+    }
     if (result.error === 'result_lost' || result.error === 'already_ready') {
       password.value = ''
       passwordAgain.value = ''
@@ -370,6 +382,9 @@ defineExpose({ step })
         <code class="prks-mono" data-testid="setup-reset-command">{{ resetCommand }}</code>
         {{ t('setup.resetCommandTesting') }}
         <code class="prks-mono" data-testid="setup-reset-command-testing">{{ testingResetCommand }}</code>
+        <template v-if="lostLogins.length > 1">
+          {{ t('setup.ownerLoginUnknown', { ownerLogin: OWNER_LOGIN, logins: lostLogins.join(', ') }) }}
+        </template>
       </PrksInlineMessage>
       <PrksState
         v-if="step === 'opening'"
