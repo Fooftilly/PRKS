@@ -226,6 +226,18 @@ vm.runInNewContext(
     sandbox
 );
 
+{
+    const mentions = Array.from({ length: 42 }, (_, index) => ({ label: 'West marsh ' + index }));
+    const rows = [...mentions, { label: 'Marsh grass' }, { label: 'Marsh' }];
+    const matches = sandbox.prksResearchPickerMatches(rows, 'marsh');
+    assertEq('picker caps results after ranking', matches.length, 40);
+    assertEq('exact name beats an earlier mention outside the cap', matches[0].label, 'Marsh');
+    assertEq('prefix beats earlier mentions', matches[1].label, 'Marsh grass');
+    assertEq('mention order is stable', matches[2].label, 'West marsh 0');
+    assertEq('blank search keeps source order', sandbox.prksResearchPickerMatches(rows, '')[0].label, 'West marsh 0');
+    assertEq('aliases remain searchable', sandbox.prksResearchPickerMatches([{ label: 'Shore', haystack: 'coast' }], 'coast').length, 1);
+}
+
 sandbox.prksReapplyWorkNotesSplitLayout(ctxA);
 assert('A workspace side width set', !!wsA._vars['--work-notes-width']);
 assert('B workspace untouched', !wsB._vars['--work-notes-width'] && !wsB._vars['--work-notes-height']);
