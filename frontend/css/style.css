@@ -4193,8 +4193,38 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     width: min(420px, 92vw);
 }
 
-.tags-page-alias-modal__body .modal-helper {
-    margin-top: 0;
+.tags-page-alias-modal .modal-header {
+    padding: var(--space-xs) var(--space-md);
+}
+
+.tags-page-alias-modal .tags-page-alias-modal__body {
+    padding: var(--space-md);
+}
+
+.tags-page-alias-records {
+    margin-top: var(--space-sm);
+    overflow-wrap: anywhere;
+}
+
+/* Keep the editor above the scrolling list. At high zoom the whole body
+   scrolls together so even a wrapped name leaves room for the controls. */
+@media (min-height: 360px) {
+    .tags-page-alias-modal__body {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .tags-page-alias-modal__body > :not(.tags-page-alias-records) {
+        flex-shrink: 0;
+    }
+
+    .tags-page-alias-records {
+        min-height: 7rem;
+        overflow-y: auto;
+        padding: var(--space-xs);
+        margin-inline: calc(-1 * var(--space-xs));
+        scroll-padding-block: var(--space-xs);
+    }
 }
 
 .tags-page-alias-panel__for {
