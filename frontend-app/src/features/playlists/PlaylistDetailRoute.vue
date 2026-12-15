@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { t, type LiveText } from '../../i18n'
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, shallowRef, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, shallowRef, useId, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import type { EditStatus } from '../../components/edit-status'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import PrksScopeLine from '../../components/PrksScopeLine.vue'
+import { nameFilterKey } from '../name-filter'
 import PrksField from '../../components/PrksField.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -107,6 +110,25 @@ watch(
   },
   { immediate: true },
 )
+
+const filterId = useId()
+const videoQuery = ref('')
+watch(() => props.projection.playlistId, () => { videoQuery.value = '' })
+
+// Edits always address the complete ordered list, including its original positions.
+const videoNeedle = computed(() => editing.value ? '' : nameFilterKey(videoQuery.value))
+const visibleItems = computed(() => {
+  const needle = videoNeedle.value
+  const rows = (playlist.value?.items ?? []).map((item, index) => ({ item, index }))
+  return needle ? rows.filter(({ item }) =>
+    nameFilterKey(workTitleText(item.title)).includes(needle) || nameFilterKey(item.subtitle).includes(needle),
+  ) : rows
+})
+
+function openOnlyVideo(): void {
+  if (!videoNeedle.value || visibleItems.value.length !== 1) return
+  rootEl.value?.querySelector<HTMLElement>('[data-pl-nav]')?.click()
+}
 
 const FORM_FIELDS = ['title', 'description', 'original_url'] as const
 
@@ -421,6 +443,34 @@ function onAddFocusOut(event: FocusEvent): void {
 }
 </script>
 
+<style scoped>
+.playlist-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-block: var(--space-sm);
+}
+.playlist-filter .prks-name-filter {
+  flex: 1 1 11rem;
+  max-width: 28rem;
+  min-width: 0;
+}
+.playlist-filter .prks-scope-line {
+  margin: 0;
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+  .playlist-filter :deep(input) {
+    min-height: 44px;
+    font-size: max(1rem, 16px);
+  }
+  .playlist-filter :deep(button) {
+    width: 44px;
+    height: 44px;
+  }
+}
+</style>
+
 <template>
   <div ref="rootEl" data-prks-playlist-detail-view>
     <template v-if="unavailable">
@@ -468,6 +518,17 @@ function onAddFocusOut(event: FocusEvent): void {
         </div>
       </div>
       <p v-if="!editing && playlist.description" class="meta-row prks-playlist-detail__desc">{{ playlist.description }}</p>
+      <div v-if="!editing && playlist.items.length && (playlist.items.length > 2 || videoQuery)" class="playlist-filter">
+        <PrksNameFilter
+          v-model="videoQuery"
+          :input-id="filterId"
+          :label="t('playlists.detail.search')"
+          :placeholder="t('playlists.detail.search')"
+          :maxlength="300"
+          @submit="openOnlyVideo"
+        />
+        <PrksScopeLine :shown="visibleItems.length" :total="playlist.items.length" :filter="videoNeedle" />
+      </div>
       <div v-if="editing" class="doc-meta-card form-pane doc-meta-card--editing prks-playlist-detail__editor">
         <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.title')" for-id="prks-playlist-edit-title">
         <input
@@ -556,9 +617,10 @@ function onAddFocusOut(event: FocusEvent): void {
         <p id="prks-playlist-add-status" class="meta-row meta-row--spaced" aria-live="polite">{{ typeof addStatus === 'function' ? addStatus() : addStatus }}</p>
       </div>
       <div class="list-view prks-playlist-detail__list">
-        <template v-if="playlist.items.length">
+        <p v-if="playlist.items.length && !visibleItems.length" class="meta-row prks-playlist-detail__empty">{{ t('playlists.detail.noVideos') }}</p>
+        <template v-else-if="playlist.items.length">
           <div
-            v-for="(item, index) in playlist.items"
+            v-for="{ item, index } in visibleItems"
             :key="item.id"
             class="prks-playlist-item"
           >

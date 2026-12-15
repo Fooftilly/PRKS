@@ -5947,6 +5947,10 @@ a.tag {
     display: none;
 }
 
+.prks-playlist-detail .prks-name-filter :focus-visible {
+    outline-offset: -3px;
+}
+
 .prks-playlist-detail__desc {
     margin: 0 0 var(--space-sm);
     overflow-wrap: anywhere;
