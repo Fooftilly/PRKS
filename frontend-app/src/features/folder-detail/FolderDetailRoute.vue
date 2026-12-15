@@ -195,6 +195,13 @@ function commitSurface(): void {
   })
 }
 
+function retryTree(): void {
+  const load = window.prksFillFolderDetailTree
+  if (!rootEl.value || !folder.value || !load || hierarchyStatus.value !== 'error') return
+  hierarchyStatus.value = 'loading'
+  void load(intents?.owner() ?? null, folder.value.source, rootEl.value)
+}
+
 function onDelete(): void {
   const id = folder.value?.id
   if (!id) return
@@ -268,12 +275,13 @@ watch(
         data-prks-folder-tree-host
         data-prks-folder-detail-tree-host
       >
-        <PrksInlineMessage v-if="hierarchyStatus === 'loading'" class="prks-folder-tree__empty">
+        <PrksInlineMessage v-if="hierarchyStatus === 'loading'" status class="prks-folder-tree__empty folder-tree-feedback">
           {{ t('folders.detail.loading') }}
         </PrksInlineMessage>
-        <PrksInlineMessage v-else-if="hierarchyStatus === 'error'" class="prks-folder-tree__empty">
-          {{ t('folders.detail.loadFailed') }}
-        </PrksInlineMessage>
+        <div v-else-if="hierarchyStatus === 'error'" class="folder-tree-feedback">
+          <PrksInlineMessage tone="error">{{ t('folders.detail.loadFailed') }}</PrksInlineMessage>
+          <PrksButton icon="rotate-ccw" @click="retryTree">{{ t('common.action.retry') }}</PrksButton>
+        </div>
         <FolderTree
           v-else
           variant="detail"
@@ -336,7 +344,12 @@ watch(
         </div>
       </div>
       <PrksInlineMessage v-if="!works.length">{{ t('folders.detail.empty') }}</PrksInlineMessage>
-      <PrksInlineMessage v-else-if="matching?.size === 0" status>{{ t('folders.recent.noMatch') }}</PrksInlineMessage>
+      <div v-else-if="matching?.size === 0" class="folder-query-empty">
+        <PrksInlineMessage status>{{ t('folders.recent.noMatch') }}</PrksInlineMessage>
+        <PrksButton icon="x" data-prks-role="folder-clear-query" @click="clearFileSearch">
+          {{ t('common.clearSearch') }}
+        </PrksButton>
+      </div>
       <div :class="collectionClass">
         <PrksWorkCard
           v-for="work in works"
@@ -366,3 +379,16 @@ watch(
     </div>
   </div>
 </template>
+
+<style scoped>
+.folder-tree-feedback {
+  min-height: 5rem;
+}
+.folder-query-empty, .folder-tree-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  padding-block: var(--space-md);
+}
+</style>
