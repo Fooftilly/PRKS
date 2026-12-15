@@ -266,6 +266,33 @@ class AppShellAndNavigationTests(_BrowserE2E):
         page.wait_for_function("() => location.hash === '#/graph' || location.hash.indexOf('#/graph?') === 0")
         page.locator("h2", has_text="Research Graph").wait_for()
 
+    def test_palette_enter_prefers_exact_person_to_note_mention(self):
+        def seed(storage_root):
+            from backend.domain.research import note_commands
+            from backend.storage.config import StorageConfig
+            from tests import people_fixtures, works_fixtures
+            from tests.acting_context import current_context
+            from tests.e2e.fixtures import open_library
+
+            library = open_library(StorageConfig.for_testing(storage_root))
+            db, ctx = library.database, current_context()
+            person = people_fixtures.add_person(db, ctx, "Lena", "Kovac")
+            work = works_fixtures.add_work(db, ctx, library.storage, "Field journal")
+            note_commands.save(db, ctx, work, "Interview with Lena Kovac")
+            return {"person": person}
+
+        server, page, _collector = self._start_app(seed)
+        page.keyboard.press("Control+k")
+        field = page.locator("#prks-command-palette-input")
+        field.fill("Lena Kovac")
+        labels = page.locator(".prks-command-palette__option-label")
+        # Both independent sources must have arrived before checking the default.
+        labels.filter(has_text="Field journal").wait_for()
+        labels.filter(has_text="Lena Kovac").wait_for()
+        self.assertEqual(page.locator('[role="option"][aria-selected="true"] .prks-command-palette__option-label').inner_text(), "Lena Kovac")
+        field.press("Enter")
+        page.wait_for_function("id => location.hash === '#/people/' + id", arg=server.ids["person"])
+
     def test_command_palette_opens_seeded_work(self):
         server, page, _collector = self._start_app()
         page.keyboard.press("Control+k")

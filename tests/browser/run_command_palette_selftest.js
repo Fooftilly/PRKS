@@ -958,6 +958,15 @@ Promise.resolve()
         root.prksCommandPaletteSetQuery('Retorika');
         await new Promise(function (r) { setTimeout(r, 0); });
         assertEq('exact work remains first', ids()[0], 'open-work-W-1');
+        for (const [modifiers, target] of [[{ ctrl: true }, 'new-tab'], [{ alt: true }, 'tile']]) {
+            root.prksCommandPaletteSetQuery('Theodor Adorno');
+            await new Promise(function (r) { setTimeout(r, 0); });
+            navCalls.length = 0;
+            root.prksCommandPaletteHandleKey(keyEvent('Enter', modifiers));
+            assertEq(target + ' opens the exact person', navCalls[0] && navCalls[0].hash, '#/people/P-1');
+            assertEq(target + ' preserves the requested destination', navCalls[0] && navCalls[0].target, target);
+            root.prksOpenCommandPalette();
+        }
         root.prksCloseCommandPalette();
         delete root.fetchConcepts;
         root.prksOpenCommandPalette();
