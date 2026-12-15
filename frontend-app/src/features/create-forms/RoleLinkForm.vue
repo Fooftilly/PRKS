@@ -9,6 +9,7 @@
  * stay classic. The hidden ids hold the picked Person and File, as before.
  */
 import { t } from '../../i18n'
+import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import { roleLabel } from '../../domain/labels'
 import { nextTick, onMounted, ref } from 'vue'
@@ -32,6 +33,7 @@ interface PersonRow {
 interface WorkRow {
   id: string | number
   title?: string
+  year?: string | number
 }
 
 interface ListResult<T> {
@@ -107,6 +109,18 @@ function personLabel(person: PersonRow): string {
   return `${person.first_name || ''} ${person.last_name || ''}`.trim()
 }
 
+// Enter takes the first real row. Keep catalogue order within equal matches.
+function exactFirst<T extends { label: string }>(rows: T[], query: string): T[] {
+  if (!query) return rows
+  const exact: T[] = []
+  const other: T[] = []
+  for (const row of rows) {
+    if (row.label.toLowerCase() === query) exact.push(row)
+    else other.push(row)
+  }
+  return exact.concat(other)
+}
+
 function renderPeople(): void {
   // A pending quick-create owns the search until it settles: no other pick.
   if (personLocked.value) return
@@ -115,7 +129,7 @@ function renderPeople(): void {
   const w = runtime()
   const matches = typeof w.personMatchesComboboxQuery === 'function' ? w.personMatchesComboboxQuery : null
   createLabel.value = raw.trim()
-  personRows.value = persons()
+  const rows = persons()
     .filter((person) => (matches ? matches(person, query) : personLabel(person).toLowerCase().includes(query)))
     .map((person) => ({
       key: String(person.id),
@@ -123,6 +137,7 @@ function renderPeople(): void {
       label: personLabel(person),
       subtitle: typeof w.formatPersonComboboxSubtitle === 'function' ? w.formatPersonComboboxSubtitle(person) : '',
     }))
+  personRows.value = exactFirst(rows, query.trim())
   people.shown()
 }
 
@@ -185,9 +200,10 @@ const workRows = ref<WorkOption[]>([])
 
 function renderWorks(): void {
   const query = fieldValue('role-work-search').toLowerCase()
-  workRows.value = works.value
+  const rows = works.value
     .filter((work) => String(work.title || '').toLowerCase().includes(query))
     .map((work) => ({ key: String(work.id), work, label: String(work.title || '') }))
+  workRows.value = exactFirst(rows, query)
   files.shown()
 }
 
@@ -208,6 +224,15 @@ function onWorkInput(): void {
   setFieldValue('role-work-id', '')
   error.value = ''
   renderWorks()
+}
+
+function clearSearch(kind: 'person' | 'work'): void {
+  if (kind === 'person' && personLocked.value) return
+  const id = `role-${kind}-search`
+  setFieldValue(id, '')
+  if (kind === 'person') onPersonInput()
+  else onWorkInput()
+  document.getElementById(id)?.focus()
 }
 
 // ---- Role ----------------------------------------------------------------
@@ -422,6 +447,17 @@ defineExpose({ prepare, focusInitial, closeOpenList })
             @input="onPersonInput"
             @blur="people.onBlur"
           >
+          <PrksIconButton
+            class="role-link-clear"
+            variant="ghost"
+            :label="t('common.clearSearch') + ' · ' + t('createForms.roleLink.person')"
+            :title="t('common.clearSearch')"
+            :disabled="personLocked"
+            @mousedown.prevent
+            @click="clearSearch('person')"
+          >
+            <PrksIcon name="x" size="sm" />
+          </PrksIconButton>
         </div>
         <input id="role-person-id" type="hidden">
         <div
@@ -429,9 +465,12 @@ defineExpose({ prepare, focusInitial, closeOpenList })
           class="combobox-results combobox-results--tag-panel"
           :class="{ hidden: people.hidden.value, 'is-open': people.open.value }"
         >
+          <!-- A list opening under the pointer must not arm Quick-create
+               for Enter. Clicking and arrow-key selection still work. -->
           <div
             v-if="createLabel"
             class="result-item result-item--create"
+            @mouseover.stop
             @mousedown.prevent="quickCreate"
           >{{ t('createForms.roleLink.quickCreate', { name: createLabel }) }}</div>
           <div v-if="personRows.length === 0 && !createLabel" class="result-item no-results">{{ t('common.noResults') }}</div>
@@ -461,6 +500,16 @@ defineExpose({ prepare, focusInitial, closeOpenList })
             @input="onWorkInput"
             @blur="files.onBlur"
           >
+          <PrksIconButton
+            class="role-link-clear"
+            variant="ghost"
+            :label="t('common.clearSearch') + ' · ' + t('createForms.roleLink.file')"
+            :title="t('common.clearSearch')"
+            @mousedown.prevent
+            @click="clearSearch('work')"
+          >
+            <PrksIcon name="x" size="sm" />
+          </PrksIconButton>
         </div>
         <input id="role-work-id" type="hidden">
         <div
@@ -472,9 +521,12 @@ defineExpose({ prepare, focusInitial, closeOpenList })
           <div
             v-for="row in workRows"
             :key="row.key"
-            class="result-item"
+            class="result-item role-link-file"
             @mousedown.prevent="pickWork(row)"
-          >{{ row.label }}</div>
+          >
+            <span>{{ row.label || t('common.untitled') }}</span>
+            <span v-if="row.work.year" class="role-link-year">{{ row.work.year }}</span>
+          </div>
         </div>
       </div>
       <span id="role-type-label" class="prks-field__label">{{ t('createForms.roleLink.role') }}</span>
@@ -529,7 +581,58 @@ defineExpose({ prepare, focusInitial, closeOpenList })
         </div>
         <div id="role-link-credit-aliases" class="prks-role-credit-picker__aliases" hidden role="group" :aria-label="t('createForms.roleLink.aliases')"></div>
       </div>
-      <PrksButton id="save-role-btn" variant="primary" :busy="busy" :busy-label="t('createForms.roleLink.linking')" @click="onSave">{{ t('createForms.roleLink.save') }}</PrksButton>
+      <div class="role-link-actions">
+        <PrksButton id="save-role-btn" icon="link" variant="primary" :busy="busy" :busy-label="t('createForms.roleLink.linking')" @click="onSave">{{ t('createForms.roleLink.save') }}</PrksButton>
+      </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.role-link-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--surface);
+  padding-top: var(--space-xs);
+}
+.role-link-actions .prks-btn {
+  width: 100%;
+}
+.role-link-form :deep(:is(input, button)) {
+  scroll-margin-bottom: 4rem;
+}
+.role-link-form .tag-add-shell__field {
+  padding-inline-end: var(--space-xs);
+}
+.role-link-clear {
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+.role-link-clear:focus-visible {
+  outline-offset: -3px;
+}
+.tag-add-shell__input:placeholder-shown + .role-link-clear {
+  display: none;
+}
+.role-link-form .result-item {
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  align-content: center;
+}
+.role-link-file {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+.role-link-year {
+  flex: none;
+  max-width: 30%;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+</style>
