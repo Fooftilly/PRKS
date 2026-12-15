@@ -1,5 +1,5 @@
 import { nextTick } from 'vue'
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { vi, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import worksSource from '../../../../frontend/js/components/works.js?raw'
@@ -494,13 +494,18 @@ describe('work research notes session', () => {
     await nextTick()
     const editor = ctx.root.querySelector<HTMLTextAreaElement>('[data-prks-role="research-notes-editor"]')!
     const focus = ctx.root.querySelector<HTMLButtonElement>('[data-prks-role="work-notes-focus"]')!
+    const refresh = vi.fn()
+    const cm = Object.assign(document.createElement('div'), { className: 'CodeMirror', CodeMirror: { refresh } })
+    editor.after(cm)
     editor.value = 'Updated draft'
     focus.click()
     await nextTick()
     expect(focus.dataset.writing).toBe('true')
+    expect(refresh).toHaveBeenCalledTimes(1)
     ctx.root.querySelector<HTMLButtonElement>('[data-prks-role="work-notes-collapse-btn"]')!.click()
     await nextTick()
     expect(focus.dataset.writing).toBe('false')
+    expect(refresh).toHaveBeenCalledTimes(2)
     expect(ctx.root.querySelector('[data-prks-role="research-notes-editor"]')).toBe(editor)
     expect(editor.value).toBe('Updated draft')
   })

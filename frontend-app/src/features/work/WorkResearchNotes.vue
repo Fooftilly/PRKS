@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, onMounted, ref, type ShallowRef } from 'vue'
+import { computed, onMounted, ref, watch, type ShallowRef } from 'vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
 import type { RecoveryNoticeView } from '../editor-recovery/types'
@@ -24,6 +24,14 @@ const writingLabel = computed(() => writing.value ? t('work.surface.restorePdf')
 // Seed once on mount. A reactive value binding would overwrite edits on layout changes.
 const field = ref<HTMLTextAreaElement | null>(null)
 const notesEditorId = computed(() => `${props.editorRegionId}-field`)
+
+// The workspace size stays the same when the editor covers the PDF, so
+// its resize observer cannot invalidate CodeMirror's cached line widths.
+watch(writing, () => {
+  const wrap = field.value?.closest('.work-notes-editor-wrap')
+  const editor = wrap?.querySelector<HTMLElement & { CodeMirror?: { refresh(): void } }>('.CodeMirror')
+  editor?.CodeMirror?.refresh()
+}, { flush: 'post' })
 
 onMounted(() => {
   hasPdf.value = !!field.value?.closest('.work-workspace')?.querySelector('[data-prks-role="pdf-viewer"]')
