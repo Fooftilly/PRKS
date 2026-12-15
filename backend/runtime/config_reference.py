@@ -254,6 +254,10 @@ SETTINGS: tuple[Setting, ...] = (
             owner="prks_app"),
     Setting("PRKS_FOR_PROCESSING_DIR", Scope.RETIRED, "Files for Processing live in the Library (PG-C2 #641).",
             owner="backend.storage.config"),
+    Setting("PRKS_SESSION_IDLE_DAYS", Scope.RETIRED, "Sessions follow AAL2 limits: use PRKS_SESSION_IDLE_MINUTES.",
+            owner="backend.domain.identity.sessions"),
+    Setting("PRKS_SESSION_MAX_DAYS", Scope.RETIRED, "Sessions follow AAL2 limits: use PRKS_SESSION_MAX_HOURS.",
+            owner="backend.domain.identity.sessions"),
     # --- internal ---------------------------------------------------------------------
     Setting("PRKS_TESTING", Scope.INTERNAL, "Set by --testing: testing paths, port 8070, stricter checks.",
             "off", _ALL_ROLES, owner="backend.storage.config"),

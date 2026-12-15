@@ -86,6 +86,8 @@ No longer read. A process that finds one set refuses to start; remove it.
 | --- | --- |
 | `PRKS_LIBRARY_BACKEND` | PostgreSQL is the only Library backend (PG-C2 #641); its database is PRKS_DATABASE_URL. |
 | `PRKS_FOR_PROCESSING_DIR` | Files for Processing live in the Library (PG-C2 #641). |
+| `PRKS_SESSION_IDLE_DAYS` | Sessions follow AAL2 limits: use PRKS_SESSION_IDLE_MINUTES. |
+| `PRKS_SESSION_MAX_DAYS` | Sessions follow AAL2 limits: use PRKS_SESSION_MAX_HOURS. |
 
 ## Internal
 
