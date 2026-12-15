@@ -199,6 +199,44 @@ class SetupCodeTests(MembersTestCase):
         self.assertNotEqual(self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (user_id,)), before)
         self.assertEqual(self.login("Alice", NEW_PASSWORD + " again").outcome.value, "succeeded")
 
+    def test_a_sign_in_during_a_redemption_meets_no_password_change_deadlock(self) -> None:
+        user_id, first = self.created()
+        setup_codes.set_password(self.db, first.code.reveal(), NEW_PASSWORD, hasher=self.hasher)
+        self.session_for(user_id)
+        reset = members.new_setup_code(self.db, self.owner_ctx, user_id, _key()).code
+        assert reset is not None
+        original = setup_codes.lock_user_sessions
+        changed: list[Any] = []
+
+        def change(session: Any) -> None:
+            changed.append(credentials.change_password(self.db, session, NEW_PASSWORD, NEW_PASSWORD + " changed",
+                                                       hasher=self.hasher))
+
+        changing = threading.Thread(target=lambda: change(added))
+        added: Any = None
+
+        def sign_in_then_change(tx: Any, *args: Any) -> Any:
+            nonlocal added
+            locked = original(tx, *args)
+            if added is None:
+                # The new session sorts first: the change locks it, then waits on the sessions held here.
+                signed_in = self.session_for(user_id)
+                low = uuid.UUID(int=1)
+                self.run_sql("UPDATE prks.sessions SET id = %s WHERE id = %s", (low, signed_in.session_id))
+                added = type(signed_in)(low, signed_in.user_id, signed_in.library_id, signed_in.expires_at)
+                changing.start()
+                self.wait_until(lambda: not changing.is_alive() or self.lock_waiters(), "the password change")
+            return locked
+
+        with mock.patch.object(setup_codes, "lock_user_sessions", side_effect=sign_in_then_change):
+            spent = setup_codes.set_password(self.db, reset.code.reveal(), NEW_PASSWORD + " reset",
+                                             hasher=self.hasher)
+        changing.join(30)
+        # The redemption stepped back; the change won and deleted the code.
+        self.assertEqual([c.outcome for c in changed], [credentials.ChangeOutcome.CHANGED])
+        self.assertEqual(spent.outcome, setup_codes.SetOutcome.CODE_INVALID)
+        self.assertEqual(self.login("Alice", NEW_PASSWORD + " changed").outcome.value, "succeeded")
+
     def test_adding_the_account_to_another_library_waits_for_a_code_being_issued(self) -> None:
         user_id, _ = self.created()
         original = setup_codes.issue

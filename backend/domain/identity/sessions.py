@@ -341,14 +341,28 @@ def lock_unrevoked_sessions(tx: Transaction, user_id: Optional[str]) -> None:
     one order, and reads the sessions again in a later statement: that
     statement sees a session that a writer it waited for inserted.
     """
+    if user_id is not None:
+        lock_user_sessions(tx, user_id)
+        return
     with enter_instance_scope(tx, InstanceScope.SESSION):
-        if user_id is None:
-            tx.execute("SELECT 1 FROM prks.sessions WHERE revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE")
-        else:
-            tx.execute(
-                "SELECT 1 FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE",
-                (user_id,),
-            )
+        tx.execute("SELECT 1 FROM prks.sessions WHERE revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE")
+
+
+def lock_user_sessions(tx: Transaction, user_id: str) -> set[uuid.UUID]:
+    """``lock_unrevoked_sessions`` for one user; the ids it locked."""
+    with enter_instance_scope(tx, InstanceScope.SESSION):
+        rows = tx.execute(
+            "SELECT id FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE",
+            (user_id,),
+        )
+        return {row["id"] for row in rows}
+
+
+def live_user_sessions(tx: Transaction, user_id: str) -> set[uuid.UUID]:
+    """The ids of the user's unrevoked sessions, read now."""
+    with enter_instance_scope(tx, InstanceScope.SESSION):
+        rows = tx.execute("SELECT id FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL", (user_id,))
+        return {row["id"] for row in rows}
 
 
 LOCK_LIBRARY_SESSIONS_SQL: LiteralString = (

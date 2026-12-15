@@ -40,7 +40,7 @@ from backend.domain.identity import login_limiter, password_policy, passwords
 from backend.domain.identity.login import revoke_device_tokens
 from backend.domain.identity.password_policy import PasswordRefused
 from backend.domain.identity.secret_tokens import SecretToken
-from backend.domain.identity.sessions import lock_unrevoked_sessions, revoke_user_sessions
+from backend.domain.identity.sessions import live_user_sessions, lock_user_sessions, revoke_user_sessions
 from backend.runtime import security_events
 from backend.runtime.security_events import Event, Outcome
 
@@ -163,6 +163,13 @@ def set_password(
     return result
 
 
+_SESSION_SET_ATTEMPTS = 3
+
+
+class _SessionsOutgrown(Exception):
+    """The account gained a session after its sessions were locked; start again."""
+
+
 def _set_password(
     db: Database, raw_code: object, new_password: object, *, hasher: PasswordHasher
 ) -> tuple[SetResult, Optional[str]]:
@@ -185,9 +192,13 @@ def _set_password(
 
     def write(tx: Transaction) -> SetOutcome:
         with enter_instance_scope(tx, InstanceScope.SESSION):
-            lock_unrevoked_sessions(tx, holder.user_id)
+            locked = lock_user_sessions(tx, holder.user_id)
             if tx.execute(_LOCK_USER_SQL, (holder.user_id,)).fetchone() is None:
                 return SetOutcome.CODE_INVALID
+            # A sign-in adds its session under the user row lock, so the set is closed now. A
+            # session added before it is not locked, and waiting on it could deadlock.
+            if not live_user_sessions(tx, holder.user_id) <= locked:
+                raise _SessionsOutgrown()
             # Every password change deletes the code, so a code still here means the
             # password checked above is still current; a sign-in may only rehash it.
             locked = tx.execute(_LOCK_CODE_SQL, (holder.user_id, code.digest)).fetchone()
@@ -204,8 +215,11 @@ def _set_password(
             login_limiter.reset(tx, login_limiter.reauth_key(holder.user_id))
             return SetOutcome.SET
 
-    try:
-        outcome = db.command(write)
-    except DatabaseError:
-        return SetResult(SetOutcome.UNAVAILABLE), holder.user_id
-    return SetResult(outcome), holder.user_id
+    for _attempt in range(_SESSION_SET_ATTEMPTS):
+        try:
+            return SetResult(db.command(write)), holder.user_id
+        except _SessionsOutgrown:
+            continue
+        except DatabaseError:
+            break
+    return SetResult(SetOutcome.UNAVAILABLE), holder.user_id
