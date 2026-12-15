@@ -337,6 +337,26 @@ class WebProcessTests(RootPairingTestCase):
         finally:
             conn.close()
 
+    def sign_in_with_a_new_passkey(self, port: int, code: str, password: str) -> str:
+        """Spend the owner's one-time code on a software passkey, then sign in with both steps."""
+        import http.cookiejar
+
+        from scripts.ci import passkey_client
+
+        files = os.path.join(self.tmp, "client")
+        os.mkdir(files)
+        for name, text in (("code", code), ("password", password)):
+            with open(os.path.join(files, name), "w", encoding="utf-8") as f:
+                f.write(text)
+        common = ["--origin", f"http://localhost:{port}", "--state", os.path.join(files, "passkey.json"),
+                  "--password-file", os.path.join(files, "password")]
+        jar = os.path.join(files, "jar")
+        self.assertEqual(passkey_client.main(["enroll", *common, "--code-file", os.path.join(files, "code")]), 0)
+        self.assertEqual(passkey_client.main(["sign-in", *common, "--login", "owner", "--jar", jar]), 0)
+        cookies = http.cookiejar.MozillaCookieJar(jar)
+        cookies.load(ignore_discard=True, ignore_expires=True)
+        return next(f"{c.name}={c.value}" for c in cookies if c.name == "prks_session")
+
     def test_production_start_sets_up_in_the_browser_and_restarts_ready(self) -> None:
         from backend.domain.identity import bootstrap_tokens
 
@@ -358,10 +378,10 @@ class WebProcessTests(RootPairingTestCase):
                 "library_name": "Home Library",
             })
             self.assertEqual(status, 200, body)
-            self.assertEqual((body["state"], body["created"], body["signed_in"]), ("ready", True, True))
-            cookie = set_cookie.split(";", 1)[0]
-            self.assertTrue(cookie.startswith("prks_session="), set_cookie)
+            self.assertEqual((body["state"], body["created"]), ("ready", True))
+            self.assertNotIn("prks_session=", set_cookie)  # setup signs nobody in
             self.assertEqual(_wait_for(port, "/readyz", proc), 200)
+            cookie = self.sign_in_with_a_new_passkey(port, body["setup_code"], "production first run passphrase")
             self.assertEqual(self.request(port, "GET", "/api/works", cookie=cookie)[0], 200)
         finally:
             self.stop(proc)
