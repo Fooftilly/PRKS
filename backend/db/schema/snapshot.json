@@ -421,12 +421,18 @@
           "name": "expires_at",
           "not_null": true,
           "type": "timestamp with time zone"
+        },
+        {
+          "name": "passkey_challenge",
+          "not_null": false,
+          "type": "bytea"
         }
       ],
       "constraints": {
         "account_setup_codes_check": "CHECK (expires_at > created_at)",
         "account_setup_codes_created_at_not_null": "NOT NULL created_at",
         "account_setup_codes_expires_at_not_null": "NOT NULL expires_at",
+        "account_setup_codes_passkey_challenge_check": "CHECK (octet_length(passkey_challenge) = 32)",
         "account_setup_codes_pkey": "PRIMARY KEY (user_id)",
         "account_setup_codes_token_sha256_check": "CHECK (octet_length(token_sha256) = 32)",
         "account_setup_codes_token_sha256_key": "UNIQUE (token_sha256)",
@@ -2950,6 +2956,139 @@
       },
       "row_security": true
     },
+    "prks.passkeys": {
+      "columns": [
+        {
+          "default": "uuidv7()",
+          "name": "id",
+          "not_null": true,
+          "type": "uuid"
+        },
+        {
+          "name": "user_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "credential_id",
+          "not_null": true,
+          "type": "bytea"
+        },
+        {
+          "name": "public_key",
+          "not_null": true,
+          "type": "bytea"
+        },
+        {
+          "default": "0",
+          "name": "sign_count",
+          "not_null": true,
+          "type": "bigint"
+        },
+        {
+          "name": "name",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "name": "last_used_at",
+          "not_null": false,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "passkeys_created_at_not_null": "NOT NULL created_at",
+        "passkeys_credential_id_check": "CHECK (octet_length(credential_id) >= 16 AND octet_length(credential_id) <= 1023)",
+        "passkeys_credential_id_key": "UNIQUE (credential_id)",
+        "passkeys_credential_id_not_null": "NOT NULL credential_id",
+        "passkeys_id_not_null": "NOT NULL id",
+        "passkeys_name_check": "CHECK (char_length(name) >= 1 AND char_length(name) <= 100)",
+        "passkeys_name_not_null": "NOT NULL name",
+        "passkeys_pkey": "PRIMARY KEY (id)",
+        "passkeys_public_key_check": "CHECK (octet_length(public_key) >= 1 AND octet_length(public_key) <= 2048)",
+        "passkeys_public_key_not_null": "NOT NULL public_key",
+        "passkeys_sign_count_check": "CHECK (sign_count >= 0 AND sign_count <= '4294967295'::bigint)",
+        "passkeys_sign_count_not_null": "NOT NULL sign_count",
+        "passkeys_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id) ON DELETE CASCADE",
+        "passkeys_user_id_not_null": "NOT NULL user_id"
+      },
+      "indexes": {
+        "passkeys_credential_id_key": "CREATE UNIQUE INDEX passkeys_credential_id_key ON prks.passkeys USING btree (credential_id)",
+        "passkeys_pkey": "CREATE UNIQUE INDEX passkeys_pkey ON prks.passkeys USING btree (id)",
+        "passkeys_user_id": "CREATE INDEX passkeys_user_id ON prks.passkeys USING btree (user_id)"
+      }
+    },
+    "prks.pending_sign_ins": {
+      "columns": [
+        {
+          "name": "token_sha256",
+          "not_null": true,
+          "type": "bytea"
+        },
+        {
+          "name": "user_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "challenge",
+          "not_null": true,
+          "type": "bytea"
+        },
+        {
+          "name": "password_hash",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "gating_key",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "device_sha256",
+          "not_null": false,
+          "type": "bytea"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "name": "expires_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "pending_sign_ins_challenge_check": "CHECK (octet_length(challenge) = 32)",
+        "pending_sign_ins_challenge_not_null": "NOT NULL challenge",
+        "pending_sign_ins_check": "CHECK (expires_at > created_at)",
+        "pending_sign_ins_created_at_not_null": "NOT NULL created_at",
+        "pending_sign_ins_device_sha256_check": "CHECK (octet_length(device_sha256) = 32)",
+        "pending_sign_ins_expires_at_not_null": "NOT NULL expires_at",
+        "pending_sign_ins_gating_key_not_null": "NOT NULL gating_key",
+        "pending_sign_ins_password_hash_not_null": "NOT NULL password_hash",
+        "pending_sign_ins_pkey": "PRIMARY KEY (token_sha256)",
+        "pending_sign_ins_token_sha256_check": "CHECK (octet_length(token_sha256) = 32)",
+        "pending_sign_ins_token_sha256_not_null": "NOT NULL token_sha256",
+        "pending_sign_ins_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id) ON DELETE CASCADE",
+        "pending_sign_ins_user_id_not_null": "NOT NULL user_id"
+      },
+      "indexes": {
+        "pending_sign_ins_expires_at": "CREATE INDEX pending_sign_ins_expires_at ON prks.pending_sign_ins USING btree (expires_at)",
+        "pending_sign_ins_pkey": "CREATE UNIQUE INDEX pending_sign_ins_pkey ON prks.pending_sign_ins USING btree (token_sha256)",
+        "pending_sign_ins_user_id": "CREATE INDEX pending_sign_ins_user_id ON prks.pending_sign_ins USING btree (user_id)"
+      }
+    },
     "prks.person_aliases": {
       "columns": [
         {
@@ -4161,6 +4300,37 @@
         ]
       },
       "row_security": true
+    },
+    "prks.recovery_codes": {
+      "columns": [
+        {
+          "name": "user_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "code_sha256",
+          "not_null": true,
+          "type": "bytea"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "recovery_codes_code_sha256_check": "CHECK (octet_length(code_sha256) = 32)",
+        "recovery_codes_code_sha256_not_null": "NOT NULL code_sha256",
+        "recovery_codes_created_at_not_null": "NOT NULL created_at",
+        "recovery_codes_pkey": "PRIMARY KEY (user_id, code_sha256)",
+        "recovery_codes_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id) ON DELETE CASCADE",
+        "recovery_codes_user_id_not_null": "NOT NULL user_id"
+      },
+      "indexes": {
+        "recovery_codes_pkey": "CREATE UNIQUE INDEX recovery_codes_pkey ON prks.recovery_codes USING btree (user_id, code_sha256)"
+      }
     },
     "prks.remote_images": {
       "columns": [

@@ -373,6 +373,9 @@ class LoginDeviceTests(IdentityTestCase):
         for thread in threads:
             thread.join(60)
         self.hasher.on_verify = None
+        # Both passed the password with the token; the passkey step consumes it once.
+        self.assertEqual([r.outcome for r in results], [LoginOutcome.PASSKEY_REQUIRED] * 2)
+        results = [self.finish_with_passkey(r) for r in results]
 
         self.assertEqual(sorted(r.outcome.value for r in results), ["device_replaced", "succeeded"])
         winner = next(r for r in results if r.outcome is LoginOutcome.SUCCEEDED)

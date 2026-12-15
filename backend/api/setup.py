@@ -17,7 +17,10 @@ through session admission:
   they typed.
 - ``POST /api/setup`` ``{"token", "login", "display_name"?, "password",
   "library_name"?}``: runs setup. 200 ``{"state": "ready", "created",
-  "signed_in"}``, with the owner's ``prks_session`` cookie when ``signed_in``.
+  "setup_code"}``: ``setup_code`` is the owner's one-time code, or ``null``
+  (no account was created, or the process has no sign-in). The page hands it
+  to the sign-in page, where the owner registers a passkey; no session
+  exists before that (``Cache-Control: no-store``).
   The CSRF rule of every mutation applies (``backend.api.session``).
 - Every other ``/api/`` route: 503 ``setup_pending``.
 
@@ -37,7 +40,8 @@ Once the process serves normally, :func:`handle_after_setup` answers the
 same routes: ``GET`` is ``{"state": "ready", "storage": "fixed"}`` and a
 ``POST`` is 409 ``already_ready``, for any visitor, signed in or not.
 
-Nothing here logs. No reply carries a token, a password or a hash, and only
+Nothing here logs. No reply carries a password or a hash, the only token in
+a reply is the owner's setup code, to the bootstrap token holder, and only
 the storage choice's replies, to the token holder, name a path.
 """
 
@@ -50,7 +54,6 @@ from backend.api.session import (
     HttpRequest,
     Reply,
     origin_matches,
-    session_cookie,
     transport_allowed,
 )
 from backend.domain.identity.errors import RootPairingRefused
@@ -120,13 +123,11 @@ def _complete(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
         return _error(409, "setup_busy")
     except RootPairingRefused as exc:
         return _refusal(exc)
-    headers: tuple[tuple[str, str], ...] = ()
-    if done.session is not None:
-        headers = (session_cookie(phase.settings, request, done.session.token.reveal()),)
     return Reply(
         200,
-        {"state": STATE_READY, "created": done.created, "signed_in": done.session is not None},
-        headers,
+        {"state": STATE_READY, "created": done.created,
+         "setup_code": None if done.code is None else done.code.code.reveal()},
+        (("Cache-Control", "no-store"),),
     )
 
 

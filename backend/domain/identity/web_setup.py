@@ -25,8 +25,12 @@ Rules:
 - Refused tokens are rate limited per process (:class:`TokenAttempts`). A
   token is 256 bits, so this only bounds the work a client can cause.
 - Nothing here logs or returns a token, a password, a hash or a path.
-- After a setup that created the owner, the owner gets a session in the
-  served Library, so the browser that set the instance up is signed in.
+- After a setup that created the owner, the browser that set the instance
+  up gets a one-time setup code for the owner (:mod:`setup_codes`): every
+  account signs in with a passkey, and a code spend is what registers the
+  first one. The setup page hands the code to the sign-in page, which
+  registers the passkey. A loopback-owner process has no sign-in and gets
+  no code.
 """
 
 from __future__ import annotations
@@ -44,11 +48,11 @@ from argon2 import PasswordHasher
 
 from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
-from backend.domain.identity import bootstrap_tokens, password_policy, root_pairing, sessions
+from backend.domain.identity import bootstrap_tokens, password_policy, root_pairing, setup_codes
 from backend.domain.identity.bootstrap_tokens import BootstrapToken
 from backend.domain.identity.errors import RootPairingRefused
-from backend.domain.identity.sessions import NewSession
-from backend.domain.identity.web_start import WebAuthSettings
+from backend.domain.identity.setup_codes import IssuedCode
+from backend.domain.identity.web_start import AuthMode, WebAuthSettings
 from backend.runtime import security_events
 from backend.runtime.security_events import Event, Outcome
 from backend.storage.choose import CHOOSABLE_SOURCES, Chosen, choose_root, selection_fence
@@ -117,10 +121,10 @@ class SetupRequest:
 
 @dataclass(frozen=True)
 class SetupDone:
-    """A finished setup. ``session`` is the owner's new session, when one was created."""
+    """A finished setup. ``code`` is the owner's one-time setup code, when one was issued."""
 
     created: bool
-    session: Optional[NewSession] = field(default=None, repr=False)
+    code: Optional[IssuedCode] = field(default=None, repr=False)
 
 
 def _text(value: object, field_name: str, *, required: bool) -> str:
@@ -438,18 +442,14 @@ class SetupPhase:
                 raise RootPairingRefused(exc.reason, exc.message, retryable=True) from None
             self.done.set()
         self._remove_token_files(request.token)
-        if not result.created:
-            return SetupDone(created=False)
+        if not result.created or self.settings.mode is not AuthMode.SESSION:
+            return SetupDone(created=result.created)
         try:
-            session = self.db.command(
-                lambda tx: sessions.create_session(
-                    tx, user_id=result.user_id, library_id=result.library_id, lifetime=self.settings.lifetime
-                )
-            )
+            code = setup_codes.issue_for_new_owner(self.db, result.user_id)
         except DatabaseError:
-            # Setup is done; the owner signs in instead.
-            session = None
-        return SetupDone(created=True, session=session)
+            # Setup is done; the operator issues a code instead (admin reset-passkeys).
+            code = None
+        return SetupDone(created=True, code=code)
 
     def _remove_token_files(self, token: BootstrapToken) -> None:
         """Delete the configuration-directory token file holding the used token, as ``complete`` does."""
@@ -461,3 +461,4 @@ class SetupPhase:
             )
         except (RootPairingRefused, OSError):
             pass  # best effort, as for the CLI
+

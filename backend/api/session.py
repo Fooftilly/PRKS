@@ -112,11 +112,12 @@ from backend.web.http import Headers
 from typing import Any, Optional, Union
 
 from backend.db.errors import DatabaseError, TransientDatabaseError
-from backend.domain.identity import credentials, sessions, setup_codes
+from backend.domain.identity import credentials, login as login_module, sessions, setup_codes
 from backend.domain.identity.authorization import AccessRefused, Capability, Refusal
 from backend.domain.identity.credentials import ChangeOutcome, EndOutcome
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
-from backend.domain.identity.login import DEVICE_TOKEN_LIFETIME, LoginOutcome, login
+from backend.domain.identity.login import DEVICE_TOKEN_LIFETIME, LoginOutcome, LoginResult, login
+from backend.domain.identity.passkeys import CEREMONY_TIMEOUT, RelyingParty, assertion_options
 from backend.domain.identity.login_limiter import ClientAddress
 from backend.domain.identity.request_context import RequestContext, parse_epoch
 from backend.domain.identity.secret_tokens import (
@@ -124,9 +125,10 @@ from backend.domain.identity.secret_tokens import (
     HOST_PREFIX,
     LOGIN_DEVICE_COOKIE,
     SESSION_COOKIE,
+    SIGN_IN_COOKIE,
 )
 from backend.domain.identity.sessions import ValidSession
-from backend.domain.identity.setup_codes import SetOutcome
+from backend.domain.identity.setup_codes import OptionsOutcome, SetOutcome
 from backend.domain.identity.web_start import AuthMode, Origin, OriginParser, WebAuth, WebAuthSettings
 from backend.runtime import security_events
 from backend.runtime.security_events import Event
@@ -134,12 +136,15 @@ from backend.runtime.security_events import Outcome as SecurityOutcome
 
 EPOCH_HEADER = "PRKS-Library-Epoch"
 LOGIN_PATH = "/api/login"
+LOGIN_PASSKEY_PATH = "/api/login/passkey"
+LOGIN_RECOVERY_PATH = "/api/login/recovery"
 LOGOUT_PATH = "/api/logout"
 SESSION_PATH = "/api/session"
 PASSWORD_PATH = "/api/account/password"
 SESSIONS_PATH = "/api/account/sessions"
 END_SESSIONS_PATH = "/api/account/sessions/end"
 SETUP_PASSWORD_PATH = "/api/account/setup"
+SETUP_PASSKEY_PATH = "/api/account/setup/passkey"
 
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _READ_METHODS = frozenset({"GET", "HEAD"})
@@ -357,6 +362,25 @@ def origin_matches(request: HttpRequest, public_origin: Optional[Origin]) -> boo
     return _normalized(origin) == _normalized(expected)
 
 
+def relying_party(request: HttpRequest, auth: WebAuth) -> RelyingParty:
+    """The WebAuthn relying party of a request: the host of the expected origin, and only that origin.
+
+    The expected origin is the one the CSRF rule uses, so a passkey answer
+    from any other origin is refused like a cross-origin mutation.
+    """
+    expected = auth.settings.public_origin
+    if expected is None:
+        hostname, port = request.request_host
+        expected = (request.scheme, hostname, port)
+    want = _normalized(expected)
+
+    def accepts(origin: str) -> bool:
+        parsed = request.parse_origin(origin)
+        return parsed is not None and _normalized(parsed) == want
+
+    return RelyingParty(expected[1], accepts)
+
+
 def _epoch_claim(request: HttpRequest) -> Optional[int]:
     values = request.all(EPOCH_HEADER)
     return parse_epoch(values[0]) if len(values) == 1 else None
@@ -513,14 +537,50 @@ def _login(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
         # with no session, device token or limiter reset.
         library_id=auth.library_id,
         limits=auth.settings.limits,
-        lifetime=auth.settings.lifetime,
         hasher=auth.hasher,
     )
     if result.outcome is LoginOutcome.THROTTLED:
         return _error(429, result.public_reason, (("Retry-After", str(result.retry_after_seconds or 1)),))
-    if result.outcome is not LoginOutcome.SUCCEEDED or result.session is None or result.device_token is None:
+    if result.outcome is not LoginOutcome.PASSKEY_REQUIRED or result.pending is None:
         return _error(result.http_status, result.public_reason)
-    return _signed_in(auth, request, result.session.token.reveal(), result.device_token.reveal())
+    pending = result.pending
+    options = assertion_options(relying_party(request, auth), challenge=pending.challenge,
+                                credential_ids=pending.credential_ids)
+    cookie_header = set_cookie(auth.settings, request, SIGN_IN_COOKIE, pending.token.reveal(),
+                               max_age=int(CEREMONY_TIMEOUT.total_seconds()))
+    return Reply(200, {"signed_in": False, "passkey": options}, (cookie_header, ("Cache-Control", "no-store")))
+
+
+def _finish_sign_in(auth: WebAuth, request: HttpRequest, *, recovery: bool) -> Union[Reply, _Answered]:
+    """The second step: a passkey answer or a recovery code. The waiting sign-in ends either way."""
+    data = request.read_json()
+    if isinstance(data, _Answered):
+        return data
+    cleared = set_cookie(auth.settings, request, SIGN_IN_COOKIE, "", max_age=0)
+    if not isinstance(data, dict):
+        return _error(400, "invalid_request", (cleared,))
+    presented = _read_cookie(auth, request, SIGN_IN_COOKIE)
+    if recovery:
+        code = data.get("code")
+        if not isinstance(code, str):
+            return _error(400, "invalid_request", (cleared,))
+        result = login_module.finish(auth.db, presented, recovery_code=code, library_id=auth.library_id,
+                                     lifetime=auth.settings.lifetime)
+    else:
+        result = login_module.finish(auth.db, presented, rp=relying_party(request, auth),
+                                     passkey_answer=data.get("credential"), library_id=auth.library_id,
+                                     lifetime=auth.settings.lifetime)
+    return _finished(auth, request, result, cleared)
+
+
+def _finished(auth: WebAuth, request: HttpRequest, result: LoginResult, cleared: tuple[str, str]) -> Reply:
+    if result.outcome is not LoginOutcome.SUCCEEDED or result.session is None or result.device_token is None:
+        return _error(result.http_status, result.public_reason, (cleared,))
+    reply = _signed_in(auth, request, result.session.token.reveal(), result.device_token.reveal())
+    body = dict(reply.body)
+    if result.recovery_codes_left is not None and reply.status == 200:
+        body["recovery_codes_left"] = result.recovery_codes_left
+    return Reply(reply.status, body, (cleared, *reply.headers))
 
 
 def _signed_in(auth: WebAuth, request: HttpRequest, token: str, device_token: str) -> Reply:
@@ -653,12 +713,30 @@ def _setup_password(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answer
         return data
     if not isinstance(data, dict):
         return _error(400, "invalid_request")
-    result = setup_codes.set_password(auth.db, data.get("code"), data.get("new_password"), hasher=auth.hasher)
+    result = setup_codes.set_password(
+        auth.db, data.get("code"), data.get("new_password"), rp=relying_party(request, auth),
+        passkey=data.get("passkey"), passkey_name=data.get("passkey_name"), hasher=auth.hasher,
+    )
     if result.outcome is SetOutcome.PASSWORD_REFUSED:
         return Reply(400, {"error": result.outcome.value, "reason": result.refusal})
     if result.outcome is not SetOutcome.SET:
         return _error(result.http_status, result.outcome.value)
-    return Reply(200, {"password_set": True})
+    codes = None if result.recovery_codes is None else list(result.recovery_codes)
+    return Reply(200, {"password_set": True, "recovery_codes": codes}, (("Cache-Control", "no-store"),))
+
+
+def _setup_passkey(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
+    data = request.read_json()
+    if isinstance(data, _Answered):
+        return data
+    if not isinstance(data, dict):
+        return _error(400, "invalid_request")
+    result = setup_codes.passkey_options(auth.db, data.get("code"), relying_party(request, auth))
+    if result.outcome is OptionsOutcome.CODE_INVALID:
+        return _error(403, result.outcome.value)
+    if result.outcome is OptionsOutcome.UNAVAILABLE:
+        return _UNAVAILABLE
+    return Reply(200, {"passkey": result.options}, (("Cache-Control", "no-store"),))
 
 
 def _owner_session(auth: WebAuth, request: HttpRequest) -> Union[Reply, ValidSession]:
@@ -756,7 +834,8 @@ def _identity_route(auth: WebAuth, request: HttpRequest) -> Optional[Outcome]:
         if method not in _READ_METHODS:
             return _error(405, "method_not_allowed", (("Allow", "GET, HEAD"),))
         return _get_session(auth, request)
-    if path not in (LOGIN_PATH, LOGOUT_PATH, PASSWORD_PATH, SESSIONS_PATH, END_SESSIONS_PATH, SETUP_PASSWORD_PATH):
+    if path not in (LOGIN_PATH, LOGIN_PASSKEY_PATH, LOGIN_RECOVERY_PATH, LOGOUT_PATH, PASSWORD_PATH,
+                    SESSIONS_PATH, END_SESSIONS_PATH, SETUP_PASSWORD_PATH, SETUP_PASSKEY_PATH):
         return None
     if auth.mode is AuthMode.LOOPBACK_OWNER:
         return _error(404, "not_found")
@@ -772,6 +851,10 @@ def _identity_route(auth: WebAuth, request: HttpRequest) -> Optional[Outcome]:
         return _end_sessions(auth, request)
     if path == SETUP_PASSWORD_PATH:
         return _setup_password(auth, request)
+    if path == SETUP_PASSKEY_PATH:
+        return _setup_passkey(auth, request)
+    if path in (LOGIN_PASSKEY_PATH, LOGIN_RECOVERY_PATH):
+        return _finish_sign_in(auth, request, recovery=path == LOGIN_RECOVERY_PATH)
     return _login(auth, request) if path == LOGIN_PATH else _logout(auth, request)
 
 

@@ -20,10 +20,14 @@ from backend.db.database import Database
 from backend.domain.identity import login as login_module
 from backend.domain.identity import passwords
 from backend.domain.identity.login_limiter import ClientAddress
+from backend.domain.identity.passkeys import RelyingParty
 from tests.pg.harness import PostgresHarness, get_harness, instance_scope, owner_execute
+from tests.software_authenticator import SoftwareAuthenticator, b64url
 
 PASSWORD = "a long enough passphrase"
 CLIENT = ClientAddress.resolve("192.0.2.10")
+ORIGIN = "https://prks.test"
+RP = RelyingParty("prks.test", lambda origin: origin == ORIGIN)
 DST_ZONE = "Europe/Berlin"
 
 
@@ -89,6 +93,8 @@ class IdentityTestCase(unittest.TestCase):
         self.hasher = CountingHasher()
         # Warm the dummy hash so counted verifications are the login's own.
         login_module.dummy_hash(self.hasher)
+        # Each account's passkey, by credential id (base64url).
+        self.authenticators: dict[str, SoftwareAuthenticator] = {}
         self.logs = io.StringIO()
         handler = logging.StreamHandler(self.logs)
         handler.setLevel(logging.DEBUG)
@@ -150,7 +156,9 @@ class IdentityTestCase(unittest.TestCase):
         role: str = "owner",
         disabled: bool = False,
         hasher: Optional[PasswordHasher] = None,
+        passkey: bool = True,
     ) -> str:
+        """An account; with ``passkey``, one software passkey (``self.authenticators``)."""
         user_id = "U-" + uuid.uuid4().hex.upper()
         if password_hash is None and password is not None:
             password_hash = passwords.hash_password(password, hasher=hasher or self.hasher)
@@ -162,7 +170,27 @@ class IdentityTestCase(unittest.TestCase):
         if library is not None:
             library_id = self.library() if library == "new" else library
             self.join(user_id, library_id, role)
+        if passkey:
+            self.add_passkey(user_id)
         return user_id
+
+    def add_passkey(self, user_id: str, origin: str = ORIGIN) -> SoftwareAuthenticator:
+        """Store a software passkey for ``user_id``, as a code spend would."""
+        authenticator = SoftwareAuthenticator(origin, user_handle=user_id.encode("ascii"))
+        self.run_sql(
+            "INSERT INTO prks.passkeys (user_id, credential_id, public_key, name) VALUES (%s, %s, %s, 'Test')",
+            (user_id, authenticator.credential_id, authenticator.cose_key),
+        )
+        self.authenticators[b64url(authenticator.credential_id)] = authenticator
+        return authenticator
+
+    def authenticator_for(self, credential_ids: Any) -> SoftwareAuthenticator:
+        """The software passkey among ``credential_ids`` (raw bytes or base64url text)."""
+        for credential_id in credential_ids:
+            key = credential_id if isinstance(credential_id, str) else b64url(credential_id)
+            if key in self.authenticators:
+                return self.authenticators[key]
+        raise AssertionError("no software passkey for these credentials")
 
     def join(self, user_id: str, library_id: str, role: str = "editor") -> None:
         self.run_sql(
@@ -176,16 +204,37 @@ class IdentityTestCase(unittest.TestCase):
             for row in self.run_sql("SELECT key, attempts FROM prks.login_attempts")
         }
 
-    def login(self, login_name: object = "Owner", password: object = PASSWORD, **kwargs: Any
-              ) -> login_module.LoginResult:
+    def login_password(self, login_name: object = "Owner", password: object = PASSWORD, **kwargs: Any
+                       ) -> login_module.LoginResult:
+        """The password step alone."""
         kwargs.setdefault("client", CLIENT)
         kwargs.setdefault("hasher", self.hasher)
         return login_module.login(self.db, login_name, password, **kwargs)
 
+    def login(self, login_name: object = "Owner", password: object = PASSWORD, *,
+              lifetime: Optional[Any] = None, **kwargs: Any) -> login_module.LoginResult:
+        """A whole sign-in: the password, then the account's software passkey when it asks for one."""
+        first = self.login_password(login_name, password, **kwargs)
+        if first.outcome is not login_module.LoginOutcome.PASSKEY_REQUIRED:
+            return first
+        return self.finish_with_passkey(first, library_id=kwargs.get("library_id"), lifetime=lifetime)
+
+    def finish_with_passkey(self, first: login_module.LoginResult, *, library_id: Optional[str] = None,
+                            lifetime: Optional[Any] = None, **answer: Any) -> login_module.LoginResult:
+        assert first.pending is not None
+        pending = first.pending
+        options = {"challenge": b64url(pending.challenge), "rpId": RP.rp_id}
+        response = self.authenticator_for(pending.credential_ids).get(options, **answer)
+        return login_module.finish(
+            self.db, pending.token.reveal(), rp=RP, passkey_answer=response, library_id=library_id,
+            lifetime=lifetime or login_module.DEFAULT_LIFETIME,
+        )
+
     def everything_stored(self) -> str:
         """Every row of every identity table, as text."""
         parts = []
-        for table in ("users", "sessions", "login_attempts", "login_device_tokens", "library_memberships"):
+        for table in ("users", "sessions", "login_attempts", "login_device_tokens", "library_memberships",
+                      "passkeys", "pending_sign_ins", "recovery_codes"):
             for row in self.run_sql(f"SELECT row_to_json(t)::text AS j FROM prks.{table} t"):  # noqa: S608 - fixed names
                 parts.append(row["j"])
         return "\n".join(parts)

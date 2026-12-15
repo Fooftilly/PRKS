@@ -1,6 +1,6 @@
-"""Session and login-device tokens (``docs/postgresql-architecture.md`` §9.3; L-ID-1 #626).
+"""Session, login-device and waiting sign-in tokens (``docs/postgresql-architecture.md`` §9.3; L-ID-1 #626).
 
-Both are 256 random bits sent to the browser in a cookie, and the database
+All are 256 random bits sent to the browser in a cookie, and the database
 keeps only their SHA-256. A token object never prints its value: ``repr``
 and ``str`` are fixed text, it compares in constant time, and it refuses to
 be pickled. The value leaves the process only through :meth:`SecretToken.reveal`,
@@ -10,9 +10,12 @@ Cookie contracts the HTTP layer keeps (§9.3):
 
 - session: ``prks_session``, ``HttpOnly``, ``SameSite=Strict``, ``Path=/``;
 - login device: ``prks_login_device``, ``HttpOnly``, ``SameSite=Strict``,
-  ``Path=/``, one year; only the sign-in handler reads it.
+  ``Path=/``, one year; only the sign-in handler reads it;
+- waiting sign-in: ``prks_sign_in``, ``HttpOnly``, ``SameSite=Strict``,
+  ``Path=/``, five minutes; it names a sign-in that passed the password and
+  waits for a passkey or a recovery code.
 
-Under HTTPS both names carry the ``__Host-`` prefix and both are ``Secure``.
+Under HTTPS all names carry the ``__Host-`` prefix and both are ``Secure``.
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ TOKEN_BYTES = 32
 
 SESSION_COOKIE = "prks_session"
 LOGIN_DEVICE_COOKIE = "prks_login_device"
+SIGN_IN_COOKIE = "prks_sign_in"
 HOST_PREFIX = "__Host-"
 # ``__Host-`` requires ``Path=/``.
 COOKIE_PATH = "/"
@@ -91,5 +95,11 @@ class SessionToken(SecretToken):
 
 class LoginDeviceToken(SecretToken):
     """The ``prks_login_device`` cookie value."""
+
+    __slots__ = ()
+
+
+class SignInToken(SecretToken):
+    """The ``prks_sign_in`` cookie value."""
 
     __slots__ = ()

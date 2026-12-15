@@ -17,7 +17,14 @@ replaces any earlier one (:func:`members.operator_issue_code`). The operator
 hands it over; only its holder chooses the new password, on the sign-in
 page. The current password, sessions and login devices stay valid until
 the code is spent; ``end-sessions`` signs the account out at once. An
-unknown or disabled login is refused.
+unknown or disabled login is refused. An account that has a passkey keeps
+it: the code changes only the password.
+
+``reset-passkeys LOGIN --root ROOT`` is the recovery for a holder who lost
+every passkey and every recovery code: it deletes them, signs the account
+out everywhere, forgets its login devices and prints a one-time code with
+which the holder registers a new passkey and chooses a password
+(:func:`members.operator_reset_passkeys`). A Library owner cannot do this.
 
 ``end-sessions (LOGIN | --all) --root ROOT`` signs out every browser of one
 account, or of every account, at once: a lost or shared device, or a
@@ -181,6 +188,14 @@ def _parser() -> argparse.ArgumentParser:
     reset.add_argument("login", help="the account's login name")
     reset.add_argument("--root", required=True, help="the bound PRKS data root")
     reset.add_argument("--testing", action="store_true", help="a disposable testing instance")
+
+    passkeys_reset = commands.add_parser(
+        "reset-passkeys",
+        help="forget every passkey and recovery code of one account and print a one-time code to register a new one",
+    )
+    passkeys_reset.add_argument("login", help="the account's login name")
+    passkeys_reset.add_argument("--root", required=True, help="the bound PRKS data root")
+    passkeys_reset.add_argument("--testing", action="store_true", help="a disposable testing instance")
 
     end = commands.add_parser("end-sessions", help="sign out every browser of one account, or of all")
     who = end.add_mutually_exclusive_group(required=True)
@@ -555,6 +570,8 @@ def _complete(args: argparse.Namespace, environ: Mapping[str, str], db: Database
         pass  # best effort; a later ready refusal sweeps again
     if result.created:
         io.say(f"Setup complete: owner {args.login!r}, Library {args.library_name!r}.")
+        if not args.testing:
+            _say_owner_code(db, result.user_id, io)
     else:
         io.say("Setup was already completed by this token; nothing changed.")
     io.say("The bootstrap token is used up and bootstrap is now closed.")
@@ -563,6 +580,20 @@ def _complete(args: argparse.Namespace, environ: Mapping[str, str], db: Database
     if environ.get(TOKEN_FILE_ENV, "").strip():
         io.say(f"The token in {TOKEN_FILE_ENV} is used up; delete that file.")
     return EXIT_OK
+
+
+def _say_owner_code(db: Database, user_id: str, io: _Io) -> None:
+    from backend.domain.identity import setup_codes
+
+    try:
+        issued = setup_codes.issue_for_new_owner(db, user_id)
+    except DatabaseError:
+        io.say("No passkey code could be issued: run admin reset-passkeys for the owner before signing in.")
+        return
+    io.say(f"One-time code: {issued.code.reveal()}")
+    io.say(f"It works once, until {issued.expires_at.isoformat(timespec='minutes')}. On the sign-in page, choose "
+           "Set up with a code: enter it with the owner's password and register a passkey. Every account signs "
+           "in with a passkey.")
 
 
 def _remove_dead_token_file(environ: Mapping[str, str], db: Database, io: _Io) -> None:
@@ -672,10 +703,12 @@ def _reset_password(args: argparse.Namespace, db: Database, io: _Io) -> int:
     from backend.domain.identity import members
 
     issued: list[IssuedCode] = []
+    passkeys = args.command == "reset-passkeys"
+    issue = members.operator_reset_passkeys if passkeys else members.operator_issue_code
 
     def reset() -> int:
         try:
-            issued.append(members.operator_issue_code(db, args.login))
+            issued.append(issue(db, args.login))
         except members.MemberRefused as exc:
             io.refuse("The account is disabled; enable it first." if exc.code == members.ACCOUNT_DISABLED
                       else "No account has that login.")
@@ -697,9 +730,15 @@ def _reset_password(args: argparse.Namespace, db: Database, io: _Io) -> int:
         return code
     done = issued[0]
     io.say(f"One-time code: {done.code.reveal()}")
-    io.say(f"It works once, until {done.expires_at.isoformat(timespec='minutes')}. Give it to the account's holder: "
-           "they choose the new password on the sign-in page (Set a password with a code). Until then the "
-           "current password and sessions stay valid; end-sessions signs the account out now.")
+    until = done.expires_at.isoformat(timespec='minutes')
+    if passkeys:
+        io.say(f"It works once, until {until}. The account's passkeys and recovery codes are gone and it is signed "
+               "out everywhere. Give the code to the account's holder: on the sign-in page (Set up with a code) "
+               "they register a new passkey and choose a password.")
+    else:
+        io.say(f"It works once, until {until}. Give it to the account's holder: they choose the new password on "
+               "the sign-in page (Set up with a code). Until then the current password and sessions stay valid; "
+               "end-sessions signs the account out now.")
     return EXIT_OK
 
 
@@ -1023,9 +1062,10 @@ def main(
         io.refuse(exc.message)
         return EXIT_REFUSED
     membership = ("add-member", "set-role", "remove-member", "disable-account", "enable-account")
-    if args.command in ("unlock-login", "reset-password", "end-sessions", "rebuild-derived", "check-consistency",
+    if args.command in ("unlock-login", "reset-password", "reset-passkeys", "end-sessions", "rebuild-derived", "check-consistency",
                         "backup", "restore", *membership):
-        run = {"unlock-login": _unlock_login, "reset-password": _reset_password, "end-sessions": _end_sessions,
+        run = {"unlock-login": _unlock_login, "reset-password": _reset_password, "reset-passkeys": _reset_password,
+               "end-sessions": _end_sessions,
                "rebuild-derived": _rebuild_derived, **{name: _membership for name in membership},
                "check-consistency": _check_consistency, "backup": _backup, "restore": _restore}[args.command]
         try:

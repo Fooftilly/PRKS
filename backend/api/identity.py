@@ -1,6 +1,7 @@
 """The contracts of the paths admission answers itself (#1431).
 
-``POST /api/login``, ``POST /api/logout``, ``POST /api/account/password``, ``POST /api/account/setup`` and ``GET /api/session``
+``POST /api/login`` (and its ``/passkey`` and ``/recovery`` second steps), ``POST /api/logout``,
+``POST /api/account/password``, ``POST /api/account/setup`` (and ``/passkey``) and ``GET /api/session``
 (:mod:`backend.api.session`) and ``/api/setup`` (:mod:`backend.api.setup`)
 are answered before the route table is consulted, so they are not in
 ``backend.api.ROUTES``. Their contracts live here, on routes that are never
@@ -21,9 +22,14 @@ from backend.api_contract.identity import (
     PasswordSet,
     PasswordSetupRequest,
     PasswordRefusal,
+    PasskeySignInRequest,
+    PasskeyStep,
+    RecoverySignInRequest,
     SessionsEnded,
     SessionState,
     SetupDone,
+    SetupPasskeyOptions,
+    SetupPasskeyRequest,
     SetupRefusal,
     SetupRequest,
     SetupState,
@@ -43,6 +49,8 @@ def _answered_by_admission(req: Request) -> Response:  # pragma: no cover - neve
 
 
 _TAG = "identity"
+_SIGN_IN_COOKIE = Header("The waiting sign-in cookie (prks_sign_in, __Host-prks_sign_in under HTTPS), five minutes.",
+                         required=True)
 _SET_COOKIE = Header("The session cookie (prks_session, __Host-prks_session under HTTPS); on a login also the login device cookie.", required=True)
 _EPOCH = Header("The Library's current epoch.", required=True)
 _RETRY = {"Retry-After": Header("Seconds to wait.", {"type": "string", "pattern": "^[0-9]+$"}, required=True)}
@@ -79,17 +87,54 @@ _SETUP_READ = Operation(
 
 IDENTITY_ROUTES = (
     route("POST", "/api/login", _answered_by_admission, outcome=Outcome.UNPROTECTED, contract=Operation(
-        "login", "Sign in to the Library this server serves", _TAG,
-        {200: ok(SignedIn, "Signed in: sets the session and login device cookies and replaces this "
-                           "browser's earlier session.",
-                 headers={"Set-Cookie": _SET_COOKIE, "PRKS-Library-Epoch": _EPOCH}),
+        "login", "Check the password of a sign-in to the Library this server serves", _TAG,
+        {200: ok(PasskeyStep, "The password is right: answer the passkey options within five minutes "
+                              "(POST /api/login/passkey or /api/login/recovery).",
+                 headers={"Set-Cookie": _SIGN_IN_COOKIE}),
          400: error("A forwarded client address is malformed (invalid_request)."),
          401: error("Any refused login, alike for every account (invalid_credentials)."),
-         403: _ORIGIN,
+         403: error("The password is right but the account has no passkey (passkey_setup_required): only a "
+                    "one-time code adds one. Or the Origin is not allowed (origin_not_allowed)."),
          404: error("The server acts as its owner without sign-in (loopback-owner mode)."),
          429: _throttled("Too many attempts (too_many_attempts)."),
          503: _SIGN_IN_UNAVAILABLE},
         request=body(LoginRequest), session="none")),
+    route("POST", "/api/login/passkey", _answered_by_admission, outcome=Outcome.UNPROTECTED, contract=Operation(
+        "loginPasskey", "Finish a sign-in with a passkey", _TAG,
+        {200: ok(SignedIn, "Signed in: sets the session and login device cookies, clears the waiting sign-in "
+                           "and replaces this browser's earlier session.",
+                 headers={"Set-Cookie": _SET_COOKIE, "PRKS-Library-Epoch": _EPOCH}),
+         400: error("The body is not an object (invalid_request)."),
+         401: error("No waiting sign-in (sign_in_expired), the answer proves no passkey of the account "
+                    "(passkey_refused), or the sign-in can no longer finish (invalid_credentials). The waiting "
+                    "sign-in ends: start again with the password."),
+         403: _ORIGIN,
+         404: error("The server acts as its owner without sign-in (loopback-owner mode)."),
+         503: _SIGN_IN_UNAVAILABLE},
+        request=body(PasskeySignInRequest), session="none")),
+    route("POST", "/api/login/recovery", _answered_by_admission, outcome=Outcome.UNPROTECTED, contract=Operation(
+        "loginRecoveryCode", "Finish a sign-in with a recovery code instead of a passkey", _TAG,
+        {200: ok(SignedIn, "Signed in, and the code is used up; recovery_codes_left says how many remain.",
+                 headers={"Set-Cookie": _SET_COOKIE, "PRKS-Library-Epoch": _EPOCH}),
+         400: error("The body is not an object, or code is not a string (invalid_request)."),
+         401: error("No waiting sign-in (sign_in_expired), not an unused recovery code of the account "
+                    "(recovery_code_invalid), or the sign-in can no longer finish (invalid_credentials). The "
+                    "waiting sign-in ends: start again with the password."),
+         403: _ORIGIN,
+         404: error("The server acts as its owner without sign-in (loopback-owner mode)."),
+         503: _SIGN_IN_UNAVAILABLE},
+        request=body(RecoverySignInRequest), session="none")),
+    route("POST", "/api/account/setup/passkey", _answered_by_admission, outcome=Outcome.IDEMPOTENT,
+          contract=Operation(
+        "setupPasskeyOptions", "Start registering the first passkey with a one-time setup code", _TAG,
+        {200: ok(SetupPasskeyOptions, "Registration options for navigator.credentials.create; null when the "
+                                      "account has a passkey. A new request replaces the stored challenge."),
+         400: error("The body is not an object (invalid_request)."),
+         403: error("The code is unknown, used, replaced or expired, or the account is disabled "
+                    "(setup_code_invalid); or the Origin is not allowed (origin_not_allowed)."),
+         404: error("The server acts as its owner without sign-in (loopback-owner mode)."),
+         503: _SIGN_IN_UNAVAILABLE},
+        request=body(SetupPasskeyRequest), session="none")),
     route("POST", "/api/logout", _answered_by_admission, Body.NONE, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "logout", "Sign out: revoke the presented session", _TAG,
         {200: ok(SignedOut, "Signed out (also without a session): clears the session cookie.",
@@ -127,9 +172,12 @@ IDENTITY_ROUTES = (
           contract=Operation(
         "setPasswordWithCode", "Choose an account's password with a one-time setup code", _TAG,
         {200: ok(PasswordSet, "Set: the code is used up, and every session and login device of the account "
-                              "ended. Sign in with the new password."),
-         400: error("The body is not an object (invalid_request), or the policy refused the new password "
-                    "(password_refused, with reason); the code still works.", PasswordRefusal),
+                              "ended. When the account had no passkey, the new one is stored and its recovery "
+                              "codes are in the answer, once. Sign in with the new password and the passkey."),
+         400: error("The body is not an object (invalid_request), the policy refused the new password "
+                    "(password_refused, with reason), the account has no passkey and none was sent "
+                    "(passkey_required), or the passkey answer was refused (passkey_refused: ask for new "
+                    "options). The code still works.", PasswordRefusal),
          403: error("The code is unknown, used, replaced or expired, or the account is disabled "
                     "(setup_code_invalid); or the Origin is not allowed (origin_not_allowed)."),
          404: error("The server acts as its owner without sign-in (loopback-owner mode)."),
@@ -181,8 +229,8 @@ IDENTITY_ROUTES = (
     route("HEAD", "/api/setup", _answered_by_admission, contract=_SETUP_READ.head()),
     route("POST", "/api/setup", _answered_by_admission, outcome=Outcome.UNPROTECTED, contract=Operation(
         "completeSetup", "Create the owner and the Library with the bootstrap token", _TAG,
-        {200: ok(SetupDone, "Setup is complete; signed_in: a session cookie for the owner is set.",
-                 headers={"Set-Cookie": Header("The owner's session cookie, when signed_in.")}),
+        {200: ok(SetupDone, "Setup is complete; the owner registers a passkey with setup_code on the sign-in "
+                            "page."),
          400: _SETUP_400, 403: _SETUP_403,
          409: error("Setup is already complete or needs a restart (already_ready, restart_required), another "
                     "attempt is running (setup_busy), or the pairing was refused (setup_refused, with reason "
