@@ -7,5 +7,7 @@ psycopg==3.3.9
 psycopg-binary==3.3.9
 psycopg-pool==3.3.3
 argon2-cffi==25.1.0
+# WebAuthn passkey ceremonies (#1782). Its one dependency is cryptography.
+fido2==2.3.0
 # Production HTTP server (#1329, docs/http-server.md).
 uvicorn==0.55.0

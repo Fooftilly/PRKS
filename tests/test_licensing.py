@@ -28,6 +28,7 @@ REVIEWED_PYTHON_SPDX_IDS = frozenset({
     "MIT",
     "MIT-0",
     "MIT-CMU",
+    "MPL-2.0",
     "PSF-2.0",
     "Zlib",
 })

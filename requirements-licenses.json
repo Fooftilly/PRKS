@@ -6,6 +6,8 @@
     "argon2-cffi-bindings": {"version": "26.2.0", "license": "MIT", "evidence": "argon2_cffi_bindings-26.2.0.dist-info/licenses/LICENSE"},
     "cffi": {"version": "2.1.1", "license": "MIT-0", "evidence": "cffi-2.1.1.dist-info/licenses/LICENSE"},
     "click": {"version": "8.5.1", "license": "BSD-3-Clause", "evidence": "click-8.5.1.dist-info/licenses/LICENSE.txt"},
+    "cryptography": {"version": "51.0.1", "license": "Apache-2.0 OR BSD-3-Clause", "evidence": "cryptography-51.0.1.dist-info/licenses/LICENSE", "note": "The wheel bundles OpenSSL under Apache-2.0: cryptography-51.0.1.dist-info/licenses/LICENSE.APACHE."},
+    "fido2": {"version": "2.3.0", "license": "BSD-2-Clause AND Apache-2.0 AND MPL-2.0", "evidence": "fido2-2.3.0.dist-info/licenses/COPYING", "note": "fido2/hid/*.py are Apache-2.0 (COPYING.APLv2). The unmodified fido2/public_suffix_list.dat is MPL-2.0 (COPYING.MPLv2)."},
     "flatbuffers": {"version": "25.12.19", "license": "Apache-2.0", "evidence": "https://github.com/google/flatbuffers/blob/v25.12.19/LICENSE", "note": "The wheel holds no license file."},
     "h11": {"version": "0.16.0", "license": "MIT", "evidence": "h11-0.16.0.dist-info/licenses/LICENSE.txt"},
     "networkx": {"version": "3.7", "license": "BSD-3-Clause", "evidence": "networkx-3.7.dist-info/licenses/LICENSE.txt"},

@@ -198,6 +198,17 @@
       "dependabot_monitored": true
     },
     {
+      "name": "fido2",
+      "scope": "runtime",
+      "authoritative_source": "requirements.txt",
+      "manifest": "requirements.txt",
+      "lockfile": "requirements-lock.txt",
+      "generated_assets": [],
+      "version_metadata": null,
+      "exact_installed_version_check": true,
+      "dependabot_monitored": true
+    },
+    {
       "name": "psycopg-pool",
       "scope": "runtime",
       "authoritative_source": "requirements.txt",

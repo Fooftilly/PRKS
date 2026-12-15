@@ -314,6 +314,11 @@ A PRKS-owned PostgreSQL job table (§12.1). Alternatives:
 ### 4.7 Other libraries
 
 - **`argon2-cffi`** for password hashing (already a #179 candidate).
+- **`fido2`** (Yubico) for the WebAuthn passkey ceremonies (#1782). Its one
+  dependency is `cryptography`. `py_webauthn` was the alternative: it brings
+  five packages (`pyOpenSSL`, `cbor2`, `pyasn1`, `pyasn1-modules`,
+  `cryptography`) for the same checks. PRKS checks the signature counter
+  itself, because `fido2` does not.
 - **No new search engine**: PostgreSQL FTS and `pg_trgm` are enough at
   personal-library scale. A dedicated engine may be evaluated later behind the
   search service boundary (#310).
