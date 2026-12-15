@@ -12263,11 +12263,6 @@ textarea[data-prks-autosize="1"] {
     background: var(--surface-inset);
 }
 
-/* Collapsed: keep splitter visible and draggable; notes column stays same width, header-only height. */
-.document-view--work:has(.work-workspace--side) .work-workspace--notes-collapsed .work-split-handle {
-    display: flex !important;
-}
-
 /* Collapsed side strip: narrow column; expand control on top, vertical label below. */
 .document-view--work:has(.work-workspace--side) .work-workspace--notes-collapsed .work-notes-pane {
     flex: 0 0 var(--control-height-md);
@@ -12289,9 +12284,9 @@ textarea[data-prks-autosize="1"] {
     flex: 1 1 auto;
     flex-direction: column-reverse;
     align-items: center;
-    justify-content: flex-start;
+    justify-content: flex-end;
     gap: var(--space-xs);
-    padding: var(--space-xs) 2px var(--space-sm);
+    padding: var(--space-xs) 0 var(--space-sm);
     box-sizing: border-box;
     height: auto;
     min-height: 0;
@@ -12303,8 +12298,41 @@ textarea[data-prks-autosize="1"] {
 .document-view--work:has(.work-workspace--side) .work-workspace--notes-collapsed .work-notes-pane-header-actions {
     flex-direction: column;
     align-items: center;
-    gap: 2px;
+    gap: var(--space-sm);
     max-width: 100%;
+    flex-shrink: 1;
+    min-height: 0;
+}
+
+.work-workspace--side.work-workspace--notes-collapsed .work-annotation-sync-status__label {
+    writing-mode: vertical-rl;
+    display: block;
+    max-height: min(15rem, 32vh);
+    text-overflow: ellipsis;
+    overflow: hidden;
+}
+
+.work-workspace--side.work-workspace--notes-collapsed .work-annotation-sync-status__label::before {
+    display: inline-block;
+    margin-inline-end: var(--space-xs);
+    vertical-align: middle;
+}
+
+/* Keep the conflict summary in the rail. Expand for the full resolution controls. */
+.work-workspace--side.work-workspace--notes-collapsed .work-annotation-sync-status__conflict {
+    display: none;
+}
+
+.work-workspace--side.work-workspace--notes-collapsed .work-notes-toggle-btn:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+}
+
+@media (any-pointer: coarse) {
+    .work-workspace--side.work-workspace--notes-collapsed .work-notes-pane {
+        --control-height-md: 46px;
+        --control-height-sm: 44px;
+    }
 }
 
 .document-view--work:has(.work-workspace--side) .work-workspace--notes-collapsed .work-editor-status {

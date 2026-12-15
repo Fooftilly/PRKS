@@ -658,6 +658,15 @@ function runHorizontalSplitterCleanup() {
         preventDefault: function () {},
         stopPropagation: function () {},
     };
+    ws._classes.add('work-workspace--side');
+    ws._classes.add('work-workspace--notes-collapsed');
+    const width = ws._vars['--work-notes-width'];
+    ws._handle.dispatch('pointerdown', down);
+    assertEq('collapsed rail cannot start dragging', (documentListeners.pointermove || []).length, 0);
+    ws._handle.dispatch('keydown', { key: 'ArrowLeft', preventDefault: function () {} });
+    assertEq('collapsed rail preserves the expanded width', ws._vars['--work-notes-width'], width);
+    ws._classes.delete('work-workspace--notes-collapsed');
+    ws._classes.delete('work-workspace--side');
     ws._handle.dispatch('pointerdown', down);
     assertEq('horizontal pointer drag adds document move listener', (documentListeners.pointermove || []).length, 1);
     assert('horizontal pointer drag class set', ws._handle.classList.contains('dragging'));

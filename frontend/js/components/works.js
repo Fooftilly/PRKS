@@ -2259,8 +2259,9 @@ function setupWorkNotesSplitResize(ctx, workId) {
         }
     }
 
+    const collapsed = () => ws.classList.contains('work-workspace--notes-collapsed');
     handle.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0) return;
+        if (e.button !== 0 || collapsed()) return;
         e.preventDefault();
         e.stopPropagation();
         const side = ws.classList.contains('work-workspace--side');
@@ -2277,7 +2278,7 @@ function setupWorkNotesSplitResize(ctx, workId) {
         } catch (_err) {}
 
         function onMove(ev) {
-            if (!dragging) return;
+            if (!dragging || collapsed()) return;
             ev.preventDefault();
             if (side) {
                 const delta = ev.clientX - startX;
@@ -2306,6 +2307,7 @@ function setupWorkNotesSplitResize(ctx, workId) {
                     handle.releasePointerCapture(pointerId);
                 }
             } catch (_err2) {}
+            if (collapsed()) return;
             if (side) {
                 const raw = ws.style.getPropertyValue('--work-notes-width').trim();
                 const w = parseInt(raw, 10);
@@ -2326,6 +2328,7 @@ function setupWorkNotesSplitResize(ctx, workId) {
     });
 
     handle.addEventListener('keydown', (e) => {
+        if (collapsed()) return;
         const step = e.shiftKey ? 24 : 10;
         const side = ws.classList.contains('work-workspace--side');
         if (side) {
