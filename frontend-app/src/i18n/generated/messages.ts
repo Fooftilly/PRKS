@@ -2423,6 +2423,7 @@ export interface MessageParams {
   'setup.password': never
   'setup.passwordAgain': never
   'setup.reload': never
+  'setup.resetCommandTesting': never
   'setup.restartChosen': never
   'setup.restartFolder': { folder: string | number }
   'setup.restartNote': never

@@ -129,6 +129,10 @@ describe('SetupApp', () => {
     expect(wrapper.get('[data-testid="setup-reset-command"]').text()).toBe(
       'python prks_app.py admin reset-passkeys --root DATA_ROOT -- alice',
     )
+    expect(wrapper.get('[data-testid="setup-reset-command-testing"]').text()).toBe(
+      'python prks_app.py admin reset-passkeys --root DATA_ROOT --testing -- alice',
+    )
+    expect(wrapper.get('[data-testid="setup-code-lost"]').text()).toContain('started PRKS with --testing')
     wrapper.unmount()
   })
 
@@ -223,6 +227,9 @@ describe('SetupApp', () => {
     // One shell argument after `--`, whatever the login holds.
     expect(wrapper.get('[data-testid="setup-reset-command"]').text()).toBe(
       `python prks_app.py admin reset-passkeys --root DATA_ROOT -- ${argument}`,
+    )
+    expect(wrapper.get('[data-testid="setup-reset-command-testing"]').text()).toBe(
+      `python prks_app.py admin reset-passkeys --root DATA_ROOT --testing -- ${argument}`,
     )
     expect(wrapper.get('[data-testid="setup-code-unavailable"]').text()).toContain('DATA_ROOT is PRKS')
     await wrapper.get('button').trigger('click')

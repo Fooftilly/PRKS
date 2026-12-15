@@ -93,10 +93,12 @@ const heading = ref<HTMLElement | null>(null)
 
 const stepNumber = computed(() => (step.value === 'token' ? 1 : step.value === 'account' ? 2 : 3))
 const shownDisplayName = computed(() => displayName.value.trim() || login.value.trim())
-const resetCommand = computed(
-  // `--` keeps a login that starts with "-" from reading as an option.
-  () => `python prks_app.py admin reset-passkeys --root ${DATA_ROOT} -- ${shellArgument(login.value.trim())}`,
-)
+const resetCommand = computed(() => resetPasskeys(''))
+// A testing instance refuses an admin command without --testing (testing_mismatch).
+const testingResetCommand = computed(() => resetPasskeys(' --testing'))
+function resetPasskeys(mode: string): string {
+  return `python prks_app.py admin reset-passkeys --root ${DATA_ROOT}${mode} -- ${shellArgument(login.value.trim())}`
+}
 const shownLibraryName = computed(() => libraryName.value.trim() || DEFAULT_LIBRARY_NAME)
 
 async function focusHeading(): Promise<void> {
@@ -365,6 +367,8 @@ defineExpose({ step })
         :data-testid="codeLost ? 'setup-code-lost' : 'setup-code-unavailable'">
         {{ t(codeLost ? 'setup.codeLost' : 'setup.codeUnavailable', { dataRoot: DATA_ROOT }) }}
         <code class="prks-mono" data-testid="setup-reset-command">{{ resetCommand }}</code>
+        {{ t('setup.resetCommandTesting') }}
+        <code class="prks-mono" data-testid="setup-reset-command-testing">{{ testingResetCommand }}</code>
       </PrksInlineMessage>
       <PrksState
         v-if="step === 'opening'"

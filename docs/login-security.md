@@ -530,12 +530,16 @@ root's lease shared for its whole run, beside `worker`, `migrate` and any
 other web process (`docs/storage-architecture.md`). Login attempt counts live
 in PostgreSQL, so the limits hold across processes.
 
-**`session`.** Every `/api/` route except `POST /api/login` needs a
-`prks_session` cookie. The server itself answers these identity routes:
+**`session`.** Every `/api/` route needs a `prks_session` cookie, except
+the sign-in steps and the code routes below. Sign-in has two steps
+(see "Passkeys" above); `docs/api/openapi.json` gives every field. The
+server itself answers these identity routes:
 
 | Route | Answer |
 | --- | --- |
-| `POST /api/login` `{"login", "password"}` | 200 with both cookies and the session (as below); 401 `invalid_credentials`; 429 `too_many_attempts` with `Retry-After`; 503 `unavailable` |
+| `POST /api/login` `{"login", "password"}` | 200 `{"signed_in": false, "passkey": <options>}` with the `prks_sign_in` cookie (five minutes, one use) and no session; 401 `invalid_credentials`; 403 `passkey_setup_required` (the account has no passkey: spend a one-time code first); 429 `too_many_attempts` with `Retry-After`; 503 `unavailable` |
+| `POST /api/login/passkey` `{"credential"}`, `POST /api/login/recovery` `{"code"}` (with `prks_sign_in`) | 200 with the session cookie, a new login-device cookie and the session (a recovery code adds `recovery_codes_left`); 401 `passkey_refused`, `recovery_code_invalid` or `sign_in_expired`: sign in again from the password. Every answer clears `prks_sign_in` |
+| `POST /api/account/setup/passkey`, `POST /api/account/setup` | spend a one-time code (see "Passkeys" above); no session needed |
 | `GET /api/session` | 200 `{auth_mode, instance_id, user: {id, display_name}, library: {id, name, role, epoch}, expires_at}`, or 401 `not_authenticated` |
 | `POST /api/logout` | 200; the session is revoked and its cookie cleared |
 | `POST /api/account/password` `{"current_password", "new_password"}` | 200 with a new session cookie (see "Changing and resetting a password"); 400 `password_refused` with `reason`; 403 `current_password_invalid`; 409 `password_changed`; 429 `too_many_attempts` |
@@ -543,10 +547,13 @@ in PostgreSQL, so the limits hold across processes.
 **The browser's sign-in page.** A page whose first `GET /api/session`
 answers 401 shows one sign-in dialog over the application
 (`frontend/js/sign-in.js`, through `prksBrowserScope.signIn`): Login,
-Password and Sign in. A refused sign-in shows a fixed message (wrong login or
-password, too many attempts with the `Retry-After` wait, PRKS not answering)
-and clears the password; a successful one reloads the page, so the browser
-scope and every store bind to that account from the start. An unreachable
+Password and Sign in. A right password moves the dialog to the passkey step,
+which asks the browser for the passkey at once and also takes a recovery
+code; **Set up with a code** spends a one-time code. A refused step shows a
+fixed message (wrong login or password, a passkey or recovery code refused,
+too many attempts with the `Retry-After` wait, PRKS not answering) and clears
+the password; a finished sign-in reloads the page, so the browser scope and
+every store bind to that account from the start. An unreachable
 server, a page bound offline and `loopback-owner` never show it.
 
 **`loopback-owner`** is for development and local testing. Every request acts
