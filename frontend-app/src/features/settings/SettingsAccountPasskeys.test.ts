@@ -90,7 +90,7 @@ describe('SettingsAccountPasskeys', () => {
       'GET /api/account/passkeys', 'DELETE /api/account/passkeys/aaaa', 'POST /api/account/step-up/options',
       'POST /api/account/step-up', 'DELETE /api/account/passkeys/aaaa', 'GET /api/account/passkeys',
     ])
-    expect(wrapper.text()).toContain('Laptop was removed.')
+    expect(wrapper.text()).toContain('Laptop was removed. To end the sessions it may have signed in, sign out the other sessions below.')
   })
 
   it('changes nothing when the person cancels the step-up passkey', async () => {
