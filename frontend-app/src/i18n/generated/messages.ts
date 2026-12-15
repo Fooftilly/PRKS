@@ -2311,6 +2311,7 @@ export interface MessageParams {
   'settings.passkeys.codesSaved': never
   'settings.passkeys.codesShownOnce': never
   'settings.passkeys.enterName': never
+  'settings.passkeys.exists': never
   'settings.passkeys.expired': never
   'settings.passkeys.failed': never
   'settings.passkeys.gone': never

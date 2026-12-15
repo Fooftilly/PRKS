@@ -460,6 +460,7 @@
     "expired": "The passkey request expired. Try again.",
     "lastPasskey": "This is your last passkey. Add another first.",
     "tooMany": "This account has 20 passkeys. Remove one first.",
+    "exists": "This device or security key already holds a passkey for this account. Add the passkey on another one.",
     "nameInvalid": "Use up to 100 characters, without tabs or line breaks.",
     "gone": "That passkey is no longer on this account.",
     "none": "This account has no passkey. Sign out and sign in again with a recovery code.",

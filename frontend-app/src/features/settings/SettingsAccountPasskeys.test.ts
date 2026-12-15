@@ -152,4 +152,17 @@ describe('SettingsAccountPasskeys', () => {
     expect(sent(fetchMock)).toContain('PATCH /api/account/passkeys/aaaa')
     expect(sent(fetchMock)).not.toContain('POST /api/account/step-up/options')
   })
+
+  it('says so when this authenticator already holds one of the account’s passkeys', async () => {
+    window.prksCreatePasskey = vi.fn(async () => { throw new DOMException('excluded', 'InvalidStateError') })
+    const fetchMock = server({
+      'GET /api/account/passkeys': list([KEY_A]),
+      'POST /api/account/passkeys/options': ok({ passkey: { challenge: 'c' } }),
+    })
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-passkey-add-form').trigger('submit')
+    await flushPromises()
+    expect(sent(fetchMock)).not.toContain('POST /api/account/passkeys')
+    expect(wrapper.text()).toContain('This device or security key already holds a passkey for this account.')
+  })
 })

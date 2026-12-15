@@ -21,11 +21,17 @@ export interface AccountFactors {
   stepUpSecondsLeft: number
 }
 
-/** A WebAuthn call that did not finish: the person stopped it, or this browser cannot use passkeys here. */
-export class PasskeyCeremonyError extends Error {
-  readonly code: 'passkey_unsupported' | 'passkey_cancelled'
+type CeremonyFailure = 'passkey_unsupported' | 'passkey_cancelled' | 'passkey_exists'
 
-  constructor(code: 'passkey_unsupported' | 'passkey_cancelled') {
+/**
+ * A WebAuthn call that did not finish: the person stopped it, this browser
+ * cannot use passkeys here, or the authenticator already holds one of the
+ * account's passkeys.
+ */
+export class PasskeyCeremonyError extends Error {
+  readonly code: CeremonyFailure
+
+  constructor(code: CeremonyFailure) {
     super(code)
     this.name = 'PasskeyCeremonyError'
     this.code = code
@@ -74,6 +80,8 @@ async function ceremony(
     return await run(record(options))
   } catch (error) {
     if (error instanceof PrksApiError) throw error
+    // excludeCredentials lists the account's passkeys: an authenticator that holds one refuses to make another.
+    if (error instanceof DOMException && error.name === 'InvalidStateError') throw new PasskeyCeremonyError('passkey_exists')
     throw new PasskeyCeremonyError(window.prksPasskeyFailure?.(error) ?? 'passkey_cancelled')
   }
 }
@@ -163,6 +171,7 @@ const REFUSALS = {
 /** The message for a refused passkey, recovery-code or step-up action. */
 export function factorErrorMessage(error: unknown): string {
   if (error instanceof PasskeyCeremonyError) {
+    if (error.code === 'passkey_exists') return t('settings.passkeys.exists')
     return t(error.code === 'passkey_unsupported' ? 'settings.stepUp.unsupported' : 'settings.stepUp.cancelled')
   }
   if (error instanceof PrksApiError && !error.local) {
