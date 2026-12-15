@@ -12239,6 +12239,55 @@ textarea[data-prks-autosize="1"] {
     }
 }
 
+/* Keep both layout controls anchored while save feedback changes. */
+.work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    gap: 0 var(--space-xs);
+    height: auto;
+    padding-inline: var(--space-sm) var(--space-xs);
+    overflow-wrap: anywhere;
+}
+
+.work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header-actions {
+    display: contents;
+}
+
+.work-workspace:not(.work-workspace--notes-collapsed) .work-notes-toggle-btn {
+    grid-area: 1 / 4;
+}
+
+.work-workspace:not(.work-workspace--notes-collapsed) .work-notes-focus {
+    grid-column: 3;
+}
+
+.work-workspace:not(.work-workspace--notes-collapsed) .work-annotation-sync-status--saved {
+    grid-area: 1 / 2;
+    max-width: 7rem;
+}
+
+.work-workspace:not(.work-workspace--notes-collapsed) .work-annotation-sync-status__label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+
+.work-workspace:not(.work-workspace--notes-collapsed) .work-annotation-sync-status:not(.work-annotation-sync-status--saved),
+.work-workspace:not(.work-workspace--notes-collapsed) .work-editor-status:not(:empty) {
+    grid-column: 1 / -1;
+    max-width: 100%;
+    padding-bottom: var(--space-xs);
+}
+
+.work-workspace:not(.work-workspace--notes-collapsed) .work-editor-status:empty {
+    display: none;
+}
+
+.work-notes-pane .work-notes-toggle-btn:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+}
+
 /* Preserve the PDF viewport and editor instance while the user writes. */
 .document-view--work .work-workspace--notes-collapsed .work-notes-focus,
 .document-view--work .work-workspace:has(.work-notes-focus[data-writing="true"]) .work-split-handle {
