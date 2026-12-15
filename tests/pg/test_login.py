@@ -19,8 +19,9 @@ from backend.domain.identity.login import LoginOutcome
 from backend.domain.identity.login_limiter import ClientAddress, LoginLimits, account_key, device_key
 from backend.domain.identity.secret_tokens import LoginDeviceToken
 from tests.pg.identity_fixtures import (
-    CLIENT, PASSWORD, CountingHasher, IdentityTestCase, dst_crossing_idle, params_of,
+    CLIENT, PASSWORD, RP, CountingHasher, IdentityTestCase, dst_crossing_idle, params_of,
 )
+from tests.software_authenticator import b64url
 
 OTHER_CLIENT = ClientAddress.resolve("198.51.100.7")
 
@@ -390,7 +391,29 @@ class LoginDeviceTests(IdentityTestCase):
         self.hasher.on_verify = None
         # Both passed the password with the token; the passkey step consumes it once.
         self.assertEqual([r.outcome for r in results], [LoginOutcome.PASSKEY_REQUIRED] * 2)
-        results = [self.finish_with_passkey(r) for r in results]
+        # A synced passkey always sends counter 0, so both answers pass and the token decides.
+        self.run_sql("UPDATE prks.passkeys SET sign_count = 0 WHERE user_id = %s", (user_id,))
+        answers = []
+        for first_step in results:
+            assert first_step.pending is not None
+            authenticator = self.authenticator_for(first_step.pending.credential_ids)
+            authenticator.counter = 0
+            answer = authenticator.get({"challenge": b64url(first_step.pending.challenge), "rpId": RP.rp_id},
+                                       counter_step=0)
+            answers.append((first_step.pending.token.reveal(), answer))
+        both_ready = threading.Barrier(2, timeout=30)
+        finished: list[Any] = []
+
+        def finish(token: str, answer: Any) -> None:
+            both_ready.wait()
+            finished.append(login_module.finish(db, token, rp=RP, passkey_answer=answer))
+
+        threads = [threading.Thread(target=finish, args=pair) for pair in answers]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(60)
+        results = finished
 
         self.assertEqual(sorted(r.outcome.value for r in results), ["device_replaced", "succeeded"])
         winner = next(r for r in results if r.outcome is LoginOutcome.SUCCEEDED)

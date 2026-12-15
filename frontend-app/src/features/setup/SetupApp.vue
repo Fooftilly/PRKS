@@ -121,6 +121,8 @@ async function opening(): Promise<void> {
     props.openApplication()
     return
   }
+  // No answer tells whether the code is needed, so the stuck page offers the recovery.
+  codeLost.value = answerLost.value && !unsentCode.value && !codeUnavailable.value
   await go('stuck')
 }
 

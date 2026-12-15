@@ -177,6 +177,24 @@ describe('SetupApp', () => {
     wrapper.unmount()
   })
 
+  it.each([
+    ['a cut-off answer', '{"state": "ready", "created": tr', true],
+    ['a complete answer', JSON.stringify({ state: 'ready', created: true, setup_code: 'C', setup_code_unavailable: false }), false],
+  ])('names the operator command on the stuck page after %s only when the code was lost', async (_name, body, lost) => {
+    vi.stubGlobal('fetch', vi.fn(async (_path: string, init?: RequestInit) => init?.method === 'POST'
+      ? new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } })
+      : json(200, { state, storage })))
+    const { wrapper, opened } = await mounted(async () => null)
+    await fillToReview(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(opened.count).toBe(0)
+    expect(wrapper.text()).toContain('has not opened yet')
+    expect(wrapper.find('[data-testid="setup-code-lost"]').exists()).toBe(lost)
+    expect(wrapper.find('[data-testid="setup-reset-command"]').exists()).toBe(lost)
+    wrapper.unmount()
+  })
+
   it('hands over no code for a loopback owner', async () => {
     answer = { status: 200, body: { state: 'ready', created: true, setup_code: null, setup_code_unavailable: false } }
     const { wrapper, opened } = await mounted()

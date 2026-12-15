@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import base64
 import json
-from typing import Any
+import threading
+from typing import Any, Callable
 from unittest import mock
 
 from backend.domain.identity import login as login_module, members, setup_codes
@@ -111,6 +112,53 @@ class SignInTests(IdentityTestCase):
                 self.assertIs(login_module.finish(self.db, cookie, rp=RP, passkey_answer=answer).outcome,
                               LoginOutcome.SIGN_IN_EXPIRED)
         self.assertEqual(self.rows("sessions"), 1)
+
+    def race(self, *calls: Callable[[Any], Any]) -> list[Any]:
+        """Run ``calls`` at once, each on its own connection, and return their results."""
+        db = self.open_db(pool_max=len(calls) + 1)
+        start = threading.Barrier(len(calls), timeout=30)
+        results: list[Any] = []
+        errors: list[BaseException] = []
+
+        def run(call: Callable[[Any], Any]) -> None:
+            try:
+                start.wait()
+                results.append(call(db))
+            except BaseException as exc:  # noqa: BLE001 - reported below
+                errors.append(exc)
+
+        threads = [threading.Thread(target=run, args=(call,)) for call in calls]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(60)
+        self.assertEqual(errors, [])
+        return results
+
+    def test_one_waiting_sign_in_answered_twice_at_once_signs_in_once(self) -> None:
+        self.user("Owner")
+        first = self.login_password()
+        assert first.pending is not None
+        options = {"challenge": b64url(first.pending.challenge), "rpId": RP.rp_id}
+        answer = self.authenticator_for(first.pending.credential_ids).get(options)
+        token = first.pending.token.reveal()
+        both = self.race(*[lambda db: login_module.finish(db, token, rp=RP, passkey_answer=answer)] * 2)
+        self.assertEqual(sorted(r.outcome.value for r in both), ["sign_in_expired", "succeeded"])
+        self.assertEqual((self.rows("sessions"), self.rows("pending_sign_ins")), (1, 0))
+
+    def test_one_recovery_code_sent_by_two_sign_ins_at_once_signs_in_once(self) -> None:
+        user_id = self.user("Owner")
+        code = self.db.command(lambda tx: login_module.recovery_codes.replace(tx, user_id))[0]
+        tokens = []
+        for _ in range(2):
+            first = self.login_password()
+            assert first.pending is not None
+            tokens.append(first.pending.token.reveal())
+        both = self.race(*[
+            lambda db, token=token: login_module.finish(db, token, recovery_code=code) for token in tokens
+        ])
+        self.assertEqual(sorted(r.outcome.value for r in both), ["recovery_code_invalid", "succeeded"])
+        self.assertEqual((self.rows("sessions"), self.rows("recovery_codes")), (1, 9))
 
     def test_a_waiting_sign_in_expires(self) -> None:
         self.user("Owner")

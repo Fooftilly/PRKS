@@ -188,7 +188,12 @@ if refusal=$(PRKS_SECURITY_LOG_MAX_BYTES=1 "${compose[@]}" run --rm --no-deps we
 fi
 grep -q "PRKS_SECURITY_LOG_MAX_BYTES must be" <<<"$refusal" \
   || fail "web refused an invalid security log budget for another reason: $refusal"
-pass "web refuses an invalid security log setting"
+if refusal=$(PRKS_SESSION_IDLE_DAYS=7 "${compose[@]}" run --rm --no-deps web serve --host 0.0.0.0 2>&1); then
+  fail "web started with a retired session setting"
+fi
+grep -q "PRKS_SESSION_IDLE_DAYS is no longer read" <<<"$refusal" \
+  || fail "web refused a retired session setting for another reason: $refusal"
+pass "web refuses an invalid security log setting and a retired session setting"
 
 # --- first run --------------------------------------------------------------------
 

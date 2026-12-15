@@ -63,6 +63,17 @@ class InventoryTests(unittest.TestCase):
                 self.assertIn(name, BY_KEY)
                 self.assertIn(BY_KEY[name].scope, (Scope.COMPOSE, Scope.DEPLOYMENT))
 
+    def test_compose_web_passes_a_retired_session_key_only_when_it_is_set(self) -> None:
+        import yaml
+
+        web = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))["services"]["web"]
+        for key in ("PRKS_SESSION_IDLE_DAYS", "PRKS_SESSION_MAX_DAYS"):
+            with self.subTest(key=key):
+                self.assertIs(BY_KEY[key].scope, Scope.RETIRED)
+                # No value: Compose takes it from .env or the shell, and leaves it out when neither sets it.
+                self.assertIn(key, web["environment"])
+                self.assertIsNone(web["environment"][key])
+
     def test_the_library_settings_are_the_ones_the_api_has(self) -> None:
         from backend.domain.settings import app_settings
 

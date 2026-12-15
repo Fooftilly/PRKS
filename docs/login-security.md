@@ -368,6 +368,11 @@ expiry when it starts. So a lower value ends older sessions at once, also
 sessions that another process made under a higher value during a rolling
 restart, and a later higher value never brings them back.
 
+A use renews the stored expiry only when the last renewal is at least one
+minute old, or half the idle limit when that is shorter. This saves a
+database write on each request. So a session can end up to that long
+before the idle limit after its last use, never after it.
+
 The session cookie is set once, at sign-in (or at a password change or
 setup), with `Max-Age` equal to the maximum lifetime. Renewal moves only the server-side expiry and never sets the
 cookie again, so a late answer from an earlier request cannot put back a
