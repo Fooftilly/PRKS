@@ -701,6 +701,12 @@ describe('Arguments route bridge', () => {
     await nextTick()
     expect(el.querySelectorAll('[data-pick="source"]')).toHaveLength(1)
     expect(el.textContent).toContain('Picked work')
+    const pages = el.querySelector<HTMLInputElement>('[data-field="pages"]')!
+    expect(document.activeElement).toBe(pages)
+    expect(pages.getAttribute('aria-describedby')).toBe(el.querySelector('[data-pick="source"]')?.id)
+    el.querySelector<HTMLButtonElement>('[data-remove="source"]')!.click()
+    await nextTick()
+    expect(document.activeElement).toBe(el.querySelector('#prks-arg-add-source'))
   })
 
   it('enters edit and adds a row when randomUUID throws', async () => {
