@@ -699,6 +699,12 @@ def _unlock_login(args: argparse.Namespace, db: Database, io: _Io) -> int:
     return EXIT_OK
 
 
+_RESET_REFUSALS = {
+    "account_disabled": "The account is disabled; enable it first.",
+    "membership_changed": "The account signed in again while it was being reset; nothing was changed. Run the command again.",
+}
+
+
 def _reset_password(args: argparse.Namespace, db: Database, io: _Io) -> int:
     from backend.domain.identity import members
 
@@ -710,8 +716,7 @@ def _reset_password(args: argparse.Namespace, db: Database, io: _Io) -> int:
         try:
             issued.append(issue(db, args.login))
         except members.MemberRefused as exc:
-            io.refuse("The account is disabled; enable it first." if exc.code == members.ACCOUNT_DISABLED
-                      else "No account has that login.")
+            io.refuse(_RESET_REFUSALS.get(exc.code, "No account has that login."))
             return EXIT_REFUSED
         except DatabaseError:
             io.refuse("The database could not be reached; nothing was changed.")

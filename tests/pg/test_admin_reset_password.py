@@ -194,3 +194,21 @@ class ResetPasswordTests(RootPairingTestCase):
             with self.subTest(login=login):
                 self.assertEqual(self.run_cli(login, "reset-passkeys")[2], f"reset-passkeys: {text}")
 
+    def test_reset_passkeys_that_keeps_meeting_new_sessions_changes_nothing(self) -> None:
+        self.open_session()
+        before = self.sql("SELECT (SELECT count(*) FROM prks.passkeys), (SELECT count(*) FROM prks.sessions"
+                          " WHERE revoked_at IS NULL), (SELECT count(*) FROM prks.account_setup_codes)")
+        # Every attempt finds a session it did not lock, as a sign-in committed in between would add.
+        outgrown = "SELECT id FROM prks.sessions WHERE user_id = %s UNION ALL SELECT gen_random_uuid()"
+        with mock.patch.object(members, "_LIVE_SESSIONS_SQL", outgrown), \
+                self.assertLogs("prks.security", level="INFO") as logs:
+            code, out, err = self.run_cli("owner", "reset-passkeys")
+        self.assertEqual((code, out), (admin.EXIT_REFUSED, ""))
+        self.assertEqual(err, "reset-passkeys: The account signed in again while it was being reset;"
+                              " nothing was changed. Run the command again.\n")
+        self.assertEqual([(e["event"], e["outcome"], e["reason"]) for e in self.events(logs)],
+                         [("account.setup_code", "refused", "membership_changed")])
+        self.assertEqual(self.sql("SELECT (SELECT count(*) FROM prks.passkeys), (SELECT count(*) FROM prks.sessions"
+                                  " WHERE revoked_at IS NULL), (SELECT count(*) FROM prks.account_setup_codes)"),
+                         before)
+
