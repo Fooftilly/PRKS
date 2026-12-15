@@ -178,7 +178,7 @@ ROUTES = (
         "setMemberRole", "Change a member's role", _TAG,
         {200: ok(MemberAnswer, "The member now; a lower role ended their sessions in this Library."),
          400: _400, 404: _404,
-         409: _409("It would leave the Library without an enabled owner who has a password (last_owner), "
+         409: _409("It would leave the Library without an enabled owner who has a password and a passkey (last_owner), "
                    "a loopback-owner testing instance grants no other owner (one_owner), "
                    "or the member's sessions kept changing (membership_changed: nothing changed, send it again).")},
         request=body(SetRoleRequest), description=_OWNER)),
@@ -186,7 +186,7 @@ ROUTES = (
         "removeMember", "Remove a member from this Library", _TAG,
         {200: ok(MemberRemoved, "Removed; their sessions in this Library ended."),
          404: _404,
-         409: _409("It would leave the Library without an enabled owner who has a password (last_owner), "
+         409: _409("It would leave the Library without an enabled owner who has a password and a passkey (last_owner), "
                    "or the member's sessions kept changing (membership_changed: nothing changed, send it again).")},
         description=_OWNER)),
     route("POST", _ONE + "/setup-code", setup_code, Body.NONE, outcome=Outcome.KEYED, contract=Operation(
@@ -206,7 +206,7 @@ ROUTES = (
         {200: ok(MemberAnswer, "Disabled: every session and login device of the account ended."),
          404: _404,
          409: _409("It is your own account (own_account), it would leave the Library without an enabled "
-                   "owner who has a password (last_owner), it belongs to another Library too (account_shared), "
+                   "owner who has a password and a passkey (last_owner), it belongs to another Library too (account_shared), "
                    "or the member's sessions kept changing (membership_changed: nothing changed, send it again).")},
         description=_OWNER)),
     route("POST", _ONE + "/enable", enable, Body.NONE, outcome=Outcome.IDEMPOTENT, contract=Operation(

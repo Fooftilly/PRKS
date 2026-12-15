@@ -120,7 +120,14 @@ class FirstRunSetupTests(unittest.TestCase):
         self.assertEqual(self.setup_state(context), "ready")
         handed = page.input_value("#prks-sign-in-code")
         self.assertTrue(handed)
-        # A reload before the spend keeps the code in this tab.
+        # A refused other code and a reload before the spend keep the handed-over code in this tab.
+        page.fill("#prks-sign-in-code", handed[:-1])
+        page.fill("#prks-sign-in-new-password", OWNER_PASSWORD)
+        page.fill("#prks-sign-in-new-again", OWNER_PASSWORD)
+        with page.expect_response("**/api/account/setup/passkey") as refused:
+            page.click("#prks-sign-in-code-form button[type=submit]")
+        self.assertEqual(refused.value.status, 403)
+        self.assertEqual(page.evaluate("() => sessionStorage.getItem('prks-setup-code')"), handed)
         page.reload(wait_until="domcontentloaded")
         page.locator("#prks-sign-in-code-form").wait_for()
         self.assertEqual(page.input_value("#prks-sign-in-code"), handed)

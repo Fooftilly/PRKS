@@ -12185,7 +12185,7 @@ export interface operations {
                     "application/json": components["schemas"]["MemberRefusal"];
                 };
             };
-            /** @description It would leave the Library without an enabled owner who has a password (last_owner), or the member's sessions kept changing (membership_changed: nothing changed, send it again). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description It would leave the Library without an enabled owner who has a password and a passkey (last_owner), or the member's sessions kept changing (membership_changed: nothing changed, send it again). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12244,7 +12244,7 @@ export interface operations {
                     "application/json": components["schemas"]["MemberRefusal"];
                 };
             };
-            /** @description It would leave the Library without an enabled owner who has a password (last_owner), a loopback-owner testing instance grants no other owner (one_owner), or the member's sessions kept changing (membership_changed: nothing changed, send it again). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description It would leave the Library without an enabled owner who has a password and a passkey (last_owner), a loopback-owner testing instance grants no other owner (one_owner), or the member's sessions kept changing (membership_changed: nothing changed, send it again). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12293,7 +12293,7 @@ export interface operations {
                     "application/json": components["schemas"]["MemberRefusal"];
                 };
             };
-            /** @description It is your own account (own_account), it would leave the Library without an enabled owner who has a password (last_owner), it belongs to another Library too (account_shared), or the member's sessions kept changing (membership_changed: nothing changed, send it again). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description It is your own account (own_account), it would leave the Library without an enabled owner who has a password and a passkey (last_owner), it belongs to another Library too (account_shared), or the member's sessions kept changing (membership_changed: nothing changed, send it again). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

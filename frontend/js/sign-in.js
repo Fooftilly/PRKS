@@ -256,9 +256,11 @@
         }
     }
 
-    function forgetHandoff(win) {
+    /** Forgets the handed-over code once `spent` (the code a spend sent) has ended it; another code leaves it. */
+    function forgetHandoff(win, spent) {
         try {
-            if (win && win.sessionStorage) win.sessionStorage.removeItem(HANDOFF_KEY);
+            const store = win && win.sessionStorage;
+            if (store && (store.getItem(HANDOFF_KEY) || '').trim() === spent) store.removeItem(HANDOFF_KEY);
         } catch (_e) {
             // Storage refused: nothing was kept.
         }
@@ -592,10 +594,11 @@
             setPending(true);
             setBusy(true, codeButton, T('signIn.finishingSetup'));
             showCodeError('');
-            return setPasswordWithCode(coordinatedFetch, code.value, newPassword.value, win).then(function (result) {
+            const sent = code.value.trim();
+            return setPasswordWithCode(coordinatedFetch, sent, newPassword.value, win).then(function (result) {
                 setPending(false);
                 setBusy(false, codeButton);
-                if (result.ok || result.error === 'setup_code_invalid') forgetHandoff(win);
+                if (result.ok || result.error === 'setup_code_invalid') forgetHandoff(win, sent);
                 if (result.ok) {
                     heldCode = '';
                     if (result.recoveryCodes && result.recoveryCodes.length) {

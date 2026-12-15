@@ -191,12 +191,13 @@ deletes the outstanding code. For a suspected compromise:
    belongs to this Library alone (`account_shared` otherwise). A disable
    ends every session and login device and refuses every sign-in. It is
    refused with `last_owner` when a Library the account owns has no
-   other enabled owner with a password. First give such an owner the
-   role in each of those Libraries: `set-role` for a member,
+   other enabled owner with a password and a passkey. First give such an
+   owner the role in each of those Libraries: `set-role` for a member,
    `add-member` for an existing account outside the Library. A new
-   account has no password: create it in Settings > Members, and its
-   holder sets a password with the setup code before you retry the
-   disable.
+   account has neither: create it in Settings > Members, and its holder
+   sets a password and adds a passkey with the setup code before you
+   retry the disable. An account after `reset-passkeys` also counts only
+   once its holder has added a passkey with the new code.
 2. Contact the holder. Then re-enable the account and issue the code in
    one step after the other, and give the code to the holder at once. A
    disabled account gets no code, so the re-enable comes first.
