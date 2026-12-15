@@ -122,7 +122,7 @@ def backup(spec: dict[str, Any], storage: LocalFilesystemStorage) -> None:
 
     hooks: dict[str, Callable[[], None]] = {backup_module.PHASE_OBJECTS: die} if spec["kill_at"] == "objects" else {}
     backup_module.write_backup(spec["conninfo"], storage, spec["library_id"], spec["dest_dir"],
-                               prks_version="0.8.0-test", hooks=hooks)
+                               prks_version="0.8.0-test", originator=None, hooks=hooks)
 
 
 def settle(db: Database, storage: LocalFilesystemStorage, spec: dict[str, Any]) -> None:

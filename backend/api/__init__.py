@@ -23,6 +23,7 @@ from backend.api import (
     folders,
     health,
     maintenance,
+    members,
     page_labels,
     passages,
     pdfs,
@@ -76,6 +77,7 @@ ROUTES: tuple[Route, ...] = (
     *search.ROUTES,
     *remote_images.ROUTES,
     *citation_styles.ROUTES,
+    *members.ROUTES,
     *processing.ROUTES,
     *maintenance.ROUTES,
 )

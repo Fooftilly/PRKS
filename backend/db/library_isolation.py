@@ -40,6 +40,7 @@ class InstanceScope(Enum):
 
     SESSION = "session"  # resolve, create, renew or end a sign-in session
     IDENTITY_ADMIN = "identity_admin"  # bootstrap, setup and the host admin commands
+    MEMBERSHIP = "membership"  # an owner's account and membership change: the account's rows in every Library
     JOB_QUEUE = "job_queue"  # claim, lease, finish, reap and prune jobs of every Library
     OBJECT_LIFECYCLE = "object_lifecycle"  # object references and cleanup claims of every Library
     RETIRED_IDS = "retired_ids"  # a Work id merged away in any Library is never created again

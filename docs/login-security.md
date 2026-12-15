@@ -9,8 +9,8 @@ process signs requests in (PG-C2 #641): `PRKS_AUTH` chooses how (see
 ## Password policy
 
 One policy applies to every new password: browser setup, `admin bootstrap
-complete`, a password change and `admin reset-password`
-(`backend/domain/identity/password_policy.py`). A password set before this
+complete`, a password change and a one-time code spent at
+`POST /api/account/setup` (`backend/domain/identity/password_policy.py`). A password set before this
 policy still signs in; the policy applies only when a password is set.
 
 A new password MUST:
@@ -84,22 +84,50 @@ refused new one (400 `password_refused`) changes nothing. When two changes
 race, the first to commit wins and the other gets 409 `password_changed`
 without any write.
 
-**Reset (forgotten password).** PRKS sends no e-mail. The host operator
-resets a password on the host:
+**Reset (forgotten password).** PRKS sends no e-mail yet. The person gets
+a one-time code (72 h, single use; a new code replaces the earlier one)
+and chooses the new password with it on the sign-in page (**Set a
+password with a code**). Two people can issue a code: the Library owner in
+Settings > Members, for an account that belongs to that Library alone
+("Accounts and members"), and the host operator, for any enabled account:
 
 ```bash
 python -m backend.domain.identity.admin reset-password <login> --root /path/to/data-root
 ```
 
-It asks for the new password twice on a terminal, or reads it from an
-owner-only file (`--password-file`). It refuses a password the policy
-refuses, the account's current password, an unknown login and a disabled
-account. A stored hash that is not usable never blocks a reset. Like `unlock-login`, it
-first checks that the database is the one paired with that data root. On
-success it ends every session and login device of the account and clears
-its `acct:` and `reauth:` counts, then prints how many sessions it ended. Access to the
-host is the proof of identity; once MFA exists (#1782) a reset MUST NOT
-remove an enrolled factor.
+The command prints the code once and refuses an unknown login and a
+disabled account. Like `unlock-login`, it first checks that the database
+is the one paired with that data root. Issuing a code changes nothing
+else: the current password, sessions and login devices stay valid, so a
+code never locks anyone out.
+
+`end-sessions` alone does not contain a compromised password: whoever
+knows it can sign in again, and a password change from that session
+deletes the outstanding code. For a suspected compromise:
+
+1. Disable the account. The host operator uses `disable-account`.
+   Another owner can use Settings > Members only for an account that
+   belongs to this Library alone (`account_shared` otherwise). A disable
+   ends every session and login device and refuses every sign-in. It is
+   refused with `last_owner` when a Library the account owns has no
+   other enabled owner with a password. First give such an owner the
+   role in each of those Libraries: `set-role` for a member,
+   `add-member` for an existing account outside the Library. A new
+   account has no password: create it in Settings > Members, and its
+   holder sets a password with the setup code before you retry the
+   disable.
+2. Contact the holder. Then re-enable the account and issue the code in
+   one step after the other, and give the code to the holder at once. A
+   disabled account gets no code, so the re-enable comes first.
+3. The holder spends the code at once. Until then the old password still
+   works; this window is the residual risk of a reset without MFA.
+
+Spending the code writes the new password (the policy
+applies; the current password is accepted too), ends every session and login device of the account and clears
+its `acct:` and `reauth:` counts. The code is not a password and no
+session starts on it. Access to the host is the operator's proof of
+identity; once MFA exists (#1782) a reset MUST NOT remove an enrolled
+factor.
 
 ## Attempt limits
 
@@ -317,6 +345,83 @@ The `sessions.prune` job (when the job runtime arrives) deletes expired and
 revoked sessions, ended attempt windows and login-device tokens older than a
 year.
 
+## Accounts and members
+
+The Library owner manages who may use the Library through `/api/members`
+(`backend/domain/identity/members.py`):
+
+- **Create an account.** The owner names a login, a display name and a
+  role. The account has no password. The owner gets a one-time setup code,
+  shown once, and hands it to the person. The code expires after 72 hours.
+  The person sends the code with the password they choose to
+  `POST /api/account/setup`; the password policy applies. Only then can they sign in. A lost or expired code is replaced:
+  the owner asks for a new one, and the old one stops working. An answer
+  that a request key replays never shows the code again, and the same
+  request key never issues a second code. An answer with a code is
+  `Cache-Control: no-store`. A password set any other way deletes the
+  code.
+- **Reset a forgotten password.** The owner issues the member a new
+  one-time code in the same way. The member spends it at
+  `POST /api/account/setup` and chooses the new password; the owner never
+  sees or chooses it. Until the code is spent, the current password,
+  sessions and login devices stay valid, so an issued code locks nobody
+  out. Spending it ends every session and login device of the account and
+  clears its sign-in limits. The code accepts the current password too: a
+  refusal would tell the holder, who may be the owner, the member's
+  password. The owner never issues a code for their own
+  account: they change their password in Settings, and an owner who forgot
+  it needs another owner or the host operator. Adding the account to
+  another Library deletes its outstanding code.
+- **Where the code goes.** PRKS has no mail delivery yet, so the owner
+  sees the code once in Settings > Members and hands it over. The person
+  enters it on the sign-in page (**Set a password with a code**) together
+  with the new password, in one step: the code is never a password and no
+  session starts on it. When SMTP delivery exists, a code will go to the
+  account's address by email and the owner will not see it; without SMTP
+  the shown code stays the method.
+- **Change a role.** A lower role ends the member's sessions in this
+  Library at once; they sign in again with the new role.
+- **Remove a member.** The membership and its sessions end. When the
+  account has no Library left, its login devices and setup code go too.
+- **Disable or re-enable an account.** A disable ends every session and
+  login device of the account and deletes its setup code. Re-enabling
+  revives nothing: earlier sessions stay ended.
+
+Every change is refused when it would leave the Library without an owner
+who can sign in: enabled, with a password (`last_owner`). An owner who has
+not set a password yet does not count. An owner never disables their own account
+(`own_account`). An account can belong to several Libraries, so one owner
+never disables, re-enables or issues a password code for an account that also
+belongs to another Library (`account_shared`); the host operator does.
+An owner never sees or reaches the members of another Library: any other
+account id answers `not_found`. A `loopback-owner` testing instance acts as
+its one owner and does not start with several, so there the owner grants
+no other account the owner role and does not re-enable another owner
+(`one_owner`).
+
+The host operator's commands are the recovery path, for example when the
+only owner lost access:
+
+```bash
+python -m backend.domain.identity.admin add-member <login> --library <id> --role <role> --root /path/to/data-root
+python -m backend.domain.identity.admin set-role <login> --library <id> --role owner --root /path/to/data-root
+python -m backend.domain.identity.admin remove-member <login> --library <id> --root /path/to/data-root
+python -m backend.domain.identity.admin disable-account <login> --root /path/to/data-root
+python -m backend.domain.identity.admin enable-account <login> --root /path/to/data-root
+```
+
+They keep the same rules, except that the operator acts on any Library and
+on shared accounts. Each change is a security event (`docs/security-events.md`).
+
+The boundary of these commands is the host shell. Who can run them can
+already read the data root and the database credentials, so the commands
+do not ask `authorize()`: an admin context gets every instance capability
+without a check. They enter the identity administration scope directly,
+the same way as the other host identity commands, because the served
+application MUST NOT build an admin context
+(`tests/pg/test_identity_hardening.py`). Accepted by the maintainer on
+2026-12-14.
+
 ## Sign-in modes
 
 | Variable | Values |
@@ -355,8 +460,9 @@ scope and every store bind to that account from the start. An unreachable
 server, a page bound offline and `loopback-owner` never show it.
 
 **`loopback-owner`** is for development and local testing. Every request acts
-as the owner through an ordinary server-side session that never leaves the
-process; there is no login or logout. The server refuses to start in this
+as the one owner through an ordinary server-side session that never leaves
+the process; there is no login or logout. The server does not start when the
+database has no enabled owner or several. The server refuses to start in this
 mode unless it is a testing instance (`--testing`) bound to a loopback
 address (`--host 127.0.0.1` or `--host ::1`), and it answers no peer that is
 not a loopback address.

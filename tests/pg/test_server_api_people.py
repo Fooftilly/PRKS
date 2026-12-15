@@ -116,7 +116,7 @@ class PortraitTests(ServerApiTestCase):
         self.addCleanup(shutil.rmtree, out, True)
         objects = LocalFilesystemStorage.for_config(require(self.storage))
         archive = backup.write_backup(self.db.config.conninfo, objects, self.lib, out,
-                                      prks_version="0.8.0-test").path
+                                      prks_version="0.8.0-test", originator=None).path
         # After the backup the Person gets another portrait.
         self.ok(self.send("PATCH", f"/api/persons/{quote(person_id)}", {"image_url": "https://example.invalid/after.jpg"}))
         with mock.patch("backend.api.persons.fetch_and_prepare", return_value=later):

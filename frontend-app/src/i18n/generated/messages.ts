@@ -2113,6 +2113,7 @@ export interface MessageParams {
   'settings.category.export': never
   'settings.category.general': never
   'settings.category.maintenance': never
+  'settings.category.members': never
   'settings.category.reading': never
   'settings.category.storage': never
   'settings.deployment.allDefault': never
@@ -2233,6 +2234,64 @@ export interface MessageParams {
   'settings.maintenance.textIndex.rebuilt': { count: string | number }
   'settings.maintenance.textIndex.unavailable': never
   'settings.maintenance.title': never
+  'settings.members.accountDisabled': never
+  'settings.members.accountShared': never
+  'settings.members.add': never
+  'settings.members.addHeading': never
+  'settings.members.addHint': never
+  'settings.members.cancel': never
+  'settings.members.codeHint': { name: string | number; time: string | number }
+  'settings.members.codeLabel': never
+  'settings.members.codeNotShown': { name: string | number }
+  'settings.members.confirmDisable': { name: string | number }
+  'settings.members.confirmLabel': never
+  'settings.members.confirmRemove': { name: string | number }
+  'settings.members.createdNoCode': { name: string | number }
+  'settings.members.disable': never
+  'settings.members.disabled': never
+  'settings.members.disabledDone': { name: string | number }
+  'settings.members.displayName': never
+  'settings.members.enable': never
+  'settings.members.enabledDone': { name: string | number }
+  'settings.members.endAll': { name: string | number }
+  'settings.members.enterLogin': never
+  'settings.members.failed': never
+  'settings.members.heading': never
+  'settings.members.hideCode': never
+  'settings.members.hint': never
+  'settings.members.lastOwner': never
+  'settings.members.loadFailed': never
+  'settings.members.loading': never
+  'settings.members.login': never
+  'settings.members.loginInvalid': never
+  'settings.members.loginTaken': never
+  'settings.members.membershipChanged': never
+  'settings.members.modeFailed': never
+  'settings.members.nameInvalid': never
+  'settings.members.newSetupCode': never
+  'settings.members.noSessions': never
+  'settings.members.notFound': never
+  'settings.members.oneOwner': never
+  'settings.members.ownAccount': never
+  'settings.members.ownerOnly': never
+  'settings.members.pending': never
+  'settings.members.pendingUntil': { time: string | number }
+  'settings.members.remove': never
+  'settings.members.removed': { name: string | number }
+  'settings.members.resetPassword': never
+  'settings.members.resetUntil': { time: string | number }
+  'settings.members.role.editor': never
+  'settings.members.role.owner': never
+  'settings.members.role.reader': never
+  'settings.members.roleChanged': { name: string | number; role: string | number }
+  'settings.members.roleFor': { name: string | number }
+  'settings.members.roleLabel': never
+  'settings.members.sessions': never
+  'settings.members.sessionsEnded': { count: number }
+  'settings.members.sessionsFailed': never
+  'settings.members.title': never
+  'settings.members.working': never
+  'settings.members.you': never
   'settings.noMatches': never
   'settings.offlineCache.dropped': { count: string | number }
   'settings.offlineCache.loadFailed': never
@@ -2544,17 +2603,30 @@ export interface MessageParams {
   'sidebar.types.lede': never
   'sidebar.types.title': never
   'sidebar.types.typeCount': { count: number }
+  'signIn.back': never
   'signIn.busy': never
+  'signIn.code': never
+  'signIn.codeFailed': never
+  'signIn.codeHint': never
+  'signIn.codeInvalid': never
+  'signIn.codeMissing': never
   'signIn.failed': never
   'signIn.invalidCredentials': never
   'signIn.login': never
   'signIn.missing': never
+  'signIn.newPassword': never
+  'signIn.newPasswordAgain': never
   'signIn.password': never
+  'signIn.passwordSet': never
+  'signIn.passwordsDiffer': never
+  'signIn.setPassword': never
+  'signIn.settingPassword': never
   'signIn.submit': never
   'signIn.throttled': never
   'signIn.throttledWait': { count: number }
   'signIn.title': never
   'signIn.unreachable': never
+  'signIn.useCode': never
   'sync.annotationNoBase': never
   'sync.copyRetry': never
   'sync.copyText': never

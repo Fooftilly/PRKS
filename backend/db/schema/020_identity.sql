@@ -77,6 +77,18 @@ CREATE TABLE prks.login_device_tokens (
 CREATE INDEX login_device_tokens_user_id ON prks.login_device_tokens (user_id);
 CREATE INDEX login_device_tokens_created_at ON prks.login_device_tokens (created_at);
 
+-- One-time password setup codes (§9.3). A code lets its holder choose the
+-- account's password once, before `expires_at`. The database keeps only the
+-- SHA-256 of a code; one row per account, so a new code replaces the old.
+-- Setting the password deletes the row.
+CREATE TABLE prks.account_setup_codes (
+  user_id      text PRIMARY KEY REFERENCES prks.users ON DELETE CASCADE,
+  token_sha256 bytea NOT NULL UNIQUE CHECK (octet_length(token_sha256) = 32),
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  expires_at   timestamptz NOT NULL,
+  CHECK (expires_at > created_at)
+);
+
 -- One-time bootstrap tokens (§9.2). The database keeps only the SHA-256 of a
 -- token. At most one token is outstanding (neither consumed nor revoked):
 -- issuing a token revokes the one before it, and setup consumes it in the

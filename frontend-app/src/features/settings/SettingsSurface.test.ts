@@ -280,6 +280,8 @@ describe('Settings surface', () => {
     general?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
     expect(document.activeElement?.id).toBe('prks-settings-tab-account')
     document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+    expect(document.activeElement?.id).toBe('prks-settings-tab-members')
+    document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
     expect(document.activeElement?.id).toBe('prks-settings-tab-reading')
     await nextTick()
     const readingPanel = document.getElementById('prks-settings-panel-reading')

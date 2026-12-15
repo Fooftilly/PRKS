@@ -135,7 +135,7 @@ class RestoreEquivalenceTestCase(ReplaceContractTestCase):
             self.assertIn(connected.work, repr(reads[name]), name)
         self.assertTrue(all(derived.values()), derived)
         archive = backup.write_backup(self.db.config.conninfo, self.objects(), self.actor.library_id, self.out,
-                                      prks_version=VERSION)
+                                      prks_version=VERSION, originator=None)
         w, scene = self.world(), connected.scene
         self.acked(w.op("DELETE_WORK", connected.work, {}))
         self.acked(w.field_op(scene.bystander, "title", _LATER_TITLE, 0))

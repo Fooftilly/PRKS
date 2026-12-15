@@ -30,10 +30,11 @@ from backend.db.errors import DatabaseError
 from backend.domain.identity import admin
 from backend.domain.identity.authorization import AccessRefused
 from backend.domain.maintenance import jobs as backup_jobs
-from backend.domain.maintenance import restore
+from backend.domain.maintenance import backup, restore
 from backend.domain.objects import jobs as object_jobs
 from backend.jobs import queue
 from backend.jobs.handlers import HandlerRegistry
+from backend.jobs import runner
 from backend.jobs.runner import JobRun
 from tests.pg.test_backup_export import BackupTestCase
 from tests.pg.test_root_pairing import OWNER, RootPairingTestCase
@@ -67,6 +68,120 @@ class BackupJobTests(BackupTestCase):
         self.assertEqual(os.listdir(directory), [name])
         progress = self.sql("SELECT progress FROM prks.jobs WHERE id = %s", (first,))[0]["progress"]
         self.assertEqual(progress["backup_run"], str(published["id"]))
+
+    def assert_refused_with_no_archive(self, run: JobRun) -> None:
+        with self.assertRaises(backup.BackupFailed) as caught:
+            self.lane.backup(run)
+        self.assertEqual(caught.exception.reason, "originator_refused")
+        self.assertEqual([(r["state"], r["error_code"]) for r in self.runs()], [("failed", "originator_refused")])
+        self.assertEqual(os.listdir(backup_jobs.archive_dir(self.storage.root)), [])
+
+    def test_an_originator_who_lost_ownership_before_the_claim_gets_no_archive(self) -> None:
+        owner = self.actor.context.user_id
+        library = self.actor.library_id
+        # The originator stays owner of another Library: only this Library's role may count.
+        elsewhere = "LIB-" + "E" * 32
+        self.sql("INSERT INTO prks.libraries (id, name) VALUES (%s, 'Elsewhere')", (elsewhere,))
+        self.sql("INSERT INTO prks.library_memberships (library_id, user_id, role) VALUES (%s, %s, 'owner')",
+                 (elsewhere, owner))
+        changes = {
+            "demoted": ("UPDATE prks.library_memberships SET role = 'editor' WHERE library_id = %s AND user_id = %s",
+                        (library, owner)),
+            "disabled": ("UPDATE prks.users SET disabled_at = now() WHERE id = %s", (owner,)),
+            # Last: the removal ends the actor's session with the membership.
+            "removed": ("DELETE FROM prks.library_memberships WHERE library_id = %s AND user_id = %s",
+                        (library, owner)),
+        }
+        for name, (change, params) in changes.items():
+            with self.subTest(change=name):
+                self.sql("DELETE FROM prks.backup_runs")
+                self.assertIsNotNone(backup_jobs.request_backup(self.db, self.actor.context))
+                self.sql(change, params)
+                try:
+                    run = self.claim_backup_job()
+                    with mock.patch.object(run, "heartbeat") as beat:
+                        self.assert_refused_with_no_archive(run)
+                    beat.assert_not_called()  # refused before the backup read anything
+                    self.assertEqual(
+                        self.sql("SELECT role FROM prks.library_memberships WHERE library_id = %s AND user_id = %s",
+                                 (elsewhere, owner)),
+                        [{"role": "owner"}])
+                finally:
+                    self.sql("DELETE FROM prks.jobs")
+                    self.sql("UPDATE prks.users SET disabled_at = NULL WHERE id = %s", (owner,))
+                    self.sql("INSERT INTO prks.library_memberships (library_id, user_id, role) VALUES (%s, %s, 'owner') "
+                             "ON CONFLICT (library_id, user_id) DO UPDATE SET role = 'owner'",
+                             (library, owner))
+
+    def change_at_first_phase(self, statement: str, params: Any, changed: list[bool]) -> Any:
+        def start(run: JobRun) -> None:
+            real = run.heartbeat
+
+            def beat(*args: Any) -> None:
+                if not changed:
+                    self.sql(statement, params)
+                    changed.append(True)
+                real(*args)
+
+            run.heartbeat = beat  # type: ignore[method-assign]
+
+        return start
+
+    def test_an_originator_who_loses_ownership_during_the_backup_gets_no_archive(self) -> None:
+        self.create(self.put(b"%PDF read before the change"))
+        owner = self.actor.context.user_id
+        library = self.actor.library_id
+        # Another owner who can sign in keeps the Library administered, so only the originator's authority changes.
+        other = "U-" + "B" * 32
+        self.sql("INSERT INTO prks.users (id, login_name, display_name, password_hash) VALUES (%s, 'other', 'Other', %s)",
+                 (other, OWNER.password_hash))
+        self.sql("INSERT INTO prks.library_memberships (library_id, user_id, role) VALUES (%s, %s, 'owner')",
+                 (library, other))
+        registry = HandlerRegistry()
+        registry.register(backup_jobs.BACKUP_KIND, self.lane.backup)
+        changes = {
+            "demoted": ("UPDATE prks.library_memberships SET role = 'reader' WHERE library_id = %s AND user_id = %s",
+                        (library, owner)),
+            "disabled": ("UPDATE prks.users SET disabled_at = now() WHERE id = %s", (owner,)),
+            # Last: the removal ends the actor's session with the membership.
+            "removed": ("DELETE FROM prks.library_memberships WHERE library_id = %s AND user_id = %s",
+                        (library, owner)),
+        }
+        for name, (change, params) in changes.items():
+            with self.subTest(change=name):
+                self.sql("DELETE FROM prks.backup_runs")
+                job_id = backup_jobs.request_backup(self.db, self.actor.context)
+                self.assertIsNotNone(job_id)
+                self.sql("DELETE FROM prks.jobs WHERE kind <> %s", (backup_jobs.BACKUP_KIND,))
+                job = queue.claim(self.db, "test", lease=timedelta(minutes=5))
+                assert job is not None
+                changed: list[bool] = []
+                try:
+                    outcome = runner.run_job(self.db, job, registry=registry, lease=timedelta(minutes=5),
+                                             heartbeat_every=timedelta(hours=1),
+                                             on_start=self.change_at_first_phase(change, params, changed))
+                    self.assertEqual(changed, [True])  # the change came after the start check
+                    self.assertIs(outcome, runner.Outcome.FAILED)
+                    self.assertEqual(
+                        self.sql("SELECT state, last_error, progress FROM prks.jobs WHERE id = %s", (job_id,)),
+                        [{"state": "failed", "last_error": "BackupFailed", "progress": None}])
+                    self.assertEqual([(r["state"], r["error_code"]) for r in self.runs()],
+                                     [("failed", "originator_refused")])
+                    self.assertEqual(os.listdir(backup_jobs.archive_dir(self.storage.root)), [])
+                finally:
+                    self.sql("DELETE FROM prks.jobs")
+                    self.sql("UPDATE prks.users SET disabled_at = NULL WHERE id = %s", (owner,))
+                    self.sql("INSERT INTO prks.library_memberships (library_id, user_id, role) VALUES (%s, %s, 'owner') "
+                             "ON CONFLICT (library_id, user_id) DO UPDATE SET role = 'owner'",
+                             (library, owner))
+
+    def test_a_backup_job_without_an_originator_runs_nothing(self) -> None:
+        self.assertIsNotNone(backup_jobs.request_backup(self.db, self.actor.context))
+        self.sql("UPDATE prks.jobs SET created_by = NULL")
+        run = self.claim_backup_job()
+        with self.assertRaises(ValueError):
+            self.lane.backup(run)
+        self.assertEqual(self.runs(), [])
 
     def test_a_backup_requested_while_one_runs_is_not_queued_again(self) -> None:
         first = backup_jobs.request_backup(self.db, self.actor.context)
