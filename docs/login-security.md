@@ -99,8 +99,24 @@ The command prints the code once and refuses an unknown login and a
 disabled account. Like `unlock-login`, it first checks that the database
 is the one paired with that data root. Issuing a code changes nothing
 else: the current password, sessions and login devices stay valid, so a
-code never locks anyone out. For a suspected compromise, also run
-`end-sessions`. Spending the code writes the new password (the policy
+code never locks anyone out.
+
+`end-sessions` alone does not contain a compromised password: whoever
+knows it can sign in again, and a password change from that session
+deletes the outstanding code. For a suspected compromise:
+
+1. Disable the account (`disable-account`, or Settings > Members). This
+   ends every session and login device and refuses every sign-in. The
+   disable is refused when the account is the Library's last owner who
+   can sign in (`last_owner`): first give another account the owner role
+   (`set-role`, or `add-member` for a new account).
+2. Contact the holder. Then re-enable the account and issue the code in
+   one step after the other, and give the code to the holder at once. A
+   disabled account gets no code, so the re-enable comes first.
+3. The holder spends the code at once. Until then the old password still
+   works; this window is the residual risk of a reset without MFA.
+
+Spending the code writes the new password (the policy
 applies; the current password is accepted too), ends every session and login device of the account and clears
 its `acct:` and `reauth:` counts. The code is not a password and no
 session starts on it. Access to the host is the operator's proof of

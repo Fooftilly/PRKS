@@ -77,28 +77,40 @@ class BackupJobTests(BackupTestCase):
 
     def test_an_originator_who_lost_ownership_before_the_claim_gets_no_archive(self) -> None:
         owner = self.actor.context.user_id
+        library = self.actor.library_id
+        # The originator stays owner of another Library: only this Library's role may count.
+        elsewhere = "LIB-" + "E" * 32
+        self.sql("INSERT INTO prks.libraries (id, name) VALUES (%s, 'Elsewhere')", (elsewhere,))
+        self.sql("INSERT INTO prks.library_memberships (library_id, user_id, role) VALUES (%s, %s, 'owner')",
+                 (elsewhere, owner))
         changes = {
-            "demoted": "UPDATE prks.library_memberships SET role = 'editor' WHERE user_id = %s",
-            "disabled": "UPDATE prks.users SET disabled_at = now() WHERE id = %s",
+            "demoted": ("UPDATE prks.library_memberships SET role = 'editor' WHERE library_id = %s AND user_id = %s",
+                        (library, owner)),
+            "disabled": ("UPDATE prks.users SET disabled_at = now() WHERE id = %s", (owner,)),
             # Last: the removal ends the actor's session with the membership.
-            "removed": "DELETE FROM prks.library_memberships WHERE user_id = %s",
+            "removed": ("DELETE FROM prks.library_memberships WHERE library_id = %s AND user_id = %s",
+                        (library, owner)),
         }
-        for name, change in changes.items():
+        for name, (change, params) in changes.items():
             with self.subTest(change=name):
                 self.sql("DELETE FROM prks.backup_runs")
                 self.assertIsNotNone(backup_jobs.request_backup(self.db, self.actor.context))
-                run = self.claim_backup_job()
-                self.sql(change, (owner,))
+                self.sql(change, params)
                 try:
+                    run = self.claim_backup_job()
                     with mock.patch.object(run, "heartbeat") as beat:
                         self.assert_refused_with_no_archive(run)
                     beat.assert_not_called()  # refused before the backup read anything
+                    self.assertEqual(
+                        self.sql("SELECT role FROM prks.library_memberships WHERE library_id = %s AND user_id = %s",
+                                 (elsewhere, owner)),
+                        [{"role": "owner"}])
                 finally:
                     self.sql("DELETE FROM prks.jobs")
                     self.sql("UPDATE prks.users SET disabled_at = NULL WHERE id = %s", (owner,))
                     self.sql("INSERT INTO prks.library_memberships (library_id, user_id, role) VALUES (%s, %s, 'owner') "
                              "ON CONFLICT (library_id, user_id) DO UPDATE SET role = 'owner'",
-                             (self.actor.library_id, owner))
+                             (library, owner))
 
     def test_a_demotion_during_the_backup_stops_its_publication(self) -> None:
         self.create(self.put(b"%PDF read before the demotion"))
