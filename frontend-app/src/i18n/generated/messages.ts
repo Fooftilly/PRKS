@@ -2639,6 +2639,7 @@ export interface MessageParams {
   'signIn.recoveryCodesTitle': never
   'signIn.recoveryInvalid': never
   'signIn.recoveryMissing': never
+  'signIn.setupResultLost': never
   'signIn.signInExpired': never
   'signIn.submit': never
   'signIn.throttled': never

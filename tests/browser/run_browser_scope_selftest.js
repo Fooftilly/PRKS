@@ -1215,6 +1215,23 @@ async function testSignIn() {
     const weakResult = await signInApi.prksSetPasswordWithCode(weak.fetchImpl, 'CODE', 'password', creator);
     record('a policy refusal of the options request makes no passkey', weakResult.error === 'password_refused'
         && weakResult.reason === 'password_common' && weak.calls.length === 1 && created.length === before);
+    const finalAnswers = {
+        'a cut-off 200': () => Promise.resolve({ ok: true, status: 200, json: () => Promise.reject(new SyntaxError('cut')) }),
+        'a 200 without password_set': () => Promise.resolve(json({ recovery_codes: ['AAAA'] }, 200)),
+        'a connection lost after sending': () => Promise.reject(new TypeError('reset')),
+        'a gateway 504': () => Promise.resolve(json({}, 504)),
+    };
+    for (const [name, answer] of Object.entries(finalAnswers)) {
+        const lostFetch = (url) => url === '/api/account/setup/passkey'
+            ? Promise.resolve(json({ passkey: creation }, 200)) : answer();
+        const lostResult = await signInApi.prksSetPasswordWithCode(lostFetch, 'CODE', 'a new long passphrase', creator);
+        record('the final answer lost to ' + name + ' may have spent the code (result_lost)',
+            lostResult.ok === false && lostResult.error === 'result_lost');
+    }
+    const refusedFinal = routes({ '/api/account/setup/passkey': [200, { passkey: creation }],
+        '/api/account/setup': [403, { error: 'setup_code_invalid' }] });
+    const refusedFinalResult = await signInApi.prksSetPasswordWithCode(refusedFinal.fetchImpl, 'CODE', 'x', creator);
+    record('a refused final answer stays a refusal', refusedFinalResult.error === 'setup_code_invalid');
     const badCode = routes({ '/api/account/setup/passkey': [403, { error: 'setup_code_invalid' }] });
     const invalid = await signInApi.prksSetPasswordWithCode(badCode.fetchImpl, 'CODE', 'x', creator);
     record('a wrong code stops before any passkey', invalid.error === 'setup_code_invalid' && badCode.calls.length === 1);

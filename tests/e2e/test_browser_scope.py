@@ -485,6 +485,56 @@ class BrowserScopeTests(unittest.TestCase):
         wait_for_async(holder, "async () => (await fetch('/api/session')).status === 401",
                        message="the reset left the member's earlier session signed in")
 
+    def test_a_lost_setup_answer_points_to_sign_in_not_to_a_new_code(self):
+        """The spend committed, but its answer with the recovery codes did not arrive."""
+        self.sign_in(OWNER_LOGIN)
+        page = self.open_page()
+        page.locator("button.settings-btn").click()
+        page.wait_for_selector("#settings-modal:not(.hidden)")
+        page.locator("#prks-settings-tab-members").click()
+        page.locator('[data-prks-member="reader"]').wait_for(state="visible")
+
+        def cut_off(route):
+            answer = route.fetch()
+            route.fulfill(status=answer.status, headers=answer.headers, body=answer.text()[:40])
+
+        def connection_lost(route):
+            route.fetch()
+            route.abort("connectionreset")
+
+        password = "a latecomer passphrase of words"
+        for login, lose in (("cutoff", cut_off), ("reset", connection_lost)):
+            with self.subTest(login=login):
+                page.fill("#prks-member-login", login)
+                page.select_option("#prks-member-new-role", "editor")
+                page.locator("#prks-members-create").click()
+                page.locator(f'[data-prks-member="{login}"]').wait_for(state="visible")
+                code = self._member_code(page, login)
+                context = _BROWSER.new_context(viewport={"width": 1000, "height": 800}, service_workers="block")
+                self.addCleanup(context.close)
+                holder = context.new_page()
+                PageCollector(holder, self.server.origin)
+                authenticator = add_virtual_authenticator(holder)
+                holder.goto(self.server.origin + "/#/folders", wait_until="domcontentloaded")
+                holder.locator("#prks-sign-in-use-code").click()
+                holder.fill("#prks-sign-in-code", code)
+                holder.fill("#prks-sign-in-new-password", password)
+                holder.fill("#prks-sign-in-new-again", password)
+                holder.route("**/api/account/setup", lose)
+                holder.locator("#prks-sign-in-code-form button[type=submit]").click()
+                notice = holder.locator("#prks-sign-in-notice")
+                notice.wait_for(state="visible")
+                self.assertTrue(notice.inner_text().startswith("PRKS may have finished the setup"))
+                self.assertIn("reset-passkeys", notice.inner_text())
+                self.assertEqual(len(virtual_credentials(authenticator)), 1)
+                # The spend did commit: the new password and passkey sign in.
+                holder.fill("#prks-sign-in-login", login)
+                holder.fill("#prks-sign-in-password", password)
+                with holder.expect_response("**/api/login/passkey") as finished:
+                    holder.keyboard.press("Enter")
+                self.assertEqual(finished.value.status, 200)
+                holder.wait_for_selector(".prks-folder-library", timeout=20000)
+
     def test_a_session_answer_older_than_a_sign_out_never_restores_the_account(self):
         self.sign_in(OWNER_LOGIN)
         signer = self.open_page()

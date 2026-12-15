@@ -210,7 +210,8 @@
     /**
      * Spends a one-time code on a new password (`POST /api/account/setup`),
      * creating the account's first passkey when the server asks for one.
-     * Resolves `{ ok: true, recoveryCodes }` or `{ ok: false, error, reason }`.
+     * Resolves `{ ok: true, recoveryCodes }` or `{ ok: false, error, reason }`;
+     * `result_lost` when the spend may have happened but its answer did not arrive.
      */
     function setPasswordWithCode(fetchImpl, code, newPassword, win) {
         const trimmed = String(code || '').trim();
@@ -227,6 +228,11 @@
                 const body = { code: trimmed, new_password: password };
                 if (made.answer) body.passkey = made.answer;
                 return postJson(fetchImpl, SETUP_PATH, body).then(function (result) {
+                    // A lost or unreadable answer may follow a committed spend, whose
+                    // recovery codes were only in that answer: it is no refusal.
+                    const lost = result.ok ? result.body.password_set !== true
+                        : result.error === 'unreachable' || (result.status >= 200 && result.status < 300);
+                    if (lost) return { ok: false, error: 'result_lost' };
                     if (!result.ok) return result;
                     const codes = Array.isArray(result.body.recovery_codes) ? result.body.recovery_codes : null;
                     return { ok: true, recoveryCodes: codes };
@@ -599,6 +605,11 @@
                 setPending(false);
                 setBusy(false, codeButton);
                 if (result.ok || result.error === 'setup_code_invalid') forgetHandoff(win, sent);
+                if (result.error === 'result_lost') {
+                    heldCode = sent;
+                    showSignInForm(T('signIn.setupResultLost'));
+                    return result;
+                }
                 if (result.ok) {
                     heldCode = '';
                     if (result.recoveryCodes && result.recoveryCodes.length) {
