@@ -28,9 +28,12 @@ on:
       - CHANGELOG.md
       - Dockerfile
       - backend/version.py
+      - scripts/ci/passkey_client.py
+      - scripts/ci/passkey_client.sh
       - scripts/ci/runtime_smoke.sh
       - scripts/ci/test_postgres_compose.sh
       - scripts/release/**
+      - tests/software_authenticator.py
 
 permissions: {}
 

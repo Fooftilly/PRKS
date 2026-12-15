@@ -12,11 +12,14 @@ network="${container}-net"
 response="$(mktemp)"
 html="$(mktemp)"
 asset="$(mktemp)"
-jar="$(mktemp)"
-sign_in="$(mktemp)"
+# The client's password, one-time code, passkey key and cookie jar.
+client="$(mktemp -d)"
+jar="$client/jar"
 tls="$(mktemp -d)"
 # shellcheck source=scripts/ci/disposable_tls.sh
 source "$(dirname "${BASH_SOURCE[0]}")/disposable_tls.sh"
+# shellcheck source=scripts/ci/passkey_client.sh
+source "$(dirname "${BASH_SOURCE[0]}")/passkey_client.sh"
 # The image runs as its own user, not the runner's, so this throwaway key is
 # world-readable. The image binds every interface, so it must serve HTTPS.
 disposable_tls "$tls" 644
@@ -31,8 +34,8 @@ cleanup() {
   docker rm -f "$container" >/dev/null 2>&1 || true
   docker rm -f "$database" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
-  rm -f "$response" "$html" "$asset" "$jar" "$sign_in"
-  rm -rf "$tls"
+  rm -f "$response" "$html" "$asset"
+  rm -rf "$tls" "$client"
 }
 trap cleanup EXIT
 
@@ -101,11 +104,15 @@ printf '%s' "$owner_secret" | docker exec -i "$container" sh -c 'umask 077; cat 
 admin=(docker exec --env PRKS_BOOTSTRAP_TOKEN_FILE=/tmp/bootstrap-token "$container"
        python /app/prks_app.py admin bootstrap)
 "${admin[@]}" issue-token --root /data
-"${admin[@]}" complete --root /data --login owner --password-file /tmp/owner-password
-
-# The sign-in body is built from the generated secret into an
-# owner-only file, so the secret is never on a command line.
-printf '%s' "$owner_secret" | jq --raw-input --slurp '{login: "owner", password: .}' > "$sign_in"
+(umask 077; printf '%s' "$owner_secret" > "$client/password")
+# The one-time code goes to an owner-only file, never to the log.
+"${admin[@]}" complete --root /data --login owner --password-file /tmp/owner-password \
+  | sed -n 's/^One-time code: //p' > "$client/code"
+[[ -s "$client/code" ]] || { echo "::error::admin bootstrap complete printed no one-time code."; exit 1; }
+sign_in() {
+  passkey_client "$image" https://127.0.0.1:18080 "$tls" "$client" sign-in --login owner --jar /state/jar
+}
+enrolled=0
 ready=0
 for attempt in $(seq 1 60); do
   if ! docker inspect --format '{{.State.Running}}' "$container" | grep -qx true; then
@@ -113,11 +120,10 @@ for attempt in $(seq 1 60); do
     exit 1
   fi
   if curl --silent --fail --max-time 2 --output /dev/null https://127.0.0.1:18080/readyz \
-    && curl --silent --show-error --fail --max-time 5 --output /dev/null \
-      --cookie-jar "$jar" --header 'Content-Type: application/json' \
-      --header 'Origin: https://127.0.0.1:18080' \
-      --data @"$sign_in" \
-      https://127.0.0.1:18080/api/login \
+    && { [[ "$enrolled" -eq 1 ]] \
+      || { passkey_client "$image" https://127.0.0.1:18080 "$tls" "$client" enroll --code-file /state/code \
+        && enrolled=1; }; } \
+    && sign_in \
     && status=$(curl --silent --show-error --fail --max-time 2 --cookie "$jar" \
     --write-out '%{http_code}' --output "$response" \
     https://127.0.0.1:18080/api/works 2>/dev/null) \
@@ -212,9 +218,7 @@ make_tag "$epoch" "dropped-by-restore"
 "${admin_root[@]}" restore --root /data --library "$library" --archive "$archive" --owner owner
 for attempt in $(seq 1 30); do
   # A restore gives the Library a new epoch; sign in again, as a client would.
-  curl --silent --fail --max-time 5 --output /dev/null --cookie-jar "$jar" \
-    --header 'Content-Type: application/json' --header 'Origin: https://127.0.0.1:18080' \
-    --data @"$sign_in" https://127.0.0.1:18080/api/login || true
+  sign_in || true
   names="$(tag_names 2>/dev/null)" && [[ "$names" == '["kept-by-backup"]' ]] && break
   if [[ "$attempt" -eq 30 ]]; then
     echo "::error::After restore the Tags are ${names:-unreadable}, not the backed-up set."

@@ -253,7 +253,11 @@ class DockerRuntimeSmokeTests(unittest.TestCase):
             '"${admin[@]}" issue-token --root /data',
             '"${admin[@]}" complete --root /data --login owner --password-file /tmp/owner-password',
             "https://127.0.0.1:18080/readyz",
-            "https://127.0.0.1:18080/api/login",
+            # Both sign-in steps: the owner's first passkey from the one-time
+            # code, then the password and the passkey, also after the restore.
+            "| sed -n 's/^One-time code: //p' > \"$client/code\"",
+            'enroll --code-file /state/code',
+            'sign-in --login owner --jar /state/jar',
             '--cookie "$jar"',
             "https://127.0.0.1:18080/api/works",
             "--write-out '%{http_code}' --output \"$response\"",
