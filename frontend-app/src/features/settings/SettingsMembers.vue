@@ -1,0 +1,495 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { formatters, t } from '../../i18n'
+import {
+  MEMBER_ROLES,
+  createMember,
+  endMemberSessions,
+  endMemberSessionsError,
+  issueMemberCode,
+  listMemberSessions,
+  listMembers,
+  memberErrorMessage,
+  memberListRefused,
+  removeMember,
+  setMemberDisabled,
+  setMemberRole,
+  type IssuedCode,
+  type Member,
+  type MemberRole,
+} from '../../api/members'
+import { getAuthMode } from '../../api/account'
+import { newRequestId } from '../../api/request-id'
+import PrksButton from '../../components/PrksButton.vue'
+import PrksField from '../../components/PrksField.vue'
+import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
+import { prksQueryKeys } from '../../query/keys'
+import { settingsActiveCategory, settingsOpenCount } from './navigation'
+
+/**
+ * Library members (#1791), owner only: add an account, change a role,
+ * remove a member, disable or re-enable an account, issue a one-time code
+ * for a first or forgotten password, and sign out a member's sessions.
+ * The server keeps every rule; a refusal shows its message. A code is shown
+ * once, until another action replaces it, and is never stored here. The
+ * owner's password lives only in its field and is cleared after each answer.
+ */
+const queryClient = useQueryClient()
+const list = useQuery({
+  queryKey: prksQueryKeys.members.list(),
+  enabled: computed(() => settingsActiveCategory.value === 'members'),
+  staleTime: 0,
+  refetchOnWindowFocus: false,
+  retry: false,
+  queryFn: ({ signal }) => listMembers(signal),
+})
+
+// Settings keeps this panel mounted, so read again when the category or the modal reopens.
+function readBefore(): boolean {
+  return list.data.value !== undefined || list.isError.value
+}
+watch(settingsActiveCategory, (now, before) => {
+  if (now === 'members' && before !== 'members' && readBefore()) void list.refetch()
+  if (now === 'members' && before !== 'members' && mode.isError.value) void mode.refetch()
+})
+// A code answered after Settings closed and reopened is not shown: it belongs to the earlier opening.
+let opening = 0
+watch(settingsOpenCount, () => {
+  opening += 1
+  forgetCode()
+  if (settingsActiveCategory.value === 'members' && readBefore()) void list.refetch()
+})
+
+const members = computed<Member[]>(() => list.data.value ?? [])
+const loadError = computed(() => (list.error.value ? memberErrorMessage(list.error.value) : ''))
+// A permission refusal does not change on another try.
+const refused = computed(() => memberListRefused(list.error.value))
+
+const busy = ref<string | null>(null)
+const formError = ref('')
+const status = ref('')
+const confirming = ref<{ userId: string; action: 'remove' | 'disable' } | null>(null)
+const shownCode = ref<{ userId: string; name: string; issued: IssuedCode } | null>(null)
+
+function forgetCode(): void {
+  shownCode.value = null
+}
+
+function nameOf(member: Member): string {
+  return member.displayName && member.displayName !== member.login
+    ? `${member.displayName} (${member.login})`
+    : member.login
+}
+
+function when(value: string | null): string {
+  return value ? formatters().dateTime(value) || value : ''
+}
+
+const ROLE_LABELS = {
+  owner: 'settings.members.role.owner',
+  editor: 'settings.members.role.editor',
+  reader: 'settings.members.role.reader',
+} as const
+
+function roleLabel(role: MemberRole): string {
+  return t(ROLE_LABELS[role])
+}
+
+async function act(key: string, run: () => Promise<string | void>): Promise<void> {
+  if (busy.value) return
+  busy.value = key
+  formError.value = ''
+  status.value = ''
+  try {
+    const done = await run()
+    if (done) status.value = done
+  } catch (error) {
+    formError.value = memberErrorMessage(error)
+  } finally {
+    busy.value = null
+    confirming.value = null
+    await queryClient.invalidateQueries({ queryKey: prksQueryKeys.members.all() })
+  }
+}
+
+// --- add an account ---
+const newLogin = ref('')
+const newName = ref('')
+const newRole = ref<MemberRole>('editor')
+const loginError = ref('')
+let createKey: string | null = null
+
+async function create(): Promise<void> {
+  loginError.value = ''
+  if (!newLogin.value.trim()) {
+    loginError.value = t('settings.members.enterLogin')
+    return
+  }
+  // One key per filled form, so a retry after a lost answer cannot add a second account.
+  createKey ??= newRequestId()
+  const key = createKey
+  const at = opening
+  await act('create', async () => {
+    forgetCode()
+    const { member, code } = await createMember(newLogin.value.trim(), newName.value.trim(), newRole.value, key)
+    createKey = null
+    newLogin.value = ''
+    newName.value = ''
+    newRole.value = 'editor'
+    if (!code || at !== opening) return t('settings.members.createdNoCode', { name: nameOf(member) })
+    shownCode.value = { userId: member.userId, name: nameOf(member), issued: code }
+  })
+}
+watch([newLogin, newName, newRole], () => { createKey = null })
+
+// --- one member ---
+function changeRole(member: Member, event: Event): void {
+  const role = (event.target as HTMLSelectElement).value as MemberRole
+  if (role === member.role) return
+  void act(`role:${member.userId}`, async () => {
+    await setMemberRole(member.userId, role)
+    return t('settings.members.roleChanged', { name: nameOf(member), role: roleLabel(role) })
+  })
+}
+
+function issueCode(member: Member): void {
+  const at = opening
+  void act(`code:${member.userId}`, async () => {
+    forgetCode()
+    const issued = await issueMemberCode(member.userId)
+    if (!issued || at !== opening) return t('settings.members.codeNotShown', { name: nameOf(member) })
+    shownCode.value = { userId: member.userId, name: nameOf(member), issued }
+  })
+}
+
+function confirmed(member: Member): void {
+  const pending = confirming.value
+  if (!pending || pending.userId !== member.userId) return
+  if (pending.action === 'remove') {
+    void act(`remove:${member.userId}`, async () => {
+      await removeMember(member.userId)
+      if (shownCode.value?.userId === member.userId) forgetCode()
+      return t('settings.members.removed', { name: nameOf(member) })
+    })
+  } else {
+    void act(`disable:${member.userId}`, async () => {
+      await setMemberDisabled(member.userId, true)
+      if (shownCode.value?.userId === member.userId) forgetCode()
+      return t('settings.members.disabledDone', { name: nameOf(member) })
+    })
+  }
+}
+
+function enable(member: Member): void {
+  void act(`enable:${member.userId}`, async () => {
+    await setMemberDisabled(member.userId, false)
+    return t('settings.members.enabledDone', { name: nameOf(member) })
+  })
+}
+
+// --- a member's sessions ---
+const sessionsOf = ref<Member | null>(null)
+const sessions = useQuery({
+  queryKey: computed(() => prksQueryKeys.members.sessions(sessionsOf.value?.userId ?? '')),
+  enabled: computed(() => sessionsOf.value !== null && settingsActiveCategory.value === 'members'),
+  staleTime: 0,
+  refetchOnWindowFocus: false,
+  retry: false,
+  queryFn: ({ signal }) => listMemberSessions(sessionsOf.value?.userId ?? '', signal),
+})
+// A loopback owner has no sessions: the server serves no member-session route then.
+const mode = useQuery({
+  queryKey: prksQueryKeys.account.authMode(),
+  enabled: computed(() => settingsActiveCategory.value === 'members'),
+  staleTime: Number.POSITIVE_INFINITY,
+  refetchOnWindowFocus: false,
+  retry: false,
+  queryFn: ({ signal }) => getAuthMode(signal),
+})
+const ownerPassword = ref('')
+const passwordError = ref('')
+// The open panel keeps its query key and enabled flag across a reopen, so nothing else reads again.
+// A password typed before Settings closed must not sign anyone out after it reopens.
+watch(settingsOpenCount, () => {
+  ownerPassword.value = ''
+  passwordError.value = ''
+  if (settingsActiveCategory.value === 'members' && mode.isError.value) void mode.refetch()
+  if (settingsActiveCategory.value === 'members' && sessionsOf.value !== null) void sessions.refetch()
+})
+const sessionsError = ref('')
+const sessionsStatus = ref('')
+const ending = ref<string | null>(null)
+
+function toggleSessions(member: Member): void {
+  sessionsOf.value = sessionsOf.value?.userId === member.userId ? null : member
+  ownerPassword.value = ''
+  passwordError.value = ''
+  sessionsError.value = ''
+  sessionsStatus.value = ''
+}
+
+function showEndRefusal(answer: ReturnType<typeof endMemberSessionsError>): void {
+  if (answer.memberGone) {
+    // The refreshed list drops the row, so the message goes below the list.
+    sessionsOf.value = null
+    formError.value = answer.message
+  } else if (answer.field === 'current') passwordError.value = answer.message
+  else sessionsError.value = answer.message
+}
+
+async function end(target: string | 'all'): Promise<void> {
+  const member = sessionsOf.value
+  if (!member || ending.value) return
+  passwordError.value = ''
+  sessionsError.value = ''
+  sessionsStatus.value = ''
+  if (!ownerPassword.value) {
+    passwordError.value = t('settings.account.enterCurrent')
+    return
+  }
+  ending.value = target
+  // A Settings reopening forgets the password and messages; a late answer must not touch the new ones.
+  const at = opening
+  try {
+    const ended = await endMemberSessions(member.userId, ownerPassword.value, target)
+    if (at === opening) sessionsStatus.value = t('settings.members.sessionsEnded', { count: ended })
+  } catch (error) {
+    if (at === opening) showEndRefusal(endMemberSessionsError(error))
+  } finally {
+    if (at === opening) ownerPassword.value = ''
+    ending.value = null
+    await queryClient.invalidateQueries({ queryKey: prksQueryKeys.members.all() })
+  }
+}
+</script>
+
+<template>
+  <h4 class="prks-settings-panel__title">{{ t('settings.members.title') }}</h4>
+  <section class="prks-settings-section" aria-labelledby="prks-settings-members-heading">
+    <PrksSectionHeader id="prks-settings-members-heading">
+      {{ t('settings.members.heading') }} <span class="prks-settings-scope">{{ t('settings.scope.libraryWide') }}</span>
+    </PrksSectionHeader>
+    <p class="prks-settings-hint">{{ t('settings.members.hint') }}</p>
+    <template v-if="loadError">
+      <PrksInlineMessage tone="error" status>{{ loadError }}</PrksInlineMessage>
+      <PrksButton v-if="!refused" variant="secondary" data-prks-members-retry @click="list.refetch()">{{ t('settings.account.retry') }}</PrksButton>
+    </template>
+    <p v-else-if="list.isPending.value" class="prks-settings-hint" aria-live="polite">{{ t('settings.members.loading') }}</p>
+    <template v-else-if="mode.isError.value">
+      <PrksInlineMessage tone="error" status>{{ t('settings.members.modeFailed') }}</PrksInlineMessage>
+      <PrksButton variant="secondary" data-prks-members-mode-retry @click="mode.refetch()">{{ t('settings.account.retry') }}</PrksButton>
+    </template>
+    <ul v-if="!loadError && !list.isPending.value" id="prks-members" class="prks-members">
+      <li
+        v-for="member in members"
+        :key="member.userId"
+        class="prks-members__row"
+        :data-prks-member="member.login"
+      >
+        <div class="prks-members__facts">
+          <strong>{{ nameOf(member) }}</strong>
+          <span v-if="member.you" class="prks-settings-scope">{{ t('settings.members.you') }}</span>
+          <span v-if="member.disabled" class="prks-settings-scope">{{ t('settings.members.disabled') }}</span>
+          <span v-if="member.setupPending" class="prks-members__note">
+            {{ member.setupCodeExpiresAt
+              ? t('settings.members.pendingUntil', { time: when(member.setupCodeExpiresAt) })
+              : t('settings.members.pending') }}
+          </span>
+          <span v-else-if="member.setupCodeExpiresAt" class="prks-members__note">
+            {{ t('settings.members.resetUntil', { time: when(member.setupCodeExpiresAt) }) }}
+          </span>
+        </div>
+        <div class="prks-members__actions">
+          <label class="sr-only" :for="`prks-member-role-${member.userId}`">
+            {{ t('settings.members.roleFor', { name: nameOf(member) }) }}
+          </label>
+          <select
+            :id="`prks-member-role-${member.userId}`"
+            class="prks-input prks-members__role"
+            :value="member.role"
+            :disabled="busy !== null"
+            @change="changeRole(member, $event)"
+          >
+            <option v-for="role in MEMBER_ROLES" :key="role" :value="role">{{ roleLabel(role) }}</option>
+          </select>
+          <PrksButton
+            v-if="!member.you && !member.disabled"
+            variant="secondary"
+            data-prks-member-action="code"
+            :busy="busy === `code:${member.userId}`"
+            :busy-label="t('settings.members.working')"
+            :disabled="busy !== null"
+            @click="issueCode(member)"
+          >
+            {{ member.setupPending ? t('settings.members.newSetupCode') : t('settings.members.resetPassword') }}
+          </PrksButton>
+          <PrksButton
+            v-if="!member.you && mode.data.value === 'session'"
+            variant="secondary"
+            data-prks-member-action="sessions"
+            :aria-expanded="sessionsOf?.userId === member.userId ? 'true' : 'false'"
+            :disabled="ending !== null"
+            @click="toggleSessions(member)"
+          >
+            {{ t('settings.members.sessions') }}
+          </PrksButton>
+          <PrksButton
+            v-if="member.disabled"
+            variant="secondary"
+            data-prks-member-action="enable"
+            :busy="busy === `enable:${member.userId}`"
+            :busy-label="t('settings.members.working')"
+            :disabled="busy !== null"
+            @click="enable(member)"
+          >
+            {{ t('settings.members.enable') }}
+          </PrksButton>
+          <PrksButton
+            v-else-if="!member.you"
+            variant="quiet-danger"
+            data-prks-member-action="disable"
+            :disabled="busy !== null"
+            @click="confirming = { userId: member.userId, action: 'disable' }"
+          >
+            {{ t('settings.members.disable') }}
+          </PrksButton>
+          <PrksButton
+            v-if="!member.you"
+            variant="quiet-danger"
+            data-prks-member-action="remove"
+            :disabled="busy !== null"
+            @click="confirming = { userId: member.userId, action: 'remove' }"
+          >
+            {{ t('settings.members.remove') }}
+          </PrksButton>
+        </div>
+        <div v-if="confirming?.userId === member.userId" class="prks-members__confirm" role="group"
+          :aria-label="t('settings.members.confirmLabel')">
+          <p>
+            {{ confirming.action === 'remove'
+              ? t('settings.members.confirmRemove', { name: nameOf(member) })
+              : t('settings.members.confirmDisable', { name: nameOf(member) }) }}
+          </p>
+          <div class="prks-form-actions">
+            <PrksButton
+              variant="danger"
+              data-prks-member-action="confirm"
+              :busy="busy === `${confirming.action}:${member.userId}`"
+              :busy-label="t('settings.members.working')"
+              @click="confirmed(member)"
+            >
+              {{ confirming.action === 'remove' ? t('settings.members.remove') : t('settings.members.disable') }}
+            </PrksButton>
+            <PrksButton variant="secondary" :disabled="busy !== null" @click="confirming = null">
+              {{ t('settings.members.cancel') }}
+            </PrksButton>
+          </div>
+        </div>
+        <div v-if="shownCode?.userId === member.userId" class="prks-members__code" role="group"
+          :aria-label="t('settings.members.codeLabel')">
+          <p>{{ t('settings.members.codeHint', { name: shownCode.name, time: when(shownCode.issued.expiresAt) }) }}</p>
+          <code id="prks-member-code" class="prks-members__code-value" translate="no">{{ shownCode.issued.code }}</code>
+          <PrksButton variant="ghost" @click="forgetCode">{{ t('settings.members.hideCode') }}</PrksButton>
+        </div>
+        <div v-if="sessionsOf?.userId === member.userId" class="prks-members__sessions">
+          <PrksInlineMessage v-if="sessions.isError.value" tone="error" status>
+            {{ t('settings.members.sessionsFailed') }}
+          </PrksInlineMessage>
+          <p v-else-if="sessions.isPending.value" class="prks-settings-hint" aria-live="polite">
+            {{ t('settings.account.sessionsLoading') }}
+          </p>
+          <template v-else>
+            <p v-if="(sessions.data.value ?? []).length === 0" class="prks-settings-hint">
+              {{ t('settings.members.noSessions') }}
+            </p>
+            <ul v-else class="prks-account-sessions">
+              <li v-for="row in sessions.data.value" :key="row.id" class="prks-account-sessions__row">
+                <div class="prks-account-sessions__facts">
+                  <span>{{ t('settings.account.signedInAt', { time: when(row.createdAt) }) }}</span>
+                  <span class="prks-account-sessions__note">{{ t('settings.account.lastUsedAt', { time: when(row.lastUsedAt) }) }}</span>
+                </div>
+                <PrksButton
+                  variant="secondary"
+                  :aria-label="t('settings.account.endOneLabel', { time: when(row.createdAt) })"
+                  :busy="ending === row.id"
+                  :busy-label="t('settings.account.ending')"
+                  :disabled="ending !== null"
+                  @click="end(row.id)"
+                >
+                  {{ t('settings.account.endOne') }}
+                </PrksButton>
+              </li>
+            </ul>
+            <form v-if="(sessions.data.value ?? []).length > 0" novalidate @submit.prevent="end('all')">
+              <PrksField :label="t('settings.account.sessionsPassword')" for-id="prks-member-sessions-current" :error="passwordError">
+                <template #default="{ labelledBy, describedBy }">
+                  <input
+                    id="prks-member-sessions-current"
+                    v-model="ownerPassword"
+                    :aria-labelledby="labelledBy"
+                    :aria-describedby="describedBy"
+                    class="prks-input"
+                    type="password"
+                    name="current-password"
+                    autocomplete="current-password"
+                    :aria-invalid="passwordError ? 'true' : 'false'"
+                  />
+                </template>
+              </PrksField>
+              <div class="prks-form-actions">
+                <PrksButton
+                  type="submit"
+                  variant="secondary"
+                  :busy="ending === 'all'"
+                  :busy-label="t('settings.account.ending')"
+                  :disabled="ending !== null"
+                >
+                  {{ t('settings.members.endAll', { name: nameOf(member) }) }}
+                </PrksButton>
+              </div>
+            </form>
+          </template>
+          <PrksInlineMessage v-if="sessionsError" tone="error" status>{{ sessionsError }}</PrksInlineMessage>
+          <PrksInlineMessage v-if="sessionsStatus" status>{{ sessionsStatus }}</PrksInlineMessage>
+        </div>
+      </li>
+    </ul>
+    <PrksInlineMessage v-if="formError" tone="error" status>{{ formError }}</PrksInlineMessage>
+    <PrksInlineMessage v-if="status" status>{{ status }}</PrksInlineMessage>
+  </section>
+  <section v-if="!loadError && !list.isPending.value" class="prks-settings-section" aria-labelledby="prks-settings-members-add-heading">
+    <PrksSectionHeader id="prks-settings-members-add-heading">{{ t('settings.members.addHeading') }}</PrksSectionHeader>
+    <p class="prks-settings-hint">{{ t('settings.members.addHint') }}</p>
+    <form id="prks-members-add" novalidate @submit.prevent="create">
+      <PrksField :label="t('settings.members.login')" for-id="prks-member-login" :error="loginError">
+        <template #default="{ labelledBy, describedBy }">
+          <input id="prks-member-login" v-model="newLogin" class="prks-input" type="text" autocomplete="off"
+            autocapitalize="none" spellcheck="false" :aria-labelledby="labelledBy" :aria-describedby="describedBy"
+            :aria-invalid="loginError ? 'true' : 'false'" :disabled="busy === 'create'" />
+        </template>
+      </PrksField>
+      <PrksField :label="t('settings.members.displayName')" for-id="prks-member-name">
+        <template #default="{ labelledBy, describedBy }">
+          <input id="prks-member-name" v-model="newName" class="prks-input" type="text" autocomplete="off"
+            :aria-labelledby="labelledBy" :aria-describedby="describedBy" :disabled="busy === 'create'" />
+        </template>
+      </PrksField>
+      <PrksField :label="t('settings.members.roleLabel')" for-id="prks-member-new-role">
+        <template #default="{ labelledBy, describedBy }">
+          <select id="prks-member-new-role" v-model="newRole" class="prks-input"
+            :aria-labelledby="labelledBy" :aria-describedby="describedBy" :disabled="busy === 'create'">
+            <option v-for="role in MEMBER_ROLES" :key="role" :value="role">{{ roleLabel(role) }}</option>
+          </select>
+        </template>
+      </PrksField>
+      <div class="prks-form-actions">
+        <PrksButton id="prks-members-create" type="submit" variant="primary" :busy="busy === 'create'"
+          :busy-label="t('settings.members.working')" :disabled="busy !== null">
+          {{ t('settings.members.add') }}
+        </PrksButton>
+      </div>
+    </form>
+  </section>
+</template>

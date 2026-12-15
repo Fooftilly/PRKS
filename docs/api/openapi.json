@@ -34,6 +34,9 @@
       "name": "identity"
     },
     {
+      "name": "members"
+    },
+    {
       "name": "meta"
     },
     {
@@ -419,6 +422,93 @@
             "httpsSession": []
           }
         ]
+      }
+    },
+    "/api/account/setup": {
+      "post": {
+        "operationId": "setPasswordWithCode",
+        "summary": "Choose an account's password with a one-time setup code",
+        "tags": [
+          "identity"
+        ],
+        "description": "A used code refuses a repeat.",
+        "x-prks-outcome": "idempotent",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordSetupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Set: the code is used up, and every session and login device of the account ended. Sign in with the new password.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordSet"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not an object (invalid_request), or the policy refused the new password (password_refused, with reason); the code still works. Also: The body is not one JSON object, or not JSON (invalid_request).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PasswordRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The code is unknown, used, replaced or expired, or the account is disabled (setup_code_invalid); or the Origin is not allowed (origin_not_allowed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server acts as its owner without sign-in (loopback-owner mode).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "description": "The database is unavailable (unavailable), or the server is still in first-run setup (setup_pending).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": []
       }
     },
     "/api/argument-verdicts": {
@@ -4294,6 +4384,900 @@
             "httpsSession": []
           },
           {}
+        ]
+      }
+    },
+    "/api/members": {
+      "get": {
+        "operationId": "listMembers",
+        "summary": "The Library's members",
+        "tags": [
+          "members"
+        ],
+        "description": "Needs the Library owner.",
+        "responses": {
+          "200": {
+            "description": "By login.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "createMember",
+        "summary": "Create an account in this Library",
+        "tags": [
+          "members"
+        ],
+        "description": "Needs the Library owner. The holder of the code chooses the password (POST /api/account/setup).",
+        "x-prks-outcome": "keyed",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on. A request without it, or with another epoch, is refused unless its key has a recorded outcome, which is answered in any epoch."
+          },
+          {
+            "name": "PRKS-Request-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "A UUID the client makes for this request and keeps across retries. The same key and body answer the recorded outcome and change nothing; another body is refused REQUEST_KEY_REUSED; a closed key is refused REQUEST_CLOSED (POST /api/request-outcomes/{request_key}/close)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMemberRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The same request key and body again: the member, without a code; nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAnswer"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created, without a password; the setup code is shown once.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field is missing or refused (invalid_request, with field), or the PRKS-Request-Key header is not one UUID (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MemberRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Another account has that login (login_taken), a loopback-owner testing instance grants no other owner (one_owner), or the request key was used for another request (REQUEST_KEY_REUSED) or closed (REQUEST_CLOSED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MemberRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/members/{user_id}": {
+      "parameters": [
+        {
+          "name": "user_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "delete": {
+        "operationId": "removeMember",
+        "summary": "Remove a member from this Library",
+        "tags": [
+          "members"
+        ],
+        "description": "Needs the Library owner.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed; their sessions in this Library ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberRemoved"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/EpochRequired"
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No member of this Library has that id (not_found).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberRefusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It would leave the Library without an enabled owner who has a password (last_owner), or the member's sessions kept changing (membership_changed: nothing changed, send it again). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MemberRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "patch": {
+        "operationId": "setMemberRole",
+        "summary": "Change a member's role",
+        "tags": [
+          "members"
+        ],
+        "description": "Needs the Library owner.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetRoleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The member now; a lower role ended their sessions in this Library.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field is missing or refused (invalid_request, with field). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MemberRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No member of this Library has that id (not_found).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberRefusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It would leave the Library without an enabled owner who has a password (last_owner), a loopback-owner testing instance grants no other owner (one_owner), or the member's sessions kept changing (membership_changed: nothing changed, send it again). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MemberRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/members/{user_id}/disable": {
+      "parameters": [
+        {
+          "name": "user_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "disableMember",
+        "summary": "Disable a member's account",
+        "tags": [
+          "members"
+        ],
+        "description": "Needs the Library owner.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Disabled: every session and login device of the account ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/EpochRequired"
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No member of this Library has that id (not_found).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberRefusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It is your own account (own_account), it would leave the Library without an enabled owner who has a password (last_owner), it belongs to another Library too (account_shared), or the member's sessions kept changing (membership_changed: nothing changed, send it again). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MemberRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/members/{user_id}/enable": {
+      "parameters": [
+        {
+          "name": "user_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "enableMember",
+        "summary": "Re-enable a member's account",
+        "tags": [
+          "members"
+        ],
+        "description": "Needs the Library owner.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Enabled; earlier sessions stay ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/EpochRequired"
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No member of this Library has that id (not_found).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberRefusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It belongs to another Library too (account_shared), or it is an owner and a loopback-owner testing instance serves no other owner (one_owner), or the member's sessions kept changing (membership_changed: nothing changed, send it again). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MemberRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/members/{user_id}/sessions": {
+      "parameters": [
+        {
+          "name": "user_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "listMemberSessions",
+        "summary": "A member's live sessions in this Library",
+        "tags": [
+          "members"
+        ],
+        "description": "Needs the Library owner.",
+        "responses": {
+          "200": {
+            "description": "Most recently used first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberSessions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No live session (not_authenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The signed-in user is not the Library owner (forbidden).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No member of this Library has that id (not_found), or the server acts as its owner without sign-in (loopback-owner mode).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/members/{user_id}/sessions/end": {
+      "parameters": [
+        {
+          "name": "user_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "endMemberSessions",
+        "summary": "Sign out one or every session of a member in this Library",
+        "tags": [
+          "members"
+        ],
+        "description": "Needs the Library owner and their current password.",
+        "x-prks-outcome": "idempotent",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndMemberSessionsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The live sessions that ended. The owner's own session never ends here.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberSessionsEnded"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not an object or names neither one session nor all (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No live session (not_authenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The owner's current password is wrong (current_password_invalid), the signed-in user is not the Library owner (forbidden), or the Origin is not allowed (origin_not_allowed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No member of this Library has that id, or the session is not live (not_found, session_not_found); or loopback-owner mode.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The member kept signing in while the sessions were ended (membership_changed): nothing ended; send it again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "description": "Too many attempts (too_many_attempts).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/members/{user_id}/setup-code": {
+      "parameters": [
+        {
+          "name": "user_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "newMemberSetupCode",
+        "summary": "Issue a member a one-time code to choose a password",
+        "tags": [
+          "members"
+        ],
+        "description": "Needs the Library owner.",
+        "x-prks-outcome": "keyed",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on. A request without it, or with another epoch, is refused unless its key has a recorded outcome, which is answered in any epoch."
+          },
+          {
+            "name": "PRKS-Request-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "A UUID the client makes for this request and keeps across retries. The same key and body answer the recorded outcome and change nothing; another body is refused REQUEST_KEY_REUSED; a closed key is refused REQUEST_CLOSED (POST /api/request-outcomes/{request_key}/close)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The same request key again: the expiry, without a code; nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupCodeAnswer"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "A new code; the earlier one no longer works. Spending it sets a new password and ends every session and login device of the account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupCodeIssued"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The PRKS-Request-Key header is not one UUID (invalid_request). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MemberRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No member of this Library has that id (not_found).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberRefusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It is your own account (own_account), it is disabled (account_disabled) or it belongs to another Library too (account_shared); the member's sessions kept changing (membership_changed: nothing changed, the same key can be sent again); or the request key was used for another request (REQUEST_KEY_REUSED) or closed (REQUEST_CLOSED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MemberRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
         ]
       }
     },
@@ -17736,6 +18720,41 @@
         ],
         "type": "object"
       },
+      "CreateMemberRequest": {
+        "properties": {
+          "login": {
+            "title": "Login",
+            "type": "string"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Defaults to the login.",
+            "title": "Display Name"
+          },
+          "role": {
+            "enum": [
+              "owner",
+              "editor",
+              "reader"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "login",
+          "role"
+        ],
+        "type": "object"
+      },
       "Created": {
         "additionalProperties": false,
         "properties": {
@@ -18046,6 +19065,45 @@
         "required": [
           "state",
           "counters"
+        ],
+        "type": "object"
+      },
+      "EndMemberSessionsRequest": {
+        "properties": {
+          "current_password": {
+            "description": "The owner's own current password.",
+            "title": "Current Password",
+            "type": "string"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The session to end. Omit with all=true.",
+            "title": "Session Id"
+          },
+          "all": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "True ends every session of the member here.",
+            "title": "All"
+          }
+        },
+        "required": [
+          "current_password"
         ],
         "type": "object"
       },
@@ -19968,6 +21026,224 @@
         ],
         "type": "object"
       },
+      "Member": {
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          },
+          "login": {
+            "title": "Login",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "owner",
+              "editor",
+              "reader"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "disabled": {
+            "title": "Disabled",
+            "type": "boolean"
+          },
+          "setup_pending": {
+            "description": "True while the account has no password.",
+            "title": "Setup Pending",
+            "type": "boolean"
+          },
+          "setup_code_expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the unused setup code expires; null when none.",
+            "title": "Setup Code Expires At"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "you": {
+            "description": "True for the signed-in owner.",
+            "title": "You",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "user_id",
+          "login",
+          "display_name",
+          "role",
+          "disabled",
+          "setup_pending",
+          "setup_code_expires_at",
+          "created_at",
+          "you"
+        ],
+        "type": "object"
+      },
+      "MemberAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "member": {
+            "$ref": "#/components/schemas/Member"
+          }
+        },
+        "required": [
+          "member"
+        ],
+        "type": "object"
+      },
+      "MemberCreated": {
+        "additionalProperties": false,
+        "properties": {
+          "member": {
+            "$ref": "#/components/schemas/Member"
+          },
+          "setup_code": {
+            "description": "Shown once. The holder sets the account's password with it.",
+            "title": "Setup Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "member",
+          "setup_code"
+        ],
+        "type": "object"
+      },
+      "MemberList": {
+        "additionalProperties": false,
+        "properties": {
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            },
+            "title": "Members",
+            "type": "array"
+          }
+        },
+        "required": [
+          "members"
+        ],
+        "type": "object"
+      },
+      "MemberRefusal": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Field"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
+      "MemberRemoved": {
+        "additionalProperties": false,
+        "properties": {
+          "removed": {
+            "title": "Removed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "removed"
+        ],
+        "type": "object"
+      },
+      "MemberSession": {
+        "additionalProperties": false,
+        "description": "One live session of a member in the owner's Library.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "last_used_at": {
+            "title": "Last Used At",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "last_used_at",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "MemberSessions": {
+        "additionalProperties": false,
+        "description": "``GET /api/members/{user_id}/sessions``: most recently used first.",
+        "properties": {
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/MemberSession"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sessions"
+        ],
+        "type": "object"
+      },
+      "MemberSessionsEnded": {
+        "additionalProperties": false,
+        "properties": {
+          "ended": {
+            "title": "Ended",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ended"
+        ],
+        "type": "object"
+      },
       "Mention": {
         "additionalProperties": false,
         "description": "A Work whose Research Note names the record, with each occurrence in note order.",
@@ -21273,6 +22549,39 @@
         "required": [
           "error",
           "reason"
+        ],
+        "type": "object"
+      },
+      "PasswordSet": {
+        "additionalProperties": false,
+        "properties": {
+          "password_set": {
+            "const": true,
+            "title": "Password Set",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "password_set"
+        ],
+        "type": "object"
+      },
+      "PasswordSetupRequest": {
+        "properties": {
+          "code": {
+            "description": "The one-time setup code the Library owner handed over.",
+            "title": "Code",
+            "type": "string"
+          },
+          "new_password": {
+            "description": "At least 15 characters; checked against the password policy.",
+            "title": "New Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "new_password"
         ],
         "type": "object"
       },
@@ -27922,6 +29231,55 @@
         "required": [
           "ended",
           "signed_out"
+        ],
+        "type": "object"
+      },
+      "SetRoleRequest": {
+        "properties": {
+          "role": {
+            "enum": [
+              "owner",
+              "editor",
+              "reader"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "type": "object"
+      },
+      "SetupCodeAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "SetupCodeIssued": {
+        "additionalProperties": false,
+        "properties": {
+          "setup_code": {
+            "description": "Shown once. It replaces any earlier code of the account.",
+            "title": "Setup Code",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "setup_code",
+          "expires_at"
         ],
         "type": "object"
       },

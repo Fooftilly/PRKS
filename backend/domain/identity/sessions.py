@@ -25,7 +25,7 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import LiteralString, Optional
 
 from backend.db.database import Database, Transaction
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
@@ -341,14 +341,61 @@ def lock_unrevoked_sessions(tx: Transaction, user_id: Optional[str]) -> None:
     one order, and reads the sessions again in a later statement: that
     statement sees a session that a writer it waited for inserted.
     """
+    if user_id is not None:
+        lock_user_sessions(tx, user_id)
+        return
     with enter_instance_scope(tx, InstanceScope.SESSION):
-        if user_id is None:
-            tx.execute("SELECT 1 FROM prks.sessions WHERE revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE")
-        else:
-            tx.execute(
-                "SELECT 1 FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE",
-                (user_id,),
-            )
+        tx.execute("SELECT 1 FROM prks.sessions WHERE revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE")
+
+
+def lock_user_sessions(tx: Transaction, user_id: str) -> set[uuid.UUID]:
+    """``lock_unrevoked_sessions`` for one user; the ids it locked."""
+    with enter_instance_scope(tx, InstanceScope.SESSION):
+        rows = tx.execute(
+            "SELECT id FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE",
+            (user_id,),
+        )
+        return {row["id"] for row in rows}
+
+
+def live_user_sessions(tx: Transaction, user_id: str) -> set[uuid.UUID]:
+    """The ids of the user's unrevoked sessions, read now."""
+    with enter_instance_scope(tx, InstanceScope.SESSION):
+        rows = tx.execute("SELECT id FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL", (user_id,))
+        return {row["id"] for row in rows}
+
+
+LOCK_LIBRARY_SESSIONS_SQL: LiteralString = (
+    "SELECT id FROM prks.sessions WHERE user_id = %(user_id)s AND library_id = %(library_id)s"
+    " AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE"
+)
+
+
+LOCK_MEMBERSHIP_SQL: LiteralString = (
+    "SELECT 1 FROM prks.library_memberships WHERE library_id = %(library_id)s AND user_id = %(user_id)s FOR UPDATE"
+)
+LIVE_LIBRARY_SESSIONS_SQL: LiteralString = (
+    "SELECT id FROM prks.sessions WHERE user_id = %(user_id)s AND library_id = %(library_id)s AND revoked_at IS NULL"
+)
+
+
+def lock_library_sessions(tx: Transaction, user_id: str, library_id: str, *,
+                          asking: Optional[uuid.UUID] = None) -> set[uuid.UUID]:
+    """Lock the unrevoked sessions of ``user_id`` in ``library_id``, with the ``asking`` session, in id order.
+
+    Returns the ids of the locked sessions of ``user_id``.
+
+    A subset of ``lock_unrevoked_sessions`` in the same order, so the two never
+    deadlock. Callers that act inside one Library use it to leave other
+    Libraries' sessions unlocked. A command that authorizes after it locks
+    passes its own session, so authorization never locks it out of order.
+    """
+    rows = tx.execute(
+        "SELECT id, user_id FROM prks.sessions WHERE library_id = %s AND revoked_at IS NULL"
+        " AND (user_id = %s OR id = %s) ORDER BY id FOR NO KEY UPDATE",
+        (library_id, user_id, asking),
+    )
+    return {row["id"] for row in rows if row["user_id"] == user_id}
 
 
 @dataclass(frozen=True)

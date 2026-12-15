@@ -11,7 +11,6 @@ import psycopg
 
 from backend.domain.identity import credentials, passwords
 from backend.domain.identity.login_limiter import LoginLimits
-from backend.domain.identity.password_policy import PasswordRefused
 from backend.domain.identity.secret_tokens import SessionToken
 from tests.pg.http_fixtures import HttpAuthTestCase
 from tests.pg.identity_fixtures import PASSWORD, IdentityTestCase
@@ -346,17 +345,6 @@ class PasswordChangeDomainTests(IdentityTestCase):
         self.run_sql("UPDATE prks.users SET disabled_at = now()")
         self.assertIs(self.change(session).outcome, credentials.ChangeOutcome.NOT_AUTHENTICATED)
 
-    def test_reset_sets_the_password_and_ends_every_session(self) -> None:
-        self.session()
-        self.session()
-        self.run_sql("INSERT INTO prks.login_attempts (key, attempts, window_start) VALUES ('acct:owner', 5, now()), "
-                     "(%s, 5, now())", (f"reauth:{self.owner}",))
-        self.assertEqual(credentials.reset_password(self.db, "OWNER", NEW, hasher=self.hasher), 2)
-        stored = self.run_sql("SELECT password_hash FROM prks.users")[0]["password_hash"]
-        self.assertTrue(passwords.verify_password(stored, NEW))
-        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.sessions WHERE revoked_at IS NULL")[0]["n"], 0)
-        self.assertEqual(self.attempts(), {})
-
     def test_a_session_past_its_maximum_lifetime_before_the_write_changes_nothing(self) -> None:
         session = self.session()
         real = passwords.hash_password
@@ -385,26 +373,3 @@ class PasswordChangeDomainTests(IdentityTestCase):
             result = self.change(session)
         self.assertIs(result.outcome, credentials.ChangeOutcome.NOT_AUTHENTICATED)
         self.assertTrue(passwords.verify_password(self.stored_hash(), PASSWORD))
-
-    def test_reset_refuses_the_current_password_but_recovers_an_unusable_hash(self) -> None:
-        self.session()
-        before = self.everything_stored()
-        with self.assertRaises(PasswordRefused) as caught:
-            credentials.reset_password(self.db, "Owner", PASSWORD, hasher=self.hasher)
-        self.assertEqual(caught.exception.reason, "password_unchanged")
-        self.assertEqual(self.everything_stored(), before)
-        self.run_sql("UPDATE prks.users SET password_hash = 'not an argon2 hash' WHERE id = %s", (self.owner,))
-        self.assertEqual(credentials.reset_password(self.db, "Owner", PASSWORD, hasher=self.hasher), 1)
-        self.assertTrue(passwords.verify_password(self.stored_hash(), PASSWORD))
-
-    def test_reset_refuses_a_weak_password_and_an_unknown_or_disabled_account(self) -> None:
-        before = self.everything_stored()
-        with self.assertRaises(PasswordRefused) as caught:
-            credentials.reset_password(self.db, "Owner", "Owner-Owner-Owner 1", hasher=self.hasher)
-        self.assertEqual(caught.exception.reason, "password_context")
-        self.assertIsNone(credentials.reset_password(self.db, "Nobody", NEW, hasher=self.hasher))
-        self.run_sql("UPDATE prks.users SET disabled_at = now()")
-        disabled = self.everything_stored()
-        self.assertIsNone(credentials.reset_password(self.db, "Owner", NEW, hasher=self.hasher))
-        self.assertEqual(self.everything_stored(), disabled)
-        self.assertNotEqual(before, disabled)

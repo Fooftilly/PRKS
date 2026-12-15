@@ -236,6 +236,7 @@ def library_command(
     *,
     isolation: Isolation = Isolation.READ_COMMITTED,
     updates_library: bool = False,
+    lock_first: Optional[Callable[[Transaction], None]] = None,
 ) -> T:
     """Run the mutation ``fn`` for ``ctx`` after the lock, authorization and epoch checks.
 
@@ -244,7 +245,9 @@ def library_command(
     time with a new scope. ``updates_library=True`` (an ``ADMIN_LIBRARY``
     command, or a job recording derived state such as the search folding,
     that changes the ``prks.libraries`` row) locks that row for update
-    before authorizing; see the module docs.
+    before authorizing; see the module docs. ``lock_first`` takes row locks
+    after the Library row and before authorization, for a command that
+    must lock the asking session in one order with other rows.
     """
     if capability not in MUTATION_CAPABILITIES:
         raise ValueError("library_command takes EDIT_LIBRARY or ADMIN_LIBRARY")
@@ -263,6 +266,8 @@ def library_command(
         locked = _take_maintenance_lock(tx, library_id)
         # Without the maintenance lock, a restore may hold the row: never wait for it.
         current = _current_epoch(tx, library_id, lock=row_lock) if locked else None
+        if locked and lock_first is not None:
+            lock_first(tx)
         authorize(tx, ctx, capability)
         if not locked:
             raise AccessRefused(Refusal.MAINTENANCE)

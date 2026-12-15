@@ -1,6 +1,6 @@
 """The contracts of the paths admission answers itself (#1431).
 
-``POST /api/login``, ``POST /api/logout``, ``POST /api/account/password`` and ``GET /api/session``
+``POST /api/login``, ``POST /api/logout``, ``POST /api/account/password``, ``POST /api/account/setup`` and ``GET /api/session``
 (:mod:`backend.api.session`) and ``/api/setup`` (:mod:`backend.api.setup`)
 are answered before the route table is consulted, so they are not in
 ``backend.api.ROUTES``. Their contracts live here, on routes that are never
@@ -11,10 +11,15 @@ from __future__ import annotations
 
 from backend.api_contract.identity import (
     AccountSessions,
+    EndMemberSessionsRequest,
     EndSessionsRequest,
     LoginRequest,
+    MemberSessions,
+    MemberSessionsEnded,
     PasswordChanged,
     PasswordChangeRequest,
+    PasswordSet,
+    PasswordSetupRequest,
     PasswordRefusal,
     SessionsEnded,
     SessionState,
@@ -93,6 +98,44 @@ IDENTITY_ROUTES = (
          404: error("The server acts as its owner without sign-in (loopback-owner mode)."),
          503: _SIGN_IN_UNAVAILABLE},
         session="optional")),
+    route("GET", "/api/members/{user_id}/sessions", _answered_by_admission, contract=Operation(
+        "listMemberSessions", "A member's live sessions in this Library", "members",
+        {200: ok(MemberSessions, "Most recently used first."),
+         401: error("No live session (not_authenticated)."),
+         403: error("The signed-in user is not the Library owner (forbidden)."),
+         404: error("No member of this Library has that id (not_found), or the server acts as its owner "
+                    "without sign-in (loopback-owner mode)."),
+         503: _UNAVAILABLE},
+        session="required", description="Needs the Library owner.")),
+    route("POST", "/api/members/{user_id}/sessions/end", _answered_by_admission, outcome=Outcome.IDEMPOTENT,
+          contract=Operation(
+        "endMemberSessions", "Sign out one or every session of a member in this Library", "members",
+        {200: ok(MemberSessionsEnded, "The live sessions that ended. The owner's own session never ends here."),
+         400: error("The body is not an object or names neither one session nor all (invalid_request)."),
+         401: error("No live session (not_authenticated)."),
+         403: error("The owner's current password is wrong (current_password_invalid), the signed-in user is "
+                    "not the Library owner (forbidden), or the Origin is not allowed (origin_not_allowed)."),
+         404: error("No member of this Library has that id, or the session is not live (not_found, "
+                    "session_not_found); or loopback-owner mode."),
+         409: error("The member kept signing in while the sessions were ended (membership_changed): "
+                    "nothing ended; send it again."),
+         429: _throttled("Too many attempts (too_many_attempts)."),
+         503: _UNAVAILABLE},
+        request=body(EndMemberSessionsRequest), session="required",
+        description="Needs the Library owner and their current password.")),
+    route("POST", "/api/account/setup", _answered_by_admission, outcome=Outcome.IDEMPOTENT,
+          contract=Operation(
+        "setPasswordWithCode", "Choose an account's password with a one-time setup code", _TAG,
+        {200: ok(PasswordSet, "Set: the code is used up, and every session and login device of the account "
+                              "ended. Sign in with the new password."),
+         400: error("The body is not an object (invalid_request), or the policy refused the new password "
+                    "(password_refused, with reason); the code still works.", PasswordRefusal),
+         403: error("The code is unknown, used, replaced or expired, or the account is disabled "
+                    "(setup_code_invalid); or the Origin is not allowed (origin_not_allowed)."),
+         404: error("The server acts as its owner without sign-in (loopback-owner mode)."),
+         503: _SIGN_IN_UNAVAILABLE},
+        request=body(PasswordSetupRequest), session="none",
+        description="A used code refuses a repeat.")),
     route("POST", "/api/account/password", _answered_by_admission, outcome=Outcome.IDEMPOTENT,
           contract=Operation(
         "changePassword", "Change the signed-in user's password", _TAG,

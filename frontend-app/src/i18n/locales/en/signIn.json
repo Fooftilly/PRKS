@@ -10,5 +10,18 @@
   "invalidCredentials": "The login or password is not right.",
   "unreachable": "PRKS did not answer. Check that it is running, then try again.",
   "missing": "Enter a login and a password.",
-  "failed": "PRKS could not sign you in. Try again."
+  "failed": "PRKS could not sign you in. Try again.",
+  "useCode": "Set a password with a code",
+  "codeHint": "Your Library owner gives you a one-time code for a new account or a forgotten password. Enter it and choose your password.",
+  "code": "Code",
+  "newPassword": "New password",
+  "newPasswordAgain": "New password again",
+  "setPassword": "Set password",
+  "settingPassword": "Setting password…",
+  "back": "Back to sign in",
+  "codeMissing": "Enter the code.",
+  "passwordsDiffer": "The two new passwords differ.",
+  "codeInvalid": "This code does not work. It may be wrong, used, replaced or expired. Ask your Library owner for a new one.",
+  "codeFailed": "PRKS could not set the password. Try again.",
+  "passwordSet": "Password set. Sign in with your login and new password."
 }

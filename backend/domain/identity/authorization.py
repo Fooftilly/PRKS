@@ -38,7 +38,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from enum import Enum
 from types import MappingProxyType
-from typing import LiteralString
+from typing import LiteralString, Optional
 
 from backend.db.database import Transaction
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
@@ -68,6 +68,21 @@ ROLE_CAPABILITIES: Mapping[str, frozenset[Capability]] = MappingProxyType(
         "reader": frozenset({Capability.READ_LIBRARY}),
     }
 )
+
+# The role of an enabled member, for a delegated job that rechecks the
+# authority of the user who asked for it (8.3.3). The shared row locks make a
+# role change or a disable wait until the caller's transaction ends.
+ORIGINATOR_ROLE_SQL: LiteralString = """
+SELECT m.role FROM prks.library_memberships m JOIN prks.users u ON u.id = m.user_id
+ WHERE m.library_id = %s AND m.user_id = %s AND u.disabled_at IS NULL
+   FOR SHARE OF m, u
+"""
+
+
+def role_grants(role: Optional[str], capability: Capability) -> bool:
+    """``role`` (None for no enabled membership) holds ``capability``."""
+    return role is not None and capability in ROLE_CAPABILITIES.get(role, frozenset())
+
 
 # A job acts on its own Library's content (derived rows, follow-up writes),
 # never on its administration.

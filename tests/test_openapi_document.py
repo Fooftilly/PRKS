@@ -36,7 +36,8 @@ _NOT_PORTED = frozenset({"linearizeExistingPdfs"})
 #: The paths admission answers itself: sign-in, session and setup.
 _ADMISSION = frozenset((r.method, r.pattern) for r in IDENTITY_ROUTES)
 _ACCOUNT = {("POST", "/api/account/password"), ("GET", "/api/account/sessions"),
-            ("POST", "/api/account/sessions/end")}
+            ("POST", "/api/account/sessions/end"), ("GET", "/api/members/{user_id}/sessions"),
+            ("POST", "/api/members/{user_id}/sessions/end")}
 
 
 def _operations(document: dict) -> dict[tuple[str, str], dict]:
@@ -64,7 +65,9 @@ class OpenApiDocumentTests(unittest.TestCase):
         self.assertFalse(_ADMISSION & {(r.method, r.pattern) for r in ROUTES})
         self.assertEqual(_ADMISSION, {("POST", "/api/login"), ("POST", "/api/logout"), ("GET", "/api/session"),
                                       ("POST", "/api/account/password"), ("GET", "/api/account/sessions"),
-                                      ("POST", "/api/account/sessions/end"),
+                                      ("POST", "/api/account/sessions/end"), ("POST", "/api/account/setup"),
+                                      ("GET", "/api/members/{user_id}/sessions"),
+                                      ("POST", "/api/members/{user_id}/sessions/end"),
                                       ("HEAD", "/api/session"), ("GET", "/api/setup"), ("HEAD", "/api/setup"),
                                       ("POST", "/api/setup"), ("POST", "/api/setup/storage")})
 

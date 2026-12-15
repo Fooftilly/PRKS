@@ -1,7 +1,7 @@
 """``prks admin`` (``docs/postgresql-architecture.md`` §9.2, §9.3, §12; L-ID-1 #626).
 
 Run as ``python -m backend.domain.identity.admin …`` until the ``prks``
-entry point exists (L-D-1). Seven commands:
+entry point exists (L-D-1). The commands:
 
 ``unlock-login LOGIN --root ROOT`` deletes the account-wide (``acct:``) row
 of the login attempt limiter for the account named ``LOGIN`` (matched by its
@@ -11,15 +11,25 @@ are left alone. An unknown login is refused. Like every data-changing
 command it first runs the start check and bump against the bound data root
 (§11.1) and refuses a database that is not paired with it.
 
-``reset-password LOGIN --root ROOT [--password-file FILE]`` is the host
-operator's recovery for a forgotten password: it reads the new password
-(the file, else a hidden prompt typed twice), checks it against the password
-policy, stores it and ends every session and login device of the account
-(:func:`credentials.reset_password`). An unknown or disabled login is refused.
+``reset-password LOGIN --root ROOT`` is the host operator's recovery for a
+forgotten password: it prints a one-time code (72 h, single use) that
+replaces any earlier one (:func:`members.operator_issue_code`). The operator
+hands it over; only its holder chooses the new password, on the sign-in
+page. The current password, sessions and login devices stay valid until
+the code is spent; ``end-sessions`` signs the account out at once. An
+unknown or disabled login is refused.
 
 ``end-sessions (LOGIN | --all) --root ROOT`` signs out every browser of one
 account, or of every account, at once: a lost or shared device, or a
 suspected stolen session cookie. Password and login devices stay.
+
+``add-member LOGIN --library ID --role ROLE``, ``set-role LOGIN --library ID
+--role ROLE`` and ``remove-member LOGIN --library ID`` change who may use a
+Library; ``disable-account LOGIN`` and ``enable-account LOGIN`` act on the
+account in every Library (:mod:`members`). They are the host operator's
+recovery: promote an owner, add an existing account to a second Library,
+re-enable an account. A change that would leave a Library without an
+enabled owner is refused.
 
 ``rebuild-derived --root ROOT [--library ID] [--only search|text|research]``
 queues one ``derived.rebuild`` job per Library (every Library, or the one
@@ -89,7 +99,6 @@ from backend.db.errors import DatabaseConfigError, DatabaseError
 from backend.db.migrate import MigrationError, verify_schema
 from backend.domain.identity import (
     bootstrap_tokens,
-    credentials,
     login_limiter,
     password_policy,
     passwords,
@@ -98,6 +107,7 @@ from backend.domain.identity import (
 )
 from backend.domain.identity.bootstrap_tokens import BootstrapToken
 from backend.domain.identity.errors import RootPairingRefused
+from backend.domain.identity.setup_codes import IssuedCode
 from backend.domain.text_identity import UnsupportedTextError, identity_key
 from backend.runtime import security_events
 from backend.runtime.security_events import Event, Outcome
@@ -166,11 +176,10 @@ def _parser() -> argparse.ArgumentParser:
     unlock.add_argument("--testing", action="store_true", help="a disposable testing instance")
 
     reset = commands.add_parser(
-        "reset-password", help="set a new password for one account and end all of its sessions"
+        "reset-password", help="print a one-time code with which the account's holder chooses a new password"
     )
     reset.add_argument("login", help="the account's login name")
     reset.add_argument("--root", required=True, help="the bound PRKS data root")
-    reset.add_argument("--password-file", help="owner-only file holding the new password")
     reset.add_argument("--testing", action="store_true", help="a disposable testing instance")
 
     end = commands.add_parser("end-sessions", help="sign out every browser of one account, or of all")
@@ -179,6 +188,23 @@ def _parser() -> argparse.ArgumentParser:
     who.add_argument("--all", action="store_true", help="every account")
     end.add_argument("--root", required=True, help="the bound PRKS data root")
     end.add_argument("--testing", action="store_true", help="a disposable testing instance")
+
+    for name, text in (("add-member", "make an existing account a member of a Library"),
+                       ("set-role", "change a member's role in a Library"),
+                       ("remove-member", "remove a member from a Library and end their sessions there")):
+        member = commands.add_parser(name, help=text)
+        member.add_argument("login", help="the account's login name")
+        member.add_argument("--library", required=True, help="the id of the Library")
+        if name != "remove-member":
+            member.add_argument("--role", required=True, choices=("owner", "editor", "reader"))
+        member.add_argument("--root", required=True, help="the bound PRKS data root")
+        member.add_argument("--testing", action="store_true", help="a disposable testing instance")
+    for name, text in (("disable-account", "disable an account and end its sessions and login devices"),
+                       ("enable-account", "re-enable a disabled account")):
+        account = commands.add_parser(name, help=text)
+        account.add_argument("login", help="the account's login name")
+        account.add_argument("--root", required=True, help="the bound PRKS data root")
+        account.add_argument("--testing", action="store_true", help="a disposable testing instance")
 
     rebuild = commands.add_parser(
         "rebuild-derived", help="queue the rebuild of the derived search, PDF text and research rows"
@@ -643,17 +669,17 @@ def _unlock_login(args: argparse.Namespace, db: Database, io: _Io) -> int:
 
 
 def _reset_password(args: argparse.Namespace, db: Database, io: _Io) -> int:
-    try:
-        identity_key(args.login)
-    except UnsupportedTextError:  # no stored login holds such text
-        io.refuse("No enabled account has that login.")
-        return EXIT_REFUSED
-    password = _new_password(args, io, "New password")
-    ended: list[Optional[int]] = []
+    from backend.domain.identity import members
+
+    issued: list[IssuedCode] = []
 
     def reset() -> int:
         try:
-            ended.append(credentials.reset_password(db, args.login, password))
+            issued.append(members.operator_issue_code(db, args.login))
+        except members.MemberRefused as exc:
+            io.refuse("The account is disabled; enable it first." if exc.code == members.ACCOUNT_DISABLED
+                      else "No account has that login.")
+            return EXIT_REFUSED
         except DatabaseError:
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
@@ -669,10 +695,11 @@ def _reset_password(args: argparse.Namespace, db: Database, io: _Io) -> int:
         raise
     if code != EXIT_OK:
         return code
-    if ended[0] is None:
-        io.refuse("No enabled account has that login.")
-        return EXIT_REFUSED
-    io.say(f"Set the new password and signed out {_sessions(ended[0])}.")
+    done = issued[0]
+    io.say(f"One-time code: {done.code.reveal()}")
+    io.say(f"It works once, until {done.expires_at.isoformat(timespec='minutes')}. Give it to the account's holder: "
+           "they choose the new password on the sign-in page (Set a password with a code). Until then the "
+           "current password and sessions stay valid; end-sessions signs the account out now.")
     return EXIT_OK
 
 
@@ -718,6 +745,61 @@ def _end_sessions(args: argparse.Namespace, db: Database, io: _Io) -> int:
         return EXIT_REFUSED
     io.say(f"Signed out {_sessions(ended[0].count)}.")
     return EXIT_OK
+
+
+_MEMBER_REFUSALS = {
+    "not_found": "No account has that login, or it is not a member of that Library.",
+    "no_library": "No Library has that id.",
+    "last_owner": "That would leave the Library without an owner who can sign in; nothing was changed.",
+    "membership_changed": "The account's memberships kept changing; nothing was changed. Run the command again.",
+}
+
+
+def _membership(args: argparse.Namespace, db: Database, io: _Io) -> int:
+    """``add-member``, ``set-role``, ``remove-member``, ``disable-account`` and ``enable-account``."""
+    from backend.domain.identity import members
+
+    said: list[str] = []
+
+    def change() -> int:
+        command = args.command
+        try:
+            if command == "add-member":
+                done = members.operator_add_member(db, args.login, args.library, args.role)
+                said.append(f"Added the account as {args.role}." if done else "The account is already a member; "
+                            "nothing was changed (use set-role).")
+            elif command == "set-role":
+                done = members.operator_set_role(db, args.login, args.library, args.role)
+                said.append(f"The member is now {args.role}." if done else "The member already has that role.")
+            elif command == "remove-member":
+                members.operator_remove_member(db, args.login, args.library)
+                said.append("Removed the member; their sessions in that Library ended.")
+            else:
+                disabled = command == "disable-account"
+                done = members.operator_set_disabled(db, args.login, disabled)
+                if disabled:
+                    said.append("Disabled the account; its sessions and login devices ended." if done
+                                else "The account was already disabled.")
+                else:
+                    said.append("Enabled the account; earlier sessions stay ended." if done
+                                else "The account was not disabled.")
+        except members.MemberRefused as exc:
+            io.refuse(_MEMBER_REFUSALS.get(exc.code, f"Refused ({exc.code}); nothing was changed."))
+            return EXIT_REFUSED
+        except DatabaseError:
+            io.refuse("The database could not be reached; nothing was changed.")
+            return EXIT_REFUSED
+        return EXIT_OK
+
+    try:
+        code = _started_root(args, db, change)
+    except RootPairingRefused as exc:
+        if exc.reason == "setup_pending":
+            raise RootPairingRefused("setup_pending", "Setup is not complete; there is no account yet.") from None
+        raise
+    for line in said:
+        io.say(line)
+    return code
 
 
 def _sessions(n: int) -> str:
@@ -850,7 +932,8 @@ def _backup(args: argparse.Namespace, db: Database, io: _Io) -> int:
     def run() -> int:
         storage = _maintenance_storage(_real_root(args.root))
         try:
-            result = backup.write_backup(db.config.conninfo, storage, args.library, out, prks_version=PRKS_VERSION)
+            result = backup.write_backup(db.config.conninfo, storage, args.library, out, prks_version=PRKS_VERSION,
+                                         originator=None)
         except ValueError:
             io.refuse("That is not a Library id.")
             return EXIT_REFUSED
@@ -939,10 +1022,11 @@ def main(
     except MigrationError as exc:
         io.refuse(exc.message)
         return EXIT_REFUSED
+    membership = ("add-member", "set-role", "remove-member", "disable-account", "enable-account")
     if args.command in ("unlock-login", "reset-password", "end-sessions", "rebuild-derived", "check-consistency",
-                        "backup", "restore"):
+                        "backup", "restore", *membership):
         run = {"unlock-login": _unlock_login, "reset-password": _reset_password, "end-sessions": _end_sessions,
-               "rebuild-derived": _rebuild_derived,
+               "rebuild-derived": _rebuild_derived, **{name: _membership for name in membership},
                "check-consistency": _check_consistency, "backup": _backup, "restore": _restore}[args.command]
         try:
             with db:
