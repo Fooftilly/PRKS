@@ -104,6 +104,45 @@ describe('Person Groups session', () => {
     }
   })
 
+  it('keeps member lookup local, including when managing a filtered list', async () => {
+    const members = ['Ada', 'Jules', 'Sam', 'Sarah', 'Luis', 'Kim'].map((first_name, index) => ({
+      id: 'P' + index, first_name, last_name: 'Bell',
+    }))
+    const pane = owner('members')
+    const el = host()
+    const group = { id: 'G3', name: 'Branch', parent: null, description: '', children: [], members }
+    const render = (membersEditing: boolean, data = group) => presentPersonGroupDetail({
+      owner: pane, host: el, group: data, generation: 1, membersEditing,
+    })
+    render(false)
+    const input = el.querySelector<HTMLInputElement>('.group-members-filter input')!
+    const search = async (value: string) => {
+      input.value = value
+      input.dispatchEvent(new Event('input'))
+      await flushView()
+    }
+    await search('missing')
+    expect(el.textContent).toContain('No people match')
+    await search(' KIM b ')
+    const link = el.querySelector<HTMLAnchorElement>('.prks-people-list__link')!
+    expect(link.getAttribute('href')).toBe('#/people/P5')
+    const click = vi.spyOn(link, 'click').mockImplementation(() => {})
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    expect(click).toHaveBeenCalledOnce()
+    render(true)
+    await flushView()
+    expect(el.querySelector('.group-members-filter')).toBeNull()
+    expect(el.querySelectorAll('[data-remove-member]')).toHaveLength(1)
+    expect(el.querySelector('[data-remove-member="P5"]')).not.toBeNull()
+    el.querySelector<HTMLButtonElement>('.group-members-clear')!.click()
+    await flushView()
+    expect(el.querySelectorAll('[data-remove-member]')).toHaveLength(6)
+    expect(document.activeElement).toBe(el.querySelector('[data-group-add-member-search]'))
+    render(false, { ...group, members: members.slice(0, 2) })
+    await flushView()
+    expect(el.querySelector('.group-members-filter')).toBeNull()
+  })
+
   it('keeps hierarchy links and the member shortcut in the owning pane', async () => {
     const main = host()
     const side = host()

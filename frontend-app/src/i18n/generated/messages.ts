@@ -1486,6 +1486,7 @@ export interface MessageParams {
   'personGroups.detail.delete': never
   'personGroups.detail.description': never
   'personGroups.detail.edit': never
+  'personGroups.detail.filterMembers': never
   'personGroups.detail.hierarchy': never
   'personGroups.detail.identity': never
   'personGroups.detail.manageMembers': never
