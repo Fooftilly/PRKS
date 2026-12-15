@@ -129,7 +129,7 @@
         if (parked.length) {
             parkedHtml =
                 '<div class="prks-workspace-overview__section">' +
-                '<p class="prks-workspace-overview__section-label">' +
+                '<p class="prks-workspace-overview__section-label" data-prks-parked-count>' +
                 esc(T('workspaces.overview.parked', { count: parked.length })) +
                 '</p>' +
                 parked
@@ -154,8 +154,14 @@
                   })
                 : '';
 
+        const filter = (snap.tabs || []).length >= 5
+            ? '<input type="search" class="prks-input" data-prks-tab-filter autocomplete="off" aria-label="' +
+              esc(T('workspaces.overview.filter')) + '" placeholder="' + esc(T('workspaces.overview.filter')) + '">' +
+              '<p class="meta-row" data-prks-tab-empty role="status" hidden>' + esc(T('workspaces.overview.empty')) + '</p>'
+            : '';
         return (
             summary +
+            filter +
             '<div class="prks-workspace-overview__section">' +
             '<p class="prks-workspace-overview__section-label">' + esc(T('workspaces.overview.open')) + '</p>' +
             rows +
@@ -216,6 +222,38 @@
         return el;
     }
 
+    function bindTabFilter(body) {
+        const input = body.querySelector('[data-prks-tab-filter]');
+        if (!input) return;
+        const empty = body.querySelector('[data-prks-tab-empty]');
+        let firstMatch = null;
+        input.oninput = function () {
+            const query = input.value.trim().toLowerCase();
+            firstMatch = null;
+            for (const section of body.querySelectorAll('.prks-workspace-overview__section')) {
+                let count = 0;
+                for (const row of section.querySelectorAll('[data-prks-overview-tab]')) {
+                    const title = row.querySelector('.prks-workspace-overview__title');
+                    const route = row.querySelector('.prks-workspace-overview__route');
+                    row.hidden = !title.textContent.toLowerCase().includes(query) &&
+                        !(route && route.textContent.toLowerCase().includes(query));
+                    if (row.hidden) continue;
+                    count += 1;
+                    if (!firstMatch) firstMatch = row;
+                }
+                section.hidden = !count;
+                const label = section.querySelector('[data-prks-parked-count]');
+                if (label) label.textContent = T('workspaces.overview.parked', { count });
+            }
+            empty.hidden = !!firstMatch;
+        };
+        input.onkeydown = function (event) {
+            if (event.key !== 'Enter' || event.isComposing || !input.value.trim() || !firstMatch) return;
+            event.preventDefault();
+            firstMatch.click();
+        };
+    }
+
     function refreshBody() {
         const el = ensurePopover();
         if (!el) return;
@@ -224,6 +262,7 @@
         const snap =
             typeof root.prksWorkspaceSnapshot === 'function' ? root.prksWorkspaceSnapshot() : null;
         body.innerHTML = buildBodyHtml(snap);
+        bindTabFilter(body);
         if (typeof root.prksRefreshIcons === 'function') root.prksRefreshIcons(el);
     }
 

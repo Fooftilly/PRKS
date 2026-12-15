@@ -3216,6 +3216,8 @@ export interface MessageParams {
   'workspaces.opened': { name: string | number }
   'workspaces.overview.capReached': never
   'workspaces.overview.close': never
+  'workspaces.overview.empty': never
+  'workspaces.overview.filter': never
   'workspaces.overview.notReady': never
   'workspaces.overview.open': never
   'workspaces.overview.parked': { count: string | number }

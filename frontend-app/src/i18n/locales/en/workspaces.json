@@ -71,6 +71,8 @@
   "overview": {
     "title": "Workspace overview",
     "close": "Close overview",
+    "filter": "Find a tab",
+    "empty": "No matching tabs.",
     "notReady": "Workspace not ready.",
     "split": "Split view",
     "stacked": "Stacked",
