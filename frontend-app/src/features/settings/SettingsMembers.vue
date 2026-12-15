@@ -230,6 +230,15 @@ function toggleSessions(member: Member): void {
   sessionsStatus.value = ''
 }
 
+function showEndRefusal(answer: ReturnType<typeof endMemberSessionsError>): void {
+  if (answer.memberGone) {
+    // The refreshed list drops the row, so the message goes below the list.
+    sessionsOf.value = null
+    formError.value = answer.message
+  } else if (answer.field === 'current') passwordError.value = answer.message
+  else sessionsError.value = answer.message
+}
+
 async function end(target: string | 'all'): Promise<void> {
   const member = sessionsOf.value
   if (!member || ending.value) return
@@ -241,22 +250,17 @@ async function end(target: string | 'all'): Promise<void> {
     return
   }
   ending.value = target
+  // A Settings reopening forgets the password and messages; a late answer must not touch the new ones.
+  const at = opening
   try {
     const ended = await endMemberSessions(member.userId, ownerPassword.value, target)
-    sessionsStatus.value = t('settings.members.sessionsEnded', { count: ended })
+    if (at === opening) sessionsStatus.value = t('settings.members.sessionsEnded', { count: ended })
   } catch (error) {
-    const answer = endMemberSessionsError(error)
-    if (answer.memberGone) {
-      // The refreshed list drops the row, so the message goes below the list.
-      sessionsOf.value = null
-      formError.value = answer.message
-      await queryClient.invalidateQueries({ queryKey: prksQueryKeys.members.list() })
-    } else if (answer.field === 'current') passwordError.value = answer.message
-    else sessionsError.value = answer.message
+    if (at === opening) showEndRefusal(endMemberSessionsError(error))
   } finally {
-    ownerPassword.value = ''
+    if (at === opening) ownerPassword.value = ''
     ending.value = null
-    await queryClient.invalidateQueries({ queryKey: prksQueryKeys.members.sessions(member.userId) })
+    await queryClient.invalidateQueries({ queryKey: prksQueryKeys.members.all() })
   }
 }
 </script>
