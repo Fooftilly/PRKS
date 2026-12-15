@@ -2379,7 +2379,7 @@ export interface MessageParams {
   'setup.checking': never
   'setup.checkingFolder': never
   'setup.codeNotHandedOff': never
-  'setup.codeUnavailable': { login: string | number }
+  'setup.codeUnavailable': { dataRoot: string | number }
   'setup.continue': never
   'setup.displayName': never
   'setup.displayNameHelp': never

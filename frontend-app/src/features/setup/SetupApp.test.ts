@@ -134,7 +134,10 @@ describe('SetupApp', () => {
     await flushPromises()
     expect(opened.count).toBe(0)
     expect(window.sessionStorage.getItem('prks-setup-code')).toBeNull()
-    expect(wrapper.get('[data-testid="setup-code-unavailable"]').text()).toContain('admin reset-passkeys alice')
+    expect(wrapper.get('[data-testid="setup-reset-command"]').text()).toBe(
+      'python prks_app.py admin reset-passkeys alice --root DATA_ROOT',
+    )
+    expect(wrapper.get('[data-testid="setup-code-unavailable"]').text()).toContain('DATA_ROOT is PRKS')
     await wrapper.get('button').trigger('click')
     expect(opened.count).toBe(1)
     wrapper.unmount()

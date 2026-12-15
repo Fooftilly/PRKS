@@ -83,6 +83,9 @@ const heading = ref<HTMLElement | null>(null)
 
 const stepNumber = computed(() => (step.value === 'token' ? 1 : step.value === 'account' ? 2 : 3))
 const shownDisplayName = computed(() => displayName.value.trim() || login.value.trim())
+const resetCommand = computed(
+  () => `python prks_app.py admin reset-passkeys ${login.value.trim()} --root ${DATA_ROOT}`,
+)
 const shownLibraryName = computed(() => libraryName.value.trim() || DEFAULT_LIBRARY_NAME)
 
 async function focusHeading(): Promise<void> {
@@ -338,7 +341,8 @@ defineExpose({ step })
         <code class="prks-mono" data-testid="setup-code">{{ unsentCode }}</code>
       </PrksInlineMessage>
       <PrksInlineMessage v-if="codeUnavailable" tone="warning" status data-testid="setup-code-unavailable">
-        {{ t('setup.codeUnavailable', { login: login.trim() }) }}
+        {{ t('setup.codeUnavailable', { dataRoot: DATA_ROOT }) }}
+        <code class="prks-mono" data-testid="setup-reset-command">{{ resetCommand }}</code>
       </PrksInlineMessage>
       <PrksState
         v-if="step === 'opening'"
