@@ -2513,6 +2513,7 @@ export interface MessageParams {
   'shell.setupTitle': never
   'shell.signOut.failed': never
   'shell.signOut.label': never
+  'shell.skipContent': never
   'shell.split.cannotSplit': never
   'shell.split.openInSplit': never
   'shell.split.paneLimit': never
