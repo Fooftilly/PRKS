@@ -1,0 +1,62 @@
+import { createApp, nextTick } from 'vue'
+import { afterEach, expect, it, vi } from 'vitest'
+import { keyboardFrame } from './notes-viewport'
+import WorkResearchNotes from './WorkResearchNotes.vue'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+it('distinguishes a resized layout from browser chrome and a change of orientation', () => {
+  const start = { height: 840, width: 390 }
+  expect(keyboardFrame(start, { ...start, height: 760 }, null)).toBeNull()
+  expect(keyboardFrame(start, { height: 390, width: 840 }, null)).toBeNull()
+  expect(keyboardFrame(start, { ...start, height: 460 }, null)).toEqual({ height: 460, top: 0 })
+})
+
+it('fits the focused notes to the visible area and releases the viewport on dismissal and unmount', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('matchMedia', () => ({ matches: true }))
+  const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0, scale: 1 })
+  vi.stubGlobal('visualViewport', viewport)
+  const release = vi.spyOn(viewport, 'removeEventListener')
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createApp(WorkResearchNotes, { initialText: 'Shore notes', editorRegionId: 'notes' })
+  app.mount(host)
+  const input = host.querySelector('textarea')!
+  const pane = host.querySelector('.work-notes-pane')!
+  const update = async () => {
+    viewport.dispatchEvent(new Event('resize'))
+    vi.advanceTimersByTime(32)
+    await nextTick()
+  }
+  try {
+    input.focus()
+    input.value = 'Local draft'
+    viewport.height -= 320
+    viewport.offsetTop = 32
+    await update()
+    expect(pane.hasAttribute('data-notes-keyboard')).toBe(true)
+    expect(pane.getAttribute('style')).toContain('--notes-top: 32px')
+    viewport.scale = 2
+    await update()
+    expect(pane.hasAttribute('data-notes-keyboard')).toBe(false)
+    viewport.scale = 1
+    await update()
+    host.querySelector<HTMLButtonElement>('.work-notes-dismiss')!.click()
+    await nextTick()
+    expect(pane.hasAttribute('data-notes-keyboard')).toBe(false)
+    expect(host.querySelector('textarea')).toBe(input)
+    expect(input.value).toBe('Local draft')
+    expect(release).toHaveBeenCalledWith('resize', expect.any(Function))
+    input.focus()
+    await update()
+    release.mockClear()
+  } finally {
+    app.unmount()
+    host.remove()
+  }
+  expect(release).toHaveBeenCalledWith('scroll', expect.any(Function))
+})

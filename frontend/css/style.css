@@ -13886,6 +13886,52 @@ a.prks-project-link__title:focus-visible {
     }
 }
 
+/* Tiles isolate their children, so raise the active tile above the ribbon too. */
+.prks-tile:has(.work-notes-pane[data-notes-keyboard]) {
+    position: relative;
+    z-index: var(--z-overlay);
+}
+
+/* Fit the active editor above the keyboard while keeping the PDF mounted. */
+.document-view--work .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane[data-notes-keyboard] {
+    position: fixed;
+    inset: var(--notes-top) 0 auto;
+    z-index: var(--z-overlay);
+    width: auto;
+    height: var(--notes-height);
+    max-height: none;
+    min-height: 0;
+    border: 0;
+}
+
+.work-workspace .work-notes-pane[data-notes-keyboard] .work-notes-dismiss {
+    grid-column: 3;
+}
+
+/* The saved badge refers to PDF annotations. Keep warnings visible, but
+ * avoid showing a saved badge alongside an unfinished note. */
+.document-view--work .work-notes-pane[data-notes-keyboard] .work-annotation-sync-status--saved,
+.document-view--work .work-notes-pane[data-notes-keyboard] .editor-statusbar {
+    display: none;
+}
+
+@media (any-pointer: coarse) {
+    .document-view--work .work-notes-editor-wrap .CodeMirror { font-size: max(1rem, 16px); }
+}
+
+.document-view--work .work-notes-pane[data-notes-keyboard] .work-notes-editor-wrap .editor-toolbar:not(.fullscreen) {
+    order: 1;
+    display: flex;
+    flex-wrap: nowrap;
+    border-top: 1px solid var(--border);
+    border-bottom: 0;
+    scrollbar-width: none;
+}
+
+.document-view--work .work-notes-pane[data-notes-keyboard] .editor-toolbar:not(.fullscreen) button {
+    flex: 0 0 44px;
+}
+
 /* CodeMirror wiki [[…]] autocomplete (addon appends to body; raise above EasyMDE fullscreen) */
 .CodeMirror-hints {
     z-index: 10050;
