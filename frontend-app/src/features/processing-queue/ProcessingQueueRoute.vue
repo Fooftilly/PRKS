@@ -9,6 +9,7 @@ import type { MergeOpener } from '../work-merge/model'
 import CitationImport from './CitationImport.vue'
 import ProcessingQueueCard from './ProcessingQueueCard.vue'
 
+const recentFolder = ref('')
 const props = defineProps<{
   queue: ProcessingQueue
   folders: ProcessingQueueOption[]
@@ -203,6 +204,8 @@ onMounted(() => {
           v-show="item === active"
           :item="item"
           :folders="folders"
+          :recent-folder="recentFolder"
+          @folder-picked="recentFolder = $event"
           :doc-types="docTypes"
           :selected="state.selected.has(item.id)"
           :busy="state.busy.has(item.id)"

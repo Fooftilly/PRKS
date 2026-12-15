@@ -15,6 +15,24 @@ const FOUND = {
 }
 
 describe('ProcessingQueueCard lookup', () => {
+  it('filters folders without changing the selection until a match is picked', async () => {
+    const wrapper = mount(ProcessingQueueCard, {
+      props: {
+        item: processingItemRow({ id: 'a' }),
+        folders: Array.from({ length: 8 }, (_, n) => ({ value: String(n), label: 'Folder ' + n })),
+        docTypes: [{ value: 'book', label: 'Book' }],
+        selected: false, busy: false, importing: false, error: '',
+      },
+    })
+    await wrapper.get('[data-quick-type="book"]').trigger('click')
+    await wrapper.get('[data-processing-folder-query]').setValue('FOLDER 5')
+    expect(wrapper.emitted('folderPicked')).toBeUndefined()
+    await wrapper.get('.processing-folder-matches button').trigger('click')
+    expect(wrapper.emitted('folderPicked')).toEqual([['5']])
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({ doc_type: 'book', target_folder_id: '5' })
+  })
+
   it('copies only the fields the card shows into the draft, and Save draft sends them', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(FOUND), {
       status: 200, headers: { 'Content-Type': 'application/json' },
