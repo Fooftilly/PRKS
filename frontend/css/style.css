@@ -10353,7 +10353,6 @@ textarea[data-prks-autosize="1"] {
 .prks-work-merge__summary { margin: 0; padding-left: 1.2em; font-size: var(--text-md); }
 .prks-work-merge__decision { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-xs); }
 .prks-work-merge__decision legend { margin-bottom: var(--space-xs); font-weight: 600; font-size: var(--text-sm); }
-.prks-work-merge__option { display: grid; grid-template-columns: auto 1fr; column-gap: var(--space-sm); align-items: baseline; font-size: var(--text-md); }
 .prks-work-merge__detail { grid-column: 2; color: var(--text-secondary); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .prks-work-merge .result-item[data-work-id] { display: flex; flex-direction: column; gap: 2px; }
 .prks-work-merge__pair { display: grid; grid-template-columns: auto 1fr; gap: var(--space-xs) var(--space-sm); margin: 0; }
@@ -10376,12 +10375,28 @@ textarea[data-prks-autosize="1"] {
     margin-top: var(--space-xs);
 }
 .prks-work-merge__option {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--space-sm);
+    align-items: center;
+    font-size: var(--text-md);
     min-width: 0;
     overflow-wrap: anywhere;
     padding: var(--space-sm);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     cursor: pointer;
+}
+/* The control shares its grid row with the label. Supporting text stays below it. */
+.prks-work-merge__option > input:is([type="radio"], [type="checkbox"]) {
+    margin: 0;
+    width: 1rem;
+    height: 1rem;
+    accent-color: var(--accent);
+}
+.prks-work-merge__option:has(:focus-visible) {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 1px;
 }
 .prks-work-merge__option:has(:checked) {
     background: var(--surface-inset);
