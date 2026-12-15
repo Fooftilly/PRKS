@@ -27,6 +27,7 @@ const props = defineProps<{
   overlayRevision: number
 }>()
 
+const emit = defineEmits<{ retry: []; clear: [] }>()
 const intents = inject(folderLibraryIntentsKey)
 const collectionEl = ref<HTMLElement | null>(null)
 
@@ -85,17 +86,29 @@ defineExpose({ releaseThumbs: () => release() })
       ref="collectionEl"
       :class="collectionClass"
     >
-      <PrksInlineMessage v-if="unavailable">{{ t('folders.recent.unavailable') }}</PrksInlineMessage>
-      <template v-else-if="!waitingFirstFetch">
+      <div v-if="unavailable || waitingFirstFetch" class="added-feedback">
+        <PrksInlineMessage status>{{ loading ? t('common.status.loading') : t('folders.recent.unavailable') }}</PrksInlineMessage>
+        <PrksButton
+          v-if="unavailable"
+          icon="rotate-ccw"
+          data-prks-role="added-retry"
+          :disabled="loading"
+          @click="emit('retry')"
+        >{{ t('common.action.retry') }}</PrksButton>
+      </div>
+      <template v-else>
         <PrksWorkCard
           v-for="work in filtered"
           :key="String(work.id ?? '')"
           :work="work"
           :options="workCardThumbOptions(offlineCached, cardContext(work))"
         />
-        <PrksInlineMessage v-if="!filtered.length && filterQuery.trim()">
-          {{ t('folders.recent.noMatch') }}
-        </PrksInlineMessage>
+        <div v-if="!filtered.length && filterQuery.trim()" class="added-feedback">
+          <PrksInlineMessage status>{{ t('folders.recent.noMatch') }}</PrksInlineMessage>
+          <PrksButton icon="x" data-prks-role="added-clear" @click="emit('clear')">
+            {{ t('common.clearSearch') }}
+          </PrksButton>
+        </div>
         <div v-else-if="!filtered.length" class="prks-folder-tree__empty-state">
           <PrksInlineMessage>{{ t('folders.recent.empty') }}</PrksInlineMessage>
           <p class="prks-folder-tree__empty-hint">
@@ -113,3 +126,18 @@ defineExpose({ releaseThumbs: () => release() })
     </div>
   </div>
 </template>
+
+<style scoped>
+.added-feedback {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  gap: var(--space-sm);
+  min-height: 5rem;
+  padding-block: var(--space-sm);
+}
+.added-feedback .prks-inline-message { margin: 0; }
+.added-feedback .prks-btn { min-height: 44px; }
+</style>
