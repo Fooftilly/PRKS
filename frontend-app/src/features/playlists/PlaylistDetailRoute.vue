@@ -12,7 +12,7 @@ import PrksIconButton from '../../components/PrksIconButton.vue'
 import { nameFilterKey as videoSearchKey } from '../name-filter'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
-import { playlistTitleText, videoChoiceSubtitle, workTitleText } from './format'
+import { playlistTitleText, playlistVideoSubtitle, workTitleText } from './format'
 import { playlistIntentsKey, type PlaylistSaveResult, type PlaylistVideoChoice } from './intents'
 import { usePlaylistPendingAction } from './pending-action'
 import type { PlaylistDetailProjection } from './projection'
@@ -74,7 +74,7 @@ const matchingChoices = computed(() => {
 
 const filteredChoices = computed(() => matchingChoices.value.map(choice => ({
   ...choice,
-  subtitle: videoChoiceSubtitle(choice.channel, choice.publishedDate),
+  subtitle: playlistVideoSubtitle(choice.channel, choice.publishedDate),
 })))
 
 function alertMessage(message: string, title: string): void {

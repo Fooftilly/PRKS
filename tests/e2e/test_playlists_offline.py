@@ -255,7 +255,11 @@ class PlaylistsOfflineTests(unittest.TestCase):
         self.assertIn(PLAYLIST_A_TITLE, body)
         self.assertIn(PLAYLIST_A_DESCRIPTION, body)
         self.assertIn(PLAYLIST_CHANNEL, body)
-        self.assertIn('04/03/2021', body)
+        expected_date = page.evaluate(
+            "() => new Intl.DateTimeFormat(window.prksI18n.formattingLocale, { dateStyle: 'medium' })"
+            ".format(new Date(2021, 2, 4, 12))"
+        )
+        self.assertIn(f'{PLAYLIST_CHANNEL} · {expected_date}', body)
         titles = page.evaluate(
             """() => [...document.querySelectorAll('.prks-playlist-item__title')].map(e => e.textContent.trim())"""
         )
