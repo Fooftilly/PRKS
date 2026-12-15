@@ -269,6 +269,7 @@
     function trapKeydown(e) {
         const el = root.document && root.document.getElementById(POPOVER_ID);
         if (!el || el.hidden) return;
+        if (e.key === 'Escape' && e.isComposing) return;
         if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
