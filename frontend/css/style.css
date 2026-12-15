@@ -262,6 +262,27 @@ body {
     overflow: hidden;
 }
 
+/* First Tab bypasses the shell without reserving toolbar space. */
+#prks-skip-content {
+    position: fixed;
+    z-index: var(--z-overlay);
+    top: calc(env(safe-area-inset-top, 0px) + var(--space-sm));
+    inset-inline-start: var(--space-sm);
+    max-width: calc(100% - 2 * var(--space-sm));
+    min-height: 44px;
+    white-space: normal;
+}
+
+#prks-skip-content:not(:focus) {
+    clip-path: inset(50%);
+    pointer-events: none;
+}
+
+.prks-tab-root[tabindex="-1"]:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+}
+
 #app-container {
     display: flex;
     width: 100%;
