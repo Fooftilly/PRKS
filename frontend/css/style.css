@@ -14328,7 +14328,7 @@ a.prks-project-link__title:focus-visible {
 }
 
 /* Tiles isolate their children, so raise the active tile above the ribbon too. */
-.prks-tile:has(.work-notes-pane[data-notes-keyboard]) {
+.prks-tile:has(.work-notes-pane[data-notes-keyboard], .work-notes-pane .CodeMirror-fullscreen) {
     position: relative;
     z-index: var(--z-overlay);
 }
@@ -14360,7 +14360,38 @@ a.prks-project-link__title:focus-visible {
     .document-view--work .work-notes-editor-wrap .CodeMirror { font-size: max(1rem, 16px); }
 }
 
-.document-view--work .work-notes-pane[data-notes-keyboard] .work-notes-editor-wrap .editor-toolbar:not(.fullscreen) {
+/* EasyMDE normally pins fullscreen controls and both columns to the
+ * layout viewport. Keep them inside the smaller writing area instead. */
+.work-notes-pane[data-notes-keyboard] .EasyMDEContainer:has(.CodeMirror-fullscreen) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.work-notes-pane[data-notes-keyboard] .EasyMDEContainer:has(.editor-preview-active-side) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.work-notes-pane[data-notes-keyboard] .EasyMDEContainer :is(.CodeMirror-fullscreen, .editor-preview-active-side) {
+    position: relative !important;
+    inset: auto;
+    width: auto !important;
+    min-width: 0;
+}
+
+.work-notes-pane[data-notes-keyboard] .editor-toolbar .separator,
+.work-notes-pane[data-notes-keyboard] .editor-toolbar.fullscreen::before,
+.work-notes-pane[data-notes-keyboard] .editor-toolbar.fullscreen::after {
+    display: none;
+}
+
+.document-view--work .work-notes-pane[data-notes-keyboard] .work-notes-editor-wrap .editor-toolbar {
+    position: static;
+    height: auto;
+    padding: 0;
+    overflow-x: auto;
+    grid-column: 1 / -1;
+    grid-row: 2;
     order: 1;
     display: flex;
     flex-wrap: nowrap;
@@ -14369,8 +14400,9 @@ a.prks-project-link__title:focus-visible {
     scrollbar-width: none;
 }
 
-.document-view--work .work-notes-pane[data-notes-keyboard] .editor-toolbar:not(.fullscreen) button {
+.document-view--work .work-notes-pane[data-notes-keyboard] .editor-toolbar button {
     flex: 0 0 44px;
+    height: 44px;
 }
 
 /* CodeMirror wiki [[…]] autocomplete (addon appends to body; raise above EasyMDE fullscreen) */

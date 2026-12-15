@@ -52,6 +52,25 @@ it('fits the focused notes to the visible area and releases the viewport on dism
     expect(input.value).toBe('Local draft')
     expect(release).toHaveBeenCalledWith('resize', expect.any(Function))
     input.focus()
+    vi.stubGlobal('innerWidth', 844)
+    vi.stubGlobal('innerHeight', 200)
+    viewport.height = 200
+    await update()
+    expect(pane.hasAttribute('data-notes-keyboard')).toBe(false)
+    vi.stubGlobal('innerHeight', 390)
+    viewport.height = 390
+    await update()
+    vi.stubGlobal('innerHeight', 200)
+    viewport.height = 200
+    await update()
+    expect(pane.hasAttribute('data-notes-keyboard')).toBe(true)
+    const collapse = host.querySelector<HTMLButtonElement>('[data-prks-role="work-notes-collapse-btn"]')!
+    collapse.focus()
+    collapse.click()
+    await nextTick()
+    expect(document.activeElement).toBe(collapse)
+    expect(pane.hasAttribute('data-notes-keyboard')).toBe(false)
+    input.focus()
     await update()
     release.mockClear()
   } finally {

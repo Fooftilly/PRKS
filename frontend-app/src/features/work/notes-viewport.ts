@@ -43,7 +43,10 @@ export function useNotesViewport(pane: Ref<HTMLElement | null>) {
       return
     }
     const layout = measure()
-    if (layout.width !== start.width) start = layout
+    // A rotation can arrive with the keyboard already open. Learn the full
+    // layout height on dismissal even when the editor never loses focus.
+    if (Math.abs((window.visualViewport?.scale ?? 1) - 1) <= 0.02 &&
+        (layout.width !== start.width || layout.height > start.height)) start = layout
     const next = keyboardFrame(start, layout, window.visualViewport)
     if (next?.height !== frame.value?.height || next?.top !== frame.value?.top) frame.value = next
   }
@@ -64,7 +67,8 @@ export function useNotesViewport(pane: Ref<HTMLElement | null>) {
 
   function dismiss() {
     const active = document.activeElement
-    if (active instanceof HTMLElement && pane.value?.contains(active)) active.blur()
+    if (active instanceof HTMLElement && pane.value?.contains(active) &&
+        active.matches('textarea, [contenteditable="true"]')) active.blur()
     stop()
   }
 
