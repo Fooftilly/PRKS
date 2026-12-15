@@ -806,7 +806,7 @@ function renderFolderAttachControlsHtml(work, ownerCtx) {
         : '<span class="meta-row">' + prksWorkFolderEsc(prksI18n.t('folders.attach.none')) + '</span>';
     const currentLineExpanded = current
         ? prksTHtml('folders.attach.nowIn', {
-              link: `<a href="#/folders/${encodeURIComponent(current)}" class="route-sidebar__link">${prksWorkFolderEsc(
+              link: `<a id="prks-work-folder-path" href="#/folders/${encodeURIComponent(current)}" class="route-sidebar__link">${prksWorkFolderEsc(
                   currentTitle || current
               )}</a>`,
           })
@@ -939,9 +939,15 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
         }
     };
 
+    const currentPath = document.getElementById('prks-work-folder-path');
     let folderRows = await fetchFolders();
     if (typeof prksApplyOwnedWorkEntity === 'function' && !prksApplyOwnedWorkEntity(ctx, wid)) return;
     if (!Array.isArray(folderRows)) folderRows = [];
+    if (currentPath && folderStill()) {
+        const byId = new Map(folderRows.map((folder) => [folder.id, folder]));
+        const path = prksFolderPathLabel(work.folder_id, byId);
+        if (path) currentPath.textContent = path;
+    }
     // The catalog read can straddle a disconnect; settle again on the result.
     prksApplyWorkFolderOfflineState(ctx);
 
