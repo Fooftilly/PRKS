@@ -30,7 +30,7 @@ from pydantic import BaseModel, TypeAdapter
 
 from backend.api_contract.errors import ApiErrorEnvelope
 from backend.api_contract.operation import EPOCH_SCHEMA, JSON, Operation, Param, Reply, RequestBody, Schema
-from backend.domain.identity.secret_tokens import HOST_PREFIX, SESSION_COOKIE
+from backend.domain.identity.secret_tokens import HOST_PREFIX, SESSION_COOKIE, SIGN_IN_COOKIE
 from backend.web.routing import REQUEST_KEY_HEADER, Outcome, compile_pattern
 
 CONTRACT_VERSION = "0.2.0"
@@ -39,6 +39,8 @@ REF = "#/components/schemas/{model}"
 EPOCH_HEADER = "PRKS-Library-Epoch"
 SESSION_SCHEME = "session"
 HTTPS_SESSION_SCHEME = "httpsSession"
+SIGN_IN_SCHEME = "signIn"
+HTTPS_SIGN_IN_SCHEME = "httpsSignIn"
 
 # The answers every route of a kind can send: components.responses.
 _SHARED: dict[str, str] = {
@@ -192,8 +194,10 @@ def _request_key_params(route: Any) -> list[Param]:
 
 
 def _security(route: Any, contract: Operation) -> list[dict[str, list[str]]]:
-    if not _is_api(route) or contract.session == "none":  # the health probes, sign-in and setup
+    if not _is_api(route) or contract.session == "none":  # the health probes, the password step and setup
         return []
+    if contract.session == "sign_in":
+        return [{SIGN_IN_SCHEME: []}, {HTTPS_SIGN_IN_SCHEME: []}]
     either = [{SESSION_SCHEME: []}, {HTTPS_SESSION_SCHEME: []}]
     return [*either, {}] if contract.session == "optional" else either
 
@@ -299,6 +303,17 @@ def build_document(routes: Iterable[Any], admission: Iterable[Any] = ()) -> dict
                     "description": "The session cookie POST /api/login/passkey or /api/login/recovery sets under "
                                    "HTTPS. "
                                    "An HTTPS server refuses the unprefixed name.",
+                },
+                SIGN_IN_SCHEME: {
+                    "type": "apiKey", "in": "cookie", "name": SIGN_IN_COOKIE,
+                    "description": "The waiting sign-in cookie POST /api/login sets over plain HTTP on loopback "
+                                   "after the password. Five minutes, one use; not a session.",
+                },
+                HTTPS_SIGN_IN_SCHEME: {
+                    "type": "apiKey", "in": "cookie", "name": HOST_PREFIX + SIGN_IN_COOKIE,
+                    "description": "The waiting sign-in cookie POST /api/login sets under HTTPS after the "
+                                   "password. Five minutes, one use; not a session. An HTTPS server refuses the "
+                                   "unprefixed name.",
                 },
             },
             "responses": {

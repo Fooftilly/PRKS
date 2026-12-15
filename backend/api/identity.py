@@ -111,7 +111,7 @@ IDENTITY_ROUTES = (
          403: _ORIGIN,
          404: error("The server acts as its owner without sign-in (loopback-owner mode)."),
          503: _SIGN_IN_UNAVAILABLE},
-        request=body(PasskeySignInRequest), session="none")),
+        request=body(PasskeySignInRequest), session="sign_in")),
     route("POST", "/api/login/recovery", _answered_by_admission, outcome=Outcome.UNPROTECTED, contract=Operation(
         "loginRecoveryCode", "Finish a sign-in with a recovery code instead of a passkey", _TAG,
         {200: ok(SignedIn, "Signed in, and the code is used up; recovery_codes_left says how many remain.",
@@ -123,7 +123,7 @@ IDENTITY_ROUTES = (
          403: _ORIGIN,
          404: error("The server acts as its owner without sign-in (loopback-owner mode)."),
          503: _SIGN_IN_UNAVAILABLE},
-        request=body(RecoverySignInRequest), session="none")),
+        request=body(RecoverySignInRequest), session="sign_in")),
     route("POST", "/api/account/setup/passkey", _answered_by_admission, outcome=Outcome.IDEMPOTENT,
           contract=Operation(
         "setupPasskeyOptions", "Start registering the first passkey with a one-time setup code", _TAG,

@@ -4498,7 +4498,14 @@
             }
           }
         },
-        "security": []
+        "security": [
+          {
+            "signIn": []
+          },
+          {
+            "httpsSignIn": []
+          }
+        ]
       }
     },
     "/api/login/recovery": {
@@ -4603,7 +4610,14 @@
             }
           }
         },
-        "security": []
+        "security": [
+          {
+            "signIn": []
+          },
+          {
+            "httpsSignIn": []
+          }
+        ]
       }
     },
     "/api/logout": {
@@ -33483,6 +33497,18 @@
         "in": "cookie",
         "name": "__Host-prks_session",
         "description": "The session cookie POST /api/login/passkey or /api/login/recovery sets under HTTPS. An HTTPS server refuses the unprefixed name."
+      },
+      "signIn": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "prks_sign_in",
+        "description": "The waiting sign-in cookie POST /api/login sets over plain HTTP on loopback after the password. Five minutes, one use; not a session."
+      },
+      "httpsSignIn": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-prks_sign_in",
+        "description": "The waiting sign-in cookie POST /api/login sets under HTTPS after the password. Five minutes, one use; not a session. An HTTPS server refuses the unprefixed name."
       }
     },
     "responses": {
