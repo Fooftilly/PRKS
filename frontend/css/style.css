@@ -12097,6 +12097,30 @@ textarea[data-prks-autosize="1"] {
     z-index: 1;
 }
 
+/* Preserve the PDF viewport and editor instance while the user writes. */
+.document-view--work .work-workspace--notes-collapsed .work-notes-focus,
+.document-view--work .work-workspace:has(.work-notes-focus[data-writing="true"]) .work-split-handle {
+    display: none;
+}
+.document-view--work .work-workspace:has(.work-notes-focus[data-writing="true"]) .work-pdf-pane {
+    visibility: hidden;
+}
+.document-view--work .work-workspace:not(.work-workspace--notes-collapsed):has(.work-notes-focus[data-writing="true"]) .work-notes-pane {
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    width: auto;
+    height: auto;
+    max-height: none;
+}
+.document-view--work .work-workspace:has(.work-notes-focus[data-writing="true"]) {
+    position: relative;
+}
+.document-view--work .work-notes-focus[data-writing="true"] {
+    color: var(--accent);
+    background: var(--surface-inset);
+}
+
 /* Collapsed: keep splitter visible and draggable; notes column stays same width, header-only height. */
 .document-view--work:has(.work-workspace--side) .work-workspace--notes-collapsed .work-split-handle {
     display: flex !important;

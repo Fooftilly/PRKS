@@ -3138,11 +3138,13 @@ export interface MessageParams {
   'work.surface.noFile': never
   'work.surface.noPdf': never
   'work.surface.notFound': never
+  'work.surface.notesOnly': never
   'work.surface.openLink': never
   'work.surface.reminders': never
   'work.surface.remindersPlaceholder': never
   'work.surface.researchNotes': never
   'work.surface.resize': never
+  'work.surface.restorePdf': never
   'work.surface.untitled': never
   'work.surface.videoPlayer': never
   'workMerge.blocked': never

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { computed, onMounted, ref, type ShallowRef } from 'vue'
+import PrksIcon from '../../components/PrksIcon.vue'
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
 import type { RecoveryNoticeView } from '../editor-recovery/types'
 
@@ -17,10 +18,15 @@ const emit = defineEmits<{
 
 const recoveryView = computed(() => (props.recovery ? props.recovery.value : null))
 
+const hasPdf = ref(false)
+const writing = ref(false)
+const writingLabel = computed(() => writing.value ? t('work.surface.restorePdf') : t('work.surface.notesOnly'))
+// Seed once on mount. A reactive value binding would overwrite edits on layout changes.
 const field = ref<HTMLTextAreaElement | null>(null)
 const notesEditorId = computed(() => `${props.editorRegionId}-field`)
 
 onMounted(() => {
+  hasPdf.value = !!field.value?.closest('.work-workspace')?.querySelector('[data-prks-role="pdf-viewer"]')
   if (field.value) field.value.value = props.initialText
 })
 </script>
@@ -33,6 +39,19 @@ onMounted(() => {
       </h3>
       <div class="work-notes-pane-header-actions">
         <button
+          v-if="hasPdf"
+          type="button"
+          class="work-notes-toggle-btn work-notes-focus"
+          data-prks-role="work-notes-focus"
+          :aria-label="writingLabel"
+          :title="writingLabel"
+          :data-writing="writing"
+          @click="writing = !writing"
+        >
+          <PrksIcon :name="writing ? 'minimize-2' : 'maximize-2'" size="nav" />
+        </button>
+        <button
+          @click="writing = false"
           type="button"
           class="work-notes-toggle-btn"
           data-prks-role="work-notes-collapse-btn"
@@ -62,7 +81,6 @@ onMounted(() => {
         ref="field"
         :id="notesEditorId"
         data-prks-role="research-notes-editor"
-        :value="initialText"
       ></textarea>
     </div>
   </div>
