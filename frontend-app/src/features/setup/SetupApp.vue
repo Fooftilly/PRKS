@@ -90,7 +90,8 @@ const heading = ref<HTMLElement | null>(null)
 const stepNumber = computed(() => (step.value === 'token' ? 1 : step.value === 'account' ? 2 : 3))
 const shownDisplayName = computed(() => displayName.value.trim() || login.value.trim())
 const resetCommand = computed(
-  () => `python prks_app.py admin reset-passkeys ${shellArgument(login.value.trim())} --root ${DATA_ROOT}`,
+  // `--` keeps a login that starts with "-" from reading as an option.
+  () => `python prks_app.py admin reset-passkeys --root ${DATA_ROOT} -- ${shellArgument(login.value.trim())}`,
 )
 const shownLibraryName = computed(() => libraryName.value.trim() || DEFAULT_LIBRARY_NAME)
 

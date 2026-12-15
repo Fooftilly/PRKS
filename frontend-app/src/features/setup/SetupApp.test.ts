@@ -123,20 +123,23 @@ describe('SetupApp', () => {
     wrapper.unmount()
   })
 
-  it('stays on the page and names the operator command when no code could be issued', async () => {
+  it.each([
+    ["Alice O'Neil", "'Alice O'\\''Neil'"],
+    ['-alice', '-alice'],
+  ])('stays on the page and names the operator command for %s when no code could be issued', async (owner, argument) => {
     answer = {
       status: 200,
       body: { state: 'ready', created: true, setup_code: null, setup_code_unavailable: true },
     }
     const { wrapper, opened } = await mounted()
-    await fillToReview(wrapper, "Alice O'Neil")
+    await fillToReview(wrapper, owner)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(opened.count).toBe(0)
     expect(window.sessionStorage.getItem('prks-setup-code')).toBeNull()
-    // One shell argument, whatever the login holds.
+    // One shell argument after `--`, whatever the login holds.
     expect(wrapper.get('[data-testid="setup-reset-command"]').text()).toBe(
-      "python prks_app.py admin reset-passkeys 'Alice O'\\''Neil' --root DATA_ROOT",
+      `python prks_app.py admin reset-passkeys --root DATA_ROOT -- ${argument}`,
     )
     expect(wrapper.get('[data-testid="setup-code-unavailable"]').text()).toContain('DATA_ROOT is PRKS')
     await wrapper.get('button').trigger('click')
