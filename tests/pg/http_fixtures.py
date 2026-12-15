@@ -289,8 +289,8 @@ class HttpAuthTestCase(IdentityTestCase):
         options = first.body["passkey"]
         ids = [entry["id"] for entry in options["allowCredentials"]]
         origin = kwargs.get("origin", _SENTINEL)
-        credential = self.authenticator_for(ids).get(
-            options, origin=self.origin if origin in (_SENTINEL, None) else origin, **(answer or {}))
+        answer = {"origin": self.origin if origin in (_SENTINEL, None) else origin, **(answer or {})}
+        credential = self.authenticator_for(ids).get(options, **answer)
         kwargs.pop("body", None)
         return self.call("POST", "/api/login/passkey", body={"credential": credential},
                          cookies={**(cookies or {}), **self.sign_in_cookie(first)}, **kwargs)
