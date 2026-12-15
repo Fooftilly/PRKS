@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { bundledCatalogs } from '../../i18n/catalog'
@@ -10,6 +11,7 @@ const original = window.prksI18n
 const mounted: VueWrapper[] = []
 
 beforeEach(() => {
+  window.sessionStorage.removeItem('prks-people-library-filter')
   window.localStorage.clear()
   const runtime = createI18nRuntime({
     catalogs: { en: bundledCatalogs().en!, de: { common: { role: { author: 'Verfasser' } } } },
@@ -47,4 +49,27 @@ it('filters by the role label the list shows and by the stored role', async () =
     await input.setValue(text)
     expect(wrapper.findAll('.prks-people-list__row').map((row) => row.text())).toEqual([expect.stringContaining('Lovelace')])
   }
+})
+
+it('puts the person ahead of aliases and biography mentions and shows the matching passage', async () => {
+  const ada = projection.people[0]!
+  const bob = projection.people[1]!
+  const people = [
+    { ...bob, about: 'Early research. '.repeat(30) + 'Worked with Ada Lovelace on <b>notes</b>.' },
+    { ...bob, id: 'P-3', aliases: 'Ada Lovelace' },
+    { ...ada, id: 'P-4', lastName: 'Lovelace-Bell' },
+    ada,
+  ]
+  const wrapper = mount(PeopleIndexRoute, { props: { projection: { ...projection, people } } })
+  mounted.push(wrapper)
+  const ids = () => wrapper.findAll('[data-person-id]').map(el => el.attributes('data-person-id'))
+  await wrapper.get('input').setValue('  ADA LOVELACE  ')
+  expect(ids()).toEqual(['P-1', 'P-4', 'P-3', 'P-2'])
+  const bio = wrapper.get('[data-person-id="P-2"]')
+  expect(bio.text()).toContain('Worked with Ada Lovelace on <b>notes</b>.')
+  expect(bio.find('b').exists()).toBe(false)
+  expect(bio.find('.person-card-about').exists()).toBe(false)
+  await wrapper.get('input').setValue('')
+  expect(ids()).toEqual(['P-2', 'P-3', 'P-4', 'P-1'])
+  expect(wrapper.text()).not.toContain('Worked with')
 })
