@@ -131,6 +131,8 @@
     "resize": "Resize between document and research notes",
     "researchNotes": "Research Notes",
     "collapse": "Collapse research notes editor",
+    "notesOnly": "Show notes only",
+    "restorePdf": "Show PDF with notes",
     "collapseTitle": "Collapse notes",
     "reminders": "Reminders",
     "aboutReminders": "About reminders",

@@ -482,6 +482,29 @@ describe('work research notes session', () => {
     expect((main.root.querySelector('[data-prks-role="research-notes-editor"]') as HTMLTextAreaElement).value).toBe('Again')
   })
 
+  it('switches between writing and split view without replacing the draft', async () => {
+    const ctx = mount('main')
+    ctx.setEntity('work', { id: 'work-a' })
+    ctx.root.innerHTML = `
+      <div class="work-workspace" data-work-id="work-a">
+        <div data-prks-role="pdf-viewer"></div>
+        <div data-prks-role="work-research-notes-anchor"></div>
+      </div>`
+    expect(presentWorkResearchNotes(ctx, { id: 'work-a' }, 'Draft')).toBe(true)
+    await nextTick()
+    const editor = ctx.root.querySelector<HTMLTextAreaElement>('[data-prks-role="research-notes-editor"]')!
+    const focus = ctx.root.querySelector<HTMLButtonElement>('[data-prks-role="work-notes-focus"]')!
+    editor.value = 'Updated draft'
+    focus.click()
+    await nextTick()
+    expect(focus.dataset.writing).toBe('true')
+    ctx.root.querySelector<HTMLButtonElement>('[data-prks-role="work-notes-collapse-btn"]')!.click()
+    await nextTick()
+    expect(focus.dataset.writing).toBe('false')
+    expect(ctx.root.querySelector('[data-prks-role="research-notes-editor"]')).toBe(editor)
+    expect(editor.value).toBe('Updated draft')
+  })
+
   it('mounts one Research Notes pane and keeps the unsaved text', async () => {
     const ctx = mount('main')
     ctx.setEntity('work', { id: 'work-a' })
