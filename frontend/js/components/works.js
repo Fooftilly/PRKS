@@ -1349,7 +1349,11 @@ const PRKS_EASYMDE_TOOLBAR_ICONS = {
 // delegate activation to the original buttons, including their mutation locks.
 function prksNotesToolbarTabStop(toolbar, preferred) {
     const buttons = Array.from(toolbar.querySelectorAll('button'));
-    const available = buttons.filter((button) => !button.disabled);
+    // EasyMDE blocks pointer events in Preview. Mirror that state for keyboard
+    // users without overwriting the editor's independent write restrictions.
+    const preview = toolbar.classList.contains('disabled-for-preview');
+    for (const button of buttons) button.inert = preview && !button.classList.contains('no-disable');
+    const available = buttons.filter((button) => !button.disabled && !button.inert);
     const current = available.includes(preferred) ? preferred : available.find((button) => button.tabIndex === 0) || available[0];
     for (const button of buttons) button.tabIndex = button === current ? 0 : -1;
 }
@@ -1364,7 +1368,7 @@ function prksBindNotesToolbar(toolbar) {
         if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.defaultPrevented) return;
         const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
         if (!keys.includes(event.key)) return;
-        const buttons = Array.from(toolbar.querySelectorAll('button')).filter((button) => !button.disabled && button.getClientRects().length);
+        const buttons = Array.from(toolbar.querySelectorAll('button')).filter((button) => !button.disabled && !button.inert && button.getClientRects().length);
         const index = buttons.indexOf(event.target);
         if (index < 0) return;
         event.preventDefault();
@@ -1381,6 +1385,9 @@ function prksBindNotesToolbar(toolbar) {
         prksNotesToolbarTabStop(toolbar, buttons[next]);
         buttons[next].focus();
     });
+    const observer = new MutationObserver(() => prksNotesToolbarTabStop(toolbar));
+    observer.observe(toolbar, { attributes: true, attributeFilter: ['class'] });
+    return observer;
 }
 
 function prksPaintEasyMDEToolbarIcons(toolbar) {
@@ -1571,6 +1578,7 @@ function initEasyMDE(ctx, work, ticket) {
         get drafting() { return this.saveView().drafting; },
         get saveError() { return this.saveView().error; },
         destroy: function () {
+            workNotes.toolbarObserver?.disconnect();
             try {
                 const cm = easyMDE.codemirror;
                 const handler = easyMDE.__notesChangeHandler;
@@ -1641,7 +1649,7 @@ function initEasyMDE(ctx, work, ticket) {
     prksAttachWikiLinkAutocomplete(easyMDE.codemirror, ctx);
     const toolbarHost = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap .editor-toolbar') : null;
     prksPaintEasyMDEToolbarIcons(toolbarHost);
-    prksBindNotesToolbar(toolbarHost);
+    workNotes.toolbarObserver = prksBindNotesToolbar(toolbarHost);
 
     const wrap = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap') : null;
     if (wrap) {
