@@ -14,7 +14,9 @@
   "searchTags": "Search tags…",
   "filterTargets": "Filter tags to merge into",
   "noMatch": "No other tags match. Try another search.",
-  "mergeConfirm": "{{source}} will become an alias of {{target}}. Existing links and searches will still work.",
+  "mergeAlias": "Becomes an alias",
+  "mergeKeep": "Tag to keep",
+  "mergeConfirm": "Existing links and searches will still work.",
   "mergingBusy": "Merging…",
   "merge": "Merge",
   "deleteConfirm": {

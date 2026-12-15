@@ -2889,8 +2889,10 @@ export interface MessageParams {
   'tags.folders': { count: number }
   'tags.frequent': never
   'tags.merge': never
-  'tags.mergeConfirm': { source: string | number; target: string | number }
+  'tags.mergeAlias': never
+  'tags.mergeConfirm': never
   'tags.mergeInto': never
+  'tags.mergeKeep': never
   'tags.mergeNamed': { name: string | number }
   'tags.mergeTarget': never
   'tags.mergeTitle': never
