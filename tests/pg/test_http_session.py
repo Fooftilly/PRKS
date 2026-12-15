@@ -40,7 +40,7 @@ class SessionFlowTests(HttpAuthTestCase):
         session = self.assert_cookie(res, "prks_session", "/")
         device = self.assert_cookie(res, "prks_login_device", "/")
         self.assertEqual(int(device["max-age"]), 365 * 24 * 3600)
-        self.assertEqual(int(session["max-age"]), 30 * 24 * 3600)
+        self.assertEqual(int(session["max-age"]), 24 * 3600)
         self.assertEqual(res.header("Cache-Control"), ["no-store"])
         body = res.body
         self.assertTrue(body["signed_in"])
@@ -75,13 +75,13 @@ class SessionFlowTests(HttpAuthTestCase):
     def test_renewal_moves_the_expiry_and_never_sets_the_cookie(self) -> None:
         cookies = self.session_cookie()
         self.run_sql(
-            "UPDATE prks.sessions SET last_used_at = now() - interval '2 days', "
-            "expires_at = now() + interval '1 day'"
+            "UPDATE prks.sessions SET last_used_at = now() - interval '30 minutes', "
+            "expires_at = now() + interval '30 minutes'"
         )
         res = self.call("GET", "/api/session", cookies=cookies)
         self.assertEqual(res.status, 200)
         left = self.run_sql("SELECT expires_at - now() AS left FROM prks.sessions")[0]["left"]
-        self.assertGreater(left, timedelta(days=6, hours=23))
+        self.assertGreater(left, timedelta(minutes=59))
         self.assertNotIn("prks_session", res.cookies)  # a late answer cannot put back an ended token
 
     def test_each_login_rotates_the_device_token(self) -> None:

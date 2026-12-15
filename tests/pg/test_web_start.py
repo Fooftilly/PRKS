@@ -67,9 +67,9 @@ class SettingsTests(unittest.TestCase):
                 self.assertIn("PRKS_AUTH=session", str(caught.exception))
 
     def test_session_mode(self) -> None:
-        got = settings({"PRKS_AUTH": "session", "PRKS_SESSION_IDLE_DAYS": "7"}, testing=False, host=ALL_INTERFACES, tls=True)
+        got = settings({"PRKS_AUTH": "session", "PRKS_SESSION_IDLE_MINUTES": "30"}, testing=False, host=ALL_INTERFACES, tls=True)
         self.assertEqual(got.mode, AuthMode.SESSION)
-        self.assertEqual(got.lifetime, SessionLifetime(idle=timedelta(days=7), maximum=timedelta(days=30)))
+        self.assertEqual(got.lifetime, SessionLifetime(idle=timedelta(minutes=30), maximum=timedelta(hours=24)))
         self.assertFalse(got.secure_cookies)
 
     def test_unknown_mode_is_refused(self) -> None:
@@ -129,7 +129,7 @@ class SettingsTests(unittest.TestCase):
         with self.assertRaises(LimiterConfigError):
             settings({"PRKS_AUTH": "session", "PRKS_TRUSTED_PROXIES": "proxy.lan"})
         with self.assertRaises(SessionConfigError):
-            settings({"PRKS_AUTH": "session", "PRKS_SESSION_IDLE_DAYS": "0"})
+            settings({"PRKS_AUTH": "session", "PRKS_SESSION_IDLE_MINUTES": "0"})
 
 
 class WebStartTestCase(RootPairingTestCase):

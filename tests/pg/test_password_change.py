@@ -17,7 +17,7 @@ from tests.pg.identity_fixtures import PASSWORD, IdentityTestCase
 
 NEW = "a brand new passphrase for this account"
 IDLE_SOON = "UPDATE prks.sessions SET expires_at = clock_timestamp() + interval '1 second' WHERE id = %s"
-MAXIMUM_SOON = ("UPDATE prks.sessions SET created_at = clock_timestamp() - interval '30 days' + interval '1 second'"
+MAXIMUM_SOON = ("UPDATE prks.sessions SET created_at = clock_timestamp() - interval '24 hours' + interval '1 second'"
                 " WHERE id = %s")
 PATH = "/api/account/password"
 
@@ -202,7 +202,7 @@ class PasswordChangeDomainTests(IdentityTestCase):
                 "SELECT 1 FROM pg_locks WHERE NOT granted"
                 " AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())")))
             self.wait_until("the session to end", lambda: bool(self.run_sql(
-                "SELECT 1 FROM prks.sessions WHERE id = %s AND least(expires_at, created_at + interval '30 days')"
+                "SELECT 1 FROM prks.sessions WHERE id = %s AND least(expires_at, created_at + interval '24 hours')"
                 " < clock_timestamp()", (session.session_id,))))
             blocker.execute("ROLLBACK")  # released without changing the row
             thread.join(30)
@@ -215,7 +215,7 @@ class PasswordChangeDomainTests(IdentityTestCase):
         self.assertEqual(self.stored_hash(), before)
         self.assertEqual(self.run_sql(
             "SELECT count(*) AS n FROM prks.sessions WHERE revoked_at IS NULL"
-            " AND least(expires_at, created_at + interval '30 days') > clock_timestamp()")[0]["n"], 0)
+            " AND least(expires_at, created_at + interval '24 hours') > clock_timestamp()")[0]["n"], 0)
 
     def test_a_session_that_goes_idle_during_the_lock_wait_changes_nothing(self) -> None:
         self.change_through_expiry(IDLE_SOON)

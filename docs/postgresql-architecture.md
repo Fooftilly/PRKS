@@ -1425,8 +1425,8 @@ authenticated owner of a `ready` instance (§11.4).
 - Sessions: 256-bit random token in an `HttpOnly`, `SameSite=Strict`,
   `Path=/` cookie; `__Host-` prefix and `Secure` whenever the request is
   HTTPS. The database stores only the SHA-256 of the token. Sliding idle
-  expiry (default 7 days) under a maximum lifetime from sign-in (default 30
-  days); both configurable up to 30 days. The cookie is set once, at
+  expiry (default 1 hour) under a maximum lifetime from sign-in (default 24
+  hours), the NIST SP 800-63B-4 AAL2 values; both configurable down only. The cookie is set once, at
   sign-in, to the maximum lifetime; renewal never sets it. A user lists
   their live sessions and ends one or all others after the current password
   (`/api/account/sessions`). Explicit sign-out and

@@ -261,8 +261,8 @@ A parameter change therefore requires, before it ships:
 | `PRKS_LOGIN_ADDRESS_LIMIT` | `20` | 1 to 10000 |
 | `PRKS_LOGIN_DEVICE_LIMIT` | `5` | 1 to 10000 |
 | `PRKS_TRUSTED_PROXIES` | empty | addresses or CIDR networks, comma- or space-separated |
-| `PRKS_SESSION_IDLE_DAYS` | `7` | 1 to 30, at most `PRKS_SESSION_MAX_DAYS` |
-| `PRKS_SESSION_MAX_DAYS` | `30` | 1 to 30 |
+| `PRKS_SESSION_IDLE_MINUTES` | `60` | 1 to 60 |
+| `PRKS_SESSION_MAX_HOURS` | `24` | 1 to 24 |
 
 An unusable value is refused when the settings are read, never replaced by a
 default.
@@ -350,8 +350,8 @@ authorization stay on in every shape.
 
 A session ends at the first of:
 
-- `PRKS_SESSION_IDLE_DAYS` (default 7) without use;
-- `PRKS_SESSION_MAX_DAYS` (default 30) after sign-in, however often it is
+- `PRKS_SESSION_IDLE_MINUTES` (default 60) without use;
+- `PRKS_SESSION_MAX_HOURS` (default 24) after sign-in, however often it is
   used. Renewal never moves the expiry past this point. A lower value also
   ends older sessions at once;
 - sign-out, a password change or reset, or `prks admin end-sessions`;
@@ -369,13 +369,11 @@ setup), with `Max-Age` equal to the maximum lifetime. Renewal moves only the ser
 cookie again, so a late answer from an earlier request cannot put back a
 token that a password change or sign-out ended.
 
-The limits follow NIST SP 800-63B-4. PRKS signs in with a password only,
-which is authentication assurance level 1 (AAL1). At AAL1, reauthentication
-SHOULD happen at least once every 30 days, and there is no idle limit. So 30 days
-is the upper bound of both settings. The 7-day idle default ends a session
-on a lost, shared or forgotten browser after a week without use. A
-deployment MAY shorten both. When MFA arrives (#1782), AAL2 limits (24 hours
-overall, 1 hour idle) MUST be reviewed.
+The limits follow NIST SP 800-63B-4. Every account signs in with a password
+and a passkey, which is authentication assurance level 2 (AAL2). At AAL2,
+reauthentication SHOULD happen at least once every 24 hours, and after at
+most 1 hour without use. So these values are the defaults and also the
+upper bounds of the settings. A deployment MAY shorten both.
 
 ### Concurrent sessions
 

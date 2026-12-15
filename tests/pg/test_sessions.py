@@ -40,21 +40,21 @@ class SecretTokenTests(unittest.TestCase):
 
 
 class LifetimeSettingTests(unittest.TestCase):
-    def test_idle_and_maximum_days(self) -> None:
+    def test_idle_minutes_and_maximum_hours_stay_within_aal2(self) -> None:
         self.assertEqual(
             sessions.lifetime_from_env({}),
-            sessions.SessionLifetime(idle=timedelta(days=7), maximum=timedelta(days=30)),
+            sessions.SessionLifetime(idle=timedelta(hours=1), maximum=timedelta(hours=24)),
         )
-        got = sessions.lifetime_from_env({"PRKS_SESSION_IDLE_DAYS": "2", "PRKS_SESSION_MAX_DAYS": "3"})
-        self.assertEqual(got, sessions.SessionLifetime(idle=timedelta(days=2), maximum=timedelta(days=3)))
-        for name in ("PRKS_SESSION_IDLE_DAYS", "PRKS_SESSION_MAX_DAYS"):
-            for text in ("0", "31", "1.5", "week"):
+        got = sessions.lifetime_from_env({"PRKS_SESSION_IDLE_MINUTES": "15", "PRKS_SESSION_MAX_HOURS": "8"})
+        self.assertEqual(got, sessions.SessionLifetime(idle=timedelta(minutes=15), maximum=timedelta(hours=8)))
+        for name, longer in (("PRKS_SESSION_IDLE_MINUTES", "61"), ("PRKS_SESSION_MAX_HOURS", "25")):
+            for text in ("0", longer, "1.5", "week"):
                 with self.subTest(name=name, text=text), self.assertRaises(SessionConfigError):
                     sessions.lifetime_from_env({name: text})
 
     def test_idle_must_not_outlast_the_maximum(self) -> None:
-        with self.assertRaisesRegex(SessionConfigError, "PRKS_SESSION_IDLE_DAYS must not be longer"):
-            sessions.lifetime_from_env({"PRKS_SESSION_IDLE_DAYS": "8", "PRKS_SESSION_MAX_DAYS": "7"})
+        with self.assertRaisesRegex(SessionConfigError, "PRKS_SESSION_IDLE_MINUTES must not be longer"):
+            sessions.SessionLifetime(idle=timedelta(hours=2), maximum=timedelta(hours=1))
 
 
 class SessionTests(IdentityTestCase):
@@ -113,7 +113,7 @@ class SessionTests(IdentityTestCase):
 
     def test_create_and_resolve(self) -> None:
         created = self.new()
-        self.assertEqual(self.row(created)["idle"], timedelta(days=7))
+        self.assertEqual(self.row(created)["idle"], timedelta(hours=1))
         resolved = sessions.resolve_session(self.db, created.token.reveal())
         assert resolved is not None
         self.assertEqual(
@@ -140,7 +140,7 @@ class SessionTests(IdentityTestCase):
                 )
                 self.assertIsNotNone(sessions.resolve_session(self.db, created.token.reveal()))
                 renewed = self.row(created)
-                self.assertEqual(renewed["expires_at"] - renewed["last_used_at"], timedelta(days=7))
+                self.assertEqual(renewed["expires_at"] - renewed["last_used_at"], timedelta(hours=1))
                 self.assertIsNotNone(sessions.resolve_session(self.db, created.token.reveal()))
                 self.assertEqual(self.row(created), renewed)
 
@@ -150,8 +150,8 @@ class SessionTests(IdentityTestCase):
         sessions.resolve_session(self.db, created.token.reveal())
         self.assertEqual(self.row(created), before)  # used within a minute: no write
         self.run_sql(
-            "UPDATE prks.sessions SET last_used_at = now() - interval '2 days', "
-            "expires_at = now() + interval '1 hour' WHERE id = %s",
+            "UPDATE prks.sessions SET last_used_at = now() - interval '30 minutes', "
+            "expires_at = now() + interval '30 minutes' WHERE id = %s",
             (created.session_id,),
         )
         renewed = sessions.resolve_session(self.db, created.token.reveal())
@@ -162,12 +162,12 @@ class SessionTests(IdentityTestCase):
         remaining = self.run_sql(
             "SELECT expires_at - now() AS left FROM prks.sessions WHERE id = %s", (created.session_id,)
         )[0]["left"]
-        self.assertGreater(remaining, timedelta(days=6, hours=23))
+        self.assertGreater(remaining, timedelta(minutes=59))
 
     def test_a_configured_idle_period_is_used(self) -> None:
-        lifetime = sessions.SessionLifetime(idle=timedelta(days=2), maximum=timedelta(days=3))
+        lifetime = sessions.SessionLifetime(idle=timedelta(minutes=30), maximum=timedelta(hours=2))
         created = self.new(lifetime)
-        self.assertEqual(self.row(created)["idle"], timedelta(days=2))
+        self.assertEqual(self.row(created)["idle"], timedelta(minutes=30))
         self.run_sql(
             "UPDATE prks.sessions SET last_used_at = now() - interval '2 minutes' WHERE id = %s",
             (created.session_id,),
@@ -176,7 +176,7 @@ class SessionTests(IdentityTestCase):
         left = self.run_sql(
             "SELECT expires_at - now() AS left FROM prks.sessions WHERE id = %s", (created.session_id,)
         )[0]["left"]
-        self.assertLessEqual(left, timedelta(days=2))
+        self.assertLessEqual(left, timedelta(minutes=30))
 
     def test_expired_sessions_are_refused_and_not_renewed(self) -> None:
         created = self.new()
@@ -279,14 +279,14 @@ class SessionTests(IdentityTestCase):
     def test_renewal_never_passes_the_maximum_lifetime(self) -> None:
         created = self.new()
         self.run_sql(
-            "UPDATE prks.sessions SET created_at = now() - interval '29 days', "
+            "UPDATE prks.sessions SET created_at = now() - interval '23 hours 30 minutes', "
             "last_used_at = now() - interval '2 minutes' WHERE id = %s",
             (created.session_id,),
         )
         renewed = sessions.resolve_session(self.db, created.token.reveal())
         assert renewed is not None
         row = self.run_sql(
-            "SELECT expires_at, created_at + interval '30 days' AS cap FROM prks.sessions WHERE id = %s",
+            "SELECT expires_at, created_at + interval '24 hours' AS cap FROM prks.sessions WHERE id = %s",
             (created.session_id,),
         )[0]
         self.assertEqual(row["expires_at"], row["cap"])
@@ -295,7 +295,7 @@ class SessionTests(IdentityTestCase):
     def test_a_session_past_the_maximum_is_refused_even_when_used(self) -> None:
         created = self.new()
         self.run_sql(
-            "UPDATE prks.sessions SET created_at = now() - interval '30 days 1 second' WHERE id = %s",
+            "UPDATE prks.sessions SET created_at = now() - interval '24 hours 1 second' WHERE id = %s",
             (created.session_id,),
         )
         self.assertIsNone(sessions.resolve_session(self.db, created.token.reveal()))
@@ -303,24 +303,24 @@ class SessionTests(IdentityTestCase):
     def test_a_lower_maximum_ends_older_sessions_at_once(self) -> None:
         created = self.new()
         self.run_sql(
-            "UPDATE prks.sessions SET created_at = now() - interval '3 days' WHERE id = %s",
+            "UPDATE prks.sessions SET created_at = now() - interval '3 hours' WHERE id = %s",
             (created.session_id,),
         )
-        shorter = sessions.SessionLifetime(idle=timedelta(days=1), maximum=timedelta(days=2))
+        shorter = sessions.SessionLifetime(idle=timedelta(hours=1), maximum=timedelta(hours=2))
         self.assertIsNone(sessions.resolve_session(self.db, created.token.reveal(), lifetime=shorter))
         self.assertIsNone(sessions.resolve_session(self.db, created.token.reveal()), "a higher maximum revived it")
 
     def test_a_shorter_idle_limit_ends_a_session_made_under_a_longer_one(self) -> None:
-        shorter = sessions.SessionLifetime(idle=timedelta(days=1), maximum=timedelta(days=30))
+        shorter = sessions.SessionLifetime(idle=timedelta(minutes=30), maximum=timedelta(hours=24))
         sessions.apply_lifetime(self.db, shorter)
         created = self.new()  # by a process that still has the longer idle limit
         self.run_sql(
-            "UPDATE prks.sessions SET last_used_at = now() - interval '2 days' WHERE id = %s",
+            "UPDATE prks.sessions SET last_used_at = now() - interval '45 minutes' WHERE id = %s",
             (created.session_id,),
         )
         self.assertIsNone(sessions.resolve_session(self.db, created.token.reveal(), lifetime=shorter))
         stored = self.run_sql(
-            "SELECT expires_at <= last_used_at + interval '1 day' AS capped FROM prks.sessions WHERE id = %s",
+            "SELECT expires_at <= last_used_at + interval '30 minutes' AS capped FROM prks.sessions WHERE id = %s",
             (created.session_id,),
         )[0]["capped"]
         self.assertTrue(stored)
@@ -328,30 +328,30 @@ class SessionTests(IdentityTestCase):
 
     def test_a_start_stores_the_configured_limits_in_every_session(self) -> None:
         old, idle, fresh = self.new(), self.new(), self.new()
-        self.run_sql("UPDATE prks.sessions SET created_at = now() - interval '3 days' WHERE id = %s",
+        self.run_sql("UPDATE prks.sessions SET created_at = now() - interval '3 hours' WHERE id = %s",
                      (old.session_id,))
-        self.run_sql("UPDATE prks.sessions SET last_used_at = now() - interval '2 days' WHERE id = %s",
+        self.run_sql("UPDATE prks.sessions SET last_used_at = now() - interval '45 minutes' WHERE id = %s",
                      (idle.session_id,))
-        shorter = sessions.SessionLifetime(idle=timedelta(days=1), maximum=timedelta(days=2))
+        shorter = sessions.SessionLifetime(idle=timedelta(minutes=30), maximum=timedelta(hours=2))
         self.assertEqual(sessions.apply_lifetime(self.db, shorter), 3)
         self.assertEqual(sessions.apply_lifetime(self.db, sessions.DEFAULT_LIFETIME), 0)
         for ended in (old, idle):
             self.assertIsNone(sessions.resolve_session(self.db, ended.token.reveal()))
         resolved = sessions.resolve_session(self.db, fresh.token.reveal())
         assert resolved is not None
-        self.assertLessEqual(resolved.expires_at - datetime.now(timezone.utc), timedelta(days=1))
+        self.assertLessEqual(resolved.expires_at - datetime.now(timezone.utc), timedelta(minutes=30))
 
     def test_the_reported_expiry_honours_a_lower_maximum(self) -> None:
         created = self.new()
         self.run_sql(
-            "UPDATE prks.sessions SET created_at = now() - interval '1 day' WHERE id = %s",
+            "UPDATE prks.sessions SET created_at = now() - interval '100 minutes' WHERE id = %s",
             (created.session_id,),
         )
-        shorter = sessions.SessionLifetime(idle=timedelta(days=1), maximum=timedelta(days=2))
+        shorter = sessions.SessionLifetime(idle=timedelta(hours=1), maximum=timedelta(hours=2))
         resolved = sessions.resolve_session(self.db, created.token.reveal(), lifetime=shorter)
         assert resolved is not None
         cap = self.run_sql(
-            "SELECT created_at + interval '2 days' AS cap FROM prks.sessions WHERE id = %s",
+            "SELECT created_at + interval '2 hours' AS cap FROM prks.sessions WHERE id = %s",
             (created.session_id,),
         )[0]["cap"]
         self.assertEqual(resolved.expires_at, cap)
@@ -359,14 +359,14 @@ class SessionTests(IdentityTestCase):
     def test_a_lower_maximum_is_stored_for_authorization_on_the_next_use(self) -> None:
         created = self.new()  # used just now, so no idle renewal is due
         self.run_sql(
-            "UPDATE prks.sessions SET created_at = now() - interval '1 day', "
-            "expires_at = now() + interval '7 days' WHERE id = %s",
+            "UPDATE prks.sessions SET created_at = now() - interval '90 minutes', "
+            "expires_at = now() + interval '1 hour' WHERE id = %s",
             (created.session_id,),
         )
-        shorter = sessions.SessionLifetime(idle=timedelta(days=1), maximum=timedelta(days=2))
+        shorter = sessions.SessionLifetime(idle=timedelta(hours=1), maximum=timedelta(hours=2))
         self.assertIsNotNone(sessions.resolve_session(self.db, created.token.reveal(), lifetime=shorter))
         stored = self.run_sql(
-            "SELECT expires_at <= created_at + interval '2 days' AS capped FROM prks.sessions WHERE id = %s",
+            "SELECT expires_at <= created_at + interval '2 hours' AS capped FROM prks.sessions WHERE id = %s",
             (created.session_id,),
         )[0]["capped"]
         self.assertTrue(stored)

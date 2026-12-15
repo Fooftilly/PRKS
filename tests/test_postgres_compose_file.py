@@ -115,7 +115,7 @@ class PostgresComposeFileTests(unittest.TestCase):
         offered = re.findall(r"(?m)^(PRKS_[A-Z0-9_]+)=", _read(".env.example"))
         served = [name for name in offered
                   if BY_KEY[name].scope is Scope.DEPLOYMENT and "serve" in BY_KEY[name].roles]
-        self.assertIn("PRKS_SESSION_MAX_DAYS", served)
+        self.assertIn("PRKS_SESSION_MAX_HOURS", served)
         self.assertIn("PRKS_SECURITY_LOG_RETENTION_DAYS", served)
         self.assertIn("PRKS_SECURITY_LOG_MAX_BYTES", served)
         for name in served:

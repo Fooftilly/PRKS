@@ -346,15 +346,15 @@ conditions start Remaining with their disposition (§1.3).
 
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
-| 7.1.1 | 2 | Verified | Idle (7 days) and maximum (30 days) lifetimes and their NIST SP 800-63B-4 AAL1 justification documented (`docs/login-security.md` "Session lifetime"); settings capped at 30 days. `tests/pg/test_sessions.py` | AAL2 limits MUST be reviewed with MFA (#1782) | |
+| 7.1.1 | 2 | Verified | Idle (1 hour) and maximum (24 hours) lifetimes and their NIST SP 800-63B-4 AAL2 justification documented (`docs/login-security.md` "Session lifetime"); settings capped at these values. `tests/pg/test_sessions.py` | | |
 | 7.1.2 | 2 | Verified | Concurrency policy documented: any number of sessions, one for each browser (`docs/login-security.md` "Concurrent sessions"). Listing and ending one session is 7.5.2 (#1798) | | |
 | 7.1.3 | 2 | N/A | No federation | | |
 | 7.2.1 | 1 | Verified | `sessions.resolve_session` in PostgreSQL. `tests/pg/test_sessions.py` | | |
 | 7.2.2 | 1 | Verified | Dynamic reference tokens | | |
 | 7.2.3 | 1 | Verified | 256-bit `secrets` tokens (`secret_tokens.py`) | | |
 | 7.2.4 | 1 | Verified | New token at login; earlier browser session revoked (`session._signed_in`). `tests/pg/test_http_session.py` | | |
-| 7.3.1 | 2 | Verified | Sliding idle timeout, default 7 days, 1 to 30 (`PRKS_SESSION_IDLE_DAYS`); every lookup applies the process's idle limit to the stored last use, so a session made under a longer limit ends and is not revived. `tests/pg/test_sessions.py` | | |
-| 7.3.2 | 2 | Verified | Maximum lifetime from sign-in, default 30 days (`PRKS_SESSION_MAX_DAYS`); renewal never passes it; a web start stores both limits in every live session, so a lower value ends older sessions and a later higher value does not revive them. `tests/pg/test_sessions.py`, `tests/pg/test_web_start.py` | | |
+| 7.3.1 | 2 | Verified | Sliding idle timeout, default 60 minutes, 1 to 60 (`PRKS_SESSION_IDLE_MINUTES`); every lookup applies the process's idle limit to the stored last use, so a session made under a longer limit ends and is not revived. `tests/pg/test_sessions.py` | | |
+| 7.3.2 | 2 | Verified | Maximum lifetime from sign-in, default 24 hours, 1 to 24 (`PRKS_SESSION_MAX_HOURS`); renewal never passes it; a web start stores both limits in every live session, so a lower value ends older sessions and a later higher value does not revive them. `tests/pg/test_sessions.py`, `tests/pg/test_web_start.py` | | |
 | 7.4.1 | 1 | Verified | `revoked_at` and expiry checked on every request; renewal locks and re-checks. `tests/pg/test_sessions.py` | | |
 | 7.4.2 | 1 | Verified | `members.py`: a disable revokes every session of the account and deletes its login devices and setup code; a removal deletes the membership and its sessions (and the devices when no Library is left); a demotion revokes the member's sessions in that Library; all in the transaction that shrinks access. Re-enabling revives no session. `tests/pg/test_members.py` (`RemoveAndDisableTests`, `test_a_change_waits_for_the_members_command_in_flight_and_refuses_the_next`), `tests/pg/test_http_members.py` (`assert_signed_out`: session read, write and queued sync operation answer 401 with nothing written) | | |
 | 7.4.3 | 2 | Verified | A password change or reset ends every session and login device of the user in the same transaction; the changing browser gets a new session. The first passkey is added by spending a code, which does the same; `admin reset-passkeys` ends every session and login device. `tests/pg/test_password_change.py`, `tests/pg/test_admin_reset_password.py` | Settings passkey changes (#1782 part 2) MUST do the same | |

@@ -116,7 +116,7 @@ class ValidationTests(unittest.TestCase):
                          ("(set, hidden)", "environment"))
         self.assertEqual(rows["PRKS_LOG_LEVEL"].shown, "(invalid)")
         self.assertEqual((rows["PRKS_HTTP_THREADS"].shown, rows["PRKS_HTTP_THREADS"].source), ("8", "environment"))
-        self.assertEqual(rows["PRKS_SESSION_IDLE_DAYS"].source, "default")
+        self.assertEqual(rows["PRKS_SESSION_IDLE_MINUTES"].source, "default")
         self.assertNotIn("UID", rows)  # only deployment settings
 
 
@@ -157,12 +157,12 @@ class AppTests(unittest.TestCase):
     def test_config_check_names_every_problem_of_one_parser(self) -> None:
         code, text = self.run_check({
             "PRKS_DATABASE_URL": "postgresql://u:pw@db/prks",
-            "PRKS_SESSION_IDLE_DAYS": "bad", "PRKS_TRUSTED_PROXIES": "bad",
+            "PRKS_SESSION_IDLE_MINUTES": "bad", "PRKS_TRUSTED_PROXIES": "bad",
         })
         self.assertEqual(code, 2)
         lines = [line for line in text.splitlines() if line.startswith("problem: ")]
         self.assertEqual(len(lines), 2, text)
-        self.assertTrue(any("PRKS_SESSION_IDLE_DAYS" in line for line in lines), text)
+        self.assertTrue(any("PRKS_SESSION_IDLE_MINUTES" in line for line in lines), text)
         self.assertTrue(any("PRKS_TRUSTED_PROXIES" in line for line in lines), text)
 
     def test_config_check_reports_a_malformed_public_origin(self) -> None:

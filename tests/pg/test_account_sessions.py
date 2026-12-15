@@ -42,9 +42,9 @@ class AccountSessionsTests(HttpAuthTestCase):
         ended = self.session_cookie()
         self.call("POST", "/api/logout", cookies=ended)
         idle = self.session_cookie()
-        # Past the 7-day idle limit, though a longer-idle process stored a later expiry.
-        self.run_sql("UPDATE prks.sessions SET last_used_at = now() - interval '8 days', "
-                     "expires_at = now() + interval '1 day' WHERE id = (SELECT id FROM prks.sessions "
+        # Past the 1-hour idle limit, though a longer-idle process stored a later expiry.
+        self.run_sql("UPDATE prks.sessions SET last_used_at = now() - interval '2 hours', "
+                     "expires_at = now() + interval '1 hour' WHERE id = (SELECT id FROM prks.sessions "
                      "ORDER BY created_at DESC, id DESC LIMIT 1)")
         self.user("Reader", library=self.lib, role="reader")
         self.session_cookie("Reader")
@@ -83,7 +83,7 @@ class AccountSessionsTests(HttpAuthTestCase):
         ids = [r["id"] for r in self.listed(cookies) if not r["current"]]
         self.run_sql("UPDATE prks.sessions SET expires_at = now() - interval '1 second' WHERE id = %s", (ids[0],))
         # A process with a longer idle limit stored a later expiry.
-        self.run_sql("UPDATE prks.sessions SET last_used_at = now() - interval '8 days', "
+        self.run_sql("UPDATE prks.sessions SET last_used_at = now() - interval '2 hours', "
                      "expires_at = now() + interval '1 day' WHERE id = %s", (ids[1],))
         return ids[0], ids[1]
 

@@ -42,7 +42,7 @@ export PRKS_PUBLISH_PORT="$port"
 disposable_tls "$temp/tls"
 export PRKS_TLS_DIR="$temp/tls"
 https=(--cacert "$temp/tls/cert.pem")
-export PRKS_SESSION_IDLE_DAYS=2 PRKS_SESSION_MAX_DAYS=9
+export PRKS_SESSION_IDLE_MINUTES=30 PRKS_SESSION_MAX_HOURS=9
 export PRKS_SECURITY_LOG_RETENTION_DAYS=30 PRKS_SECURITY_LOG_MAX_BYTES=268435456
 export UID
 GID="$(id -g)"
