@@ -795,6 +795,10 @@
         prksStartSignIn: startSignIn,
     };
     Object.keys(api).forEach(function (k) { root[k] = api[k]; });
+    // Settings (Vue) proves and adds passkeys with the same WebAuthn JSON codec.
+    root.prksGetPasskey = function (options) { return getPasskey(root, options); };
+    root.prksCreatePasskey = function (options) { return createPasskey(root, options); };
+    root.prksPasskeyFailure = webAuthnFailure;
 
     if (root.document && root.prksBrowserScope) {
         const doc = root.document;

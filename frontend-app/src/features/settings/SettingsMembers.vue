@@ -20,6 +20,7 @@ import {
   type MemberRole,
 } from '../../api/members'
 import { getAuthMode } from '../../api/account'
+import { stepUpFailure, withStepUp } from '../../api/passkeys'
 import { newRequestId } from '../../api/request-id'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -103,10 +104,10 @@ async function act(key: string, run: () => Promise<string | void>): Promise<void
   formError.value = ''
   status.value = ''
   try {
-    const done = await run()
+    const done = await withStepUp(run)
     if (done) status.value = done
   } catch (error) {
-    formError.value = memberErrorMessage(error)
+    formError.value = stepUpFailure(error) ?? memberErrorMessage(error)
   } finally {
     busy.value = null
     confirming.value = null

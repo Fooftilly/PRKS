@@ -8,6 +8,7 @@ import {
   backupSummaryRows,
   type BackupProgressEvent,
 } from './backup-format'
+import { ensureSteppedUp, stepUpFailure, withStepUp } from '../../api/passkeys'
 import { RESTORE_CONFIRM_WORD, restoreSession, setRestoreHandler } from './restore-session'
 
 const downloadBusy = ref(false)
@@ -51,7 +52,13 @@ function setRestoreBusy(busy: boolean): void {
   restoreSession.busy = busy
 }
 
-function startBackupDownload(token: string, filename: string | undefined): void {
+// The download link is a plain GET that cannot be sent again, so a step-up must still hold when it
+// leaves. One at the click covers a backup that takes up to four minutes; a longer one asks again.
+const STEP_UP_AT_CLICK_SECONDS = 240
+const STEP_UP_AT_LINK_SECONDS = 10
+
+async function startBackupDownload(token: string, filename: string | undefined): Promise<void> {
+  await ensureSteppedUp(STEP_UP_AT_LINK_SECONDS)
   const link = document.createElement('a')
   const query = new URLSearchParams({ token: String(token || '') })
   link.href = '/api/backups/download?' + query.toString()
@@ -83,16 +90,20 @@ async function readBackupProgress(reader: ReadableStreamDefaultReader<Uint8Array
       }
       last = event
       setBackupProgress(event)
-      if (event.phase === 'ready' && event.token) startBackupDownload(event.token, event.filename)
+      if (event.phase === 'ready' && event.token) await startBackupDownload(event.token, event.filename)
     }
   }
   if (buf.trim()) {
+    let tail: BackupProgressEvent | null = null
     try {
-      last = JSON.parse(buf.trim()) as BackupProgressEvent
-      setBackupProgress(last)
-      if (last.phase === 'ready' && last.token) startBackupDownload(last.token, last.filename)
+      tail = JSON.parse(buf.trim()) as BackupProgressEvent
     } catch {
       /* ignore trailing fragment */
+    }
+    if (tail) {
+      last = tail
+      setBackupProgress(tail)
+      if (tail.phase === 'ready' && tail.token) await startBackupDownload(tail.token, tail.filename)
     }
   }
   return last
@@ -105,6 +116,13 @@ async function downloadBackup(): Promise<void> {
     return
   }
   downloadBusy.value = true
+  try {
+    await ensureSteppedUp(STEP_UP_AT_CLICK_SECONDS)
+  } catch (error) {
+    downloadStatus.value = () => stepUpFailure(error) || t('settings.backup.phase.failed')
+    downloadBusy.value = false
+    return
+  }
   hideBackupProgress()
   setBackupProgress({ phase: 'snapshot', percent: 1 })
   downloadStatus.value = NO_TEXT
@@ -131,8 +149,9 @@ async function downloadBackup(): Promise<void> {
       downloadStatus.value = () => t('settings.backup.phase.cancelled')
       hideBackupProgress()
     } else {
+      const refused = stepUpFailure(error)
       const message = error instanceof Error ? error.message : ''
-      downloadStatus.value = () => message || t('settings.backup.phase.failed')
+      downloadStatus.value = () => refused || message || t('settings.backup.phase.failed')
     }
   } finally {
     backupAbort = null
@@ -212,14 +231,17 @@ async function submitRestore(): Promise<void> {
   setRestoreBusy(true)
   reportRestore(() => t('settings.backup.restoring'))
   try {
-    const out = await window.prksRestoreBackup(stagedToken)
+    const restore = window.prksRestoreBackup
+    const token = stagedToken
+    const out = await withStepUp(() => restore(token))
     stagedToken = ''
     const extra = Array.isArray(out.warnings) && out.warnings.length ? ` ${out.warnings.join(' ')}` : ''
     reportRestore(() => t('settings.backup.restored') + extra)
     window.location.reload()
   } catch (error) {
+    const refused = stepUpFailure(error)
     const message = error instanceof Error ? error.message : ''
-    reportRestore(() => message || t('settings.backup.restoreFailed'))
+    reportRestore(() => refused || message || t('settings.backup.restoreFailed'))
     setRestoreBusy(false)
   }
 }

@@ -1,0 +1,155 @@
+import { VueQueryPlugin } from '@tanstack/vue-query'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createPrksQueryClient } from '../../query/client'
+import { activateSettingsCategory, resetSettingsNavigationForTests, settingsOpenCount } from './navigation'
+import SettingsAccountPasskeys from './SettingsAccountPasskeys.vue'
+
+const KEY_A = { id: 'aaaa', name: 'Laptop', created_at: '2026-12-01T10:00:00+00:00', last_used_at: null }
+const KEY_B = { id: 'bbbb', name: 'Phone', created_at: '2026-12-02T10:00:00+00:00',
+  last_used_at: '2026-12-10T10:00:00+00:00' }
+const CODES = Array.from({ length: 10 }, (_, i) => `ABCD-EFGH-JKMN-PQRS-TVWX-YZ${String(i).padStart(2, '0')}`)
+
+const mounted: VueWrapper[] = []
+
+afterEach(() => {
+  for (const wrapper of mounted.splice(0)) wrapper.unmount()
+  resetSettingsNavigationForTests()
+  vi.unstubAllGlobals()
+  delete window.prksGetPasskey
+  delete window.prksCreatePasskey
+  delete window.prksPasskeyFailure
+})
+
+type Route = (init: RequestInit | undefined) => { status: number; body: unknown }
+
+function server(routes: Record<string, Route | Route[]>): ReturnType<typeof vi.fn> {
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    const key = `${init?.method ?? 'GET'} ${new URL(String(url), location.origin).pathname}`
+    const route = routes[key]
+    const next = Array.isArray(route) ? route.shift() : route
+    const { status, body } = next ? next(init) : { status: 404, body: { error: 'not_found' } }
+    return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+function sent(fetchMock: ReturnType<typeof vi.fn>): string[] {
+  return fetchMock.mock.calls.map(([url, init]) =>
+    `${(init as RequestInit | undefined)?.method ?? 'GET'} ${new URL(String(url), location.origin).pathname}`)
+}
+
+const list = (keys: unknown[], left = 10): Route => () => ({
+  status: 200, body: { passkeys: keys, recovery_codes_left: left, step_up_seconds_left: 0 },
+})
+const ok = (body: unknown): Route => () => ({ status: 200, body })
+const stepUpNeeded: Route = () => ({ status: 403, body: { error: 'step_up_required' } })
+
+async function mountPanel(): Promise<VueWrapper> {
+  activateSettingsCategory('account')
+  const wrapper = mount(SettingsAccountPasskeys, {
+    global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
+  })
+  mounted.push(wrapper)
+  await flushPromises()
+  return wrapper
+}
+
+describe('SettingsAccountPasskeys', () => {
+  it('lists the passkeys and keeps the last one from removal', async () => {
+    server({ 'GET /api/account/passkeys': list([KEY_A], 3) })
+    const wrapper = await mountPanel()
+    const rows = wrapper.findAll('#prks-account-passkeys li')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('Laptop')
+    expect(rows[0].text()).toContain('Last used never')
+    const remove = rows[0].findAll('button').find((button) => button.text() === 'Remove')
+    expect(remove?.attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('Add another passkey before you remove this one')
+    expect(wrapper.get('#prks-recovery-codes-left').text()).toContain('3 unused recovery codes left')
+  })
+
+  it('steps up with a passkey when the server asks, then removes after the in-row confirmation', async () => {
+    const getPasskey = vi.fn(async () => ({ id: 'x', rawId: 'x', type: 'public-key' }))
+    window.prksGetPasskey = getPasskey
+    const fetchMock = server({
+      'GET /api/account/passkeys': [list([KEY_A, KEY_B]), list([KEY_B])],
+      'DELETE /api/account/passkeys/aaaa': [stepUpNeeded, ok({ removed: true })],
+      'POST /api/account/step-up/options': ok({ passkey: { challenge: 'c', rpId: 'localhost' } }),
+      'POST /api/account/step-up': ok({ step_up_seconds_left: 300 }),
+    })
+    const wrapper = await mountPanel()
+    await wrapper.get('[aria-label="Remove Laptop"]').trigger('click')
+    expect(wrapper.text()).toContain('Laptop will no longer sign in.')
+    const confirm = wrapper.findAll('button').find((button) => button.text() === 'Remove' && button.classes().join(' ').includes('danger'))
+    await confirm?.trigger('click')
+    await flushPromises()
+    expect(getPasskey).toHaveBeenCalledWith({ challenge: 'c', rpId: 'localhost' })
+    expect(sent(fetchMock)).toEqual([
+      'GET /api/account/passkeys', 'DELETE /api/account/passkeys/aaaa', 'POST /api/account/step-up/options',
+      'POST /api/account/step-up', 'DELETE /api/account/passkeys/aaaa', 'GET /api/account/passkeys',
+    ])
+    expect(wrapper.text()).toContain('Laptop was removed.')
+  })
+
+  it('changes nothing when the person cancels the step-up passkey', async () => {
+    window.prksGetPasskey = vi.fn(async () => { throw new DOMException('no', 'NotAllowedError') })
+    window.prksPasskeyFailure = () => 'passkey_cancelled'
+    const fetchMock = server({
+      'GET /api/account/passkeys': list([KEY_A, KEY_B]),
+      'POST /api/account/recovery-codes': stepUpNeeded,
+      'POST /api/account/step-up/options': ok({ passkey: { challenge: 'c', rpId: 'localhost' } }),
+    })
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-recovery-codes-new').trigger('click')
+    await wrapper.get('#prks-recovery-codes-confirm').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('No passkey was used, so nothing changed.')
+    expect(sent(fetchMock)).not.toContain('POST /api/account/step-up')
+    expect(wrapper.find('#prks-account-recovery-codes').exists()).toBe(false)
+  })
+
+  it('shows new recovery codes once and forgets them when Settings reopens', async () => {
+    server({
+      'GET /api/account/passkeys': list([KEY_A]),
+      'POST /api/account/recovery-codes': ok({ recovery_codes: CODES }),
+    })
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-recovery-codes-new').trigger('click')
+    expect(wrapper.text()).toContain('Every earlier recovery code stops working.')
+    await wrapper.get('#prks-recovery-codes-confirm').trigger('click')
+    await flushPromises()
+    const shown = wrapper.get('#prks-account-recovery-codes')
+    expect(shown.attributes('translate')).toBe('no')
+    expect(shown.findAll('li').map((item) => item.text())).toEqual(CODES)
+    settingsOpenCount.value += 1
+    await flushPromises()
+    expect(wrapper.find('#prks-account-recovery-codes').exists()).toBe(false)
+  })
+
+  it('adds a passkey with the name and renames one without a step-up', async () => {
+    const created = { id: 'n', rawId: 'n', type: 'public-key' }
+    window.prksCreatePasskey = vi.fn(async () => created)
+    const fetchMock = server({
+      'GET /api/account/passkeys': list([KEY_A]),
+      'POST /api/account/passkeys/options': ok({ passkey: { challenge: 'c' } }),
+      'POST /api/account/passkeys': ok({ ...KEY_B, id: 'cccc', name: 'Security key' }),
+      'PATCH /api/account/passkeys/aaaa': ok({ ...KEY_A, name: 'Desk' }),
+    })
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-passkey-new-name').setValue('  Security key ')
+    await wrapper.get('#prks-passkey-add-form').trigger('submit')
+    await flushPromises()
+    const add = fetchMock.mock.calls.find(([url, init]) =>
+      String(url).endsWith('/api/account/passkeys') && (init as RequestInit).method === 'POST')
+    expect(JSON.parse(String((add?.[1] as RequestInit).body))).toEqual({ credential: created, name: 'Security key' })
+    expect(wrapper.text()).toContain('Security key was added.')
+    await wrapper.get('[aria-label="Rename Laptop"]').trigger('click')
+    await wrapper.get('#prks-passkey-name-aaaa').setValue('Desk')
+    await wrapper.get('#prks-passkey-name-aaaa').element.closest('form')?.dispatchEvent(new Event('submit'))
+    await flushPromises()
+    expect(sent(fetchMock)).toContain('PATCH /api/account/passkeys/aaaa')
+    expect(sent(fetchMock)).not.toContain('POST /api/account/step-up/options')
+  })
+})

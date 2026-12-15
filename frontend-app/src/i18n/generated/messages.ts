@@ -2299,6 +2299,48 @@ export interface MessageParams {
   'settings.offlineCache.summary': { items: string | number; pdfs: string | number; storage: string | number }
   'settings.offlineCache.unavailable': never
   'settings.offlineCache.unsynchronized': { conflicts: string | number; pending: string | number; syncing: string | number; total: string | number }
+  'settings.passkeys.add': never
+  'settings.passkeys.added': { name: string | number }
+  'settings.passkeys.addedAt': { time: string | number }
+  'settings.passkeys.adding': never
+  'settings.passkeys.cancel': never
+  'settings.passkeys.codesConfirm': never
+  'settings.passkeys.codesHeading': never
+  'settings.passkeys.codesLeft': { count: number }
+  'settings.passkeys.codesMade': never
+  'settings.passkeys.codesSaved': never
+  'settings.passkeys.codesShownOnce': never
+  'settings.passkeys.enterName': never
+  'settings.passkeys.expired': never
+  'settings.passkeys.failed': never
+  'settings.passkeys.gone': never
+  'settings.passkeys.heading': never
+  'settings.passkeys.hint': never
+  'settings.passkeys.lastHint': never
+  'settings.passkeys.lastPasskey': never
+  'settings.passkeys.lastUsedAt': { time: string | number }
+  'settings.passkeys.loadFailed': never
+  'settings.passkeys.loading': never
+  'settings.passkeys.makeCodes': never
+  'settings.passkeys.making': never
+  'settings.passkeys.name': never
+  'settings.passkeys.nameInvalid': never
+  'settings.passkeys.neverUsed': never
+  'settings.passkeys.newName': never
+  'settings.passkeys.newNameHelp': never
+  'settings.passkeys.none': never
+  'settings.passkeys.refused': never
+  'settings.passkeys.remove': never
+  'settings.passkeys.removeConfirm': { name: string | number }
+  'settings.passkeys.removeLabel': { name: string | number }
+  'settings.passkeys.removed': { name: string | number }
+  'settings.passkeys.removing': never
+  'settings.passkeys.rename': never
+  'settings.passkeys.renameLabel': { name: string | number }
+  'settings.passkeys.renamed': { name: string | number }
+  'settings.passkeys.save': never
+  'settings.passkeys.saving': never
+  'settings.passkeys.tooMany': never
   'settings.reading.forceMobile': never
   'settings.reading.forceMobileHint': never
   'settings.reading.notesBeside': never
@@ -2315,6 +2357,9 @@ export interface MessageParams {
   'settings.scope.installation': never
   'settings.scope.libraryWide': never
   'settings.scope.thisDevice': never
+  'settings.stepUp.cancelled': never
+  'settings.stepUp.required': never
+  'settings.stepUp.unsupported': never
   'settings.storage.checkAgain': never
   'settings.storage.configuredAs': { path: string | number }
   'settings.storage.database': never

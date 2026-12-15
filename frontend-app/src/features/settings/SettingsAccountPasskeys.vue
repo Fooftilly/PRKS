@@ -1,0 +1,257 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { formatters, t } from '../../i18n'
+import {
+  addPasskey,
+  factorErrorMessage,
+  listFactors,
+  newRecoveryCodes,
+  removePasskey,
+  renamePasskey,
+  type AccountPasskey,
+} from '../../api/passkeys'
+import PrksButton from '../../components/PrksButton.vue'
+import PrksField from '../../components/PrksField.vue'
+import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
+import { prksQueryKeys } from '../../query/keys'
+import { settingsActiveCategory, settingsOpenCount } from './navigation'
+
+/**
+ * Passkeys and recovery codes (#1782): add, rename and remove passkeys, and
+ * replace the recovery codes. Adding, removing and new codes need a step-up:
+ * the browser asks for a passkey first when the last one is older than five
+ * minutes. New codes show once and are forgotten when Settings reopens.
+ */
+const queryClient = useQueryClient()
+const list = useQuery({
+  queryKey: prksQueryKeys.account.passkeys(),
+  enabled: computed(() => settingsActiveCategory.value === 'account'),
+  staleTime: 0,
+  refetchOnWindowFocus: false,
+  retry: false,
+  queryFn: ({ signal }) => listFactors(signal),
+})
+
+const busy = ref<string | null>(null)
+const formError = ref('')
+const status = ref('')
+const newName = ref('')
+const renaming = ref<string | null>(null)
+const renameText = ref('')
+const renameError = ref('')
+const confirmingRemove = ref<string | null>(null)
+const codes = ref<string[] | null>(null)
+const confirmingCodes = ref(false)
+
+function reset(): void {
+  codes.value = null
+  confirmingCodes.value = false
+  confirmingRemove.value = null
+  renaming.value = null
+  formError.value = ''
+  status.value = ''
+}
+
+function readBefore(): boolean {
+  return list.data.value !== undefined || list.isError.value
+}
+watch(settingsActiveCategory, (now, before) => {
+  if (now === 'account' && before !== 'account' && readBefore()) void list.refetch()
+})
+watch(settingsOpenCount, () => {
+  reset()
+  if (settingsActiveCategory.value === 'account' && readBefore()) void list.refetch()
+})
+
+const passkeys = computed<AccountPasskey[]>(() => list.data.value?.passkeys ?? [])
+const onlyOne = computed(() => passkeys.value.length <= 1)
+
+function when(value: string | null): string {
+  return value ? formatters().dateTime(value) || value : t('settings.passkeys.neverUsed')
+}
+
+async function act(key: string, run: () => Promise<string>): Promise<void> {
+  if (busy.value) return
+  busy.value = key
+  formError.value = ''
+  status.value = ''
+  try {
+    status.value = await run()
+  } catch (error) {
+    formError.value = factorErrorMessage(error)
+  } finally {
+    busy.value = null
+    await queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.passkeys() })
+  }
+}
+
+function add(): void {
+  void act('add', async () => {
+    const added = await addPasskey(newName.value)
+    newName.value = ''
+    return t('settings.passkeys.added', { name: added.name })
+  })
+}
+
+function startRename(key: AccountPasskey): void {
+  renaming.value = key.id
+  renameText.value = key.name
+  renameError.value = ''
+}
+
+function saveRename(key: AccountPasskey): void {
+  const name = renameText.value.trim()
+  if (!name) {
+    renameError.value = t('settings.passkeys.enterName')
+    return
+  }
+  void act(`rename:${key.id}`, async () => {
+    const renamed = await renamePasskey(key.id, name)
+    renaming.value = null
+    return t('settings.passkeys.renamed', { name: renamed.name })
+  })
+}
+
+function remove(key: AccountPasskey): void {
+  void act(`remove:${key.id}`, async () => {
+    await removePasskey(key.id)
+    confirmingRemove.value = null
+    return t('settings.passkeys.removed', { name: key.name })
+  })
+}
+
+function replaceCodes(): void {
+  void act('codes', async () => {
+    codes.value = await newRecoveryCodes()
+    confirmingCodes.value = false
+    return t('settings.passkeys.codesMade')
+  })
+}
+</script>
+
+<template>
+  <section class="prks-settings-section" aria-labelledby="prks-settings-passkeys-heading">
+    <PrksSectionHeader id="prks-settings-passkeys-heading">{{ t('settings.passkeys.heading') }}</PrksSectionHeader>
+    <template v-if="list.isError.value">
+      <PrksInlineMessage tone="error" status>{{ t('settings.passkeys.loadFailed') }}</PrksInlineMessage>
+      <PrksButton variant="secondary" @click="list.refetch()">{{ t('settings.account.retry') }}</PrksButton>
+    </template>
+    <p v-else-if="list.isPending.value" class="prks-settings-hint" aria-live="polite">{{ t('settings.passkeys.loading') }}</p>
+    <template v-else>
+      <p class="prks-settings-hint">{{ t('settings.passkeys.hint') }}</p>
+      <ul id="prks-account-passkeys" class="prks-account-sessions">
+        <li v-for="key in passkeys" :key="key.id" class="prks-account-sessions__row" :data-passkey-id="key.id">
+          <form
+            v-if="renaming === key.id"
+            class="prks-account-sessions__facts"
+            novalidate
+            @submit.prevent="saveRename(key)"
+          >
+            <PrksField :label="t('settings.passkeys.name')" :for-id="`prks-passkey-name-${key.id}`" :error="renameError">
+              <template #default="{ labelledBy, describedBy }">
+                <input
+                  :id="`prks-passkey-name-${key.id}`"
+                  v-model="renameText"
+                  :aria-labelledby="labelledBy"
+                  :aria-describedby="describedBy"
+                  class="prks-input"
+                  maxlength="100"
+                  :aria-invalid="renameError ? 'true' : 'false'"
+                />
+              </template>
+            </PrksField>
+            <div class="prks-form-actions">
+              <PrksButton type="submit" variant="primary" :busy="busy === `rename:${key.id}`" :busy-label="t('settings.passkeys.saving')">
+                {{ t('settings.passkeys.save') }}
+              </PrksButton>
+              <PrksButton variant="ghost" @click="renaming = null">{{ t('settings.passkeys.cancel') }}</PrksButton>
+            </div>
+          </form>
+          <template v-else>
+            <div class="prks-account-sessions__facts">
+              <strong>{{ key.name }}</strong>
+              <span>{{ t('settings.passkeys.addedAt', { time: when(key.createdAt) }) }}</span>
+              <span class="prks-account-sessions__note">{{ t('settings.passkeys.lastUsedAt', { time: when(key.lastUsedAt) }) }}</span>
+            </div>
+            <div v-if="confirmingRemove === key.id" class="prks-form-actions">
+              <span>{{ t('settings.passkeys.removeConfirm', { name: key.name }) }}</span>
+              <PrksButton variant="danger" :busy="busy === `remove:${key.id}`" :busy-label="t('settings.passkeys.removing')" @click="remove(key)">
+                {{ t('settings.passkeys.remove') }}
+              </PrksButton>
+              <PrksButton variant="ghost" @click="confirmingRemove = null">{{ t('settings.passkeys.cancel') }}</PrksButton>
+            </div>
+            <div v-else class="prks-form-actions">
+              <PrksButton
+                variant="secondary"
+                :aria-label="t('settings.passkeys.renameLabel', { name: key.name })"
+                :disabled="busy !== null"
+                @click="startRename(key)"
+              >
+                {{ t('settings.passkeys.rename') }}
+              </PrksButton>
+              <PrksButton
+                variant="quiet-danger"
+                :aria-label="t('settings.passkeys.removeLabel', { name: key.name })"
+                :disabled="busy !== null || onlyOne"
+                @click="confirmingRemove = key.id"
+              >
+                {{ t('settings.passkeys.remove') }}
+              </PrksButton>
+            </div>
+          </template>
+        </li>
+      </ul>
+      <p v-if="onlyOne" class="prks-settings-hint">{{ t('settings.passkeys.lastHint') }}</p>
+      <form id="prks-passkey-add-form" novalidate @submit.prevent="add">
+        <PrksField :label="t('settings.passkeys.newName')" for-id="prks-passkey-new-name" :help="t('settings.passkeys.newNameHelp')">
+          <template #default="{ labelledBy, describedBy }">
+            <input
+              id="prks-passkey-new-name"
+              v-model="newName"
+              :aria-labelledby="labelledBy"
+              :aria-describedby="describedBy"
+              class="prks-input"
+              maxlength="100"
+            />
+          </template>
+        </PrksField>
+        <div class="prks-form-actions">
+          <PrksButton id="prks-passkey-add" type="submit" variant="secondary" :busy="busy === 'add'" :busy-label="t('settings.passkeys.adding')" :disabled="busy !== null">
+            {{ t('settings.passkeys.add') }}
+          </PrksButton>
+        </div>
+      </form>
+    </template>
+  </section>
+  <section v-if="list.data.value" class="prks-settings-section" aria-labelledby="prks-settings-recovery-heading">
+    <PrksSectionHeader id="prks-settings-recovery-heading">{{ t('settings.passkeys.codesHeading') }}</PrksSectionHeader>
+    <p id="prks-recovery-codes-left" class="prks-settings-hint">
+      {{ t('settings.passkeys.codesLeft', { count: list.data.value.recoveryCodesLeft }) }}
+    </p>
+    <template v-if="codes">
+      <p class="prks-settings-hint">{{ t('settings.passkeys.codesShownOnce') }}</p>
+      <ul id="prks-account-recovery-codes" class="prks-recovery-codes" translate="no">
+        <li v-for="code in codes" :key="code">{{ code }}</li>
+      </ul>
+      <div class="prks-form-actions">
+        <PrksButton variant="primary" @click="codes = null">{{ t('settings.passkeys.codesSaved') }}</PrksButton>
+      </div>
+    </template>
+    <div v-else-if="confirmingCodes" class="prks-form-actions">
+      <span>{{ t('settings.passkeys.codesConfirm') }}</span>
+      <PrksButton id="prks-recovery-codes-confirm" variant="danger" :busy="busy === 'codes'" :busy-label="t('settings.passkeys.making')" @click="replaceCodes">
+        {{ t('settings.passkeys.makeCodes') }}
+      </PrksButton>
+      <PrksButton variant="ghost" @click="confirmingCodes = false">{{ t('settings.passkeys.cancel') }}</PrksButton>
+    </div>
+    <div v-else class="prks-form-actions">
+      <PrksButton id="prks-recovery-codes-new" variant="secondary" :disabled="busy !== null" @click="confirmingCodes = true">
+        {{ t('settings.passkeys.makeCodes') }}
+      </PrksButton>
+    </div>
+  </section>
+  <PrksInlineMessage v-if="formError" tone="error" status>{{ formError }}</PrksInlineMessage>
+  <PrksInlineMessage v-if="status" status>{{ status }}</PrksInlineMessage>
+</template>
