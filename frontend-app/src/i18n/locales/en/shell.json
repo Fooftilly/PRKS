@@ -1,9 +1,9 @@
 {
-  "skipContent": "Skip to content",
   "newAction": "New",
   "searchAction": "Search",
   "imports": "Import PDFs or citations",
   "navigation": "Quick navigation",
+  "skipContent": "Skip to content",
   "documentTitle": "PRKS - Personal Research Knowledge System",
   "setupTitle": "Set up PRKS",
   "brand": {
