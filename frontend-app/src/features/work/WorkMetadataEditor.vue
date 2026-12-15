@@ -58,6 +58,14 @@ function errorText(field: string): string {
   return invalid(field) ? props.chrome.fieldError?.message || '' : ''
 }
 
+const publicationFields = ['location', 'edition', 'journal', 'volume', 'issue', 'pages'] as const
+const publicationError = computed(() => publicationFields.some(invalid))
+const publicationFilled = computed(() => publicationFields.filter((field) => props.draft[field]).length)
+const publicationOpen = ref(publicationError.value || publicationFilled.value > 0)
+watch([publicationError, publicationFilled], ([error, filled], [, previous]) => {
+  if (error || (filled && !previous)) publicationOpen.value = true
+})
+
 function saveDisabled(name: string): boolean {
   const spec = group(name)
   if (!spec) return true
@@ -406,40 +414,46 @@ watch(() => props.draft.doc_type, () => {
       <input id="meta-publisher" type="text" data-prks-work-field="publisher" :value="draft.publisher" @input="onInput('publisher', $event)" :disabled="fieldOff('publisher')" :title="fieldTitle('publisher')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('publisher')" @blur="onBlur('publisher')">
       </PrksField>
 
-      <PrksField
-        v-slot="{ labelledBy, describedBy }"
-        :label="t('work.meta.location')"
-        for-id="meta-location"
-        :help="t('work.meta.locationHelp')"
-      >
-      <input id="meta-location" type="text" data-prks-work-field="location" :placeholder="t('work.meta.locationPlaceholder')" autocomplete="off" :value="draft.location" @input="onInput('location', $event)" :disabled="fieldOff('location')" :title="fieldTitle('location')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('location')" @blur="onBlur('location')">
-      </PrksField>
-
-      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.edition')" for-id="meta-edition">
-      <input id="meta-edition" type="text" data-prks-work-field="edition" :placeholder="t('work.meta.editionPlaceholder')" autocomplete="off" :value="draft.edition" @input="onInput('edition', $event)" :disabled="fieldOff('edition')" :title="fieldTitle('edition')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('edition')" @blur="onBlur('edition')">
-      </PrksField>
-
-      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.journal')" for-id="meta-journal">
-      <input id="meta-journal" type="text" data-prks-work-field="journal" :value="draft.journal" @input="onInput('journal', $event)" :disabled="fieldOff('journal')" :title="fieldTitle('journal')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('journal')" @blur="onBlur('journal')">
-      </PrksField>
-
-      <div class="form-grid-2 form-grid-2--compact">
-        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.volume')" for-id="meta-volume">
-          <input id="meta-volume" type="text" data-prks-work-field="volume" :value="draft.volume" @input="onInput('volume', $event)" :disabled="fieldOff('volume')" :title="fieldTitle('volume')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('volume')" @blur="onBlur('volume')">
+      <details class="work-publication" :open="publicationOpen" @toggle="publicationOpen = ($event.target as HTMLDetailsElement).open">
+        <summary>
+          {{ t('work.meta.publication') }}
+          <span v-if="publicationFilled" class="meta-row">{{ t('common.countSet', { count: publicationFilled }) }}</span>
+        </summary>
+        <p v-if="publicationError" role="alert" class="folder-field-error">{{ chrome.fieldError?.message }}</p>
+        <PrksField
+          v-slot="{ labelledBy, describedBy }"
+          :label="t('work.meta.location')"
+          for-id="meta-location"
+          :help="t('work.meta.locationHelp')"
+        >
+        <input id="meta-location" type="text" data-prks-work-field="location" :placeholder="t('work.meta.locationPlaceholder')" autocomplete="off" :value="draft.location" @input="onInput('location', $event)" :disabled="fieldOff('location')" :title="fieldTitle('location')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('location')" @blur="onBlur('location')">
         </PrksField>
-        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.issue')" for-id="meta-issue">
-          <input id="meta-issue" type="text" data-prks-work-field="issue" :value="draft.issue" @input="onInput('issue', $event)" :disabled="fieldOff('issue')" :title="fieldTitle('issue')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('issue')" @blur="onBlur('issue')">
-        </PrksField>
-      </div>
 
-      <div class="form-grid-2 form-grid-2--compact">
+        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.edition')" for-id="meta-edition">
+        <input id="meta-edition" type="text" data-prks-work-field="edition" :placeholder="t('work.meta.editionPlaceholder')" autocomplete="off" :value="draft.edition" @input="onInput('edition', $event)" :disabled="fieldOff('edition')" :title="fieldTitle('edition')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('edition')" @blur="onBlur('edition')">
+        </PrksField>
+
+        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.journal')" for-id="meta-journal">
+        <input id="meta-journal" type="text" data-prks-work-field="journal" :value="draft.journal" @input="onInput('journal', $event)" :disabled="fieldOff('journal')" :title="fieldTitle('journal')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('journal')" @blur="onBlur('journal')">
+        </PrksField>
+
+        <div class="form-grid-2 form-grid-2--compact">
+          <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.volume')" for-id="meta-volume">
+            <input id="meta-volume" type="text" data-prks-work-field="volume" :value="draft.volume" @input="onInput('volume', $event)" :disabled="fieldOff('volume')" :title="fieldTitle('volume')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('volume')" @blur="onBlur('volume')">
+          </PrksField>
+          <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.issue')" for-id="meta-issue">
+            <input id="meta-issue" type="text" data-prks-work-field="issue" :value="draft.issue" @input="onInput('issue', $event)" :disabled="fieldOff('issue')" :title="fieldTitle('issue')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('issue')" @blur="onBlur('issue')">
+          </PrksField>
+        </div>
+
         <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.pages')" for-id="meta-pages">
           <input id="meta-pages" type="text" data-prks-work-field="pages" :value="draft.pages" @input="onInput('pages', $event)" :disabled="fieldOff('pages')" :title="fieldTitle('pages')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('pages')" @blur="onBlur('pages')">
         </PrksField>
-        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.isbn')" for-id="meta-isbn">
-          <input id="meta-isbn" type="text" data-prks-work-field="isbn" :value="draft.isbn" @input="onInput('isbn', $event)" :disabled="fieldOff('isbn')" :title="fieldTitle('isbn')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('isbn')" @blur="onBlur('isbn')">
-        </PrksField>
-      </div>
+      </details>
+
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.isbn')" for-id="meta-isbn">
+        <input id="meta-isbn" type="text" data-prks-work-field="isbn" :value="draft.isbn" @input="onInput('isbn', $event)" :disabled="fieldOff('isbn')" :title="fieldTitle('isbn')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('isbn')" @blur="onBlur('isbn')">
+      </PrksField>
       <MetadataLookup kind="isbn" :value="draft.isbn" :current="lookupCurrent" :accepts="lookupAccepts" :disabled="fieldOff('isbn')" id-prefix="meta" @apply="applyLookup" />
 
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.doi')" for-id="meta-doi">
@@ -562,3 +576,21 @@ watch(() => props.draft.doc_type, () => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.work-publication {
+  border-block: 1px solid var(--border);
+  padding-block: var(--space-xs);
+}
+.work-publication summary {
+  cursor: pointer;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  padding-block: var(--space-sm);
+  overflow-wrap: anywhere;
+}
+.work-publication[open] > * + * { margin-block-start: var(--space-sm); }
+@media (max-width: 900px), (any-pointer: coarse) {
+  .work-publication summary { min-height: 44px; padding-block: var(--space-md); }
+}
+</style>
