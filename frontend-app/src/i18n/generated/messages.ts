@@ -2241,7 +2241,7 @@ export interface MessageParams {
   'settings.members.addHeading': never
   'settings.members.addHint': never
   'settings.members.cancel': never
-  'settings.members.codeHint': { name: string | number; time: string | number }
+  'settings.members.codeHint': { action: string | number; name: string | number; time: string | number }
   'settings.members.codeLabel': never
   'settings.members.codeNotShown': { name: string | number }
   'settings.members.confirmDisable': { name: string | number }
@@ -2378,6 +2378,9 @@ export interface MessageParams {
   'setup.backupNote': never
   'setup.checking': never
   'setup.checkingFolder': never
+  'setup.codeLost': { dataRoot: string | number }
+  'setup.codeNotHandedOff': never
+  'setup.codeUnavailable': { dataRoot: string | number }
   'setup.continue': never
   'setup.displayName': never
   'setup.displayNameHelp': never
@@ -2417,9 +2420,12 @@ export interface MessageParams {
   'setup.openedTitle': never
   'setup.opening': never
   'setup.optional': never
+  'setup.ownerLoginUnconfirmed': { login: string | number }
+  'setup.ownerLoginUnknown': { logins: string | number; ownerLogin: string | number }
   'setup.password': never
   'setup.passwordAgain': never
   'setup.reload': never
+  'setup.resetCommandTesting': never
   'setup.restartChosen': never
   'setup.restartFolder': { folder: string | number }
   'setup.restartNote': never
@@ -2612,22 +2618,41 @@ export interface MessageParams {
   'signIn.codeInvalid': never
   'signIn.codeMissing': never
   'signIn.failed': never
+  'signIn.finishSetup': never
+  'signIn.finishingSetup': never
   'signIn.invalidCredentials': never
   'signIn.login': never
   'signIn.missing': never
   'signIn.newPassword': never
   'signIn.newPasswordAgain': never
+  'signIn.passkeyBusy': never
+  'signIn.passkeyCancelled': never
+  'signIn.passkeyNotCreated': never
+  'signIn.passkeyPrompt': never
+  'signIn.passkeyRefused': never
+  'signIn.passkeyRegistrationRefused': never
+  'signIn.passkeySetupRequired': never
+  'signIn.passkeyUnsupported': never
   'signIn.password': never
   'signIn.passwordSet': never
   'signIn.passwordsDiffer': never
-  'signIn.setPassword': never
-  'signIn.settingPassword': never
+  'signIn.recoveryCode': never
+  'signIn.recoveryCodesDone': never
+  'signIn.recoveryCodesHint': never
+  'signIn.recoveryCodesTitle': never
+  'signIn.recoveryInvalid': never
+  'signIn.recoveryMissing': never
+  'signIn.resetResultLost': never
+  'signIn.setupResultLost': never
+  'signIn.signInExpired': never
   'signIn.submit': never
   'signIn.throttled': never
   'signIn.throttledWait': { count: number }
   'signIn.title': never
   'signIn.unreachable': never
   'signIn.useCode': never
+  'signIn.usePasskey': never
+  'signIn.useRecoveryCode': never
   'sync.annotationNoBase': never
   'sync.copyRetry': never
   'sync.copyText': never

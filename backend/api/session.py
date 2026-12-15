@@ -7,11 +7,20 @@ either runs the route (:class:`Admitted`) or sends the :class:`Reply`.
 
 **Identity routes** (no Library epoch; they act on no Library content):
 
-- ``POST /api/login`` ``{"login", "password"}``: the PR 3/5 login service.
-  200 sets the session cookie and a rotated login-device cookie and returns
-  the session payload; 401 ``invalid_credentials`` for every refusal that
-  could tell accounts apart; 429 ``too_many_attempts`` with ``Retry-After``;
-  503 ``unavailable``.
+- ``POST /api/login`` ``{"login", "password"}``: the password step. 200
+  ``{"signed_in": false, "passkey": <request options>}`` sets the
+  ``prks_sign_in`` cookie (5 minutes, one use); 401 ``invalid_credentials``
+  for every refusal that could tell accounts apart; 403
+  ``passkey_setup_required`` for a right password on an account without a
+  passkey; 429 ``too_many_attempts`` with ``Retry-After``; 503
+  ``unavailable``.
+- ``POST /api/login/passkey`` ``{"credential"}`` or ``POST
+  /api/login/recovery`` ``{"code"}``: the second step, with the
+  ``prks_sign_in`` cookie. 200 sets the session cookie and a rotated
+  login-device cookie and returns the session payload (a recovery code adds
+  ``recovery_codes_left``); 401 ``sign_in_expired``, ``passkey_refused`` or
+  ``recovery_code_invalid``: the browser signs in again from the password.
+  Every answer clears the ``prks_sign_in`` cookie.
 - ``POST /api/logout``: revokes the presented session and clears its cookie;
   always 200 (signing out twice is not an error).
 - ``GET /api/session``: 401 ``not_authenticated``, or the session payload:
@@ -37,12 +46,19 @@ either runs the route (:class:`Admitted`) or sends the :class:`Reply`.
   that is not a live session of the user. Ending this browser's own session
   clears its cookie.
 
-- ``POST /api/account/setup`` ``{"code", "new_password"}``: needs no
-  session. The holder of a one-time setup code (:mod:`setup_codes`) chooses
-  the account's password; then they sign in. 403 ``setup_code_invalid`` for
-  a code that is unknown, used, replaced or expired, or whose account is
-  disabled; 400 ``password_refused`` with the policy ``reason`` (the code
-  still works).
+- ``POST /api/account/setup/passkey`` ``{"code", "new_password"}``: needs
+  no session. The passkey creation options for the code's account, or
+  ``null`` when the account has a passkey. The password policy runs first,
+  so no passkey is made for a password the spend refuses. 403
+  ``setup_code_invalid``; 400 ``password_refused`` with the policy ``reason``.
+- ``POST /api/account/setup`` ``{"code", "new_password", "passkey"?}``:
+  needs no session. The holder of a one-time setup code (:mod:`setup_codes`)
+  chooses the account's password. An account without a passkey must send
+  the new passkey, and the answer carries its ten recovery codes, shown
+  once. Then they sign in. 403 ``setup_code_invalid`` for a code that is
+  unknown, used, replaced or expired, or whose account is disabled; 400
+  ``password_refused`` with the policy ``reason``, ``passkey_required`` or
+  ``passkey_refused`` (the code still works).
 
 - ``GET /api/members/:id/sessions``: the Library owner lists a member's live
   sessions in this Library (``no-store``); 404 ``not_found`` for an id that
@@ -55,8 +71,8 @@ either runs the route (:class:`Admitted`) or sends the :class:`Reply`.
   ``session_not_found`` for a session of the member that is not live; 409
   ``membership_changed`` when the member kept signing in and nothing ended. A reader or editor is refused 403 before any password check.
 
-In loopback-owner mode there is no login, logout, password change, session
-list, password setup or member session list (404); every request acts as the owner.
+In loopback-owner mode there is no login, passkey, logout, password change,
+session list, password setup or member session list (404); every request acts as the owner.
 
 **Every other ``/api/`` route** needs a live session for the one Library this
 process serves (401), then ``authorize()`` for the route's capability in its
@@ -112,11 +128,12 @@ from backend.web.http import Headers
 from typing import Any, Optional, Union
 
 from backend.db.errors import DatabaseError, TransientDatabaseError
-from backend.domain.identity import credentials, sessions, setup_codes
+from backend.domain.identity import credentials, login as login_module, sessions, setup_codes
 from backend.domain.identity.authorization import AccessRefused, Capability, Refusal
 from backend.domain.identity.credentials import ChangeOutcome, EndOutcome
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
-from backend.domain.identity.login import DEVICE_TOKEN_LIFETIME, LoginOutcome, login
+from backend.domain.identity.login import DEVICE_TOKEN_LIFETIME, LoginOutcome, LoginResult, login
+from backend.domain.identity.passkeys import CEREMONY_TIMEOUT, RelyingParty, assertion_options
 from backend.domain.identity.login_limiter import ClientAddress
 from backend.domain.identity.request_context import RequestContext, parse_epoch
 from backend.domain.identity.secret_tokens import (
@@ -124,9 +141,10 @@ from backend.domain.identity.secret_tokens import (
     HOST_PREFIX,
     LOGIN_DEVICE_COOKIE,
     SESSION_COOKIE,
+    SIGN_IN_COOKIE,
 )
 from backend.domain.identity.sessions import ValidSession
-from backend.domain.identity.setup_codes import SetOutcome
+from backend.domain.identity.setup_codes import OptionsOutcome, SetOutcome
 from backend.domain.identity.web_start import AuthMode, Origin, OriginParser, WebAuth, WebAuthSettings
 from backend.runtime import security_events
 from backend.runtime.security_events import Event
@@ -134,12 +152,15 @@ from backend.runtime.security_events import Outcome as SecurityOutcome
 
 EPOCH_HEADER = "PRKS-Library-Epoch"
 LOGIN_PATH = "/api/login"
+LOGIN_PASSKEY_PATH = "/api/login/passkey"
+LOGIN_RECOVERY_PATH = "/api/login/recovery"
 LOGOUT_PATH = "/api/logout"
 SESSION_PATH = "/api/session"
 PASSWORD_PATH = "/api/account/password"
 SESSIONS_PATH = "/api/account/sessions"
 END_SESSIONS_PATH = "/api/account/sessions/end"
 SETUP_PASSWORD_PATH = "/api/account/setup"
+SETUP_PASSKEY_PATH = "/api/account/setup/passkey"
 
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _READ_METHODS = frozenset({"GET", "HEAD"})
@@ -357,6 +378,25 @@ def origin_matches(request: HttpRequest, public_origin: Optional[Origin]) -> boo
     return _normalized(origin) == _normalized(expected)
 
 
+def relying_party(request: HttpRequest, auth: WebAuth) -> RelyingParty:
+    """The WebAuthn relying party of a request: the host of the expected origin, and only that origin.
+
+    The expected origin is the one the CSRF rule uses, so a passkey answer
+    from any other origin is refused like a cross-origin mutation.
+    """
+    expected = auth.settings.public_origin
+    if expected is None:
+        hostname, port = request.request_host
+        expected = (request.scheme, hostname, port)
+    want = _normalized(expected)
+
+    def accepts(origin: str) -> bool:
+        parsed = request.parse_origin(origin)
+        return parsed is not None and _normalized(parsed) == want
+
+    return RelyingParty(expected[1], accepts)
+
+
 def _epoch_claim(request: HttpRequest) -> Optional[int]:
     values = request.all(EPOCH_HEADER)
     return parse_epoch(values[0]) if len(values) == 1 else None
@@ -513,36 +553,69 @@ def _login(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
         # with no session, device token or limiter reset.
         library_id=auth.library_id,
         limits=auth.settings.limits,
-        lifetime=auth.settings.lifetime,
         hasher=auth.hasher,
     )
     if result.outcome is LoginOutcome.THROTTLED:
         return _error(429, result.public_reason, (("Retry-After", str(result.retry_after_seconds or 1)),))
-    if result.outcome is not LoginOutcome.SUCCEEDED or result.session is None or result.device_token is None:
+    if result.outcome is not LoginOutcome.PASSKEY_REQUIRED or result.pending is None:
         return _error(result.http_status, result.public_reason)
-    return _signed_in(auth, request, result.session.token.reveal(), result.device_token.reveal())
+    pending = result.pending
+    options = assertion_options(relying_party(request, auth), challenge=pending.challenge,
+                                credential_ids=pending.credential_ids)
+    cookie_header = set_cookie(auth.settings, request, SIGN_IN_COOKIE, pending.token.reveal(),
+                               max_age=int(CEREMONY_TIMEOUT.total_seconds()))
+    return Reply(200, {"signed_in": False, "passkey": options}, (cookie_header,))
 
 
-def _signed_in(auth: WebAuth, request: HttpRequest, token: str, device_token: str) -> Reply:
-    """Answer a successful login: replace the browser's earlier session and set both cookies."""
-    headers = [_device_cookie(auth, request, device_token)]
-    try:
-        session = sessions.resolve_session(auth.db, token, lifetime=auth.settings.lifetime, library_id=auth.library_id)
-        if session is None:
-            # Signed out or removed in the meantime, or a Library this process
-            # does not serve; the browser's earlier session is left as it was.
-            sessions.revoke_session(auth.db, token)
-            return _error(401, "invalid_credentials", tuple(headers))
-        previous = _read_cookie(auth, request, SESSION_COOKIE)
-        if previous is not None and previous != token:
-            sessions.revoke_session(auth.db, previous)  # the browser's earlier session, if any
-        body, epoch = _session_payload(auth, session)
-    except AccessRefused:
-        return _error(401, "invalid_credentials", tuple(headers))
-    except DatabaseError:
-        return Reply(503, {"error": "unavailable"}, tuple(headers))
-    headers += [session_cookie(auth.settings, request, token), (EPOCH_HEADER, str(epoch))]
-    return Reply(200, {"signed_in": True, "session": body}, tuple(headers))
+def _finish_sign_in(auth: WebAuth, request: HttpRequest, *, recovery: bool) -> Union[Reply, _Answered]:
+    """The second step: a passkey answer or a recovery code. The waiting sign-in ends either way."""
+    data = request.read_json()
+    if isinstance(data, _Answered):
+        return data
+    cleared = set_cookie(auth.settings, request, SIGN_IN_COOKIE, "", max_age=0)
+    if not isinstance(data, dict):
+        return _error(400, "invalid_request", (cleared,))
+    presented = _read_cookie(auth, request, SIGN_IN_COOKIE)
+    earlier = _read_cookie(auth, request, SESSION_COOKIE)
+    if recovery:
+        code = data.get("code")
+        if not isinstance(code, str):
+            return _error(400, "invalid_request", (cleared,))
+        result = login_module.finish(auth.db, presented, recovery_code=code, library_id=auth.library_id,
+                                     lifetime=auth.settings.lifetime, earlier_session=earlier)
+    else:
+        result = login_module.finish(auth.db, presented, rp=relying_party(request, auth),
+                                     passkey_answer=data.get("credential"), library_id=auth.library_id,
+                                     lifetime=auth.settings.lifetime, earlier_session=earlier)
+    return _signed_in(auth, request, result, cleared)
+
+
+def _signed_in(auth: WebAuth, request: HttpRequest, result: LoginResult, cleared: tuple[str, str]) -> Reply:
+    """Answer the second step. A success needs no more database work: the sign-in transaction read the view."""
+    session, view = result.session, result.view
+    if result.outcome is not LoginOutcome.SUCCEEDED or session is None or result.device_token is None or view is None:
+        return _error(result.http_status, result.public_reason, (cleared,))
+    body: dict[str, Any] = {
+        "signed_in": True,
+        "session": {
+            "auth_mode": auth.mode.value,
+            "instance_id": auth.instance_id,
+            "user": {"id": session.user_id, "display_name": view.display_name},
+            "library": {
+                "id": session.library_id,
+                "name": view.library_name,
+                "role": view.role,
+                "epoch": view.epoch,
+                "content": auth.library_content,
+            },
+            "expires_at": session.expires_at.astimezone(timezone.utc).isoformat(),
+        },
+    }
+    if result.recovery_codes_left is not None:
+        body["recovery_codes_left"] = result.recovery_codes_left
+    headers = (cleared, _device_cookie(auth, request, result.device_token.reveal()),
+               session_cookie(auth.settings, request, session.token.reveal()), (EPOCH_HEADER, str(view.epoch)))
+    return Reply(200, body, headers)
 
 
 def _logout(auth: WebAuth, request: HttpRequest) -> Reply:
@@ -653,12 +726,34 @@ def _setup_password(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answer
         return data
     if not isinstance(data, dict):
         return _error(400, "invalid_request")
-    result = setup_codes.set_password(auth.db, data.get("code"), data.get("new_password"), hasher=auth.hasher)
+    result = setup_codes.set_password(
+        auth.db, data.get("code"), data.get("new_password"), rp=relying_party(request, auth),
+        passkey=data.get("passkey"), passkey_name=data.get("passkey_name"), hasher=auth.hasher,
+    )
     if result.outcome is SetOutcome.PASSWORD_REFUSED:
         return Reply(400, {"error": result.outcome.value, "reason": result.refusal})
     if result.outcome is not SetOutcome.SET:
         return _error(result.http_status, result.outcome.value)
-    return Reply(200, {"password_set": True})
+    codes = None if result.recovery_codes is None else list(result.recovery_codes)
+    return Reply(200, {"password_set": True, "recovery_codes": codes})
+
+
+def _setup_passkey(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
+    data = request.read_json()
+    if isinstance(data, _Answered):
+        return data
+    if not isinstance(data, dict):
+        return _error(400, "invalid_request")
+    result = setup_codes.passkey_options(
+        auth.db, data.get("code"), data.get("new_password"), relying_party(request, auth),
+    )
+    if result.outcome is OptionsOutcome.PASSWORD_REFUSED:
+        return Reply(400, {"error": result.outcome.value, "reason": result.refusal})
+    if result.outcome is OptionsOutcome.CODE_INVALID:
+        return _error(403, result.outcome.value)
+    if result.outcome is OptionsOutcome.UNAVAILABLE:
+        return _UNAVAILABLE
+    return Reply(200, {"passkey": result.options})
 
 
 def _owner_session(auth: WebAuth, request: HttpRequest) -> Union[Reply, ValidSession]:
@@ -756,7 +851,8 @@ def _identity_route(auth: WebAuth, request: HttpRequest) -> Optional[Outcome]:
         if method not in _READ_METHODS:
             return _error(405, "method_not_allowed", (("Allow", "GET, HEAD"),))
         return _get_session(auth, request)
-    if path not in (LOGIN_PATH, LOGOUT_PATH, PASSWORD_PATH, SESSIONS_PATH, END_SESSIONS_PATH, SETUP_PASSWORD_PATH):
+    if path not in (LOGIN_PATH, LOGIN_PASSKEY_PATH, LOGIN_RECOVERY_PATH, LOGOUT_PATH, PASSWORD_PATH,
+                    SESSIONS_PATH, END_SESSIONS_PATH, SETUP_PASSWORD_PATH, SETUP_PASSKEY_PATH):
         return None
     if auth.mode is AuthMode.LOOPBACK_OWNER:
         return _error(404, "not_found")
@@ -772,6 +868,10 @@ def _identity_route(auth: WebAuth, request: HttpRequest) -> Optional[Outcome]:
         return _end_sessions(auth, request)
     if path == SETUP_PASSWORD_PATH:
         return _setup_password(auth, request)
+    if path == SETUP_PASSKEY_PATH:
+        return _setup_passkey(auth, request)
+    if path in (LOGIN_PASSKEY_PATH, LOGIN_RECOVERY_PATH):
+        return _finish_sign_in(auth, request, recovery=path == LOGIN_RECOVERY_PATH)
     return _login(auth, request) if path == LOGIN_PATH else _logout(auth, request)
 
 
