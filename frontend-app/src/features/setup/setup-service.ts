@@ -156,6 +156,9 @@ export async function submitSetup(input: SetupInput, fetchImpl: Fetch = fetch): 
       codeUnavailable: body.setup_code_unavailable,
     }
   }
+  // PRKS never answers 502 or 504: a gateway did, whatever its body says, and
+  // setup may have committed behind it.
+  if (response.status === 502 || response.status === 504) return { ok: false, error: 'unavailable' }
   body ??= {}
   const retry = Number.parseInt(response.headers.get('Retry-After') ?? '', 10)
   return {
