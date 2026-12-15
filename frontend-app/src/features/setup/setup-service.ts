@@ -156,18 +156,19 @@ export async function submitSetup(input: SetupInput, fetchImpl: Fetch = fetch): 
       codeUnavailable: body.setup_code_unavailable,
     }
   }
-  // PRKS never answers 502 or 504: a gateway did, whatever its body says, and
-  // setup may have committed behind it.
-  if (response.status === 502 || response.status === 504) return { ok: false, error: 'unavailable' }
-  body ??= {}
   const retry = Number.parseInt(response.headers.get('Retry-After') ?? '', 10)
+  const retryAfter = Number.isFinite(retry) && retry > 0 ? retry : undefined
+  // PRKS answers this POST with no 5xx but 503 `unavailable`. Any 5xx may come
+  // from a proxy whose body means nothing here, and setup may have committed.
+  if (response.status >= 500) return { ok: false, error: 'unavailable', retryAfter }
+  body ??= {}
   return {
     ok: false,
-    error: text(body.error) ?? (response.status >= 500 ? 'unavailable' : 'refused'),
+    error: text(body.error) ?? 'refused',
     field: text(body.field),
     reason: text(body.reason),
     message: text(body.message),
-    retryAfter: Number.isFinite(retry) && retry > 0 ? retry : undefined,
+    retryAfter,
   }
 }
 
