@@ -1910,6 +1910,7 @@ export interface MessageParams {
   'publishers.title': never
   'publishers.tryAgain': never
   'publishers.viewFiles': { name: string | number }
+  'recent.browse': never
   'recent.empty': never
   'recent.lastOpened': { when: string | number }
   'recent.lastOpenedUnknown': never
