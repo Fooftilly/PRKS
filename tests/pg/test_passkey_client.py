@@ -16,8 +16,7 @@ class PasskeyClientTests(HttpAuthTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.serve(tls=True)  # __Host- cookies, as in the image checks
-        self.dir = tempfile.mkdtemp()
-        self.addCleanup(lambda: [os.unlink(os.path.join(self.dir, f)) for f in os.listdir(self.dir)])
+        self.dir = self.enterContext(tempfile.TemporaryDirectory())
         self.password_file = self.file("password", PASSWORD)
         self.state = os.path.join(self.dir, "state.json")
         self.jar = os.path.join(self.dir, "jar")
