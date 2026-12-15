@@ -34,6 +34,7 @@ from backend.domain.maintenance import backup, restore
 from backend.domain.objects import jobs as object_jobs
 from backend.jobs import queue
 from backend.jobs.handlers import HandlerRegistry
+from backend.jobs import runner
 from backend.jobs.runner import JobRun
 from tests.pg.test_backup_export import BackupTestCase
 from tests.pg.test_root_pairing import OWNER, RootPairingTestCase
@@ -112,24 +113,64 @@ class BackupJobTests(BackupTestCase):
                              "ON CONFLICT (library_id, user_id) DO UPDATE SET role = 'owner'",
                              (library, owner))
 
-    def test_a_demotion_during_the_backup_stops_its_publication(self) -> None:
-        self.create(self.put(b"%PDF read before the demotion"))
-        self.assertIsNotNone(backup_jobs.request_backup(self.db, self.actor.context))
-        run = self.claim_backup_job()
-        real = run.heartbeat
+    def test_an_originator_who_loses_ownership_during_the_backup_gets_no_archive(self) -> None:
+        self.create(self.put(b"%PDF read before the change"))
         owner = self.actor.context.user_id
-        # Another owner keeps the Library administered, so only the originator's authority changes.
+        library = self.actor.library_id
+        # Another owner who can sign in keeps the Library administered, so only the originator's authority changes.
         other = "U-" + "B" * 32
-        self.sql("INSERT INTO prks.users (id, login_name, display_name) VALUES (%s, 'other', 'Other')", (other,))
+        self.sql("INSERT INTO prks.users (id, login_name, display_name, password_hash) "
+                 "SELECT %s, 'other', 'Other', password_hash FROM prks.users WHERE id = %s", (other, owner))
         self.sql("INSERT INTO prks.library_memberships (library_id, user_id, role) VALUES (%s, %s, 'owner')",
-                 (self.actor.library_id, other))
+                 (library, other))
+        registry = HandlerRegistry()
+        registry.register(backup_jobs.BACKUP_KIND, self.lane.backup)
+        changes = {
+            "demoted": ("UPDATE prks.library_memberships SET role = 'reader' WHERE library_id = %s AND user_id = %s",
+                        (library, owner)),
+            "disabled": ("UPDATE prks.users SET disabled_at = now() WHERE id = %s", (owner,)),
+            # Last: the removal ends the actor's session with the membership.
+            "removed": ("DELETE FROM prks.library_memberships WHERE library_id = %s AND user_id = %s",
+                        (library, owner)),
+        }
+        for name, (change, params) in changes.items():
+            with self.subTest(change=name):
+                self.sql("DELETE FROM prks.backup_runs")
+                job_id = backup_jobs.request_backup(self.db, self.actor.context)
+                self.assertIsNotNone(job_id)
+                self.sql("DELETE FROM prks.jobs WHERE kind <> %s", (backup_jobs.BACKUP_KIND,))
+                job = queue.claim(self.db, "test", lease=timedelta(minutes=5))
+                assert job is not None
+                changed: list[str] = []
 
-        def demote_once(*args: Any) -> None:
-            self.sql("UPDATE prks.library_memberships SET role = 'reader' WHERE user_id = %s", (owner,))
-            real(*args)
+                def change_at_first_phase(run: JobRun) -> None:
+                    real = run.heartbeat
 
-        with mock.patch.object(run, "heartbeat", side_effect=demote_once):
-            self.assert_refused_with_no_archive(run)
+                    def beat(*args: Any) -> None:
+                        if not changed:
+                            self.sql(change, params)
+                            changed.append(name)
+                        real(*args)
+
+                    run.heartbeat = beat  # type: ignore[method-assign]
+
+                try:
+                    outcome = runner.run_job(self.db, job, registry=registry, lease=timedelta(minutes=5),
+                                             heartbeat_every=timedelta(hours=1), on_start=change_at_first_phase)
+                    self.assertEqual(changed, [name])  # the change came after the start check
+                    self.assertIs(outcome, runner.Outcome.FAILED)
+                    self.assertEqual(
+                        self.sql("SELECT state, last_error, progress FROM prks.jobs WHERE id = %s", (job_id,)),
+                        [{"state": "failed", "last_error": "BackupFailed", "progress": None}])
+                    self.assertEqual([(r["state"], r["error_code"]) for r in self.runs()],
+                                     [("failed", "originator_refused")])
+                    self.assertEqual(os.listdir(backup_jobs.archive_dir(self.storage.root)), [])
+                finally:
+                    self.sql("DELETE FROM prks.jobs")
+                    self.sql("UPDATE prks.users SET disabled_at = NULL WHERE id = %s", (owner,))
+                    self.sql("INSERT INTO prks.library_memberships (library_id, user_id, role) VALUES (%s, %s, 'owner') "
+                             "ON CONFLICT (library_id, user_id) DO UPDATE SET role = 'owner'",
+                             (library, owner))
 
     def test_a_backup_job_without_an_originator_runs_nothing(self) -> None:
         self.assertIsNotNone(backup_jobs.request_backup(self.db, self.actor.context))
