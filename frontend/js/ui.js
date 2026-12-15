@@ -784,7 +784,7 @@ function initModalCloseUi() {
 const PRKS_CLICK_ACTIONS = Object.freeze({
     'modal-close': { run: () => requestModalClose('button') },
     'open-modal': { run: (el) => openModal(el.dataset.prksActionArg) },
-    'work-details-mode': { run: (el) => window.prksSetWorkDetailsMode(el.dataset.prksActionArg) },
+    'work-details-mode': { run: (el) => window.prksSetWorkDetailsMode(el.dataset.prksActionArg, el.dataset.workFocus) },
     'person-group-edit': { run: () => window.openPersonGroupEdit() },
     'person-edit-open': { run: () => window.openPersonProfileEdit() },
     'person-edit-close': { run: () => window.closePersonProfileEdit() },
@@ -4925,7 +4925,7 @@ function prksAwaitPendingWorkMetadata() {
     return prksEnsurePendingWorkMetadata();
 }
 
-async function prksSetWorkDetailsMode(mode) {
+async function prksSetWorkDetailsMode(mode, focusTarget) {
     const ownerCtx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
     const work = ownerCtx && ownerCtx.getEntity ? ownerCtx.getEntity('work') : null;
     const next = ['view', 'metadata', 'people', 'tags'].includes(mode) ? mode : 'view';
@@ -4949,6 +4949,41 @@ async function prksSetWorkDetailsMode(mode) {
         prksEndWorkMetaSession(ownerCtx);
     }
     if (typeof updatePanelContent === 'function') updatePanelContent('details');
+    if (!focusTarget) return;
+    // Let the active panel mount its Vue controls before transferring focus.
+    requestAnimationFrame(() => {
+        if (ownerCtx.destroyed || !prksOwnerTabIsFocused(ownerCtx) || ownerCtx.ui.workDetailsMode !== next ||
+            ownerCtx.getEntity('work')?.id !== work.id) return;
+        const panel = document.getElementById('panel-content');
+        if (!panel || (document.activeElement && document.activeElement !== document.body && !panel.contains(document.activeElement))) return;
+        const target = focusTarget === 'status'
+            ? panel.querySelector('[data-prks-role="work-status-editor"] [aria-checked="true"]:enabled') ||
+                panel.querySelector('[data-prks-role="work-status-editor"]')
+            : focusTarget === 'tags' ? panel.querySelector('#work-tag-search')
+            : focusTarget === 'people' ? panel.querySelector('.work-link-person-btn')
+            : focusTarget === 'back-tags' ? panel.querySelector('[data-work-focus="tags"]')
+            : panel.querySelector('[data-work-focus="people"]');
+        if (!target) return;
+        target.scrollIntoView({ block: 'nearest' });
+        if (!target.disabled) {
+            target.focus({ preventScroll: true });
+            return;
+        }
+
+        // People and tags need their revision before accepting input. Wait
+        // on the same card and stop if the user tabs away or closes it.
+        const card = target.closest('.doc-meta-card');
+        if (!card) return;
+        card.tabIndex = -1;
+        card.focus({ preventScroll: true });
+        const ready = new MutationObserver(() => {
+            if (target.disabled) return;
+            ready.disconnect();
+            if (document.activeElement === card && prksOwnerTabIsFocused(ownerCtx)) target.focus();
+        });
+        ready.observe(target, { attributes: true, attributeFilter: ['disabled'] });
+        card.addEventListener('blur', () => ready.disconnect(), { once: true });
+    });
 }
 window.prksSetWorkDetailsMode = prksSetWorkDetailsMode;
 
@@ -5255,6 +5290,15 @@ async function prksRefreshUiAfterWorkRoleRemoved(workId, ownerCtx, coherenceToke
     }
 }
 
+function prksWorkSectionAction(mode, icon, label, focusTarget) {
+    const name = escapeHtml(label);
+    const glyph = typeof prksIcon === 'function' ? prksIcon(icon, { size: 'nav' }) : '';
+    return `<button type="button" class="prks-btn prks-btn--secondary prks-btn--compact"
+        data-prks-action="work-details-mode" data-prks-action-arg="${escapeHtml(mode)}"
+        data-work-focus="${escapeHtml(focusTarget || '')}" title="${name}" aria-label="${name}">
+        ${glyph}<span class="prks-btn__label">${name}</span></button>`;
+}
+
 function prksWorkPanelViewShellHtml(work, parts) {
     const yearRow = parts && work.year
         ? `<p class="meta-row"><strong>${escapeHtml(prksI18n.t('work.panel.year'))}</strong> ${escapeHtml(work.year)}</p>`
@@ -5276,7 +5320,7 @@ function prksWorkPanelViewShellHtml(work, parts) {
         <div class="doc-meta-card">
             <div class="card-heading-row">
                 <h3>${escapeHtml(prksI18n.t('work.panel.titleHeading'))}</h3>
-                <button type="button" data-prks-action="work-details-mode" data-prks-action-arg="metadata" class="prks-btn prks-btn--ghost prks-btn--sm inline-action-btn">${escapeHtml(prksI18n.t('work.panel.editMetadata'))}</button>
+                ${prksWorkSectionAction('metadata', 'pencil', prksI18n.t('work.panel.editMetadata'), '')}
             </div>
             <div data-prks-role="work-panel-identity">
                 <p class="card-title">${escapeHtml(work.title)}</p>
@@ -5303,7 +5347,7 @@ function prksWorkPanelViewShellHtml(work, parts) {
         <div class="doc-meta-card">
             <div class="card-heading-row card-heading-row--wrap">
                 <h3>${escapeHtml(prksI18n.t('work.panel.linkedPersons'))}</h3>
-                <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-prks-action="work-details-mode" data-prks-action-arg="people">${escapeHtml(prksI18n.t('work.panel.manageRelationships'))}</button>
+                ${prksWorkSectionAction('people', 'users', prksI18n.t('work.panel.manageRelationships'), 'people')}
             </div>
             <div class="work-linked-persons-by-role" data-prks-role="work-people-read">${buildWorkLinkedPersonsHtml(typeof prksEffectiveWorkDetailRoles === 'function' ? prksEffectiveWorkDetailRoles(work) : work, { editable: false })}</div>
             <div class="meta-row" data-prks-role="work-people-sync" aria-live="polite"></div>
@@ -5311,7 +5355,7 @@ function prksWorkPanelViewShellHtml(work, parts) {
         <div data-prks-role="work-panel-passages"></div>
         <div data-prks-role="work-panel-projects"></div>
         <div class="doc-meta-card">
-            <div class="card-heading-row card-heading-row--wrap"><h3>${escapeHtml(prksI18n.t('work.panel.tags'))}</h3><button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-prks-action="work-details-mode" data-prks-action-arg="tags">${escapeHtml(prksI18n.t('work.panel.manageTags'))}</button></div>
+            <div class="card-heading-row card-heading-row--wrap"><h3>${escapeHtml(prksI18n.t('work.panel.tags'))}</h3>${prksWorkSectionAction('tags', 'tag', prksI18n.t('work.panel.manageTags'), 'tags')}</div>
             <div id="work-tags-list" class="tag-cloud work-tags-list" data-prks-role="work-tags-read">${renderWorkTagsChips(work, { editable: false })}</div>
         </div>
         <details class="doc-meta-card work-details-advanced">
@@ -5414,12 +5458,14 @@ function renderWorkMetaTab(work, mode = 'view') {
         <div class="doc-meta-card">
             <div class="card-heading-row">
                 <h3>${escapeHtml(prksI18n.t('work.panel.titleHeading'))}</h3>
-                <button type="button" data-prks-action="work-details-mode" data-prks-action-arg="metadata" class="prks-btn prks-btn--ghost prks-btn--sm inline-action-btn">${escapeHtml(prksI18n.t('work.panel.editMetadata'))}</button>
+                ${prksWorkSectionAction('metadata', 'pencil', prksI18n.t('work.panel.editMetadata'), '')}
             </div>
             <p class="card-title">${escapeHtml(work.title)}</p>
             <div class="card-heading-row card-heading-row--wrap">
                 <span class="meta-row">${escapeHtml(prksI18n.t('work.panel.status'))}</span>
-                <span class="status-badge ${statusClass}">${statusIconHtml}${escapeHtml(statusText)}</span>
+                <button type="button" class="work-status-shortcut" data-prks-action="work-details-mode" data-prks-action-arg="metadata" data-work-focus="status" title="${escapeHtml(prksI18n.t('work.panel.editStatus'))}">
+                    <span class="status-badge ${statusClass}">${statusIconHtml}${escapeHtml(statusText)}</span>
+                </button>
             </div>
             <div class="card-heading-row card-heading-row--wrap">
                 <span class="meta-row">${escapeHtml(prksI18n.t('work.panel.docType'))}</span>
@@ -5445,20 +5491,20 @@ function renderWorkMetaTab(work, mode = 'view') {
         <div class="doc-meta-card">
             <div class="card-heading-row card-heading-row--wrap">
                 <h3>${escapeHtml(prksI18n.t('work.panel.linkedPersons'))}</h3>
-                <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-prks-action="work-details-mode" data-prks-action-arg="${managingPeople ? 'view' : 'people'}">${escapeHtml(managingPeople ? prksI18n.t('work.panel.done') : prksI18n.t('work.panel.manageRelationships'))}</button>
+                ${managingPeople ? prksWorkSectionAction('view', 'check', prksI18n.t('work.panel.done'), 'back-people') : prksWorkSectionAction('people', 'users', prksI18n.t('work.panel.manageRelationships'), 'people')}
             </div>
-            ${managingPeople ? `<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm work-link-person-btn" data-prks-action="open-modal" data-prks-action-arg="role-modal" title="${escapeHtml(prksI18n.t('work.panel.linkPersonTitle'))}">${escapeHtml(prksI18n.t('work.panel.linkPerson'))}</button>` : ''}
+            ${managingPeople ? `<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm work-link-person-btn" disabled data-prks-action="open-modal" data-prks-action-arg="role-modal" title="${escapeHtml(prksI18n.t('work.panel.linkPersonTitle'))}">${escapeHtml(prksI18n.t('work.panel.linkPerson'))}</button>` : ''}
             <div class="work-linked-persons-by-role">${buildWorkLinkedPersonsHtml(typeof prksEffectiveWorkDetailRoles === 'function' ? prksEffectiveWorkDetailRoles(work) : work, { editable: managingPeople })}</div>
             <div class="meta-row" data-prks-role="work-people-sync" aria-live="polite"></div>
         </div>
         <div class="doc-meta-card">
-            <div class="card-heading-row card-heading-row--wrap"><h3>${escapeHtml(prksI18n.t('work.panel.tags'))}</h3><button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-prks-action="work-details-mode" data-prks-action-arg="${managingTags ? 'view' : 'tags'}">${escapeHtml(managingTags ? prksI18n.t('work.panel.done') : prksI18n.t('work.panel.manageTags'))}</button></div>
+            <div class="card-heading-row card-heading-row--wrap"><h3>${escapeHtml(prksI18n.t('work.panel.tags'))}</h3>${managingTags ? prksWorkSectionAction('view', 'check', prksI18n.t('work.panel.done'), 'back-tags') : prksWorkSectionAction('tags', 'tag', prksI18n.t('work.panel.manageTags'), 'tags')}</div>
             <div id="work-tags-list" class="tag-cloud work-tags-list">${renderWorkTagsChips(work, { editable: managingTags })}</div>
             ${managingTags ? `<p class="tag-add-field__caption">${escapeHtml(prksI18n.t('common.addTag'))}</p>
             <div class="tag-add-shell combobox-container">
                 <div class="tag-add-shell__field">
                     ${typeof prksTagPlusIconHtml === 'function' ? prksTagPlusIconHtml() : '<span class="tag-add-shell__icon"></span>'}
-                    <input type="text" id="work-tag-search" class="tag-add-shell__input" placeholder="${escapeHtml(prksI18n.t('work.panel.tagSearch'))}" maxlength="120" autocomplete="off" aria-label="${escapeHtml(prksI18n.t('work.panel.tagSearchLabel'))}">
+                    <input type="text" id="work-tag-search" disabled class="tag-add-shell__input" placeholder="${escapeHtml(prksI18n.t('work.panel.tagSearch'))}" maxlength="120" autocomplete="off" aria-label="${escapeHtml(prksI18n.t('work.panel.tagSearchLabel'))}">
                 </div>
                 <div id="work-tag-search-results" class="combobox-results combobox-results--tag-panel hidden"></div>
             </div>` : ''}

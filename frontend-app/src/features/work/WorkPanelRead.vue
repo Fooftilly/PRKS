@@ -116,14 +116,21 @@ function publisherHref(value: string): string {
     <p class="card-title">{{ model.display.title }}</p>
     <div class="card-heading-row card-heading-row--wrap">
       <span class="meta-row">{{ t('work.panel.status') }}</span>
-      <span class="status-badge" :class="statusClass(model.display.status)">
-        <span
-          v-if="model.display.statusIcon"
-          class="prks-icon prks-icon--sm status-badge__icon"
-          :data-lucide="model.display.statusIcon"
-        ></span>
-        {{ statusText(model.display.status) }}
-      </span>
+      <button
+        type="button" class="work-status-shortcut"
+        data-prks-action="work-details-mode" data-prks-action-arg="metadata" data-work-focus="status"
+        :title="t('work.panel.editStatus')"
+      >
+        <span class="prks-sr-only">{{ t('work.panel.editStatus') }}</span>
+        <span class="status-badge" :class="statusClass(model.display.status)">
+          <span
+            v-if="model.display.statusIcon"
+            class="prks-icon prks-icon--sm status-badge__icon"
+            :data-lucide="model.display.statusIcon"
+          ></span>
+          {{ statusText(model.display.status) }}
+        </span>
+      </button>
     </div>
     <div class="card-heading-row card-heading-row--wrap">
       <span class="meta-row">{{ t('work.panel.docType') }}</span>
