@@ -66,6 +66,38 @@ describe('Research Projects session', () => {
     expect(el.querySelector('.prks-page-title')?.textContent).toContain('Late style')
   })
 
+  it('keeps an open link draft reachable across filters and restores the other rows on clear', async () => {
+    vi.stubGlobal('prksNormalizeConceptKey', (value: string) => value.toLowerCase())
+    const base = detail(4)
+    const links = Array.from({ length: 6 }, (_, i) => ({
+      ...base.links[0], id: 'RL-' + i, question_id: null, role: 'related', note: 'Note ' + i,
+      target: { ...base.links[0].target, id: 'W-' + i, label: 'Work ' + i },
+    }))
+    fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: { ...base, links } }) })
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    const filter = el.querySelector<HTMLInputElement>('.project-link-filter input')!
+    const row = (i: number) => el.querySelector<HTMLElement>('[data-prks-project-link="RL-' + i + '"]')!
+    row(0).querySelector<HTMLButtonElement>('.prks-project-link__actions button')!.click()
+    await flush()
+    const note = row(0).querySelector('textarea')!
+    note.value = 'Draft'
+    note.dispatchEvent(new Event('input'))
+    filter.value = 'note 3'
+    filter.dispatchEvent(new Event('input'))
+    await flush()
+    expect(row(0).style.display).not.toBe('none')
+    expect(row(1).style.display).toBe('none')
+    expect(row(3).style.display).not.toBe('none')
+    el.querySelector<HTMLButtonElement>('.project-link-filter button')!.click()
+    await flush()
+    expect(row(0).querySelector('textarea')).toBe(note)
+    expect(note.value).toBe('Draft')
+    expect(row(1).style.display).not.toBe('none')
+    expect(document.activeElement).toBe(filter)
+  })
+
   it('names a linked Person who has no name', async () => {
     const base = detail(4)
     const served = {

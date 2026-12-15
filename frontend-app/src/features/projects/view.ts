@@ -86,6 +86,17 @@ export function linkLabel(link: Pick<ProjectLink, 'target'>): string {
   return link.target.label || t(link.target.type === 'person' ? 'common.unnamedPerson' : 'common.untitled')
 }
 
+/** Search the records already loaded on this Project, including the researcher's own note. */
+export function matchesProjectLink(link: ProjectLink, query: string): boolean {
+  const needle = nameFilterKey(query.trim())
+  if (!needle) return true
+  const passage = link.target.passage
+  return [
+    linkLabel(link), targetTypeLabel(link.target.type), link.locator, link.note,
+    link.target.project_title, passage?.work_title, passage?.quote, passage?.page_label_start, passage?.page_label_end,
+  ].some(value => value && nameFilterKey(value).includes(needle))
+}
+
 /** Where a link's target opens. A linked question opens its Project. */
 export function linkTargetHref(link: Pick<ProjectLink, 'target'>): string {
   const { type, id, project_id: projectId } = link.target
