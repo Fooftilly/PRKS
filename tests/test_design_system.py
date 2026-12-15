@@ -443,8 +443,17 @@ class DesignSystemContractTests(unittest.TestCase):
                 for surface in ("--surface", "--surface-muted", "--surface-inset", "--sidebar-bg"):
                     with self.subTest(ink=ink, surface=surface, background=tokens[surface]):
                         self.assertGreaterEqual(_contrast(tokens[ink], tokens[surface]), 4.5)
-        for selector in (".route-sidebar__link", ".inline-action-btn"):
-            self.assertRegex(css, re.escape(selector) + r" \{[^}]*color: var\(--accent-text\);")
+        for selector in (
+            ".route-sidebar__link", ".inline-action-btn",
+            ".editor-preview .wiki-link-internal", ".editor-preview .wiki-link-pdf-ann",
+            ".editor-preview-side .wiki-link-internal", ".editor-preview-side .wiki-link-pdf-ann",
+        ):
+            rules = re.findall(r"(?m)^" + re.escape(selector) + r"(?:,\s*[^{}]*)?\s*\{([^}]*)\}", css)
+            declarations = re.findall(r"(?:^|;)\s*color:\s*([^;]+)", ";".join(rules))
+            self.assertTrue(declarations, selector)
+            self.assertEqual(declarations[-1].strip(), "var(--accent-text)", selector)
+            if selector.endswith(".wiki-link-internal"):
+                self.assertIn("text-decoration: underline;", rules[-1])
 
     def test_primary_button_text_meets_aa_contrast_in_both_themes(self):
         css = _read(_CSS)

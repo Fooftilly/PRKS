@@ -13897,13 +13897,14 @@ a.prks-project-link__title:focus-visible {
 .editor-preview-side .wiki-link-internal,
 .editor-preview .wiki-link-internal {
     color: var(--accent-text);
-    text-decoration: none;
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
     font-weight: 500;
 }
 
 .editor-preview-side .wiki-link-internal:hover,
 .editor-preview .wiki-link-internal:hover {
-    text-decoration: underline;
+    text-decoration-thickness: 2px;
 }
 
 .editor-preview-side .wiki-link-unresolved,
@@ -13915,10 +13916,10 @@ a.prks-project-link__title:focus-visible {
 /* PDF annotation links from research notes ([[pdf:…]]) */
 .editor-preview-side .wiki-link-pdf-ann,
 .editor-preview .wiki-link-pdf-ann {
-    color: #0d9488;
+    color: var(--accent-text);
     text-decoration: none;
     font-weight: 500;
-    border-bottom: 1px dashed rgba(13, 148, 136, 0.55);
+    border-bottom: 1px dashed currentColor;
 }
 
 .editor-preview-side .wiki-link-pdf-ann:hover,
