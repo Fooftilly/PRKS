@@ -481,6 +481,7 @@ Do not use raw `<button style="background:none;border:none">` for new UI.
 .prks-textarea
 .prks-form-actions
 .prks-form-actions--split
+.prks-recovery-codes
 ```
 
 All controls share height, border, background, text, focus ring, disabled state, and error state. Textareas use the same border/surface/focus language but are not forced to fixed control height.
@@ -494,6 +495,8 @@ Migrated Vue forms wrap ordinary labeled native `input` / `select` / `textarea` 
 `.prks-field__required` is the required marker: the word `Required` in `text-2xs` tertiary text after a label (or a section title when the whole section is required). Required is never communicated by color, an asterisk, or placeholder text alone. Pair it with `aria-required="true"` on a native control; when the marker sits inside a `<label>`, mark the span `aria-hidden="true"` so the accessible name stays the field name. Optional groups use the matching `Optional` wording on their disclosure.
 
 `.prks-form-actions--split` is an optional layout modifier: secondary `flex: 1`, primary `flex: 2`. Use it only when a form genuinely needs that ratio. It must not change control height, type, border, or color.
+
+`.prks-recovery-codes` is a list of one-time secrets that the person must copy, such as recovery codes. It is a `ul` with `translate="no"`: monospace text, no bullets, in as many columns as the width allows.
 
 ### Segmented controls
 
