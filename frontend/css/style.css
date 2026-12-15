@@ -15249,10 +15249,14 @@ body.prks-bulk-selection-active .project-card--work-card .work-card__select {
 }
 
 .project-card--work-card.is-selected {
-    border-color: var(--accent);
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
+    border-color: var(--border-strong);
     background: var(--surface-selected);
+}
+.project-card--work-card.is-selected .work-card__thumb {
+    background: var(--surface-selected);
+}
+.project-card--work-card.is-selected .card-title {
+    font-weight: var(--weight-bold);
 }
 
 body.prks-bulk-selection-active .work-browse-collection--list .project-card--work-card {
