@@ -211,7 +211,8 @@
      * Spends a one-time code on a new password (`POST /api/account/setup`),
      * creating the account's first passkey when the server asks for one.
      * Resolves `{ ok: true, recoveryCodes }` or `{ ok: false, error, reason }`;
-     * `result_lost` when the spend may have happened but its answer did not arrive.
+     * `result_lost` when the spend may have happened but its answer did not arrive,
+     * with `passkeyId`, the passkey it sent (`null` for a password reset).
      */
     function setPasswordWithCode(fetchImpl, code, newPassword, win) {
         const trimmed = String(code || '').trim();
@@ -232,7 +233,7 @@
                     // recovery codes were only in that answer: it is no refusal.
                     const lost = result.ok ? result.body.password_set !== true
                         : result.error === 'unreachable' || (result.status >= 200 && result.status < 300);
-                    if (lost) return { ok: false, error: 'result_lost' };
+                    if (lost) return { ok: false, error: 'result_lost', passkeyId: made.answer ? made.answer.rawId : null };
                     if (!result.ok) return result;
                     const codes = Array.isArray(result.body.recovery_codes) ? result.body.recovery_codes : null;
                     return { ok: true, recoveryCodes: codes };
@@ -241,11 +242,16 @@
         });
     }
 
-    /** The second step: the passkey answer, or a recovery code. Resolves like `postJson`. */
+    /**
+     * The second step: the passkey answer, or a recovery code. Resolves like
+     * `postJson`, with `passkeyId` for a passkey answer.
+     */
     function finishSignIn(fetchImpl, win, options, recoveryCode) {
         if (recoveryCode !== undefined) return postJson(fetchImpl, RECOVERY_PATH, { code: String(recoveryCode) });
         return getPasskey(win, options).then(function (answer) {
-            return postJson(fetchImpl, PASSKEY_PATH, { credential: answer });
+            return postJson(fetchImpl, PASSKEY_PATH, { credential: answer }).then(function (result) {
+                return Object.assign(result, { passkeyId: answer.rawId });
+            });
         }, function (err) { return { ok: false, error: webAuthnFailure(err), local: true }; });
     }
 
@@ -498,6 +504,8 @@
 
         // The request options of the waiting sign-in; null once it ended.
         let passkeyOptions = null;
+        // The code and new passkey of a spend whose answer was lost.
+        let lostSpend = null;
 
         function showPasskeyError(text, focus) {
             passkeyError.textContent = text;
@@ -536,6 +544,10 @@
             showPasskeyError('');
             return finishSignIn(coordinatedFetch, win, passkeyOptions, recoveryCode).then(function (result) {
                 if (result.ok) {
+                    // Signing in with the passkey of a spend whose answer was lost proves the spend.
+                    if (lostSpend && lostSpend.passkeyId && result.passkeyId === lostSpend.passkeyId) {
+                        forgetHandoff(win, lostSpend.code);
+                    }
                     // The button stays busy until the page reloads.
                     reload();
                     return result;
@@ -607,7 +619,8 @@
                 if (result.ok || result.error === 'setup_code_invalid') forgetHandoff(win, sent);
                 if (result.error === 'result_lost') {
                     heldCode = sent;
-                    showSignInForm(T('signIn.setupResultLost'));
+                    lostSpend = { code: sent, passkeyId: result.passkeyId };
+                    showSignInForm(T(result.passkeyId ? 'signIn.setupResultLost' : 'signIn.resetResultLost'));
                     return result;
                 }
                 if (result.ok) {

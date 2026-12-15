@@ -24,6 +24,7 @@
   "codeInvalid": "This code does not work. It may be wrong, used, replaced or expired. Ask for a new one: your Library owner for a new account or a forgotten password, whoever runs PRKS for a lost passkey.",
   "codeFailed": "PRKS could not finish the setup. Try again.",
   "setupResultLost": "PRKS may have finished the setup, but its answer did not arrive. Sign in with your login, the new password and the new passkey. If that does not work, select “Set up with a code” and try the code again. If the setup finished, the recovery codes it made are lost: whoever runs PRKS can run reset-passkeys for your login, and you add your passkey again with the new code to get new recovery codes.",
+  "resetResultLost": "PRKS may have set the new password, but its answer did not arrive. Sign in with your login, the new password and your passkey. If that does not work, select “Set up with a code” and try the code again.",
   "passwordSet": "Done. Sign in with your login, your password and your passkey.",
   "passkeyPrompt": "Confirm with your passkey to finish signing in.",
   "usePasskey": "Use passkey",

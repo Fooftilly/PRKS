@@ -503,6 +503,7 @@ class BrowserScopeTests(unittest.TestCase):
             route.abort("connectionreset")
 
         password = "a latecomer passphrase of words"
+        passkeys = {}
         for login, lose in (("cutoff", cut_off), ("reset", connection_lost)):
             with self.subTest(login=login):
                 page.fill("#prks-member-login", login)
@@ -534,6 +535,33 @@ class BrowserScopeTests(unittest.TestCase):
                     holder.keyboard.press("Enter")
                 self.assertEqual(finished.value.status, 200)
                 holder.wait_for_selector(".prks-folder-library", timeout=20000)
+                # Taken after the sign-in, so the copy's signature counter is current.
+                passkeys[login], = virtual_credentials(authenticator)
+
+        # A lost answer to a reset made no passkey: the existing passkey still signs in.
+        reset = self._member_code(page, "cutoff", "code")
+        context = _BROWSER.new_context(viewport={"width": 1000, "height": 800}, service_workers="block")
+        self.addCleanup(context.close)
+        holder = context.new_page()
+        PageCollector(holder, self.server.origin)
+        add_virtual_authenticator(holder, passkeys["cutoff"])
+        holder.goto(self.server.origin + "/#/folders", wait_until="domcontentloaded")
+        holder.locator("#prks-sign-in-use-code").click()
+        renewed = "a renewed latecomer passphrase"
+        holder.fill("#prks-sign-in-code", reset)
+        holder.fill("#prks-sign-in-new-password", renewed)
+        holder.fill("#prks-sign-in-new-again", renewed)
+        holder.route("**/api/account/setup", cut_off)
+        holder.locator("#prks-sign-in-code-form button[type=submit]").click()
+        notice = holder.locator("#prks-sign-in-notice")
+        notice.wait_for(state="visible")
+        self.assertTrue(notice.inner_text().startswith("PRKS may have set the new password"))
+        self.assertNotIn("reset-passkeys", notice.inner_text())
+        holder.fill("#prks-sign-in-login", "cutoff")
+        holder.fill("#prks-sign-in-password", renewed)
+        with holder.expect_response("**/api/login/passkey") as finished:
+            holder.keyboard.press("Enter")
+        self.assertEqual(finished.value.status, 200)
 
     def test_a_session_answer_older_than_a_sign_out_never_restores_the_account(self):
         self.sign_in(OWNER_LOGIN)

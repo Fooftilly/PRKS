@@ -1226,8 +1226,12 @@ async function testSignIn() {
             ? Promise.resolve(json({ passkey: creation }, 200)) : answer();
         const lostResult = await signInApi.prksSetPasswordWithCode(lostFetch, 'CODE', 'a new long passphrase', creator);
         record('the final answer lost to ' + name + ' may have spent the code (result_lost)',
-            lostResult.ok === false && lostResult.error === 'result_lost');
+            lostResult.ok === false && lostResult.error === 'result_lost' && lostResult.passkeyId === 'Y3JlZA');
     }
+    const resetLost = await signInApi.prksSetPasswordWithCode((url) => url === '/api/account/setup/passkey'
+        ? Promise.resolve(json({ passkey: null }, 200)) : finalAnswers['a cut-off 200'](), 'CODE', 'a new long passphrase', creator);
+    record('a lost answer to a password reset names no new passkey', resetLost.error === 'result_lost'
+        && resetLost.passkeyId === null);
     const refusedFinal = routes({ '/api/account/setup/passkey': [200, { passkey: creation }],
         '/api/account/setup': [403, { error: 'setup_code_invalid' }] });
     const refusedFinalResult = await signInApi.prksSetPasswordWithCode(refusedFinal.fetchImpl, 'CODE', 'x', creator);
@@ -1253,7 +1257,7 @@ async function testSignIn() {
     const finish = routes({ '/api/login/passkey': [200, { signed_in: true }], '/api/login/recovery': [200, { signed_in: true }] });
     const byPasskey = await signInApi.prksFinishSignIn(finish.fetchImpl, getter,
         { challenge: 'AQID', rpId: 'localhost', allowCredentials: [{ type: 'public-key', id: 'BAU' }], userVerification: 'required' });
-    record('a passkey answer goes to /api/login/passkey', byPasskey.ok === true && finish.calls[0].url === '/api/login/passkey'
+    record('a passkey answer goes to /api/login/passkey and names its passkey', byPasskey.ok === true && byPasskey.passkeyId === 'Y3JlZA' && finish.calls[0].url === '/api/login/passkey'
         && finish.calls[0].body.credential.response.signature === 'c2ln' && finish.calls[0].body.credential.response.userHandle === null);
     record('the browser gets the request challenge and allowed ids as bytes', new Uint8Array(asked[0].publicKey.challenge).join() === '1,2,3'
         && new Uint8Array(asked[0].publicKey.allowCredentials[0].id).join() === '4,5' && asked[0].publicKey.userVerification === 'required');
