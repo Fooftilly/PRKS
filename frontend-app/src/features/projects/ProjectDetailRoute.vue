@@ -388,7 +388,7 @@ watch(project, refreshIcons, { flush: 'post' })
   min-block-size: calc(100svh - 9rem);
 }
 .project-link-filter {
-  margin-block: var(--space-sm);
+  margin: var(--space-sm) var(--space-xs);
 }
 .project-link-filter :deep(input) {
   width: 100%;
