@@ -6063,6 +6063,23 @@ a.tag {
     cursor: default;
 }
 
+.prks-playlist-add-result__label .meta-row {
+    margin: var(--space-xs) 0 0;
+}
+.prks-playlist-detail__add .tag-add-shell__field {
+    padding-inline: var(--space-sm) var(--space-xs);
+}
+.prks-playlist-detail__add .prks-icon-btn {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+}
+.prks-playlist-detail__add .prks-icon-btn:focus-visible {
+    outline-offset: -3px;
+}
+.prks-playlist-detail__add .tag-add-shell__input {
+    scroll-margin-block-end: min(12rem, 36dvh);
+}
 .prks-playlist-detail__add .tag-add-shell {
     flex: 1 1 10rem;
     min-width: 0;

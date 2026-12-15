@@ -8,6 +8,8 @@ import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { nameFilterKey } from '../name-filter'
 import PrksField from '../../components/PrksField.vue'
+import PrksIconButton from '../../components/PrksIconButton.vue'
+import { nameFilterKey as videoSearchKey } from '../name-filter'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { playlistTitleText, workTitleText } from './format'
@@ -51,12 +53,23 @@ const shown = computed<PlaylistFieldDraft>(() => ({
   original_url: playlist.value?.originalUrl || '',
 }))
 
+const indexedChoices = computed(() => choices.value.map(choice => ({
+  choice, title: videoSearchKey(workTitleText(choice.title)), subtitle: videoSearchKey(choice.subtitle),
+})))
+
 const filteredChoices = computed(() => {
-  const query = addQuery.value.trim().toLowerCase()
-  const rows = !query
-    ? choices.value
-    : choices.value.filter((row) => workTitleText(row.title).toLowerCase().includes(query))
-  return rows.slice(0, 30)
+  const query = addQuery.value && videoSearchKey(addQuery.value)
+  if (!query) return choices.value.slice(0, 30)
+  // Rank the entire catalogue before limiting the panel, retaining title order within each group.
+  const exact: PlaylistVideoChoice[] = []
+  const titles: PlaylistVideoChoice[] = []
+  const details: PlaylistVideoChoice[] = []
+  for (const { choice, title, subtitle } of indexedChoices.value) {
+    if (title === query) exact.push(choice)
+    else if (title.includes(query)) titles.push(choice)
+    else if (subtitle.includes(query)) details.push(choice)
+  }
+  return [...exact, ...titles, ...details].slice(0, 30)
 })
 
 function alertMessage(message: string, title: string): void {
@@ -427,6 +440,42 @@ function onAddFocus(): void {
   void refreshChoices()
 }
 
+const addSearch = ref<HTMLInputElement | null>(null)
+
+function clearAddSearch(): void {
+  if (addSearch.value?.disabled) return
+  addQuery.value = ''
+  addSearch.value?.focus()
+  openAddResults()
+}
+
+function onAddKeys(event: KeyboardEvent): void {
+  if (event.isComposing || event.defaultPrevented || !(event.currentTarget instanceof HTMLElement)) return
+  const input = addSearch.value
+  if (!input || input.disabled) return
+  if (event.key === 'Escape' && addOpen.value) {
+    event.preventDefault()
+    event.stopPropagation()
+    input.focus()
+    addOpen.value = false
+    return
+  }
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+  if (event.target === input && event.key === 'ArrowDown' && !addOpen.value) {
+    event.preventDefault()
+    openAddResults()
+    return
+  }
+  if (!addOpen.value) return
+  const targets = [input, ...event.currentTarget.querySelectorAll<HTMLButtonElement>('.prks-playlist-add-result button:enabled')]
+  const index = targets.findIndex(target => target === event.target)
+  if (index < 0) return
+  const next = targets[index + (event.key === 'ArrowDown' ? 1 : -1)]
+  if (!next) return
+  event.preventDefault()
+  next.focus()
+}
+
 function onAddInput(): void {
   openAddResults()
 }
@@ -572,9 +621,11 @@ function onAddFocusOut(event: FocusEvent): void {
       </div>
       <div v-if="editing" class="doc-meta-card prks-playlist-detail__add">
         <h3>{{ t('playlists.detail.addVideo') }}</h3>
-        <div class="tag-add-shell combobox-container tag-add-shell--flush" @focusout="onAddFocusOut">
+        <div class="tag-add-shell combobox-container tag-add-shell--flush" @focusout="onAddFocusOut" @keydown="onAddKeys">
           <div class="tag-add-shell__field">
+            <span class="tag-add-shell__icon"><PrksIcon name="search" size="sm" /></span>
             <input
+              ref="addSearch"
               id="prks-playlist-add-search"
               v-model="addQuery"
               type="text"
@@ -585,7 +636,18 @@ function onAddFocusOut(event: FocusEvent): void {
               :aria-label="t('playlists.detail.searchLabel')"
               @focus="onAddFocus"
               @input="onAddInput"
+              @click="!addOpen && openAddResults()"
             >
+            <PrksIconButton
+              v-if="addQuery"
+              variant="ghost"
+              :label="t('common.clearSearch')"
+              :title="t('common.clearSearch')"
+              @mousedown.prevent
+              @click="clearAddSearch"
+            >
+              <PrksIcon name="x" size="sm" />
+            </PrksIconButton>
           </div>
           <div
             id="prks-playlist-add-results"
@@ -601,10 +663,14 @@ function onAddFocusOut(event: FocusEvent): void {
               :key="choice.id"
               class="result-item prks-playlist-add-result"
             >
-              <div class="prks-playlist-add-result__label">{{ workTitleText(choice.title) }}</div>
+              <div class="prks-playlist-add-result__label">
+                {{ workTitleText(choice.title) }}
+                <div v-if="choice.subtitle" class="meta-row">{{ choice.subtitle }}</div>
+              </div>
               <PrksButton
                 icon="plus"
                 :compact-label="t('playlists.detail.add')"
+                :aria-label="actionBusy(`add:${choice.id}`) ? t('common.status.adding') : [t('playlists.detail.add'), workTitleText(choice.title), choice.subtitle].filter(Boolean).join(' · ')"
                 :busy="actionBusy(`add:${choice.id}`)"
                 :disabled="actionBlocked(`add:${choice.id}`)"
                 :busy-label="t('common.status.adding')"
