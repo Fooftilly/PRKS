@@ -3084,6 +3084,7 @@ export interface MessageParams {
   'work.panel.docType': never
   'work.panel.done': never
   'work.panel.editMetadata': never
+  'work.panel.editStatus': never
   'work.panel.fieldLabel': { label: string | number }
   'work.panel.folder': never
   'work.panel.linkPerson': never

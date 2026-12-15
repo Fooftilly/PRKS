@@ -39,6 +39,16 @@ function fieldOff(field: WorkMetaField): boolean {
   return !!spec.disabled
 }
 
+const statusSection = ref<HTMLElement | null>(null)
+// The shortcut may focus the group while the revision is loading. Only move
+// focus on to the selected radio if the user is still on that group.
+watch(() => fieldOff('status'), (off) => {
+  const section = statusSection.value
+  if (!off && section && document.activeElement === section) {
+    section.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus()
+  }
+}, { flush: 'post' })
+
 function fieldTitle(field: WorkMetaField): string {
   return groupForField(field)?.fields[field]?.title || ''
 }
@@ -268,7 +278,7 @@ watch(() => props.draft.doc_type, () => {
       </div>
     </section>
 
-    <section class="work-meta-editor__section" data-prks-role="work-status-editor">
+    <section ref="statusSection" class="work-meta-editor__section" data-prks-role="work-status-editor" tabindex="-1" :aria-label="t('work.meta.status')">
       <h4>{{ t('work.meta.progress') }}</h4>
       <div class="prks-work-upload-status-field">
         <label for="meta-status">{{ t('work.meta.status') }}</label>

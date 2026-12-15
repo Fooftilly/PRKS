@@ -81,6 +81,7 @@
     "discard": "Discard"
   },
   "panel": {
+    "editStatus": "Edit status",
     "person": "Person",
     "thumbPage": "Thumbnail page",
     "author": "Author",
