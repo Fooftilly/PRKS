@@ -9,6 +9,7 @@ a header other than its own ``Set-Cookie``, or a log line.
 
 from __future__ import annotations
 
+import functools
 import threading
 from datetime import timedelta
 from typing import Any
@@ -240,6 +241,11 @@ class DeviceTokenConcurrencyTests(HttpAuthTestCase):
         self.run_sql("DELETE FROM prks.sessions")
 
     def test_two_logins_with_one_device_token_sign_in_once(self) -> None:
+        # A synced passkey always sends counter 0, so both passkey answers pass and the token decides.
+        self.run_sql("UPDATE prks.passkeys SET sign_count = 0")
+        for authenticator in self.authenticators.values():
+            authenticator.counter = 0
+            authenticator.get = functools.partial(authenticator.get, counter_step=0)  # type: ignore[method-assign]
         # Both logins finish their password check before either commits.
         barrier = threading.Barrier(2, timeout=30)
         self.hasher.on_verify = barrier.wait
