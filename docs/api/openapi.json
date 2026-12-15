@@ -3,7 +3,7 @@
   "info": {
     "title": "PRKS API",
     "version": "0.2.0",
-    "description": "The PRKS HTTP API, generated from the route table (backend/api) and the Pydantic boundary models (backend/api_contract). Every /api/ request needs a live session (POST /api/login signs in), except sign-in, sign-out and setup; a Library mutation also sends the PRKS-Library-Epoch header. Each operation's security and parameters say what it needs."
+    "description": "The PRKS HTTP API, generated from the route table (backend/api) and the Pydantic boundary models (backend/api_contract). Every /api/ request needs a live session, except sign-in, sign-out and setup. Sign-in has two steps: POST /api/login checks the password and sets a short-lived waiting cookie; POST /api/login/passkey or /api/login/recovery then creates the session. A Library mutation also sends the PRKS-Library-Epoch header. Each operation's security and parameters say what it needs."
   },
   "tags": [
     {
@@ -33463,13 +33463,13 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "prks_session",
-        "description": "The session cookie POST /api/login sets over plain HTTP on loopback."
+        "description": "The session cookie POST /api/login/passkey or /api/login/recovery sets over plain HTTP on loopback."
       },
       "httpsSession": {
         "type": "apiKey",
         "in": "cookie",
         "name": "__Host-prks_session",
-        "description": "The session cookie POST /api/login sets under HTTPS. An HTTPS server refuses the unprefixed name."
+        "description": "The session cookie POST /api/login/passkey or /api/login/recovery sets under HTTPS. An HTTPS server refuses the unprefixed name."
       }
     },
     "responses": {

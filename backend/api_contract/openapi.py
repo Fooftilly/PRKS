@@ -277,7 +277,9 @@ def build_document(routes: Iterable[Any], admission: Iterable[Any] = ()) -> dict
             "description": (
                 "The PRKS HTTP API, generated from the route table (backend/api) and the "
                 "Pydantic boundary models (backend/api_contract). Every /api/ request needs "
-                "a live session (POST /api/login signs in), except sign-in, sign-out and setup; a "
+                "a live session, except sign-in, sign-out and setup. Sign-in has two steps: POST "
+                "/api/login checks the password and sets a short-lived waiting cookie; POST "
+                "/api/login/passkey or /api/login/recovery then creates the session. A "
                 "Library mutation also sends the PRKS-Library-Epoch header. Each operation's "
                 "security and parameters say what it needs."
             ),
@@ -289,11 +291,13 @@ def build_document(routes: Iterable[Any], admission: Iterable[Any] = ()) -> dict
             "securitySchemes": {
                 SESSION_SCHEME: {
                     "type": "apiKey", "in": "cookie", "name": SESSION_COOKIE,
-                    "description": "The session cookie POST /api/login sets over plain HTTP on loopback.",
+                    "description": "The session cookie POST /api/login/passkey or /api/login/recovery sets over "
+                                   "plain HTTP on loopback.",
                 },
                 HTTPS_SESSION_SCHEME: {
                     "type": "apiKey", "in": "cookie", "name": HOST_PREFIX + SESSION_COOKIE,
-                    "description": "The session cookie POST /api/login sets under HTTPS. "
+                    "description": "The session cookie POST /api/login/passkey or /api/login/recovery sets under "
+                                   "HTTPS. "
                                    "An HTTPS server refuses the unprefixed name.",
                 },
             },
