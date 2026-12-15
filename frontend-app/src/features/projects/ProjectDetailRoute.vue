@@ -15,6 +15,7 @@ import type { ProjectIntents } from './intents'
 import ProjectLinkItem from './ProjectLinkItem.vue'
 import { useConnected } from './connected'
 import ProjectOverviewEditor from './ProjectOverviewEditor.vue'
+import type { QuestionNode } from './view'
 import ProjectQuestionNode from './ProjectQuestionNode.vue'
 import ProjectRecoveredDrafts from './ProjectRecoveredDrafts.vue'
 import ProjectRefusedChanges from './ProjectRefusedChanges.vue'
@@ -73,6 +74,11 @@ watch(
 const forest = computed(() => (project.value ? questionForest(project.value) : { questions: [], openProblems: [] }))
 const questionIds = computed(() => forest.value.questions.map((node) => node.question.id))
 const problemIds = computed(() => forest.value.openProblems.map((node) => node.question.id))
+const ordering = ref<QuestionKind | null>(null)
+function canOrder(nodes: readonly QuestionNode[]): boolean {
+  return nodes.length > 1 || nodes.some((node) => canOrder(node.children))
+}
+watch(() => props.projectId, () => { ordering.value = null })
 const linkGroups = computed(() => (project.value ? projectLinkGroups(project.value.links) : []))
 const projectLinkCount = computed(() => linkGroups.value.reduce((sum, group) => sum + group.links.length, 0))
 const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('telescope') ?? '')
@@ -227,13 +233,26 @@ watch(project, refreshIcons, { flush: 'post' })
             :action-busy="adding"
             :action-label="t('projects.detail.addQuestion')"
             @action="addRoot('question')"
-          />
+          >
+            <template #actions>
+              <PrksButton
+                v-if="canOrder(forest.questions)"
+                size="sm"
+                :icon="ordering === 'question' ? 'check' : 'list-ordered'"
+                :compact-label="ordering === 'question' ? t('projects.question.finishOrdering') : t('projects.question.reorder')"
+                :aria-pressed="ordering === 'question'"
+                data-order-questions="question"
+                @click="ordering = ordering === 'question' ? null : 'question'"
+              />
+            </template>
+          </PrksResearchSectionHead>
           <ol v-if="forest.questions.length" class="prks-project-questions">
             <ProjectQuestionNode
               v-for="node in forest.questions"
               :key="node.question.id"
               :node="node"
               :siblings="questionIds"
+              :ordering="ordering === 'question'"
             />
           </ol>
           <p v-else class="meta-row">{{ t('projects.detail.noQuestions') }}</p>
@@ -250,13 +269,26 @@ watch(project, refreshIcons, { flush: 'post' })
             :action-busy="adding"
             :action-label="t('projects.detail.addOpenProblem')"
             @action="addRoot('open_problem')"
-          />
+          >
+            <template #actions>
+              <PrksButton
+                v-if="canOrder(forest.openProblems)"
+                size="sm"
+                :icon="ordering === 'open_problem' ? 'check' : 'list-ordered'"
+                :compact-label="ordering === 'open_problem' ? t('projects.question.finishOrdering') : t('projects.question.reorder')"
+                :aria-pressed="ordering === 'open_problem'"
+                data-order-questions="open_problem"
+                @click="ordering = ordering === 'open_problem' ? null : 'open_problem'"
+              />
+            </template>
+          </PrksResearchSectionHead>
           <ol v-if="forest.openProblems.length" class="prks-project-questions">
             <ProjectQuestionNode
               v-for="node in forest.openProblems"
               :key="node.question.id"
               :node="node"
               :siblings="problemIds"
+              :ordering="ordering === 'open_problem'"
             />
           </ol>
           <p v-else class="meta-row">{{ t('projects.detail.noOpenProblems') }}</p>

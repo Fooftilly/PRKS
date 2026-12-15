@@ -1825,6 +1825,7 @@ export interface MessageParams {
   'projects.question.contrary': never
   'projects.question.deleteConfirm.message': never
   'projects.question.deleteConfirm.title': never
+  'projects.question.finishOrdering': never
   'projects.question.kind': never
   'projects.question.moveDown': never
   'projects.question.moveUp': never
@@ -1832,6 +1833,7 @@ export interface MessageParams {
   'projects.question.notes': never
   'projects.question.openProblemPrompt': never
   'projects.question.related': never
+  'projects.question.reorder': never
   'projects.question.resolution': never
   'projects.question.resolutionHelp': never
   'projects.question.state': never
