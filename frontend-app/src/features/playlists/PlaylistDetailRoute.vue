@@ -9,7 +9,7 @@ import PrksIconButton from '../../components/PrksIconButton.vue'
 import { nameFilterKey as videoSearchKey } from '../name-filter'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
-import { playlistTitleText, workTitleText } from './format'
+import { playlistTitleText, videoChoiceSubtitle, workTitleText } from './format'
 import { playlistIntentsKey, type PlaylistSaveResult, type PlaylistVideoChoice } from './intents'
 import { usePlaylistPendingAction } from './pending-action'
 import type { PlaylistDetailProjection } from './projection'
@@ -48,23 +48,28 @@ const shown = computed<PlaylistFieldDraft>(() => ({
 }))
 
 const indexedChoices = computed(() => choices.value.map(choice => ({
-  choice, title: videoSearchKey(workTitleText(choice.title)), subtitle: videoSearchKey(choice.subtitle),
+  choice, title: videoSearchKey(workTitleText(choice.title)), channel: videoSearchKey(choice.channel),
 })))
 
-const filteredChoices = computed(() => {
+const matchingChoices = computed(() => {
   const query = addQuery.value && videoSearchKey(addQuery.value)
   if (!query) return choices.value.slice(0, 30)
   // Rank the entire catalogue before limiting the panel, retaining title order within each group.
   const exact: PlaylistVideoChoice[] = []
   const titles: PlaylistVideoChoice[] = []
   const details: PlaylistVideoChoice[] = []
-  for (const { choice, title, subtitle } of indexedChoices.value) {
+  for (const { choice, title, channel } of indexedChoices.value) {
     if (title === query) exact.push(choice)
     else if (title.includes(query)) titles.push(choice)
-    else if (subtitle.includes(query)) details.push(choice)
+    else if (channel.includes(query)) details.push(choice)
   }
   return [...exact, ...titles, ...details].slice(0, 30)
 })
+
+const filteredChoices = computed(() => matchingChoices.value.map(choice => ({
+  ...choice,
+  subtitle: videoChoiceSubtitle(choice.channel, choice.publishedDate),
+})))
 
 function alertMessage(message: string, title: string): void {
   if (!message) return
