@@ -1,5 +1,5 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { t } from '../../i18n'
 import { bundledCatalogs } from '../../i18n/catalog'
 import { createI18nRuntime, type PrksI18nRuntime } from '../../i18n/runtime'
@@ -39,6 +39,10 @@ afterEach(() => {
   for (const wrapper of mounted.splice(0)) wrapper.unmount()
   delete window.prksStageBackup
   delete window.prksReindexPdfText
+  delete window.prksStartBackupProgress
+  delete window.prksGetPasskey
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   resetRestoreConfirm()
   window.prksI18n = original
 })
@@ -86,4 +90,65 @@ it('repaints the restore dialog status after a language change', async () => {
   runtime.setPreference('de')
   await flushPromises()
   expect(dialog.get('#prks-restore-confirm-status').text()).toBe('Sicherung nicht verfügbar.')
+})
+
+function json(body: unknown): Response {
+  return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+}
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve: (value: T) => void = () => undefined
+  const promise = new Promise<T>((done) => { resolve = done })
+  return { promise, resolve }
+}
+
+function serveFactors(answers: Array<Promise<Response> | Response>): void {
+  const handler = vi.fn(async (url: string) => {
+    if (String(url).endsWith('/api/account/step-up/options')) return json({ passkey: { challenge: 'c' } })
+    if (String(url).endsWith('/api/account/step-up')) return json({ step_up_seconds_left: 300 })
+    return answers.shift() ?? json({ passkeys: [], recovery_codes_left: 10, step_up_seconds_left: 300 })
+  })
+  vi.stubGlobal('fetch', handler)
+  vi.stubGlobal('prksRequest', handler)
+}
+
+function readyStream(): ReadableStreamDefaultReader<Uint8Array> {
+  const line = JSON.stringify({ phase: 'ready', percent: 100, token: 'T', filename: 'b.prks-backup' }) + '\n'
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(line))
+      controller.close()
+    },
+  }).getReader()
+}
+
+it('Stop during the step-up at the click starts no backup', async () => {
+  serveFactors([json({ passkeys: [], recovery_codes_left: 10, step_up_seconds_left: 0 })])
+  const passkey = deferred<Record<string, unknown>>()
+  window.prksGetPasskey = () => passkey.promise
+  const start = vi.fn(async () => readyStream())
+  window.prksStartBackupProgress = start
+  const wrapper = mountPanel(SettingsBackup)
+  await wrapper.get('#prks-backup-download-btn').trigger('click')
+  await flushPromises()
+  await wrapper.get('#prks-backup-cancel-btn').trigger('click')
+  passkey.resolve({ id: 'cred' })
+  await flushPromises()
+  expect(start).not.toHaveBeenCalled()
+  expect(wrapper.get('#prks-backup-download-status').text()).toBe(t('settings.backup.phase.cancelled'))
+})
+
+it('Stop during the step-up before the link opens no download', async () => {
+  const atLink = deferred<Response>()
+  serveFactors([json({ passkeys: [], recovery_codes_left: 10, step_up_seconds_left: 300 }), atLink.promise])
+  window.prksStartBackupProgress = async () => readyStream()
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+  const wrapper = mountPanel(SettingsBackup)
+  await wrapper.get('#prks-backup-download-btn').trigger('click')
+  await flushPromises()
+  await wrapper.get('#prks-backup-cancel-btn').trigger('click')
+  atLink.resolve(json({ passkeys: [], recovery_codes_left: 10, step_up_seconds_left: 300 }))
+  await flushPromises()
+  expect(click).not.toHaveBeenCalled()
+  expect(wrapper.get('#prks-backup-download-status').text()).toBe(t('settings.backup.phase.cancelled'))
 })

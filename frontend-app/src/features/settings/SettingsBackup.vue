@@ -57,8 +57,14 @@ function setRestoreBusy(busy: boolean): void {
 const STEP_UP_AT_CLICK_SECONDS = 240
 const STEP_UP_AT_LINK_SECONDS = 10
 
-async function startBackupDownload(token: string, filename: string | undefined): Promise<void> {
-  await ensureSteppedUp(STEP_UP_AT_LINK_SECONDS)
+/** Step up unless enough of the last step-up is left; Stop pressed meanwhile ends the backup. */
+async function steppedUp(seconds: number, signal: AbortSignal): Promise<void> {
+  await ensureSteppedUp(seconds)
+  signal.throwIfAborted()
+}
+
+async function startBackupDownload(token: string, filename: string | undefined, signal: AbortSignal): Promise<void> {
+  await steppedUp(STEP_UP_AT_LINK_SECONDS, signal)
   const link = document.createElement('a')
   const query = new URLSearchParams({ token: String(token || '') })
   link.href = '/api/backups/download?' + query.toString()
@@ -69,7 +75,10 @@ async function startBackupDownload(token: string, filename: string | undefined):
   link.remove()
 }
 
-async function readBackupProgress(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<BackupProgressEvent | null> {
+async function readBackupProgress(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  signal: AbortSignal,
+): Promise<BackupProgressEvent | null> {
   const decoder = new TextDecoder()
   let buf = ''
   let last: BackupProgressEvent | null = null
@@ -90,7 +99,7 @@ async function readBackupProgress(reader: ReadableStreamDefaultReader<Uint8Array
       }
       last = event
       setBackupProgress(event)
-      if (event.phase === 'ready' && event.token) await startBackupDownload(event.token, event.filename)
+      if (event.phase === 'ready' && event.token) await startBackupDownload(event.token, event.filename, signal)
     }
   }
   if (buf.trim()) {
@@ -103,7 +112,7 @@ async function readBackupProgress(reader: ReadableStreamDefaultReader<Uint8Array
     if (tail) {
       last = tail
       setBackupProgress(tail)
-      if (tail.phase === 'ready' && tail.token) await startBackupDownload(tail.token, tail.filename)
+      if (tail.phase === 'ready' && tail.token) await startBackupDownload(tail.token, tail.filename, signal)
     }
   }
   return last
@@ -116,20 +125,25 @@ async function downloadBackup(): Promise<void> {
     return
   }
   downloadBusy.value = true
+  const abort = new AbortController()
+  backupAbort = abort
   try {
-    await ensureSteppedUp(STEP_UP_AT_CLICK_SECONDS)
+    await steppedUp(STEP_UP_AT_CLICK_SECONDS, abort.signal)
   } catch (error) {
-    downloadStatus.value = () => stepUpFailure(error) || t('settings.backup.phase.failed')
+    const cancelled = abort.signal.aborted
+    downloadStatus.value = () => cancelled
+      ? t('settings.backup.phase.cancelled')
+      : stepUpFailure(error) || t('settings.backup.phase.failed')
+    backupAbort = null
     downloadBusy.value = false
     return
   }
   hideBackupProgress()
   setBackupProgress({ phase: 'snapshot', percent: 1 })
   downloadStatus.value = NO_TEXT
-  backupAbort = new AbortController()
   try {
-    const reader = await window.prksStartBackupProgress(backupAbort.signal)
-    const last = await readBackupProgress(reader)
+    const reader = await window.prksStartBackupProgress(abort.signal)
+    const last = await readBackupProgress(reader, abort.signal)
     if (!last || last.phase === 'cancelled') {
       downloadStatus.value = () => t('settings.backup.phase.cancelled')
       hideBackupProgress()
