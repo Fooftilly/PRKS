@@ -1311,13 +1311,13 @@ class WorkDetailsPolishTests(_BrowserE2E):
         gamma_chip = page.locator("#work-tags-list .work-tag-chip").filter(has_text=gamma)
         gamma_chip.wait_for()
         page.locator("#work-tag-search").wait_for()
-        done = page.locator("#panel-content button", has_text=re.compile("^Done$"))
+        done = page.locator("#panel-content").get_by_role("button", name="Done", exact=True)
         done.wait_for()
 
         gamma_chip.locator(".work-tag-remove").click()
         gamma_chip.wait_for(state="detached")
         page.locator("#work-tag-search").wait_for()
-        done = page.locator("#panel-content button", has_text=re.compile("^Done$"))
+        done = page.locator("#panel-content").get_by_role("button", name="Done", exact=True)
         done.wait_for()
         done.click()
 
@@ -7712,7 +7712,7 @@ class TabContextHostRootTests(_BrowserE2E):
 
         _open_work_from_home(page, WORK_A_TITLE)
         page.wait_for_selector(".work-detail")
-        page.locator("#panel-content button.inline-action-btn", has_text="Edit").click()
+        page.locator("#panel-content").get_by_role("button", name="Edit metadata", exact=True).click()
         page.wait_for_selector("#meta-title")
         page.wait_for_function(
             "() => { const b = document.getElementById('save-work-metadata-btn');"
@@ -7739,7 +7739,7 @@ class TabContextHostRootTests(_BrowserE2E):
             self.assertEqual(page.locator("#prks-modal-confirm:not(.hidden)").count(), 0)
             page.wait_for_function("id => location.hash.indexOf('#/works/' + id) === 0", arg=work_b)
             page.wait_for_selector(".work-detail")
-            page.locator("#panel-content button.inline-action-btn", has_text="Edit").click()
+            page.locator("#panel-content").get_by_role("button", name="Edit metadata", exact=True).click()
             page.wait_for_selector("#meta-title")
             page.wait_for_function(
                 "() => { const b = document.getElementById('save-work-metadata-btn');"
