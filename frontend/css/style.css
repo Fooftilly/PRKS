@@ -3698,6 +3698,34 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     }
 }
 
+/* Keep the tab's actual Back destination alongside the directory shortcut. */
+.types-page--detail .prks-work-browse-header.page-header > .prks-nav-back {
+    flex: 0 1 auto;
+    overflow-wrap: anywhere;
+}
+
+.types-page--detail .types-page__index-link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-xs);
+    min-height: var(--control-height-md);
+    margin-inline-start: auto;
+    overflow-wrap: anywhere;
+}
+
+.types-page--detail .prks-nav-back[href="#/types"] ~ .types-page__index-link {
+    display: none;
+}
+
+.types-page--detail .page-header > a:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .types-page--detail .page-header > a { min-height: 44px; }
+}
+
 .types-page__list {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
