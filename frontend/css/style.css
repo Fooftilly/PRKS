@@ -3310,24 +3310,12 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     min-width: 0;
 }
 
-.form-pane .prks-role-credit-picker__heading {
-    display: block;
-    margin: 0;
-    font-size: var(--text-xs);
-    font-weight: 600;
-    color: var(--text-secondary);
-}
-
 .prks-role-credit-picker__profile {
     margin: 0;
 }
 
 .prks-role-credit-picker__shell {
     width: 100%;
-}
-
-.prks-role-credit-picker__field {
-    gap: var(--space-sm);
 }
 
 .prks-role-credit-picker__check {
@@ -9432,6 +9420,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     display: none;
 }
 .prks-upload-people-list {
+    container: contributors / inline-size;
     display: flex;
     flex-direction: column;
     margin: 0;
@@ -9462,13 +9451,12 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .prks-upload-person-row__name {
     flex: 1 1 8rem;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     font-size: var(--text-md);
     color: var(--text-primary);
 }
 .prks-upload-person-row__credit {
+    display: block;
     font-size: var(--text-sm);
     color: var(--text-secondary);
 }
@@ -9501,6 +9489,45 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .prks-upload-credit-panel__actions {
     display: flex;
     justify-content: flex-end;
+}
+.prks-upload-person-row__credit-btn {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.prks-upload-credit-panel,
+.prks-upload-person-row__credit-btn {
+    min-width: 0;
+}
+
+/* Keep the name above a predictable row of actions in narrow dialogs. */
+@container contributors (max-width: 30rem) {
+    .prks-upload-person-row {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+        gap: var(--space-xs);
+        padding: var(--space-sm);
+    }
+    .prks-upload-person-row__icon {
+        display: none;
+    }
+    .prks-upload-person-row__name,
+    .prks-upload-credit-panel {
+        grid-column: 1 / -1;
+    }
+    .form-pane .prks-upload-person-row__role {
+        width: 100%;
+        min-width: 0;
+    }
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+    .form-pane .prks-upload-person-row__role,
+    .prks-upload-person-row :is(.prks-btn, .prks-role-credit-picker__input) {
+        min-height: 44px;
+    }
+    .prks-upload-person-row .prks-icon-btn {
+        width: 44px;
+        height: 44px;
+    }
 }
 .work-upload-meta__summary-count {
     font-size: var(--text-xs);
@@ -10114,6 +10141,8 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     overflow-wrap: anywhere;
 }
 
+.prks-upload-credit-panel .prks-role-credit-picker__shell--off,
+.prks-upload-credit-panel .prks-role-credit-picker__profile:empty,
 .role-link-form .prks-role-credit-picker[hidden],
 .role-link-form .prks-role-credit-picker__aliases[hidden],
 .role-link-form .prks-role-credit-picker__shell--off,
@@ -10121,6 +10150,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     display: none;
 }
 .role-link-form .prks-role-credit-picker { margin-top: 0; }
+.form-pane .prks-upload-credit-toggle,
 .role-link-form .role-link-form__alternate {
     display: flex;
     align-items: center;
@@ -10128,11 +10158,13 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     min-height: 44px;
     cursor: pointer;
 }
+.prks-upload-credit-panel .prks-role-credit-picker input[type="checkbox"],
 .role-link-form .prks-role-credit-picker input[type="checkbox"] {
     width: 18px;
     min-height: 18px;
     padding: 0;
 }
+.prks-upload-credit-panel .prks-role-credit-picker__alias-chip,
 .role-link-form .prks-role-credit-picker__alias-chip {
     min-height: 44px;
     max-width: 100%;

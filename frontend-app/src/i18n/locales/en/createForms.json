@@ -132,7 +132,6 @@
     "creditPlaceholder": "Uses profile name",
     "creditInput": "Name shown on this file",
     "aliases": "Known aliases",
-    "creditHint": "Check the box to override; pick an alias or type a name.",
     "save": "Create Link",
     "linking": "Linking…",
     "failedTitle": "Could not link",
