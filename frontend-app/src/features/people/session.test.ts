@@ -441,6 +441,46 @@ describe('People route surface', () => {
     expect(el.querySelector('[data-person-edit-id]')?.getAttribute('data-person-edit-id')).toBe('P2')
   })
 
+  it('jumps to linked files and filters roles without replacing cards or leaking across profiles', async () => {
+    const pane = owner()
+    const el = host()
+    const works = [
+      { id: 'W1', title: 'Field notes', role_type: 'Author', order_index: '0' },
+      { id: 'W1', title: 'Field notes', role_type: 'Editor', order_index: '1' },
+      { id: 'W2', title: 'Maps', role_type: 'Author', order_index: '0', year: '2020' },
+    ]
+    presentPersonDetail({ owner: pane, host: el, person: { ...ada, works }, generation: 1 })
+    await flushView()
+    el.querySelector<HTMLButtonElement>('.person-files-jump')!.click()
+    expect(document.activeElement).toBe(el.querySelector('#person-profile-works-heading'))
+    const input = el.querySelector<HTMLInputElement>('.person-files-filter input')!
+    const search = async (value: string) => {
+      input.value = value
+      input.dispatchEvent(new Event('input'))
+      await flushView()
+    }
+    const links = el.querySelectorAll<HTMLElement>('[data-work-id]')
+    const open = vi.spyOn(links[1]!.querySelector<HTMLAnchorElement>('.work-card__link')!, 'click').mockImplementation(() => {})
+    await search('notes')
+    expect(el.querySelectorAll('[data-file-match]')).toHaveLength(2)
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    expect(open).not.toHaveBeenCalled()
+    await search(' EDITOR ')
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    expect(open).toHaveBeenCalledOnce()
+    await search('2020')
+    expect(el.querySelector('[data-file-match] [data-work-id]')).toBe(links[2])
+    await search('missing')
+    expect(el.textContent).toContain('No files match')
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushView()
+    expect(el.querySelector('[data-work-id]')).toBe(links[0])
+    await search('notes')
+    presentPersonDetail({ owner: pane, host: el, person: { ...grace, works }, generation: 2 })
+    await flushView()
+    expect(el.querySelector<HTMLInputElement>('.person-files-filter input')?.value).toBe('')
+  })
+
   it('keeps linked work navigation open beside the profile editor', async () => {
     window.prksBindPersonProfileDraft = vi.fn()
     const pane = owner()
