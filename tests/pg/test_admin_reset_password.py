@@ -94,6 +94,22 @@ class ResetPasswordTests(RootPairingTestCase):
         self.assertEqual(setup_codes.set_password(self.open_db(), printed, NEW + " again").outcome,
                          setup_codes.SetOutcome.CODE_INVALID)
 
+    def test_the_code_spends_only_a_password_the_policy_accepts_for_this_account(self) -> None:
+        self.open_session()
+        before = self.sql("SELECT password_hash FROM prks.users")[0]
+        printed = self.printed_code(self.run_cli("owner")[1])
+        db = self.open_db()
+        cases = {"short": "password_too_short", "123456789qwerty": "password_common",
+                 "Owner Owner Owner 1": "password_context", "library-library-library!": "password_context"}
+        for candidate, reason in cases.items():
+            with self.subTest(reason=reason, candidate=candidate):
+                result = setup_codes.set_password(db, printed, candidate)
+                self.assertEqual((result.outcome, result.refusal), (setup_codes.SetOutcome.PASSWORD_REFUSED, reason))
+                self.assertEqual(self.sql("SELECT password_hash FROM prks.users")[0], before)
+                self.assertEqual(self.sql("SELECT count(*) FROM prks.sessions WHERE revoked_at IS NULL")[0], 1)
+        self.assertEqual(setup_codes.set_password(db, printed, NEW).outcome, setup_codes.SetOutcome.SET)
+        self.assertTrue(passwords.verify_password(self.sql("SELECT password_hash FROM prks.users")[0], NEW))
+
     def test_a_new_code_replaces_the_earlier_one(self) -> None:
         first = self.printed_code(self.run_cli("owner")[1])
         second = self.printed_code(self.run_cli("owner")[1])
