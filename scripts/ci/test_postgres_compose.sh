@@ -279,8 +279,8 @@ pass "web answers HTTPS only"
 lifetime="$("${compose[@]}" exec -T web python -c 'import os
 from backend.domain.identity.sessions import lifetime_from_env
 lifetime = lifetime_from_env(os.environ)
-print(lifetime.idle.days, lifetime.maximum.days)')"
-[[ "$lifetime" == "2 9" ]] || fail "web reads the session limits from .env as $lifetime"
+print(int(lifetime.idle.total_seconds()), int(lifetime.maximum.total_seconds()))')"
+[[ "$lifetime" == "1800 32400" ]] || fail "web reads the session limits from .env as $lifetime"
 pass "web reads the session limits that .env sets"
 log_policy="$("${compose[@]}" exec -T web python -c 'import json
 with open("/data/prks-security.log.policy", "rb") as f:
