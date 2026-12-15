@@ -144,6 +144,23 @@ class SessionTests(IdentityTestCase):
                 self.assertIsNotNone(sessions.resolve_session(self.db, created.token.reveal()))
                 self.assertEqual(self.row(created), renewed)
 
+    def test_a_session_in_use_outlives_a_one_minute_idle_limit(self) -> None:
+        lifetime = sessions.SessionLifetime(idle=timedelta(minutes=1), maximum=timedelta(hours=1))
+        created = self.new(lifetime)
+        for _ in range(3):  # each use is 40 seconds after the last: never idle for a minute
+            self.run_sql(
+                "UPDATE prks.sessions SET last_used_at = last_used_at - interval '40 seconds', "
+                "expires_at = expires_at - interval '40 seconds', "
+                "created_at = created_at - interval '40 seconds' WHERE id = %s",
+                (created.session_id,),
+            )
+            self.assertIsNotNone(sessions.resolve_session(self.db, created.token.reveal(), lifetime=lifetime))
+            row = self.row(created)
+            self.assertEqual(row["expires_at"] - row["last_used_at"], timedelta(minutes=1))
+            left = self.run_sql("SELECT expires_at - now() AS left FROM prks.sessions WHERE id = %s",
+                                (created.session_id,))[0]["left"]
+            self.assertGreater(left, timedelta(seconds=50))
+
     def test_use_slides_the_expiry_at_most_once_a_minute(self) -> None:
         created = self.new()
         before = self.row(created)

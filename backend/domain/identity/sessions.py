@@ -5,7 +5,7 @@ session cookie holds a 256-bit token; the row holds only its SHA-256. A
 session ends after an idle period (``PRKS_SESSION_IDLE_MINUTES``, 60 by
 default) and at the latest a maximum lifetime after its creation
 (``PRKS_SESSION_MAX_HOURS``, 24 by default). Every use that is at least
-:data:`RENEW_AFTER` after the last renewal moves ``expires_at`` to now plus
+:attr:`SessionLifetime.renew_after` after the last renewal moves ``expires_at`` to now plus
 the idle period, never past the maximum. Lookup checks the maximum against
 ``created_at`` too, so a lower ``PRKS_SESSION_MAX_HOURS`` also ends older
 sessions. Sign-out revokes the row; an expired or revoked session,
@@ -54,6 +54,11 @@ class SessionLifetime:
     def __post_init__(self) -> None:
         if not timedelta(0) < self.idle <= self.maximum:
             raise SessionConfigError(f"{IDLE_ENV} must not be longer than {MAX_ENV}.")
+
+    @property
+    def renew_after(self) -> timedelta:
+        """Well inside the idle period, so a session in use is renewed before it ends."""
+        return min(RENEW_AFTER, self.idle / 2)
 
 
 DEFAULT_LIFETIME = SessionLifetime(idle=timedelta(minutes=LONGEST_IDLE_MINUTES),
@@ -205,7 +210,7 @@ def resolve_session(
     def _resolve(tx: Transaction) -> Optional[ValidSession]:
         row = tx.execute(
             _LOOKUP_SQL,
-            {"digest": token.digest, "renew_after": RENEW_AFTER, **limit_params(lifetime)},
+            {"digest": token.digest, "renew_after": lifetime.renew_after, **limit_params(lifetime)},
         ).fetchone()
         if row is None or (library_id is not None and row["library_id"] != library_id):
             return None
