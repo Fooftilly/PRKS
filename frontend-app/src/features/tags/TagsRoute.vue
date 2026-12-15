@@ -572,20 +572,37 @@ onUnmounted(() => {
                   :style="{ '--tag-accent': candidate.color }"
                   @click="pickMergeTarget(candidate.id)"
                 >
-                  <span>
+                  <span class="tags-page-merge-name">
                     {{ candidate.name }}
                     <span v-if="matchedAlias" class="meta-row">{{ t('aliases.matchedAlias', { alias: matchedAlias }) }}</span>
                   </span>
+                  <span class="tags-page-merge-usage">{{ usage(candidate) }}</span>
                   <PrksIcon name="chevronRight" size="sm" />
                 </PrksButton>
               </li>
             </ul>
           </div>
           <div v-else id="tags-page-merge-confirm" class="tags-page-merge-confirm">
-            <I18nText id="tags-page-merge-confirm-text" tabindex="-1" tag="p" class="tags-page-merge-confirm-text" keypath="tags.mergeConfirm">
-              <template #source><strong>{{ mergeSource.name }}</strong></template>
-              <template #target><strong>{{ mergeTarget.name }}</strong></template>
-            </I18nText>
+            <div id="tags-page-merge-confirm-text" tabindex="-1" class="tags-page-merge-confirm-text">
+              <dl>
+                <div
+                  v-for="{ tag, label } in [
+                    { tag: mergeSource, label: t('tags.mergeAlias') },
+                    { tag: mergeTarget, label: t('tags.mergeKeep') },
+                  ]"
+                  :key="tag.id"
+                  class="tags-page-merge-summary"
+                  :style="chipStyle(tag)"
+                >
+                  <dt>{{ label }}</dt>
+                  <dd>
+                    <strong class="tags-page-merge-name">{{ tag.name }}</strong>
+                    <span class="tags-page-merge-usage">{{ usage(tag) }}</span>
+                  </dd>
+                </div>
+              </dl>
+              <p>{{ t('tags.mergeConfirm') }}</p>
+            </div>
             <PrksInlineMessage
               v-if="mergeError()"
               id="tags-page-merge-error"
