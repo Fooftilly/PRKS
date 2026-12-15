@@ -1776,6 +1776,7 @@ export interface MessageParams {
   'projects.detail.refreshError': never
   'projects.detail.scope': never
   'projects.detail.scopeHelp': never
+  'projects.detail.searchLinks': never
   'projects.detail.state': never
   'projects.detail.title': never
   'projects.edit.clearedElsewhere': never

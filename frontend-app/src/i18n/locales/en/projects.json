@@ -79,6 +79,7 @@
     "noOpenProblems": "No open problems yet.",
     "openProblemHelp": "An open problem is your own claim about a gap. Evidence records stay as they are; your reading of each one goes in its note.",
     "links": "Linked records",
+    "searchLinks": "Search linked records and notes",
     "noLinks": "No records linked to the Project yet.",
     "deleteProject": "Delete Project",
     "deleteConfirm": {
