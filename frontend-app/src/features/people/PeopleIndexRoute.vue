@@ -4,6 +4,7 @@ import I18nText from '../../i18n/I18nText'
 import { roleLabel } from '../../domain/labels'
 import { computed, inject, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -37,13 +38,22 @@ const rolePeople = computed(() => {
 
 const shown = computed(() => {
   const q = query.value.trim().toLowerCase()
-  const rows = q ? rolePeople.value.filter(person => matches(person, q)) : rolePeople.value
-  return rows.map(person => ({
-    person,
-    alias: matchingAlias(person, q),
-    about: preview(person.about),
-    roles: visibleRoles(person),
-  }))
+  const rows = rolePeople.value.flatMap(person => {
+    const name = `${person.firstName} ${person.lastName}`.trim().toLowerCase()
+    const alias = matchingAlias(person, q)
+    const inBio = !!q && person.about.toLowerCase().includes(q)
+    const roles = visibleRoles(person)
+    // Match both stored roles and their translated labels, including the active role.
+    if (q && !name.includes(q) && !person.aliases.toLowerCase().includes(q) && !inBio &&
+        !person.roles.some(role => role.toLowerCase().includes(q) || roleLabel(role).toLowerCase().includes(q)) &&
+        !person.groups.some(group => group.name.toLowerCase().includes(q))) return []
+
+    const rank = !q || name === q ? 0 : name.startsWith(q) ? 1 : name.includes(q) ? 2 : alias ? 3 : 4
+    const excerpt = inBio && rank === 4 ? matchingExcerpt(person.about, q) : ''
+    return [{ person, alias, roles, rank, about: excerpt || preview(person.about), excerpt }]
+  })
+  // Stable within each group. The underlying directory and role views stay in sync.
+  return q ? rows.sort((left, right) => left.rank - right.rank) : rows
 })
 
 const collectionEmpty = computed(
@@ -62,12 +72,6 @@ function readFilter(): string {
   } catch {
     return ''
   }
-}
-
-function matches(person: PersonIndexItem, q: string): boolean {
-  const name = `${person.firstName} ${person.lastName}`.trim().toLowerCase()
-  const hay = [name, person.aliases, person.about, ...person.roles, ...person.roles.map(roleLabel), ...person.groups.map((group) => group.name)]
-  return hay.some((value) => value.toLowerCase().includes(q))
 }
 
 function preview(text: string): string {
@@ -167,7 +171,7 @@ watch(query, (value) => {
       <div v-if="shown.length" class="prks-people-library__scroll" data-prks-people-list-host>
         <div class="prks-people-list" role="list">
           <div
-            v-for="{ person, alias, about, roles } in shown"
+            v-for="{ person, alias, about, roles, excerpt } in shown"
             :key="person.id"
             class="prks-people-list__row"
             role="listitem"
@@ -194,7 +198,7 @@ watch(query, (value) => {
               </a>
               <div v-if="alias || about || person.groups.length || roles.length" class="prks-people-list__details">
                 <p v-if="alias" class="meta-row">{{ t('aliases.matchedAlias', { alias }) }}</p>
-                <p v-if="about" class="meta-row person-card-about">{{ about }}</p>
+                <p v-if="about" class="meta-row" :class="{ 'person-card-about': !excerpt }">{{ about }}</p>
                 <p
                   v-if="person.groups.length || roles.length"
                   class="meta-row prks-people-list__meta-line"
