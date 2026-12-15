@@ -105,7 +105,7 @@ Trust boundaries:
 | Feature | Owner | New boundaries |
 | --- | --- | --- |
 | Multi-user Libraries, account and membership administration | #310, #1791 | TB1 (more actors), TB9 |
-| MFA | #1782 | TB1 |
+| Passkey management in Settings and step-up for sensitive actions | #1782 | TB1 |
 | OCR | #49, #1704 | TB4 (new native parser) |
 | LaTeX compilation | #51, #1707 | TB4 (TeX engine, shell escape) |
 | Web content ingestion, GROBID, Zotero translation | #42, #59 (web inbox), #1705, #1706 | TB5 (arbitrary public URLs), TB4 (HTML and PDF parsers) |
@@ -134,12 +134,13 @@ and the backup files.
 
 | Pathway | Who | Strength | Controls | Doc |
 | --- | --- | --- | --- | --- |
-| `POST /api/login` | Any account | Password (single factor) | Argon2id, attempt limits by account, address and login device, uniform failure, Origin check | `docs/login-security.md` |
+| `POST /api/login`, then `POST /api/login/passkey` or `/api/login/recovery` | Any account | Password, then a passkey with user verification or a one-time recovery code | Argon2id, attempt limits by account, address and login device (kept until the second step succeeds), uniform failure, Origin check; a waiting sign-in of 5 minutes, one use, bound to the password hash that matched; WebAuthn origin, relying party ID, user verification, signature counter | `docs/login-security.md` |
+| `POST /api/account/setup` (with `/api/account/setup/passkey`) | Holder of a one-time code | One-time code (256 bits, 72 h, single use) | The holder chooses the password; an account without a passkey registers its first one in the same transaction; every session and login device ends | `docs/login-security.md` |
 | `POST /api/account/password` | Signed-in member, for their own account | Session plus the current password | Login limiter (account and address), password policy, every session and login device ended, Origin check | `docs/login-security.md` |
 | Session cookie | Signed-in browser | 256-bit reference token | Server-side row, idle and maximum lifetime, revocation, Library match | `docs/login-security.md` |
 | `POST /api/setup` | First-run owner | One-time setup token | Single use, expiry, refused-token limit, same-origin check; answers 409 after setup | `docs/admin-bootstrap.md` |
 | `loopback-owner` | Testing instance only | None (loopback peer) | Refuses to start without `--testing` and a loopback bind; refuses non-loopback peers | `docs/login-security.md` |
-| Admin CLI (`python -m backend.domain.identity.admin`, `prks_app.py admin`) | Host operator | Host account and database credential | Root pairing check, start check; `reset-password` prints a one-time code; only its holder chooses the password | `docs/admin-bootstrap.md`, `docs/login-security.md` |
+| Admin CLI (`python -m backend.domain.identity.admin`, `prks_app.py admin`) | Host operator | Host account and database credential | Root pairing check, start check; `reset-password` prints a one-time code; only its holder chooses the password; `reset-passkeys` removes an account's passkeys and recovery codes and prints a code | `docs/admin-bootstrap.md`, `docs/login-security.md` |
 | Job worker | `worker` process | Job lease | `RequestContext.for_job`, `authorize()` on the job row | `docs/job-worker.md` |
 
 There is no other pathway. `tests/pg/test_http_authorization_matrix.py`
@@ -169,7 +170,9 @@ Secrecy, authentication and signing:
 | Use | Primitive | Implementation | Key or secret | Where it may be used |
 | --- | --- | --- | --- | --- |
 | Password storage | Argon2id, RFC 9106 low-memory profile (t=3, 64 MiB, p=4, 16-byte salt) | `argon2-cffi` via `passwords.py` | Per-hash random salt | Password verification only. Placeholder and timing-equalizing hashes take random input (`web_start`, `login`) |
-| Session, login-device, setup and bootstrap tokens | 256-bit `secrets.token_*`; SHA-256 digest at rest; `hmac.compare_digest` | `secret_tokens.py`, `bootstrap_tokens.py` | The token itself | Its own purpose only (typed token classes) |
+| Session, login-device, waiting sign-in, setup and bootstrap tokens | 256-bit `secrets.token_*`; SHA-256 digest at rest; `hmac.compare_digest` | `secret_tokens.py`, `bootstrap_tokens.py` | The token itself | Its own purpose only (typed token classes) |
+| Passkeys (WebAuthn) | ES256, EdDSA or RS256 assertion signatures over a 256-bit `secrets` challenge; attestation `none` | `fido2` (Yubico) and `cryptography` via `passkeys.py` | The authenticator's private key; PRKS stores the COSE public key | Second sign-in step and first-passkey registration only |
+| Recovery codes | 120-bit `secrets.choice` codes; SHA-256 at rest | `recovery_codes.py` | The code itself | Second sign-in step only, once each |
 | Storage root pairing | 128-bit `start_token`, `SR-` root id (`secrets.token_hex(16)`) | `root_marker.py`, `root_pairing.py` | The marker file in the data root | Fences a stale or forked database copy from a data root. Not a credential: no client sends it |
 | HTTPS server | TLS 1.2 and 1.3 pinned; TLS 1.2 suites ECDHE with AES-GCM or ChaCha20-Poly1305; TLS 1.3 suites and groups are OpenSSL's defaults (`settings.server_tls_context`) | Uvicorn | Operator's certificate and key (`PRKS_TLS_*`); a key below 128-bit security refuses to start | Server authentication |
 | HTTPS client | TLS with certificate and host name checks | `ssl.create_default_context()`; clamd `socket_deadline.client_tls_context` (TLS 1.2 minimum) | System trust store or `PRKS_CLAMD_CA_FILE` | Outbound requests in §5.2 and clamd |
@@ -282,7 +285,9 @@ exception on a recorded date), **Planned** (feature not built).
 | T-AUTH-1 | S | Password guessing and credential stuffing | Attempt limits by account, address (`/64`), device; device tokens keep the owner in | `tests/pg/test_login_limiter.py`, `test_login.py` | Mitigated | |
 | T-AUTH-2 | I | Account enumeration by answer or timing | Uniform `invalid_credentials`; dummy Argon2id work | `tests/pg/test_login.py` | Mitigated (a parameter change needs the timing review in `docs/login-security.md`) | |
 | T-AUTH-3 | S | Weak, common or breached passwords | One policy for every new password: 15 code points, bundled breached list, whole-password context words (`password_policy.py`); only `hash_new_password` hashes a new password, and a test pins every hash call site | `tests/test_password_policy.py`, `tests/pg/test_web_setup.py`, `tests/pg/test_password_change.py` | Mitigated (passwords set before the policy stay until changed) | |
-| T-AUTH-4 | S | Stolen password with no second factor | None | None | Open | #1782 |
+| T-AUTH-4 | S | Stolen password with no second factor | Every account signs in with a passkey (user verification required) after the password, or a one-time recovery code; an account without a passkey cannot sign in; only a one-time code adds the first passkey; a password reset keeps the passkeys | `tests/pg/test_passkeys.py`, `tests/e2e/test_browser_scope.py`, `tests/e2e/test_first_run.py` | Mitigated (recovery codes are a weaker second factor; Settings passkey management and step-up are #1782 part 2) | #1782 |
+| T-AUTH-8 | S | Passkey answer phished on another site, replayed, or from a cloned authenticator | Origin and relying party ID of the expected origin; challenge in one waiting sign-in deleted before the check; user handle must name the account; a signature counter that does not grow is refused; registration only with a one-time code | `tests/pg/test_passkeys.py` (`test_answers_that_prove_no_passkey_end_the_sign_in`, `test_a_waiting_sign_in_takes_one_answer`, `test_a_signature_counter_that_does_not_grow_is_refused`) | Mitigated (synced passkeys report counter 0, so cloning is not detectable for them) | |
+| T-AUTH-9 | D | Lost passkey locks the person out, or a lost factor is replaced on weak proof | Ten recovery codes shown once; only the host operator removes passkeys (`admin reset-passkeys`), and the holder registers a new one with the printed code; a Library owner cannot remove a factor | `tests/pg/test_admin_reset_password.py`, `tests/pg/test_passkeys.py` | Mitigated (no self-service removal of one lost passkey yet: #1782 part 2) | #1782 |
 | T-AUTH-5 | E | Setup token reuse or guessing to claim a new instance | One-time token, expiry, refused-token limit, Origin check, 409 after setup | `tests/pg/test_web_setup.py` | Mitigated | |
 | T-AUTH-6 | E | `loopback-owner` reachable from the network | Start refused without `--testing` and loopback bind; peer check | `tests/pg/test_web_start.py` | Mitigated | |
 | T-AUTH-7 | S | Lost or compromised password with no change or reset path | Signed-in change with the current password, counted under the user's `reauth:` limiter key apart from sign-in lockouts, with the session rechecked in the write; a one-time reset code from the Library owner (Settings > Members) or the operator (`admin reset-password`), and the holder chooses the new password at `POST /api/account/setup`. The change refuses the current password; a code accepts it, so the holder learns nothing about it. Both end every session and login device (T-AUTHZ-7) | `tests/pg/test_password_change.py`, `tests/pg/test_admin_reset_password.py`, `tests/pg/test_members.py` (`SetupCodeTests`), `tests/pg/test_http_members.py` | Mitigated (the owner or the operator hands the code over; no self-service recovery without e-mail, which is planned) | |
@@ -425,7 +430,7 @@ V9 and V10 become applicable then.
 
 | Id | Abuse case | Threats | Outcome today |
 | --- | --- | --- | --- |
-| A1 | Internet attacker sprays common passwords at a D4 instance | T-AUTH-1, T-AUTH-3 | Slowed by limits; new passwords are 15 or more characters and not on the breached list. A password set before the policy stays until changed |
+| A1 | Internet attacker sprays common passwords at a D4 instance | T-AUTH-1, T-AUTH-3, T-AUTH-4 | Slowed by limits; new passwords are 15 or more characters and not on the breached list. A guessed password alone signs nobody in: the account's passkey or a recovery code is also needed |
 | A2 | Former editor keeps using an old browser tab | T-AUTHZ-3 | Refused at the next command once the membership is gone; Settings > Members removes the member and ends their sessions in that Library at once (#1791) |
 | A3 | Editor uploads a PDF that loops MuPDF in the thumbnail renderer | T-DOC-1 | The child is killed at 20 s; the card shows no thumbnail; concurrent renders wait for a free child slot |
 | A4 | Editor names `http://169.254.169.254/` as a portrait URL | T-OUT-1 | Refused |
@@ -444,8 +449,10 @@ V9 and V10 become applicable then.
 Ranked by impact and likelihood for the D4 deployment, the riskiest
 supported one. The full ranked work list is `asvs-verification.md` §5.
 
-1. Single-factor passwords on an Internet-facing instance (T-AUTH-4). The
-   password policy, change and reset (T-AUTH-3, T-AUTH-7) are in place.
+1. Second-factor management (T-AUTH-4, T-AUTH-9): every sign-in needs a
+   passkey or a recovery code, but the holder cannot yet remove one lost
+   passkey or replace the recovery codes in Settings, and backup download,
+   restore and membership changes need no step-up (#1782 part 2).
 2. Native document parsers (MuPDF, Pillow, qpdf) are memory-unsafe code.
    They run only in restricted children (T-DOC-1, T-DOC-2); OCR and LaTeX
    MUST use the same boundary (T-OCR-1, T-TEX-*).

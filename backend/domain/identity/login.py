@@ -19,14 +19,25 @@
    account, an account without a password and a stored hash that is not a
    valid Argon2id hash all verify the password against a dummy hash made
    with the same parameters, so every refused login costs the same.
-5. A correct password commits one transaction that resets the key that
-   gated the attempt, replaces the presented device token (if any) with a
-   new one, rewrites the hash when its parameters are out of date, and
-   creates the session; when there is no Library to sign in to it commits
-   none of that (``NO_LIBRARY``, publicly ``invalid_credentials``). It re-reads the account under a row lock first: an
-   account disabled since step 4 is refused, and when the hash changed (a
-   concurrent login rehashed it, or the password was changed) the password
-   is checked again against the new hash, outside the lock, before retrying.
+5. A correct password signs nobody in yet. One transaction rewrites the
+   hash when its parameters are out of date and stores a waiting sign-in
+   (``prks.pending_sign_ins``, :data:`passkeys.CEREMONY_TIMEOUT`, one use) with a new
+   passkey challenge. The answer is ``PASSKEY_REQUIRED`` and the
+   ``prks_sign_in`` cookie. An account without a passkey is refused
+   (``PASSKEY_MISSING``): only a one-time code adds the first passkey. When
+   there is no Library to sign in to nothing is stored (``NO_LIBRARY``,
+   publicly ``invalid_credentials``). It re-reads the account under a row
+   lock first: an account disabled since step 4 is refused, and when the hash
+   changed (a concurrent login rehashed it, or the password was changed) the
+   password is checked again against the new hash, outside the lock, before
+   retrying.
+6. :func:`finish` takes the waiting sign-in (deleted first, in its own
+   transaction, so a refused answer cannot be replayed) and checks a passkey
+   assertion or spends a recovery code. Under the account's row lock the
+   stored hash must still be the one the password matched. A success raises
+   the passkey's signature counter, resets the key that gated the attempt,
+   replaces the presented device token and creates the session in one
+   transaction. A refused second step keeps the attempt counted.
 
 Results are stable codes (:class:`LoginOutcome`); :attr:`LoginResult.public_reason`
 maps the ones that must look alike to callers (an invalid stored hash looks
@@ -671,7 +682,7 @@ def finish(
 
     The waiting sign-in ends at the first answer, right or wrong: a refused
     one starts again at the password, which the limiter counts. A right one
-    commits what step 5 of :func:`login` describes, and a recovery code is spent.
+    commits what step 6 of the module notes describes, and a recovery code is spent.
     """
     result, actor = _finish_attempt(db, sign_in_cookie, rp, passkey_answer, recovery_code, library_id, lifetime)
     method = "recovery_code" if recovery_code is not None else "passkey"

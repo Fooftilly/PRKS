@@ -1411,6 +1411,17 @@ authenticated owner of a `ready` instance (§11.4).
     browser while the account-wide limit is tripped.
   - Window 15 minutes and all limits configurable. The `sessions.prune` job
     deletes expired windows and device tokens unused for a year.
+- **Passkey second step** (#1782; `docs/login-security.md` "Passkeys"). A
+  right password stores a waiting sign-in in `pending_sign_ins(token_sha256
+  bytea PRIMARY KEY, user_id, challenge, password_hash, gating_key,
+  device_sha256, created_at, expires_at)`, five minutes, and sets the
+  `prks_sign_in` cookie. `POST /api/login/passkey` or `/api/login/recovery`
+  deletes the row first, then checks the WebAuthn assertion against
+  `passkeys(user_id, credential_id UNIQUE, public_key, sign_count, name)` or
+  spends one of the account's `recovery_codes(user_id, code_sha256)`. Only
+  that final step resets the limiter key, replaces the login device and
+  creates the session. The first passkey is registered only while a
+  one-time code (`account_setup_codes.passkey_challenge`) is spent.
 - Sessions: 256-bit random token in an `HttpOnly`, `SameSite=Strict`,
   `Path=/` cookie; `__Host-` prefix and `Secure` whenever the request is
   HTTPS. The database stores only the SHA-256 of the token. Sliding idle

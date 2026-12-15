@@ -123,18 +123,18 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 41 | 71 | 23 | 135 |
-| Partial | 13 | 40 | 31 | 84 |
-| Missing | 1 | 3 | 14 | 18 |
-| N/A | 13 | 63 | 18 | 94 |
+| Verified | 41 | 77 | 25 | 143 |
+| Partial | 13 | 40 | 32 | 85 |
+| Missing | 1 | 2 | 14 | 17 |
+| N/A | 13 | 62 | 18 | 93 |
 | Not verified | 2 | 1 | 3 | 6 |
-| Planned | 0 | 5 | 3 | 8 |
+| Planned | 0 | 1 | 0 | 1 |
 | **Total** | **70** | **183** | **92** | **345** |
 
 Verified includes 28 rows verified by review only, with no test (5 at
-L1, 13 at L2, 10 at L3; §1.2). Of the 177 applicable Level 1 and 2 rows,
-112 are verified (63%). Of the 74
-applicable Level 3 rows, 23 are verified. N/A means only that the
+L1, 13 at L2, 10 at L3; §1.2). Of the 178 applicable Level 1 and 2 rows,
+118 are verified (66%). Of the 74
+applicable Level 3 rows, 25 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
 stays Partial, Missing or Not verified and carries its disposition.
 
@@ -143,7 +143,7 @@ conditions on Level 1 and 2 rows:
 
 | Disposition | Open L3 rows | L3 conditions |
 | --- | --- | --- |
-| Adopt | 38 | 2 |
+| Adopt | 36 | 2 |
 | Optional | 5 | 1 |
 | Deferred | 8 | 2 |
 | holds | | 1 |
@@ -311,7 +311,7 @@ conditions start Remaining with their disposition (§1.3).
 | 6.2.12 | 2 | Verified | Same bundled breached list (xato.net 10 million, SecLists, pinned commit and SHA-256); no outside service. `tests/test_password_policy.py` | List is a snapshot; refresh by updating the pin in `scripts/build_common_passwords.py` | |
 | 6.3.1 | 1 | Verified | `login_limiter.py`. `tests/pg/test_login_limiter.py` | | |
 | 6.3.2 | 1 | Verified | No default account: the owner is created with a one-time setup token; `loopback-owner` is testing only with a random unused password (`web_start.py`). `tests/pg/test_web_setup.py`, `test_web_start.py` | | |
-| 6.3.3 | 2 | Missing | Password only | MFA, or a documented exception for D1 to D3. L3 condition (hardware-backed, phishing-resistant factor): **Optional:** a policy that requires WebAuthn security keys | #1782 |
+| 6.3.3 | 2 | Verified | Every account of every instance with accounts signs in with its password and then a passkey with user verification, or a one-time recovery code in place of the passkey (`login.py` two-step sign-in, `passkeys.py`). An account without a passkey cannot sign in; only a one-time code adds the first one (maintainer, 2026-12-15: "every account, everywhere"; E10 withdrawn). `loopback-owner` has no sign-in (E1). `tests/pg/test_passkeys.py`, `tests/e2e/test_browser_scope.py` (`test_the_owner_adds_a_member_and_resets_a_forgotten_password_with_one_time_codes`, Chromium virtual authenticator), `tests/e2e/test_first_run.py` | L3 condition (hardware-backed, phishing-resistant factor): **Optional:** a policy that requires WebAuthn security keys | #1782 |
 | 6.3.4 | 2 | Verified | Every `/api/` request through `session.handle`; route families registered in the authorization matrix. `tests/pg/test_http_authorization_matrix.py` | | |
 | 6.3.5 | 3 | Missing | No notice to the user | **Adopt:** show failed attempts and new sign-ins at the next sign-in, from the security events | #1787 |
 | 6.3.6 | 3 | Verified (review) | PRKS sends no mail (1.3.11); no factor uses email |  |  |
@@ -319,24 +319,24 @@ conditions start Remaining with their disposition (§1.3).
 | 6.3.8 | 3 | Verified | Unknown, wrong, disabled and passwordless accounts answer alike and cost the same (dummy Argon2id hash, `login.py`); unknown accounts are rate limited like real ones. No registration or self-service reset. `tests/pg/test_login.py` |  |  |
 | 6.4.1 | 1 | Verified | Setup and bootstrap tokens: 256-bit, expiring, single use, never a password. An account a Library owner creates has no password: the owner gets a 256-bit setup code (72 h, single use, replaced by a new one, only its SHA-256 stored) and only the holder chooses the password (`setup_codes.py`). `tests/pg/test_web_setup.py`, `tests/pg/test_members.py` (`SetupCodeTests`), `tests/pg/test_http_members.py` | | |
 | 6.4.2 | 1 | Verified | No hints or secret questions | | |
-| 6.4.3 | 2 | Verified | A forgotten password is reset with a one-time code from the Library owner or the host operator (`admin reset-password`); its holder chooses the new password, the policy applies, and every session and login device ends and the account limit clears (`setup_codes.set_password`). No MFA exists to bypass. `tests/pg/test_admin_reset_password.py`, `tests/pg/test_members.py`, `tests/pg/test_http_members.py` | #1782 MUST keep reset from removing an enrolled factor | |
-| 6.4.4 | 2 | Planned | No MFA | | #1782 |
-| 6.4.5 | 3 | N/A | No authenticator expires: passwords do not (6.2.10); setup tokens are single-use and operator-issued | Reassess with #1782 if a factor expires | #1782 |
+| 6.4.3 | 2 | Verified | A forgotten password is reset with a one-time code from the Library owner or the host operator (`admin reset-password`); its holder chooses the new password, the policy applies, and every session and login device ends and the account limit clears (`setup_codes.set_password`). A reset keeps every passkey, so it never bypasses the second factor. `tests/pg/test_admin_reset_password.py`, `tests/pg/test_members.py`, `tests/pg/test_http_members.py`, `tests/pg/test_passkeys.py` (`test_a_reset_code_keeps_the_passkeys`) | | |
+| 6.4.4 | 2 | Verified | A first passkey is enrolled only with a one-time code from the Library owner or the host operator. Whoever lost every passkey and recovery code gets a new one only from the host operator (`admin reset-passkeys`): the same or a stronger proof than at enrolment. The reset deletes the passkeys and recovery codes, ends every session and login device and issues a code; a Library owner cannot remove a factor. `tests/pg/test_admin_reset_password.py` (`test_reset_passkeys_forgets_them_signs_out_and_prints_a_code`), `tests/pg/test_passkeys.py` (`test_the_operator_resets_passkeys_and_the_holder_registers_a_new_one`) | | |
+| 6.4.5 | 3 | N/A | No authenticator expires: passwords do not (6.2.10), passkeys and recovery codes do not; setup tokens and codes are single-use and issued by an owner or the operator | | |
 | 6.4.6 | 3 | Partial | An administrator starts a reset and never chooses the password: the Library owner (Settings > Members, `members.new_setup_code`) or the host operator (`admin reset-password`, `members.operator_issue_code`) gets a one-time code (256 bits, 72 h, single use), and only the code holder chooses the password at `POST /api/account/setup`; issuing changes nothing until the code is spent. `tests/pg/test_http_members.py` (`test_the_owner_resets_a_forgotten_password_and_only_the_member_chooses_the_new_one`), `tests/pg/test_admin_reset_password.py` | **Adopt:** the code reaches the account holder only. The issuer can read the code and could spend it until SMTP delivery sends it to the account holder: an accepted residual risk (T-AUTHZ-7; maintainer 2026-12-14 for setup, 2026-12-15 for resets). An owner issues codes only for accounts of their Library alone | #1791 |
-| 6.5.1 | 2 | Planned | No MFA | | #1782 |
-| 6.5.2 | 2 | Planned | No MFA | | #1782 |
-| 6.5.3 | 2 | Planned | No MFA | | #1782 |
-| 6.5.4 | 2 | N/A | No lookup secrets or out-of-band codes today; becomes applicable if #1782 adds recovery codes | | #1782 |
+| 6.5.1 | 2 | Verified | A recovery code is deleted in the transaction that spends it, under the account row lock; a second use is refused (`recovery_codes.spend`). `tests/pg/test_passkeys.py` (`test_a_recovery_code_signs_in_once`, `test_a_consumed_device_undoes_the_counter_and_the_recovery_code`) | | |
+| 6.5.2 | 2 | Verified | Recovery codes have 120 bits of entropy and are stored as SHA-256 of the normalized code only (`prks.recovery_codes`); no other lookup secret exists | | |
+| 6.5.3 | 2 | Verified | Recovery codes come from `secrets.choice` (CSPRNG); WebAuthn challenges from `secrets.token_bytes` (`recovery_codes.py`, `passkeys.new_challenge`). No TOTP or out-of-band code | | |
+| 6.5.4 | 2 | Verified | Recovery codes: 24 Crockford base32 characters, 120 bits (`recovery_codes.py`). No out-of-band code | | |
 | 6.5.5 | 2 | N/A | No out-of-band or TOTP today; applicable if #1782 adds TOTP | | #1782 |
-| 6.5.6 | 3 | Planned | Password: change and reset; sessions and login devices: revocable (7.4.3, 7.5.2) | **Adopt:** Factor revocation with MFA | #1782 |
+| 6.5.6 | 3 | Partial | Password: change and reset; sessions and login devices: revocable (7.4.3, 7.5.2). The host operator revokes every passkey and recovery code of an account (`admin reset-passkeys`) | **Adopt:** the holder removes one lost passkey and replaces the recovery codes in Settings | #1782 |
 | 6.5.7 | 3 | N/A | No biometric factor |  |  |
 | 6.5.8 | 3 | N/A | No TOTP today | If #1782 adds TOTP: server clock only | #1782 |
 | 6.6.1 | 2 | N/A | No phone or SMS factor (#1782 excludes SMS) | L3 condition (no phone or SMS): holds | |
 | 6.6.2 | 2 | N/A | No out-of-band mechanism | | |
 | 6.6.3 | 2 | N/A | No out-of-band mechanism | | |
 | 6.6.4 | 3 | N/A | No push factor |  |  |
-| 6.7.1 | 3 | Planned | No cryptographic authenticator today | **Adopt:** WebAuthn: store credential public keys and attestation roots as server-owned rows | #1782 |
-| 6.7.2 | 3 | Planned | Same | **Adopt:** WebAuthn challenges: at least 64 bits, single use, from the library | #1782 |
+| 6.7.1 | 3 | Verified | Attestation is `none`, so PRKS keeps no attestation certificates. Each passkey's COSE public key is a server-owned row of `prks.passkeys`, written once at registration; the runtime role can update only `sign_count` and `last_used_at` (`850_runtime_privileges.sql`). `tests/pg/test_runtime_privileges.py` (`test_a_passkey_keeps_its_key_and_owner`) | | |
+| 6.7.2 | 3 | Verified | 256-bit challenges from `secrets.token_bytes`. A sign-in challenge lives in one waiting sign-in that the answer deletes before it is checked; a registration challenge lives on the code row and is cleared by the answer. `tests/pg/test_passkeys.py` (`test_a_waiting_sign_in_takes_one_answer`, `test_a_refused_registration_clears_the_challenge_and_keeps_the_code`) | | |
 | 6.8.1 | 2 | N/A | No identity provider | | |
 | 6.8.2 | 2 | N/A | No identity provider | | |
 | 6.8.3 | 2 | N/A | No SAML | | |
@@ -357,10 +357,10 @@ conditions start Remaining with their disposition (§1.3).
 | 7.3.2 | 2 | Verified | Maximum lifetime from sign-in, default 30 days (`PRKS_SESSION_MAX_DAYS`); renewal never passes it; a web start stores both limits in every live session, so a lower value ends older sessions and a later higher value does not revive them. `tests/pg/test_sessions.py`, `tests/pg/test_web_start.py` | | |
 | 7.4.1 | 1 | Verified | `revoked_at` and expiry checked on every request; renewal locks and re-checks. `tests/pg/test_sessions.py` | | |
 | 7.4.2 | 1 | Verified | `members.py`: a disable revokes every session of the account and deletes its login devices and setup code; a removal deletes the membership and its sessions (and the devices when no Library is left); a demotion revokes the member's sessions in that Library; all in the transaction that shrinks access. Re-enabling revives no session. `tests/pg/test_members.py` (`RemoveAndDisableTests`, `test_a_change_waits_for_the_members_command_in_flight_and_refuses_the_next`), `tests/pg/test_http_members.py` (`assert_signed_out`: session read, write and queued sync operation answer 401 with nothing written) | | |
-| 7.4.3 | 2 | Verified | A password change or reset ends every session and login device of the user in the same transaction; the changing browser gets a new session. Password is the only factor today. `tests/pg/test_password_change.py` | #1782 MUST do the same on an MFA change | |
+| 7.4.3 | 2 | Verified | A password change or reset ends every session and login device of the user in the same transaction; the changing browser gets a new session. The first passkey is added by spending a code, which does the same; `admin reset-passkeys` ends every session and login device. `tests/pg/test_password_change.py`, `tests/pg/test_admin_reset_password.py` | Settings passkey changes (#1782 part 2) MUST do the same | |
 | 7.4.4 | 2 | Verified | Sign out icon button in the sidebar header on every page of a password sign-in (in the drawer on narrow screens), and Sign out of this browser in Settings > Account; both call `prksBrowserScope.signOut()`, which ends the server session and retires every page of the scope. `frontend-app/src/app-shell/chrome.test.ts`, `SettingsAccountSessions.test.ts`, `tests/browser/run_browser_scope_selftest.js` | | |
 | 7.4.5 | 2 | Verified | The Library owner lists a member's live sessions in this Library and signs out one or all of them after the owner's current password (`credentials.list_member_sessions`, `end_member_sessions`; `GET /api/members/{id}/sessions`, `POST …/sessions/end`; Settings > Members). Editors and readers are refused before the password check; a wrong password ends nothing and counts against the owner's reauthentication limit; the owner's asking session and the member's sessions in other Libraries stay. The host operator: `prks admin end-sessions LOGIN` or `--all`. `tests/pg/test_http_members.py` (`MemberSessionsTests`), `tests/pg/test_admin_end_sessions.py`, `frontend-app/src/features/settings/SettingsMembers.test.ts` | | |
-| 7.5.1 | 2 | Partial | A password change requires the current password (`credentials.change_password`). `tests/pg/test_password_change.py` | MFA and recovery changes | #1782 |
+| 7.5.1 | 2 | Partial | A password change requires the current password (`credentials.change_password`). `tests/pg/test_password_change.py` | Passkey and recovery-code changes in Settings | #1782 |
 | 7.5.2 | 2 | Verified | Settings > Account lists the user's live sessions (`GET /api/account/sessions`) and signs out one or every other one after the current password (`POST /api/account/sessions/end`, `reauth:` limiter key, session rechecked in the write). `tests/pg/test_account_sessions.py`, `SettingsAccountSessions.test.ts` | | |
 | 7.5.3 | 3 | Partial | Password change and ending sessions need the current password (`credentials._reauthenticate`). `tests/pg/test_password_change.py`, `tests/pg/test_account_sessions.py` | **Adopt:** step-up for backup download, restore and membership changes | #1782 |
 | 7.6.1 | 2 | N/A | No federation | | |
@@ -614,7 +614,7 @@ then, the row stays Partial or Missing. An accepted exception is recorded as
 | E7 | Restore authenticity | A backup is trusted as the owner's choice; no signature | Owner-only restore; identity tables excluded; manifest hashes |
 | E8 | 13.2.4, 13.2.5 | User-named public image URLs are a feature, so no host allowlist | Public unicast only, pinned address, no redirects, size, type and time limits |
 | E9 | 14.2.1 | Search terms and remote image URLs may stay in query strings | `no-referrer`; routes logged as templates; no shared cache for those responses (after #1786) |
-| E10 | 6.3.3 | Password-only sign-in on D1 to D3 if the maintainer decides MFA is optional there | Decided in #1782; D4 should not rely on it |
+| E10 | 6.3.3 | Password-only sign-in on D1 to D3 if the maintainer decides MFA is optional there | Withdrawn: the maintainer requires a passkey for every account on every instance with accounts (2026-12-15, #1782) |
 | E11 | 12.3.1 | Plain HTTP between the D4 proxy and PRKS on a private network | Dedicated Compose `edge` network or loopback; PRKS port not published; `PRKS_TRUSTED_PROXIES` limited to the proxy address |
 | E12 | 12.3.1 | User-named `http` image URLs are fetched | Public unicast only, pinned address, no redirects, size, type and pixel limits, re-encode; the browser never loads the remote URL |
 | E13 | 5.4.3 | Deployment-specific: a deployment that runs without `PRKS_MALWARE_SCAN=required` and a current clamd (D1 to D3 by default), including `on`, where a failed or skipped scan does not refuse the file. Never covers a deployment that sets `required`. **Accepted 2026-12-11 by the maintainer** (§4.1) | Every parse in a restricted child (TB10); images re-encoded; PDFs served as data with `nosniff`; members are invited, not anonymous; `required` available to any operator |
@@ -738,7 +738,7 @@ implementation work.
 | 3 | Done: restricted child for MuPDF, qpdf and Pillow (thumbnails out of the web process, minimal environment, Landlock, seccomp, limits, fail closed). Optional clamd scan with an `off`, `on` or `required` policy; E13 accepted 2026-12-11 for deployments without it. OCR and LaTeX MUST use the restricted child | 1.4.1, 5.2.1, 13.3.1, 15.2.2, 5.4.3 (E13) | T-DOC-1, T-DOC-2, T-DOC-7, T-OCR-1, T-TEX-* | #1785 | P1 |
 | 4 | Done: database role separation (migration owner vs runtime), TLS pins and certificate key strength for D5, Compose capabilities, secret rotation, `verify-full` enforced beyond `db`, loopback and sockets (E6 accepted 2026-12-14), checkout runs refused (13.4.1). Open: long-lived database password (13.2.1) | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.2, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-SUP-3 | #1789 | P1 |
 | 5 | Done: account and membership commands, routes and CLI with session revocation (7.4.2), one-time setup codes, owner reset of a forgotten password with the same code (6.4.6 Partial), Settings > Members and the sign-in code form, owner ends a member's sessions (7.4.5). the operator reset prints a one-time code (6.4.6 Partial: the issuer can read it until SMTP), `backup.create` rechecks its originator at start and publish (8.3.3) | 7.4.2, 7.4.5, 6.4.6, 8.3.3 | T-AUTHZ-4, T-AUTHZ-7 | #1791 | P1 |
-| 6 | MFA (WebAuthn first) | 6.3.3, 6.4.4, 6.5.1 to 6.5.3, 7.5.1 | T-AUTH-4 | #1782 | P1 |
+| 6 | Done: a passkey after the password for every account, recovery codes, the first passkey only with a one-time code, operator passkey reset. Open: passkey and recovery-code changes in Settings with re-authentication (7.5.1, 6.5.6) and step-up for backup download, restore and membership changes (7.5.3) | 6.3.3, 6.4.4, 6.5.1 to 6.5.4, 6.7.1, 6.7.2, 7.5.1 | T-AUTH-4, T-AUTH-8, T-AUTH-9 | #1782 | P1 |
 | 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check | 3.2.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
 | 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, refusal, operator and setup events. Open: backup, restore, configuration and membership events, Origin and Host refusals, control failures, forwarding, the L3 16.3.2 condition | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
 | 9 | Offline data protection: trusted and restricted device modes | 14.3.1, 14.3.3, 14.1.2 | T-OFF-1, T-OFF-4 | #1784 | P2 |
@@ -780,7 +780,9 @@ parallel; none of them waits for this whole list.
    #1789. It records its events through `security_events.record`
    (#1787).
 6. **#1782 MFA**, after #1781 and #1783 (it needs re-authentication and
-   session revocation).
+   session revocation). Done: a passkey after the password for every
+   account, recovery codes and the operator passkey reset. Open: Settings
+   passkey management and step-up.
 7. **#1787 security events**: the interface and the sign-in, account,
    refusal, operator and setup events are done. Backup, restore,
    configuration and membership events follow.
@@ -802,7 +804,7 @@ criteria with negative tests. Where an owner is already in the order of
 | Owner | Rows |
 | --- | --- |
 | #1780 | 1.2.10 (E14), 1.5.3, 3.2.3, 4.2.5, 5.2.4, 5.2.6, 8.1.3, 8.1.4, 11.1.3, 11.1.4, 14.2.6, 15.2.5, 15.4.4 |
-| #1782 | 6.5.6, 6.7.1, 6.7.2, 7.5.3 |
+| #1782 | 6.5.6, 7.5.3 |
 | #1784 | 8.3.2 |
 | #1786 | 3.1.1, 3.4.8, 3.5.8, 3.7.5, 4.2.2, 4.2.3, 4.2.4, 11.6.2 (D4), 12.1.2 (L3 condition), 13.4.7, 14.2.5 |
 | #1787 | 3.4.7, 6.3.5, 6.3.7, 14.2.7, 16.3.2 (L3 condition) |

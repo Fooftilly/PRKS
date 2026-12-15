@@ -7,11 +7,20 @@ either runs the route (:class:`Admitted`) or sends the :class:`Reply`.
 
 **Identity routes** (no Library epoch; they act on no Library content):
 
-- ``POST /api/login`` ``{"login", "password"}``: the PR 3/5 login service.
-  200 sets the session cookie and a rotated login-device cookie and returns
-  the session payload; 401 ``invalid_credentials`` for every refusal that
-  could tell accounts apart; 429 ``too_many_attempts`` with ``Retry-After``;
-  503 ``unavailable``.
+- ``POST /api/login`` ``{"login", "password"}``: the password step. 200
+  ``{"signed_in": false, "passkey": <request options>}`` sets the
+  ``prks_sign_in`` cookie (5 minutes, one use); 401 ``invalid_credentials``
+  for every refusal that could tell accounts apart; 403
+  ``passkey_setup_required`` for a right password on an account without a
+  passkey; 429 ``too_many_attempts`` with ``Retry-After``; 503
+  ``unavailable``.
+- ``POST /api/login/passkey`` ``{"credential"}`` or ``POST
+  /api/login/recovery`` ``{"code"}``: the second step, with the
+  ``prks_sign_in`` cookie. 200 sets the session cookie and a rotated
+  login-device cookie and returns the session payload (a recovery code adds
+  ``recovery_codes_left``); 401 ``sign_in_expired``, ``passkey_refused`` or
+  ``recovery_code_invalid``: the browser signs in again from the password.
+  Every answer clears the ``prks_sign_in`` cookie.
 - ``POST /api/logout``: revokes the presented session and clears its cookie;
   always 200 (signing out twice is not an error).
 - ``GET /api/session``: 401 ``not_authenticated``, or the session payload:
@@ -37,12 +46,17 @@ either runs the route (:class:`Admitted`) or sends the :class:`Reply`.
   that is not a live session of the user. Ending this browser's own session
   clears its cookie.
 
-- ``POST /api/account/setup`` ``{"code", "new_password"}``: needs no
-  session. The holder of a one-time setup code (:mod:`setup_codes`) chooses
-  the account's password; then they sign in. 403 ``setup_code_invalid`` for
-  a code that is unknown, used, replaced or expired, or whose account is
-  disabled; 400 ``password_refused`` with the policy ``reason`` (the code
-  still works).
+- ``POST /api/account/setup/passkey`` ``{"code"}``: needs no session. The
+  passkey creation options for the code's account, or ``null`` when the
+  account has a passkey. 403 ``setup_code_invalid``.
+- ``POST /api/account/setup`` ``{"code", "new_password", "passkey"?}``:
+  needs no session. The holder of a one-time setup code (:mod:`setup_codes`)
+  chooses the account's password. An account without a passkey must send
+  the new passkey, and the answer carries its ten recovery codes, shown
+  once. Then they sign in. 403 ``setup_code_invalid`` for a code that is
+  unknown, used, replaced or expired, or whose account is disabled; 400
+  ``password_refused`` with the policy ``reason``, ``passkey_required`` or
+  ``passkey_refused`` (the code still works).
 
 - ``GET /api/members/:id/sessions``: the Library owner lists a member's live
   sessions in this Library (``no-store``); 404 ``not_found`` for an id that
@@ -55,8 +69,8 @@ either runs the route (:class:`Admitted`) or sends the :class:`Reply`.
   ``session_not_found`` for a session of the member that is not live; 409
   ``membership_changed`` when the member kept signing in and nothing ended. A reader or editor is refused 403 before any password check.
 
-In loopback-owner mode there is no login, logout, password change, session
-list, password setup or member session list (404); every request acts as the owner.
+In loopback-owner mode there is no login, passkey, logout, password change,
+session list, password setup or member session list (404); every request acts as the owner.
 
 **Every other ``/api/`` route** needs a live session for the one Library this
 process serves (401), then ``authorize()`` for the route's capability in its

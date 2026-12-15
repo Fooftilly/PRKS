@@ -1,9 +1,9 @@
-# Sign-in: passwords, attempt limits, login devices and sessions
+# Sign-in: passwords, passkeys, attempt limits, login devices and sessions
 
 L-ID-1 (#626); design in `docs/postgresql-architecture.md` §9.3. Every web
 process signs requests in (PG-C2 #641): `PRKS_AUTH` chooses how (see
 "Sign-in modes" below). Code: `backend/domain/identity/login.py`, `login_limiter.py`,
-`password_policy.py`, `credentials.py`, `sessions.py`, `secret_tokens.py` and `web_start.py`, and the HTTP boundary
+`password_policy.py`, `passkeys.py`, `recovery_codes.py`, `credentials.py`, `sessions.py`, `secret_tokens.py` and `web_start.py`, and the HTTP boundary
 `backend/api/session.py`.
 
 ## Password policy
@@ -61,6 +61,84 @@ The browser shows the reason with the password field. The HTTP answers are
 `invalid` and `required` on its `password` field). The admin CLI prints the
 same reason as a sentence and exits with status 1.
 
+## Passkeys
+
+Every account signs in with its password and a passkey (#1782). This
+applies to every account of every instance with accounts. A
+`loopback-owner` testing instance has no sign-in and no passkeys.
+
+**Sign-in.** `POST /api/login` checks the password as before. A right
+password signs nobody in yet. PRKS stores a waiting sign-in
+(`prks.pending_sign_ins`: the SHA-256 of a 256-bit token, a 32-byte
+challenge, the password hash that matched, the limiter key, five minutes,
+one use) and answers `{"signed_in": false, "passkey": <options>}` with the
+token in the `prks_sign_in` cookie (`HttpOnly`, `SameSite=Strict`,
+`Path=/`, five minutes). The browser asks the person for a passkey of the
+account and sends the answer to `POST /api/login/passkey`. PRKS deletes the
+waiting sign-in first, in its own transaction, so no answer is checked
+twice. Then, in one transaction, it:
+
+1. locks the account and refuses the step when the account was disabled or
+   its password changed since the password step;
+2. verifies the assertion: the challenge, the origin, the relying party ID,
+   user presence and user verification, the signature, the user handle and
+   the signature counter;
+3. stores the new counter, resets the limiter key, replaces the login
+   device and creates the session.
+
+A refused step answers 401 (`passkey_refused`, `sign_in_expired`) and the
+person starts again from the password. The password attempt stays counted,
+so the limiter also bounds guesses at the second step.
+
+**What PRKS asks of a passkey.** User verification is required: the
+authenticator checks a PIN or a biometric, so the passkey alone is not a
+second factor that anyone holding the device can use. Attestation is not
+requested (`none`): PRKS accepts any authenticator the person trusts. The
+algorithms are ES256, EdDSA and RS256. A passkey is bound to one relying
+party ID: the host name of the origin PRKS expects (`PRKS_PUBLIC_ORIGIN`,
+else the request's own host). An answer from any other origin is refused,
+as a cross-site request is. Browsers refuse an IP address as a relying
+party ID, so open PRKS by a host name (`localhost` on the same computer).
+A passkey made for one host name does not work on another: changing
+`PRKS_PUBLIC_ORIGIN` to a new host name needs new passkeys
+(`reset-passkeys`, below). A signature counter that does not grow refuses
+the sign-in, because it can show a cloned authenticator; authenticators
+that always send 0 (synced passkeys) are accepted. The library is `fido2`
+(Yubico); PRKS checks the counter itself.
+
+**The first passkey.** Only a one-time code adds the first passkey of an
+account. On the sign-in page, **Set up with a code** asks for the code and
+the password. When the account has no passkey, the browser creates one
+before the code is spent (`POST /api/account/setup/passkey` gives the
+options and stores the challenge on the code row). `POST /api/account/setup`
+then sets the password, stores the passkey and returns ten recovery codes,
+in one transaction. A refused passkey keeps the code, and the person tries
+again. A right password on an account without a passkey is refused with
+403 `passkey_setup_required`. That answer tells only someone who knows the
+password that the account still needs a code.
+
+The first owner gets the code from setup: browser setup hands it to the
+sign-in page, and `admin bootstrap complete` prints it.
+
+**Recovery codes.** Ten codes of 24 Crockford base32 characters (120 bits),
+shown once, when the first passkey is added. PRKS stores the SHA-256 of
+each. `POST /api/login/recovery` spends one in place of the passkey, under
+the same rules, and the answer tells how many are left. A recovery code is
+not a password: it works only after the right password.
+
+**A lost passkey.** A password reset keeps every passkey: a code for a
+forgotten password changes only the password. Whoever lost every passkey
+and every recovery code asks the host operator:
+
+```bash
+python -m backend.domain.identity.admin reset-passkeys <login> --root /path/to/data-root
+```
+
+It deletes the account's passkeys, recovery codes and waiting sign-ins,
+ends every session and login device and prints a one-time code. The holder
+adds a new passkey with it on the sign-in page. A Library owner cannot
+remove another account's passkeys.
+
 ## Changing and resetting a password
 
 **Change (signed in).** Settings > Account > Change password sends
@@ -86,8 +164,7 @@ without any write.
 
 **Reset (forgotten password).** PRKS sends no e-mail yet. The person gets
 a one-time code (72 h, single use; a new code replaces the earlier one)
-and chooses the new password with it on the sign-in page (**Set a
-password with a code**). Two people can issue a code: the Library owner in
+and chooses the new password with it on the sign-in page (**Set up with a code**). Two people can issue a code: the Library owner in
 Settings > Members, for an account that belongs to that Library alone
 ("Accounts and members"), and the host operator, for any enabled account:
 
@@ -120,18 +197,22 @@ deletes the outstanding code. For a suspected compromise:
    one step after the other, and give the code to the holder at once. A
    disabled account gets no code, so the re-enable comes first.
 3. The holder spends the code at once. Until then the old password still
-   works; this window is the residual risk of a reset without MFA.
+   works, but a sign-in with it also needs one of the account's passkeys
+   or recovery codes. When those may be compromised too, the operator
+   uses `reset-passkeys` instead of `reset-password`: it removes them and
+   issues the code in one step.
 
 Spending the code writes the new password (the policy
 applies; the current password is accepted too), ends every session and login device of the account and clears
 its `acct:` and `reauth:` counts. The code is not a password and no
 session starts on it. Access to the host is the operator's proof of
-identity; once MFA exists (#1782) a reset MUST NOT remove an enrolled
-factor.
+identity. A reset never removes a passkey; only `reset-passkeys` does.
 
 ## Attempt limits
 
-Every password login is counted before the password is checked. A login over
+Every password login is counted before the password is checked. The
+count stays until the passkey step succeeds, so a refused passkey or
+recovery code costs one attempt as a wrong password does. A login over
 a limit is refused with HTTP 429 and a `Retry-After` header until its window
 ends, without any password check. The window starts at the first attempt and
 lasts 15 minutes by default.
@@ -354,7 +435,8 @@ The Library owner manages who may use the Library through `/api/members`
   role. The account has no password. The owner gets a one-time setup code,
   shown once, and hands it to the person. The code expires after 72 hours.
   The person sends the code with the password they choose to
-  `POST /api/account/setup`; the password policy applies. Only then can they sign in. A lost or expired code is replaced:
+  `POST /api/account/setup`, together with the account's first passkey
+  ("Passkeys"); the password policy applies. Only then can they sign in. A lost or expired code is replaced:
   the owner asks for a new one, and the old one stops working. An answer
   that a request key replays never shows the code again, and the same
   request key never issues a second code. An answer with a code is
@@ -374,7 +456,7 @@ The Library owner manages who may use the Library through `/api/members`
   another Library deletes its outstanding code.
 - **Where the code goes.** PRKS has no mail delivery yet, so the owner
   sees the code once in Settings > Members and hands it over. The person
-  enters it on the sign-in page (**Set a password with a code**) together
+  enters it on the sign-in page (**Set up with a code**) together
   with the new password, in one step: the code is never a password and no
   session starts on it. When SMTP delivery exists, a code will go to the
   account's address by email and the owner will not see it; without SMTP
@@ -388,8 +470,8 @@ The Library owner manages who may use the Library through `/api/members`
   revives nothing: earlier sessions stay ended.
 
 Every change is refused when it would leave the Library without an owner
-who can sign in: enabled, with a password (`last_owner`). An owner who has
-not set a password yet does not count. An owner never disables their own account
+who can sign in: enabled, with a password and a passkey (`last_owner`). An
+owner who has not set them up yet does not count. An owner never disables their own account
 (`own_account`). An account can belong to several Libraries, so one owner
 never disables, re-enables or issues a password code for an account that also
 belongs to another Library (`account_shared`); the host operator does.
