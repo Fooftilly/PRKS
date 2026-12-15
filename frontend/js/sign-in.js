@@ -33,9 +33,11 @@
  * browser creates one (`navigator.credentials.create`); `POST
  * /api/account/setup` spends the code with it. The dialog then shows the
  * recovery codes once, and returns to sign-in. First-run setup hands the
- * owner's code over in `sessionStorage` (`prks-setup-code`), read and
- * deleted once, so the code form opens filled in. Only one form is in the
- * dialog at a time.
+ * owner's code over in `sessionStorage` (`prks-setup-code`), so the code
+ * form opens filled in. The tab keeps it until a spend ends it. When the
+ * answer of its spend is lost, `prks-setup-lost` keeps the passkey that
+ * spend made, so a reload returns to the sign-in form. Only one form is in
+ * the dialog at a time.
  *
  * Messages are fixed text: the server's code chooses one; a password, a code
  * or a login is never logged or echoed.
@@ -51,6 +53,7 @@
     const PASSKEY_PATH = '/api/login/passkey';
     const RECOVERY_PATH = '/api/login/recovery';
     const HANDOFF_KEY = 'prks-setup-code';
+    const HANDOFF_LOST_KEY = 'prks-setup-lost';
     // Keep in step with MIN_PASSWORD_CHARS on the server.
     const MIN_PASSWORD_CHARS = 15;
     const PASSWORD_REASONS = {
@@ -272,10 +275,40 @@
     function forgetHandoff(win, spent) {
         try {
             const store = win && win.sessionStorage;
-            if (store && (store.getItem(HANDOFF_KEY) || '').trim() === spent) store.removeItem(HANDOFF_KEY);
+            if (store && (store.getItem(HANDOFF_KEY) || '').trim() === spent) {
+                store.removeItem(HANDOFF_KEY);
+                store.removeItem(HANDOFF_LOST_KEY);
+            }
         } catch (_e) {
             // Storage refused: nothing was kept.
         }
+    }
+
+    /** Keeps a lost spend of the handed-over code with it; a spend of another code is not kept. */
+    function rememberLostSpend(win, spend) {
+        try {
+            const store = win && win.sessionStorage;
+            if (store && (store.getItem(HANDOFF_KEY) || '').trim() === spend.code) {
+                store.setItem(HANDOFF_LOST_KEY, JSON.stringify(spend));
+            }
+        } catch (_e) {
+            // Storage refused: the notice lasts until a reload.
+        }
+    }
+
+    /** The lost spend kept with the handed-over code `handedOver`, or null. */
+    function readLostSpend(win, handedOver) {
+        try {
+            const store = win && win.sessionStorage;
+            const spend = JSON.parse((store && store.getItem(HANDOFF_LOST_KEY)) || 'null');
+            if (spend && typeof spend === 'object' && spend.code === handedOver.trim()
+                && (spend.passkeyId === null || typeof spend.passkeyId === 'string')) {
+                return { code: spend.code, passkeyId: spend.passkeyId };
+            }
+        } catch (_e) {
+            // Storage refused or the value is not ours: no lost spend.
+        }
+        return null;
     }
 
 
@@ -620,6 +653,7 @@
                 if (result.error === 'result_lost') {
                     heldCode = sent;
                     lostSpend = { code: sent, passkeyId: result.passkeyId };
+                    rememberLostSpend(win, lostSpend);
                     showSignInForm(T(result.passkeyId ? 'signIn.setupResultLost' : 'signIn.resetResultLost'));
                     return result;
                 }
@@ -696,7 +730,11 @@
         });
 
         const handedOver = readHandoff(win);
-        if (handedOver) {
+        lostSpend = handedOver ? readLostSpend(win, handedOver) : null;
+        if (lostSpend) {
+            heldCode = lostSpend.code;
+            showSignInForm(T(lostSpend.passkeyId ? 'signIn.setupResultLost' : 'signIn.resetResultLost'));
+        } else if (handedOver) {
             heldCode = handedOver;
             code.value = handedOver;
             form.replaceWith(codeForm);

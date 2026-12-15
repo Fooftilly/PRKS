@@ -118,16 +118,48 @@ class FirstRunSetupTests(unittest.TestCase):
         notice = page.locator("#prks-sign-in-notice")
         notice.wait_for(state="visible")
         self.assertTrue(notice.inner_text().startswith("PRKS may have finished the setup"))
-        # Unsure of the spend, the tab keeps the code.
+        # Unsure of the spend, the tab keeps the code, and a reload keeps the notice.
         self.assertEqual(page.evaluate("() => sessionStorage.getItem('prks-setup-code')"), handed)
+        page.reload(wait_until="domcontentloaded")
+        self.assert_lost_spend_notice(page)
+        page.click("#prks-sign-in-use-code")
+        self.assertEqual(page.input_value("#prks-sign-in-code"), handed)
+        page.click("#prks-sign-in-back")
+        lost = page.evaluate("() => JSON.parse(sessionStorage.getItem('prks-setup-lost'))")
+        self.assertEqual(lost["code"], handed)
+        # A sign-in with another passkey proves nothing about this spend.
+        page.evaluate("id => sessionStorage.setItem('prks-setup-lost', JSON.stringify({code: id[0], passkeyId: id[1]}))",
+                      [handed, "b3RoZXI"])
+        page.reload(wait_until="domcontentloaded")
+        self.assert_lost_spend_notice(page)
+        self.sign_in(page)
+        self.assertEqual(page.evaluate("() => sessionStorage.getItem('prks-setup-code')"), handed)
+        self.sign_out_and_reload(page)
+        self.assert_lost_spend_notice(page)
+        # The passkey the lost spend made proves it.
+        page.evaluate("spend => sessionStorage.setItem('prks-setup-lost', JSON.stringify(spend))", lost)
+        page.reload(wait_until="domcontentloaded")
+        self.assert_lost_spend_notice(page)
         self.sign_in(page)
         self.assertIsNone(page.evaluate("() => sessionStorage.getItem('prks-setup-code')"))
+        self.assertIsNone(page.evaluate("() => sessionStorage.getItem('prks-setup-lost')"))
         # Signed out again, the same tab offers the sign-in form, not the spent code.
+        self.sign_out_and_reload(page)
+        page.locator("#prks-sign-in-login").wait_for(state="visible")
+        self.assertEqual(page.locator("#prks-sign-in-code-form").count(), 0)
+        self.assertFalse(page.locator("#prks-sign-in-notice").is_visible())
+
+    def assert_lost_spend_notice(self, page):
+        notice = page.locator("#prks-sign-in-notice")
+        notice.wait_for(state="visible")
+        self.assertTrue(notice.inner_text().startswith("PRKS may have finished the setup"))
+        self.assertTrue(page.locator("#prks-sign-in-login").is_visible())
+        self.assertEqual(page.locator("#prks-sign-in-code-form").count(), 0)
+
+    def sign_out_and_reload(self, page):
         self.assertEqual(page.evaluate(
             "async () => (await fetch('/api/logout', {method: 'POST', credentials: 'same-origin'})).status"), 200)
         page.reload(wait_until="domcontentloaded")
-        page.locator("#prks-sign-in-login").wait_for(state="visible")
-        self.assertEqual(page.locator("#prks-sign-in-code-form").count(), 0)
 
     def test_setup_in_the_browser_then_restart_and_a_new_browser_sign_in(self):
         context = self.new_context()
