@@ -397,6 +397,7 @@ describe('SettingsMembers', () => {
     await flushPromises()
     expect(calls(handler, 'GET').filter((call) => call.url.endsWith('/api/members')).length).toBe(reads + 1)
     expect(wrapper.find('[data-prks-member="alice"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('This member no longer exists. The list was read again.')
   })
 
   it('says a change that kept meeting new sessions changed nothing', async () => {

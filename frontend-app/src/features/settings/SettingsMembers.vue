@@ -246,9 +246,13 @@ async function end(target: string | 'all'): Promise<void> {
     sessionsStatus.value = t('settings.members.sessionsEnded', { count: ended })
   } catch (error) {
     const answer = endMemberSessionsError(error)
-    if (answer.field === 'current') passwordError.value = answer.message
+    if (answer.memberGone) {
+      // The refreshed list drops the row, so the message goes below the list.
+      sessionsOf.value = null
+      formError.value = answer.message
+      await queryClient.invalidateQueries({ queryKey: prksQueryKeys.members.list() })
+    } else if (answer.field === 'current') passwordError.value = answer.message
     else sessionsError.value = answer.message
-    if (answer.memberGone) await queryClient.invalidateQueries({ queryKey: prksQueryKeys.members.list() })
   } finally {
     ownerPassword.value = ''
     ending.value = null

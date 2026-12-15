@@ -113,7 +113,7 @@ class SetResult:
 # The account's context words come with the code, so the policy runs before
 # the hash, and the hash only for a code that exists.
 _HOLDER_SQL = """
-SELECT u.id, u.login_name, u.login_key, u.display_name, u.password_hash,
+SELECT u.id, u.login_name, u.login_key, u.display_name,
        coalesce(array_agg(l.name ORDER BY l.id) FILTER (WHERE l.id IS NOT NULL), '{}') AS library_names
   FROM prks.account_setup_codes c
   JOIN prks.users u ON u.id = c.user_id
@@ -134,7 +134,6 @@ class _Holder:
     user_id: str
     login_key: str
     context: tuple[str, ...]
-    password_hash: Optional[str]
 
 
 def _holder(db: Database, code: SetupCode) -> Optional[_Holder]:
@@ -146,7 +145,7 @@ def _holder(db: Database, code: SetupCode) -> Optional[_Holder]:
     if row is None:
         return None
     context = password_policy.context_words(row["login_name"], row["display_name"], *row["library_names"])
-    return _Holder(row["id"], row["login_key"], context, row["password_hash"])
+    return _Holder(row["id"], row["login_key"], context)
 
 
 def set_password(
