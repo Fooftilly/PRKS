@@ -1222,10 +1222,25 @@ body {
     background: var(--border-strong);
 }
 
+/* Widen only the centre grip so controls along the rest of each edge stay reachable. */
+.prks-splitter { touch-action: none; }
+.prks-splitter::before {
+    --grip-color: var(--text-tertiary);
+    width: 44px;
+    height: 64px;
+    pointer-events: auto;
+    background: linear-gradient(var(--grip-color) 0 0) center / 4px 36px no-repeat;
+}
+.prks-splitter--horizontal::before {
+    width: 64px;
+    height: 44px;
+    background-size: 36px 4px;
+}
+
 .prks-splitter:hover::before,
 .prks-splitter.is-dragging::before,
 .prks-splitter:focus-visible::before {
-    background: var(--accent);
+    --grip-color: var(--accent);
 }
 
 .prks-splitter:focus-visible {
