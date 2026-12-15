@@ -12,6 +12,7 @@
   "stuckTitle": "PRKS is set up, but has not opened yet",
   "opening": "Opening your Library…",
   "codeUnavailable": "PRKS is set up, but it could not create your one-time code. On the computer that runs PRKS, run the command below; {{dataRoot}} is PRKS's data folder. Then select “Set up with a code” on the sign-in page, enter the code it prints and add your passkey:",
+  "codeLost": "PRKS is set up, but its answer with your one-time code did not arrive. If you have no code, run the command below on the computer that runs PRKS; {{dataRoot}} is PRKS's data folder. Then select “Set up with a code” on the sign-in page, enter the code it prints and add your passkey:",
   "codeNotHandedOff": "Write down this one-time code. Then select “Set up with a code” on the sign-in page, enter it and add your passkey:",
   "stuckBody": "PRKS did not start serving the Library. Check the server’s log, then open PRKS again.",
   "open": "Open PRKS",

@@ -43,7 +43,10 @@ export type SetupResult =
     }
   | {
       ok: false
-      /** The server's stable code, or `unreachable` when no answer came. */
+      /**
+       * The server's stable code; `unreachable` when no answer came, `result_lost`
+       * when a success answer could not be read (setup may have finished).
+       */
       error: string
       field?: string
       reason?: string
@@ -123,21 +126,31 @@ export async function submitSetup(input: SetupInput, fetchImpl: Fetch = fetch): 
   } catch {
     return { ok: false, error: 'unreachable' }
   }
-  let body: Record<string, unknown> = {}
+  let body: Record<string, unknown> | null = null
   try {
     const parsed: unknown = await response.json()
     if (parsed && typeof parsed === 'object') body = parsed as Record<string, unknown>
   } catch {
-    body = {}
+    body = null
   }
   if (response.ok) {
+    // The answer carries the only copy of the owner's code, and setup has
+    // already committed: an unreadable one is lost, never a null code.
+    if (
+      body?.state !== 'ready' || typeof body.created !== 'boolean' ||
+      !(typeof body.setup_code === 'string' || body.setup_code === null) ||
+      typeof body.setup_code_unavailable !== 'boolean'
+    ) {
+      return { ok: false, error: 'result_lost' }
+    }
     return {
       ok: true,
-      created: body.created === true,
-      setupCode: text(body.setup_code) ?? null,
-      codeUnavailable: body.setup_code_unavailable === true,
+      created: body.created,
+      setupCode: body.setup_code,
+      codeUnavailable: body.setup_code_unavailable,
     }
   }
+  body ??= {}
   const retry = Number.parseInt(response.headers.get('Retry-After') ?? '', 10)
   return {
     ok: false,
@@ -146,6 +159,24 @@ export async function submitSetup(input: SetupInput, fetchImpl: Fetch = fetch): 
     reason: text(body.reason),
     message: text(body.message),
     retryAfter: Number.isFinite(retry) && retry > 0 ? retry : undefined,
+  }
+}
+
+/**
+ * Whether the ready application asks for a sign-in: `false` only for a
+ * loopback-owner process, which answers the session read without one.
+ */
+export async function signInRequired(fetchImpl: Fetch = fetch): Promise<boolean> {
+  try {
+    const response = await fetchImpl('/api/session', {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+    })
+    return response.status !== 200
+  } catch {
+    return true
   }
 }
 

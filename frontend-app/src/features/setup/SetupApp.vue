@@ -32,6 +32,7 @@ import {
   chooseFolder,
   handOffSetupCode,
   readSetupState,
+  signInRequired,
   submitSetup,
   waitForApplication,
   type ChooseFolderResult,
@@ -46,10 +47,13 @@ const props = withDefaults(
     /** Navigates to the application; tests replace it. */
     openApplication?: () => void
     wait?: () => Promise<boolean>
+    /** Whether the ready application asks for a sign-in; tests replace it. */
+    needsSignIn?: () => Promise<boolean>
   }>(),
   {
     openApplication: () => window.location.assign('/'),
     wait: () => waitForApplication(),
+    needsSignIn: () => signInRequired(),
   },
 )
 
@@ -79,6 +83,9 @@ const finishError = ref('')
 const busy = ref(false)
 const unsentCode = ref('')
 const codeUnavailable = ref(false)
+// A setup answer may have been lost after setup committed it, code and all.
+const answerLost = ref(false)
+const codeLost = ref(false)
 const resumed = ref(false)
 const storage = ref<SetupStorage>('fixed')
 const folder = ref('')
@@ -108,7 +115,8 @@ async function go(next: Step): Promise<void> {
 async function opening(): Promise<void> {
   await go('opening')
   if (await props.wait()) {
-    if (unsentCode.value || codeUnavailable.value) {
+    if (answerLost.value && !unsentCode.value && !codeUnavailable.value) codeLost.value = await props.needsSignIn()
+    if (unsentCode.value || codeUnavailable.value || codeLost.value) {
       await go('opened')
       return
     }
@@ -278,12 +286,17 @@ async function finish(): Promise<void> {
       password.value = ''
       passwordAgain.value = ''
       token.value = ''
+      answerLost.value = false
       if (result.setupCode !== null && !handOffSetupCode(result.setupCode)) unsentCode.value = result.setupCode
       codeUnavailable.value = result.codeUnavailable
       await opening()
       return
     }
-    if (result.error === 'already_ready') {
+    if (result.error === 'unreachable' || result.error === 'result_lost') answerLost.value = true
+    if (result.error === 'result_lost' || result.error === 'already_ready') {
+      password.value = ''
+      passwordAgain.value = ''
+      token.value = ''
       await opening()
       return
     }
@@ -347,8 +360,9 @@ defineExpose({ step })
         {{ t('setup.codeNotHandedOff') }}
         <code class="prks-mono" data-testid="setup-code">{{ unsentCode }}</code>
       </PrksInlineMessage>
-      <PrksInlineMessage v-if="codeUnavailable" tone="warning" status data-testid="setup-code-unavailable">
-        {{ t('setup.codeUnavailable', { dataRoot: DATA_ROOT }) }}
+      <PrksInlineMessage v-if="codeUnavailable || codeLost" tone="warning" status
+        :data-testid="codeLost ? 'setup-code-lost' : 'setup-code-unavailable'">
+        {{ t(codeLost ? 'setup.codeLost' : 'setup.codeUnavailable', { dataRoot: DATA_ROOT }) }}
         <code class="prks-mono" data-testid="setup-reset-command">{{ resetCommand }}</code>
       </PrksInlineMessage>
       <PrksState

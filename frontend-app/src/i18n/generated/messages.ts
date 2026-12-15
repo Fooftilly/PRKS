@@ -2378,6 +2378,7 @@ export interface MessageParams {
   'setup.backupNote': never
   'setup.checking': never
   'setup.checkingFolder': never
+  'setup.codeLost': { dataRoot: string | number }
   'setup.codeNotHandedOff': never
   'setup.codeUnavailable': { dataRoot: string | number }
   'setup.continue': never

@@ -1,7 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SetupApp from './SetupApp.vue'
-import { readSetupState, submitSetup, waitForApplication } from './setup-service'
+import { readSetupState, signInRequired, submitSetup, waitForApplication } from './setup-service'
 
 const TOKEN = 'a'.repeat(43)
 
@@ -23,7 +23,10 @@ function json(status: number, body: unknown, headers: Record<string, string> = {
 beforeEach(() => {
   state = 'unconfigured'
   storage = 'fixed'
-  answer = { status: 200, body: { state: 'ready', created: true, setup_code: 'CODE-FOR-ALICE' } }
+  answer = {
+    status: 200,
+    body: { state: 'ready', created: true, setup_code: 'CODE-FOR-ALICE', setup_code_unavailable: false },
+  }
   folderAnswer = { status: 200, body: { folder: '/srv/library', created: true, restart_required: true } }
   posts = []
   folderPosts = []
@@ -51,10 +54,11 @@ afterEach(() => {
 
 async function mounted(
   wait: () => Promise<boolean> = async () => true,
+  needsSignIn: () => Promise<boolean> = async () => true,
 ): Promise<{ wrapper: VueWrapper; opened: { count: number } }> {
   const opened = { count: 0 }
   const wrapper = mount(SetupApp, {
-    props: { wait, openApplication: () => (opened.count += 1) },
+    props: { wait, needsSignIn, openApplication: () => (opened.count += 1) },
     attachTo: document.body,
   })
   await flushPromises()
@@ -112,8 +116,59 @@ describe('SetupApp', () => {
     wrapper.unmount()
   })
 
+  it('names the operator command when the setup answer is cut off', async () => {
+    const cut = vi.fn(async (_path: string, init?: RequestInit) => init?.method === 'POST'
+      ? new Response('{"state": "ready", "created": tr', { status: 200, headers: { 'Content-Type': 'application/json' } })
+      : json(200, { state, storage }))
+    vi.stubGlobal('fetch', cut)
+    const { wrapper, opened } = await mounted()
+    await fillToReview(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(opened.count).toBe(0)
+    expect(wrapper.find('[data-testid="setup-code-lost"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="setup-reset-command"]').text()).toBe(
+      'python prks_app.py admin reset-passkeys --root DATA_ROOT -- alice',
+    )
+    wrapper.unmount()
+  })
+
+  it('names the operator command when a lost answer is followed by already_ready', async () => {
+    let attempt = 0
+    vi.stubGlobal('fetch', vi.fn(async (_path: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return json(200, { state, storage })
+      attempt += 1
+      if (attempt === 1) throw new TypeError('connection reset')
+      return json(409, { error: 'already_ready' })
+    }))
+    const { wrapper, opened } = await mounted()
+    await fillToReview(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="setup-code-lost"]').exists()).toBe(false)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(attempt).toBe(2)
+    expect(opened.count).toBe(0)
+    expect(wrapper.find('[data-testid="setup-code-lost"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('opens a loopback-owner application after a lost answer', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (_path: string, init?: RequestInit) => init?.method === 'POST'
+      ? new Response('', { status: 200 })
+      : json(200, { state, storage })))
+    const { wrapper, opened } = await mounted(async () => true, async () => false)
+    await fillToReview(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(opened.count).toBe(1)
+    expect(wrapper.find('[data-testid="setup-code-lost"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('hands over no code for a loopback owner', async () => {
-    answer = { status: 200, body: { state: 'ready', created: true, setup_code: null } }
+    answer = { status: 200, body: { state: 'ready', created: true, setup_code: null, setup_code_unavailable: false } }
     const { wrapper, opened } = await mounted()
     await fillToReview(wrapper)
     await wrapper.get('form').trigger('submit')
@@ -355,6 +410,26 @@ describe('setup service', () => {
     expect(await submitSetup(input)).toEqual({ ok: false, error: 'unreachable' })
     vi.stubGlobal('fetch', vi.fn(async () => new Response('nope', { status: 502 })))
     expect(await submitSetup(input)).toMatchObject({ ok: false, error: 'unavailable' })
+  })
+
+  it('reports a success answer it cannot read as lost, never as a null code', async () => {
+    const input = { token: TOKEN, login: 'a', displayName: '', password: 'p', libraryName: '' }
+    for (const body of ['{"state": "ready", "cre', '', '{"state": "ready", "created": true}', '[]']) {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200 })))
+      expect(await submitSetup(input), body).toEqual({ ok: false, error: 'result_lost' })
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => json(200,
+      { state: 'ready', created: true, setup_code: null, setup_code_unavailable: false })))
+    expect(await submitSetup(input)).toEqual({ ok: true, created: true, setupCode: null, codeUnavailable: false })
+  })
+
+  it('asks for a sign-in unless the session read answers without one', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(200, { auth_mode: 'loopback-owner' })))
+    expect(await signInRequired()).toBe(false)
+    vi.stubGlobal('fetch', vi.fn(async () => json(401, { error: 'unauthenticated' })))
+    expect(await signInRequired()).toBe(true)
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('network') }))
+    expect(await signInRequired()).toBe(true)
   })
 
   it('waits for the application to answer its session read', async () => {
