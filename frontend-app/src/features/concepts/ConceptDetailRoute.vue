@@ -9,6 +9,7 @@ import PrksResearchRow from '../../components/PrksResearchRow.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
 import { conceptIntentsKey } from './intents'
 import { researchMarkdownHtml } from './markdown'
+import type { ConceptMentionOccurrence } from './types'
 import type { ConceptDetailProjection } from './projection'
 
 const MUTATION_ROLE = 'concept-mutation-control'
@@ -34,17 +35,24 @@ function jumpTo(section: 'parents' | 'mentions'): void {
   heading.scrollIntoView?.({ block: 'start' })
 }
 
-// The shared parser skips code and malformed markers. Keep the excerpt plain text.
-function mentionText(text = ''): string {
-  const { conceptRefs, argumentRefs } = window.prksParseResearchMarkup(text)
-  const refs = [...conceptRefs, ...argumentRefs].sort((a, b) => a.start - b.start)
-  let result = ''
-  let cursor = 0
-  for (const ref of refs) {
-    result += text.slice(cursor, ref.start) + ('name' in ref ? ref.name : ref.label || ref.argumentId)
-    cursor = ref.end
+// Only the indexed span is known to be markup. The surrounding excerpt can
+// include literal code with its opening fence or line breaks removed.
+function mentionText({ snippet = '', start, end }: ConceptMentionOccurrence): string {
+  if (!snippet || start === undefined || end === undefined ||
+      !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start) {
+    return snippet
   }
-  return result + text.slice(cursor)
+  // note_snippet in backend/domain/research/rules.py uses Python code points
+  // and prepends an ellipsis when the leading context is truncated.
+  const radius = 80
+  const offset = start > radius ? radius + 1 : start
+  const chars = Array.from(snippet)
+  const limit = offset + (end - start)
+  if (limit > chars.length || (start > radius && chars[0] !== '…')) return snippet
+  const marker = chars.slice(offset, limit).join('')
+  const [ref] = window.prksParseResearchMarkup(marker).conceptRefs
+  if (!ref || ref.start !== 0 || ref.end !== marker.length) return snippet
+  return chars.slice(0, offset).join('') + ref.name + chars.slice(limit).join('')
 }
 
 function refreshIcons(): void {
@@ -229,7 +237,7 @@ watch(
                 v-for="(occ, idx) in mention.occurrences || []"
                 :key="idx"
                 class="research-entity__mention-snippet meta-row"
-              >…{{ mentionText(occ.snippet) }}…</p>
+              >{{ mentionText(occ) }}</p>
             </div>
           </div>
           <p v-else class="meta-row">{{ t('concepts.detail.noMentions') }}</p>
