@@ -37,6 +37,8 @@ const submitted = shallowRef<PlaylistFieldDraft | null>(null)
 
 const playlist = computed(() => props.projection.playlist)
 const moving = ref<{ id: string; position: number } | null>(null)
+// Keep direct destinations to at most two rows of five on a narrow phone.
+const directPositions = computed(() => (playlist.value?.items.length ?? 0) <= 10)
 const editing = computed(() => props.projection.editing && !!playlist.value)
 const unavailable = computed(() => props.projection.availability === 'unavailable')
 const notFound = computed(() => props.projection.availability === 'not-found' || !playlist.value)
@@ -245,8 +247,19 @@ async function showPosition(id: string, index: number): Promise<void> {
   moving.value = { id, position: index + 1 }
   await nextTick()
   const input = rootEl.value?.querySelector<HTMLInputElement>('[data-pl-position]')
-  input?.focus()
-  input?.select()
+  if (input) {
+    input.focus()
+    input.select()
+  } else {
+    rootEl.value?.querySelector<HTMLButtonElement>('[data-pl-destination]:enabled')?.focus()
+  }
+}
+
+function stepPosition(step: -1 | 1): void {
+  if (!moving.value || !playlist.value) return
+  const value = Number(moving.value.position)
+  const limit = playlist.value.items.length
+  moving.value.position = Math.max(1, Math.min(limit, Math.trunc(value) + step))
 }
 
 function closePosition(): void {
@@ -258,13 +271,13 @@ function closePosition(): void {
   })
 }
 
-async function onReorder(workId: string, direction?: -1 | 1): Promise<void> {
+async function onReorder(workId: string, direction?: -1 | 1, destination?: number): Promise<void> {
   const current = playlist.value
   const identity = viewIdentity()
   if (!current || !identity) return
   const next = current.items.map((item) => item.id)
   const index = next.indexOf(workId)
-  const target = direction ? index + direction : Number(moving.value?.position) - 1
+  const target = direction ? index + direction : (destination ?? Number(moving.value?.position)) - 1
   if (index < 0 || !Number.isInteger(target) || target < 0 || target >= next.length) return
   if (!direction) closePosition()
   if (target === index) return
@@ -667,11 +680,36 @@ function onAddFocusOut(event: FocusEvent): void {
               @submit.prevent="onReorder(item.id)"
               @keydown.esc.stop.prevent="closePosition"
             >
-              <label>{{ t('playlists.detail.moveTo') }}
-                <input v-model.number="moving.position" data-pl-position type="number" inputmode="numeric" min="1" :max="playlist.items.length" required>
-              </label>
-              <PrksButton type="submit" icon="check" variant="primary" :disabled="actionBlocked('position')" :compact-label="t('playlists.detail.moveTo')" />
-              <PrksButton icon="x" :compact-label="t('common.action.cancel')" @click="closePosition" />
+              <div class="playlist-position__heading">
+                <span>{{ t('playlists.detail.moveTo') }}</span>
+                <PrksButton variant="ghost" icon="x" :compact-label="t('common.action.cancel')" @click="closePosition" />
+              </div>
+              <div v-if="directPositions" class="playlist-position__choices" role="group" :aria-label="t('playlists.detail.moveTo')">
+                <PrksButton
+                  v-for="position in playlist.items.length"
+                  :key="position"
+                  :data-pl-destination="position"
+                  :aria-current="position === index + 1 ? 'step' : undefined"
+                  :disabled="position === index + 1 || actionBlocked('position')"
+                  @click="onReorder(item.id, undefined, position)"
+                >{{ position }}</PrksButton>
+              </div>
+              <div v-else class="playlist-position__stepper">
+                <PrksButton icon="minus" :compact-label="t('playlists.detail.moveUp')" :disabled="moving.position <= 1" @click="stepPosition(-1)" />
+                <input
+                  v-model.number="moving.position"
+                  data-pl-position
+                  class="prks-input"
+                  type="number"
+                  inputmode="numeric"
+                  :aria-label="t('playlists.detail.moveTo')"
+                  min="1"
+                  :max="playlist.items.length"
+                  required
+                >
+                <PrksButton icon="plus" :compact-label="t('playlists.detail.moveDown')" :disabled="moving.position >= playlist.items.length" @click="stepPosition(1)" />
+                <PrksButton type="submit" icon="check" variant="primary" :disabled="actionBlocked('position')" :compact-label="t('playlists.detail.moveTo')" />
+              </div>
             </form>
           </div>
         </template>
@@ -682,17 +720,45 @@ function onAddFocusOut(event: FocusEvent): void {
 </template>
 
 <style scoped>
-.playlist-position, .playlist-position label {
+.playlist-position {
+  max-width: 21rem;
+  padding-block: var(--space-xs) var(--space-sm);
+}
+.playlist-position__heading, .playlist-position__choices, .playlist-position__stepper {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-xs);
+}
+.playlist-position__heading {
+  justify-content: space-between;
   font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+.playlist-position__choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+  max-width: calc(220px + 4 * var(--space-xs));
+}
+.playlist-position__choices .prks-btn[aria-current] {
+  background: var(--surface-selected);
+  color: var(--text-secondary);
+  opacity: 1;
+}
+.playlist-position__stepper .prks-input {
+  width: 5rem;
+  text-align: center;
+  appearance: textfield;
+  font-size: 1rem;
+}
+.playlist-position__stepper input::-webkit-inner-spin-button,
+.playlist-position__stepper input::-webkit-outer-spin-button {
+  appearance: none;
   margin: 0;
 }
-.playlist-position { padding-block: var(--space-sm); }
-.playlist-position input[type="number"] { width: 5rem; }
-@media (max-width: 900px), (any-pointer: coarse) {
-  .playlist-position :is(input, .prks-btn) { min-height: 44px; min-width: 44px; }
+.playlist-position :is(.prks-input, .prks-btn) {
+  min-width: 44px;
+  min-height: 44px;
 }
+.playlist-position__choices .prks-btn { padding-inline: var(--space-xs); }
 </style>

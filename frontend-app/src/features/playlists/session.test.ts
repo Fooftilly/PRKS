@@ -88,13 +88,38 @@ describe('Playlists route surface', () => {
     await flushView()
     el.querySelector<HTMLButtonElement>('[data-pl-move="W1"]')!.click()
     await nextTick()
-    const field = el.querySelector<HTMLInputElement>('[data-pl-position]')!
-    field.value = '3'
-    field.dispatchEvent(new Event('input'))
-    field.form!.dispatchEvent(new Event('submit', { cancelable: true }))
+    expect(el.querySelector<HTMLButtonElement>('[data-pl-destination="1"]')!.disabled).toBe(true)
+    expect(el.querySelector('[data-pl-position]')).toBeNull()
+    el.querySelector<HTMLButtonElement>('[data-pl-destination="3"]')!.click()
     await flushView()
     expect(window.reorderPlaylist).toHaveBeenCalledExactlyOnceWith('PL-1', ['W2', 'W3', 'W1'])
-    expect(el.querySelector('[data-pl-position]')).toBeNull()
+    expect(el.querySelector('[data-pl-destination]')).toBeNull()
+  })
+
+  it('steps or types a destination in a long playlist and commits only on submit', async () => {
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    const items = Array.from({ length: 11 }, (_, i) => ({ ...playlist.items[0], id: 'W' + (i + 1) }))
+    window.reorderPlaylist = vi.fn(async () => null)
+    presentPlaylistDetail({ owner: pane, host: el, playlist: { ...playlist, items }, editing: true, generation: 1 })
+    await flushView()
+    el.querySelector<HTMLButtonElement>('[data-pl-move="W1"]')!.click()
+    await nextTick()
+    const field = el.querySelector<HTMLInputElement>('[data-pl-position]')!
+    expect(el.querySelector('[data-pl-destination]')).toBeNull()
+    const plus = field.nextElementSibling as HTMLButtonElement
+    plus.click()
+    await nextTick()
+    expect(field.value).toBe('2')
+    field.value = '11'
+    field.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(plus.disabled).toBe(true)
+    expect(window.reorderPlaylist).not.toHaveBeenCalled()
+    field.form!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await flushView()
+    expect(window.reorderPlaylist).toHaveBeenCalledExactlyOnceWith('PL-1', [...items.slice(1).map(item => item.id), 'W1'])
   })
 
   it('matches equivalent Unicode titles without changing their display text', async () => {
