@@ -262,13 +262,15 @@ function stepPosition(step: -1 | 1): void {
   moving.value.position = Math.max(1, Math.min(limit, Math.trunc(value) + step))
 }
 
+function focusMoveButton(id: string): void {
+  const triggers = rootEl.value?.querySelectorAll<HTMLButtonElement>('[data-pl-move]')
+  Array.from(triggers ?? []).find((el) => el.dataset.plMove === id)?.focus()
+}
+
 function closePosition(): void {
   const id = moving.value?.id
   moving.value = null
-  void nextTick(() => {
-    const triggers = rootEl.value?.querySelectorAll<HTMLButtonElement>('[data-pl-move]')
-    Array.from(triggers ?? []).find((el) => el.dataset.plMove === id)?.focus()
-  })
+  if (id) void nextTick(() => focusMoveButton(id))
 }
 
 async function onReorder(workId: string, direction?: -1 | 1, destination?: number): Promise<void> {
@@ -279,8 +281,8 @@ async function onReorder(workId: string, direction?: -1 | 1, destination?: numbe
   const index = next.indexOf(workId)
   const target = direction ? index + direction : (destination ?? Number(moving.value?.position)) - 1
   if (index < 0 || !Number.isInteger(target) || target < 0 || target >= next.length) return
-  if (!direction) closePosition()
-  if (target === index) return
+  if (target === index) return closePosition()
+  moving.value = null
   next.splice(index, 1)
   next.splice(target, 0, workId)
   const key = direction ? reorderKey(workId, direction) : `move:${workId}`
@@ -289,6 +291,14 @@ async function onReorder(workId: string, direction?: -1 | 1, destination?: numbe
     if (!viewStill(identity)) return
     report(result, 'Reorder')
   })
+  if (!direction) {
+    // Wait for the busy button to become focusable, without stealing focus
+    // from a different control or a replacement edit session.
+    await nextTick()
+    if (viewStill(identity) && editing.value && document.activeElement === document.body) {
+      focusMoveButton(workId)
+    }
+  }
 }
 
 function reorderKey(workId: string, direction: -1 | 1): string {
