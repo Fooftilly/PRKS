@@ -3764,6 +3764,7 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     align-items: flex-start;
 }
 
+.saved-views-page__header .page-header__title-row,
 .tags-page__header .page-header__title-row,
 .publishers-page__header .page-header__title-row {
     align-self: center;
@@ -3785,12 +3786,18 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     display: inline-flex;
 }
 
+.saved-views-page__header .prks-scope-line,
 .tags-page__header .prks-scope-line,
 .publishers-page__header .prks-scope-line {
     white-space: normal;
     overflow-wrap: anywhere;
 }
 
+.saved-views-page__header .prks-name-filter :focus-visible {
+    outline-offset: -2px;
+}
+
+.saved-views-page__header .prks-name-filter,
 .tags-page__header .prks-name-filter,
 .publishers-page__filter,
 .publishers-page__add {
@@ -3942,18 +3949,22 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 }
 
 @media (pointer: coarse), (max-width: 900px) {
+    .saved-views-page__header .prks-icon-btn,
+    .saved-views-page__header .prks-input,
     .tags-page .prks-icon-btn,
     .tags-page .prks-btn,
     .tags-page .prks-input {
         min-height: 44px;
     }
 
+    .saved-views-page__header .prks-icon-btn,
     .tags-page .prks-icon-btn {
         min-width: 44px;
     }
 }
 
 @container prks-main (min-width: 560px) {
+    .saved-views-page__header .prks-name-filter,
     .tags-page__header .prks-name-filter {
         max-width: 28rem;
     }

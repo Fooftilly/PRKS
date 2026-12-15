@@ -1,7 +1,15 @@
+<script lang="ts">
+// Each pane can be its own Vue root.
+let filterSequence = 0
+</script>
+
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import PrksScopeLine from '../../components/PrksScopeLine.vue'
+import { nameFilterKey } from '../name-filter'
 import PrksState from '../../components/PrksState.vue'
 import { t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
@@ -20,6 +28,22 @@ const rootEl = ref<HTMLElement | null>(null)
 const rowErrors = ref<Record<string, LiveText>>({})
 const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('bookmark') ?? '')
 const openIcon = computed(() => window.prksIcon?.('chevronRight', { size: 'nav' }) ?? '')
+
+const filterId = `saved-views-filter-${++filterSequence}`
+const filter = ref('')
+const matches = computed(() => {
+  if (!filter.value.trim()) return rows.value
+  const needle = nameFilterKey(filter.value.trim())
+  return rows.value.filter(row =>
+    nameFilterKey(row.name).includes(needle) || nameFilterKey(row.summary).includes(needle),
+  )
+})
+
+function openMatch(): void {
+  if (filter.value.trim() && matches.value.length === 1) {
+    rootEl.value?.querySelector<HTMLAnchorElement>('.saved-views-page__list-main')?.click()
+  }
+}
 
 function deleteKey(viewId: string): string {
   return `delete:${viewId}`
@@ -78,16 +102,27 @@ function refreshIcons(): void {
 // The header icon paints on mount, whatever the first read does; row icons
 // follow the rows after each read and write.
 onMounted(refreshIcons)
-watch(rows, refreshIcons, { flush: 'post' })
+watch(matches, refreshIcons, { flush: 'post' })
 </script>
 
 <template>
   <div ref="rootEl" class="saved-views-page">
-    <div class="prks-page-header page-header">
-      <h2 class="prks-page-title">
-        <span class="work-html-slot" v-html="headerIcon"></span>
-        {{ t('savedViews.title') }}
-      </h2>
+    <div class="prks-page-header page-header saved-views-page__header">
+      <div class="page-header__title-row">
+        <h2 class="prks-page-title">
+          <span class="work-html-slot" v-html="headerIcon"></span>
+          {{ t('savedViews.title') }}
+        </h2>
+        <PrksScopeLine v-if="rows.length" :total="rows.length" :shown="matches.length" :filter="filter" />
+      </div>
+      <PrksNameFilter
+        v-if="rows.length > 1 || filter"
+        v-model="filter"
+        :input-id="filterId"
+        :label="t('savedViews.filter')"
+        :placeholder="t('savedViews.filter')"
+        @submit="openMatch"
+      />
     </div>
     <PrksInlineMessage v-if="refreshError" tone="error" status data-saved-views-refresh-error>
       {{ refreshError }}
@@ -98,7 +133,8 @@ watch(rows, refreshIcons, { flush: 'post' })
     </PrksState>
     <div v-if="loaded" class="list-view saved-views-page__list">
       <template v-if="rows.length">
-        <div v-for="row in rows" :key="row.id" class="project-card saved-views-page__list-item">
+        <p v-if="!matches.length" class="meta-row">{{ t('savedViews.noMatch') }}</p>
+        <div v-for="row in matches" :key="row.id" class="project-card saved-views-page__list-item">
           <a class="saved-views-page__list-main" :href="row.href" :title="t('savedViews.open')">
             <span class="saved-views-page__label">
               <span class="saved-views-page__name">{{ row.name }}</span>

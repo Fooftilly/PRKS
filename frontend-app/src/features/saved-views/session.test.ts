@@ -179,6 +179,43 @@ describe('saved views projections', () => {
 })
 
 describe('Saved Views index route', () => {
+  it('matches names and criteria in just this pane and opens only a unique result', async () => {
+    chrome()
+    vi.stubGlobal('prksNormalizeConceptKey', (text: string) => text.toLowerCase())
+    const server = fakeServer([VIEW, { ...LATER, search: { ...VIEW.search, q: 'Archive' } }])
+    const main = host()
+    const other = host()
+    presentSavedViewsIndex({ owner: indexOwner('main', 3), host: main, generation: 3 })
+    presentSavedViewsIndex({ owner: indexOwner('other', 1), host: other, generation: 1 })
+    await flush()
+    const input = main.querySelector<HTMLInputElement>('input[type=search]')!
+    expect(input.id).not.toBe(other.querySelector('input')?.id)
+    const apply = async (value: string) => {
+      input.value = value
+      input.dispatchEvent(new Event('input'))
+      await nextTick()
+    }
+    const open = vi.fn((event: Event) => event.preventDefault())
+    main.addEventListener('click', open)
+    await apply('a')
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    expect(open).not.toHaveBeenCalled()
+    await apply('  ARCHIVE ')
+    expect(rowIds(main)).toEqual([LATER.id])
+    expect(rowIds(other)).toEqual([VIEW.id, LATER.id])
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    expect(open).toHaveBeenCalledOnce()
+    await apply('theory')
+    expect(rowIds(main)).toEqual([VIEW.id])
+    await apply('absent')
+    expect(main.textContent).toContain('No Saved Views match')
+    expect(main.querySelector('.saved-views-page__empty')).toBeNull()
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(rowIds(main)).toEqual([VIEW.id, LATER.id])
+    expect(server.count('GET /api/saved-views')).toBe(1)
+  })
+
   it('shares one list read between panes and paints rows after loading', async () => {
     chrome()
     const server = fakeServer([VIEW, LATER])
