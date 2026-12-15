@@ -2003,9 +2003,11 @@ export interface MessageParams {
   'savedViews.tryAgain': never
   'search.allLabel': never
   'search.allPlaceholder': never
+  'search.applied': never
   'search.author': never
   'search.authorLabel': never
   'search.authorPlaceholder': never
+  'search.clearAll': never
   'search.keywordsLabel': never
   'search.keywordsPlaceholder': never
   'search.noResults': never
@@ -2013,6 +2015,8 @@ export interface MessageParams {
   'search.publisher': never
   'search.publisherLabel': never
   'search.publisherPlaceholder': never
+  'search.removeFilter': { field: string | number; value: string | number }
+  'search.resetDraft': never
   'search.result': { count: number }
   'search.saveView': never
   'search.search': never
