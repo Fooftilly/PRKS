@@ -11794,6 +11794,22 @@ textarea[data-prks-autosize="1"] {
     z-index: 1;
 }
 
+@media (pointer: coarse) {
+    .document-view--work .work-workspace:has(.work-notes-focus) {
+        --control-height-md: 44px;
+        --control-height-sm: 44px;
+    }
+    .document-view--work .work-notes-pane-header:has(.work-notes-focus) {
+        height: auto;
+        flex-wrap: wrap;
+        gap: 0 var(--space-xs);
+    }
+    .document-view--work .work-notes-pane-header-actions:has(.work-notes-focus) {
+        gap: var(--space-xs);
+        max-width: 100%;
+    }
+}
+
 /* Preserve the PDF viewport and editor instance while the user writes. */
 .document-view--work .work-workspace--notes-collapsed .work-notes-focus,
 .document-view--work .work-workspace:has(.work-notes-focus[data-writing="true"]) .work-split-handle {
