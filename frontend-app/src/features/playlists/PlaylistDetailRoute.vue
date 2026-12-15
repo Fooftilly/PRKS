@@ -36,6 +36,7 @@ const renaming = ref<Record<string, string>>({})
 const submitted = shallowRef<PlaylistFieldDraft | null>(null)
 
 const playlist = computed(() => props.projection.playlist)
+const moving = ref<{ id: string; position: number } | null>(null)
 const editing = computed(() => props.projection.editing && !!playlist.value)
 const unavailable = computed(() => props.projection.availability === 'unavailable')
 const notFound = computed(() => props.projection.availability === 'not-found' || !playlist.value)
@@ -84,6 +85,7 @@ watch(
   () => `${playlist.value?.id || ''}:${props.projection.editing ? '1' : '0'}`,
   (key, previous) => {
     if (key === previous) return
+    moving.value = null
     intents?.invalidateEditSession()
     resetPending()
     submitted.value = null
@@ -239,21 +241,36 @@ async function onSave(): Promise<void> {
   })
 }
 
-async function onReorder(workId: string, direction: -1 | 1): Promise<void> {
+async function showPosition(id: string, index: number): Promise<void> {
+  moving.value = { id, position: index + 1 }
+  await nextTick()
+  const input = rootEl.value?.querySelector<HTMLInputElement>('[data-pl-position]')
+  input?.focus()
+  input?.select()
+}
+
+function closePosition(): void {
+  const id = moving.value?.id
+  moving.value = null
+  void nextTick(() => {
+    const triggers = rootEl.value?.querySelectorAll<HTMLButtonElement>('[data-pl-move]')
+    Array.from(triggers ?? []).find((el) => el.dataset.plMove === id)?.focus()
+  })
+}
+
+async function onReorder(workId: string, direction?: -1 | 1): Promise<void> {
   const current = playlist.value
   const identity = viewIdentity()
   if (!current || !identity) return
-  const ids = current.items.map((item) => item.id)
-  const index = ids.indexOf(workId)
-  const target = index + direction
-  if (index < 0 || target < 0 || target >= ids.length) return
-  const next = ids.slice()
-  const swapped = next[target]
-  const currentId = next[index]
-  if (!swapped || !currentId) return
-  next[target] = currentId
-  next[index] = swapped
-  const key = reorderKey(workId, direction)
+  const next = current.items.map((item) => item.id)
+  const index = next.indexOf(workId)
+  const target = direction ? index + direction : Number(moving.value?.position) - 1
+  if (index < 0 || !Number.isInteger(target) || target < 0 || target >= next.length) return
+  if (!direction) closePosition()
+  if (target === index) return
+  next.splice(index, 1)
+  next.splice(target, 0, workId)
+  const key = direction ? reorderKey(workId, direction) : `move:${workId}`
   await withBusy(key, async () => {
     const result = await intents?.reorder(current.id, next)
     if (!viewStill(identity)) return
@@ -580,6 +597,18 @@ function onAddFocusOut(event: FocusEvent): void {
                 >
                   <PrksIcon name="arrowDown" size="nav" />
                 </PrksButton>
+                <PrksButton
+                  v-if="playlist.items.length > 2"
+                  size="sm"
+                  icon="list-ordered"
+                  :data-pl-move="item.id"
+                  :busy="actionBusy(`move:${item.id}`)"
+                  :disabled="actionBlocked(`move:${item.id}`)"
+                  :busy-label="t('playlists.detail.reordering')"
+                  :compact-label="t('playlists.detail.moveTo')"
+                  :aria-expanded="moving?.id === item.id"
+                  @click="moving?.id === item.id ? closePosition() : showPosition(item.id, index)"
+                />
                 <template v-if="isRenaming(item.id)">
                   <PrksButton
                     size="sm"
@@ -632,6 +661,18 @@ function onAddFocusOut(event: FocusEvent): void {
                 </PrksButton>
               </div>
             </div>
+            <form
+              v-if="editing && moving && moving.id === item.id && playlist.items.length > 2"
+              class="playlist-position"
+              @submit.prevent="onReorder(item.id)"
+              @keydown.esc.stop.prevent="closePosition"
+            >
+              <label>{{ t('playlists.detail.moveTo') }}
+                <input v-model.number="moving.position" data-pl-position type="number" inputmode="numeric" min="1" :max="playlist.items.length" required>
+              </label>
+              <PrksButton type="submit" icon="check" variant="primary" :disabled="actionBlocked('position')" :compact-label="t('playlists.detail.moveTo')" />
+              <PrksButton icon="x" :compact-label="t('common.action.cancel')" @click="closePosition" />
+            </form>
           </div>
         </template>
         <p v-else class="meta-row prks-playlist-detail__empty">{{ t('playlists.detail.empty') }}</p>
@@ -639,3 +680,19 @@ function onAddFocusOut(event: FocusEvent): void {
     </div>
   </div>
 </template>
+
+<style scoped>
+.playlist-position, .playlist-position label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  font-size: var(--text-sm);
+  margin: 0;
+}
+.playlist-position { padding-block: var(--space-sm); }
+.playlist-position input[type="number"] { width: 5rem; }
+@media (max-width: 900px), (any-pointer: coarse) {
+  .playlist-position :is(input, .prks-btn) { min-height: 44px; min-width: 44px; }
+}
+</style>
