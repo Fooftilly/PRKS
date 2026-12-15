@@ -11,6 +11,7 @@ replaced.
 
 from __future__ import annotations
 
+import base64
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -61,7 +62,10 @@ _INIT_SCRIPT = """(() => {
             getClientExtensionResults: () => ({}),
         };
     };
-    const ask = (kind) => (options) => call(kind, plain(options.publicKey)).then(credential);
+    const ask = (kind) => (options) => call(kind, plain(options.publicKey)).then((answer) => {
+        if (answer.error) throw new DOMException(answer.error, answer.error);
+        return credential(answer);
+    });
     if (!window.PublicKeyCredential) window.PublicKeyCredential = function PublicKeyCredential() {};
     Object.defineProperty(navigator, 'credentials', {
         configurable: true,
@@ -74,11 +78,15 @@ def install_software_webauthn(context, authenticator: SoftwareAuthenticator, ori
     """Answer every WebAuthn call of ``context``'s pages at ``origin`` with ``authenticator``.
 
     Install it before the context opens a page. Each ``get`` raises the
-    counter by one, as a device-bound passkey does.
+    counter by one, as a device-bound passkey does. A ``create`` that excludes
+    the authenticator's credential fails with ``InvalidStateError``.
     """
 
     def answer(_source: Any, kind: str, options: dict[str, Any]) -> dict[str, Any]:
         if kind == "create":
+            excluded = {entry["id"] for entry in options.get("excludeCredentials") or ()}
+            if base64.urlsafe_b64encode(authenticator.credential_id).rstrip(b"=").decode() in excluded:
+                return {"error": "InvalidStateError"}
             return authenticator.create(options, origin=origin)
         if kind == "get":
             return authenticator.get(options, origin=origin)

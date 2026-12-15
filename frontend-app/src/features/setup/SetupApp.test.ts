@@ -192,6 +192,9 @@ describe('SetupApp', () => {
     expect(wrapper.get('[data-testid="setup-reset-command-testing"]').text()).toBe(
       'python prks_app.py admin reset-passkeys --root DATA_ROOT --testing -- alice',
     )
+    expect(wrapper.get('[data-testid="setup-code-lost"]').text()).toContain(
+      'The command uses the login this browser sent, alice. Check that it is the owner',
+    )
     wrapper.unmount()
   })
 
@@ -209,7 +212,7 @@ describe('SetupApp', () => {
     await flushPromises()
     await wrapper.findAll('button').find((b) => b.text() === 'Back')!.trigger('click')
     await flushPromises()
-    await wrapper.get('#prks-setup-login').setValue('alice2')
+    await wrapper.get('#prks-setup-login').setValue("O'Neil")
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     await wrapper.get('form').trigger('submit')
@@ -223,7 +226,9 @@ describe('SetupApp', () => {
     expect(wrapper.get('[data-testid="setup-reset-command-testing"]').text()).toBe(
       'python prks_app.py admin reset-passkeys --root DATA_ROOT --testing -- OWNER_LOGIN',
     )
-    expect(wrapper.get('[data-testid="setup-code-lost"]').text()).toContain('it is one of: alice, alice2.')
+    expect(wrapper.get('[data-testid="setup-code-lost"]').text()).toContain(
+      "This browser sent setup with these logins: alice, 'O'\\''Neil'. Check the login first",
+    )
     wrapper.unmount()
   })
 

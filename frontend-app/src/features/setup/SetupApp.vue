@@ -383,7 +383,10 @@ defineExpose({ step })
         {{ t('setup.resetCommandTesting') }}
         <code class="prks-mono" data-testid="setup-reset-command-testing">{{ testingResetCommand }}</code>
         <template v-if="lostLogins.length > 1">
-          {{ t('setup.ownerLoginUnknown', { ownerLogin: OWNER_LOGIN, logins: lostLogins.join(', ') }) }}
+          {{ t('setup.ownerLoginUnknown', { ownerLogin: OWNER_LOGIN, logins: lostLogins.map(shellArgument).join(', ') }) }}
+        </template>
+        <template v-else-if="lostLogins.length === 1">
+          {{ t('setup.ownerLoginUnconfirmed', { login: resetLogin }) }}
         </template>
       </PrksInlineMessage>
       <PrksState

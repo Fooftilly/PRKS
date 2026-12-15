@@ -538,8 +538,9 @@ server itself answers these identity routes:
 | Route | Answer |
 | --- | --- |
 | `POST /api/login` `{"login", "password"}` | 200 `{"signed_in": false, "passkey": <options>}` with the `prks_sign_in` cookie (five minutes, one use) and no session; 401 `invalid_credentials`; 403 `passkey_setup_required` (the account has no passkey: spend a one-time code first); 429 `too_many_attempts` with `Retry-After`; 503 `unavailable` |
-| `POST /api/login/passkey` `{"credential"}`, `POST /api/login/recovery` `{"code"}` (with `prks_sign_in`) | 200 with the session cookie, a new login-device cookie and the session (a recovery code adds `recovery_codes_left`); 401 `passkey_refused`, `recovery_code_invalid` or `sign_in_expired`: sign in again from the password. Every answer clears `prks_sign_in` |
-| `POST /api/account/setup/passkey`, `POST /api/account/setup` | spend a one-time code (see "Passkeys" above); no session needed |
+| `POST /api/login/passkey` `{"credential"}`, `POST /api/login/recovery` `{"code"}` (with `prks_sign_in`) | 200 with the session cookie, a new login-device cookie and the session (a recovery code adds `recovery_codes_left`); 401 `passkey_refused`, `recovery_code_invalid` or `sign_in_expired`: sign in again from the password. Every answer to a readable body from an allowed Origin clears `prks_sign_in`; a 400 `invalid_request` or 403 `origin_not_allowed` keeps it until it expires |
+| `POST /api/account/setup/passkey` | the first-passkey options for a one-time code; the code stays unused, and a new request replaces the challenge. No session needed |
+| `POST /api/account/setup` | sets the password and adds the first passkey when the account needs one; success spends the one-time code (see "Passkeys" above). No session needed |
 | `GET /api/session` | 200 `{auth_mode, instance_id, user: {id, display_name}, library: {id, name, role, epoch}, expires_at}`, or 401 `not_authenticated` |
 | `POST /api/logout` | 200; the session is revoked and its cookie cleared |
 | `POST /api/account/password` `{"current_password", "new_password"}` | 200 with a new session cookie (see "Changing and resetting a password"); 400 `password_refused` with `reason`; 403 `current_password_invalid`; 409 `password_changed`; 429 `too_many_attempts` |
