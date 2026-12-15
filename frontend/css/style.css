@@ -1291,6 +1291,13 @@ body {
     background-size: 36px 4px;
 }
 
+/* A pane header may start directly below a horizontal divider where a
+   nested split meets it. Keep the 44px hit area above those drag handles. */
+.prks-splitter--horizontal:has(+ .prks-workspace-split)::before {
+    transform: translate(-50%, calc(-100% + 6px));
+    background-position: center bottom 4px;
+}
+
 .prks-splitter:hover::before,
 .prks-splitter.is-dragging::before,
 .prks-splitter:focus-visible::before {
