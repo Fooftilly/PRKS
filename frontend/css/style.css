@@ -9419,6 +9419,30 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 #work-modal.modal--create-file .prks-create-grid {
     gap: var(--space-sm) var(--space-md);
 }
+#work-modal.modal--create-file .new-file-classification {
+    grid-template-columns: minmax(0, 2fr) minmax(5rem, 1fr);
+    align-items: end;
+}
+
+#work-modal.modal--create-file .new-file-classification > .prks-field {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    #work-modal.modal--create-file :is(#work-title, #work-year, #work-doc-type-trigger, #upload-person-search, #save-work-btn, #work-modal-cancel) {
+        min-height: 44px;
+    }
+
+    #work-modal.modal--create-file #work-create-basic-heading {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+}
+
 #work-modal.modal--create-file .prks-create-details-grid {
     display: flex;
     flex-direction: column;
@@ -9446,6 +9470,34 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     flex: 0 0 auto;
     min-height: var(--control-height-sm);
     padding: 0 var(--space-md);
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+    #work-modal .prks-create-section__head {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+        row-gap: var(--space-xs);
+        overflow-wrap: anywhere;
+    }
+    #work-modal .prks-create-section__head .prks-create-section__title {
+        align-self: end;
+    }
+    #work-modal .prks-create-section__head .prks-field__required {
+        align-self: start;
+        justify-self: start;
+    }
+    #work-modal .prks-create-section__head .prks-kind-toggle {
+        grid-row: 1 / 3;
+        grid-column: 2;
+    }
+    #work-modal.modal--create-file .prks-kind-toggle--compact .prks-kind-toggle__btn {
+        min-height: 44px;
+        padding-inline: var(--space-sm);
+        gap: var(--space-xs);
+    }
+    #work-modal .prks-kind-toggle--compact {
+        max-width: 100%;
+        flex-wrap: wrap;
+    }
 }
 .prks-kind-toggle--compact .prks-kind-toggle__label {
     font-size: var(--text-sm);
