@@ -253,12 +253,21 @@
      * `postJson`, with `passkeyId` for a passkey answer.
      */
     function finishSignIn(fetchImpl, win, options, recoveryCode) {
-        if (recoveryCode !== undefined) return postJson(fetchImpl, RECOVERY_PATH, { code: String(recoveryCode) });
+        if (recoveryCode !== undefined) {
+            return postJson(fetchImpl, RECOVERY_PATH, { code: String(recoveryCode) }).then(signedInIfSuccess);
+        }
         return getPasskey(win, options).then(function (answer) {
             return postJson(fetchImpl, PASSKEY_PATH, { credential: answer }).then(function (result) {
-                return Object.assign(result, { passkeyId: answer.rawId });
+                return Object.assign(signedInIfSuccess(result), { passkeyId: answer.rawId });
             });
         }, function (err) { return { ok: false, error: webAuthnFailure(err), local: true }; });
+    }
+
+    // A 2xx whose body did not arrive still signed in (a recovery code is then spent):
+    // the reload's session read shows the result, so it is no refusal.
+    function signedInIfSuccess(result) {
+        if (!result.ok && result.status >= 200 && result.status < 300) return { ok: true, body: {}, unread: true };
+        return result;
     }
 
     /**

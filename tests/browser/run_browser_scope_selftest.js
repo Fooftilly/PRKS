@@ -1269,6 +1269,16 @@ async function testSignIn() {
     const cancelled = await signInApi.prksFinishSignIn(finish.fetchImpl,
         fakeWindow({ get: () => Promise.reject(Object.assign(new Error('x'), { name: 'NotAllowedError' })) }), { challenge: 'AQID' });
     record('a cancelled passkey sends nothing', cancelled.local === true && cancelled.error === 'passkey_cancelled' && finish.calls.length === 2);
+    const cutOff = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.reject(new SyntaxError('cut')) });
+    const cutRecovery = await signInApi.prksFinishSignIn(cutOff, getter, null, 'abcd');
+    record('a cut-off 200 to a recovery code is a sign-in, not a refusal', cutRecovery.ok === true && cutRecovery.unread === true);
+    const cutPasskey = await signInApi.prksFinishSignIn(cutOff, getter, { challenge: 'AQID' });
+    record('a cut-off 200 to a passkey answer is a sign-in with its passkey', cutPasskey.ok === true
+        && cutPasskey.passkeyId === 'Y3JlZA');
+    const refusedRecovery = await signInApi.prksFinishSignIn(
+        () => Promise.resolve(json({ error: 'recovery_code_invalid' }, 401)), getter, null, 'abcd');
+    record('a refused recovery code stays a refusal', refusedRecovery.ok === false
+        && refusedRecovery.error === 'recovery_code_invalid');
 
     const fakeScope = (needs) => ({ resolve: () => Promise.resolve(null), needsSignIn: () => needs });
     record('startSignIn without a scope shows nothing', (await signInApi.prksStartSignIn(null, {}, () => {})) === false);

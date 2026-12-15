@@ -211,6 +211,30 @@ class FirstRunSetupTests(unittest.TestCase):
         self.sign_in(page)
         self.assertIsNone(page.evaluate("() => sessionStorage.getItem('prks-setup-lost')"))
 
+    def test_a_cut_off_answer_to_a_passkey_sign_in_still_signs_in(self):
+        page = self.new_page(self.new_context())
+        add_virtual_authenticator(page)
+        page.goto(self.server.origin + "/", wait_until="domcontentloaded")
+        page.locator("#prks-setup-heading").wait_for()
+        self.finish_setup(page)
+        page.locator("#prks-sign-in-code-form").wait_for(timeout=30000)
+        page.fill("#prks-sign-in-new-password", OWNER_PASSWORD)
+        page.fill("#prks-sign-in-new-again", OWNER_PASSWORD)
+        page.click("#prks-sign-in-code-form button[type=submit]")
+        page.locator("#prks-sign-in-recovery-code-list li").first.wait_for()
+        page.click("#prks-sign-in-recovery-codes-done")
+        answered = []
+
+        def cut_off(route):
+            answer = route.fetch()
+            answered.append(answer.status)
+            route.fulfill(status=answer.status, headers=answer.headers, body=answer.text()[:10])
+
+        page.route("**/api/login/passkey", cut_off)
+        # The session cookie arrived with the cut-off 200: the reload shows the Library.
+        self.sign_in(page)
+        self.assertEqual(answered, [200])
+
     def assert_lost_spend_notice(self, page):
         notice = page.locator("#prks-sign-in-notice")
         notice.wait_for(state="visible")
