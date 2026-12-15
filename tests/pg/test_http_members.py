@@ -40,14 +40,16 @@ class HttpMembersTests(HttpAuthTestCase):
         member, code = created["member"], created["setup_code"]
         self.assertTrue(member["setup_pending"])
         self.assertEqual(self.sign_in("Alice", PASSWORD).status, 401)
-        refused = self.call("POST", SETUP, body={"code": code, "new_password": "Alice"})
+        refused = self.spend(code, "Alice")
         self.assertEqual((refused.status, refused.body), (400, {"error": "password_refused",
                                                                  "reason": "password_too_short"}))
-        res = self.call("POST", SETUP, body={"code": code, "new_password": NEW_PASSWORD})
-        self.assertEqual((res.status, res.body), (200, {"password_set": True}))
+        res = self.spend(code, NEW_PASSWORD)
+        self.assertEqual((res.status, list(res.body)), (200, ["password_set", "recovery_codes"]))
+        self.assertEqual(len(res.body["recovery_codes"]), 10)
+        self.assertEqual(res.header("Cache-Control"), ["no-store"])
         self.assertEqual(res.cookies, {})
         self.assertEqual(self.sign_in("Alice", NEW_PASSWORD).status, 200)
-        again = self.call("POST", SETUP, body={"code": code, "new_password": NEW_PASSWORD + " again"})
+        again = self.spend(code, NEW_PASSWORD + " again")
         self.assertEqual((again.status, again.body), (403, {"error": "setup_code_invalid"}))
         listed = self.send("GET", MEMBERS).body["members"]
         self.assertEqual([(m["login"], m["role"], m["setup_pending"]) for m in listed],
@@ -148,8 +150,7 @@ class HttpMembersTests(HttpAuthTestCase):
         self.assertEqual((role.status, role.body["member"]["role"]), (200, "reader"))
         code = self.send("POST", f"{MEMBERS}/{user_id}/setup-code", headers=key)
         self.assertEqual(code.status, 201, code.raw)
-        self.assertEqual(self.call("POST", SETUP, body={"code": code.body["setup_code"],
-                                                        "new_password": NEW_PASSWORD}).status, 200)
+        self.assertEqual(self.spend(code.body["setup_code"], NEW_PASSWORD).status, 200)
 
     def test_a_new_setup_code_replaces_the_old_one(self) -> None:
         created = self.create()
@@ -160,9 +161,9 @@ class HttpMembersTests(HttpAuthTestCase):
         replay = self.send("POST", f"{MEMBERS}/{user_id}/setup-code", headers=key)
         self.assertEqual((replay.status, replay.body), (200, {"expires_at": res.body["expires_at"]}))
         self.assertEqual(res.header("Cache-Control"), ["no-store"])
-        old = self.call("POST", SETUP, body={"code": created["setup_code"], "new_password": NEW_PASSWORD})
+        old = self.spend(created["setup_code"], NEW_PASSWORD)
         self.assertEqual(old.status, 403)
-        new = self.call("POST", SETUP, body={"code": res.body["setup_code"], "new_password": NEW_PASSWORD})
+        new = self.spend(res.body["setup_code"], NEW_PASSWORD)
         self.assertEqual(new.status, 200)
 
     def test_the_owner_resets_a_forgotten_password_and_only_the_member_chooses_the_new_one(self) -> None:
@@ -173,8 +174,9 @@ class HttpMembersTests(HttpAuthTestCase):
         self.assertTrue(self.alive(editor))
         self.assertEqual(self.sign_in("Editor", PASSWORD).status, 200)
 
-        spent = self.call("POST", SETUP, body={"code": res.body["setup_code"], "new_password": NEW_PASSWORD})
-        self.assertEqual((spent.status, spent.body), (200, {"password_set": True}))
+        spent = self.spend(res.body["setup_code"], NEW_PASSWORD)
+        # The member has a passkey: the code resets only the password.
+        self.assertEqual((spent.status, spent.body), (200, {"password_set": True, "recovery_codes": None}))
         self.assertFalse(self.alive(editor))
         self.assertEqual(self.sign_in("Editor", PASSWORD).status, 401)
         self.assertEqual(self.sign_in("Editor", NEW_PASSWORD).status, 200)

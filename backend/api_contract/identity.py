@@ -59,8 +59,7 @@ class SignedIn(BaseModel):
 
     signed_in: Literal[True]
     session: SessionState
-    recovery_codes_left: Optional[int] = omittable(Field(
-        default=None, description="After a recovery code: how many unused codes the account has left."))
+    recovery_codes_left: int = omittable("After a recovery code: how many unused codes the account has left.")
 
 
 # WebAuthn options and answers are the browser's own JSON (PublicKeyCredential*OptionsJSON,

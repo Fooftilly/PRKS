@@ -20,7 +20,7 @@ through session admission:
   "setup_code"}``: ``setup_code`` is the owner's one-time code, or ``null``
   (no account was created, or the process has no sign-in). The page hands it
   to the sign-in page, where the owner registers a passkey; no session
-  exists before that (``Cache-Control: no-store``).
+  exists before that.
   The CSRF rule of every mutation applies (``backend.api.session``).
 - Every other ``/api/`` route: 503 ``setup_pending``.
 
@@ -127,7 +127,6 @@ def _complete(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
         200,
         {"state": STATE_READY, "created": done.created,
          "setup_code": None if done.code is None else done.code.code.reveal()},
-        (("Cache-Control", "no-store"),),
     )
 
 

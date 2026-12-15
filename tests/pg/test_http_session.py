@@ -258,7 +258,7 @@ class DeviceTokenConcurrencyTests(HttpAuthTestCase):
             thread.join(60)
         self.assertEqual(sorted(r.status for r in results), [200, 401])
         refused = next(r for r in results if r.status == 401)
-        self.assertEqual((refused.body, refused.cookies), (INVALID, {}))
+        self.assertEqual((refused.body, self.set_cookies(refused)), (INVALID, {}))
         self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.sessions"), [{"n": 1}])
         self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.login_device_tokens"), [{"n": 1}])
 
@@ -269,7 +269,7 @@ class DeviceTokenConcurrencyTests(HttpAuthTestCase):
 
         self.hasher.on_verify = revoke
         res = self.sign_in(cookies={"prks_login_device": self.device})
-        self.assertEqual((res.status, res.body, res.cookies), (401, INVALID, {}))
+        self.assertEqual((res.status, res.body, self.set_cookies(res)), (401, INVALID, {}))
         self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.sessions"), [{"n": 0}])
         # Signing in again is a new browser: it works and gets a new token.
         again = self.sign_in(cookies={"prks_login_device": self.device})

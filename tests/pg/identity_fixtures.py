@@ -204,6 +204,19 @@ class IdentityTestCase(unittest.TestCase):
             for row in self.run_sql("SELECT key, attempts FROM prks.login_attempts")
         }
 
+    def spend_code(self, code: object, new_password: object, **kwargs: Any) -> Any:
+        """Spend a setup code as the sign-in page does: register a software passkey when the account has none."""
+        from backend.domain.identity import setup_codes
+
+        options = setup_codes.passkey_options(self.db, code, RP)
+        answer = None
+        if options.outcome is setup_codes.OptionsOutcome.OPTIONS:
+            assert options.options is not None
+            authenticator = SoftwareAuthenticator(ORIGIN)
+            answer = authenticator.create(options.options)
+            self.authenticators[b64url(authenticator.credential_id)] = authenticator
+        return setup_codes.set_password(self.db, code, new_password, rp=RP, passkey=answer, **kwargs)
+
     def login_password(self, login_name: object = "Owner", password: object = PASSWORD, **kwargs: Any
                        ) -> login_module.LoginResult:
         """The password step alone."""

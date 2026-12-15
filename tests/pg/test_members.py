@@ -80,10 +80,10 @@ class CreateAccountTests(MembersTestCase):
         self.assertEqual((member["role"], member["setup_pending"], member["display_name"]), ("editor", True, "Alice"))
         self.assertNotIn(created.code.code.reveal(), str(self.state()))
         self.assertEqual(self.login("Alice", PASSWORD).outcome.value, "invalid_credentials")
-        result = setup_codes.set_password(self.db, created.code.code.reveal(), NEW_PASSWORD, hasher=self.hasher)
+        result = self.spend_code(created.code.code.reveal(), NEW_PASSWORD, hasher=self.hasher)
         self.assertEqual(result.outcome, setup_codes.SetOutcome.SET)
         self.assertEqual(self.login("Alice", NEW_PASSWORD).outcome.value, "succeeded")
-        again = setup_codes.set_password(self.db, created.code.code.reveal(), NEW_PASSWORD + " x", hasher=self.hasher)
+        again = self.spend_code(created.code.code.reveal(), NEW_PASSWORD + " x", hasher=self.hasher)
         self.assertEqual(again.outcome, setup_codes.SetOutcome.CODE_INVALID)
 
     def test_a_replayed_request_answers_without_the_code(self) -> None:
@@ -138,14 +138,14 @@ class SetupCodeTests(MembersTestCase):
         assert issued.code is not None
         new = issued.code
         self.assertEqual(issued.answer, {"expires_at": new.expires_at.isoformat()})
-        self.assertEqual(setup_codes.set_password(self.db, old.code.reveal(), NEW_PASSWORD).outcome,
+        self.assertEqual(self.spend_code(old.code.reveal(), NEW_PASSWORD).outcome,
                          setup_codes.SetOutcome.CODE_INVALID)
-        self.assertEqual(setup_codes.set_password(self.db, new.code.reveal(), NEW_PASSWORD).outcome,
+        self.assertEqual(self.spend_code(new.code.reveal(), NEW_PASSWORD).outcome,
                          setup_codes.SetOutcome.SET)
 
     def test_a_member_who_forgot_their_password_gets_a_reset_code(self) -> None:
         user_id, first = self.created()
-        setup_codes.set_password(self.db, first.code.reveal(), NEW_PASSWORD)
+        self.spend_code(first.code.reveal(), NEW_PASSWORD)
         self.session_for(user_id)
         self.devices(user_id)
         password = self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (user_id,))
@@ -155,33 +155,33 @@ class SetupCodeTests(MembersTestCase):
         self.assertEqual(self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (user_id,)), password)
         self.assertEqual((self.live(user_id), self.device_count(user_id)), (1, 1))
 
-        self.assertEqual(setup_codes.set_password(self.db, reset.code.reveal(), NEW_PASSWORD + " again").outcome,
+        self.assertEqual(self.spend_code(reset.code.reveal(), NEW_PASSWORD + " again").outcome,
                          setup_codes.SetOutcome.SET)
         self.assertNotEqual(self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (user_id,)), password)
         self.assertEqual((self.live(user_id), self.device_count(user_id)), (0, 0))
-        self.assertEqual(setup_codes.set_password(self.db, reset.code.reveal(), NEW_PASSWORD).outcome,
+        self.assertEqual(self.spend_code(reset.code.reveal(), NEW_PASSWORD).outcome,
                          setup_codes.SetOutcome.CODE_INVALID)
 
     def test_a_reset_to_the_current_password_tells_the_holder_nothing_and_still_ends_access(self) -> None:
         user_id, first = self.created()
-        setup_codes.set_password(self.db, first.code.reveal(), NEW_PASSWORD, hasher=self.hasher)
+        self.spend_code(first.code.reveal(), NEW_PASSWORD, hasher=self.hasher)
         self.assertEqual(self.login("Alice", NEW_PASSWORD).outcome.value, "succeeded")
         self.assertEqual(self.live(user_id), 1)
         answers = []
         for password in (NEW_PASSWORD, NEW_PASSWORD + " again"):
             reset = members.new_setup_code(self.db, self.owner_ctx, user_id, _key()).code
             assert reset is not None
-            spent = setup_codes.set_password(self.db, reset.code.reveal(), password, hasher=self.hasher)
+            spent = self.spend_code(reset.code.reveal(), password, hasher=self.hasher)
             answers.append((spent.outcome, spent.refusal))
             self.assertEqual((self.live(user_id), self.device_count(user_id)), (0, 0))
-            self.assertEqual(setup_codes.set_password(self.db, reset.code.reveal(), password).outcome,
+            self.assertEqual(self.spend_code(reset.code.reveal(), password).outcome,
                              setup_codes.SetOutcome.CODE_INVALID)
             self.assertEqual(self.login("Alice", password).outcome.value, "succeeded")
         self.assertEqual(answers, [(setup_codes.SetOutcome.SET, None)] * 2)
 
     def test_a_sign_in_that_rehashes_the_password_keeps_the_reset_code_valid(self) -> None:
         user_id, first = self.created()
-        setup_codes.set_password(self.db, first.code.reveal(), NEW_PASSWORD, hasher=CountingHasher(time_cost=2))
+        self.spend_code(first.code.reveal(), NEW_PASSWORD, hasher=CountingHasher(time_cost=2))
         reset = members.new_setup_code(self.db, self.owner_ctx, user_id, _key()).code
         assert reset is not None
         before = self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (user_id,))
@@ -193,7 +193,7 @@ class SetupCodeTests(MembersTestCase):
             return holder
 
         with mock.patch.object(setup_codes, "_holder", side_effect=read_then_sign_in):
-            spent = setup_codes.set_password(self.db, reset.code.reveal(), NEW_PASSWORD + " again",
+            spent = self.spend_code(reset.code.reveal(), NEW_PASSWORD + " again",
                                              hasher=self.hasher)
         self.assertEqual(spent.outcome, setup_codes.SetOutcome.SET)
         self.assertNotEqual(self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (user_id,)), before)
@@ -201,7 +201,7 @@ class SetupCodeTests(MembersTestCase):
 
     def test_a_sign_in_during_a_redemption_meets_no_password_change_deadlock(self) -> None:
         user_id, first = self.created()
-        setup_codes.set_password(self.db, first.code.reveal(), NEW_PASSWORD, hasher=self.hasher)
+        self.spend_code(first.code.reveal(), NEW_PASSWORD, hasher=self.hasher)
         self.session_for(user_id)
         reset = members.new_setup_code(self.db, self.owner_ctx, user_id, _key()).code
         assert reset is not None
@@ -229,7 +229,7 @@ class SetupCodeTests(MembersTestCase):
             return locked
 
         with mock.patch.object(setup_codes, "lock_user_sessions", side_effect=sign_in_then_change):
-            spent = setup_codes.set_password(self.db, reset.code.reveal(), NEW_PASSWORD + " reset",
+            spent = self.spend_code(reset.code.reveal(), NEW_PASSWORD + " reset",
                                              hasher=self.hasher)
         changing.join(30)
         # The redemption stepped back; the change won and deleted the code.
@@ -254,7 +254,7 @@ class SetupCodeTests(MembersTestCase):
         adder.join(30)
         assert issued is not None
         self.assertEqual(added, [True])
-        self.assertEqual(setup_codes.set_password(self.db, issued.code.reveal(), NEW_PASSWORD).outcome,
+        self.assertEqual(self.spend_code(issued.code.reveal(), NEW_PASSWORD).outcome,
                          setup_codes.SetOutcome.CODE_INVALID)
 
     def test_an_owner_issues_no_code_for_their_own_account(self) -> None:
@@ -273,18 +273,18 @@ class SetupCodeTests(MembersTestCase):
         self.assertIsNone(second.code)
         self.assertEqual(second.answer, first.answer)
         self.assertNotIn(first.code.code.reveal(), str(self.run_sql("SELECT response::text FROM prks.request_outcomes")))
-        self.assertEqual(setup_codes.set_password(self.db, first.code.code.reveal(), NEW_PASSWORD).outcome,
+        self.assertEqual(self.spend_code(first.code.code.reveal(), NEW_PASSWORD).outcome,
                          setup_codes.SetOutcome.SET)
 
     def test_a_password_set_another_way_ends_the_code(self) -> None:
         user_id, first = self.created()
-        setup_codes.set_password(self.db, first.code.reveal(), NEW_PASSWORD, hasher=self.hasher)
+        self.spend_code(first.code.reveal(), NEW_PASSWORD, hasher=self.hasher)
         reset = members.new_setup_code(self.db, self.owner_ctx, user_id, _key()).code
         assert reset is not None
         changed = credentials.change_password(self.db, self.session_for(user_id), NEW_PASSWORD, PASSWORD,
                                               hasher=self.hasher)
         self.assertEqual(changed.outcome.value, "changed")
-        self.assertEqual(setup_codes.set_password(self.db, reset.code.reveal(), NEW_PASSWORD + " again").outcome,
+        self.assertEqual(self.spend_code(reset.code.reveal(), NEW_PASSWORD + " again").outcome,
                          setup_codes.SetOutcome.CODE_INVALID)
         self.assertEqual(self.login("Alice", PASSWORD).outcome.value, "succeeded")
         self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.account_setup_codes WHERE user_id = %s",
@@ -293,7 +293,7 @@ class SetupCodeTests(MembersTestCase):
     def test_joining_another_library_deletes_the_outstanding_code(self) -> None:
         _user_id, issued = self.created()
         self.assertTrue(members.operator_add_member(self.db, "Alice", self.lib_b, "reader"))
-        self.assertEqual(setup_codes.set_password(self.db, issued.code.reveal(), NEW_PASSWORD).outcome,
+        self.assertEqual(self.spend_code(issued.code.reveal(), NEW_PASSWORD).outcome,
                          setup_codes.SetOutcome.CODE_INVALID)
 
     def redeem_while_held(self, command: Any, wrapped: str) -> tuple[Any, setup_codes.SetResult]:
@@ -306,7 +306,7 @@ class SetupCodeTests(MembersTestCase):
         spent: list[setup_codes.SetResult] = []
 
         def spend() -> None:
-            spent.append(setup_codes.set_password(self.db, issued.code.reveal(), NEW_PASSWORD, hasher=self.hasher))
+            spent.append(self.spend_code(issued.code.reveal(), NEW_PASSWORD, hasher=self.hasher))
 
         spender = threading.Thread(target=spend)
 
@@ -334,12 +334,12 @@ class SetupCodeTests(MembersTestCase):
 
     def test_an_expired_code_and_a_refused_password(self) -> None:
         user_id, issued = self.created()
-        refused = setup_codes.set_password(self.db, issued.code.reveal(), "Alice")
+        refused = self.spend_code(issued.code.reveal(), "Alice")
         self.assertEqual((refused.outcome, refused.refusal),
                          (setup_codes.SetOutcome.PASSWORD_REFUSED, "password_too_short"))
         self.run_sql("UPDATE prks.account_setup_codes SET created_at = now() - interval '4 days', "
                      "expires_at = now() - interval '1 second'")
-        self.assertEqual(setup_codes.set_password(self.db, issued.code.reveal(), NEW_PASSWORD).outcome,
+        self.assertEqual(self.spend_code(issued.code.reveal(), NEW_PASSWORD).outcome,
                          setup_codes.SetOutcome.CODE_INVALID)
         self.assertEqual(self.run_sql("SELECT password_hash FROM prks.users WHERE id = %s", (user_id,)),
                          [{"password_hash": None}])
@@ -347,10 +347,10 @@ class SetupCodeTests(MembersTestCase):
     def test_a_disabled_account_cannot_use_its_code_and_loses_it(self) -> None:
         user_id, issued = self.created()
         members.set_disabled(self.db, self.owner_ctx, user_id, True)
-        self.assertEqual(setup_codes.set_password(self.db, issued.code.reveal(), NEW_PASSWORD).outcome,
+        self.assertEqual(self.spend_code(issued.code.reveal(), NEW_PASSWORD).outcome,
                          setup_codes.SetOutcome.CODE_INVALID)
         members.set_disabled(self.db, self.owner_ctx, user_id, False)
-        self.assertEqual(setup_codes.set_password(self.db, issued.code.reveal(), NEW_PASSWORD).outcome,
+        self.assertEqual(self.spend_code(issued.code.reveal(), NEW_PASSWORD).outcome,
                          setup_codes.SetOutcome.CODE_INVALID)
 
     def test_a_shared_account_gets_no_code_from_one_owner(self) -> None:
@@ -645,7 +645,7 @@ class OwnerWhoSignsInTests(MembersTestCase):
         pending = created.answer["member"]["user_id"]
         self.assertEqual(members.set_role(self.db, self.owner_ctx, pending, {"role": "reader"})["role"], "reader")
         members.set_role(self.db, self.owner_ctx, pending, {"role": "owner"})
-        setup_codes.set_password(self.db, created.code.code.reveal(), NEW_PASSWORD, hasher=self.hasher)
+        self.spend_code(created.code.code.reveal(), NEW_PASSWORD, hasher=self.hasher)
         self.assertEqual(members.set_role(self.db, self.owner_ctx, self.owner_id, {"role": "editor"})["role"], "editor")
 
 

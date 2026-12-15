@@ -17,6 +17,7 @@ from backend.domain.identity import admin, members, passwords, sessions, setup_c
 from backend.domain.identity.root_pairing import OwnerSpec
 from tests.pg.harness import fetch_one
 from tests.pg.test_root_pairing import OWNER, RootPairingTestCase
+from tests.software_authenticator import SoftwareAuthenticator
 
 NEW = "the holder chose this long passphrase"
 
@@ -26,6 +27,13 @@ class ResetPasswordTests(RootPairingTestCase):
         super().setUp()
         self.name, self.root = self.database(), self.new_root("lib")
         self.bootstrap(self.name, self.root, owner=OwnerSpec("Owner", "Owner", "Library", OWNER.password_hash))
+        # The owner registered a passkey with their setup code; a reset keeps it.
+        self.authenticator = SoftwareAuthenticator("https://prks.test")
+        with psycopg.connect(self.harness.conninfo(self.name)) as conn:
+            conn.execute("SELECT set_config('prks.scope', 'instance', true)")
+            conn.execute("INSERT INTO prks.passkeys (user_id, credential_id, public_key, name)"
+                         " SELECT id, %s, %s, 'Laptop' FROM prks.users",
+                         (self.authenticator.credential_id, self.authenticator.cose_key))
 
     def open_db(self) -> Database:
         db = Database(DatabaseConfig(conninfo=self.harness.conninfo(self.name), role="test", pool_min=0))
@@ -80,7 +88,7 @@ class ResetPasswordTests(RootPairingTestCase):
                          {"event": "account.setup_code", "outcome": "success", "process": "admin",
                           "reason": "operator", "target": user_id})
         self.assertNotIn(printed, logs.records[0].getMessage())
-        self.assertIn("Set a password with a code", out)
+        self.assertIn("Set up with a code", out)
         self.assertEqual(self.sql("SELECT password_hash FROM prks.users")[0], before)
         self.assertEqual(self.sql("SELECT count(*) FROM prks.sessions WHERE revoked_at IS NULL")[0], 1)
         self.assertEqual(self.limiter_keys(), seeded)

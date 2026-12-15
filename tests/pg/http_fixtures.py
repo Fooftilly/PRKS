@@ -25,6 +25,7 @@ from backend.domain.identity.web_start import AuthMode, WebAuth, WebAuthSettings
 from backend.web.routing import MUTATION_METHODS
 from tests.contract_check import ContractCheck
 from tests.pg.identity_fixtures import PASSWORD, IdentityTestCase
+from tests.software_authenticator import SoftwareAuthenticator
 from tests.tls_certificate import client_context, temporary_pair
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -248,8 +249,51 @@ class HttpAuthTestCase(IdentityTestCase):
             out.append(("PRKS-Request-Key", str(uuid.uuid4())))
         return out + extra
 
-    def sign_in(self, login: str = "Owner", password: str = PASSWORD, **kwargs: Any) -> Response:
+    def sign_in_password(self, login: str = "Owner", password: str = PASSWORD, **kwargs: Any) -> Response:
+        """The password step alone."""
         return self.call("POST", "/api/login", body={"login": login, "password": password}, **kwargs)
+
+    def sign_in(self, login: str = "Owner", password: str = PASSWORD, **kwargs: Any) -> Response:
+        """A whole sign-in: the password, then the account's software passkey when the server asks for it."""
+        first = self.sign_in_password(login, password, **kwargs)
+        if first.status != 200 or (first.body or {}).get("signed_in") is not False:
+            return first
+        return self.finish_with_passkey(first, **kwargs)
+
+    @staticmethod
+    def set_cookies(answer: Response) -> dict[str, dict[str, str]]:
+        """The cookies an answer set to a value; a cleared cookie keeps nothing."""
+        return {name: parsed for name, parsed in answer.cookies.items() if parsed["value"]}
+
+    def spend(self, code: Any, new_password: Any, **kwargs: Any) -> Response:
+        """``POST /api/account/setup`` as the sign-in page sends it: with a new software passkey when asked for one."""
+        options = self.call("POST", "/api/account/setup/passkey", body={"code": code}, **kwargs)
+        body: dict[str, Any] = {"code": code, "new_password": new_password}
+        if options.status == 200 and options.body["passkey"] is not None:
+            from tests.software_authenticator import b64url
+
+            authenticator = SoftwareAuthenticator(self.origin)
+            body["passkey"] = authenticator.create(options.body["passkey"])
+            self.authenticators[b64url(authenticator.credential_id)] = authenticator
+        return self.call("POST", "/api/account/setup", body=body, **kwargs)
+
+    def sign_in_cookie(self, answer: Response) -> dict[str, str]:
+        """The waiting sign-in cookie an answer set."""
+        for name, parsed in answer.cookies.items():
+            if name.endswith("prks_sign_in"):
+                return {name: parsed["value"]}
+        raise AssertionError("no waiting sign-in cookie")
+
+    def finish_with_passkey(self, first: Response, *, cookies: Optional[dict[str, str]] = None,
+                            answer: Optional[dict[str, Any]] = None, **kwargs: Any) -> Response:
+        options = first.body["passkey"]
+        ids = [entry["id"] for entry in options["allowCredentials"]]
+        origin = kwargs.get("origin", _SENTINEL)
+        credential = self.authenticator_for(ids).get(
+            options, origin=self.origin if origin in (_SENTINEL, None) else origin, **(answer or {}))
+        kwargs.pop("body", None)
+        return self.call("POST", "/api/login/passkey", body={"credential": credential},
+                         cookies={**(cookies or {}), **self.sign_in_cookie(first)}, **kwargs)
 
     def session_cookie(self, login: str = "Owner") -> dict[str, str]:
         res = self.sign_in(login)

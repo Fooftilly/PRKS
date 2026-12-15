@@ -548,7 +548,7 @@ def _login(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
                                 credential_ids=pending.credential_ids)
     cookie_header = set_cookie(auth.settings, request, SIGN_IN_COOKIE, pending.token.reveal(),
                                max_age=int(CEREMONY_TIMEOUT.total_seconds()))
-    return Reply(200, {"signed_in": False, "passkey": options}, (cookie_header, ("Cache-Control", "no-store")))
+    return Reply(200, {"signed_in": False, "passkey": options}, (cookie_header,))
 
 
 def _finish_sign_in(auth: WebAuth, request: HttpRequest, *, recovery: bool) -> Union[Reply, _Answered]:
@@ -722,7 +722,7 @@ def _setup_password(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answer
     if result.outcome is not SetOutcome.SET:
         return _error(result.http_status, result.outcome.value)
     codes = None if result.recovery_codes is None else list(result.recovery_codes)
-    return Reply(200, {"password_set": True, "recovery_codes": codes}, (("Cache-Control", "no-store"),))
+    return Reply(200, {"password_set": True, "recovery_codes": codes})
 
 
 def _setup_passkey(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
@@ -736,7 +736,7 @@ def _setup_passkey(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answere
         return _error(403, result.outcome.value)
     if result.outcome is OptionsOutcome.UNAVAILABLE:
         return _UNAVAILABLE
-    return Reply(200, {"passkey": result.options}, (("Cache-Control", "no-store"),))
+    return Reply(200, {"passkey": result.options})
 
 
 def _owner_session(auth: WebAuth, request: HttpRequest) -> Union[Reply, ValidSession]:

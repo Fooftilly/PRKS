@@ -25,7 +25,8 @@ from typing import Any, Optional
 from unittest import mock
 
 import prks_app
-from backend.domain.identity import bootstrap_tokens, root_pairing, sessions
+from backend.domain.identity import bootstrap_tokens, root_pairing, sessions, setup_codes
+from backend.domain.identity.setup_codes import SetupCode
 from backend.domain.identity.web_setup import (
     STATE_BOOTSTRAPPING,
     STATE_READY,
@@ -46,7 +47,9 @@ from backend.storage import root_marker
 from backend.storage.bootstrap_config import BootstrapConfigStore, expect_absent, read_bootstrap_config
 from tests.contract_check import ContractCheck
 from tests.pg.harness import fixture_rows
+from tests.pg.identity_fixtures import ORIGIN, RP
 from tests.pg.test_root_pairing import Crash, RootPairingTestCase, crash_at
+from tests.software_authenticator import SoftwareAuthenticator
 from tests.tls_certificate import rsa_self_signed
 
 
@@ -166,7 +169,7 @@ class SetupTestCase(RootPairingTestCase):
 
 
 class SetupPhaseTests(SetupTestCase):
-    def test_setup_creates_the_owner_library_and_a_session(self) -> None:
+    def test_setup_creates_the_owner_and_a_code_that_registers_the_first_passkey(self) -> None:
         name, root = self.database(), self.new_root()
         token = self.issue(name)
         phase = self.phase(name, root)
@@ -179,12 +182,27 @@ class SetupPhaseTests(SetupTestCase):
             "SELECT u.login_name, u.display_name, l.name, m.role FROM prks.library_memberships m "
             "JOIN prks.users u ON u.id = m.user_id JOIN prks.libraries l ON l.id = m.library_id")
         self.assertEqual([tuple(r.values()) for r in owner], [("alice", "alice", "Research", "owner")])
-        assert done.session is not None
-        valid = sessions.resolve_session(self.db(name), done.session.token.reveal())
-        assert valid is not None
-        self.assertEqual(valid.library_id, done.session.library_id)
+        # No session before a passkey: the code is the only way in.
+        self.assertEqual(fixture_rows(self.db(name), "SELECT count(*) AS n FROM prks.sessions"), [{"n": 0}])
+        assert done.code is not None
+        options = setup_codes.passkey_options(self.db(name), done.code.code.reveal(), RP)
+        assert options.options is not None
+        answer = SoftwareAuthenticator(ORIGIN).create(options.options)
+        spent = setup_codes.set_password(self.db(name), done.code.code.reveal(), PASSWORD, rp=RP,
+                                         passkey=answer)
+        self.assertIs(spent.outcome, setup_codes.SetOutcome.SET)
+        self.assertEqual(fixture_rows(self.db(name), "SELECT count(*) AS n FROM prks.passkeys"), [{"n": 1}])
         # The web process then starts as after a CLI setup.
         self.assertIs(self.start(name, root).status, root_pairing.StartStatus.READY)
+
+    def test_a_loopback_owner_setup_issues_no_code(self) -> None:
+        name, root = self.database(), self.new_root()
+        token = self.issue(name)
+        phase = self.phase(name, root, settings=self.settings({"PRKS_AUTH": "loopback-owner"}))
+        done = phase.complete(parse_request(body(token.reveal())))
+        self.assertEqual((done.created, done.code), (True, None))
+        self.assertEqual(fixture_rows(self.db(name), "SELECT count(*) AS n FROM prks.account_setup_codes"),
+                         [{"n": 0}])
 
     def test_a_wrong_token_writes_nothing_and_is_rate_limited(self) -> None:
         name, root = self.database(), self.new_root()
@@ -363,7 +381,7 @@ class SetupHttpTests(SetupTestCase):
         # An untrusted Host is refused before anything else.
         self.assertEqual(self.request(port, "GET", "/api/setup", headers={"Host": "evil.example"})[0], 421)
 
-    def test_browser_setup_signs_the_owner_in(self) -> None:
+    def test_browser_setup_hands_the_owner_a_setup_code(self) -> None:
         name, root = self.database(), self.new_root()
         token = self.issue(name).reveal()
         phase = self.phase(name, root)
@@ -380,11 +398,13 @@ class SetupHttpTests(SetupTestCase):
         self.assertIsNone(self.instance(name))
 
         status, got, headers = self.post(port, body(token))
-        self.assertEqual((status, got), (200, {"state": "ready", "created": True, "signed_in": True}))
-        cookie = headers["set-cookie"]
-        self.assertIn("prks_session=", cookie)
-        self.assertIn("HttpOnly", cookie)
-        self.assertIn("SameSite=Strict", cookie)
+        self.assertEqual((status, sorted(got)), (200, ["created", "setup_code", "state"]))
+        self.assertEqual((got["state"], got["created"]), ("ready", True))
+        # The owner's code, for the sign-in page; no session before a passkey.
+        stored = fixture_rows(self.db(name), "SELECT token_sha256 FROM prks.account_setup_codes")
+        self.assertEqual([bytes(r["token_sha256"]) for r in stored], [SetupCode(got["setup_code"]).digest])
+        self.assertEqual(headers.get("set-cookie", ""), "")
+        self.assertEqual(headers.get("cache-control"), "no-store")
         self.assertNotIn(token, json.dumps(got) + json.dumps(headers))
         self.assertTrue(phase.done.is_set())
         status, _, raw = self.request(port, "GET", "/api/setup")
