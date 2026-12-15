@@ -1103,7 +1103,7 @@ function prksOpenResearchPicker(opts) {
         const context = d.createElement('p');
         context.className = 'prks-picker-context';
         context.textContent = opts.context;
-        q.before(context);
+        overlay.querySelector('.prks-name-filter').before(context);
     }
     const disposers = [];
     overlay.__prksDisposeChoices = function () {

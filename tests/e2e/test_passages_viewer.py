@@ -156,6 +156,11 @@ class PassageViewerTests(unittest.TestCase):
         self.capture(page, "Add to Project")
         picker = page.locator("#prks-research-picker")
         picker.get_by_text("Add the Passage to a Research Project").wait_for()
+        self.assertTrue(picker.evaluate("""dialog => {
+            const quote = dialog.querySelector('.prks-picker-context').getBoundingClientRect()
+            const search = dialog.querySelector('input[type="search"]').getBoundingClientRect()
+            return quote.height > 0 && quote.bottom <= search.top && Math.abs(quote.left - search.left) < 1
+        }"""))
         picker.locator(".prks-research-picker__item", has_text="Late style").click()
         page.locator(_ROW).wait_for()
         wait_for_async(page, """() => prksSync.store.listOperations()
