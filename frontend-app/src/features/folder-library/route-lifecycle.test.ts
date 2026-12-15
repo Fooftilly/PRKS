@@ -102,6 +102,13 @@ describe('Folder Library route lifecycle hardening', () => {
       'not available offline',
     )
     expect(window.__prksFolderDashboardState?.recentlyAddedLoading).toBe(false)
+    const retry = wrapper.get('[data-prks-role="added-retry"]')
+    const attempts = load.mock.calls.length
+    await retry.trigger('click')
+    await flushPromises()
+    expect(load).toHaveBeenCalledTimes(attempts + 1)
+    expect(load).toHaveBeenLastCalledWith(true, expect.anything())
+    expect(wrapper.get('[data-prks-role="added-retry"]').attributes('disabled')).toBeUndefined()
     wrapper.unmount()
   })
 
