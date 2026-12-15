@@ -8350,7 +8350,6 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     outline-offset: -2px;
 }
 .prks-settings-nav__item.is-active {
-    box-shadow: inset 3px 0 var(--accent);
     background: var(--surface-selected);
     color: var(--text-primary);
     font-weight: 600;
@@ -8407,9 +8406,6 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
         font-size: var(--text-xs);
         flex: 0 0 auto;
         width: auto;
-    }
-    .prks-settings-nav__item.is-active {
-        box-shadow: inset 0 -3px var(--accent);
     }
     .prks-settings-content {
         padding: var(--space-md);
