@@ -468,7 +468,7 @@ describe('Merge dialog', () => {
     answers.push({ status: 200, body: previewPayload({ notes: longNotes }) })
     await pick(TARGET.id)
     const compare = document.querySelector('[data-merge-choice="note:research"] [data-merge-compare]')
-    expect(compare).not.toBeNull()
+    expect(compare?.querySelectorAll('.prks-work-merge__notes > [data-merge-note]')).toHaveLength(2)
     expect(compare?.querySelector('[data-merge-note="source"]')?.textContent).toBe(`${prefix} kept by the source`)
     expect(compare?.querySelector('[data-merge-note="target"]')?.textContent).toBe(`${prefix} kept by the target`)
     expect(document.querySelector('[data-merge-choice="note:research"]')?.textContent)

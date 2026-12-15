@@ -10631,6 +10631,8 @@ textarea[data-prks-autosize="1"] {
 /* The control shares its grid row with the label. Supporting text stays below it. */
 .prks-work-merge__option > input:is([type="radio"], [type="checkbox"]) {
     margin: 0;
+    padding: 0;
+    min-height: 0;
     width: 1rem;
     height: 1rem;
     accent-color: var(--accent);
@@ -10651,14 +10653,13 @@ textarea[data-prks-autosize="1"] {
     .prks-work-merge__option { align-content: start; }
     .prks-work-merge__option:nth-of-type(3),
     .prks-work-merge__compare { grid-column: 1 / -1; }
-    .prks-work-merge__compare[open] {
+    .prks-work-merge__notes {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
         column-gap: var(--space-sm);
         overflow-wrap: anywhere;
     }
-    .prks-work-merge__compare summary { grid-column: 1 / -1; }
-    .prks-work-merge__compare .prks-work-merge__note { grid-row: 3; }
+    .prks-work-merge__notes .prks-work-merge__note { grid-row: 2; }
 }
 .prks-work-merge__note { max-height: 12rem; overflow: auto; margin: 0 0 var(--space-xs); padding: var(--space-xs); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: var(--text-sm); background: var(--surface-inset); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 /* Let the padded modal body scroll so edge buttons have room for their focus rings. */
