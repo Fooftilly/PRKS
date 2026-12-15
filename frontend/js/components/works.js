@@ -1022,6 +1022,27 @@ function prksCloseResearchPicker() {
     if (typeof onClose === 'function') onClose();
 }
 
+// Enter picks the first row. Check the full source for exact names before
+// applying the display cap. Keep the caller's order within each group.
+function prksResearchPickerMatches(rows, query) {
+    if (!query) return rows.slice(0, 40);
+    const exact = [];
+    const prefixes = [];
+    const other = [];
+    for (const row of rows) {
+        const label = (row.label || '').trim().toLowerCase();
+        if (label === query) {
+            exact.push(row);
+            if (exact.length === 40) break;
+        } else if (label.startsWith(query)) {
+            if (prefixes.length < 40) prefixes.push(row);
+        } else if (other.length < 40 && (label.includes(query) || (row.haystack || '').toLowerCase().includes(query))) {
+            other.push(row);
+        }
+    }
+    return exact.concat(prefixes, other).slice(0, 40);
+}
+
 function prksOpenResearchPicker(opts) {
     prksCloseResearchPicker();
     const d = document;
@@ -1046,8 +1067,12 @@ function prksOpenResearchPicker(opts) {
         '<button type="button" class="prks-icon-btn prks-research-picker__close" aria-label="' + prksEscapeAttr(prksI18n.t('common.action.close')) + '">&times;</button>' +
         '</div>' +
         '<div class="prks-dialog__body">' +
+        '<div class="prks-name-filter">' +
+        '<span>' + prksIcon('search', { size: 'sm' }) + '</span>' +
         '<input type="search" class="prks-input prks-research-picker__q" placeholder="' + prksEscapeAttr(prksI18n.t('work.notes.pickerSearch')) + '" autocomplete="off">' +
-        '<div class="prks-research-picker__list" role="listbox"></div>' +
+        '<button type="button" hidden class="prks-icon-btn prks-research-picker__clear" aria-label="' +
+        prksEscapeAttr(prksI18n.t('common.clearSearch')) + '">' + prksIcon('x', { size: 'sm' }) + '</button></div>' +
+        '<div class="prks-research-picker__list" role="group" aria-labelledby="prks-research-picker-title"></div>' +
         '</div>' +
         (extra ? '<div class="prks-dialog__actions prks-research-picker__actions">' + extra + '</div>' : '') +
         '</div>';
@@ -1070,13 +1095,15 @@ function prksOpenResearchPicker(opts) {
         };
     }
     const q = overlay.querySelector('.prks-research-picker__q');
+    prksRefreshIcons(overlay);
+    const clear = overlay.querySelector('.prks-research-picker__clear');
     q.setAttribute('aria-label', prksI18n.t('work.notes.pickerSearch'));
     const list = overlay.querySelector('.prks-research-picker__list');
     if (opts.context) {
         const context = d.createElement('p');
         context.className = 'prks-picker-context';
         context.textContent = opts.context;
-        q.before(context);
+        overlay.querySelector('.prks-name-filter').before(context);
     }
     const disposers = [];
     overlay.__prksDisposeChoices = function () {
@@ -1085,18 +1112,8 @@ function prksOpenResearchPicker(opts) {
     function render() {
         overlay.__prksDisposeChoices();
         const query = (q.value || '').trim().toLowerCase();
-        const rows = opts.items() || [];
-        const filtered = [];
-        for (let i = 0; i < rows.length; i++) {
-            const r = rows[i];
-            if (!query) {
-                filtered.push(r);
-            } else {
-                const hay = (r.haystack || r.label || '').toLowerCase();
-                if (hay.indexOf(query) >= 0) filtered.push(r);
-            }
-            if (filtered.length >= 40) break;
-        }
+        clear.hidden = !q.value;
+        const filtered = prksResearchPickerMatches(opts.items() || [], query);
         let html = filtered
             .map(function (r) {
                 const kind = r.kind
@@ -1138,11 +1155,16 @@ function prksOpenResearchPicker(opts) {
                 prksEscapeHtmlLite(opts.createLabel(typed)) +
                 '</button>';
         }
-        if (!html) html = '<p class="meta-row">No matches.</p>';
+        if (!html) html = '<p class="meta-row" role="status">' + prksEscapeHtmlLite(prksI18n.t('common.noResults')) + '</p>';
         list.innerHTML = html;
         list.scrollTop = 0;
+        const first = query && list.querySelector('button[data-id]');
+        if (first) {
+            first.classList.add('prks-research-picker__default');
+            first.insertAdjacentHTML('beforeend', prksIcon('corner-down-left', { size: 'sm' }));
+            prksRefreshIcons(first);
+        }
         if (opts.mountChoices) {
-            list.removeAttribute('role');
             list.querySelectorAll('button[data-id]').forEach(function (button) {
                 const host = d.createElement('div');
                 const dispose = opts.mountChoices(host, button.dataset.id, button.dataset.pickType, closeOwn);
@@ -1178,19 +1200,32 @@ function prksOpenResearchPicker(opts) {
     overlay.addEventListener('click', function (e) {
         if (e.target === overlay) closeOwn();
     });
-    overlay.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape') {
-            e.preventDefault();
-            closeOwn();
-        }
+    clear.addEventListener('click', function () {
+        q.value = '';
+        render();
+        q.focus();
     });
-    q.addEventListener('input', render);
-    q.addEventListener('keydown', function (e) {
+    overlay.addEventListener('keydown', function (e) {
+        if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+            const targets = [q, ...list.querySelectorAll('.prks-research-picker__item')];
+            const index = targets.indexOf(e.target);
+            if (index < 0 || targets.length < 2) return;
+            e.preventDefault();
+            const delta = e.key === 'ArrowDown' ? 1 : -1;
+            targets[(index + delta + targets.length) % targets.length].focus();
+        }
         if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
             closeOwn();
         }
+    });
+    q.addEventListener('input', render);
+    q.addEventListener('focus', function () { list.scrollTop = 0; });
+    q.addEventListener('keydown', function (e) {
+        if (e.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter') {
             e.preventDefault();
             const first = list.querySelector('button[data-id], button[data-create]');
