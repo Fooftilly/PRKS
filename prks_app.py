@@ -394,11 +394,18 @@ def setup_url(host, port, *, tls, public_origin=None):
     scheme = "https" if tls else "http"
     any_address = host in ("0.0.0.0", "::", "")  # nosec B104 - a bind, printed
     try:
-        loopback = ipaddress.ip_address(host).is_loopback
+        literal = ipaddress.ip_address(host)
     except ValueError:
-        loopback = False
+        literal = None
     # Browsers refuse an IP address as a passkey relying party.
-    shown = "this computer's address" if any_address else "localhost" if loopback else authority(host)
+    if any_address:
+        shown = "this computer's address"
+    elif literal is None:
+        shown = authority(host)
+    elif str(literal) in ("127.0.0.1", "::1"):
+        shown = "localhost"
+    else:
+        shown = f"<a host name for {literal}>"
     return f"{scheme}://{shown}:{port}/"
 
 

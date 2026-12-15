@@ -702,7 +702,9 @@ class WaitingProcessTests(SetupTestCase):
         self.assertEqual(prks_app.setup_url("0.0.0.0", 8080, tls=False), "http://this computer's address:8080/")  # nosec B104
         self.assertEqual(prks_app.setup_url("::", 8080, tls=False), "http://this computer's address:8080/")
         self.assertEqual(prks_app.setup_url("::1", 8080, tls=False), "http://localhost:8080/")
-        self.assertEqual(prks_app.setup_url("192.0.2.7", 8080, tls=False), "http://192.0.2.7:8080/")
+        self.assertEqual(prks_app.setup_url("127.0.0.2", 8080, tls=False), "http://<a host name for 127.0.0.2>:8080/")
+        self.assertEqual(prks_app.setup_url("192.0.2.7", 8080, tls=False), "http://<a host name for 192.0.2.7>:8080/")
+        self.assertEqual(prks_app.setup_url("prks.lan", 8080, tls=False), "http://prks.lan:8080/")
         self.assertEqual(
             prks_app.setup_url("::1", 8080, tls=False, public_origin=("http", "::1", 8080)), "http://[::1]:8080/"
         )
