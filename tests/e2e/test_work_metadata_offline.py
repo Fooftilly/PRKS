@@ -92,7 +92,11 @@ class OfflineWorkMetadataTests(unittest.TestCase):
             "() => { const b = document.getElementById('save-work-metadata-btn'); return b && !b.disabled; }")
 
     def field(self, page, name, value):
-        page.locator('[data-prks-work-field="%s"]' % name).fill(value)
+        field = page.locator('[data-prks-work-field="%s"]' % name)
+        # Specialist publication fields stay mounted when folded.
+        if field.locator('xpath=ancestor::details[not(@open)]').count():
+            page.locator('details.work-publication > summary').click()
+        field.fill(value)
 
     def save(self, page):
         page.locator('#save-work-metadata-btn').click()
