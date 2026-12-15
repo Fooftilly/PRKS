@@ -32,9 +32,9 @@ import {
   chooseFolder,
   handOffSetupCode,
   readSetupState,
-  signInRequired,
   submitSetup,
   waitForApplication,
+  type ApplicationAnswer,
   type ChooseFolderResult,
   type SetupResult,
   type SetupStorage,
@@ -46,14 +46,11 @@ const props = withDefaults(
   defineProps<{
     /** Navigates to the application; tests replace it. */
     openApplication?: () => void
-    wait?: () => Promise<boolean>
-    /** Whether the ready application asks for a sign-in; tests replace it. */
-    needsSignIn?: () => Promise<boolean>
+    wait?: () => Promise<ApplicationAnswer | null>
   }>(),
   {
     openApplication: () => window.location.assign('/'),
     wait: () => waitForApplication(),
-    needsSignIn: () => signInRequired(),
   },
 )
 
@@ -114,8 +111,9 @@ async function go(next: Step): Promise<void> {
 
 async function opening(): Promise<void> {
   await go('opening')
-  if (await props.wait()) {
-    if (answerLost.value && !unsentCode.value && !codeUnavailable.value) codeLost.value = await props.needsSignIn()
+  const answer = await props.wait()
+  if (answer !== null) {
+    codeLost.value = answerLost.value && answer === 'sign-in' && !unsentCode.value && !codeUnavailable.value
     if (unsentCode.value || codeUnavailable.value || codeLost.value) {
       await go('opened')
       return
@@ -292,7 +290,8 @@ async function finish(): Promise<void> {
       await opening()
       return
     }
-    if (result.error === 'unreachable' || result.error === 'result_lost') answerLost.value = true
+    // No answer from PRKS itself: setup may have committed before it was lost.
+    if (['unreachable', 'unavailable', 'result_lost'].includes(result.error)) answerLost.value = true
     if (result.error === 'result_lost' || result.error === 'already_ready') {
       password.value = ''
       passwordAgain.value = ''

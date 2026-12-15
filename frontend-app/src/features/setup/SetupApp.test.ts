@@ -1,7 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SetupApp from './SetupApp.vue'
-import { readSetupState, signInRequired, submitSetup, waitForApplication } from './setup-service'
+import { readSetupState, submitSetup, waitForApplication, type ApplicationAnswer } from './setup-service'
 
 const TOKEN = 'a'.repeat(43)
 
@@ -53,12 +53,11 @@ afterEach(() => {
 })
 
 async function mounted(
-  wait: () => Promise<boolean> = async () => true,
-  needsSignIn: () => Promise<boolean> = async () => true,
+  wait: () => Promise<ApplicationAnswer | null> = async () => 'sign-in',
 ): Promise<{ wrapper: VueWrapper; opened: { count: number } }> {
   const opened = { count: 0 }
   const wrapper = mount(SetupApp, {
-    props: { wait, needsSignIn, openApplication: () => (opened.count += 1) },
+    props: { wait, openApplication: () => (opened.count += 1) },
     attachTo: document.body,
   })
   await flushPromises()
@@ -133,12 +132,16 @@ describe('SetupApp', () => {
     wrapper.unmount()
   })
 
-  it('names the operator command when a lost answer is followed by already_ready', async () => {
+  it.each([
+    ['a connection reset', () => { throw new TypeError('connection reset') }],
+    ['a gateway 502', () => new Response('<html>Bad Gateway</html>', { status: 502 })],
+    ['a gateway 504', () => new Response('', { status: 504 })],
+  ])('names the operator command when %s is followed by already_ready', async (_name, first) => {
     let attempt = 0
     vi.stubGlobal('fetch', vi.fn(async (_path: string, init?: RequestInit) => {
       if (init?.method !== 'POST') return json(200, { state, storage })
       attempt += 1
-      if (attempt === 1) throw new TypeError('connection reset')
+      if (attempt === 1) return first()
       return json(409, { error: 'already_ready' })
     }))
     const { wrapper, opened } = await mounted()
@@ -154,16 +157,23 @@ describe('SetupApp', () => {
     wrapper.unmount()
   })
 
-  it('opens a loopback-owner application after a lost answer', async () => {
+  it.each([
+    [200, false],
+    [401, true],
+  ])('reads the session once after a lost answer and needs recovery only for a %s', async (status, lost) => {
     vi.stubGlobal('fetch', vi.fn(async (_path: string, init?: RequestInit) => init?.method === 'POST'
       ? new Response('', { status: 200 })
       : json(200, { state, storage })))
-    const { wrapper, opened } = await mounted(async () => true, async () => false)
+    const reads = [503, status]
+    const session = vi.fn(async () => json(reads.shift() ?? 503, {})) as unknown as typeof fetch
+    const sleep = vi.fn(async () => undefined)
+    const { wrapper, opened } = await mounted(() => waitForApplication({ fetchImpl: session, sleep }))
     await fillToReview(wrapper)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(opened.count).toBe(1)
-    expect(wrapper.find('[data-testid="setup-code-lost"]').exists()).toBe(false)
+    expect(session).toHaveBeenCalledTimes(2)
+    expect(opened.count).toBe(lost ? 0 : 1)
+    expect(wrapper.find('[data-testid="setup-code-lost"]').exists()).toBe(lost)
     wrapper.unmount()
   })
 
@@ -321,7 +331,7 @@ describe('SetupApp', () => {
   })
 
   it('says when the application did not open after setup', async () => {
-    const { wrapper, opened } = await mounted(async () => false)
+    const { wrapper, opened } = await mounted(async () => null)
     await fillToReview(wrapper)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
@@ -423,15 +433,6 @@ describe('setup service', () => {
     expect(await submitSetup(input)).toEqual({ ok: true, created: true, setupCode: null, codeUnavailable: false })
   })
 
-  it('asks for a sign-in unless the session read answers without one', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => json(200, { auth_mode: 'loopback-owner' })))
-    expect(await signInRequired()).toBe(false)
-    vi.stubGlobal('fetch', vi.fn(async () => json(401, { error: 'unauthenticated' })))
-    expect(await signInRequired()).toBe(true)
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('network') }))
-    expect(await signInRequired()).toBe(true)
-  })
-
   it('waits for the application to answer its session read', async () => {
     const statuses = [503, 503, 401]
     const fetchImpl = vi.fn(async () => {
@@ -440,10 +441,12 @@ describe('setup service', () => {
       return json(status, {})
     }) as unknown as typeof fetch
     const sleep = vi.fn(async () => undefined)
-    expect(await waitForApplication({ fetchImpl, sleep })).toBe(true)
+    expect(await waitForApplication({ fetchImpl, sleep })).toBe('sign-in')
     expect(sleep).toHaveBeenCalledTimes(2)
+    const open = vi.fn(async () => json(200, {})) as unknown as typeof fetch
+    expect(await waitForApplication({ fetchImpl: open, sleep })).toBe('open')
     const down = vi.fn(async () => { throw new TypeError('down') }) as unknown as typeof fetch
-    expect(await waitForApplication({ fetchImpl: down, sleep, maxAttempts: 3 })).toBe(false)
+    expect(await waitForApplication({ fetchImpl: down, sleep, maxAttempts: 3 })).toBeNull()
   })
 
   it('gives up a hanging handoff request and tries again', async () => {
@@ -456,7 +459,7 @@ describe('setup service', () => {
       })
     }) as unknown as typeof fetch
     const sleep = vi.fn(async () => undefined)
-    expect(await waitForApplication({ fetchImpl, sleep, timeoutMs: 5 })).toBe(true)
+    expect(await waitForApplication({ fetchImpl, sleep, timeoutMs: 5 })).toBe('sign-in')
     expect(calls).toBe(2)
   })
 })

@@ -54,6 +54,12 @@ export type SetupResult =
       retryAfter?: number
     }
 
+/**
+ * How the ready application answered its session read: `open` (200) only for a
+ * loopback-owner process, `sign-in` (401) when it asks for a sign-in.
+ */
+export type ApplicationAnswer = 'open' | 'sign-in'
+
 export const SETUP_PATH = '/api/setup'
 export const SETUP_STORAGE_PATH = '/api/setup/storage'
 
@@ -162,24 +168,6 @@ export async function submitSetup(input: SetupInput, fetchImpl: Fetch = fetch): 
   }
 }
 
-/**
- * Whether the ready application asks for a sign-in: `false` only for a
- * loopback-owner process, which answers the session read without one.
- */
-export async function signInRequired(fetchImpl: Fetch = fetch): Promise<boolean> {
-  try {
-    const response = await fetchImpl('/api/session', {
-      method: 'GET',
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: { Accept: 'application/json' },
-    })
-    return response.status !== 200
-  } catch {
-    return true
-  }
-}
-
 async function postJson(path: string, payload: unknown, fetchImpl: Fetch): Promise<Response | null> {
   try {
     return await fetchImpl(path, {
@@ -226,9 +214,9 @@ export async function chooseFolder(
 }
 
 /**
- * Resolves once the normal application answers `GET /api/session` (200 or
- * 401): the setup server answers 503 until the process has switched over, and
- * no answer at all in between.
+ * Resolves with the normal application's answer to `GET /api/session` (200
+ * or 401), or `null` when none came: the setup server answers 503 until the
+ * process has switched over, and no answer at all in between.
  */
 export async function waitForApplication(
   {
@@ -244,7 +232,7 @@ export async function waitForApplication(
     maxAttempts?: number
     timeoutMs?: number
   } = {},
-): Promise<boolean> {
+): Promise<ApplicationAnswer | null> {
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     // A request the switch-over leaves hanging is given up and tried again.
     const controller = new AbortController()
@@ -257,7 +245,8 @@ export async function waitForApplication(
         headers: { Accept: 'application/json' },
         signal: controller.signal,
       })
-      if (response.status === 200 || response.status === 401) return true
+      if (response.status === 200) return 'open'
+      if (response.status === 401) return 'sign-in'
     } catch {
       // The server is switching over; try again.
     } finally {
@@ -265,5 +254,5 @@ export async function waitForApplication(
     }
     await sleep(intervalMs)
   }
-  return false
+  return null
 }
