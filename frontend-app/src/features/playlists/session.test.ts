@@ -224,7 +224,7 @@ describe('Playlists route surface', () => {
     expect(el.textContent).toContain('Course')
     expect(el.textContent).toContain('A description')
     expect(el.textContent).toContain('First')
-    expect(el.textContent).toContain('Channel · 04/03/2021')
+    expect(el.textContent).toContain('Channel · ' + formatters().date(new Date(2021, 2, 4, 12)))
     expect(el.textContent).toContain('Second')
     expect(el.querySelector('[data-pl-nav="W1"]')).not.toBeNull()
     expect(el.querySelector('#prks-playlist-delete-btn')).not.toBeNull()
@@ -268,6 +268,31 @@ describe('Playlists route surface', () => {
     expect(el.textContent).toContain('Unsent playlist')
     expect(el.textContent).toContain('Pending video')
     expect(el.textContent).not.toContain('Playlist not found')
+  })
+
+  it('keeps a loaded video and the picker in sync across locale changes', async () => {
+    const el = host()
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksConsumeApiError = () => null
+    window.prksInferWorkSourceKind = () => 'video'
+    window.fetchWorks = vi.fn(async () => [{ ...playlist.items[0], id: 'W3' }])
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    presentPlaylistDetail({ owner: pane, host: el, playlist, editing: true, generation: 1 })
+    const check = () => {
+      const expected = 'Channel · ' + formatters().date(new Date(2021, 2, 4, 12))
+      expect(el.querySelector('.prks-playlist-item .meta-row')?.textContent).toBe(expected)
+      expect(el.querySelector('.prks-playlist-add-result .meta-row')?.textContent).toBe(expected)
+    }
+    await vi.waitFor(check)
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      await nextTick()
+      check()
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
   })
 
   it('keeps the editor draft across a same-playlist refresh and saves dirty fields only', async () => {

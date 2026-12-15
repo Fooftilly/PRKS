@@ -1,5 +1,6 @@
+import { formatters } from '../../i18n'
 import { describe, expect, it } from 'vitest'
-import { playlistItemCountLabel, playlistTitleText, playlistWorkSubtitle, workTitleText } from './format'
+import { playlistItemCountLabel, playlistTitleText, playlistVideoSubtitle, workTitleText } from './format'
 import { buildPlaylistDetailProjection, buildPlaylistIndexProjection } from './projection'
 
 describe('Playlist projections', () => {
@@ -28,10 +29,14 @@ describe('Playlist projections', () => {
     expect(empty.items).toEqual([])
   })
 
-  it('formats work subtitles and item counts the way the legacy renderer did', () => {
-    expect(playlistWorkSubtitle({ author_text: 'Channel', published_date: '2021-03-04' })).toBe(
-      'Channel · 04/03/2021',
+  it('formats calendar days locally and preserves partial and invalid publication dates', () => {
+    expect(playlistVideoSubtitle('Channel', '2021-03-04')).toBe(
+      'Channel · ' + formatters().date(new Date(2021, 2, 4, 12)),
     )
+    expect(playlistVideoSubtitle('', '2020-02-29')).toBe(formatters().date(new Date(2020, 1, 29, 12)))
+    expect(playlistVideoSubtitle('Studio', '2021-02-29')).toBe('Studio · 2021-02-29')
+    expect(playlistVideoSubtitle('', '2021-03')).toBe('2021-03')
+    expect(playlistVideoSubtitle('Studio', '')).toBe('Studio')
     expect(playlistItemCountLabel(1)).toBe('1 item')
     expect(playlistItemCountLabel(2)).toBe('2 items')
   })
@@ -58,7 +63,7 @@ describe('Playlist projections', () => {
     expect(projection.playlist?.description).toBe('Pending description')
     expect(projection.playlist?.originalUrl).toBe('https://example.test/list')
     expect(projection.playlist?.items.map((item) => item.id)).toEqual(['W2', 'W1'])
-    expect(projection.playlist?.items[0]?.subtitle).toBe('Channel · 04/03/2021')
+    expect(projection.playlist?.items[0]?.subtitle).toBe('Channel · ' + formatters().date(new Date(2021, 2, 4, 12)))
     expect(projection.playlist?.items[1]?.title).toBe('Overlay title')
   })
 
