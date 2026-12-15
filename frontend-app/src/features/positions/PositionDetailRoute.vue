@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { t } from '../../i18n'
+import { formatters, t } from '../../i18n'
 import { computed, inject, ref, watch } from 'vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksLinkButton from '../../components/PrksLinkButton.vue'
-import PrksRelSummary from '../../components/PrksRelSummary.vue'
 import PrksResearchRow from '../../components/PrksResearchRow.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
 import { positionIntentsKey } from './intents'
@@ -29,12 +28,36 @@ const descriptionHtml = computed(() => {
   if (!text.trim()) return emptyParagraphHtml(t('positions.detail.noDescription'))
   return researchMarkdownHtml(text)
 })
-const summaryParts = computed(() => {
-  const n = argumentList.value.length
-  return [
-    n ? t('positions.detail.targeting', { count: n }) : null,
-  ]
+const selectedVerdict = ref<string | null>(null)
+// Derive the options from the full, already resolved list, including older verdicts.
+const verdicts = computed(() => {
+  const counts = new Map<string, { label: string; count: number }>()
+  for (const row of argumentList.value) {
+    const id = row.verdict_id
+    if (!id) continue
+    const option = counts.get(id)
+    if (option) option.count++
+    else counts.set(id, { label: row.verdict_label || id, count: 1 })
+  }
+  return counts
 })
+const visibleArguments = computed(() => selectedVerdict.value === null
+  ? argumentList.value
+  : argumentList.value.filter(row => row.verdict_id === selectedVerdict.value))
+
+watch([() => position.value?.id, verdicts], ([id, options], [oldId]) => {
+  if (id !== oldId || options.size < 2 || (selectedVerdict.value !== null && !options.has(selectedVerdict.value))) {
+    selectedVerdict.value = null
+  }
+})
+
+function jumpToArguments(): void {
+  const heading = rootEl.value?.querySelector<HTMLElement>('#prks-position-args-h')
+  if (!heading) return
+  heading.tabIndex = -1
+  heading.focus({ preventScroll: true })
+  heading.scrollIntoView?.({ block: 'start' })
+}
 
 function refreshIcons(): void {
   const root = rootEl.value
@@ -85,7 +108,16 @@ watch(
           <div>
             <p class="saved-view-detail__kicker">{{ t('common.kind.position') }}</p>
             <h2 class="prks-page-title">{{ position.name || t('common.kind.position') }}</h2>
-            <PrksRelSummary :parts="summaryParts" />
+            <PrksButton
+              v-if="argumentList.length"
+              class="position-jump"
+              icon="messages-square"
+              variant="ghost"
+              size="sm"
+              @click="jumpToArguments"
+            >
+              {{ t('positions.detail.targeting', { count: argumentList.length }) }}
+            </PrksButton>
           </div>
           <div class="page-header__actions">
             <PrksButton icon="share-2" :compact-label="t('common.action.viewGraph')" id="prks-position-view-graph" @click="onViewGraph" />
@@ -97,15 +129,42 @@ watch(
           <PrksResearchSectionHead :title="t('positions.detail.description')" heading-id="prks-position-desc-h" />
           <div class="research-md" v-html="descriptionHtml"></div>
         </section>
-        <section class="research-entity__section" aria-labelledby="prks-position-args-h">
+        <section class="research-entity__section position-arguments" aria-labelledby="prks-position-args-h">
           <PrksResearchSectionHead
             :title="t('positions.detail.arguments')"
             heading-id="prks-position-args-h"
-            :count="argumentList.length"
+            :count="visibleArguments.length"
           />
+          <div
+            v-if="verdicts.size > 1"
+            role="group"
+            :aria-label="t('arguments.form.verdict')"
+            class="position-verdicts prks-segmented prks-segmented--normal"
+          >
+            <button
+              type="button"
+              class="prks-segmented__btn"
+              :class="{ 'prks-segmented__btn--active': selectedVerdict === null }"
+              :aria-pressed="selectedVerdict === null"
+              @click="selectedVerdict = null"
+            >
+              {{ t('common.filterAll') }} <span>{{ formatters().number(argumentList.length) }}</span>
+            </button>
+            <button
+              v-for="[id, option] in verdicts"
+              :key="id"
+              type="button"
+              class="prks-segmented__btn"
+              :class="{ 'prks-segmented__btn--active': selectedVerdict === id }"
+              :aria-pressed="selectedVerdict === id"
+              @click="selectedVerdict = id"
+            >
+              {{ option.label }} <span>{{ formatters().number(option.count) }}</span>
+            </button>
+          </div>
           <div v-if="argumentList.length" class="list-view prks-research-index">
             <PrksResearchRow
-              v-for="row in argumentList"
+              v-for="row in visibleArguments"
               :key="row.id"
               :href="`#/arguments/${encodeURIComponent(row.id)}`"
               :title="row.name || row.id"
@@ -121,3 +180,37 @@ watch(
     </template>
   </div>
 </template>
+
+<style scoped>
+.position-jump.prks-btn {
+  padding-inline: var(--space-xs);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.research-entity :deep(h3) { scroll-margin-top: 7rem; }
+.position-arguments { container-type: inline-size; }
+.position-verdicts.prks-segmented {
+  display: flex;
+  flex-wrap: wrap;
+  margin-block: var(--space-sm);
+}
+.position-verdicts .prks-segmented__btn {
+  flex: 1 1 7rem;
+  min-width: 0;
+  min-height: var(--control-height-md);
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  padding: var(--space-xs);
+  overflow-wrap: anywhere;
+}
+.position-verdicts span { font-variant-numeric: tabular-nums; }
+/* Keep four choices balanced in phone and split-pane layouts. */
+.position-verdicts:has(> :nth-child(4):last-child) .prks-segmented__btn { flex-basis: 25%; }
+@container (max-width: 22rem) {
+  .position-verdicts:has(> :nth-child(4):last-child) .prks-segmented__btn { flex-basis: 50%; }
+}
+@media (any-pointer: coarse), (max-width: 48rem) {
+  .position-verdicts .prks-segmented__btn, .position-jump.prks-btn, .prks-research-row { min-height: 44px; }
+}
+</style>
