@@ -31,6 +31,7 @@ const props = defineProps<{
   node: QuestionNode
   /** Ids of this node and its siblings, in display order. */
   siblings: readonly string[]
+  ordering: boolean
 }>()
 
 const editing = inject(projectEditingKey)
@@ -188,43 +189,47 @@ async function save(): Promise<void> {
         <h4 :id="headingId" class="prks-project-question__statement">{{ question.statement }}</h4>
       </div>
       <div v-if="!open" class="prks-project-question__actions">
-        <PrksButton icon="pencil" :compact-label="t('common.action.edit')" variant="ghost" size="sm" :disabled="busy" data-prks-role="project-question-edit" @click="startEdit" />
-        <PrksButton
-          icon="list-plus"
-          :compact-label="t('projects.question.addSubquestion')"
-          variant="ghost"
-          size="sm"
-          :disabled="busy"
-          data-prks-role="project-question-add-sub"
-          @click="act((ops) => ops.addQuestion(question.kind, question))"
-        />
-        <PrksButton
-          icon="arrowUp"
-          :compact-label="t('projects.question.moveUp')"
-          variant="ghost"
-          size="sm"
-          :disabled="busy || index <= 0"
-          :aria-label="t('projects.question.moveUp')"
-          @click="act((ops) => ops.moveQuestion(siblings, question.id, -1))"
-        />
-        <PrksButton
-          icon="arrowDown"
-          :compact-label="t('projects.question.moveDown')"
-          variant="ghost"
-          size="sm"
-          :disabled="busy || index < 0 || index >= siblings.length - 1"
-          :aria-label="t('projects.question.moveDown')"
-          @click="act((ops) => ops.moveQuestion(siblings, question.id, 1))"
-        />
-        <PrksButton
-          icon="trash"
-          :compact-label="t('common.action.delete')"
-          variant="quiet-danger"
-          size="sm"
-          :disabled="busy"
-          data-prks-role="project-question-delete"
-          @click="act((ops) => ops.deleteQuestion(question))"
-        />
+        <template v-if="ordering && siblings.length > 1">
+          <PrksButton
+            icon="arrowUp"
+            :compact-label="t('projects.question.moveUp')"
+            variant="ghost"
+            size="sm"
+            :disabled="busy || index <= 0"
+            :aria-label="t('projects.question.moveUp')"
+            @click="act((ops) => ops.moveQuestion(siblings, question.id, -1))"
+          />
+          <PrksButton
+            icon="arrowDown"
+            :compact-label="t('projects.question.moveDown')"
+            variant="ghost"
+            size="sm"
+            :disabled="busy || index < 0 || index >= siblings.length - 1"
+            :aria-label="t('projects.question.moveDown')"
+            @click="act((ops) => ops.moveQuestion(siblings, question.id, 1))"
+          />
+        </template>
+        <template v-else>
+          <PrksButton icon="pencil" :compact-label="t('common.action.edit')" variant="ghost" size="sm" :disabled="busy" data-prks-role="project-question-edit" @click="startEdit" />
+          <PrksButton
+            icon="list-plus"
+            :compact-label="t('projects.question.addSubquestion')"
+            variant="ghost"
+            size="sm"
+            :disabled="busy"
+            data-prks-role="project-question-add-sub"
+            @click="act((ops) => ops.addQuestion(question.kind, question))"
+          />
+          <PrksButton
+            icon="trash"
+            :compact-label="t('common.action.delete')"
+            variant="quiet-danger"
+            size="sm"
+            :disabled="busy"
+            data-prks-role="project-question-delete"
+            @click="act((ops) => ops.deleteQuestion(question))"
+          />
+        </template>
       </div>
     </div>
 
@@ -370,6 +375,7 @@ async function save(): Promise<void> {
         :key="child.question.id"
         :node="child"
         :siblings="childIds"
+        :ordering="ordering"
       />
     </ol>
   </li>

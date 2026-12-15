@@ -97,6 +97,8 @@
     "resolution": "Resolution",
     "resolutionHelp": "Your answer so far, in your own words.",
     "state": "State",
+    "reorder": "Reorder questions",
+    "finishOrdering": "Finish reordering",
     "moveUp": "Move up",
     "moveDown": "Move down",
     "supporting": "Supporting",
