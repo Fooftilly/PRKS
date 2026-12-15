@@ -412,6 +412,7 @@ class PasskeyHttpTests(HttpAuthTestCase):
         malformed = self.call("POST", "/api/login/recovery", body={"code": 5}, cookies=self.sign_in_cookie(
             self.sign_in_password()))
         self.assertEqual((malformed.status, malformed.body), (400, {"error": "invalid_request"}))
+        self.assertEqual(malformed.cookies["prks_sign_in"]["value"], "")
         self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.sessions"), [{"n": 0}])
 
     def test_a_recovery_code_signs_in_over_http(self) -> None:
