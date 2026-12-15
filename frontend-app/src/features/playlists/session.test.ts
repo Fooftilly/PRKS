@@ -78,6 +78,25 @@ const playlist = {
 }
 
 describe('Playlists route surface', () => {
+  it('moves straight to a chosen position without swapping the intervening titles', async () => {
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    const items = [...playlist.items, { ...playlist.items[0], id: 'W3', title: 'Third' }]
+    window.reorderPlaylist = vi.fn(async () => null)
+    presentPlaylistDetail({ owner: pane, host: el, playlist: { ...playlist, items }, editing: true, generation: 1 })
+    await flushView()
+    el.querySelector<HTMLButtonElement>('[data-pl-move="W1"]')!.click()
+    await nextTick()
+    const field = el.querySelector<HTMLInputElement>('[data-pl-position]')!
+    field.value = '3'
+    field.dispatchEvent(new Event('input'))
+    field.form!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await flushView()
+    expect(window.reorderPlaylist).toHaveBeenCalledExactlyOnceWith('PL-1', ['W2', 'W3', 'W1'])
+    expect(el.querySelector('[data-pl-position]')).toBeNull()
+  })
+
   it('matches equivalent Unicode titles without changing their display text', async () => {
     const el = host()
     const navigate = vi.fn()

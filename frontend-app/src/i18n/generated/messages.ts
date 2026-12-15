@@ -1617,6 +1617,7 @@ export interface MessageParams {
   'playlists.detail.description': never
   'playlists.detail.empty': never
   'playlists.detail.moveDown': never
+  'playlists.detail.moveTo': never
   'playlists.detail.moveUp': never
   'playlists.detail.noVideos': never
   'playlists.detail.notFound': never
