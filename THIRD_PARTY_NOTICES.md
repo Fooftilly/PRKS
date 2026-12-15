@@ -62,7 +62,7 @@ PostgreSQL and identity runtime components added for the #630 deployment:
 | `psycopg-binary` | LGPL-3.0-only for Psycopg's code ([package metadata](https://pypi.org/project/psycopg-binary/3.3.9/)); its self-contained binary wheels also bundle native libraries such as `libpq`, which retain their own license and notice requirements |
 | `psycopg-pool` | LGPL-3.0-only ([package metadata](https://pypi.org/project/psycopg-pool/3.3.3/)) |
 | `argon2-cffi` | MIT ([package metadata](https://pypi.org/project/argon2-cffi/25.1.0/)) |
-| `uvicorn` | BSD-3-Clause ([package metadata](https://pypi.org/project/uvicorn/0.54.0/)); installs `h11` (MIT) and `click` (BSD-3-Clause) |
+| `uvicorn` | BSD-3-Clause ([package metadata](https://pypi.org/project/uvicorn/0.55.0/)); installs `h11` (MIT) and `click` (BSD-3-Clause) |
 
 These are package-level notices, not a relicensing of bundled `libpq`,
 cryptographic libraries, or transitive Python dependencies. Preserve all
