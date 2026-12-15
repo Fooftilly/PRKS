@@ -140,6 +140,7 @@ class PasswordSet(BaseModel):
 class SetupPasskeyRequest(BaseModel):
     model_config = _IGNORE
     code: str = Field(description="The one-time setup code.")
+    new_password: str = Field(description="The password the spend will set; the policy checks it first.")
 
 
 class SetupPasskeyOptions(BaseModel):

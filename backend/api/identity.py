@@ -129,7 +129,8 @@ IDENTITY_ROUTES = (
         "setupPasskeyOptions", "Start registering the first passkey with a one-time setup code", _TAG,
         {200: ok(SetupPasskeyOptions, "Registration options for navigator.credentials.create; null when the "
                                       "account has a passkey. A new request replaces the stored challenge."),
-         400: error("The body is not an object (invalid_request)."),
+         400: error("The body is not an object (invalid_request), or the policy refused the new password "
+                    "(password_refused, with reason): no challenge is stored.", PasswordRefusal),
          403: error("The code is unknown, used, replaced or expired, or the account is disabled "
                     "(setup_code_invalid); or the Origin is not allowed (origin_not_allowed)."),
          404: error("The server acts as its owner without sign-in (loopback-owner mode)."),

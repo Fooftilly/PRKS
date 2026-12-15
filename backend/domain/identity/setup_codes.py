@@ -72,7 +72,8 @@ _ISSUE_SQL = """
 INSERT INTO prks.account_setup_codes (user_id, token_sha256, expires_at)
 VALUES (%(user_id)s, %(digest)s, now() + make_interval(secs => %(seconds)s))
 ON CONFLICT (user_id) DO UPDATE
-   SET token_sha256 = EXCLUDED.token_sha256, created_at = now(), expires_at = EXCLUDED.expires_at
+   SET token_sha256 = EXCLUDED.token_sha256, created_at = now(), expires_at = EXCLUDED.expires_at,
+       passkey_challenge = NULL
 RETURNING expires_at
 """
 
@@ -180,6 +181,7 @@ class OptionsOutcome(Enum):
     OPTIONS = "options"  # register a passkey with ``options``
     NOT_NEEDED = "not_needed"  # the account has a passkey: the code resets only the password
     CODE_INVALID = "setup_code_invalid"
+    PASSWORD_REFUSED = "password_refused"
     UNAVAILABLE = "unavailable"
 
 
@@ -187,6 +189,7 @@ class OptionsOutcome(Enum):
 class OptionsResult:
     outcome: OptionsOutcome
     options: Optional[dict[str, Any]] = field(default=None, repr=False)
+    refusal: Optional[str] = None  # the password policy code
 
 
 _OPTIONS_SQL = """
@@ -200,27 +203,38 @@ RETURNING u.id, u.login_name, u.display_name
 """
 
 
-def passkey_options(db: Database, raw_code: object, rp: RelyingParty) -> OptionsResult:
+def passkey_options(db: Database, raw_code: object, new_password: object, rp: RelyingParty) -> OptionsResult:
     """Start the passkey registration of a code spend: store a new challenge on the code.
 
-    A new request replaces the stored challenge. The check costs what the
-    spend's own code check costs, so it tells a guessed code nothing more.
+    The password policy runs first, so a refused password never costs the
+    holder a passkey on their authenticator. A new request replaces the
+    stored challenge. The check costs what the spend's own code check costs,
+    so it tells a guessed code nothing more.
     """
     code = SetupCode.parse(raw_code)
     if code is None:
         return OptionsResult(OptionsOutcome.CODE_INVALID)
+    try:
+        holder = _holder(db, code)
+    except DatabaseError:
+        return OptionsResult(OptionsOutcome.UNAVAILABLE)
+    if holder is None:
+        return OptionsResult(OptionsOutcome.CODE_INVALID)
+    try:
+        password_policy.check_new_password(new_password, context=holder.context)
+    except PasswordRefused as exc:
+        return OptionsResult(OptionsOutcome.PASSWORD_REFUSED, refusal=exc.reason)
     challenge = passkeys.new_challenge()
 
     def run(tx: Transaction) -> OptionsResult:
         row = tx.execute(_OPTIONS_SQL, {"challenge": challenge, "digest": code.digest}).fetchone()
-        if row is not None:
-            return OptionsResult(OptionsOutcome.OPTIONS, passkeys.registration_options(
-                rp, user_id=row["id"], login=row["login_name"], display_name=row["display_name"],
-                challenge=challenge,
-            ))
-        with enter_instance_scope(tx, InstanceScope.SESSION):
-            live = tx.execute(_HOLDER_SQL, (code.digest,)).fetchone()
-        return OptionsResult(OptionsOutcome.CODE_INVALID if live is None else OptionsOutcome.NOT_NEEDED)
+        if row is None:
+            # The account has a passkey, or the code went since the read: the spend tells which.
+            return OptionsResult(OptionsOutcome.NOT_NEEDED)
+        return OptionsResult(OptionsOutcome.OPTIONS, passkeys.registration_options(
+            rp, user_id=row["id"], login=row["login_name"], display_name=row["display_name"],
+            challenge=challenge,
+        ))
 
     try:
         return db.command(run)

@@ -109,8 +109,10 @@ that always send 0 (synced passkeys) are accepted. The library is `fido2`
 **The first passkey.** Only a one-time code adds the first passkey of an
 account. On the sign-in page, **Set up with a code** asks for the code and
 the password. When the account has no passkey, the browser creates one
-before the code is spent (`POST /api/account/setup/passkey` gives the
-options and stores the challenge on the code row). `POST /api/account/setup`
+before the code is spent. `POST /api/account/setup/passkey` checks the new
+password against the password policy first, so a refused password makes no
+passkey; then it gives the options and stores the challenge on the code
+row. A new code for the account drops that challenge. `POST /api/account/setup`
 then sets the password, stores the passkey and returns ten recovery codes,
 in one transaction. A refused passkey keeps the code, and the person tries
 again. A right password on an account without a passkey is refused with
@@ -118,7 +120,9 @@ again. A right password on an account without a passkey is refused with
 password that the account still needs a code.
 
 The first owner gets the code from setup: browser setup hands it to the
-sign-in page, and `admin bootstrap complete` prints it.
+sign-in page, and `admin bootstrap complete` prints it. The handed-over code
+stays in the tab's session storage until a spend sets the password or the
+server refuses the code, so a reload does not lose it.
 
 **Recovery codes.** Ten codes of 24 Crockford base32 characters (120 bits),
 shown once, when the first passkey is added. PRKS stores the SHA-256 of

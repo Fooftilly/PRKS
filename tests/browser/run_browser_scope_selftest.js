@@ -1192,7 +1192,8 @@ async function testSignIn() {
     record('a first-passkey spend answers ok with the recovery codes', set.ok === true && set.recoveryCodes[0] === 'AAAA-BBBB');
     record('the spend asks for options with the trimmed code, then sends the passkey',
         first.calls.map((c) => c.url).join() === '/api/account/setup/passkey,/api/account/setup'
-        && first.calls[0].body.code === 'CODE' && first.calls[1].body.code === 'CODE'
+        && first.calls[0].body.code === 'CODE' && first.calls[0].body.new_password === 'a new long passphrase'
+        && first.calls[1].body.code === 'CODE'
         && first.calls[1].body.new_password === 'a new long passphrase' && first.calls[1].credentials === 'same-origin'
         && first.calls[1].body.passkey.rawId === 'Y3JlZA' && first.calls[1].body.passkey.response.attestationObject === 'YXR0');
     const opts = created[0] && created[0].publicKey;
@@ -1209,6 +1210,11 @@ async function testSignIn() {
     const refused = await signInApi.prksSetPasswordWithCode(refusedRoutes.fetchImpl, 'CODE', 'password', creator);
     record('a policy refusal carries its reason', refused.ok === false && refused.error === 'password_refused'
         && refused.reason === 'password_common');
+    const weak = routes({ '/api/account/setup/passkey': [400, { error: 'password_refused', reason: 'password_common' }] });
+    const before = created.length;
+    const weakResult = await signInApi.prksSetPasswordWithCode(weak.fetchImpl, 'CODE', 'password', creator);
+    record('a policy refusal of the options request makes no passkey', weakResult.error === 'password_refused'
+        && weakResult.reason === 'password_common' && weak.calls.length === 1 && created.length === before);
     const badCode = routes({ '/api/account/setup/passkey': [403, { error: 'setup_code_invalid' }] });
     const invalid = await signInApi.prksSetPasswordWithCode(badCode.fetchImpl, 'CODE', 'x', creator);
     record('a wrong code stops before any passkey', invalid.error === 'setup_code_invalid' && badCode.calls.length === 1);

@@ -267,7 +267,7 @@ class HttpAuthTestCase(IdentityTestCase):
 
     def spend(self, code: Any, new_password: Any, **kwargs: Any) -> Response:
         """``POST /api/account/setup`` as the sign-in page sends it: with a new software passkey when asked for one."""
-        options = self.call("POST", "/api/account/setup/passkey", body={"code": code}, **kwargs)
+        options = self.call("POST", "/api/account/setup/passkey", body={"code": code, "new_password": new_password}, **kwargs)
         body: dict[str, Any] = {"code": code, "new_password": new_password}
         if options.status == 200 and options.body["passkey"] is not None:
             from tests.software_authenticator import b64url

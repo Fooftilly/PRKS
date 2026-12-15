@@ -186,7 +186,7 @@ class SetupPhaseTests(SetupTestCase):
         # No session before a passkey: the code is the only way in.
         self.assertEqual(fixture_rows(self.db(name), "SELECT count(*) AS n FROM prks.sessions"), [{"n": 0}])
         assert done.code is not None
-        options = setup_codes.passkey_options(self.db(name), done.code.code.reveal(), RP)
+        options = setup_codes.passkey_options(self.db(name), done.code.code.reveal(), PASSWORD, RP)
         assert options.options is not None
         answer = SoftwareAuthenticator(ORIGIN).create(options.options)
         spent = setup_codes.set_password(self.db(name), done.code.code.reveal(), PASSWORD, rp=RP,

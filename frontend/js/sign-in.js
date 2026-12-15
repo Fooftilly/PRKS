@@ -214,7 +214,8 @@
      */
     function setPasswordWithCode(fetchImpl, code, newPassword, win) {
         const trimmed = String(code || '').trim();
-        return postJson(fetchImpl, SETUP_PASSKEY_PATH, { code: trimmed }).then(function (options) {
+        const password = String(newPassword || '');
+        return postJson(fetchImpl, SETUP_PASSKEY_PATH, { code: trimmed, new_password: password }).then(function (options) {
             if (!options.ok) return options;
             const creation = options.body.passkey;
             const passkey = creation
@@ -223,7 +224,7 @@
                 : Promise.resolve({ answer: null });
             return passkey.then(function (made) {
                 if (made.error) return { ok: false, error: made.error };
-                const body = { code: trimmed, new_password: String(newPassword || '') };
+                const body = { code: trimmed, new_password: password };
                 if (made.answer) body.passkey = made.answer;
                 return postJson(fetchImpl, SETUP_PATH, body).then(function (result) {
                     if (!result.ok) return result;
@@ -242,18 +243,27 @@
         }, function (err) { return { ok: false, error: webAuthnFailure(err), local: true }; });
     }
 
-    /** The code first-run setup handed over, read and deleted once. */
-    function takeHandoff(win) {
+    /**
+     * The code first-run setup handed over. It stays in this tab until a
+     * spend ends it, so a reload before then does not lose it.
+     */
+    function readHandoff(win) {
         try {
             const store = win && win.sessionStorage;
-            if (!store) return '';
-            const code = store.getItem(HANDOFF_KEY) || '';
-            store.removeItem(HANDOFF_KEY);
-            return code;
+            return (store && store.getItem(HANDOFF_KEY)) || '';
         } catch (_e) {
             return '';
         }
     }
+
+    function forgetHandoff(win) {
+        try {
+            if (win && win.sessionStorage) win.sessionStorage.removeItem(HANDOFF_KEY);
+        } catch (_e) {
+            // Storage refused: nothing was kept.
+        }
+    }
+
 
     function element(doc, tag, attrs, text) {
         const el = doc.createElement(tag);
@@ -585,6 +595,7 @@
             return setPasswordWithCode(coordinatedFetch, code.value, newPassword.value, win).then(function (result) {
                 setPending(false);
                 setBusy(false, codeButton);
+                if (result.ok || result.error === 'setup_code_invalid') forgetHandoff(win);
                 if (result.ok) {
                     heldCode = '';
                     if (result.recoveryCodes && result.recoveryCodes.length) {
@@ -657,7 +668,7 @@
             void submit();
         });
 
-        const handedOver = takeHandoff(win);
+        const handedOver = readHandoff(win);
         if (handedOver) {
             heldCode = handedOver;
             code.value = handedOver;

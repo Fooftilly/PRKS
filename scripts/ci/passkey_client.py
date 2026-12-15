@@ -85,7 +85,7 @@ def enroll(args: argparse.Namespace) -> None:
     client = Client(args.origin, args.cacert, http.cookiejar.CookieJar())
     code = Path(args.code_file).read_text().strip()
     password = Path(args.password_file).read_text()
-    status, answer = client.post("/api/account/setup/passkey", {"code": code})
+    status, answer = client.post("/api/account/setup/passkey", {"code": code, "new_password": password})
     if status != 200 or not answer.get("passkey"):
         raise Refused(f"passkey options: {status} {answer.get('error')}")
     authenticator = SoftwareAuthenticator(args.origin)

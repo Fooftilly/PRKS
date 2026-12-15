@@ -46,9 +46,11 @@ either runs the route (:class:`Admitted`) or sends the :class:`Reply`.
   that is not a live session of the user. Ending this browser's own session
   clears its cookie.
 
-- ``POST /api/account/setup/passkey`` ``{"code"}``: needs no session. The
-  passkey creation options for the code's account, or ``null`` when the
-  account has a passkey. 403 ``setup_code_invalid``.
+- ``POST /api/account/setup/passkey`` ``{"code", "new_password"}``: needs
+  no session. The passkey creation options for the code's account, or
+  ``null`` when the account has a passkey. The password policy runs first,
+  so no passkey is made for a password the spend refuses. 403
+  ``setup_code_invalid``; 400 ``password_refused`` with the policy ``reason``.
 - ``POST /api/account/setup`` ``{"code", "new_password", "passkey"?}``:
   needs no session. The holder of a one-time setup code (:mod:`setup_codes`)
   chooses the account's password. An account without a passkey must send
@@ -745,7 +747,11 @@ def _setup_passkey(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answere
         return data
     if not isinstance(data, dict):
         return _error(400, "invalid_request")
-    result = setup_codes.passkey_options(auth.db, data.get("code"), relying_party(request, auth))
+    result = setup_codes.passkey_options(
+        auth.db, data.get("code"), data.get("new_password"), relying_party(request, auth),
+    )
+    if result.outcome is OptionsOutcome.PASSWORD_REFUSED:
+        return Reply(400, {"error": result.outcome.value, "reason": result.refusal})
     if result.outcome is OptionsOutcome.CODE_INVALID:
         return _error(403, result.outcome.value)
     if result.outcome is OptionsOutcome.UNAVAILABLE:

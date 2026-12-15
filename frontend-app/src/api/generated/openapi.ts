@@ -7639,6 +7639,11 @@ export interface components {
              * @description The one-time setup code.
              */
             code: string;
+            /**
+             * New Password
+             * @description The password the spend will set; the policy checks it first.
+             */
+            new_password: string;
         };
         /** @description A refused setup step: ``error``, and for a bad field or a refused pairing what was wrong. */
         SetupRefusal: {
@@ -9689,13 +9694,13 @@ export interface operations {
                     "application/json": components["schemas"]["SetupPasskeyOptions"];
                 };
             };
-            /** @description The body is not an object (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request). */
+            /** @description The body is not an object (invalid_request), or the policy refused the new password (password_refused, with reason): no challenge is stored. Also: The body is not one JSON object, or not JSON (invalid_request). */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                    "application/json": components["schemas"]["PasswordRefusal"] | components["schemas"]["ApiErrorEnvelope"];
                 };
             };
             /** @description The code is unknown, used, replaced or expired, or the account is disabled (setup_code_invalid); or the Origin is not allowed (origin_not_allowed). */

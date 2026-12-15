@@ -208,7 +208,7 @@ class IdentityTestCase(unittest.TestCase):
         """Spend a setup code as the sign-in page does: register a software passkey when the account has none."""
         from backend.domain.identity import setup_codes
 
-        options = setup_codes.passkey_options(self.db, code, RP)
+        options = setup_codes.passkey_options(self.db, code, new_password, RP)
         answer = None
         if options.outcome is setup_codes.OptionsOutcome.OPTIONS:
             assert options.options is not None

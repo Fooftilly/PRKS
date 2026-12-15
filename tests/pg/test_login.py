@@ -144,6 +144,21 @@ class LoginOutcomeTests(IdentityTestCase):
         self.user("Loner", library=None)
         self.assertIs(self.login("Loner").outcome, LoginOutcome.NO_LIBRARY)
 
+    def test_the_second_step_refuses_a_library_the_account_is_not_in(self) -> None:
+        user_id = self.user("Owner")
+        own = self.run_sql("SELECT library_id FROM prks.library_memberships WHERE user_id = %s",
+                           (user_id,))[0]["library_id"]
+        counters = "SELECT sign_count, last_used_at FROM prks.passkeys WHERE user_id = %s"
+        before = self.run_sql(counters, (user_id,))
+        first = self.login_password(library_id=own)
+        self.assertIs(first.outcome, LoginOutcome.PASSKEY_REQUIRED)
+        refused = self.finish_with_passkey(first, library_id=self.library("Elsewhere"))
+        self.assertIs(refused.outcome, LoginOutcome.NO_LIBRARY)
+        self.assertIsNone(refused.session)
+        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.sessions"), [{"n": 0}])
+        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.login_device_tokens"), [{"n": 0}])
+        self.assertEqual(self.run_sql(counters, (user_id,)), before)
+
     def test_no_library_is_refused_with_the_same_database_work_as_a_wrong_password(self) -> None:
         self.user("Loner", library=None)
         user_id = self.user("Member")

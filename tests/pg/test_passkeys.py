@@ -193,7 +193,7 @@ class FirstPasskeyTests(IdentityTestCase):
         self.code = self.db.command(lambda tx: setup_codes.issue(tx.execute, self.member)).code.reveal()
 
     def options(self) -> dict[str, Any]:
-        result = setup_codes.passkey_options(self.db, self.code, RP)
+        result = setup_codes.passkey_options(self.db, self.code, NEW_PASSWORD, RP)
         self.assertIs(result.outcome, OptionsOutcome.OPTIONS)
         assert result.options is not None
         return result.options
@@ -209,8 +209,36 @@ class FirstPasskeyTests(IdentityTestCase):
         self.assertEqual([p["alg"] for p in options["pubKeyCredParams"]], [-7, -8, -257])
         self.assertEqual(options["attestation"], "none")
         self.assertEqual(bytes(self.challenge()), base64.urlsafe_b64decode(options["challenge"] + "="))
-        self.assertIs(setup_codes.passkey_options(self.db, "A" * 43, RP).outcome, OptionsOutcome.CODE_INVALID)
-        self.assertIs(setup_codes.passkey_options(self.db, None, RP).outcome, OptionsOutcome.CODE_INVALID)
+        self.assertIs(setup_codes.passkey_options(self.db, "A" * 43, NEW_PASSWORD, RP).outcome, OptionsOutcome.CODE_INVALID)
+        self.assertIs(setup_codes.passkey_options(self.db, None, NEW_PASSWORD, RP).outcome, OptionsOutcome.CODE_INVALID)
+
+    def test_a_refused_password_gets_no_options_and_stores_no_challenge(self) -> None:
+        cases = {
+            None: "password_empty",
+            "short": "password_too_short",
+            "Alice Alice Alice 2024": "password_context",
+            "passwordpassword": "password_common",
+        }
+        for password, reason in cases.items():
+            with self.subTest(reason=reason):
+                result = setup_codes.passkey_options(self.db, self.code, password, RP)
+                self.assertEqual((result.outcome, result.refusal, result.options),
+                                 (OptionsOutcome.PASSWORD_REFUSED, reason, None))
+                self.assertIsNone(self.challenge())
+        # A wrong code is refused before the password is read.
+        self.assertIs(setup_codes.passkey_options(self.db, "A" * 43, "short", RP).outcome,
+                      OptionsOutcome.CODE_INVALID)
+        self.assertIs(self.spend_code(self.code, NEW_PASSWORD).outcome, SetOutcome.SET)
+
+    def test_a_new_code_drops_the_challenge_of_the_one_it_replaces(self) -> None:
+        old_options = self.options()
+        self.assertIsNotNone(self.challenge())
+        self.code = self.db.command(lambda tx: setup_codes.issue(tx.execute, self.member)).code.reveal()
+        self.assertIsNone(self.challenge())
+        answer = SoftwareAuthenticator(ORIGIN).create(old_options)
+        refused = setup_codes.set_password(self.db, self.code, NEW_PASSWORD, rp=RP, passkey=answer)
+        self.assertIs(refused.outcome, SetOutcome.PASSKEY_REFUSED)
+        self.assertIs(self.spend_code(self.code, NEW_PASSWORD).outcome, SetOutcome.SET)
 
     def test_a_spend_without_a_passkey_changes_nothing_and_keeps_the_code(self) -> None:
         refused = setup_codes.set_password(self.db, self.code, NEW_PASSWORD, rp=RP)
@@ -269,7 +297,7 @@ class FirstPasskeyTests(IdentityTestCase):
     def test_a_reset_code_keeps_the_passkeys(self) -> None:
         self.assertIs(self.spend_code(self.code, NEW_PASSWORD).outcome, SetOutcome.SET)
         reset = self.db.command(lambda tx: setup_codes.issue(tx.execute, self.member)).code.reveal()
-        self.assertIs(setup_codes.passkey_options(self.db, reset, RP).outcome, OptionsOutcome.NOT_NEEDED)
+        self.assertIs(setup_codes.passkey_options(self.db, reset, NEW_PASSWORD + " two", RP).outcome, OptionsOutcome.NOT_NEEDED)
         stranger = SoftwareAuthenticator(ORIGIN)
         done = setup_codes.set_password(self.db, reset, NEW_PASSWORD + " two", rp=RP,
                                         passkey=stranger.create({"rp": {"id": "prks.test"}, "user": {"id": "AA"},
@@ -352,12 +380,17 @@ class PasskeyHttpTests(HttpAuthTestCase):
         self.serve()
         member = self.user("Alice", password=None, library=self.lib, role="editor", passkey=False)
         code = self.db.command(lambda tx: setup_codes.issue(tx.execute, member)).code.reveal()
-        res = self.call("POST", "/api/account/setup/passkey", body={"code": code})
+        res = self.call("POST", "/api/account/setup/passkey", body={"code": code, "new_password": NEW_PASSWORD})
         self.assertEqual((res.status, res.body["passkey"]["rp"]["id"]), (200, "127.0.0.1"))
-        refused = self.call("POST", "/api/account/setup/passkey", body={"code": "A" * 43})
+        refused = self.call("POST", "/api/account/setup/passkey", body={"code": "A" * 43, "new_password": NEW_PASSWORD})
         self.assertEqual((refused.status, refused.body), (403, {"error": "setup_code_invalid"}))
+        stored = "SELECT passkey_challenge FROM prks.account_setup_codes WHERE user_id = %s"
+        challenge = self.run_sql(stored, (member,))
+        weak = self.call("POST", "/api/account/setup/passkey", body={"code": code, "new_password": "short"})
+        self.assertEqual((weak.status, weak.body), (400, {"error": "password_refused", "reason": "password_too_short"}))
+        self.assertEqual(self.run_sql(stored, (member,)), challenge)
         spent = self.spend(code, NEW_PASSWORD)
         self.assertEqual((spent.status, len(spent.body["recovery_codes"])), (200, 10))
         self.assertEqual(self.sign_in("Alice", NEW_PASSWORD).status, 200)
-        self.assertEqual(self.call("POST", "/api/account/setup/passkey", body={"code": code}).status, 403)
+        self.assertEqual(self.call("POST", "/api/account/setup/passkey", body={"code": code, "new_password": NEW_PASSWORD}).status, 403)
 

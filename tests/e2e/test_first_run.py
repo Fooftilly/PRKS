@@ -120,7 +120,10 @@ class FirstRunSetupTests(unittest.TestCase):
         self.assertEqual(self.setup_state(context), "ready")
         handed = page.input_value("#prks-sign-in-code")
         self.assertTrue(handed)
-        self.assertIsNone(page.evaluate("() => sessionStorage.getItem('prks-setup-code')"))
+        # A reload before the spend keeps the code in this tab.
+        page.reload(wait_until="domcontentloaded")
+        page.locator("#prks-sign-in-code-form").wait_for()
+        self.assertEqual(page.input_value("#prks-sign-in-code"), handed)
         # The code exists nowhere else, so Back keeps it; it clears the passwords.
         page.fill("#prks-sign-in-new-password", "typed before going back")
         page.click("#prks-sign-in-back")
@@ -132,6 +135,7 @@ class FirstRunSetupTests(unittest.TestCase):
         page.click("#prks-sign-in-code-form button[type=submit]")
         page.locator("#prks-sign-in-recovery-code-list li").first.wait_for()
         self.assertEqual(page.locator("#prks-sign-in-recovery-code-list li").count(), 10)
+        self.assertIsNone(page.evaluate("() => sessionStorage.getItem('prks-setup-code')"))
         page.click("#prks-sign-in-recovery-codes-done")
         self.sign_in(page)
         page.reload(wait_until="domcontentloaded")
