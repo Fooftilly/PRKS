@@ -49,7 +49,6 @@ interface PrksClassicGlobals {
   /** Shared NFC, whitespace and case folding from research-links.js, loaded before Vue. */
   prksParseResearchMarkup: (text: string) => {
     conceptRefs: { start: number; end: number; name: string }[]
-    argumentRefs: { start: number; end: number; label: string; argumentId: string }[]
   }
   prksCanonicalConceptName: (text: string) => string
   prksNormalizeConceptKey: (text: string) => string

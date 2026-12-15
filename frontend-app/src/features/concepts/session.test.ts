@@ -171,10 +171,18 @@ describe('Concepts route bridge', () => {
   })
 
   it('jumps within the current pane and renders note references as text', async () => {
+    const mention = (before: string, marker: string, start = Array.from(before).length) => ({
+      start, end: start + Array.from(marker).length, snippet: before + marker + '.',
+    })
+    const flattened = '🌊 ``` [[concept:Code]] ``` See '
+    const clipped = '…' + '[[concept:Code]] ``` See '.padStart(80, 'x')
     const concept = {
       id: 'C9', name: 'Nine', description: '', aliases: [], parents: [], children: [],
       mentions: [{ work_id: 'W1', title: 'Journal', occurrences: [
-        { snippet: 'See [[concept:Nine]], [[concept-encoded:%3Cb%3E]] and `[[concept:Code]]`.' },
+        mention(flattened, '[[concept-encoded:%3Cb%3E]]'),
+        mention(clipped, '[[concept:Nine]]', 120),
+        { snippet: '[[concept:Unindexed]]' },
+        { start: 0, end: 16, snippet: '[[concept:Nine' },
       ] }],
       mention_count: 1,
     }
@@ -185,9 +193,14 @@ describe('Concepts route bridge', () => {
     await nextTick()
     side.querySelector<HTMLButtonElement>('.concept-jumps button')!.click()
     expect(document.activeElement).toBe(side.querySelector('#prks-concept-mentions-h'))
-    const snippet = side.querySelector('.research-entity__mention-snippet')!
-    expect(snippet.textContent).toContain('See Nine, <b> and `[[concept:Code]]`.')
-    expect(snippet.querySelector('b')).toBeNull()
+    const snippets = side.querySelectorAll('.research-entity__mention-snippet')
+    expect(Array.from(snippets, (el) => el.textContent)).toEqual([
+      flattened + '<b>.',
+      clipped + 'Nine.',
+      '[[concept:Unindexed]]',
+      '[[concept:Nine',
+    ])
+    expect(snippets[0]!.querySelector('b')).toBeNull()
     expect(side.querySelector('.research-entity__mention-title')?.getAttribute('href')).toBe('#/works/W1')
   })
 
