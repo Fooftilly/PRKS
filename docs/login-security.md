@@ -105,11 +105,17 @@ code never locks anyone out.
 knows it can sign in again, and a password change from that session
 deletes the outstanding code. For a suspected compromise:
 
-1. Disable the account (`disable-account`, or Settings > Members). This
-   ends every session and login device and refuses every sign-in. The
-   disable is refused when the account is the Library's last owner who
-   can sign in (`last_owner`): first give another account the owner role
-   (`set-role`, or `add-member` for a new account).
+1. Disable the account. The host operator uses `disable-account`.
+   Another owner can use Settings > Members only for an account that
+   belongs to this Library alone (`account_shared` otherwise). A disable
+   ends every session and login device and refuses every sign-in. It is
+   refused with `last_owner` when a Library the account owns has no
+   other enabled owner with a password. First give such an owner the
+   role in each of those Libraries: `set-role` for a member,
+   `add-member` for an existing account outside the Library. A new
+   account has no password: create it in Settings > Members, and its
+   holder sets a password with the setup code before you retry the
+   disable.
 2. Contact the holder. Then re-enable the account and issue the code in
    one step after the other, and give the code to the holder at once. A
    disabled account gets no code, so the re-enable comes first.

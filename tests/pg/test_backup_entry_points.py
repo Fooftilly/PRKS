@@ -133,8 +133,8 @@ class BackupJobTests(BackupTestCase):
         library = self.actor.library_id
         # Another owner who can sign in keeps the Library administered, so only the originator's authority changes.
         other = "U-" + "B" * 32
-        self.sql("INSERT INTO prks.users (id, login_name, display_name, password_hash) "
-                 "SELECT %s, 'other', 'Other', password_hash FROM prks.users WHERE id = %s", (other, owner))
+        self.sql("INSERT INTO prks.users (id, login_name, display_name, password_hash) VALUES (%s, 'other', 'Other', %s)",
+                 (other, OWNER.password_hash))
         self.sql("INSERT INTO prks.library_memberships (library_id, user_id, role) VALUES (%s, %s, 'owner')",
                  (library, other))
         registry = HandlerRegistry()
