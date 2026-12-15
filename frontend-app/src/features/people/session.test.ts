@@ -248,6 +248,11 @@ describe('People route surface', () => {
       await flushView()
       const last = el.querySelector<HTMLInputElement>('#pd-last-name')
       if (!last) throw new Error('editor missing')
+      let describedOnFocus = false
+      last.addEventListener('focus', () => {
+        describedOnFocus = last.getAttribute('aria-invalid') === 'true' &&
+          last.getAttribute('aria-describedby') === 'pd-name-error' && !!el.querySelector('#pd-name-error')?.textContent
+      }, { once: true })
       last.value = ''
       last.dispatchEvent(new Event('input', { bubbles: true }))
       await nextTick()
@@ -261,6 +266,7 @@ describe('People route surface', () => {
       await flushView()
       expect(status()).toBe('Last name is required.')
       expect(document.activeElement).toBe(last)
+      expect(describedOnFocus).toBe(true)
       expect(last.getAttribute('aria-describedby')).toBe('pd-name-error')
       expect(last.getAttribute('aria-invalid')).toBe('true')
       last.value = 'Lovelace'

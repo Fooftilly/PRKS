@@ -3,7 +3,7 @@ import { t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import PrksIcon from '../../components/PrksIcon.vue'
 import { roleLabel } from '../../domain/labels'
-import { computed, inject, onUpdated, ref, useId, watch } from 'vue'
+import { computed, inject, nextTick, onUpdated, ref, useId, watch } from 'vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -194,6 +194,8 @@ async function onSave(): Promise<void> {
   if (!current || !identity || !intents) return
   if (!draft.value.last_name.trim()) {
     status.value = lastNameRequired
+    await nextTick()
+    if (!viewStill(identity) || !missingName.value) return
     const last = editorEl.value?.querySelector<HTMLInputElement>('#pd-last-name')
     last?.focus({ preventScroll: true })
     last?.scrollIntoView?.({ block: 'center' })
