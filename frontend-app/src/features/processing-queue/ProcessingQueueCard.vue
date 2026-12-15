@@ -133,6 +133,26 @@ const size = computed(() => {
 const uploaded = computed(() => formatters().date(parseServerInstant(props.item.created_at)) || props.item.created_at)
 
 const folderQuery = ref('')
+const folderInput = ref<HTMLInputElement | null>(null)
+const folderResults = ref<HTMLElement | null>(null)
+const folderOpen = ref(false)
+
+function showFolders(): void {
+  const input = folderInput.value
+  folderOpen.value = !!folderQuery.value.trim()
+  if (!input) return
+  const epoch = window.prksComboboxRenderEpoch?.(input)
+  if (epoch != null) void nextTick(() => window.prksComboboxRendered?.(input, epoch))
+}
+
+watch(folderInput, (input, _, onCleanup) => {
+  if (!input || !folderResults.value || !window.prksBindComboboxKeys) return
+  onCleanup(window.prksBindComboboxKeys(input, folderResults.value, {
+    onOpen: showFolders,
+    onEscape: () => { folderOpen.value = false },
+  }))
+}, { flush: 'post' })
+
 const matches = computed(() => {
   const query = folderQuery.value.trim().toLowerCase()
   return query ? props.folders.filter((choice) => choice.label.toLowerCase().includes(query)) : []
@@ -142,6 +162,7 @@ const lastFolder = computed(() => props.folders.find((choice) => choice.value ==
 function chooseFolder(id: string): void {
   draft.target_folder_id = id
   folderQuery.value = ''
+  folderOpen.value = false
   if (id) emit('folderPicked', id)
 }
 
@@ -243,19 +264,24 @@ watch(draft, () => {
         </select>
         <input
           v-if="folders.length > 6"
-          v-model="folderQuery" type="search" autocomplete="off" data-processing-folder-query
+          ref="folderInput" v-model="folderQuery" type="search" autocomplete="off" data-processing-folder-query
           :placeholder="t('processing.card.findFolder')" :aria-label="t('processing.card.findFolder')"
-          :disabled="importing" @keydown.enter.prevent
+          :disabled="importing" @input="showFolders" @focus="showFolders" @blur="folderOpen = false"
+          @keydown.enter.prevent
         >
-        <div v-if="folders.length > 6 && folderQuery.trim()" class="processing-folder-matches">
-          <PrksButton
-            v-for="choice in matches" :key="choice.value" size="sm" variant="ghost" :disabled="importing"
-            @click="chooseFolder(choice.value)"
-          >{{ choice.label }}</PrksButton>
+        <div
+          v-if="folders.length > 6"
+          ref="folderResults" class="processing-folder-matches"
+          :class="{ hidden: !folderOpen }"
+        >
+          <div
+            v-for="choice in matches" :key="choice.value" class="result-item"
+            @mousedown.prevent="!importing && chooseFolder(choice.value)"
+          >{{ choice.label }}</div>
           <span v-if="!matches.length" role="status" class="meta-row">{{ t('common.noResults') }}</span>
         </div>
         <PrksButton
-          v-else-if="lastFolder && lastFolder.value !== draft.target_folder_id"
+          v-if="!folderOpen && lastFolder && lastFolder.value !== draft.target_folder_id"
           size="sm" variant="ghost" icon="folder" :disabled="importing" class="processing-recent-folder"
           @click="chooseFolder(lastFolder.value)"
         >{{ t('processing.card.reuseFolder', { name: lastFolder.label }) }}</PrksButton>
@@ -337,13 +363,13 @@ watch(draft, () => {
   flex-wrap: wrap;
 }
 [data-processing-folder-query] { margin-top: var(--space-xs); }
-.processing-folder-matches {
+.processing-folder-matches:not(.hidden) {
   max-height: 12rem;
   overflow: auto;
   padding: var(--space-xs);
   display: grid;
 }
-.processing-folder-matches .prks-btn, .processing-recent-folder, .processing-types .prks-btn {
+.processing-folder-matches .result-item, .processing-recent-folder, .processing-types .prks-btn {
   justify-content: flex-start;
   text-align: start;
   white-space: normal;
@@ -352,7 +378,7 @@ watch(draft, () => {
   min-width: 0;
 }
 @media (max-width: 900px), (any-pointer: coarse) {
-  .prks-processing-card :is(.prks-btn, select, input[type="search"]) { min-height: 44px; }
+  .prks-processing-card :is(.prks-btn, .result-item, select, input[type="search"]) { min-height: 44px; }
 
 }
 

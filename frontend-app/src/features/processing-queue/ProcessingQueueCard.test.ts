@@ -27,7 +27,7 @@ describe('ProcessingQueueCard lookup', () => {
     await wrapper.get('[data-quick-type="book"]').trigger('click')
     await wrapper.get('[data-processing-folder-query]').setValue('FOLDER 5')
     expect(wrapper.emitted('folderPicked')).toBeUndefined()
-    await wrapper.get('.processing-folder-matches button').trigger('click')
+    await wrapper.get('.processing-folder-matches .result-item').trigger('mousedown')
     expect(wrapper.emitted('folderPicked')).toEqual([['5']])
     await wrapper.get('form').trigger('submit')
     expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({ doc_type: 'book', target_folder_id: '5' })
