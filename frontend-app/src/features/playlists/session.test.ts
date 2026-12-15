@@ -90,10 +90,13 @@ describe('Playlists route surface', () => {
     await nextTick()
     expect(el.querySelector<HTMLButtonElement>('[data-pl-destination="1"]')!.disabled).toBe(true)
     expect(el.querySelector('[data-pl-position]')).toBeNull()
-    el.querySelector<HTMLButtonElement>('[data-pl-destination="3"]')!.click()
+    const destination = el.querySelector<HTMLButtonElement>('[data-pl-destination="3"]')!
+    destination.focus()
+    destination.click()
     await flushView()
     expect(window.reorderPlaylist).toHaveBeenCalledExactlyOnceWith('PL-1', ['W2', 'W3', 'W1'])
     expect(el.querySelector('[data-pl-destination]')).toBeNull()
+    expect(document.activeElement).toBe(el.querySelector('[data-pl-move="W1"]'))
   })
 
   it('steps or types a destination in a long playlist and commits only on submit', async () => {
