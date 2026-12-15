@@ -5,6 +5,13 @@ import type { PassageRow } from '../passages/model'
 import { passageLabel, passagePlace, pickRecord } from './picker'
 import { readEffectiveProject, ProjectCatalogUnavailable, projectRecords, projectWrite, type ProjectRecords } from './records'
 
+const ROLE_ICONS = {
+  related: 'link',
+  supports: 'thumbs-up',
+  contrary: 'thumbs-down',
+  answer: 'reply',
+} satisfies Record<LinkRole, string>
+
 /** A capture of the reader, as `prksPassageCaptureFromSelection` gives it. */
 export interface ReaderCapture {
   work_id: string
@@ -56,6 +63,7 @@ export async function addPassageToProject(
         label: question.statement,
         actions: LINK_ROLES.map((role) => ({
           label: linkRoleLabel(role),
+          icon: ROLE_ICONS[role],
           select: () => select({ ...parent, questionId: question.id, role }),
         })),
       }))
