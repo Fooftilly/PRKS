@@ -12,6 +12,8 @@ export interface SearchIntentOwner {
 export interface SearchIntents {
   /** Navigate this owner to the submitted search. False when stale or empty. */
   run(draft: SearchFormDraft): boolean
+  /** Remove the final applied criterion, leaving an empty Search route. */
+  clear(): void
   /** Open the shared Saved View modal for this owner's search. */
   saveView(): void
 }
@@ -54,6 +56,10 @@ export function browserSearchIntents(
       if (typeof navigate !== 'function') return false
       navigate(hashFromDefinition(definition), { tabId: owner.tabId })
       return true
+    },
+    clear() {
+      if (!ownsSearch(owner, generation)) return
+      window.prksNavigate?.('#/search', { tabId: owner.tabId })
     },
     saveView() {
       if (!ownsSearch(owner, generation)) return

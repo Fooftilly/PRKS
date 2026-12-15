@@ -1,4 +1,8 @@
 {
+  "applied": "Applied search filters",
+  "removeFilter": "Remove {{field}} filter for {{value}}",
+  "resetDraft": "Reset draft",
+  "clearAll": "Clear all",
   "saveView": "Save View",
   "allPlaceholder": "Title, notes, people, publisher…",
   "allLabel": "Search all fields",

@@ -26,6 +26,18 @@ describe('search intents', () => {
     expect(navigate).toHaveBeenLastCalledWith('#/search?any=1&q=all', { tabId: 'tab-main' })
   })
 
+  it('clears applied criteria only on the owning search tab', () => {
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    const state = { generation: 2 }
+    const intents = browserSearchIntents(owner(state), 2, '#/search?author=b')
+    intents.clear()
+    expect(navigate).toHaveBeenCalledWith('#/search', { tabId: 'tab-main' })
+    state.generation++
+    intents.clear()
+    expect(navigate).toHaveBeenCalledTimes(1)
+  })
+
   it('does not navigate an empty form', () => {
     const navigate = vi.fn()
     window.prksNavigate = navigate
