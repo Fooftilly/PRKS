@@ -2378,6 +2378,7 @@ export interface MessageParams {
   'setup.backupNote': never
   'setup.checking': never
   'setup.checkingFolder': never
+  'setup.codeNotHandedOff': never
   'setup.continue': never
   'setup.displayName': never
   'setup.displayNameHelp': never
@@ -2617,17 +2618,34 @@ export interface MessageParams {
   'signIn.missing': never
   'signIn.newPassword': never
   'signIn.newPasswordAgain': never
+  'signIn.passkeyBusy': never
+  'signIn.passkeyCancelled': never
+  'signIn.passkeyNotCreated': never
+  'signIn.passkeyPrompt': never
+  'signIn.passkeyRefused': never
+  'signIn.passkeyRegistrationRefused': never
+  'signIn.passkeySetupRequired': never
+  'signIn.passkeyUnsupported': never
   'signIn.password': never
   'signIn.passwordSet': never
   'signIn.passwordsDiffer': never
+  'signIn.recoveryCode': never
+  'signIn.recoveryCodesDone': never
+  'signIn.recoveryCodesHint': never
+  'signIn.recoveryCodesTitle': never
+  'signIn.recoveryInvalid': never
+  'signIn.recoveryMissing': never
   'signIn.setPassword': never
   'signIn.settingPassword': never
+  'signIn.signInExpired': never
   'signIn.submit': never
   'signIn.throttled': never
   'signIn.throttledWait': { count: number }
   'signIn.title': never
   'signIn.unreachable': never
   'signIn.useCode': never
+  'signIn.usePasskey': never
+  'signIn.useRecoveryCode': never
   'sync.annotationNoBase': never
   'sync.copyRetry': never
   'sync.copyText': never

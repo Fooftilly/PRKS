@@ -445,7 +445,7 @@
         },
         "responses": {
           "200": {
-            "description": "Set: the code is used up, and every session and login device of the account ended. Sign in with the new password.",
+            "description": "Set: the code is used up, and every session and login device of the account ended. When the account had no passkey, the new one is stored and its recovery codes are in the answer, once. Sign in with the new password and the passkey.",
             "content": {
               "application/json": {
                 "schema": {
@@ -455,7 +455,7 @@
             }
           },
           "400": {
-            "description": "The body is not an object (invalid_request), or the policy refused the new password (password_refused, with reason); the code still works. Also: The body is not one JSON object, or not JSON (invalid_request).",
+            "description": "The body is not an object (invalid_request), the policy refused the new password (password_refused, with reason), the account has no passkey and none was sent (passkey_required), or the passkey answer was refused (passkey_refused: ask for new options). The code still works. Also: The body is not one JSON object, or not JSON (invalid_request).",
             "content": {
               "application/json": {
                 "schema": {
@@ -467,6 +467,85 @@
                       "$ref": "#/components/schemas/ApiErrorEnvelope"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The code is unknown, used, replaced or expired, or the account is disabled (setup_code_invalid); or the Origin is not allowed (origin_not_allowed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server acts as its owner without sign-in (loopback-owner mode).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "description": "The database is unavailable (unavailable), or the server is still in first-run setup (setup_pending).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/account/setup/passkey": {
+      "post": {
+        "operationId": "setupPasskeyOptions",
+        "summary": "Start registering the first passkey with a one-time setup code",
+        "tags": [
+          "identity"
+        ],
+        "x-prks-outcome": "idempotent",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupPasskeyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Registration options for navigator.credentials.create; null when the account has a passkey. A new request replaces the stored challenge.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupPasskeyOptions"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not an object (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
                 }
               }
             }
@@ -4195,7 +4274,7 @@
     "/api/login": {
       "post": {
         "operationId": "login",
-        "summary": "Sign in to the Library this server serves",
+        "summary": "Check the password of a sign-in to the Library this server serves",
         "tags": [
           "identity"
         ],
@@ -4212,17 +4291,10 @@
         },
         "responses": {
           "200": {
-            "description": "Signed in: sets the session and login device cookies and replaces this browser's earlier session.",
+            "description": "The password is right: answer the passkey options within five minutes (POST /api/login/passkey or /api/login/recovery).",
             "headers": {
               "Set-Cookie": {
-                "description": "The session cookie (prks_session, __Host-prks_session under HTTPS); on a login also the login device cookie.",
-                "schema": {
-                  "type": "string"
-                },
-                "required": true
-              },
-              "PRKS-Library-Epoch": {
-                "description": "The Library's current epoch.",
+                "description": "The waiting sign-in cookie (prks_sign_in, __Host-prks_sign_in under HTTPS), five minutes.",
                 "schema": {
                   "type": "string"
                 },
@@ -4232,7 +4304,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SignedIn"
+                  "$ref": "#/components/schemas/PasskeyStep"
                 }
               }
             }
@@ -4258,7 +4330,7 @@
             }
           },
           "403": {
-            "description": "The Origin or Sec-Fetch-Site is not allowed (origin_not_allowed).",
+            "description": "The password is right but the account has no passkey (passkey_setup_required): only a one-time code adds one. Or the Origin is not allowed (origin_not_allowed).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4302,6 +4374,216 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "The database is unavailable (unavailable), or the server is still in first-run setup (setup_pending).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/login/passkey": {
+      "post": {
+        "operationId": "loginPasskey",
+        "summary": "Finish a sign-in with a passkey",
+        "tags": [
+          "identity"
+        ],
+        "x-prks-outcome": "unprotected",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeySignInRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in: sets the session and login device cookies, clears the waiting sign-in and replaces this browser's earlier session.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "The session cookie (prks_session, __Host-prks_session under HTTPS); on a login also the login device cookie.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              },
+              "PRKS-Library-Epoch": {
+                "description": "The Library's current epoch.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedIn"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not an object (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No waiting sign-in (sign_in_expired), the answer proves no passkey of the account (passkey_refused), or the sign-in can no longer finish (invalid_credentials). The waiting sign-in ends: start again with the password.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The Origin or Sec-Fetch-Site is not allowed (origin_not_allowed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server acts as its owner without sign-in (loopback-owner mode).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "description": "The database is unavailable (unavailable), or the server is still in first-run setup (setup_pending).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/login/recovery": {
+      "post": {
+        "operationId": "loginRecoveryCode",
+        "summary": "Finish a sign-in with a recovery code instead of a passkey",
+        "tags": [
+          "identity"
+        ],
+        "x-prks-outcome": "unprotected",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoverySignInRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in, and the code is used up; recovery_codes_left says how many remain.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "The session cookie (prks_session, __Host-prks_session under HTTPS); on a login also the login device cookie.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              },
+              "PRKS-Library-Epoch": {
+                "description": "The Library's current epoch.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedIn"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not an object, or code is not a string (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No waiting sign-in (sign_in_expired), not an unused recovery code of the account (recovery_code_invalid), or the sign-in can no longer finish (invalid_credentials). The waiting sign-in ends: start again with the password.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The Origin or Sec-Fetch-Site is not allowed (origin_not_allowed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server acts as its owner without sign-in (loopback-owner mode).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "503": {
             "description": "The database is unavailable (unavailable), or the server is still in first-run setup (setup_pending).",
@@ -12048,15 +12330,7 @@
         },
         "responses": {
           "200": {
-            "description": "Setup is complete; signed_in: a session cookie for the owner is set.",
-            "headers": {
-              "Set-Cookie": {
-                "description": "The owner's session cookie, when signed_in.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
+            "description": "Setup is complete; the owner registers a passkey with setup_code on the sign-in page.",
             "content": {
               "application/json": {
                 "schema": {
@@ -22491,6 +22765,99 @@
         ],
         "type": "object"
       },
+      "PasskeyCreationOptions": {
+        "additionalProperties": true,
+        "description": "``PublicKeyCredentialCreationOptionsJSON`` for ``navigator.credentials.create``.",
+        "properties": {
+          "challenge": {
+            "title": "Challenge",
+            "type": "string"
+          }
+        },
+        "required": [
+          "challenge"
+        ],
+        "type": "object"
+      },
+      "PasskeyCredential": {
+        "additionalProperties": true,
+        "description": "A ``PublicKeyCredential`` as ``toJSON()`` gives it.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "rawId": {
+            "title": "Rawid",
+            "type": "string"
+          },
+          "type": {
+            "const": "public-key",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rawId",
+          "type"
+        ],
+        "type": "object"
+      },
+      "PasskeyRequestOptions": {
+        "additionalProperties": true,
+        "description": "``PublicKeyCredentialRequestOptionsJSON`` for ``navigator.credentials.get``.",
+        "properties": {
+          "challenge": {
+            "title": "Challenge",
+            "type": "string"
+          },
+          "rpId": {
+            "title": "Rpid",
+            "type": "string"
+          },
+          "userVerification": {
+            "const": "required",
+            "title": "Userverification",
+            "type": "string"
+          }
+        },
+        "required": [
+          "challenge",
+          "rpId",
+          "userVerification"
+        ],
+        "type": "object"
+      },
+      "PasskeySignInRequest": {
+        "properties": {
+          "credential": {
+            "$ref": "#/components/schemas/PasskeyCredential"
+          }
+        },
+        "required": [
+          "credential"
+        ],
+        "type": "object"
+      },
+      "PasskeyStep": {
+        "additionalProperties": false,
+        "properties": {
+          "signed_in": {
+            "const": false,
+            "title": "Signed In",
+            "type": "boolean"
+          },
+          "passkey": {
+            "$ref": "#/components/schemas/PasskeyRequestOptions"
+          }
+        },
+        "required": [
+          "signed_in",
+          "passkey"
+        ],
+        "type": "object"
+      },
       "PasswordChangeRequest": {
         "properties": {
           "current_password": {
@@ -22559,10 +22926,26 @@
             "const": true,
             "title": "Password Set",
             "type": "boolean"
+          },
+          "recovery_codes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the spend registered the account's first passkey: its recovery codes, shown once.",
+            "title": "Recovery Codes"
           }
         },
         "required": [
-          "password_set"
+          "password_set",
+          "recovery_codes"
         ],
         "type": "object"
       },
@@ -22577,6 +22960,31 @@
             "description": "At least 15 characters; checked against the password policy.",
             "title": "New Password",
             "type": "string"
+          },
+          "passkey": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PasskeyCredential"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The answer to the setup passkey options; needed when the account has no passkey."
+          },
+          "passkey_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A name for the new passkey, up to 100 characters.",
+            "title": "Passkey Name"
           }
         },
         "required": [
@@ -28614,6 +29022,19 @@
         ],
         "type": "object"
       },
+      "RecoverySignInRequest": {
+        "properties": {
+          "code": {
+            "description": "One unused recovery code; spaces and hyphens are ignored.",
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
       "RequestOutcome": {
         "additionalProperties": false,
         "description": "The final outcome of a keyed request: ``closed`` (it never runs) or ``committed`` with its answer.",
@@ -29296,16 +29717,56 @@
             "title": "Created",
             "type": "boolean"
           },
-          "signed_in": {
-            "description": "Whether the answer sets a session cookie for the owner.",
-            "title": "Signed In",
-            "type": "boolean"
+          "setup_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The owner's one-time setup code, to register a passkey on the sign-in page; null when no account was created or the server has no sign-in.",
+            "title": "Setup Code"
           }
         },
         "required": [
           "state",
           "created",
-          "signed_in"
+          "setup_code"
+        ],
+        "type": "object"
+      },
+      "SetupPasskeyOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "passkey": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PasskeyCreationOptions"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Registration options, or null when the account has a passkey already."
+          }
+        },
+        "required": [
+          "passkey"
+        ],
+        "type": "object"
+      },
+      "SetupPasskeyRequest": {
+        "properties": {
+          "code": {
+            "description": "The one-time setup code.",
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
         ],
         "type": "object"
       },
@@ -29424,6 +29885,11 @@
           },
           "session": {
             "$ref": "#/components/schemas/SessionState"
+          },
+          "recovery_codes_left": {
+            "description": "After a recovery code: how many unused codes the account has left.",
+            "title": "Recovery Codes Left",
+            "type": "integer"
           }
         },
         "required": [

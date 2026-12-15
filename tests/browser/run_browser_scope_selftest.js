@@ -1155,23 +1155,90 @@ async function testSignIn() {
     record('a spent or wrong code has a fixed message', sm({ ok: false, error: 'setup_code_invalid' }).startsWith('This code does not work.'));
     record('a refused password names the policy rule', sm({ ok: false, error: 'password_refused', reason: 'password_too_short' }) === 'Use at least 15 characters.');
     record('an unknown policy reason never echoes it', sm({ ok: false, error: 'password_refused', reason: '<b>x</b>' }).startsWith('This password cannot contain'));
-    record('an unknown code refusal never echoes it', sm({ ok: false, error: '<b>x</b>' }) === 'PRKS could not set the password. Try again.');
-    const setupSent = [];
-    const setupFetch = (status, body) => (url, init) => {
-        setupSent.push({ url, body: JSON.parse(init.body), credentials: init.credentials });
-        return Promise.resolve(json(body, status));
+    record('an unknown code refusal never echoes it', sm({ ok: false, error: '<b>x</b>' }) === 'PRKS could not finish the setup. Try again.');
+    record('a cancelled passkey keeps the code', sm({ ok: false, error: 'passkey_cancelled' }).includes('the code still works'));
+    record('a refused new passkey keeps the code', sm({ ok: false, error: 'passkey_refused' }).includes('the code still works'));
+    record('no passkey support has its message', sm({ ok: false, error: 'passkey_unsupported' }).includes('host name'));
+    record('a missing passkey says how to get one', m({ ok: false, error: 'passkey_setup_required', status: 403 }).includes('Set up with a code'));
+    record('a refused passkey starts again', m({ ok: false, error: 'passkey_refused', status: 401 }) === 'That passkey did not work. Sign in again.');
+    record('an expired sign-in starts again', m({ ok: false, error: 'sign_in_expired', status: 401 }) === 'The sign-in took too long. Sign in again.');
+
+    const passkeyStep = await scopeApi.createPrksBrowserScope({ indexedDB: createFakeIndexedDBFactory(),
+        fetchImpl: loginFetch(json({ signed_in: false, passkey: { challenge: 'AAAA', rpId: 'localhost' } }, 200)) }).signIn('a', 'b');
+    record('a right password asks for the passkey step', passkeyStep.ok === false && passkeyStep.step === 'passkey'
+        && passkeyStep.options.rpId === 'localhost');
+
+    const routes = (answers) => {
+        const calls = [];
+        const fetchImpl = (url, init) => {
+            calls.push({ url, body: JSON.parse(init.body), credentials: init.credentials });
+            const [status, body] = answers[url];
+            return Promise.resolve(json(body, status));
+        };
+        return { calls, fetchImpl };
     };
-    const set = await signInApi.prksSetPasswordWithCode(setupFetch(200, { password_set: true }), ' CODE ', 'a new long passphrase');
-    record('a spent code answers ok', set.ok === true);
-    record('the code is trimmed and sent with the new password to /api/account/setup',
-        setupSent[0].url === '/api/account/setup' && setupSent[0].body.code === 'CODE'
-        && setupSent[0].body.new_password === 'a new long passphrase' && setupSent[0].credentials === 'same-origin');
-    const refused = await signInApi.prksSetPasswordWithCode(
-        setupFetch(400, { error: 'password_refused', reason: 'password_common' }), 'CODE', 'password');
+    const buffer = (text) => new TextEncoder().encode(text).buffer;
+    const fakeWindow = (credentials) => ({ PublicKeyCredential: function () {}, isSecureContext: true, navigator: { credentials } });
+    const created = [];
+    const creator = fakeWindow({
+        create: (opts) => { created.push(opts); return Promise.resolve({ id: 'cred', rawId: buffer('cred'), type: 'public-key',
+            response: { clientDataJSON: buffer('{}'), attestationObject: buffer('att'), getTransports: () => ['internal'] } }); },
+    });
+    const creation = { challenge: 'AQID', rp: { id: 'localhost', name: 'PRKS' }, user: { id: 'VS0x', name: 'alice', displayName: 'alice' },
+        excludeCredentials: [{ type: 'public-key', id: 'BAU' }] };
+    const first = routes({ '/api/account/setup/passkey': [200, { passkey: creation }],
+        '/api/account/setup': [200, { password_set: true, recovery_codes: ['AAAA-BBBB'] }] });
+    const set = await signInApi.prksSetPasswordWithCode(first.fetchImpl, ' CODE ', 'a new long passphrase', creator);
+    record('a first-passkey spend answers ok with the recovery codes', set.ok === true && set.recoveryCodes[0] === 'AAAA-BBBB');
+    record('the spend asks for options with the trimmed code, then sends the passkey',
+        first.calls.map((c) => c.url).join() === '/api/account/setup/passkey,/api/account/setup'
+        && first.calls[0].body.code === 'CODE' && first.calls[1].body.code === 'CODE'
+        && first.calls[1].body.new_password === 'a new long passphrase' && first.calls[1].credentials === 'same-origin'
+        && first.calls[1].body.passkey.rawId === 'Y3JlZA' && first.calls[1].body.passkey.response.attestationObject === 'YXR0');
+    const opts = created[0] && created[0].publicKey;
+    record('the browser gets the challenge, user id and excluded ids as bytes',
+        !!opts && new Uint8Array(opts.challenge).join() === '1,2,3' && new Uint8Array(opts.user.id).join() === '85,45,49'
+        && new Uint8Array(opts.excludeCredentials[0].id).join() === '4,5');
+    const reset = routes({ '/api/account/setup/passkey': [200, { passkey: null }],
+        '/api/account/setup': [200, { password_set: true, recovery_codes: null }] });
+    const resetDone = await signInApi.prksSetPasswordWithCode(reset.fetchImpl, 'CODE', 'a new long passphrase', fakeWindow(null));
+    record('an account with a passkey resets only the password', resetDone.ok === true && resetDone.recoveryCodes === null
+        && !('passkey' in reset.calls[1].body));
+    const refusedRoutes = routes({ '/api/account/setup/passkey': [200, { passkey: null }],
+        '/api/account/setup': [400, { error: 'password_refused', reason: 'password_common' }] });
+    const refused = await signInApi.prksSetPasswordWithCode(refusedRoutes.fetchImpl, 'CODE', 'password', creator);
     record('a policy refusal carries its reason', refused.ok === false && refused.error === 'password_refused'
         && refused.reason === 'password_common');
-    const lost = await signInApi.prksSetPasswordWithCode(() => Promise.reject(new TypeError('down')), 'CODE', 'x');
+    const badCode = routes({ '/api/account/setup/passkey': [403, { error: 'setup_code_invalid' }] });
+    const invalid = await signInApi.prksSetPasswordWithCode(badCode.fetchImpl, 'CODE', 'x', creator);
+    record('a wrong code stops before any passkey', invalid.error === 'setup_code_invalid' && badCode.calls.length === 1);
+    for (const [name, expected] of [['NotAllowedError', 'passkey_cancelled'], ['SecurityError', 'passkey_unsupported']]) {
+        const failing = routes({ '/api/account/setup/passkey': [200, { passkey: creation }] });
+        const win = fakeWindow({ create: () => Promise.reject(Object.assign(new Error('x'), { name })) });
+        const result = await signInApi.prksSetPasswordWithCode(failing.fetchImpl, 'CODE', 'x', win);
+        record('a ' + name + ' spends nothing (' + expected + ')', result.error === expected && failing.calls.length === 1);
+    }
+    const noApi = routes({ '/api/account/setup/passkey': [200, { passkey: creation }] });
+    const unsupported = await signInApi.prksSetPasswordWithCode(noApi.fetchImpl, 'CODE', 'x', { navigator: {} });
+    record('a browser without passkeys spends nothing', unsupported.error === 'passkey_unsupported' && noApi.calls.length === 1);
+    const lost = await signInApi.prksSetPasswordWithCode(() => Promise.reject(new TypeError('down')), 'CODE', 'x', creator);
     record('a code request the server never answers is unreachable', lost.error === 'unreachable');
+
+    const asked = [];
+    const getter = fakeWindow({ get: (o) => { asked.push(o); return Promise.resolve({ id: 'cred', rawId: buffer('cred'), type: 'public-key',
+        response: { clientDataJSON: buffer('{}'), authenticatorData: buffer('ad'), signature: buffer('sig'), userHandle: null } }); } });
+    const finish = routes({ '/api/login/passkey': [200, { signed_in: true }], '/api/login/recovery': [200, { signed_in: true }] });
+    const byPasskey = await signInApi.prksFinishSignIn(finish.fetchImpl, getter,
+        { challenge: 'AQID', rpId: 'localhost', allowCredentials: [{ type: 'public-key', id: 'BAU' }], userVerification: 'required' });
+    record('a passkey answer goes to /api/login/passkey', byPasskey.ok === true && finish.calls[0].url === '/api/login/passkey'
+        && finish.calls[0].body.credential.response.signature === 'c2ln' && finish.calls[0].body.credential.response.userHandle === null);
+    record('the browser gets the request challenge and allowed ids as bytes', new Uint8Array(asked[0].publicKey.challenge).join() === '1,2,3'
+        && new Uint8Array(asked[0].publicKey.allowCredentials[0].id).join() === '4,5' && asked[0].publicKey.userVerification === 'required');
+    await signInApi.prksFinishSignIn(finish.fetchImpl, getter, null, ' abcd ');
+    record('a recovery code goes to /api/login/recovery', finish.calls[1].url === '/api/login/recovery' && finish.calls[1].body.code === ' abcd ');
+    const cancelled = await signInApi.prksFinishSignIn(finish.fetchImpl,
+        fakeWindow({ get: () => Promise.reject(Object.assign(new Error('x'), { name: 'NotAllowedError' })) }), { challenge: 'AQID' });
+    record('a cancelled passkey sends nothing', cancelled.local === true && cancelled.error === 'passkey_cancelled' && finish.calls.length === 2);
 
     const fakeScope = (needs) => ({ resolve: () => Promise.resolve(null), needsSignIn: () => needs });
     record('startSignIn without a scope shows nothing', (await signInApi.prksStartSignIn(null, {}, () => {})) === false);

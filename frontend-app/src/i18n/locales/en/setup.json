@@ -11,6 +11,7 @@
   "openedTitle": "PRKS is set up",
   "stuckTitle": "PRKS is set up, but has not opened yet",
   "opening": "Opening your Library…",
+  "codeNotHandedOff": "Write down this one-time code. Then select “Set up with a code” on the sign-in page, enter it and add your passkey:",
   "stuckBody": "PRKS did not start serving the Library. Check the server’s log, then open PRKS again.",
   "open": "Open PRKS",
   "step": "Step {{step}} of {{total}}",

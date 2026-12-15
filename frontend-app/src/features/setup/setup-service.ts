@@ -33,7 +33,12 @@ export interface SetupInput {
 }
 
 export type SetupResult =
-  | { ok: true; created: boolean; signedIn: boolean }
+  | {
+      ok: true
+      created: boolean
+      /** The owner's one-time code that adds the first passkey, or `null` for a loopback owner. */
+      setupCode: string | null
+    }
   | {
       ok: false
       /** The server's stable code, or `unreachable` when no answer came. */
@@ -51,6 +56,19 @@ export const SETUP_STORAGE_PATH = '/api/setup/storage'
 export const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43,128}$/
 
 export const DEFAULT_LIBRARY_NAME = 'Library'
+
+/** The sign-in page reads and removes this `sessionStorage` key (frontend/js/sign-in.js). */
+export const SETUP_CODE_HANDOFF_KEY = 'prks-setup-code'
+
+/** Hands the setup code to the sign-in page. Returns false when the browser refuses storage. */
+export function handOffSetupCode(code: string, storage: () => Storage = () => window.sessionStorage): boolean {
+  try {
+    storage().setItem(SETUP_CODE_HANDOFF_KEY, code)
+    return true
+  } catch {
+    return false
+  }
+}
 
 type Fetch = typeof fetch
 
@@ -111,7 +129,7 @@ export async function submitSetup(input: SetupInput, fetchImpl: Fetch = fetch): 
     body = {}
   }
   if (response.ok) {
-    return { ok: true, created: body.created === true, signedIn: body.signed_in === true }
+    return { ok: true, created: body.created === true, setupCode: text(body.setup_code) ?? null }
   }
   const retry = Number.parseInt(response.headers.get('Retry-After') ?? '', 10)
   return {

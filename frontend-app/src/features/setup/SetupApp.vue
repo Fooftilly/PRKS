@@ -30,6 +30,7 @@ import {
   DEFAULT_LIBRARY_NAME,
   TOKEN_PATTERN,
   chooseFolder,
+  handOffSetupCode,
   readSetupState,
   submitSetup,
   waitForApplication,
@@ -38,7 +39,7 @@ import {
   type SetupStorage,
 } from './setup-service'
 
-type Step = 'loading' | 'unreachable' | 'token' | 'account' | 'review' | 'opening' | 'stuck' | 'restart'
+type Step = 'loading' | 'unreachable' | 'token' | 'account' | 'review' | 'opening' | 'opened' | 'stuck' | 'restart'
 
 const props = withDefaults(
   defineProps<{
@@ -70,6 +71,7 @@ const libraryError = ref('')
 const displayNameError = ref('')
 const finishError = ref('')
 const busy = ref(false)
+const unsentCode = ref('')
 const resumed = ref(false)
 const storage = ref<SetupStorage>('fixed')
 const folder = ref('')
@@ -95,6 +97,10 @@ async function go(next: Step): Promise<void> {
 async function opening(): Promise<void> {
   await go('opening')
   if (await props.wait()) {
+    if (unsentCode.value) {
+      await go('opened')
+      return
+    }
     props.openApplication()
     return
   }
@@ -261,6 +267,7 @@ async function finish(): Promise<void> {
       password.value = ''
       passwordAgain.value = ''
       token.value = ''
+      if (result.setupCode !== null && !handOffSetupCode(result.setupCode)) unsentCode.value = result.setupCode
       await opening()
       return
     }
@@ -320,17 +327,21 @@ defineExpose({ step })
       </div>
     </template>
 
-    <template v-else-if="step === 'opening' || step === 'stuck'">
+    <template v-else-if="step === 'opening' || step === 'opened' || step === 'stuck'">
       <h1 id="prks-setup-heading" ref="heading" class="prks-setup__title" tabindex="-1">
-        {{ step === 'opening' ? t('setup.openedTitle') : t('setup.stuckTitle') }}
+        {{ step === 'stuck' ? t('setup.stuckTitle') : t('setup.openedTitle') }}
       </h1>
+      <PrksInlineMessage v-if="unsentCode" tone="warning" status>
+        {{ t('setup.codeNotHandedOff') }}
+        <code class="prks-mono" data-testid="setup-code">{{ unsentCode }}</code>
+      </PrksInlineMessage>
       <PrksState
         v-if="step === 'opening'"
         kind="loading"
         :message="t('setup.opening')"
       />
       <template v-else>
-        <PrksInlineMessage tone="warning" status>
+        <PrksInlineMessage v-if="step === 'stuck'" tone="warning" status>
           {{ t('setup.stuckBody') }}
         </PrksInlineMessage>
         <div class="prks-form-actions">

@@ -23,7 +23,7 @@ function json(status: number, body: unknown, headers: Record<string, string> = {
 beforeEach(() => {
   state = 'unconfigured'
   storage = 'fixed'
-  answer = { status: 200, body: { state: 'ready', created: true, signed_in: true } }
+  answer = { status: 200, body: { state: 'ready', created: true, setup_code: 'CODE-FOR-ALICE' } }
   folderAnswer = { status: 200, body: { folder: '/srv/library', created: true, restart_required: true } }
   posts = []
   folderPosts = []
@@ -45,6 +45,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  window.sessionStorage.clear()
 })
 
 async function mounted(
@@ -89,6 +91,35 @@ describe('SetupApp', () => {
       { token: TOKEN, login: 'alice', display_name: '', password: 'correct horse battery', library_name: 'Library' },
     ])
     expect(opened.count).toBe(1)
+    expect(window.sessionStorage.getItem('prks-setup-code')).toBe('CODE-FOR-ALICE')
+    expect(wrapper.text()).not.toContain('CODE-FOR-ALICE')
+    wrapper.unmount()
+  })
+
+  it('shows the setup code and waits when the browser refuses to hand it over', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('refused', 'SecurityError')
+    })
+    const { wrapper, opened } = await mounted()
+    await fillToReview(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(opened.count).toBe(0)
+    expect(wrapper.get('[data-testid="setup-code"]').text()).toBe('CODE-FOR-ALICE')
+    expect(wrapper.text()).toContain('Set up with a code')
+    await wrapper.get('button').trigger('click')
+    expect(opened.count).toBe(1)
+    wrapper.unmount()
+  })
+
+  it('hands over no code for a loopback owner', async () => {
+    answer = { status: 200, body: { state: 'ready', created: true, setup_code: null } }
+    const { wrapper, opened } = await mounted()
+    await fillToReview(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(opened.count).toBe(1)
+    expect(window.sessionStorage.getItem('prks-setup-code')).toBeNull()
     wrapper.unmount()
   })
 
