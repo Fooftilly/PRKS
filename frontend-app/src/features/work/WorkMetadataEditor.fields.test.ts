@@ -12,6 +12,21 @@ function group(fields: readonly string[], disabled: string): WorkMetadataGroupCh
 }
 
 describe('WorkMetadataEditor field inputs', () => {
+  it('keeps publication inputs mounted and reveals a field error', async () => {
+    const chrome: WorkMetadataChrome = { groups: {}, fieldError: null }
+    const wrapper = mount(WorkMetadataEditor, {
+      props: { workId: 'W-1', sourceKind: 'pdf', draft: blankWorkMetaDraft(), chrome },
+    })
+    const details = wrapper.get('details.work-publication')
+    const journal = details.get('#meta-journal').element
+    expect(details.attributes('open')).toBeUndefined()
+    await wrapper.setProps({ chrome: { ...chrome, fieldError: { field: 'journal', message: 'Check the journal' } } })
+    expect(details.attributes('open')).toBeDefined()
+    expect(details.get('[role=alert]').text()).toBe('Check the journal')
+    expect(details.get('#meta-journal').element).toBe(journal)
+    wrapper.unmount()
+  })
+
   it('disables only the input of the field the editor holds off', () => {
     const groups = {
       identity: workMetaGroupFields('identity', 'pdf'),
