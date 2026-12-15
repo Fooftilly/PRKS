@@ -93,12 +93,13 @@ const heading = ref<HTMLElement | null>(null)
 
 const stepNumber = computed(() => (step.value === 'token' ? 1 : step.value === 'account' ? 2 : 3))
 const shownDisplayName = computed(() => displayName.value.trim() || login.value.trim())
-const resetCommand = computed(() => resetPasskeys(''))
+const resetCommand = computed(
+  () => `python prks_app.py admin reset-passkeys --root ${DATA_ROOT} -- ${shellArgument(login.value.trim())}`,
+)
 // A testing instance refuses an admin command without --testing (testing_mismatch).
-const testingResetCommand = computed(() => resetPasskeys(' --testing'))
-function resetPasskeys(mode: string): string {
-  return `python prks_app.py admin reset-passkeys --root ${DATA_ROOT}${mode} -- ${shellArgument(login.value.trim())}`
-}
+const testingResetCommand = computed(
+  () => `python prks_app.py admin reset-passkeys --root ${DATA_ROOT} --testing -- ${shellArgument(login.value.trim())}`,
+)
 const shownLibraryName = computed(() => libraryName.value.trim() || DEFAULT_LIBRARY_NAME)
 
 async function focusHeading(): Promise<void> {
