@@ -251,6 +251,12 @@ function runLayoutModeMatrix() {
     };
 
     sandbox.prksReapplyWorkNotesSplitLayout(ctxL);
+    assertEq('default notes width follows the pane', wsL._vars['--work-notes-width'], '304px');
+    assertEq('wide sidecar has a readable minimum', sandbox.prksClampWorkNotesSideWidth(wsL, wsL._handle, 160), 256);
+    assertEq('phone sidecar can still be resized', sandbox.prksClampWorkNotesSideWidth(makeWorkspace('W-narrow', { clientWidth: 370 }), wsL._handle, 160), 160);
+    assertEq('saved width wins over the default', sandbox.prksWorkNotesPreferredWidth(wsL, '360'), 360);
+    assertEq('large default leaves room for the PDF', sandbox.prksWorkNotesPreferredWidth({ clientWidth: 1600 }, null), 420);
+    assertEq('drag limit matches the largest restorable width', sandbox.prksClampWorkNotesSideWidth(wsL, wsL._handle, 700), 600);
     assert('stacked wide uses side sidecar', wsL._classes.has('work-workspace--side'));
     assert('stacked wide does not use drawer', !wsL._classes.has('work-workspace--notes-drawer'));
 

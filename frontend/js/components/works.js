@@ -2115,7 +2115,7 @@ function prksWorkNotesEditor(ctx) {
 function prksSyncWorkNotesSplitAria(ws, handle, side) {
     if (!ws || !handle) return;
     const vertical = side != null ? side : ws.classList.contains('work-workspace--side');
-    const min = 160;
+    const min = vertical ? prksClampWorkNotesSideWidth(ws, handle, 0) : 160;
     const max = vertical
         ? prksClampWorkNotesSideWidth(ws, handle, Number.MAX_SAFE_INTEGER)
         : prksClampWorkNotesHeight(ws, handle, Number.MAX_SAFE_INTEGER);
@@ -2159,12 +2159,7 @@ function prksReapplyWorkNotesSplitLayout(ctx) {
 
     if (prksWorkNotesMobileSideActive(ctx)) {
         const storageKeyW = 'prks.workNotesSideWidth.' + workId;
-        const savedW = localStorage.getItem(storageKeyW);
-        let initialW = 280;
-        if (savedW) {
-            const n = parseInt(savedW, 10);
-            if (!Number.isNaN(n) && n >= 160 && n <= 600) initialW = n;
-        }
+        const initialW = prksWorkNotesPreferredWidth(ws, localStorage.getItem(storageKeyW));
         const clampW = prksClampWorkNotesSideWidth(ws, handle, initialW);
         ws.style.setProperty('--work-notes-width', clampW + 'px');
     } else {
@@ -2207,12 +2202,20 @@ function prksClampWorkNotesHeight(ws, handle, px) {
     return Math.max(minNotes, Math.min(maxH, px));
 }
 
+// Use the workspace, not the browser width. An explicit narrow sidecar
+// still needs space for the document, including on phones.
+function prksWorkNotesPreferredWidth(ws, saved) {
+    const width = parseInt(saved, 10);
+    if (Number.isFinite(width) && width >= 160 && width <= 600) return width;
+    return Math.max(280, Math.min(420, Math.round(ws.clientWidth * 0.38)));
+}
+
 function prksClampWorkNotesSideWidth(ws, handle, px) {
     const rect = ws.getBoundingClientRect();
     const handleW = handle.offsetWidth || 16;
     const minPdf = 120;
-    const minNotes = 160;
-    const maxW = Math.max(minNotes, rect.width - minPdf - handleW);
+    const maxW = Math.max(160, Math.min(600, rect.width - minPdf - handleW));
+    const minNotes = Math.min(256, Math.max(160, Math.floor(rect.width * 0.4)));
     return Math.max(minNotes, Math.min(maxW, px));
 }
 
@@ -2231,12 +2234,7 @@ function setupWorkNotesSplitResize(ctx, workId) {
         const n = parseInt(savedH, 10);
         if (!Number.isNaN(n) && n >= 160 && n <= 900) initialH = n;
     }
-    const savedW = localStorage.getItem(storageKeyW);
-    let initialW = 280;
-    if (savedW) {
-        const n = parseInt(savedW, 10);
-        if (!Number.isNaN(n) && n >= 160 && n <= 600) initialW = n;
-    }
+    const initialW = prksWorkNotesPreferredWidth(ws, localStorage.getItem(storageKeyW));
 
     if (prksWorkNotesMobileSideActive(ctx)) {
         ws.style.setProperty('--work-notes-width', prksClampWorkNotesSideWidth(ws, handle, initialW) + 'px');
