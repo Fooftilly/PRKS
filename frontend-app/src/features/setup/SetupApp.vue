@@ -54,6 +54,12 @@ const props = withDefaults(
 )
 
 const DATA_ROOT = 'DATA_ROOT'
+
+/** `text` as one POSIX shell argument. */
+function shellArgument(text: string): string {
+  return /^[\w.@+-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`
+}
+
 const TOKEN_COMMAND = `python prks_app.py admin bootstrap issue-token --root ${DATA_ROOT}`
 
 const step = ref<Step>('loading')
@@ -84,7 +90,7 @@ const heading = ref<HTMLElement | null>(null)
 const stepNumber = computed(() => (step.value === 'token' ? 1 : step.value === 'account' ? 2 : 3))
 const shownDisplayName = computed(() => displayName.value.trim() || login.value.trim())
 const resetCommand = computed(
-  () => `python prks_app.py admin reset-passkeys ${login.value.trim()} --root ${DATA_ROOT}`,
+  () => `python prks_app.py admin reset-passkeys ${shellArgument(login.value.trim())} --root ${DATA_ROOT}`,
 )
 const shownLibraryName = computed(() => libraryName.value.trim() || DEFAULT_LIBRARY_NAME)
 

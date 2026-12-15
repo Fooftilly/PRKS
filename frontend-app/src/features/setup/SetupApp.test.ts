@@ -61,11 +61,11 @@ async function mounted(
   return { wrapper, opened }
 }
 
-async function fillToReview(wrapper: VueWrapper): Promise<void> {
+async function fillToReview(wrapper: VueWrapper, login = 'alice'): Promise<void> {
   await wrapper.get('#prks-setup-token').setValue(`  ${TOKEN} `)
   await wrapper.get('form').trigger('submit')
   await flushPromises()
-  await wrapper.get('#prks-setup-login').setValue('alice')
+  await wrapper.get('#prks-setup-login').setValue(login)
   await wrapper.get('#prks-setup-password').setValue('correct horse battery')
   await wrapper.get('#prks-setup-password-again').setValue('correct horse battery')
   await wrapper.get('form').trigger('submit')
@@ -129,13 +129,14 @@ describe('SetupApp', () => {
       body: { state: 'ready', created: true, setup_code: null, setup_code_unavailable: true },
     }
     const { wrapper, opened } = await mounted()
-    await fillToReview(wrapper)
+    await fillToReview(wrapper, "Alice O'Neil")
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(opened.count).toBe(0)
     expect(window.sessionStorage.getItem('prks-setup-code')).toBeNull()
+    // One shell argument, whatever the login holds.
     expect(wrapper.get('[data-testid="setup-reset-command"]').text()).toBe(
-      'python prks_app.py admin reset-passkeys alice --root DATA_ROOT',
+      "python prks_app.py admin reset-passkeys 'Alice O'\\''Neil' --root DATA_ROOT",
     )
     expect(wrapper.get('[data-testid="setup-code-unavailable"]').text()).toContain('DATA_ROOT is PRKS')
     await wrapper.get('button').trigger('click')
