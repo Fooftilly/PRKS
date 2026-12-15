@@ -226,6 +226,58 @@ vm.runInNewContext(
     sandbox
 );
 
+function testNotesToolbarNavigation() {
+    const keys = {};
+    let preview = false;
+    let onClassChange;
+    sandbox.MutationObserver = class {
+        constructor(callback) { onClassChange = callback; }
+        observe() {}
+    };
+    const buttons = Array.from({ length: 14 }, (_, i) => ({
+        disabled: i === 1,
+        classList: { contains: name => name === 'no-disable' && [10, 11, 12].includes(i) },
+        tabIndex: -1,
+        offsetLeft: (i % 7) * 36,
+        getClientRects: () => [{}],
+        focus() { active = this; },
+    }));
+    let active = buttons[0];
+    sandbox.prksBindNotesToolbar({
+        classList: { contains: name => name === 'disabled-for-preview' && preview },
+        querySelectorAll: () => buttons,
+        setAttribute() {},
+        addEventListener(name, fn) { keys[name] = fn; },
+    });
+    function press(key) {
+        keys.keydown({ key, target: active, preventDefault() {}, stopPropagation() {} });
+    }
+    assertEq('notes toolbar has one entry point', buttons.filter(b => b.tabIndex === 0).length, 1);
+    press('ArrowRight');
+    assert('arrow skips locked commands', active === buttons[2]);
+    press('ArrowDown');
+    assert('second row keeps the column', active === buttons[9]);
+    press('Home');
+    assert('Home returns to the first tool', active === buttons[0]);
+    press('ArrowLeft');
+    assert('left wraps to Help', active === buttons[13]);
+    assertEq('only the current tool is tabbable', buttons.filter(b => b.tabIndex === 0).length, 1);
+    preview = true;
+    onClassChange();
+    assert('preview moves the tab stop to an available tool', buttons[10].tabIndex === 0 && buttons[13].tabIndex === -1);
+    assert('preview prevents insertion', buttons[8].inert && buttons[9].inert);
+    buttons[10].focus();
+    press('ArrowLeft');
+    assert('preview skips the insertion tools', active === buttons[12]);
+    preview = false;
+    onClassChange();
+    press('Home');
+    press('ArrowRight');
+    assert('closing preview restores insert tools and respects locks', !buttons[9].inert && active === buttons[2]);
+    delete sandbox.MutationObserver;
+}
+testNotesToolbarNavigation();
+
 sandbox.prksReapplyWorkNotesSplitLayout(ctxA);
 assert('A workspace side width set', !!wsA._vars['--work-notes-width']);
 assert('B workspace untouched', !wsB._vars['--work-notes-width'] && !wsB._vars['--work-notes-height']);
