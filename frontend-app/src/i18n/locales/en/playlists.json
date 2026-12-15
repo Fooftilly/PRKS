@@ -3,7 +3,7 @@
     "unavailable": "Playlists not available offline",
     "title": "Playlists",
     "new": "New playlist",
-    "search": "Search playlists",
+    "search": "Search titles or descriptions",
     "noMatch": "No playlists match your search.",
     "empty": "No playlists yet.",
     "itemCount_one": "{{count}} item",
