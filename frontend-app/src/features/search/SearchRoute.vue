@@ -36,7 +36,7 @@ const publisher = ref('')
 
 const criteria = computed(() => {
   const applied = request.value
-  if (applied.tag || applied.any) return []
+  if (applied.tag || applied.any || (!applied.author && !applied.publisher)) return []
   return ([
     { field: 'q', icon: 'fileText', label: t('search.keywordsLabel') },
     { field: 'author', icon: 'user', label: t('search.author') },
