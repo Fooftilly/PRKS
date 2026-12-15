@@ -734,11 +734,12 @@ body {
 }
 
 .prks-workspace-tabs-shell {
+    --tab-height: var(--control-height-lg);
     display: flex;
     align-items: stretch;
-    height: var(--control-height-lg);
-    min-height: var(--control-height-lg);
-    max-height: var(--control-height-lg);
+    height: var(--tab-height);
+    min-height: var(--tab-height);
+    max-height: var(--tab-height);
     margin: 0 calc(-1 * var(--space-md)) var(--space-md);
     border-bottom: 1px solid var(--border);
     background: var(--surface);
@@ -754,9 +755,9 @@ body {
     overflow-x: auto;
     overflow-y: hidden;
     flex-wrap: nowrap;
-    height: var(--control-height-lg);
-    min-height: var(--control-height-lg);
-    max-height: var(--control-height-lg);
+    height: var(--tab-height);
+    min-height: var(--tab-height);
+    max-height: var(--tab-height);
     background: var(--surface);
     overscroll-behavior-x: contain;
     scrollbar-width: thin;
@@ -819,9 +820,9 @@ body {
     width: auto;
     max-width: 14rem;
     min-width: 7.5rem;
-    height: var(--control-height-lg);
-    min-height: var(--control-height-lg);
-    max-height: var(--control-height-lg);
+    height: var(--tab-height);
+    min-height: var(--tab-height);
+    max-height: var(--tab-height);
     border: none;
     border-right: 1px solid var(--border);
     background: var(--surface);
@@ -1107,6 +1108,56 @@ body {
     .prks-workspace-tabs-shell #prks-workspace-tile-layout {
         padding: 0;
         width: var(--control-height-md);
+    }
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .prks-workspace-tabs-shell {
+        --tab-height: 44px;
+    }
+
+    .prks-workspace-tab {
+        max-width: min(14rem, 100%);
+    }
+
+    .prks-workspace-tab__close,
+    .prks-workspace-tab__split {
+        width: var(--tab-height);
+    }
+
+    .prks-workspace-tabs-shell > button.prks-icon-btn,
+    .prks-workspace-tabs-shell > #prks-workspace-tile-layout {
+        flex-shrink: 0;
+        min-width: var(--tab-height);
+        min-height: var(--tab-height);
+    }
+
+    .prks-workspace-tabs-shell :is(#prks-workspace-new-tab, #prks-workspace-tab-overflow, #prks-workspace-tile-layout) {
+        margin: 0;
+    }
+
+    .prks-workspace-overview__row,
+    .prks-workspace-overview [data-prks-tab-filter],
+    .prks-workspace-overview [data-prks-overview-close] {
+        min-height: 44px;
+    }
+
+    .prks-workspace-overview [data-prks-overview-close] {
+        min-width: 44px;
+    }
+}
+
+@media (max-width: 380px) {
+    .prks-workspace-tabs-shell :is(#prks-workspaces-btn, #prks-workspace-tab-overflow, #prks-workspace-new-tab) {
+        min-width: 36px;
+    }
+
+    .prks-workspace-tab__activate {
+        padding-inline: var(--space-sm);
+    }
+
+    .prks-workspace-tab__icon {
+        display: none;
     }
 }
 
@@ -2073,6 +2124,11 @@ body.prks-workspace-dragging * {
     gap: var(--space-sm);
 }
 
+.prks-workspace-overview__section[hidden],
+.prks-workspace-overview__row[hidden] {
+    display: none;
+}
+
 .prks-workspace-overview__section {
     display: flex;
     flex-direction: column;
@@ -2134,9 +2190,7 @@ body.prks-workspace-dragging * {
 .prks-workspace-overview__title {
     font-size: var(--text-sm);
     font-weight: var(--weight-medium);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
 }
 
 .prks-workspace-overview__route {

@@ -10154,6 +10154,40 @@ class WorkspaceTilingTests(_BrowserE2E):
         self.assertTrue(parked.count() >= 1)
         page.keyboard.press("Escape")
 
+    def test_workspace_overview_find_tab_on_phone(self):
+        _, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 320, "height": 720})
+        for route in ("projects", "people", "playlists", "tags"):
+            page.evaluate(
+                """route => window.prksNavigate('#/' + route, { target: 'new-tab', activate: true })""",
+                arg=route,
+            )
+            page.wait_for_function("route => location.hash === '#/' + route", arg=route)
+
+        opener = page.locator("#prks-workspace-overview-btn")
+        for button in (
+            opener,
+            page.locator("#prks-workspace-tile-layout"),
+            page.locator(".is-main .prks-workspace-tab__close"),
+        ):
+            box = button.bounding_box()
+            self.assertIsNotNone(box)
+            self.assertGreaterEqual(min(box["width"], box["height"]), 44)
+        opener.click()
+        search = page.locator("[data-prks-tab-filter]")
+        search.fill("missing tab")
+        self.assertTrue(page.locator("[data-prks-tab-empty]").is_visible())
+        self.assertEqual(page.locator("[data-prks-overview-tab]:visible").count(), 0)
+        search.press("Escape")
+        self.assertTrue(opener.evaluate("button => button === document.activeElement"))
+        opener.click()
+        self.assertEqual(search.input_value(), "")
+        search.fill("  PrOjEcTs ")
+        self.assertEqual(page.locator("[data-prks-overview-tab]:visible").count(), 1)
+        search.press("Enter")
+        page.wait_for_function("() => location.hash === '#/projects'")
+        self.assertEqual(opener.get_attribute("aria-expanded"), "false")
+
     def test_workspace_overview_narrow_fallback_main_only(self):
         server, page, _collector = self._start_app()
         page.set_viewport_size({"width": 1600, "height": 900})
