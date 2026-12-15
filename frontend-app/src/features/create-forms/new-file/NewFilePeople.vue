@@ -117,7 +117,11 @@ function pick(row: PersonOption): void {
   setFieldValue('upload-person-id', String(row.person.id))
   // Choosing a person IS adding them: no separate Link step.
   refreshPicker(null)
-  addPicked()
+  if (addPicked()) {
+    // A keyboard selection may come from a result. Return to the cleared
+    // input before hiding the old results, ready for the next contributor.
+    document.getElementById('upload-person-search')?.focus({ preventScroll: true })
+  }
   combobox.hide()
 }
 
