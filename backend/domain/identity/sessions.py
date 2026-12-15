@@ -41,6 +41,9 @@ LONGEST_MAX_HOURS = 24
 # sliding expiry costs at most one write per session per minute.
 RENEW_AFTER = timedelta(seconds=60)
 
+# How long a proof of a passkey or recovery code admits the routes that need a step-up.
+STEP_UP_WINDOW = timedelta(minutes=5)
+
 
 class SessionConfigError(ValueError):
     """A session lifetime setting is not usable; the process does not start."""
@@ -109,6 +112,8 @@ class ValidSession:
     user_id: str
     library_id: str
     expires_at: datetime
+    # A passkey or recovery code was proved within STEP_UP_WINDOW of the lookup.
+    stepped_up: bool = False
 
 
 def create_session(
@@ -117,14 +122,19 @@ def create_session(
     user_id: str,
     library_id: str,
     lifetime: SessionLifetime = DEFAULT_LIFETIME,
+    stepped_up: bool = False,
 ) -> NewSession:
-    """Insert a session for an existing membership, inside the caller's transaction."""
+    """Insert a session for an existing membership, inside the caller's transaction.
+
+    ``stepped_up`` when the caller just checked a passkey or recovery code.
+    """
     token = SessionToken.new()
     with enter_instance_scope(tx, InstanceScope.SESSION):
         row = tx.execute(
-            "INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at) "
-            "VALUES (%s, %s, %s, now() + make_interval(secs => %s)) RETURNING id, expires_at",
-            (token.digest, user_id, library_id, lifetime.idle.total_seconds()),
+            "INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at, stepped_up_at) "
+            "VALUES (%s, %s, %s, now() + make_interval(secs => %s), CASE WHEN %s THEN clock_timestamp() END) "
+            "RETURNING id, expires_at",
+            (token.digest, user_id, library_id, lifetime.idle.total_seconds(), stepped_up),
         ).fetchone()
     if row is None:  # pragma: no cover - INSERT … RETURNING always returns the row
         raise RuntimeError("session insert returned no row")
@@ -150,8 +160,9 @@ def limit_params(lifetime: SessionLifetime) -> dict[str, float]:
 # after a lock wait.
 _LOOKUP_SQL = f"""
 SELECT s.id, s.user_id, s.library_id, s.deadline AS expires_at,
-       s.last_used_at <= clock_timestamp() - %(renew_after)s OR s.expires_at > s.deadline AS renew
-  FROM (SELECT id, user_id, library_id, expires_at, last_used_at, {DEADLINE_SQL} AS deadline
+       s.last_used_at <= clock_timestamp() - %(renew_after)s OR s.expires_at > s.deadline AS renew,
+       coalesce(s.stepped_up_at > clock_timestamp() - %(step_up)s, false) AS stepped_up
+  FROM (SELECT id, user_id, library_id, expires_at, last_used_at, stepped_up_at, {DEADLINE_SQL} AS deadline
           FROM prks.sessions
          WHERE token_sha256 = %(digest)s AND revoked_at IS NULL AND expires_at > clock_timestamp()) AS s
   JOIN prks.users u ON u.id = s.user_id
@@ -210,7 +221,8 @@ def resolve_session(
     def _resolve(tx: Transaction) -> Optional[ValidSession]:
         row = tx.execute(
             _LOOKUP_SQL,
-            {"digest": token.digest, "renew_after": lifetime.renew_after, **limit_params(lifetime)},
+            {"digest": token.digest, "renew_after": lifetime.renew_after, "step_up": STEP_UP_WINDOW,
+             **limit_params(lifetime)},
         ).fetchone()
         if row is None or (library_id is not None and row["library_id"] != library_id):
             return None
@@ -239,7 +251,7 @@ def resolve_session(
             if renewed is None:  # pragma: no cover - the row is locked by this transaction
                 return None
             expires_at = renewed["expires_at"]
-        return ValidSession(row["id"], row["user_id"], row["library_id"], expires_at)
+        return ValidSession(row["id"], row["user_id"], row["library_id"], expires_at, row["stepped_up"])
 
     return db.command(run)
 

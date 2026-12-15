@@ -329,7 +329,7 @@ ROUTES = (
          415: error("Not sent as application/octet-stream (unsupported_media_type).", BackupRefusal)},
         request=body(BINARY, media_type="application/octet-stream"),
         params=(Param("Content-Length", "header", {"type": "integer", "minimum": 0}, required=True),))),
-    route("POST", "/api/backups/restore", restore, outcome=Outcome.UNPROTECTED, contract=Operation(
+    route("POST", "/api/backups/restore", restore, outcome=Outcome.UNPROTECTED, step_up=True, contract=Operation(
         "restoreBackup", "Restore a staged archive over the Library", _TAG,
         {200: ok(Restored, "Restored.",
                  headers={"PRKS-Library-Epoch": Header("The Library's new epoch.", EPOCH_SCHEMA, required=True)}),
@@ -338,7 +338,7 @@ ROUTES = (
          409: error("The restore failed and nothing changed (`reason`).", BackupRefusal),
          507: error("The archive could not be copied for the restore; nothing changed.", BackupRefusal)},
         request=body(RestoreRequest))),
-    route("GET", "/api/backups/download", download, contract=Operation(
+    route("GET", "/api/backups/download", download, step_up=True, contract=Operation(
         "downloadBackup", "Download a published backup archive", _TAG,
         {200: ok(BINARY, "The archive.", media_type="application/octet-stream",
                  headers={**_NO_STORE, "Content-Disposition": Header("attachment; filename=...")}),

@@ -11,12 +11,18 @@ served, so that the one OpenAPI document covers every ``/api/`` path.
 from __future__ import annotations
 
 from backend.api_contract.identity import (
+    AccountFactors,
+    AccountPasskey,
     AccountSessions,
+    AddPasskeyRequest,
     EndMemberSessionsRequest,
     EndSessionsRequest,
     LoginRequest,
     MemberSessions,
     MemberSessionsEnded,
+    NewPasskeyOptions,
+    PasskeyOptions,
+    PasskeyRemoved,
     PasswordChanged,
     PasswordChangeRequest,
     PasswordSet,
@@ -24,7 +30,9 @@ from backend.api_contract.identity import (
     PasswordRefusal,
     PasskeySignInRequest,
     PasskeyStep,
+    RecoveryCodes,
     RecoverySignInRequest,
+    RenamePasskeyRequest,
     SessionsEnded,
     SessionState,
     SetupDone,
@@ -35,6 +43,8 @@ from backend.api_contract.identity import (
     SetupState,
     SignedIn,
     SignedOut,
+    SteppedUp,
+    StepUpRequest,
     StorageChoiceRequest,
     StorageChosen,
 )
@@ -58,6 +68,16 @@ _ORIGIN = error("The Origin or Sec-Fetch-Site is not allowed (origin_not_allowed
 _UNAVAILABLE = error("The database is unavailable (unavailable).")
 _SIGN_IN_UNAVAILABLE = error("The database is unavailable (unavailable), or the server is still in "
                              "first-run setup (setup_pending).")
+
+
+_SIGNED_OUT = error("No live session (not_authenticated).")
+_NOT_MEMBER = error("The session's user is not a member of the Library.")
+_NOT_MEMBER_OR_ORIGIN = error("The session's user is not a member, or the Origin is not allowed "
+                              "(origin_not_allowed).")
+_STEP_UP_OR_ORIGIN = error("No step-up in the last five minutes (step_up_required: POST /api/account/step-up), "
+                           "the session's user is not a member, or the Origin is not allowed (origin_not_allowed).")
+_LOOPBACK = error("The server acts as its owner without sign-in (loopback-owner mode).")
+_CEREMONY_EXPIRED = error("No open ceremony of this kind, or it timed out (ceremony_expired): start again.")
 
 
 def _throttled(text: str, schema: Schema = ApiErrorEnvelope) -> Reply:
@@ -224,6 +244,80 @@ IDENTITY_ROUTES = (
          429: _throttled("Too many attempts (too_many_attempts)."),
          503: _UNAVAILABLE},
         request=body(EndSessionsRequest), session="required")),
+    route("GET", "/api/account/passkeys", _answered_by_admission, contract=Operation(
+        "listAccountPasskeys", "List the signed-in user's passkeys and recovery codes left", _TAG,
+        {200: ok(AccountFactors, "The passkeys, the recovery codes left and the step-up time left; not cached."),
+         401: _SIGNED_OUT, 403: _NOT_MEMBER, 404: _LOOPBACK, 503: _UNAVAILABLE},
+        session="required")),
+    route("POST", "/api/account/step-up/options", _answered_by_admission, Body.NONE, outcome=Outcome.IDEMPOTENT,
+          contract=Operation(
+        "stepUpOptions", "Start a step-up with a passkey", _TAG,
+        {200: ok(PasskeyOptions, "Request options for navigator.credentials.get, valid five minutes. A new "
+                                 "request replaces the open ceremony of this session."),
+         401: _SIGNED_OUT, 403: _NOT_MEMBER_OR_ORIGIN, 404: _LOOPBACK,
+         409: error("The account has no passkey (no_passkey)."), 503: _UNAVAILABLE},
+        session="required")),
+    route("POST", "/api/account/step-up", _answered_by_admission, outcome=Outcome.IDEMPOTENT, contract=Operation(
+        "stepUp", "Prove a passkey again for the routes that need a step-up", _TAG,
+        {200: ok(SteppedUp, "This session may use the step-up routes for five minutes."),
+         400: error("The body is not an object (invalid_request)."),
+         401: _SIGNED_OUT,
+         403: error("The answer proves no passkey of the user (passkey_refused), the session's user is not a "
+                    "member, or the Origin is not allowed (origin_not_allowed)."),
+         404: _LOOPBACK,
+         409: _CEREMONY_EXPIRED, 503: _UNAVAILABLE},
+        request=body(StepUpRequest), session="required",
+        description="The first answer ends the ceremony, right or wrong.")),
+    route("POST", "/api/account/passkeys/options", _answered_by_admission, Body.NONE, outcome=Outcome.IDEMPOTENT,
+          contract=Operation(
+        "newPasskeyOptions", "Start registering another passkey", _TAG,
+        {200: ok(NewPasskeyOptions, "Creation options for navigator.credentials.create, valid five minutes; "
+                                    "the user's passkeys are excluded."),
+         401: _SIGNED_OUT, 403: _STEP_UP_OR_ORIGIN, 404: _LOOPBACK,
+         409: error("The account has 20 passkeys (too_many_passkeys)."), 503: _UNAVAILABLE},
+        session="required")),
+    route("POST", "/api/account/passkeys", _answered_by_admission, outcome=Outcome.IDEMPOTENT, contract=Operation(
+        "addPasskey", "Register another passkey", _TAG,
+        {201: ok(AccountPasskey, "Registered."),
+         400: error("The body is not an object (invalid_request), or the name is longer than 100 characters "
+                    "or not printable (invalid_name)."),
+         401: _SIGNED_OUT,
+         403: error("No step-up in the last five minutes (step_up_required), the answer is no new passkey "
+                    "(passkey_refused), the session's user is not a member, or the Origin is not allowed "
+                    "(origin_not_allowed)."),
+         404: _LOOPBACK,
+         409: error("No open registration (ceremony_expired: start again), or the account has 20 passkeys "
+                    "(too_many_passkeys)."),
+         503: _UNAVAILABLE},
+        request=body(AddPasskeyRequest), session="required",
+        description="The first answer ends the ceremony; a repeat is refused ceremony_expired, so a client that "
+                    "lost the answer lists the passkeys.")),
+    route("PATCH", "/api/account/passkeys/{passkey_id}", _answered_by_admission, outcome=Outcome.IDEMPOTENT,
+          contract=Operation(
+        "renamePasskey", "Rename one of the user's passkeys", _TAG,
+        {200: ok(AccountPasskey, "Renamed."),
+         400: error("The body is not an object (invalid_request), or the name is empty, longer than 100 "
+                    "characters or not printable (invalid_name)."),
+         401: _SIGNED_OUT, 403: _NOT_MEMBER_OR_ORIGIN,
+         404: error("No passkey of the user has that id (not_found), or loopback-owner mode."),
+         503: _UNAVAILABLE},
+        request=body(RenamePasskeyRequest), session="required")),
+    route("DELETE", "/api/account/passkeys/{passkey_id}", _answered_by_admission, outcome=Outcome.IDEMPOTENT,
+          contract=Operation(
+        "removePasskey", "Remove one of the user's passkeys", _TAG,
+        {200: ok(PasskeyRemoved, "Removed; it no longer signs in."),
+         401: _SIGNED_OUT, 403: _STEP_UP_OR_ORIGIN,
+         404: error("No passkey of the user has that id (not_found), or loopback-owner mode."),
+         409: error("It is the user's last passkey (last_passkey): add another first."),
+         503: _UNAVAILABLE},
+        session="required")),
+    route("POST", "/api/account/recovery-codes", _answered_by_admission, Body.NONE, outcome=Outcome.IDEMPOTENT,
+          contract=Operation(
+        "newRecoveryCodes", "Replace the user's recovery codes", _TAG,
+        {200: ok(RecoveryCodes, "Ten new codes, shown once; every earlier code no longer works."),
+         401: _SIGNED_OUT, 403: _STEP_UP_OR_ORIGIN, 404: _LOOPBACK, 503: _UNAVAILABLE},
+        session="required",
+        description="A repeat makes another set: only the set of the last answer works.")),
     route("GET", "/api/session", _answered_by_admission, contract=_SESSION_READ),
     route("HEAD", "/api/session", _answered_by_admission, contract=_SESSION_READ.head()),
     route("GET", "/api/setup", _answered_by_admission, contract=_SETUP_READ),

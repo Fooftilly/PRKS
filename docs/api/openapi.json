@@ -89,6 +89,444 @@
     }
   ],
   "paths": {
+    "/api/account/passkeys": {
+      "get": {
+        "operationId": "listAccountPasskeys",
+        "summary": "List the signed-in user's passkeys and recovery codes left",
+        "tags": [
+          "identity"
+        ],
+        "responses": {
+          "200": {
+            "description": "The passkeys, the recovery codes left and the step-up time left; not cached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountFactors"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No live session (not_authenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The session's user is not a member of the Library.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server acts as its owner without sign-in (loopback-owner mode).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "addPasskey",
+        "summary": "Register another passkey",
+        "tags": [
+          "identity"
+        ],
+        "description": "The first answer ends the ceremony; a repeat is refused ceremony_expired, so a client that lost the answer lists the passkeys.",
+        "x-prks-outcome": "idempotent",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddPasskeyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Registered.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountPasskey"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not an object (invalid_request), or the name is longer than 100 characters or not printable (invalid_name). Also: The body is not one JSON object, or not JSON (invalid_request).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No live session (not_authenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No step-up in the last five minutes (step_up_required), the answer is no new passkey (passkey_refused), the session's user is not a member, or the Origin is not allowed (origin_not_allowed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server acts as its owner without sign-in (loopback-owner mode).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No open registration (ceremony_expired: start again), or the account has 20 passkeys (too_many_passkeys).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "description": "The database is unavailable (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/account/passkeys/options": {
+      "post": {
+        "operationId": "newPasskeyOptions",
+        "summary": "Start registering another passkey",
+        "tags": [
+          "identity"
+        ],
+        "x-prks-outcome": "idempotent",
+        "responses": {
+          "200": {
+            "description": "Creation options for navigator.credentials.create, valid five minutes; the user's passkeys are excluded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewPasskeyOptions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No live session (not_authenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No step-up in the last five minutes (step_up_required: POST /api/account/step-up), the session's user is not a member, or the Origin is not allowed (origin_not_allowed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server acts as its owner without sign-in (loopback-owner mode).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account has 20 passkeys (too_many_passkeys).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/account/passkeys/{passkey_id}": {
+      "parameters": [
+        {
+          "name": "passkey_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "delete": {
+        "operationId": "removePasskey",
+        "summary": "Remove one of the user's passkeys",
+        "tags": [
+          "identity"
+        ],
+        "x-prks-outcome": "idempotent",
+        "responses": {
+          "200": {
+            "description": "Removed; it no longer signs in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyRemoved"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No live session (not_authenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No step-up in the last five minutes (step_up_required: POST /api/account/step-up), the session's user is not a member, or the Origin is not allowed (origin_not_allowed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No passkey of the user has that id (not_found), or loopback-owner mode.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It is the user's last passkey (last_passkey): add another first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "patch": {
+        "operationId": "renamePasskey",
+        "summary": "Rename one of the user's passkeys",
+        "tags": [
+          "identity"
+        ],
+        "x-prks-outcome": "idempotent",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenamePasskeyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Renamed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountPasskey"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not an object (invalid_request), or the name is empty, longer than 100 characters or not printable (invalid_name). Also: The body is not one JSON object, or not JSON (invalid_request).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No live session (not_authenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The session's user is not a member, or the Origin is not allowed (origin_not_allowed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No passkey of the user has that id (not_found), or loopback-owner mode.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "description": "The database is unavailable (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/account/password": {
       "post": {
         "operationId": "changePassword",
@@ -202,6 +640,77 @@
                 "required": true
               }
             },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/account/recovery-codes": {
+      "post": {
+        "operationId": "newRecoveryCodes",
+        "summary": "Replace the user's recovery codes",
+        "tags": [
+          "identity"
+        ],
+        "description": "A repeat makes another set: only the set of the last answer works.",
+        "x-prks-outcome": "idempotent",
+        "responses": {
+          "200": {
+            "description": "Ten new codes, shown once; every earlier code no longer works.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No live session (not_authenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No step-up in the last five minutes (step_up_required: POST /api/account/step-up), the session's user is not a member, or the Origin is not allowed (origin_not_allowed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server acts as its owner without sign-in (loopback-owner mode).",
             "content": {
               "application/json": {
                 "schema": {
@@ -595,6 +1104,193 @@
           }
         },
         "security": []
+      }
+    },
+    "/api/account/step-up": {
+      "post": {
+        "operationId": "stepUp",
+        "summary": "Prove a passkey again for the routes that need a step-up",
+        "tags": [
+          "identity"
+        ],
+        "description": "The first answer ends the ceremony, right or wrong.",
+        "x-prks-outcome": "idempotent",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepUpRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "This session may use the step-up routes for five minutes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SteppedUp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not an object (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No live session (not_authenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The answer proves no passkey of the user (passkey_refused), the session's user is not a member, or the Origin is not allowed (origin_not_allowed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server acts as its owner without sign-in (loopback-owner mode).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No open ceremony of this kind, or it timed out (ceremony_expired): start again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "description": "The database is unavailable (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/account/step-up/options": {
+      "post": {
+        "operationId": "stepUpOptions",
+        "summary": "Start a step-up with a passkey",
+        "tags": [
+          "identity"
+        ],
+        "x-prks-outcome": "idempotent",
+        "responses": {
+          "200": {
+            "description": "Request options for navigator.credentials.get, valid five minutes. A new request replaces the open ceremony of this session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOptions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No live session (not_authenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The session's user is not a member, or the Origin is not allowed (origin_not_allowed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server acts as its owner without sign-in (loopback-owner mode).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account has no passkey (no_passkey).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
       }
     },
     "/api/argument-verdicts": {
@@ -1742,7 +2438,7 @@
             "$ref": "#/components/responses/NotAuthenticated"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "$ref": "#/components/responses/ForbiddenOrStepUp"
           },
           "404": {
             "description": "No published archive with that token (unknown_token).",
@@ -1932,7 +2628,7 @@
             "$ref": "#/components/responses/NotAuthenticated"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "$ref": "#/components/responses/ForbiddenOrStepUp"
           },
           "409": {
             "description": "The restore failed and nothing changed (`reason`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
@@ -4811,7 +5507,7 @@
             "$ref": "#/components/responses/NotAuthenticated"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "$ref": "#/components/responses/ForbiddenOrStepUp"
           },
           "409": {
             "description": "Another account has that login (login_taken), a loopback-owner testing instance grants no other owner (one_owner), or the request key was used for another request (REQUEST_KEY_REUSED) or closed (REQUEST_CLOSED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
@@ -4900,7 +5596,7 @@
             "$ref": "#/components/responses/NotAuthenticated"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "$ref": "#/components/responses/ForbiddenOrStepUp"
           },
           "404": {
             "description": "No member of this Library has that id (not_found).",
@@ -5005,7 +5701,7 @@
             "$ref": "#/components/responses/NotAuthenticated"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "$ref": "#/components/responses/ForbiddenOrStepUp"
           },
           "404": {
             "description": "No member of this Library has that id (not_found).",
@@ -5104,7 +5800,7 @@
             "$ref": "#/components/responses/NotAuthenticated"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "$ref": "#/components/responses/ForbiddenOrStepUp"
           },
           "404": {
             "description": "No member of this Library has that id (not_found).",
@@ -5197,7 +5893,7 @@
             "$ref": "#/components/responses/NotAuthenticated"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "$ref": "#/components/responses/ForbiddenOrStepUp"
           },
           "404": {
             "description": "No member of this Library has that id (not_found).",
@@ -5541,7 +6237,7 @@
             "$ref": "#/components/responses/NotAuthenticated"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "$ref": "#/components/responses/ForbiddenOrStepUp"
           },
           "404": {
             "description": "No member of this Library has that id (not_found).",
@@ -16845,6 +17541,72 @@
   },
   "components": {
     "schemas": {
+      "AccountFactors": {
+        "additionalProperties": false,
+        "description": "``GET /api/account/passkeys``: the signed-in user's passkeys and recovery codes.",
+        "properties": {
+          "passkeys": {
+            "description": "Oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/AccountPasskey"
+            },
+            "title": "Passkeys",
+            "type": "array"
+          },
+          "recovery_codes_left": {
+            "title": "Recovery Codes Left",
+            "type": "integer"
+          },
+          "step_up_seconds_left": {
+            "description": "How long this session's last passkey or recovery code still admits a step-up route; 0 when none.",
+            "title": "Step Up Seconds Left",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "passkeys",
+          "recovery_codes_left",
+          "step_up_seconds_left"
+        ],
+        "type": "object"
+      },
+      "AccountPasskey": {
+        "additionalProperties": false,
+        "description": "One passkey of the signed-in user.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last sign-in or step-up with it; null when never used.",
+            "title": "Last Used At"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "last_used_at"
+        ],
+        "type": "object"
+      },
       "AccountSession": {
         "additionalProperties": false,
         "description": "One live session of the signed-in user.",
@@ -16894,6 +17656,30 @@
         },
         "required": [
           "sessions"
+        ],
+        "type": "object"
+      },
+      "AddPasskeyRequest": {
+        "properties": {
+          "credential": {
+            "$ref": "#/components/schemas/PasskeyCredential"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Up to 100 characters; empty or left out: Passkey.",
+            "title": "Name"
+          }
+        },
+        "required": [
+          "credential"
         ],
         "type": "object"
       },
@@ -22209,6 +22995,18 @@
         ],
         "type": "object"
       },
+      "NewPasskeyOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "passkey": {
+            "$ref": "#/components/schemas/PasskeyCreationOptions"
+          }
+        },
+        "required": [
+          "passkey"
+        ],
+        "type": "object"
+      },
       "NotPortedEnvelope": {
         "additionalProperties": false,
         "description": "``501 not_ported`` (``backend.web.dispatch.not_ported``): a route PostgreSQL does not serve yet.",
@@ -22822,6 +23620,32 @@
           "id",
           "rawId",
           "type"
+        ],
+        "type": "object"
+      },
+      "PasskeyOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "passkey": {
+            "$ref": "#/components/schemas/PasskeyRequestOptions"
+          }
+        },
+        "required": [
+          "passkey"
+        ],
+        "type": "object"
+      },
+      "PasskeyRemoved": {
+        "additionalProperties": false,
+        "properties": {
+          "removed": {
+            "const": true,
+            "title": "Removed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "removed"
         ],
         "type": "object"
       },
@@ -29043,6 +29867,23 @@
         ],
         "type": "object"
       },
+      "RecoveryCodes": {
+        "additionalProperties": false,
+        "properties": {
+          "recovery_codes": {
+            "description": "The new codes, shown once; every earlier code no longer works.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Recovery Codes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "recovery_codes"
+        ],
+        "type": "object"
+      },
       "RecoverySignInRequest": {
         "properties": {
           "code": {
@@ -29053,6 +29894,19 @@
         },
         "required": [
           "code"
+        ],
+        "type": "object"
+      },
+      "RenamePasskeyRequest": {
+        "properties": {
+          "name": {
+            "description": "1 to 100 printable characters after trimming.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -30101,6 +30955,30 @@
           "pdf_files",
           "persons",
           "annotations"
+        ],
+        "type": "object"
+      },
+      "StepUpRequest": {
+        "properties": {
+          "credential": {
+            "$ref": "#/components/schemas/PasskeyCredential"
+          }
+        },
+        "required": [
+          "credential"
+        ],
+        "type": "object"
+      },
+      "SteppedUp": {
+        "additionalProperties": false,
+        "properties": {
+          "step_up_seconds_left": {
+            "title": "Step Up Seconds Left",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "step_up_seconds_left"
         ],
         "type": "object"
       },
@@ -33554,6 +34432,16 @@
       },
       "Forbidden": {
         "description": "The session's role lacks the route's capability, or the Origin is not allowed.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorEnvelope"
+            }
+          }
+        }
+      },
+      "ForbiddenOrStepUp": {
+        "description": "The session's role lacks the route's capability, the Origin is not allowed, or no passkey or recovery code was proved in the last 5 minutes (step_up_required: POST /api/account/step-up, then send it again).",
         "content": {
           "application/json": {
             "schema": {

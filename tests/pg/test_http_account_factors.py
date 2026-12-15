@@ -1,0 +1,165 @@
+"""Passkeys, recovery codes and step-up over HTTP (#1782 part 2)."""
+
+from __future__ import annotations
+
+import json
+from typing import Any, Optional
+
+from backend.domain.identity.web_start import AuthMode
+from tests.pg.http_fixtures import HttpAuthTestCase
+from tests.software_authenticator import SoftwareAuthenticator, b64url
+
+PASSKEYS = "/api/account/passkeys"
+STEP_UP = "/api/account/step-up"
+MEMBERS = "/api/members"
+
+
+class HttpAccountFactorsTests(HttpAuthTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.serve()
+        self.cookies = self.session_cookie()
+
+    def send(self, method: str, path: str, body: Any = None, *, cookies: Optional[dict[str, str]] = None) -> Any:
+        epoch = self.library_epoch() if method != "GET" and not path.startswith("/api/account/") else None
+        return self.call(method, path, body=body, cookies=cookies or self.cookies, epoch=epoch)
+
+    def expire_step_up(self) -> None:
+        self.run_sql("UPDATE prks.sessions SET stepped_up_at = now() - interval '6 minutes'")
+
+    def step_up(self, cookies: Optional[dict[str, str]] = None) -> Any:
+        options = self.send("POST", STEP_UP + "/options", cookies=cookies)
+        self.assertEqual(options.status, 200, options.raw)
+        passkey = options.body["passkey"]
+        credential = self.authenticator_for([e["id"] for e in passkey["allowCredentials"]]).get(
+            passkey, origin=self.origin)
+        return self.send("POST", STEP_UP, {"credential": credential}, cookies=cookies)
+
+    def events(self) -> list[tuple[str, str, Optional[str]]]:
+        lines = [json.loads(line) for line in self.logs.getvalue().splitlines() if line.startswith("{")]
+        return [(e["event"], e["outcome"], e.get("reason")) for e in lines]
+
+    def members_state(self) -> list[dict[str, Any]]:
+        return self.run_sql("SELECT user_id, role FROM prks.library_memberships ORDER BY user_id")
+
+    def test_the_routes_that_need_a_step_up_refuse_without_one_and_run_after_it(self) -> None:
+        member = self.user("Member", library=self.lib, role="editor")
+        self.expire_step_up()
+        before = (self.members_state(), self.run_sql("SELECT count(*) AS n FROM prks.users")[0]["n"])
+        cases = (
+            ("GET", "/api/backups/download?token=" + "0" * 32, None),
+            ("POST", "/api/backups/restore", {"token": "x", "confirm": "RESTORE"}),
+            ("POST", MEMBERS, {"login": "Alice", "role": "reader"}),
+            ("PATCH", f"{MEMBERS}/{member}", {"role": "reader"}),
+            ("DELETE", f"{MEMBERS}/{member}", None),
+            ("POST", f"{MEMBERS}/{member}/setup-code", None),
+            ("POST", f"{MEMBERS}/{member}/disable", None),
+            ("POST", f"{MEMBERS}/{member}/enable", None),
+        )
+        for method, path, body in cases:
+            with self.subTest(method=method, path=path):
+                res = self.send(method, path, body)
+                self.assertEqual((res.status, res.body.get("error")), (403, "step_up_required"), res.raw)
+        self.assertEqual((self.members_state(), self.run_sql("SELECT count(*) AS n FROM prks.users")[0]["n"]),
+                         before)
+        self.assertIn(("access.refused", "refused", "step_up_required"), self.events())
+        with self.subTest(case="reads need none"):
+            self.assertEqual(self.send("GET", MEMBERS).status, 200)
+        stepped = self.step_up()
+        self.assertEqual((stepped.status, stepped.body), (200, {"step_up_seconds_left": 300}))
+        self.assertEqual(self.send("GET", "/api/backups/download?token=" + "0" * 32).status, 404)
+        self.assertEqual(self.send("PATCH", f"{MEMBERS}/{member}", {"role": "reader"}).status, 200)
+
+    def test_a_member_without_the_capability_is_refused_before_the_step_up(self) -> None:
+        self.user("Editor", library=self.lib, role="editor")
+        editor = self.session_cookie("Editor")
+        self.expire_step_up()
+        res = self.send("POST", MEMBERS, {"login": "Alice", "role": "reader"}, cookies=editor)
+        self.assertEqual((res.status, res.body.get("error")), (403, "forbidden"))
+
+    def test_the_holder_manages_passkeys_and_recovery_codes(self) -> None:
+        listed = self.send("GET", PASSKEYS)
+        self.assertEqual(listed.status, 200)
+        self.assertEqual(listed.header("Cache-Control"), ["no-store"])
+        self.assertEqual(len(listed.body["passkeys"]), 1)
+        self.assertEqual(listed.body["recovery_codes_left"], 0)
+        self.assertTrue(0 < listed.body["step_up_seconds_left"] <= 300)
+        first_id = listed.body["passkeys"][0]["id"]
+
+        options = self.send("POST", PASSKEYS + "/options")
+        self.assertEqual(options.status, 200, options.raw)
+        authenticator = SoftwareAuthenticator(self.origin)
+        credential = authenticator.create(options.body["passkey"])
+        added = self.send("POST", PASSKEYS, {"credential": credential, "name": "Phone"})
+        self.assertEqual((added.status, added.body["name"]), (201, "Phone"), added.raw)
+        self.authenticators[b64url(authenticator.credential_id)] = authenticator
+        repeat = self.send("POST", PASSKEYS, {"credential": credential, "name": "Phone"})
+        self.assertEqual((repeat.status, repeat.body), (409, {"error": "ceremony_expired"}))
+
+        renamed = self.send("PATCH", f"{PASSKEYS}/{added.body['id']}", {"name": "Work phone"})
+        self.assertEqual((renamed.status, renamed.body["name"]), (200, "Work phone"))
+        self.assertEqual(self.send("PATCH", f"{PASSKEYS}/{added.body['id']}", {"name": ""}).body,
+                         {"error": "invalid_name"})
+
+        codes = self.send("POST", "/api/account/recovery-codes")
+        self.assertEqual((codes.status, len(codes.body["recovery_codes"])), (200, 10))
+        self.assertEqual(codes.header("Cache-Control"), ["no-store"])
+
+        removed = self.send("DELETE", f"{PASSKEYS}/{first_id}")
+        self.assertEqual((removed.status, removed.body), (200, {"removed": True}))
+        last = self.send("DELETE", f"{PASSKEYS}/{added.body['id']}")
+        self.assertEqual((last.status, last.body), (409, {"error": "last_passkey"}))
+        for bad in ("not-a-uuid", first_id):
+            self.assertEqual(self.send("DELETE", f"{PASSKEYS}/{bad}").body, {"error": "not_found"})
+        listed = self.send("GET", PASSKEYS).body
+        self.assertEqual(([key["name"] for key in listed["passkeys"]], listed["recovery_codes_left"]),
+                         (["Work phone"], 10))
+        events = self.events()
+        for event in (("auth.passkey_add", "success", None), ("auth.passkey_remove", "refused", "last_passkey"),
+                      ("auth.recovery_codes", "success", None)):
+            self.assertIn(event, events)
+        for code in codes.body["recovery_codes"]:
+            self.assertNotIn(code, self.logs.getvalue())
+
+    def test_changes_need_a_step_up_and_a_rename_does_not(self) -> None:
+        self.expire_step_up()
+        passkey_id = self.send("GET", PASSKEYS).body["passkeys"][0]["id"]
+        for method, path in (("POST", PASSKEYS + "/options"), ("POST", "/api/account/recovery-codes"),
+                             ("DELETE", f"{PASSKEYS}/{passkey_id}")):
+            with self.subTest(method=method, path=path):
+                res = self.send(method, path)
+                self.assertEqual((res.status, res.body), (403, {"error": "step_up_required"}))
+        self.assertEqual(self.send("PATCH", f"{PASSKEYS}/{passkey_id}", {"name": "Laptop"}).status, 200)
+
+    def test_a_refused_step_up_answer_says_so(self) -> None:
+        self.expire_step_up()
+        options = self.send("POST", STEP_UP + "/options").body["passkey"]
+        credential = self.authenticator_for([e["id"] for e in options["allowCredentials"]]).get(
+            options, origin="https://evil.example")
+        refused = self.send("POST", STEP_UP, {"credential": credential})
+        self.assertEqual((refused.status, refused.body), (403, {"error": "passkey_refused"}))
+        self.assertEqual(self.send("GET", PASSKEYS).body["step_up_seconds_left"], 0)
+        again = self.send("POST", STEP_UP, {"credential": credential})
+        self.assertEqual((again.status, again.body), (409, {"error": "ceremony_expired"}))
+        self.assertIn(("auth.step_up", "failure", "passkey_refused"), self.events())
+
+    def test_methods_sign_in_and_origin_are_checked(self) -> None:
+        for method, path, allowed in (("PUT", PASSKEYS, "GET, POST"), ("GET", STEP_UP, "POST"),
+                                      ("GET", PASSKEYS + "/options", "POST"),
+                                      ("POST", f"{PASSKEYS}/x", "PATCH, DELETE")):
+            with self.subTest(method=method, path=path):
+                res = self.send(method, path, {} if method != "GET" else None)
+                self.assertEqual((res.status, res.header("Allow")), (405, [allowed]))
+        self.assertEqual(self.call("GET", PASSKEYS).status, 401)
+        cross = self.call("POST", STEP_UP + "/options", cookies=self.cookies, origin="https://evil.example")
+        self.assertEqual((cross.status, cross.body), (403, {"error": "origin_not_allowed"}))
+
+
+class LoopbackAccountFactorsTests(HttpAuthTestCase):
+    def test_loopback_owner_mode_has_no_passkeys_and_no_step_up(self) -> None:
+        self.serve(self.settings(AuthMode.LOOPBACK_OWNER))
+        self.assertEqual(self.call("GET", PASSKEYS).status, 404)
+        self.assertEqual(self.call("POST", STEP_UP + "/options").status, 404)
+        res = self.call("GET", "/api/backups/download?token=" + "0" * 32)
+        self.assertEqual(res.status, 404)
+        self.assertEqual(res.body.get("reason"), "unknown_token")

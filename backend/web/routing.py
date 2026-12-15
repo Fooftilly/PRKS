@@ -116,6 +116,8 @@ class Route:
 
     Always true for a ``KEYED`` route: a recorded outcome is final, and a
     restore keeps it, so maintenance or an epoch change must not hide it."""
+    step_up: bool = False
+    """Admission refuses a session without a recent passkey or recovery code (``step_up_required``)."""
     segments: tuple[Segment, ...] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -172,8 +174,8 @@ class Route:
 
 def route(method: str, pattern: str, handler: Handler, body: Optional[Body] = None, *,
           contract: Optional[Operation] = None, outcome: Optional[Outcome] = None,
-          recalls_outcome: bool = False) -> Route:
-    return Route(method, pattern, handler, body, contract, outcome, recalls_outcome)
+          recalls_outcome: bool = False, step_up: bool = False) -> Route:
+    return Route(method, pattern, handler, body, contract, outcome, recalls_outcome, step_up)
 
 
 @dataclass(frozen=True)

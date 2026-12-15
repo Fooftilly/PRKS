@@ -96,6 +96,8 @@ class Refusal(Enum):
 
     NOT_AUTHENTICATED = ("not_authenticated", 401, "Sign in again.")
     FORBIDDEN = ("forbidden", 403, "You do not have permission to do that.")
+    # The route needs a passkey or recovery code proved within ``sessions.STEP_UP_WINDOW``.
+    STEP_UP_REQUIRED = ("step_up_required", 403, "Confirm it is you with your passkey, then try again.")
     LIBRARY_EPOCH_REQUIRED = (
         "LIBRARY_EPOCH_REQUIRED",
         400,

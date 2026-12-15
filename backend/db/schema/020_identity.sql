@@ -1,5 +1,5 @@
 -- Users, Libraries, memberships, sessions, the login attempt limiter,
--- login-device tokens, passkeys, recovery codes and bootstrap tokens (docs/postgresql-architecture.md
+-- login-device tokens, passkeys, session ceremonies, recovery codes and bootstrap tokens (docs/postgresql-architecture.md
 -- §6.2, §9). L-ID-1 owns this file after PG-2.
 
 CREATE TABLE prks.users (
@@ -44,6 +44,9 @@ CREATE TABLE prks.sessions (
   last_used_at timestamptz NOT NULL DEFAULT now(),
   expires_at   timestamptz NOT NULL,
   revoked_at   timestamptz,
+  -- the last proof of a passkey or recovery code: the second step of the
+  -- sign-in, or a step-up since (§9.3)
+  stepped_up_at timestamptz,
   FOREIGN KEY (library_id, user_id)    -- a session exists only while its membership does
     REFERENCES prks.library_memberships ON DELETE CASCADE
 );
@@ -106,6 +109,18 @@ CREATE TABLE prks.passkeys (
   last_used_at  timestamptz
 );
 CREATE INDEX passkeys_user_id ON prks.passkeys (user_id);
+
+-- Open WebAuthn ceremonies of signed-in sessions (§9.3): a step-up or a new
+-- passkey. One per session, so a new one replaces the old; the first answer
+-- deletes it, so a challenge is answered at most once.
+CREATE TABLE prks.session_ceremonies (
+  session_id uuid PRIMARY KEY REFERENCES prks.sessions ON DELETE CASCADE,
+  purpose    text NOT NULL CHECK (purpose IN ('step_up', 'add_passkey')),
+  challenge  bytea NOT NULL CHECK (octet_length(challenge) = 32),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL,
+  CHECK (expires_at > created_at)
+);
 
 -- Sign-ins that passed the password and wait for a passkey or a recovery
 -- code (§9.3). The `prks_sign_in` cookie holds a 256-bit token; the database
