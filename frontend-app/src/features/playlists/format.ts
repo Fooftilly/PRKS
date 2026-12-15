@@ -1,5 +1,5 @@
 /** Display helpers copied from the legacy playlist renderer. No durable reads. */
-import { t } from '../../i18n'
+import { formatters, t } from '../../i18n'
 
 export function formatPlaylistPublishedDate(raw: unknown): string {
   const s = String(raw || '').trim()
@@ -31,4 +31,11 @@ export function playlistTitleText(title: string): string {
 
 export function workTitleText(title: string): string {
   return title || t('common.untitled')
+}
+
+// Publication dates are calendar days. A bare ISO date would parse as UTC
+// midnight and show the previous day in time zones west of Greenwich.
+export function videoChoiceSubtitle(channel: string, raw: string): string {
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? formatters().date(raw + 'T12:00:00') || raw : raw
+  return [channel, date].filter(Boolean).join(' · ')
 }

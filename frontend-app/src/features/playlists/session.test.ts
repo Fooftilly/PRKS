@@ -1,5 +1,6 @@
 import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
+import { formatters } from '../../i18n'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dismissRouteSurface, readRouteSurface } from '../../route-surface/lifecycle'
 import {
@@ -649,7 +650,7 @@ describe('Playlists route surface', () => {
     window.prksInferWorkSourceKind = () => 'video'
     window.fetchWorks = vi.fn(async () => [
       ...Array.from({ length: 32 }, (_, i) => ({ id: 'V' + i, title: 'Early Tides ' + i })),
-      { id: 'V99', title: 'Tides', author_text: 'Coastal survey' },
+      { id: 'V99', title: 'Tides', author_text: 'Coastal survey', published_date: '2021-03-04' },
     ])
     const pane = owner()
     pane.ui.playlistEditing = true
@@ -666,6 +667,20 @@ describe('Playlists route surface', () => {
       expect(buttons()[0].getAttribute('aria-label')).toContain('Tides · Coastal survey')
     }
     expect(buttons()).toHaveLength(1)
+    const expectDate = () => {
+      const date = formatters().date(new Date(2021, 2, 4, 12))
+      expect(buttons()[0].getAttribute('aria-label')).toContain('Coastal survey · ' + date)
+      expect(el.querySelector('.prks-playlist-add-result__label')?.textContent).toContain(date)
+    }
+    expectDate()
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      await nextTick()
+      expectDate()
+    } finally {
+      window.prksI18n!.setPreference('en')
+      await nextTick()
+    }
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
     expect(document.activeElement).toBe(buttons()[0])
     buttons()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))

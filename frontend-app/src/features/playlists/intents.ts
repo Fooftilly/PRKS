@@ -4,7 +4,7 @@ import type { EditStatus } from '../../components/edit-status'
 import { pinnedEdits, type PinnedBase } from '../../sync/reconcile'
 import { holdPlaylistSave, syncPlaylistEditLeaveGuard, trackPlaylistEditForm } from './leave'
 import type { PlaylistFieldDraft } from './types'
-import { playlistTitleText, playlistWorkSubtitle, workTitleText } from './format'
+import { playlistTitleText, workTitleText } from './format'
 
 /** Owning TabContext fields Playlist intents need. Not a second route model. */
 export interface PlaylistIntentOwner {
@@ -52,7 +52,8 @@ export interface PlaylistSaveResult {
 export interface PlaylistVideoChoice {
   id: string
   title: string
-  subtitle: string
+  channel: string
+  publishedDate: string
 }
 
 /** Ready may be empty. Unavailable is not an empty catalogue. Stale must not paint. */
@@ -425,7 +426,8 @@ export function browserPlaylistIntents(
         .map((work) => ({
           id: String(work.id),
           title: String(work.title || '').trim(),
-          subtitle: playlistWorkSubtitle(work),
+          channel: String(work.author_text || '').trim(),
+          publishedDate: String(work.published_date || '').trim(),
         }))
         .sort((a, b) => workTitleText(a.title).localeCompare(workTitleText(b.title), undefined, { sensitivity: 'base' }))
       return { status: 'ready', choices }

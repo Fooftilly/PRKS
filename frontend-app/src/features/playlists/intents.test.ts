@@ -373,7 +373,7 @@ describe('Playlist intents', () => {
       { id: 'D1', title: 'Paper', kind: 'pdf' },
     ] as unknown as Array<{ id: string; title: string }>)
     const choices = await browserPlaylistIntents(owner(), 2).loadAddableVideos('PL-1', ['W1'])
-    expect(choices).toEqual({ status: 'ready', choices: [{ id: 'W2', title: 'Add me', subtitle: '' }] })
+    expect(choices).toEqual({ status: 'ready', choices: [{ id: 'W2', title: 'Add me', channel: '', publishedDate: '' }] })
   })
 
   it('sorts untitled addable videos by their shown fallback title', async () => {
@@ -390,9 +390,9 @@ describe('Playlist intents', () => {
     expect(loaded).toEqual({
       status: 'ready',
       choices: [
-        { id: 'W3', title: 'Aristotle', subtitle: 'Talks · 31/05/2021' },
-        { id: 'W1', title: '', subtitle: '' },
-        { id: 'W2', title: 'Zeno', subtitle: '' },
+        { id: 'W3', title: 'Aristotle', channel: 'Talks', publishedDate: '2021-05-31' },
+        { id: 'W1', title: '', channel: '', publishedDate: '' },
+        { id: 'W2', title: 'Zeno', channel: '', publishedDate: '' },
       ],
     })
   })
