@@ -113,6 +113,7 @@ class ClaimedJob:
     lease_id: uuid.UUID
     attempts: int
     max_attempts: int
+    created_by: Optional[str] = None  # the account whose request queued the job
 
     def __repr__(self) -> str:  # payloads can name Library content; keep them out of logs
         return f"ClaimedJob(id={self.id!r}, kind={self.kind!r}, attempts={self.attempts})"
@@ -385,7 +386,7 @@ UPDATE prks.jobs
               ORDER BY j.priority DESC, j.run_after
               FOR UPDATE SKIP LOCKED
               LIMIT 1)
-RETURNING id, kind, payload, library_id, library_epoch, lease_id, attempts, max_attempts
+RETURNING id, kind, payload, library_id, library_epoch, lease_id, attempts, max_attempts, created_by
 """
 
 
@@ -413,6 +414,7 @@ def claim(db: Database, worker: str, *, lease: timedelta = DEFAULT_LEASE) -> Opt
             library_epoch=row["library_epoch"],
             lease_id=row["lease_id"],
             attempts=row["attempts"],
+            created_by=row["created_by"],
             max_attempts=row["max_attempts"],
         )
     raise RuntimeError("the job claim kept losing singleton races")

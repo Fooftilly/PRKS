@@ -165,6 +165,22 @@ class HttpMembersTests(HttpAuthTestCase):
         new = self.call("POST", SETUP, body={"code": res.body["setup_code"], "new_password": NEW_PASSWORD})
         self.assertEqual(new.status, 200)
 
+    def test_the_owner_resets_a_forgotten_password_and_only_the_member_chooses_the_new_one(self) -> None:
+        user_id = self.user("Editor", library=self.lib, role="editor")
+        editor = self.session_cookie("Editor")
+        res = self.send("POST", f"{MEMBERS}/{user_id}/setup-code")
+        self.assertEqual(res.status, 201)
+        self.assertTrue(self.alive(editor))
+        self.assertEqual(self.sign_in("Editor", PASSWORD).status, 200)
+
+        spent = self.call("POST", SETUP, body={"code": res.body["setup_code"], "new_password": NEW_PASSWORD})
+        self.assertEqual((spent.status, spent.body), (200, {"password_set": True}))
+        self.assertFalse(self.alive(editor))
+        self.assertEqual(self.sign_in("Editor", PASSWORD).status, 401)
+        self.assertEqual(self.sign_in("Editor", NEW_PASSWORD).status, 200)
+        listed = {m["login"]: m["setup_pending"] for m in self.send("GET", MEMBERS).body["members"]}
+        self.assertEqual(listed["Editor"], False)
+
     def test_a_malformed_setup_request_is_refused(self) -> None:
         for body, status in (([], 400), ({"code": "short", "new_password": NEW_PASSWORD}, 403),
                              ({"code": "A" * 43, "new_password": NEW_PASSWORD}, 403)):
@@ -223,3 +239,97 @@ class LoopbackOwnerTests(HttpAuthTestCase):
         self.assertEqual((res.status, res.body["member"]["role"]), (200, "owner"))
         res = self.call("PATCH", f"{MEMBERS}/U-NOBODY", body={"role": "owner"}, epoch=self.library_epoch())
         self.assertEqual((res.status, res.body), (404, {"error": "not_found"}))
+
+class MemberSessionsTests(HttpAuthTestCase):
+    """The owner lists and ends a member's sessions (ASVS 7.4.5)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.serve()
+        self.cookies = self.session_cookie()
+        self.editor = self.user("Editor", library=self.lib, role="editor")
+
+    def listed(self, user_id: str, cookies: dict[str, str] | None = None):
+        return self.call("GET", f"{MEMBERS}/{user_id}/sessions", cookies=cookies or self.cookies)
+
+    def end(self, user_id: str, cookies: dict[str, str] | None = None, current: object = PASSWORD, **body: Any):
+        return self.call("POST", f"{MEMBERS}/{user_id}/sessions/end",
+                         body={"current_password": current, **body}, cookies=cookies or self.cookies)
+
+    def alive(self, cookies: dict[str, str]) -> bool:
+        return self.call("GET", "/api/session", cookies=cookies).status == 200
+
+    def revoked(self) -> list[dict[str, Any]]:
+        return self.run_sql("SELECT id::text, revoked_at IS NOT NULL AS r FROM prks.sessions ORDER BY id")
+
+    def test_the_owner_lists_and_ends_one_session(self) -> None:
+        first, second = self.session_cookie("Editor"), self.session_cookie("Editor")
+        rows = self.listed(self.editor).body["sessions"]
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(set(rows[0]), {"id", "created_at", "last_used_at", "expires_at"})
+        res = self.end(self.editor, session_id=rows[0]["id"])
+        self.assertEqual((res.status, res.body), (200, {"ended": 1}))
+        self.assertEqual(sorted([self.alive(first), self.alive(second)]), [False, True])
+        again = self.end(self.editor, session_id=rows[0]["id"])
+        self.assertEqual((again.status, again.body), (404, {"error": "session_not_found"}))
+        self.assertTrue(self.alive(self.cookies))
+
+    def test_ending_all_keeps_the_owner_and_the_members_other_library(self) -> None:
+        member = self.session_cookie("Editor")
+        other_lib = self.library("B")
+        self.join(self.editor, other_lib, "editor")
+        self.run_sql("INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at) "
+                     "VALUES (%s, %s, %s, now() + interval '1 day')", (uuid.uuid4().bytes * 2, self.editor, other_lib))
+        here = self.run_sql("SELECT id::text FROM prks.sessions WHERE user_id = %s AND library_id = %s",
+                            (self.editor, self.lib))
+        self.assertEqual([row["id"] for row in self.listed(self.editor).body["sessions"]], [here[0]["id"]])
+        res = self.end(self.editor, all=True)
+        self.assertEqual((res.status, res.body), (200, {"ended": 1}))
+        self.assertFalse(self.alive(member))
+        self.assertTrue(self.alive(self.cookies))
+        live_there = self.run_sql("SELECT count(*) AS n FROM prks.sessions WHERE library_id = %s "
+                                  "AND revoked_at IS NULL", (other_lib,))
+        self.assertEqual(live_there[0]["n"], 1)
+
+    def test_the_owner_never_ends_their_own_asking_session(self) -> None:
+        other = self.session_cookie()
+        res = self.end(self.owner, all=True)
+        self.assertEqual((res.status, res.body), (200, {"ended": 1}))
+        self.assertTrue(self.alive(self.cookies))
+        self.assertFalse(self.alive(other))
+
+    def test_a_wrong_password_ends_nothing_and_counts_under_reauth(self) -> None:
+        member = self.session_cookie("Editor")
+        before = self.revoked()
+        for current in ("not the passphrase at all", None):
+            with self.subTest(current=current):
+                res = self.end(self.editor, current=current, all=True)
+                self.assertEqual((res.status, res.body), (403, {"error": "current_password_invalid"}))
+        self.assertEqual(self.revoked(), before)
+        self.assertTrue(self.alive(member))
+        self.assertEqual(self.attempts().get(f"reauth:{self.owner}"), 2)
+
+    def test_editors_and_readers_are_refused_before_any_password_check(self) -> None:
+        self.user("Reader", library=self.lib, role="reader")
+        owner_session = self.session_cookie()
+        for login in ("Editor", "Reader"):
+            cookies = self.session_cookie(login)
+            before = self.revoked()
+            with self.subTest(login=login):
+                self.assertEqual(self.listed(self.owner, cookies).status, 403)
+                res = self.end(self.owner, cookies, all=True)
+                self.assertEqual((res.status, res.body["error"]), (403, "forbidden"))
+                self.assertEqual(self.revoked(), before)
+        self.assertTrue(self.alive(owner_session))
+        self.assertFalse([key for key in self.attempts() if key.startswith("reauth:")])
+
+    def test_a_member_of_another_library_is_not_found(self) -> None:
+        stranger = self.user("Stranger", library=self.library("B"), role="editor")
+        self.run_sql("INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at) "
+                     "SELECT %s, user_id, library_id, now() + interval '1 day' FROM prks.library_memberships "
+                     "WHERE user_id = %s", (uuid.uuid4().bytes * 2, stranger))
+        before = self.revoked()
+        self.assertEqual((self.listed(stranger).status, self.listed(stranger).body), (404, {"error": "not_found"}))
+        res = self.end(stranger, all=True)
+        self.assertEqual((res.status, res.body), (404, {"error": "not_found"}))
+        self.assertEqual(self.revoked(), before)

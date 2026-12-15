@@ -19,8 +19,14 @@
  * handlers see no key (stopped at the window in the capture phase). Both are
  * a documented DESIGN.md exception ("Documented exceptions": sign-in dialog).
  *
- * Messages are fixed text: the server's code chooses one; a password or
- * login is never logged or echoed.
+ * A person whose Library owner gave them a one-time code (a new account, or
+ * a forgotten password, #1791) switches the dialog to "Set a password with a
+ * code": Code, New password, New password again. `POST /api/account/setup`
+ * spends the code; the dialog then returns to sign-in. Only one form is in
+ * the dialog at a time.
+ *
+ * Messages are fixed text: the server's code chooses one; a password, a code
+ * or a login is never logged or echoed.
  */
 (function (root) {
     'use strict';
@@ -28,6 +34,19 @@
 
     const DIALOG_ID = 'prks-sign-in';
     const BACKDROP_ID = 'prks-sign-in-backdrop';
+    const SETUP_PATH = '/api/account/setup';
+    // Keep in step with MIN_PASSWORD_CHARS on the server.
+    const MIN_PASSWORD_CHARS = 15;
+    const PASSWORD_REASONS = {
+        empty: 'required', required: 'required', too_short: 'tooShort', too_long: 'tooLong',
+        common: 'common', context: 'context',
+    };
+
+    /** The request coordinator (request-coordinator.js) owns the network, as for sign-in itself. */
+    function coordinatedFetch(url, init) {
+        if (typeof root.prksRequest !== 'function') return Promise.reject(new Error('the request coordinator is unavailable'));
+        return root.prksRequest(url, init, { dedupe: false });
+    }
 
     /** The fixed message for a refused sign-in (`result` from `prksBrowserScope.signIn`). */
     function messageFor(result) {
@@ -44,6 +63,43 @@
         }
         if (result.error === 'invalid_request') return T('signIn.missing');
         return T('signIn.failed');
+    }
+
+    /** The fixed message for a refused code (`result` from `setPasswordWithCode`). */
+    function setupMessageFor(result) {
+        if (!result || result.ok) return '';
+        if (result.error === 'setup_code_invalid') return T('signIn.codeInvalid');
+        if (result.error === 'password_refused') {
+            const reason = String(result.reason || '').replace(/^password_/, '');
+            return T('account.password.' + (PASSWORD_REASONS[reason] || 'invalid'));
+        }
+        if (result.error === 'unreachable' || result.error === 'unavailable') return T('signIn.unreachable');
+        return T('signIn.codeFailed');
+    }
+
+    /**
+     * Spends a one-time code on a new password (`POST /api/account/setup`).
+     * Resolves `{ ok: true }` or `{ ok: false, error, reason }`.
+     */
+    function setPasswordWithCode(fetchImpl, code, newPassword) {
+        return Promise.resolve().then(function () {
+            return fetchImpl(SETUP_PATH, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+                body: JSON.stringify({ code: String(code || '').trim(), new_password: String(newPassword || '') }),
+            });
+        }).then(function (response) {
+            if (response && response.ok) return { ok: true };
+            if (!response || response.status >= 502) return { ok: false, error: 'unreachable' };
+            return Promise.resolve(response.json()).then(function (body) {
+                return {
+                    ok: false,
+                    error: body && typeof body.error === 'string' ? body.error : 'refused',
+                    reason: body && typeof body.reason === 'string' ? body.reason : null,
+                };
+            }, function () { return { ok: false, error: 'refused' }; });
+        }, function () { return { ok: false, error: 'unreachable' }; });
     }
 
     function element(doc, tag, attrs, text) {
@@ -87,7 +143,7 @@
         const body = element(doc, 'div', { class: 'modal-body' });
         const form = element(doc, 'form', { class: 'prks-stack', novalidate: '' });
 
-        function field(id, label, type, autocomplete) {
+        function field(id, label, type, autocomplete, into, errorId) {
             const wrap = element(doc, 'div', { class: 'prks-field' });
             wrap.appendChild(element(doc, 'label', { class: 'prks-field__label', for: id }, label));
             const input = element(doc, 'input', {
@@ -98,11 +154,11 @@
                 autocomplete: autocomplete,
                 required: '',
                 'aria-required': 'true',
-                'aria-describedby': DIALOG_ID + '-error',
+                'aria-describedby': errorId || DIALOG_ID + '-error',
                 spellcheck: 'false',
             });
             wrap.appendChild(input);
-            form.appendChild(wrap);
+            (into || form).appendChild(wrap);
             return input;
         }
         const login = field(DIALOG_ID + '-login', T('signIn.login'), 'text', 'username');
@@ -118,11 +174,39 @@
         error.hidden = true;
         form.appendChild(error);
 
+        const notice = element(doc, 'p', { id: DIALOG_ID + '-notice', class: 'prks-field__help', role: 'status' });
+        notice.hidden = true;
+        form.appendChild(notice);
+
         const actions = element(doc, 'div', { class: 'prks-form-actions' });
         const button = element(doc, 'button', { type: 'submit', class: 'prks-btn prks-btn--primary' }, T('signIn.submit'));
         actions.appendChild(button);
+        const toCode = element(doc, 'button', { id: DIALOG_ID + '-use-code', type: 'button', class: 'prks-btn prks-btn--ghost' },
+            T('signIn.useCode'));
+        actions.appendChild(toCode);
         form.appendChild(actions);
         body.appendChild(form);
+
+        const codeForm = element(doc, 'form', { id: DIALOG_ID + '-code-form', class: 'prks-stack', novalidate: '' });
+        codeForm.appendChild(element(doc, 'p', { class: 'prks-field__help' }, T('signIn.codeHint')));
+        const codeErrorId = DIALOG_ID + '-code-error';
+        const code = field(DIALOG_ID + '-code', T('signIn.code'), 'text', 'one-time-code', codeForm, codeErrorId);
+        code.setAttribute('autocapitalize', 'none');
+        const newPassword = field(DIALOG_ID + '-new-password', T('signIn.newPassword'), 'password', 'new-password',
+            codeForm, codeErrorId);
+        codeForm.appendChild(element(doc, 'p', { class: 'prks-field__help' }, T('account.password.help')));
+        const again = field(DIALOG_ID + '-new-again', T('signIn.newPasswordAgain'), 'password', 'new-password',
+            codeForm, codeErrorId);
+        const codeError = element(doc, 'p', { id: codeErrorId, class: 'prks-field__error', role: 'alert', 'aria-live': 'polite' });
+        codeError.hidden = true;
+        codeForm.appendChild(codeError);
+        const codeActions = element(doc, 'div', { class: 'prks-form-actions' });
+        const codeButton = element(doc, 'button', { type: 'submit', class: 'prks-btn prks-btn--primary' }, T('signIn.setPassword'));
+        const back = element(doc, 'button', { id: DIALOG_ID + '-back', type: 'button', class: 'prks-btn prks-btn--ghost' },
+            T('signIn.back'));
+        codeActions.appendChild(codeButton);
+        codeActions.appendChild(back);
+        codeForm.appendChild(codeActions);
         dialog.appendChild(body);
 
         doc.body.appendChild(backdrop);
@@ -145,21 +229,101 @@
             password.setAttribute('aria-invalid', invalid);
         }
 
+        function showNotice(text) {
+            notice.textContent = text;
+            notice.hidden = !text;
+        }
+
         // DESIGN.md "Interaction feedback contract": an awaited request shows
         // its busy state on the button (`prksSetButtonBusy`, ui.js) before it
         // starts, and a refused one restores it.
-        function setBusy(busy) {
+        function setBusy(busy, target, label) {
+            const which = target || button;
             const helper = (win && win.prksSetButtonBusy) || root.prksSetButtonBusy;
             if (typeof helper === 'function') {
-                helper(button, busy, { busyLabel: T('signIn.busy') });
+                helper(which, busy, { busyLabel: label || T('signIn.busy') });
                 return;
             }
-            button.disabled = busy;
-            if (busy) button.setAttribute('aria-busy', 'true');
-            else button.removeAttribute('aria-busy');
+            which.disabled = busy;
+            if (busy) which.setAttribute('aria-busy', 'true');
+            else which.removeAttribute('aria-busy');
         }
 
+        function showCodeError(text, focus) {
+            codeError.textContent = text;
+            codeError.hidden = !text;
+            [code, newPassword, again].forEach(function (input) {
+                input.setAttribute('aria-invalid', text && input === focus ? 'true' : 'false');
+            });
+            if (focus) focus.focus();
+        }
+
+        function showCodeForm() {
+            showError('');
+            showNotice('');
+            password.value = '';
+            form.replaceWith(codeForm);
+            code.focus();
+        }
+
+        function showSignInForm(message) {
+            [code, newPassword, again].forEach(function (input) { input.value = ''; });
+            showCodeError('');
+            codeForm.replaceWith(form);
+            showNotice(message || '');
+            login.focus();
+        }
+
+        // One request at a time in the whole dialog, and no form switch while
+        // it runs: its answer always lands in the form that sent it.
         let pending = false;
+        function setPending(value) {
+            pending = value;
+            toCode.disabled = value;
+            back.disabled = value;
+        }
+
+        function submitCode() {
+            if (pending) return Promise.resolve(null);
+            if (!code.value.trim()) {
+                showCodeError(T('signIn.codeMissing'), code);
+                return Promise.resolve(null);
+            }
+            if (!newPassword.value) {
+                showCodeError(T('account.password.required'), newPassword);
+                return Promise.resolve(null);
+            }
+            if (Array.from(newPassword.value).length < MIN_PASSWORD_CHARS) {
+                showCodeError(T('account.password.tooShort'), newPassword);
+                return Promise.resolve(null);
+            }
+            if (newPassword.value !== again.value) {
+                showCodeError(T('signIn.passwordsDiffer'), again);
+                return Promise.resolve(null);
+            }
+            setPending(true);
+            setBusy(true, codeButton, T('signIn.settingPassword'));
+            showCodeError('');
+            return setPasswordWithCode(coordinatedFetch, code.value, newPassword.value).then(function (result) {
+                setPending(false);
+                setBusy(false, codeButton);
+                if (result.ok) {
+                    showSignInForm(T('signIn.passwordSet'));
+                    return result;
+                }
+                newPassword.value = '';
+                again.value = '';
+                showCodeError(setupMessageFor(result), result.error === 'password_refused' ? newPassword : code);
+                return result;
+            });
+        }
+        codeForm.addEventListener('submit', function (event) {
+            event.preventDefault();
+            submitCode();
+        });
+        toCode.addEventListener('click', function () { if (!pending) showCodeForm(); });
+        back.addEventListener('click', function () { if (!pending) showSignInForm(''); });
+
         function submit() {
             if (pending) return Promise.resolve(null);
             if (!login.value || !password.value) {
@@ -167,9 +331,10 @@
                 (login.value ? password : login).focus();
                 return Promise.resolve(null);
             }
-            pending = true;
+            setPending(true);
             setBusy(true);
             showError('');
+            showNotice('');
             return Promise.resolve()
                 .then(function () { return scope.signIn(login.value, password.value); })
                 .catch(function () { return { ok: false, error: 'unreachable' }; })
@@ -179,7 +344,7 @@
                         reload();
                         return result;
                     }
-                    pending = false;
+                    setPending(false);
                     setBusy(false);
                     password.value = '';
                     showError(messageFor(result));
@@ -193,7 +358,7 @@
         });
 
         login.focus();
-        return { dialog: dialog, submit: submit };
+        return { dialog: dialog, submit: submit, submitCode: submitCode };
     }
 
     /** Shows the dialog once `scope.resolve()` found nobody signed in. */
@@ -210,6 +375,8 @@
 
     const api = {
         prksSignInMessage: messageFor,
+        prksSetupMessage: setupMessageFor,
+        prksSetPasswordWithCode: setPasswordWithCode,
         prksShowSignIn: showSignIn,
         prksStartSignIn: startSignIn,
     };

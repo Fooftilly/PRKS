@@ -124,7 +124,7 @@ class RemoteImageRouteTests(ServerApiTestCase):
         self.addCleanup(shutil.rmtree, out, True)
         objects = LocalFilesystemStorage.for_config(require(self.storage))
         archive = backup.write_backup(self.db.config.conninfo, objects, self.lib, out,
-                                      prks_version="0.8.0-test").path
+                                      prks_version="0.8.0-test", originator=None).path
         (locator,) = (row["locator"] for row in self.sql("SELECT locator FROM prks.remote_images"))
         self.sql("DELETE FROM prks.remote_images")
         # The restore must write the bytes back from the archive.

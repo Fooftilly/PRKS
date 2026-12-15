@@ -7,7 +7,10 @@
 - :meth:`BackupMaintenance.backup` is its handler: it confirms the lease,
   then runs :func:`backup.write_backup` into the data root's private archive
   directory (:func:`archive_dir`), heartbeating at every phase, and records
-  the ``backup_runs`` id in the job's progress. The backup holds its own
+  the ``backup_runs`` id in the job's progress. The job reads the whole
+  Library with job authority for the owner who asked for it, so the backup
+  checks at its start and in its publish transaction that this account is
+  still an enabled owner; otherwise it fails and publishes nothing. The backup holds its own
   run lease; the job's lease only decides which worker runs it.
 - :meth:`BackupMaintenance.tick`, the worker's idle task, runs
   :func:`restore.recover` at most once per :data:`RECOVER_EVERY` (expired
@@ -271,10 +274,13 @@ class BackupMaintenance:
         def beat() -> None:
             run.heartbeat()
 
+        originator = run.job.created_by
+        if originator is None:
+            raise ValueError("backup.create acts for the account that asked for it")
         hooks = {phase: beat for phase in (backup.PHASE_LOCKED, backup.PHASE_SNAPSHOT,
                                            backup.PHASE_OBJECTS, backup.PHASE_VERIFY)}
         result = backup.write_backup(run.db.config.conninfo, self.storage, library_id, archive_dir(self.root),
-                                     prks_version=PRKS_VERSION, hooks=hooks)
+                                     prks_version=PRKS_VERSION, originator=originator, hooks=hooks)
         run.heartbeat({"backup_run": str(result.run_id), "archive_bytes": result.size})
 
     def tick(self, db: Database) -> None:

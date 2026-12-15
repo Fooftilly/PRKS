@@ -5,6 +5,7 @@ import { prksQueryKeys, type PrksQueryDomain } from './keys'
 const DOMAIN_KEYS: Record<PrksQueryDomain, string> = {
   account: 'account',
   deploymentSettings: 'deployment-settings',
+  members: 'members',
   performanceDiagnostics: 'performance-diagnostics',
   projects: 'projects',
   publishers: 'publishers',

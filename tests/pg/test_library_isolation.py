@@ -54,7 +54,7 @@ SELECT p.polname, p.polcmd, p.polpermissive, p.polroles = '{0}'::oid[] AS public
 # caller or reason is a reviewed change to this list (§9.4).
 INSTANCE_SCOPE_CALLERS: dict[str, set[InstanceScope]] = {
     "backend/domain/identity/authorization.py": {InstanceScope.JOB_QUEUE},
-    "backend/domain/identity/credentials.py": {InstanceScope.SESSION, InstanceScope.IDENTITY_ADMIN},
+    "backend/domain/identity/credentials.py": {InstanceScope.SESSION},
     "backend/domain/identity/library_scope.py": {InstanceScope.IDENTITY_ADMIN},
     "backend/domain/identity/login.py": {InstanceScope.SESSION},
     "backend/domain/identity/members.py": {InstanceScope.MEMBERSHIP, InstanceScope.IDENTITY_ADMIN},
@@ -80,6 +80,7 @@ INSTANCE_SCOPE_CALLERS: dict[str, set[InstanceScope]] = {
 FORWARDERS = {"backend/domain/identity/library_scope.py"}
 # Host work bound to one Library outside the Library helpers.
 ENTER_LIBRARY_CALLERS = {
+    "backend/domain/identity/credentials.py",
     "backend/domain/identity/library_scope.py",
     "backend/domain/maintenance/backup.py",
     "backend/domain/maintenance/consistency.py",

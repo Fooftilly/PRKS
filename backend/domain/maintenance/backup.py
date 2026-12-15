@@ -56,6 +56,7 @@ from psycopg import sql
 from psycopg.rows import dict_row
 
 from backend.db.library_isolation import enter_library
+from backend.domain.identity.authorization import ORIGINATOR_ROLE_SQL, Capability, role_grants
 from backend.domain.maintenance import tables
 from backend.domain.maintenance.format import (
     BACKUP_EXTENSION,
@@ -438,6 +439,7 @@ def write_backup(
     dest_dir: str,
     *,
     prks_version: str,
+    originator: Optional[str],
     lease_seconds: int = DEFAULT_LEASE_SECONDS,
     hooks: Optional[dict[str, Callable[[], None]]] = None,
 ) -> BackupResult:
@@ -445,6 +447,11 @@ def write_backup(
 
     ``dest_dir`` is a private directory of the data root's maintenance area;
     the archive is created there with exclusive create and named by the run.
+    ``originator`` is the account whose request the backup serves (a
+    ``backup.create`` job), or None for the host operator. That account must
+    still be an enabled owner of the Library when the run starts and in the
+    transaction that publishes it; otherwise the run fails with
+    ``originator_refused`` and leaves no archive.
     ``hooks`` maps a phase name to a callable run when the backup reaches it
     (tests pause there).
     """
@@ -455,8 +462,8 @@ def write_backup(
         run_id = _start_run(conn, library_id, lease_seconds)
         path = os.path.join(dest_dir, f"{run_id}{BACKUP_EXTENSION}")
         try:
-            result = _run(conn, conninfo, storage, library_id, run_id, path,
-                          prks_version=prks_version, lease_seconds=lease_seconds, hooks=hooks)
+            result = _run(conn, conninfo, storage, library_id, run_id, path, prks_version=prks_version,
+                          originator=originator, lease_seconds=lease_seconds, hooks=hooks)
         except BaseException as exc:
             if isinstance(exc, BackupFailed):
                 reason, message = exc.reason, exc.message
@@ -481,14 +488,27 @@ def write_backup(
         return result
 
 
+def _check_originator(conn: psycopg.Connection[Any], library_id: str, originator: Optional[str]) -> None:
+    """Refuse unless ``originator`` is None or still an enabled owner; the caller holds a transaction."""
+    if originator is None:
+        return
+    row = conn.execute(ORIGINATOR_ROLE_SQL, (library_id, originator)).fetchone()
+    if not role_grants(row[0] if row is not None else None, Capability.ADMIN_LIBRARY):
+        raise BackupFailed("originator_refused", "The account that asked for the backup no longer administers "
+                                                 "the Library.")
+
+
 def _run(conn: psycopg.Connection[Any], conninfo: str, storage: StorageBackend, library_id: str,
-         run_id: uuid.UUID, path: str, *, prks_version: str, lease_seconds: int,
+         run_id: uuid.UUID, path: str, *, prks_version: str, originator: Optional[str], lease_seconds: int,
          hooks: dict[str, Callable[[], None]]) -> BackupResult:
     def reach(phase: str) -> None:
         hook = hooks.get(phase)
         if hook is not None:
             hook()
 
+    with conn.transaction():
+        enter_library(conn, library_id)
+        _check_originator(conn, library_id, originator)
     lease = _Lease(conninfo, library_id, run_id, lease_seconds)
     conn.execute(_OBJECTS_LOCK_SHARED_SQL, (library_id,))
     reach(PHASE_LOCKED)
@@ -507,6 +527,7 @@ def _run(conn: psycopg.Connection[Any], conninfo: str, storage: StorageBackend, 
     size, sha256 = _hash_file(path, lease.tick)
     with conn.transaction():
         enter_library(conn, library_id)
+        _check_originator(conn, library_id, originator)
         if conn.execute(_PUBLISH_SQL, (size, sha256, run_id)).rowcount != 1:
             raise BackupFailed("lease_lost", "The backup run lost its lease.")
     return BackupResult(run_id=run_id, path=path, size=size, sha256=sha256, manifest=manifest)

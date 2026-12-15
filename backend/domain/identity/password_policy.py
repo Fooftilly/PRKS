@@ -3,7 +3,7 @@
 Every path that sets a password gets a :class:`NewPassword` from
 :func:`check_new_password` and hashes it with :func:`hash_new_password`:
 browser setup, ``admin bootstrap complete``, the signed-in password change
-and ``admin reset-password``. ``tests/test_password_policy.py`` fails when
+and a one-time setup or reset code. ``tests/test_password_policy.py`` fails when
 any other call hashes a password.
 
 Verifying a password (sign-in, the current password of a change) never
@@ -162,6 +162,16 @@ def check_new_password(password: object, *, context: Iterable[str]) -> NewPasswo
     if _listed(folded):
         raise PasswordRefused(COMMON)
     return NewPassword(password)
+
+
+def is_current(stored: Optional[str], password: NewPassword, *, hasher: Optional[PasswordHasher] = None) -> bool:
+    """True when ``password`` is the account's working password; a missing or unusable hash is none."""
+    if stored is None:
+        return False
+    try:
+        return passwords.verify_password(stored, password.text, hasher=hasher)
+    except passwords.PasswordHashInvalid:
+        return False
 
 
 def hash_new_password(password: NewPassword, *, hasher: Optional[PasswordHasher] = None) -> str:

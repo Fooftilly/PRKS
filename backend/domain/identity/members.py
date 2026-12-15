@@ -22,7 +22,7 @@ Two callers reach it:
 - An owner acts only on members of their own Library. Any other account id
   is ``not_found``, the same answer as an id that exists nowhere.
 - An account belongs to one person across every Library, so the owner of
-  one Library does not disable, re-enable or issue a setup code for an
+  one Library does not disable, re-enable or issue a password code for an
   account that also belongs to another Library (``account_shared``); the
   host operator does. An owner never disables their own account
   (``own_account``).
@@ -30,6 +30,10 @@ Two callers reach it:
   setup code for it (:mod:`setup_codes`) and hands it over; only the holder
   chooses the password. The owner can replace an unused code. A code is
   never stored in the request ledger: a replayed request answers without it.
+- A member who forgot their password gets a new code the same way. Issuing
+  it changes nothing else: the current password, sessions and login devices
+  stay valid until the holder spends the code. The owner never issues a code
+  for their own account.
 - Adding an account to another Library deletes its setup code: a code one
   Library's owner holds never opens another Library.
 
@@ -91,7 +95,7 @@ from psycopg.rows import DictRow
 from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
-from backend.domain.identity import login_names, setup_codes
+from backend.domain.identity import login_names, sessions, setup_codes
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import (
     LibraryScope,
@@ -134,7 +138,6 @@ LOGIN_TAKEN = "login_taken"
 LAST_OWNER = "last_owner"
 OWN_ACCOUNT = "own_account"
 ACCOUNT_SHARED = "account_shared"
-ACCOUNT_HAS_PASSWORD = "account_has_password"
 ACCOUNT_DISABLED = "account_disabled"
 MEMBERSHIP_CHANGED = "membership_changed"
 # A loopback-owner testing instance acts as its one owner and refuses to start with several.
@@ -174,6 +177,7 @@ class _Audit:
 
     target: Optional[str] = None
     library: Optional[str] = None
+    reason: Optional[str] = None  # of a success
 
 
 def _audited(event: Event, actor: Optional[str], audit: _Audit, fn: Callable[[], T], *,
@@ -193,7 +197,7 @@ def _audited(event: Event, actor: Optional[str], audit: _Audit, fn: Callable[[],
         record(Outcome.FAILURE, "unavailable")
         raise
     if not quiet():
-        record(Outcome.SUCCESS)
+        record(Outcome.SUCCESS, audit.reason)
     return result
 
 
@@ -220,16 +224,6 @@ class _Rows:
 
 
 _LOCK_LIBRARY_SQL: LiteralString = "SELECT 1 FROM prks.libraries WHERE id = %(library_id)s FOR NO KEY UPDATE"
-_LOCK_LIBRARY_SESSIONS_SQL: LiteralString = (
-    "SELECT id FROM prks.sessions WHERE user_id = %(user_id)s AND library_id = %(library_id)s "
-    "AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE"
-)
-_LIVE_LIBRARY_SESSIONS_SQL: LiteralString = (
-    "SELECT id FROM prks.sessions WHERE user_id = %(user_id)s AND library_id = %(library_id)s AND revoked_at IS NULL"
-)
-_LOCK_MEMBERSHIP_SQL: LiteralString = (
-    "SELECT 1 FROM prks.library_memberships WHERE library_id = %(library_id)s AND user_id = %(user_id)s FOR UPDATE"
-)
 _LOCK_SESSIONS_SQL: LiteralString = (
     "SELECT id FROM prks.sessions WHERE user_id = %s AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE"
 )
@@ -273,10 +267,6 @@ _LOCK_DEVICES_SQL: LiteralString = (
     "SELECT 1 FROM prks.login_device_tokens WHERE user_id = %s ORDER BY token_sha256 FOR UPDATE"
 )
 _LOCK_CODE_SQL: LiteralString = "SELECT 1 FROM prks.account_setup_codes WHERE user_id = %s FOR UPDATE"
-_LOCK_ASKING_AND_TARGET_SQL: LiteralString = (
-    "SELECT id, user_id FROM prks.sessions WHERE library_id = %s AND revoked_at IS NULL AND (user_id = %s OR id = %s) "
-    "ORDER BY id FOR NO KEY UPDATE"
-)
 
 
 @dataclass(frozen=True)
@@ -301,7 +291,7 @@ def _until_locks_hold(fn: Callable[[], T]) -> T:
 
 def _lock_target_sessions(run: InLibrary, library_id: str, user_id: str) -> set[Any]:
     """Lock the account's unrevoked sessions in ``library_id``; their ids."""
-    return {row["id"] for row in run(_LOCK_LIBRARY_SESSIONS_SQL, {"user_id": user_id}, library_id)}
+    return {row["id"] for row in run(sessions.LOCK_LIBRARY_SESSIONS_SQL, {"user_id": user_id}, library_id)}
 
 
 def _lock_membership(run: InLibrary, library_id: str, user_id: str, locked_sessions: set[Any]) -> bool:
@@ -312,9 +302,9 @@ def _lock_membership(run: InLibrary, library_id: str, user_id: str, locked_sessi
     comes before any wait on another session or the user row.
     """
     who = {"user_id": user_id}
-    if run(_LOCK_MEMBERSHIP_SQL, who, library_id).fetchone() is None:
+    if run(sessions.LOCK_MEMBERSHIP_SQL, who, library_id).fetchone() is None:
         return False
-    if not {row["id"] for row in run(_LIVE_LIBRARY_SESSIONS_SQL, who, library_id)} <= locked_sessions:
+    if not {row["id"] for row in run(sessions.LIVE_LIBRARY_SESSIONS_SQL, who, library_id)} <= locked_sessions:
         raise _LocksOutgrown()
     return True
 
@@ -511,8 +501,7 @@ def _command(db: Database, ctx: RequestContext, fn: Callable[[LibraryScope, _Row
         def run(query: LiteralString, params: Mapping[str, Any], library: str) -> psycopg.Cursor[DictRow]:
             return tx.execute(query, {**params, "library_id": library})
 
-        locked = {row["id"] for row in tx.execute(_LOCK_ASKING_AND_TARGET_SQL, (library_id, target, asking))
-                  if row["user_id"] == target}
+        locked = sessions.lock_library_sessions(tx, target, library_id, asking=asking)
         # Before authorization takes the asker's user row: a sign-in locks the
         # membership, then the user row, so a change to one's own membership
         # must hold the membership first.
@@ -590,7 +579,7 @@ def create_account(db: Database, ctx: RequestContext, data: object, key: Request
 
 
 def new_setup_code(db: Database, ctx: RequestContext, user_id: str, key: RequestKey) -> Issued:
-    """Replace the setup code of a member that has no password yet.
+    """Issue a member a new one-time code to choose a password, for a first password or a forgotten one.
 
     The answer the ledger records is the code's expiry; a replay of the same
     request answers it without a code and changes nothing.
@@ -600,11 +589,13 @@ def new_setup_code(db: Database, ctx: RequestContext, user_id: str, key: Request
     def attempt(audit: _Audit) -> dict[str, Any]:
         def effect(scope: LibraryScope, rows: _Rows) -> dict[str, Any]:
             def make(_keyed_scope: LibraryScope) -> dict[str, Any]:
+                if user_id == ctx.user_id:
+                    audit.target = user_id
+                    raise _refused(OWN_ACCOUNT)
                 member = _lock_sole_account(rows, scope.library_id, user_id, audit)
                 if member.disabled:
                     raise _refused(ACCOUNT_DISABLED)
-                if not member.setup_pending:
-                    raise _refused(ACCOUNT_HAS_PASSWORD)
+                audit.reason = None if member.setup_pending else "reset"
                 issued[:] = [setup_codes.issue(rows.run, user_id)]
                 return {"expires_at": issued[0].expires_at.isoformat()}
 
@@ -745,6 +736,21 @@ def operator_remove_member(db: Database, login: str, library_id: str) -> None:
         _remove(_operator_rows(tx), library_id, _account_id(tx, login, audit), audit)
 
     _operator(db, Event.MEMBER_REMOVE, run)
+
+
+def operator_issue_code(db: Database, login: str) -> IssuedCode:
+    """``prks admin reset-password``: a one-time code with which the account's holder chooses a new password."""
+
+    def run(tx: Transaction, audit: _Audit) -> IssuedCode:
+        user_id = _account_id(tx, login, audit)
+        tx.execute(_LOCK_SESSIONS_SQL, (user_id,))
+        row = tx.execute(_LOCK_USER_SQL, (user_id,)).fetchone()
+        if row is not None and row["disabled"]:
+            raise _refused(ACCOUNT_DISABLED)
+        audit.reason = "operator"
+        return setup_codes.issue(tx.execute, user_id)
+
+    return _operator(db, Event.SETUP_CODE_ISSUE, run)
 
 
 def operator_set_disabled(db: Database, login: str, disabled: bool) -> bool:
