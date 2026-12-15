@@ -3121,6 +3121,7 @@ export interface MessageParams {
   'work.surface.aboutReminders': never
   'work.surface.collapse': never
   'work.surface.collapseTitle': never
+  'work.surface.hideKeyboard': never
   'work.surface.noEmbed': never
   'work.surface.noFile': never
   'work.surface.noPdf': never
