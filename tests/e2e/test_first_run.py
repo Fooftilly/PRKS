@@ -21,6 +21,7 @@ there with the same token, and the folder can no longer be changed.
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import unittest
@@ -148,6 +149,43 @@ class FirstRunSetupTests(unittest.TestCase):
         page.locator("#prks-sign-in-login").wait_for(state="visible")
         self.assertEqual(page.locator("#prks-sign-in-code-form").count(), 0)
         self.assertFalse(page.locator("#prks-sign-in-notice").is_visible())
+
+    def test_a_reload_while_the_first_passkey_commits_returns_to_sign_in(self):
+        page = self.new_page(self.new_context())
+        authenticator = add_virtual_authenticator(page)
+        page.goto(self.server.origin + "/", wait_until="domcontentloaded")
+        page.locator("#prks-setup-heading").wait_for()
+        self.finish_setup(page)
+        page.locator("#prks-sign-in-code-form").wait_for(timeout=30000)
+        handed = page.input_value("#prks-sign-in-code")
+        committed = []
+
+        def hold(route):
+            # The server commits the spend; the page never gets the answer.
+            committed.append(route.fetch().status)
+
+        page.route("**/api/account/setup", hold)
+        page.fill("#prks-sign-in-new-password", OWNER_PASSWORD)
+        page.fill("#prks-sign-in-new-again", OWNER_PASSWORD)
+        page.click("#prks-sign-in-code-form button[type=submit]")
+        # Route handlers run while Playwright waits; poll until the server answered the held spend.
+        for _ in range(300):
+            if committed:
+                break
+            page.wait_for_timeout(100)
+        self.assertEqual(committed, [200])
+        # With the answer still out, the tab already holds the spend and the passkey it sent.
+        pending = page.evaluate("() => JSON.parse(sessionStorage.getItem('prks-setup-lost'))")
+        self.assertEqual(pending["code"], handed)
+        made = [base64.b64decode(c["credentialId"]) for c in virtual_credentials(authenticator)]
+        self.assertEqual(made, [base64.urlsafe_b64decode(pending["passkeyId"] + "=" * (-len(pending["passkeyId"]) % 4))])
+        page.unroute("**/api/account/setup")
+        page.reload(wait_until="domcontentloaded")
+        self.assert_lost_spend_notice(page)
+        self.assertEqual(page.evaluate("() => sessionStorage.getItem('prks-setup-code')"), handed)
+        self.sign_in(page)
+        self.assertIsNone(page.evaluate("() => sessionStorage.getItem('prks-setup-code')"))
+        self.assertIsNone(page.evaluate("() => sessionStorage.getItem('prks-setup-lost')"))
 
     def assert_lost_spend_notice(self, page):
         notice = page.locator("#prks-sign-in-notice")

@@ -34,9 +34,9 @@
  * /api/account/setup` spends the code with it. The dialog then shows the
  * recovery codes once, and returns to sign-in. First-run setup hands the
  * owner's code over in `sessionStorage` (`prks-setup-code`), so the code
- * form opens filled in. The tab keeps it until a spend ends it. When the
- * answer of its spend is lost, `prks-setup-lost` keeps the passkey that
- * spend made, so a reload returns to the sign-in form. Only one form is in
+ * form opens filled in. The tab keeps it until a spend ends it. From the
+ * moment its spend is sent until an answer settles it, `prks-setup-lost`
+ * keeps the passkey that spend made, so a reload returns to the sign-in form. Only one form is in
  * the dialog at a time.
  *
  * Messages are fixed text: the server's code chooses one; a password, a code
@@ -216,8 +216,9 @@
      * Resolves `{ ok: true, recoveryCodes }` or `{ ok: false, error, reason }`;
      * `result_lost` when the spend may have happened but its answer did not arrive,
      * with `passkeyId`, the passkey it sent (`null` for a password reset).
+     * `onSend(passkeyId)` runs just before the spend is sent.
      */
-    function setPasswordWithCode(fetchImpl, code, newPassword, win) {
+    function setPasswordWithCode(fetchImpl, code, newPassword, win, onSend) {
         const trimmed = String(code || '').trim();
         const password = String(newPassword || '');
         return postJson(fetchImpl, SETUP_PASSKEY_PATH, { code: trimmed, new_password: password }).then(function (options) {
@@ -231,6 +232,7 @@
                 if (made.error) return { ok: false, error: made.error };
                 const body = { code: trimmed, new_password: password };
                 if (made.answer) body.passkey = made.answer;
+                if (onSend) onSend(made.answer ? made.answer.rawId : null);
                 return postJson(fetchImpl, SETUP_PATH, body).then(function (result) {
                     // A lost or unreadable answer may follow a committed spend, whose
                     // recovery codes were only in that answer: it is no refusal.
@@ -293,6 +295,17 @@
             }
         } catch (_e) {
             // Storage refused: the notice lasts until a reload.
+        }
+    }
+
+    /** Forgets the lost spend of `code` once a refusal proved that no spend of it happened. */
+    function forgetLostSpend(win, code) {
+        try {
+            const store = win && win.sessionStorage;
+            const spend = JSON.parse((store && store.getItem(HANDOFF_LOST_KEY)) || 'null');
+            if (spend && spend.code === code) store.removeItem(HANDOFF_LOST_KEY);
+        } catch (_e) {
+            // Storage refused or the value is not ours: nothing to forget.
         }
     }
 
@@ -646,14 +659,20 @@
             setBusy(true, codeButton, T('signIn.finishingSetup'));
             showCodeError('');
             const sent = code.value.trim();
-            return setPasswordWithCode(coordinatedFetch, sent, newPassword.value, win).then(function (result) {
+            let spendSent = false;
+            // Kept before the spend is sent: a reload while it commits must not offer the code as unused.
+            function recordSpend(passkeyId) {
+                spendSent = true;
+                rememberLostSpend(win, { code: sent, passkeyId: passkeyId });
+            }
+            return setPasswordWithCode(coordinatedFetch, sent, newPassword.value, win, recordSpend).then(function (result) {
                 setPending(false);
                 setBusy(false, codeButton);
                 if (result.ok || result.error === 'setup_code_invalid') forgetHandoff(win, sent);
+                else if (spendSent && result.error !== 'result_lost') forgetLostSpend(win, sent);
                 if (result.error === 'result_lost') {
                     heldCode = sent;
                     lostSpend = { code: sent, passkeyId: result.passkeyId };
-                    rememberLostSpend(win, lostSpend);
                     showSignInForm(T(result.passkeyId ? 'signIn.setupResultLost' : 'signIn.resetResultLost'));
                     return result;
                 }

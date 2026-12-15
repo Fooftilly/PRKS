@@ -223,6 +223,7 @@ def passkey_options(db: Database, raw_code: object, new_password: object, rp: Re
     try:
         password_policy.check_new_password(new_password, context=holder.context)
     except PasswordRefused as exc:
+        security_events.record(Event.PASSWORD_SETUP, Outcome.REFUSED, reason=exc.reason, actor=holder.user_id)
         return OptionsResult(OptionsOutcome.PASSWORD_REFUSED, refusal=exc.reason)
     challenge = passkeys.new_challenge()
 

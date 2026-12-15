@@ -269,10 +269,16 @@ class FirstPasskeyTests(IdentityTestCase):
         }
         for password, reason in cases.items():
             with self.subTest(reason=reason):
-                result = setup_codes.passkey_options(self.db, self.code, password, RP)
+                with self.assertLogs("prks.security", level="INFO") as logs:
+                    result = setup_codes.passkey_options(self.db, self.code, password, RP)
                 self.assertEqual((result.outcome, result.refusal, result.options),
                                  (OptionsOutcome.PASSWORD_REFUSED, reason, None))
                 self.assertIsNone(self.challenge())
+                event, = [json.loads(r.getMessage()) for r in logs.records]
+                self.assertEqual((event["event"], event["outcome"], event["reason"], event["actor"]),
+                                 ("auth.password_setup", "refused", reason, self.member))
+                if password and password not in reason:
+                    self.assertNotIn(password, logs.output[0])
         # A wrong code is refused before the password is read.
         self.assertIs(setup_codes.passkey_options(self.db, "A" * 43, "short", RP).outcome,
                       OptionsOutcome.CODE_INVALID)
