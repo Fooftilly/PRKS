@@ -9,6 +9,7 @@ import { computed, inject, nextTick, onMounted, onUpdated, ref, watch } from 'vu
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import type { EditStatus } from '../../components/edit-status'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -145,6 +146,31 @@ watch(memberSearch, (input, _, onCleanup) => {
     onCleanup(window.prksBindComboboxKeys(input, memberResults.value))
   }
 }, { flush: 'post' })
+
+// Filter the projected list only. The add picker must still exclude every member.
+const memberQuery = ref('')
+const memberKey = computed(() => memberQuery.value.trim().toLowerCase())
+const filteredMembers = computed(() => {
+  const members = group.value?.members ?? []
+  if (!memberKey.value) return members
+  return members.filter(member => memberName(member).toLowerCase().includes(memberKey.value))
+})
+
+function openOnlyMember(): void {
+  if (memberKey.value && filteredMembers.value.length === 1) {
+    rootEl.value?.querySelector<HTMLAnchorElement>('.group-detail__members .prks-people-list__link')?.click()
+  }
+}
+
+function clearMemberFilter(): void {
+  memberQuery.value = ''
+  memberSearch.value?.focus()
+}
+
+// After adding or removing a member, show the updated full list.
+watch([() => group.value?.id, () => group.value?.members.length], ([id], [previous]) => {
+  if (id !== previous || membersEditing.value) memberQuery.value = ''
+})
 
 async function onToggleMembers(): Promise<void> {
   const opening = !membersEditing.value
@@ -328,7 +354,7 @@ onUpdated(stampEditor)
           <section class="group-detail__section group-detail__members" :aria-labelledby="`${memberPickerId}-heading`">
             <div class="group-detail__section-head">
               <h3 :id="`${memberPickerId}-heading`">{{ t('personGroups.detail.members') }}</h3>
-              <span class="group-detail__count">{{ group.members.length }}</span>
+              <span class="group-detail__count" aria-live="polite">{{ filteredMembers.length }}</span>
               <PrksButton
                 :icon="membersEditing ? 'check' : 'user-plus'"
                 :aria-expanded="membersEditing"
@@ -363,14 +389,33 @@ onUpdated(stampEditor)
                 {{ t('personGroups.detail.add') }}
               </PrksButton>
             </div>
+            <PrksNameFilter
+              v-if="!membersEditing && (group.members.length > 5 || memberQuery)"
+              v-model="memberQuery"
+              class="group-members-filter"
+              :input-id="`${memberPickerId}-filter`"
+              :label="t('personGroups.detail.filterMembers')"
+              :placeholder="t('personGroups.detail.filterMembers')"
+              :maxlength="300"
+              @submit="openOnlyMember"
+            />
+            <PrksButton
+              v-else-if="membersEditing && memberKey"
+              variant="ghost"
+              icon="x"
+              class="group-members-clear"
+              :title="t('common.clearSearch')"
+              :aria-label="t('common.clearSearch')"
+              @click="clearMemberFilter"
+            >{{ memberQuery }}</PrksButton>
             <div
-              v-if="group.members.length"
+              v-if="filteredMembers.length"
               class="prks-people-library__scroll prks-people-library__scroll--embedded"
               data-prks-group-members-host
             >
               <div class="prks-people-list" role="list">
                 <div
-                  v-for="member in group.members"
+                  v-for="member in filteredMembers"
                   :key="member.id"
                   class="prks-people-list__row"
                   :class="{ 'prks-people-list__row--removable': membersEditing }"
@@ -398,6 +443,7 @@ onUpdated(stampEditor)
                 </div>
               </div>
             </div>
+            <p v-else-if="group.members.length" class="meta-row" role="status">{{ t('people.index.noMatch') }}</p>
             <p v-else class="meta-row">{{ t('personGroups.detail.noMembers') }}</p>
           </section>
         </div>
@@ -405,3 +451,20 @@ onUpdated(stampEditor)
     </template>
   </div>
 </template>
+
+<style scoped>
+.group-members-filter :deep(input) {
+  width: 100%;
+  min-width: 0;
+  font-size: max(1rem, 16px);
+}
+.group-members-clear.prks-btn {
+  max-width: 100%;
+  justify-self: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 48rem), (any-pointer: coarse) {
+  .group-members-filter :deep(input), .group-members-filter :deep(button) { min-height: 44px; }
+}
+</style>
