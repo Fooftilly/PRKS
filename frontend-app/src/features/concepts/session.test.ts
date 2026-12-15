@@ -170,6 +170,27 @@ describe('Concepts route bridge', () => {
     expect(decoy.textContent).not.toContain('Early')
   })
 
+  it('jumps within the current pane and renders note references as text', async () => {
+    const concept = {
+      id: 'C9', name: 'Nine', description: '', aliases: [], parents: [], children: [],
+      mentions: [{ work_id: 'W1', title: 'Journal', occurrences: [
+        { snippet: 'See [[concept:Nine]], [[concept-encoded:%3Cb%3E]] and `[[concept:Code]]`.' },
+      ] }],
+      mention_count: 1,
+    }
+    const main = host()
+    const side = host()
+    presentConceptDetail({ owner: owner('main'), host: main, concept, generation: 1 })
+    presentConceptDetail({ owner: owner('side'), host: side, concept, generation: 1 })
+    await nextTick()
+    side.querySelector<HTMLButtonElement>('.concept-jumps button')!.click()
+    expect(document.activeElement).toBe(side.querySelector('#prks-concept-mentions-h'))
+    const snippet = side.querySelector('.research-entity__mention-snippet')!
+    expect(snippet.textContent).toContain('See Nine, <b> and `[[concept:Code]]`.')
+    expect(snippet.querySelector('b')).toBeNull()
+    expect(side.querySelector('.research-entity__mention-title')?.getAttribute('href')).toBe('#/works/W1')
+  })
+
   it('repaints the relation summary when parents/mentions change in place', async () => {
     window.prksResearchMarkdownHtml = (text) => `<p>${text || ''}</p>`
     window.prksRefreshIcons = () => {}

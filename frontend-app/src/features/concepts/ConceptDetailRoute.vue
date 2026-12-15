@@ -5,7 +5,6 @@ import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksLinkButton from '../../components/PrksLinkButton.vue'
-import PrksRelSummary from '../../components/PrksRelSummary.vue'
 import PrksResearchRow from '../../components/PrksResearchRow.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
 import { conceptIntentsKey } from './intents'
@@ -25,27 +24,28 @@ const availability = computed(() => props.projection.availability)
 const concept = computed(() => props.projection.concept)
 const ready = computed(() => availability.value === 'ready' && !!concept.value)
 
-const aliasSub = computed(() => {
-  const n = concept.value?.aliases.length || 0
-  return n ? t('concepts.detail.aliasCount', { count: n }) : ''
-})
-
-const parentSub = computed(() => {
-  const n = concept.value?.parents.length || 0
-  return n ? t('concepts.detail.parentCount', { count: n }) : ''
-})
-
 const mentionCount = computed(() => Number(concept.value?.mention_count) || 0)
 const definitionHtml = computed(() => researchMarkdownHtml(concept.value?.description))
-const summaryParts = computed(() => {
-  const c = concept.value
-  if (!c) return []
-  const parentCount = c.parents.length
-  return [
-    parentCount ? t('concepts.detail.parentCount', { count: parentCount }) : null,
-    mentionCount.value > 0 ? t('concepts.row.mentions', { count: mentionCount.value }) : null,
-  ]
-})
+function jumpTo(section: 'parents' | 'mentions'): void {
+  const heading = rootEl.value?.querySelector<HTMLElement>('#prks-concept-' + section + '-h')
+  if (!heading) return
+  heading.tabIndex = -1
+  heading.focus({ preventScroll: true })
+  heading.scrollIntoView?.({ block: 'start' })
+}
+
+// The shared parser skips code and malformed markers. Keep the excerpt plain text.
+function mentionText(text = ''): string {
+  const { conceptRefs, argumentRefs } = window.prksParseResearchMarkup(text)
+  const refs = [...conceptRefs, ...argumentRefs].sort((a, b) => a.start - b.start)
+  let result = ''
+  let cursor = 0
+  for (const ref of refs) {
+    result += text.slice(cursor, ref.start) + ('name' in ref ? ref.name : ref.label || ref.argumentId)
+    cursor = ref.end
+  }
+  return result + text.slice(cursor)
+}
 
 function refreshIcons(): void {
   const root = rootEl.value
@@ -105,7 +105,14 @@ watch(
           <div>
             <p class="saved-view-detail__kicker">{{ t('common.kind.concept') }}</p>
             <h2 class="prks-page-title">{{ concept.name || t('common.kind.concept') }}</h2>
-            <PrksRelSummary :parts="summaryParts" />
+            <div v-if="concept.parents.length || mentionCount" class="prks-rel-summary concept-jumps">
+              <PrksButton v-if="concept.parents.length" icon="network" size="sm" variant="ghost" @click="jumpTo('parents')">
+                {{ t('concepts.detail.parentCount', { count: concept.parents.length }) }}
+              </PrksButton>
+              <PrksButton v-if="mentionCount" icon="file-text" size="sm" variant="ghost" @click="jumpTo('mentions')">
+                {{ t('concepts.row.mentions', { count: mentionCount }) }}
+              </PrksButton>
+            </div>
           </div>
           <div class="page-header__actions">
             <PrksButton icon="share-2" :compact-label="t('common.action.viewGraph')" id="prks-concept-view-graph" @click="onViewGraph" />
@@ -149,13 +156,19 @@ watch(
             action-id="prks-concept-edit-aliases"
             :action-label="t('common.action.edit')"
             :action-role="MUTATION_ROLE"
-            :sub="aliasSub || undefined"
+            :count="concept.aliases.length || undefined"
             @action="concept && intents?.editAliases(concept)"
           />
-          <div v-if="concept.aliases.length" class="research-entity__chips">
+          <div
+            v-if="concept.aliases.length"
+            class="research-entity__chips"
+            role="list"
+            :aria-label="t('concepts.detail.aliasCount', { count: concept.aliases.length })"
+          >
             <span
               v-for="alias in concept.aliases"
               :key="alias"
+              role="listitem"
               class="tag research-entity__alias-chip"
             >{{ alias }}</span>
           </div>
@@ -169,7 +182,7 @@ watch(
             action-id="prks-concept-edit-parents"
             :action-label="t('common.action.edit')"
             :action-role="MUTATION_ROLE"
-            :sub="parentSub || undefined"
+            :count="concept.parents.length || undefined"
             @action="concept && intents?.editParents(concept)"
           />
           <div v-if="concept.parents.length" class="list-view prks-research-index">
@@ -178,21 +191,19 @@ watch(
               :key="row.id"
               :href="`#/concepts/${encodeURIComponent(row.id)}`"
               :title="row.name || row.id"
-              :kind="t('common.kind.concept')"
             />
           </div>
           <p v-else class="meta-row">{{ t('concepts.detail.topLevel') }}</p>
         </section>
 
         <section class="research-entity__section" aria-labelledby="prks-concept-children-h">
-          <PrksResearchSectionHead :title="t('concepts.detail.subconcepts')" heading-id="prks-concept-children-h" />
+          <PrksResearchSectionHead :title="t('concepts.detail.subconcepts')" heading-id="prks-concept-children-h" :count="concept.children.length || undefined" />
           <div v-if="concept.children.length" class="list-view prks-research-index">
             <PrksResearchRow
               v-for="row in concept.children"
               :key="row.id"
               :href="`#/concepts/${encodeURIComponent(row.id)}`"
               :title="row.name || row.id"
-              :kind="t('common.kind.concept')"
             />
           </div>
           <p v-else class="meta-row">{{ t('concepts.detail.noSubconcepts') }}</p>
@@ -218,7 +229,7 @@ watch(
                 v-for="(occ, idx) in mention.occurrences || []"
                 :key="idx"
                 class="research-entity__mention-snippet meta-row"
-              >…{{ occ.snippet || '' }}…</p>
+              >…{{ mentionText(occ.snippet) }}…</p>
             </div>
           </div>
           <p v-else class="meta-row">{{ t('concepts.detail.noMentions') }}</p>
@@ -228,3 +239,50 @@ watch(
     </template>
   </div>
 </template>
+
+<style scoped>
+[data-prks-concept-detail-view] {
+  max-width: 46rem;
+  container: concept / inline-size;
+}
+.page-header__title-row > :first-child { min-width: 0; }
+.prks-page-title, .research-entity__mention, .research-entity__alias-chip { overflow-wrap: anywhere; }
+.concept-jumps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+.concept-jumps .prks-btn {
+  white-space: normal;
+  color: var(--accent-text, var(--text-primary));
+  padding-inline: var(--space-xs);
+}
+.research-entity :deep(h3) { scroll-margin-top: 7rem; }
+.research-entity :deep(h3:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+.research-md { margin-block: var(--space-xs) 0; }
+.research-md :deep(p:last-child) { margin-bottom: 0; }
+.research-entity__chips { margin-top: var(--space-xs); }
+.research-entity__mention {
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--border);
+}
+.research-entity__mention-title {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+}
+.research-entity__mention-snippet {
+  padding-left: 0;
+  line-height: var(--line-reading);
+}
+@container concept (max-width: 32rem) {
+  .page-header__actions { width: 100%; }
+  .prks-page-action--destructive { margin-inline-start: auto; }
+}
+@media (max-width: 900px), (pointer: coarse) {
+  .concept-jumps .prks-btn, .research-entity__mention-title, .prks-research-row { min-height: 44px; }
+}
+</style>
