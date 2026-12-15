@@ -30,7 +30,7 @@ useWorkCardCollection(rootEl, {
 </script>
 
 <template>
-  <div ref="rootEl" data-prks-recent-view>
+  <div ref="rootEl" data-prks-recent-view :class="{ 'recent--empty': !rows.length }">
     <PrksWorkBrowseHeader mode-id="prks-work-browse-mode-recent" :generation="projection.generation">
       <h2 class="prks-page-title">
         <PrksIcon name="clock" size="nav" />
@@ -44,7 +44,33 @@ useWorkCardCollection(rootEl, {
         :work="work"
         :options="workCardThumbOptions(offlineCached, recentOpenedContext(work.last_opened_at))"
       />
-      <p v-if="!rows.length" class="prks-inline-message">{{ t('recent.empty') }}</p>
+      <div v-if="!rows.length" class="recent-empty">
+        <p class="prks-inline-message">{{ t('recent.empty') }}</p>
+        <a href="#/folders" class="prks-btn prks-btn--secondary">
+          <PrksIcon name="folder" size="nav" />
+          {{ t('recent.browse') }}
+        </a>
+      </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+/* Keep the selection and display hosts mounted for the next snapshot. */
+.recent--empty :deep(.prks-work-browse-header .page-header__actions) {
+  display: none;
+}
+.recent-empty {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  padding-block: var(--space-md);
+}
+.recent-empty .prks-inline-message { margin: 0; }
+.recent-empty .prks-btn {
+  min-height: 44px;
+  text-decoration: none;
+}
+</style>
