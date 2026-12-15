@@ -121,10 +121,14 @@ class SetupRequest:
 
 @dataclass(frozen=True)
 class SetupDone:
-    """A finished setup. ``code`` is the owner's one-time setup code, when one was issued."""
+    """A finished setup. ``code`` is the owner's one-time setup code, when one was issued.
+
+    ``code_unavailable``: the owner needs a code but none could be issued.
+    """
 
     created: bool
     code: Optional[IssuedCode] = field(default=None, repr=False)
+    code_unavailable: bool = False
 
 
 def _text(value: object, field_name: str, *, required: bool) -> str:
@@ -447,8 +451,7 @@ class SetupPhase:
         try:
             code = setup_codes.issue_for_new_owner(self.db, result.user_id)
         except DatabaseError:
-            # Setup is done; the operator issues a code instead (admin reset-passkeys).
-            code = None
+            return SetupDone(created=True, code_unavailable=True)
         return SetupDone(created=True, code=code)
 
     def _remove_token_files(self, token: BootstrapToken) -> None:

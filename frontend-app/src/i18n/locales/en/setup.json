@@ -11,6 +11,7 @@
   "openedTitle": "PRKS is set up",
   "stuckTitle": "PRKS is set up, but has not opened yet",
   "opening": "Opening your Library…",
+  "codeUnavailable": "PRKS is set up, but it could not create your one-time code. Ask whoever runs PRKS to run admin reset-passkeys {{login}} on the server. Then select “Set up with a code” on the sign-in page, enter that code and add your passkey.",
   "codeNotHandedOff": "Write down this one-time code. Then select “Set up with a code” on the sign-in page, enter it and add your passkey:",
   "stuckBody": "PRKS did not start serving the Library. Check the server’s log, then open PRKS again.",
   "open": "Open PRKS",

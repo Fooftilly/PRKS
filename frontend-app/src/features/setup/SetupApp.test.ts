@@ -123,6 +123,23 @@ describe('SetupApp', () => {
     wrapper.unmount()
   })
 
+  it('stays on the page and names the operator command when no code could be issued', async () => {
+    answer = {
+      status: 200,
+      body: { state: 'ready', created: true, setup_code: null, setup_code_unavailable: true },
+    }
+    const { wrapper, opened } = await mounted()
+    await fillToReview(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(opened.count).toBe(0)
+    expect(window.sessionStorage.getItem('prks-setup-code')).toBeNull()
+    expect(wrapper.get('[data-testid="setup-code-unavailable"]').text()).toContain('admin reset-passkeys alice')
+    await wrapper.get('button').trigger('click')
+    expect(opened.count).toBe(1)
+    wrapper.unmount()
+  })
+
   it('refuses an empty or malformed token before leaving step 1', async () => {
     const { wrapper } = await mounted()
     await wrapper.get('form').trigger('submit')

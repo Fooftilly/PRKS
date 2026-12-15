@@ -118,8 +118,15 @@ class FirstRunSetupTests(unittest.TestCase):
         # first passkey; the owner keeps the password chosen during setup.
         page.locator("#prks-sign-in-code-form").wait_for(timeout=30000)
         self.assertEqual(self.setup_state(context), "ready")
-        self.assertTrue(page.input_value("#prks-sign-in-code"))
+        handed = page.input_value("#prks-sign-in-code")
+        self.assertTrue(handed)
         self.assertIsNone(page.evaluate("() => sessionStorage.getItem('prks-setup-code')"))
+        # The code exists nowhere else, so Back keeps it; it clears the passwords.
+        page.fill("#prks-sign-in-new-password", "typed before going back")
+        page.click("#prks-sign-in-back")
+        page.click("#prks-sign-in-use-code")
+        self.assertEqual(page.input_value("#prks-sign-in-code"), handed)
+        self.assertEqual(page.input_value("#prks-sign-in-new-password"), "")
         page.fill("#prks-sign-in-new-password", OWNER_PASSWORD)
         page.fill("#prks-sign-in-new-again", OWNER_PASSWORD)
         page.click("#prks-sign-in-code-form button[type=submit]")

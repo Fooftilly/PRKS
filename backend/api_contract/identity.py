@@ -253,7 +253,10 @@ class SetupDone(BaseModel):
     created: bool = Field(description="False when an earlier attempt had already completed setup.")
     setup_code: Optional[str] = Field(
         description="The owner's one-time setup code, to register a passkey on the sign-in page; null when no "
-                    "account was created or the server has no sign-in.")
+                    "account was created, the server has no sign-in, or no code could be issued.")
+    setup_code_unavailable: bool = Field(
+        description="True when setup created the owner but could not issue the code: the host operator "
+                    "issues one with admin reset-passkeys before the owner can sign in.")
 
 
 class StorageChoiceRequest(BaseModel):

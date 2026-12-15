@@ -25,6 +25,7 @@ from typing import Any, Optional
 from unittest import mock
 
 import prks_app
+from backend.db.errors import DatabaseError
 from backend.domain.identity import bootstrap_tokens, root_pairing, sessions, setup_codes
 from backend.domain.identity.setup_codes import SetupCode
 from backend.domain.identity.web_setup import (
@@ -200,7 +201,7 @@ class SetupPhaseTests(SetupTestCase):
         token = self.issue(name)
         phase = self.phase(name, root, settings=self.settings({"PRKS_AUTH": "loopback-owner"}))
         done = phase.complete(parse_request(body(token.reveal())))
-        self.assertEqual((done.created, done.code), (True, None))
+        self.assertEqual((done.created, done.code, done.code_unavailable), (True, None, False))
         self.assertEqual(fixture_rows(self.db(name), "SELECT count(*) AS n FROM prks.account_setup_codes"),
                          [{"n": 0}])
 
@@ -398,8 +399,8 @@ class SetupHttpTests(SetupTestCase):
         self.assertIsNone(self.instance(name))
 
         status, got, headers = self.post(port, body(token))
-        self.assertEqual((status, sorted(got)), (200, ["created", "setup_code", "state"]))
-        self.assertEqual((got["state"], got["created"]), ("ready", True))
+        self.assertEqual((status, sorted(got)), (200, ["created", "setup_code", "setup_code_unavailable", "state"]))
+        self.assertEqual((got["state"], got["created"], got["setup_code_unavailable"]), ("ready", True, False))
         # The owner's code, for the sign-in page; no session before a passkey.
         stored = fixture_rows(self.db(name), "SELECT token_sha256 FROM prks.account_setup_codes")
         self.assertEqual([bytes(r["token_sha256"]) for r in stored], [SetupCode(got["setup_code"]).digest])
@@ -412,6 +413,18 @@ class SetupHttpTests(SetupTestCase):
         # Nothing opens it again, not even the token that set it up.
         status, got, _ = self.post(port, body(token))
         self.assertEqual((status, got), (409, {"error": "already_ready"}))
+
+    def test_a_failed_code_issue_after_setup_tells_the_owner_to_ask_the_operator(self) -> None:
+        name, root = self.database(), self.new_root()
+        token = self.issue(name).reveal()
+        port = self.serve(self.phase(name, root))
+        with mock.patch.object(setup_codes, "issue_for_new_owner", side_effect=DatabaseError("unavailable", "down", http_status=503)):
+            status, got, headers = self.post(port, body(token))
+        self.assertEqual((status, got), (200, {"state": "ready", "created": True, "setup_code": None,
+                                               "setup_code_unavailable": True}))
+        self.assertEqual(headers.get("set-cookie", ""), "")
+        self.assertEqual(fixture_rows(self.db(name), "SELECT 1 FROM prks.account_setup_codes"), [])
+        self.assertEqual(self.post(port, body(token))[:2], (409, {"error": "already_ready"}))
 
     def test_too_many_wrong_tokens_answer_429(self) -> None:
         name, root = self.database(), self.new_root()

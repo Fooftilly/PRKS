@@ -230,7 +230,7 @@ IDENTITY_ROUTES = (
     route("POST", "/api/setup", _answered_by_admission, outcome=Outcome.UNPROTECTED, contract=Operation(
         "completeSetup", "Create the owner and the Library with the bootstrap token", _TAG,
         {200: ok(SetupDone, "Setup is complete; the owner registers a passkey with setup_code on the sign-in "
-                            "page."),
+                            "page, or with an operator's code when setup_code_unavailable is true."),
          400: _SETUP_400, 403: _SETUP_403,
          409: error("Setup is already complete or needs a restart (already_ready, restart_required), another "
                     "attempt is running (setup_busy), or the pairing was refused (setup_refused, with reason "

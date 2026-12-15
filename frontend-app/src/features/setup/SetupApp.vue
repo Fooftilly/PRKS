@@ -72,6 +72,7 @@ const displayNameError = ref('')
 const finishError = ref('')
 const busy = ref(false)
 const unsentCode = ref('')
+const codeUnavailable = ref(false)
 const resumed = ref(false)
 const storage = ref<SetupStorage>('fixed')
 const folder = ref('')
@@ -97,7 +98,7 @@ async function go(next: Step): Promise<void> {
 async function opening(): Promise<void> {
   await go('opening')
   if (await props.wait()) {
-    if (unsentCode.value) {
+    if (unsentCode.value || codeUnavailable.value) {
       await go('opened')
       return
     }
@@ -268,6 +269,7 @@ async function finish(): Promise<void> {
       passwordAgain.value = ''
       token.value = ''
       if (result.setupCode !== null && !handOffSetupCode(result.setupCode)) unsentCode.value = result.setupCode
+      codeUnavailable.value = result.codeUnavailable
       await opening()
       return
     }
@@ -334,6 +336,9 @@ defineExpose({ step })
       <PrksInlineMessage v-if="unsentCode" tone="warning" status>
         {{ t('setup.codeNotHandedOff') }}
         <code class="prks-mono" data-testid="setup-code">{{ unsentCode }}</code>
+      </PrksInlineMessage>
+      <PrksInlineMessage v-if="codeUnavailable" tone="warning" status data-testid="setup-code-unavailable">
+        {{ t('setup.codeUnavailable', { login: login.trim() }) }}
       </PrksInlineMessage>
       <PrksState
         v-if="step === 'opening'"

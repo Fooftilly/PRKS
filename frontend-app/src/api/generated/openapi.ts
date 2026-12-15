@@ -7615,9 +7615,14 @@ export interface components {
             created: boolean;
             /**
              * Setup Code
-             * @description The owner's one-time setup code, to register a passkey on the sign-in page; null when no account was created or the server has no sign-in.
+             * @description The owner's one-time setup code, to register a passkey on the sign-in page; null when no account was created, the server has no sign-in, or no code could be issued.
              */
             setup_code: string | null;
+            /**
+             * Setup Code Unavailable
+             * @description True when setup created the owner but could not issue the code: the host operator issues one with admin reset-passkeys before the owner can sign in.
+             */
+            setup_code_unavailable: boolean;
             /**
              * State
              * @constant
@@ -16289,7 +16294,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Setup is complete; the owner registers a passkey with setup_code on the sign-in page. */
+            /** @description Setup is complete; the owner registers a passkey with setup_code on the sign-in page, or with an operator's code when setup_code_unavailable is true. */
             200: {
                 headers: {
                     [name: string]: unknown;

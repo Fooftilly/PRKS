@@ -2379,6 +2379,7 @@ export interface MessageParams {
   'setup.checking': never
   'setup.checkingFolder': never
   'setup.codeNotHandedOff': never
+  'setup.codeUnavailable': { login: string | number }
   'setup.continue': never
   'setup.displayName': never
   'setup.displayNameHelp': never
@@ -2613,6 +2614,8 @@ export interface MessageParams {
   'signIn.codeInvalid': never
   'signIn.codeMissing': never
   'signIn.failed': never
+  'signIn.finishSetup': never
+  'signIn.finishingSetup': never
   'signIn.invalidCredentials': never
   'signIn.login': never
   'signIn.missing': never
@@ -2635,8 +2638,6 @@ export interface MessageParams {
   'signIn.recoveryCodesTitle': never
   'signIn.recoveryInvalid': never
   'signIn.recoveryMissing': never
-  'signIn.setPassword': never
-  'signIn.settingPassword': never
   'signIn.signInExpired': never
   'signIn.submit': never
   'signIn.throttled': never

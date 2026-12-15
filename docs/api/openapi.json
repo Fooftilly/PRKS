@@ -12330,7 +12330,7 @@
         },
         "responses": {
           "200": {
-            "description": "Setup is complete; the owner registers a passkey with setup_code on the sign-in page.",
+            "description": "Setup is complete; the owner registers a passkey with setup_code on the sign-in page, or with an operator's code when setup_code_unavailable is true.",
             "content": {
               "application/json": {
                 "schema": {
@@ -29726,14 +29726,20 @@
                 "type": "null"
               }
             ],
-            "description": "The owner's one-time setup code, to register a passkey on the sign-in page; null when no account was created or the server has no sign-in.",
+            "description": "The owner's one-time setup code, to register a passkey on the sign-in page; null when no account was created, the server has no sign-in, or no code could be issued.",
             "title": "Setup Code"
+          },
+          "setup_code_unavailable": {
+            "description": "True when setup created the owner but could not issue the code: the host operator issues one with admin reset-passkeys before the owner can sign in.",
+            "title": "Setup Code Unavailable",
+            "type": "boolean"
           }
         },
         "required": [
           "state",
           "created",
-          "setup_code"
+          "setup_code",
+          "setup_code_unavailable"
         ],
         "type": "object"
       },

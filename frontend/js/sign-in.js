@@ -116,7 +116,7 @@
         const bytes = new Uint8Array(buffer);
         let binary = '';
         for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
-        return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
     }
 
     /** The WebAuthn API of `win`, or null where passkeys cannot work (no API, or not a secure context). */
@@ -354,7 +354,7 @@
         codeError.hidden = true;
         codeForm.appendChild(codeError);
         const codeActions = element(doc, 'div', { class: 'prks-form-actions' });
-        const codeButton = element(doc, 'button', { type: 'submit', class: 'prks-btn prks-btn--primary' }, T('signIn.setPassword'));
+        const codeButton = element(doc, 'button', { type: 'submit', class: 'prks-btn prks-btn--primary' }, T('signIn.finishSetup'));
         const back = element(doc, 'button', { id: DIALOG_ID + '-back', type: 'button', class: 'prks-btn prks-btn--ghost' },
             T('signIn.back'));
         codeActions.appendChild(codeButton);
@@ -446,10 +446,15 @@
             if (focus) focus.focus();
         }
 
+        // The code survives Back: a first-run code handed over by the setup
+        // page exists nowhere else. A finished setup forgets it.
+        let heldCode = '';
+
         function showCodeForm() {
             showError('');
             showNotice('');
             password.value = '';
+            code.value = heldCode;
             form.replaceWith(codeForm);
             code.focus();
         }
@@ -575,12 +580,13 @@
                 return Promise.resolve(null);
             }
             setPending(true);
-            setBusy(true, codeButton, T('signIn.settingPassword'));
+            setBusy(true, codeButton, T('signIn.finishingSetup'));
             showCodeError('');
             return setPasswordWithCode(coordinatedFetch, code.value, newPassword.value, win).then(function (result) {
                 setPending(false);
                 setBusy(false, codeButton);
                 if (result.ok) {
+                    heldCode = '';
                     if (result.recoveryCodes && result.recoveryCodes.length) {
                         [code, newPassword, again].forEach(function (input) { input.value = ''; });
                         showCodeError('');
@@ -603,10 +609,14 @@
         }
         codeForm.addEventListener('submit', function (event) {
             event.preventDefault();
-            submitCode();
+            void submitCode();
         });
         toCode.addEventListener('click', function () { if (!pending) showCodeForm(); });
-        back.addEventListener('click', function () { if (!pending) showSignInForm(''); });
+        back.addEventListener('click', function () {
+            if (pending) return;
+            heldCode = code.value;
+            showSignInForm('');
+        });
 
         function submit() {
             if (pending) return Promise.resolve(null);
@@ -644,11 +654,12 @@
         }
         form.addEventListener('submit', function (event) {
             event.preventDefault();
-            submit();
+            void submit();
         });
 
         const handedOver = takeHandoff(win);
         if (handedOver) {
+            heldCode = handedOver;
             code.value = handedOver;
             form.replaceWith(codeForm);
             newPassword.focus();

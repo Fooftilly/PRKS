@@ -126,7 +126,8 @@ def _complete(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
     return Reply(
         200,
         {"state": STATE_READY, "created": done.created,
-         "setup_code": None if done.code is None else done.code.code.reveal()},
+         "setup_code": None if done.code is None else done.code.code.reveal(),
+         "setup_code_unavailable": done.code_unavailable},
     )
 
 

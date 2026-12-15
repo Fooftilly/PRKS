@@ -38,6 +38,8 @@ export type SetupResult =
       created: boolean
       /** The owner's one-time code that adds the first passkey, or `null` for a loopback owner. */
       setupCode: string | null
+      /** Setup created the owner but issued no code: the host operator must issue one. */
+      codeUnavailable: boolean
     }
   | {
       ok: false
@@ -129,7 +131,12 @@ export async function submitSetup(input: SetupInput, fetchImpl: Fetch = fetch): 
     body = {}
   }
   if (response.ok) {
-    return { ok: true, created: body.created === true, setupCode: text(body.setup_code) ?? null }
+    return {
+      ok: true,
+      created: body.created === true,
+      setupCode: text(body.setup_code) ?? null,
+      codeUnavailable: body.setup_code_unavailable === true,
+    }
   }
   const retry = Number.parseInt(response.headers.get('Retry-After') ?? '', 10)
   return {
