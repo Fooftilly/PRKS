@@ -432,6 +432,20 @@ class DesignSystemContractTests(unittest.TestCase):
             )
             self.assertLess(_contrast(vendor_color, editor_bg), 4.5, token + " no longer needs the override")
 
+    def test_links_and_muted_text_meet_aa_on_reading_surfaces(self):
+        css = _read(_CSS)
+        blocks = re.findall(r"(?:^|\n)\s*:root[^{]*\{([^}]*)\}", css)
+        themes = [body for body in blocks if "--text-inverse:" in body]
+        self.assertGreaterEqual(len(themes), 3)
+        for body in themes:
+            tokens = dict(re.findall(r"(--[a-z-]+):\s*(#[0-9a-f]{6});", body))
+            for ink in ("--accent-text", "--text-secondary", "--text-tertiary"):
+                for surface in ("--surface", "--surface-muted", "--surface-inset", "--sidebar-bg"):
+                    with self.subTest(ink=ink, surface=surface, background=tokens[surface]):
+                        self.assertGreaterEqual(_contrast(tokens[ink], tokens[surface]), 4.5)
+        for selector in (".route-sidebar__link", ".inline-action-btn"):
+            self.assertRegex(css, re.escape(selector) + r" \{[^}]*color: var\(--accent-text\);")
+
     def test_primary_button_text_meets_aa_contrast_in_both_themes(self):
         css = _read(_CSS)
         primary = _group(r"\n\.prks-btn--primary \{([^}]*)\}", css, ".prks-btn--primary rule")

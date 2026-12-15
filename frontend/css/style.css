@@ -67,12 +67,13 @@
     --sidebar-bg: #f8fafc;
     --text-primary: #1e293b;
     --text-secondary: #475569;
-    --text-tertiary: #64748b;
+    --text-tertiary: #586880;
     --text-inverse: #f8fafc;
     --text-danger: #b91c1c;
     --text-success: #14532d;
     --text-warning: #713f12;
     --accent: #6d6cf7;
+    --accent-text: #4d4ccd;
     --accent-hover: #5756e5;
     --accent-strong: #5756e5;
     --accent-strong-hover: #4544c4;
@@ -174,8 +175,8 @@
         --surface-selected: color-mix(in srgb, var(--accent) 16%, var(--surface));
         --sidebar-bg: #17212e;
         --text-primary: #f9fafb;
-        --text-secondary: #94a3b8;
-        --text-tertiary: #64748b;
+        --text-secondary: #acbdd1;
+        --text-tertiary: #98a9bf;
         --text-inverse: #f8fafc;
         --text-danger: #fca5a5;
         --text-success: #86efac;
@@ -183,6 +184,7 @@
         --border: #2b3748;
         --border-strong: #3d4c63;
         --accent: #818cf8;
+        --accent-text: #a5b4fc;
         --accent-hover: #939cfb;
         --focus-ring: var(--accent);
         --shadow-sm: none;
@@ -202,8 +204,8 @@
     --surface-selected: color-mix(in srgb, var(--accent) 16%, var(--surface));
     --sidebar-bg: #17212e;
     --text-primary: #f9fafb;
-    --text-secondary: #94a3b8;
-    --text-tertiary: #64748b;
+    --text-secondary: #acbdd1;
+    --text-tertiary: #98a9bf;
     --text-inverse: #f8fafc;
     --text-danger: #fca5a5;
     --text-success: #86efac;
@@ -211,6 +213,7 @@
     --border: #2b3748;
     --border-strong: #3d4c63;
     --accent: #818cf8;
+    --accent-text: #a5b4fc;
     --accent-hover: #939cfb;
     --focus-ring: var(--accent);
     --shadow-sm: none;
@@ -3088,7 +3091,7 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 .nav-disclosure__toggle:hover,
 .nav-disclosure__toggle:focus-visible {
     background: var(--surface-muted);
-    color: var(--accent);
+    color: var(--accent-text);
     border-color: var(--border);
     outline: none;
 }
@@ -3137,7 +3140,7 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 .nav-disclosure__toggle--full:hover,
 .nav-disclosure__toggle--full:focus-visible {
     background: var(--surface-muted);
-    color: var(--accent);
+    color: var(--accent-text);
     border-color: transparent;
     outline: none;
 }
@@ -3198,7 +3201,7 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 .work-link-person-btn {
     background: none;
     border: none;
-    color: var(--accent);
+    color: var(--accent-text);
     cursor: pointer;
     font-size: var(--text-xs);
     font-weight: 600;
@@ -3297,7 +3300,7 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 }
 
 .work-linked-persons__edit-credit:hover {
-    color: var(--accent);
+    color: var(--accent-text);
     opacity: 1;
 }
 
@@ -4127,7 +4130,7 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 
 .tags-page-alias-add__submit:hover {
     border-color: var(--accent);
-    color: var(--accent);
+    color: var(--accent-text);
 }
 
 .tags-page-alias-delete {
@@ -4152,7 +4155,7 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 }
 .tag:hover {
     border-color: var(--accent);
-    color: var(--accent);
+    color: var(--accent-text);
 }
 
 a.tag {
@@ -4927,7 +4930,7 @@ a.tag {
 
 .prks-nav-back:hover,
 .prks-nav-back:focus-visible {
-    color: var(--accent);
+    color: var(--accent-text);
 }
 
 .prks-nav-back__icon {
@@ -5616,7 +5619,7 @@ a.tag {
 }
 
 .saved-views-page__list-main:is(:hover, :focus-visible) .saved-views-page__name {
-    color: var(--accent);
+    color: var(--accent-text);
     text-decoration: underline;
 }
 
@@ -6285,7 +6288,7 @@ a.tag {
 }
 
 .prks-people-list__link:hover {
-    color: var(--accent);
+    color: var(--accent-text);
 }
 
 .prks-people-list__icon {
@@ -6913,7 +6916,7 @@ a.tag {
 }
 
 .prks-folder-detail__tree-all:hover {
-    color: var(--accent);
+    color: var(--accent-text);
 }
 
 .prks-folder-detail__tree-scroll {
@@ -8021,7 +8024,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .annotation-row__page {
     display: block;
     font-size: 0.7rem;
-    color: var(--accent);
+    color: var(--accent-text);
     font-weight: 600;
     margin-bottom: 4px;
 }
@@ -8201,7 +8204,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 }
 
 .prks-modal-confirm__desc--rich .prks-help-accent {
-    color: var(--accent);
+    color: var(--accent-text);
     font-weight: 600;
 }
 .prks-modal-unsaved-confirm__actions,
@@ -8484,7 +8487,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     margin-top: 12px;
 }
 .prks-imported-styles .prks-settings-hint a {
-    color: var(--accent);
+    color: var(--accent-text);
 }
 .prks-imported-styles__list {
     margin: 8px 0 12px;
@@ -9148,7 +9151,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     justify-content: space-between;
     align-items: baseline;
     gap: var(--space-md);
-    color: var(--accent);
+    color: var(--accent-text);
     text-decoration: none;
 }
 .person-lifespan {
@@ -9753,7 +9756,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 }
 .modal--create-record .modal-header h3 > span {
     display: inline-flex;
-    color: var(--accent);
+    color: var(--accent-text);
 }
 .modal--create-record .modal-header .close-btn {
     flex: none;
@@ -10265,7 +10268,7 @@ textarea[data-prks-autosize="1"] {
 .inline-action-btn {
     background: none;
     border: none;
-    color: var(--accent);
+    color: var(--accent-text);
     cursor: pointer;
     font-size: var(--text-xs);
     font-weight: 600;
@@ -10320,7 +10323,7 @@ textarea[data-prks-autosize="1"] {
 
 .doc-meta-card--editing > h3,
 .doc-meta-card--editing .doc-meta-card__accent-title {
-    color: var(--accent);
+    color: var(--accent-text);
 }
 
 /* Right panel edit card: status control is icon-only to fit narrow panel width */
@@ -10612,7 +10615,7 @@ textarea[data-prks-autosize="1"] {
 
 .form-pane .prks-doc-type-menu__trigger:hover:not(:disabled) {
     border-color: var(--accent);
-    color: var(--accent);
+    color: var(--accent-text);
 }
 
 .form-pane .prks-doc-type-menu__trigger:focus-visible {
@@ -10831,7 +10834,7 @@ textarea[data-prks-autosize="1"] {
 }
 .result-item:hover {
     background: var(--surface-muted);
-    color: var(--accent);
+    color: var(--accent-text);
 }
 /* Keyboard highlight in a combobox list: the quiet selected grammar. */
 .result-item.result-item--active {
@@ -11431,7 +11434,7 @@ textarea[data-prks-autosize="1"] {
 }
 
 .editor-recovery-diag__title a {
-    color: var(--accent);
+    color: var(--accent-text);
 }
 
 .editor-recovery-diag__title a:hover {
@@ -12279,7 +12282,7 @@ button.tag-add-shell__icon:focus-visible {
 
 .combobox-results .result-item--create {
     font-weight: 600;
-    color: var(--accent);
+    color: var(--accent-text);
 }
 
 .folder-tags-block h3 {
@@ -12411,7 +12414,7 @@ button.tag-add-shell__icon:focus-visible {
 .route-sidebar__link {
     font-size: var(--text-sm);
     font-weight: var(--weight-semibold);
-    color: var(--accent);
+    color: var(--accent-text);
     text-decoration: none;
 }
 .route-sidebar__link:hover {
@@ -12493,7 +12496,7 @@ button.tag-add-shell__icon:focus-visible {
 .prks-research-picker__create {
     margin-top: var(--space-xs);
     border-top: 1px solid var(--border);
-    color: var(--accent);
+    color: var(--accent-text);
     font-weight: var(--weight-medium);
 }
 
@@ -13766,7 +13769,7 @@ a.prks-project-link__title:focus-visible {
 /* Wiki links in EasyMDE preview */
 .editor-preview-side .wiki-link-internal,
 .editor-preview .wiki-link-internal {
-    color: var(--accent);
+    color: var(--accent-text);
     text-decoration: none;
     font-weight: 500;
 }
@@ -14587,7 +14590,7 @@ html.prks-force-mobile [data-prks-role="work-header-doc-type-slot"] {
 .group-sidebar__cancel {
     background: none;
     border: none;
-    color: var(--accent);
+    color: var(--accent-text);
     cursor: pointer;
     font-size: var(--text-xs);
     font-weight: 600;
