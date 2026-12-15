@@ -1,6 +1,7 @@
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { formatters } from '../../i18n'
 import { createPrksQueryClient } from '../../query/client'
 import { activateSettingsCategory, resetSettingsNavigationForTests, settingsOpenCount } from './navigation'
 import SettingsMembers from './SettingsMembers.vue'
@@ -119,6 +120,7 @@ describe('SettingsMembers', () => {
   it('creates an account with one request key and shows its code', async () => {
     const created = { ...EDITOR, user_id: 'U-NEW', login: 'bob', display_name: 'bob', setup_pending: true,
       setup_code_expires_at: '2026-12-17T10:00:00+00:00' }
+    const listed: unknown[] = [OWNER, EDITOR]
     let lost = true
     const handler = serve((method, url) => {
       if (method !== 'POST' || !url.endsWith('/api/members')) return undefined
@@ -126,8 +128,9 @@ describe('SettingsMembers', () => {
         lost = false
         return { status: 503, body: {} }
       }
+      listed.push(created)
       return { status: 201, body: { member: created, setup_code: CODE } }
-    }, [OWNER, EDITOR])
+    }, listed)
     const wrapper = await mountPanel()
     await wrapper.get('#prks-member-login').setValue('bob')
     await wrapper.get('#prks-member-new-role').setValue('reader')
@@ -145,6 +148,9 @@ describe('SettingsMembers', () => {
     expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/)
     expect(keys[1]).toBe(keys[0])
     expect((wrapper.get('#prks-member-login').element as HTMLInputElement).value).toBe('')
+    const shown = row(wrapper, 'bob').get('[role="group"]')
+    expect(shown.get('#prks-member-code').text()).toBe(CODE)
+    expect(shown.text()).toContain(formatters().dateTime(created.setup_code_expires_at))
   })
 
   it('refuses an empty login before sending', async () => {
@@ -252,6 +258,32 @@ describe('SettingsMembers', () => {
     settingsOpenCount.value += 1
     await flushPromises()
     expect(row(wrapper, 'alice').find('[data-prks-member-action="sessions"]').exists()).toBe(true)
+  })
+
+  it('keeps a sign-out that answers after Settings reopened out of the new opening', async () => {
+    let answer: (value: Answer) => void = () => undefined
+    serve((method, url) => {
+      if (method === 'GET' && url.endsWith('/U-ED/sessions')) {
+        return { status: 200, body: { sessions: [{ id: 's1', created_at: '2026-12-01T10:00:00+00:00',
+          last_used_at: '2026-12-02T10:00:00+00:00', expires_at: '2026-12-09T10:00:00+00:00' }] } }
+      }
+      return method === 'POST' && url.endsWith('/sessions/end')
+        ? new Promise<Answer>((resolve) => { answer = resolve })
+        : undefined
+    })
+    const wrapper = await mountPanel()
+    await row(wrapper, 'alice').get('[data-prks-member-action="sessions"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('#prks-member-sessions-current').setValue('the owner passphrase here')
+    await row(wrapper, 'alice').get('form').trigger('submit')
+    await flushPromises()
+    settingsOpenCount.value += 1
+    await flushPromises()
+    await wrapper.get('#prks-member-sessions-current').setValue('typed after reopening')
+    answer({ status: 200, body: { ended: 1 } })
+    await flushPromises()
+    expect((wrapper.get('#prks-member-sessions-current').element as HTMLInputElement).value).toBe('typed after reopening')
+    expect(wrapper.text()).not.toContain('1 session was signed out.')
   })
 
   it('offers no member sessions to a loopback owner', async () => {

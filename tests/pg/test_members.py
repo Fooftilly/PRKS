@@ -844,6 +844,7 @@ class MemberSessionLockTests(MembersTestCase):
         with mock.patch.object(credentials, "_as_owner", side_effect=end_all_before_authorizing):
             ended = credentials.end_member_sessions(self.db, asking, PASSWORD, editor, target=None)
             ending.join(30)
+        self.assertFalse(ending.is_alive())
         self.assertEqual((ended.outcome, errors), (credentials.EndOutcome.ENDED, []))
         self.assertEqual(self.live(editor), 0)
 
@@ -889,6 +890,7 @@ class MemberSessionLockTests(MembersTestCase):
                 self.assertRaises(AccessRefused) as refused:
             credentials.end_member_sessions(self.db, asking, PASSWORD, editor, target=None)
         ending.join(30)
+        self.assertFalse(ending.is_alive())
         self.assertEqual((refused.exception.refusal, errors), (Refusal.NOT_AUTHENTICATED, []))
         self.assertEqual((self.live(editor), self.live(self.owner_id)), (0, 0))
 
@@ -1249,6 +1251,7 @@ class OwnerLockOrderTests(MembersTestCase):
             except BaseException as exc:  # noqa: BLE001 - asserted below
                 errors.append(exc)
             ending.join(30)
+        self.assertFalse(ending.is_alive())
         self.assertEqual(errors, [])
         self.assertIsNone(self.role(editor))
         self.assertEqual(self.live(self.owner_id), 0)
