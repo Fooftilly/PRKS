@@ -15,7 +15,7 @@ import threading
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
-from typing import Iterator
+from typing import Any, Iterator
 from unittest import mock
 
 from backend.runtime import security_events
@@ -1107,10 +1107,42 @@ class RepeatTests(_Isolated):
             time.sleep(0.2)
             done.set()
             holder.join(10)
+            self.now += security_events.REPEAT_RETRY_SECONDS
             deadline = time.monotonic() + 10
             while not any("repeated" in line for line in self.lines()) and time.monotonic() < deadline:
                 time.sleep(0.05)
         self.assertEqual([line["repeated"] for line in self.lines() if "repeated" in line], [3])
+
+    def test_a_batch_whose_write_fails_is_written_by_the_next_writer(self) -> None:
+        handler = security_events._STATE.file
+        assert isinstance(handler, security_events._FileHandler)
+        locked = handler._locked
+        failures = [OSError("the security event log lock is not available")]
+
+        def failing_once(deadline: "float | None" = None) -> Any:
+            if failures:
+                raise failures.pop()
+            return locked(deadline)
+
+        with mock.patch.object(security_events._REPEATS, "_wake_flusher"):
+            self.flood(security_events.REPEAT_BURST + 3)
+        self.now += security_events.REPEAT_WINDOW_SECONDS
+        with mock.patch.object(security_events._REPEATS, "_wake_flusher"), \
+                mock.patch.object(handler, "_locked", failing_once), \
+                mock.patch("sys.stderr", io.StringIO()):
+            security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-1")
+            self.assertEqual(len(security_events._REPEATS._returned), 1)
+            security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-2")
+        repeats = [line["repeated"] for line in self.lines() if "repeated" in line]
+        self.assertEqual(repeats, [3])
+        self.assertEqual(self.lines()[-1]["actor"], "U-2")
+        self.assertEqual(security_events._REPEATS._returned, [])
+
+    def test_the_timer_waits_before_it_tries_a_returned_batch_again(self) -> None:
+        moment = datetime.now(timezone.utc)
+        with mock.patch.object(security_events._REPEATS, "_wake_flusher"):
+            security_events._REPEATS.give_back([(("k",), 1, moment, moment)])  # pyright: ignore[reportArgumentType]
+        self.assertEqual(security_events._REPEATS._next_end(), self.now + security_events.REPEAT_RETRY_SECONDS)
 
     def test_a_failed_timer_start_is_tried_again_on_the_next_repeat(self) -> None:
         start = threading.Thread.start
