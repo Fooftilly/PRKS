@@ -103,6 +103,7 @@ describe('annotation popup escape', () => {
     mounted.push(wrapper)
     const field = wrapper.get('textarea')
     expect(wrapper.get('label').attributes('for')).toBe(field.attributes('id'))
+    expect(field.attributes('id')).toBe('prks-pdf-comment-tab-a')
     expect(wrapper.get('.pdf-annotation-popup__header').text()).toContain('Delete annotation')
     expect(wrapper.get('.pdf-annotation-popup__actions').text()).toBe('Save comment')
     await field.setValue('New comment')
