@@ -600,9 +600,11 @@
         }
 
         /**
-         * Password sign-in (`POST /api/login`). Resolves `{ ok: true }` once
-         * the server set the session cookie, or `{ ok: false, error, status,
-         * retryAfter }` (`error` is the server's code, or 'unreachable'). It binds nothing:
+         * Password sign-in (`POST /api/login`). Resolves `{ ok: false, step:
+         * 'passkey', options }` when the password is right and the server asks
+         * for a passkey (sign-in.js finishes it), or `{ ok: false, error,
+         * status, retryAfter }` (`error` is the server's code, or
+         * 'unreachable'). It binds nothing:
          * the page reloads, so every store opens for the new scope from the
          * start (a page's scope is fixed once resolved).
          */
@@ -615,7 +617,15 @@
                     body: JSON.stringify({ login: String(login || ''), password: String(password || '') }),
                 });
             }).then(function (response) {
-                if (response && response.ok) return { ok: true };
+                if (response && response.ok) {
+                    // A right password asks for the passkey next; the session comes after it.
+                    return Promise.resolve(response.json()).then(function (body) {
+                        if (body && body.signed_in === false && body.passkey) {
+                            return { ok: false, step: 'passkey', options: body.passkey };
+                        }
+                        return { ok: true };
+                    }, function () { return { ok: false, error: 'refused', status: response.status, retryAfter: null }; });
+                }
                 if (!response || UNREACHABLE_STATUSES.indexOf(response.status) !== -1) {
                     return { ok: false, error: 'unreachable', retryAfter: null };
                 }

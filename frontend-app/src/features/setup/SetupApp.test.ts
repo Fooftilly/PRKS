@@ -1,7 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SetupApp from './SetupApp.vue'
-import { readSetupState, submitSetup, waitForApplication } from './setup-service'
+import { readSetupState, submitSetup, waitForApplication, type ApplicationAnswer } from './setup-service'
 
 const TOKEN = 'a'.repeat(43)
 
@@ -23,7 +23,10 @@ function json(status: number, body: unknown, headers: Record<string, string> = {
 beforeEach(() => {
   state = 'unconfigured'
   storage = 'fixed'
-  answer = { status: 200, body: { state: 'ready', created: true, signed_in: true } }
+  answer = {
+    status: 200,
+    body: { state: 'ready', created: true, setup_code: 'CODE-FOR-ALICE', setup_code_unavailable: false },
+  }
   folderAnswer = { status: 200, body: { folder: '/srv/library', created: true, restart_required: true } }
   posts = []
   folderPosts = []
@@ -45,10 +48,12 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  window.sessionStorage.clear()
 })
 
 async function mounted(
-  wait: () => Promise<boolean> = async () => true,
+  wait: () => Promise<ApplicationAnswer | null> = async () => 'sign-in',
 ): Promise<{ wrapper: VueWrapper; opened: { count: number } }> {
   const opened = { count: 0 }
   const wrapper = mount(SetupApp, {
@@ -59,11 +64,11 @@ async function mounted(
   return { wrapper, opened }
 }
 
-async function fillToReview(wrapper: VueWrapper): Promise<void> {
+async function fillToReview(wrapper: VueWrapper, login = 'alice'): Promise<void> {
   await wrapper.get('#prks-setup-token').setValue(`  ${TOKEN} `)
   await wrapper.get('form').trigger('submit')
   await flushPromises()
-  await wrapper.get('#prks-setup-login').setValue('alice')
+  await wrapper.get('#prks-setup-login').setValue(login)
   await wrapper.get('#prks-setup-password').setValue('correct horse battery')
   await wrapper.get('#prks-setup-password-again').setValue('correct horse battery')
   await wrapper.get('form').trigger('submit')
@@ -88,6 +93,217 @@ describe('SetupApp', () => {
     expect(posts).toEqual([
       { token: TOKEN, login: 'alice', display_name: '', password: 'correct horse battery', library_name: 'Library' },
     ])
+    expect(opened.count).toBe(1)
+    expect(window.sessionStorage.getItem('prks-setup-code')).toBe('CODE-FOR-ALICE')
+    expect(wrapper.text()).not.toContain('CODE-FOR-ALICE')
+    wrapper.unmount()
+  })
+
+  it('shows the setup code and waits when the browser refuses to hand it over', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('refused', 'SecurityError')
+    })
+    const { wrapper, opened } = await mounted()
+    await fillToReview(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(opened.count).toBe(0)
+    expect(wrapper.get('[data-testid="setup-code"]').text()).toBe('CODE-FOR-ALICE')
+    expect(wrapper.text()).toContain('Set up with a code')
+    await wrapper.get('button').trigger('click')
+    expect(opened.count).toBe(1)
+    wrapper.unmount()
+  })
+
+  it('names the operator command when the setup answer is cut off', async () => {
+    const cut = vi.fn(async (_path: string, init?: RequestInit) => init?.method === 'POST'
+      ? new Response('{"state": "ready", "created": tr', { status: 200, headers: { 'Content-Type': 'application/json' } })
+      : json(200, { state, storage }))
+    vi.stubGlobal('fetch', cut)
+    const { wrapper, opened } = await mounted()
+    await fillToReview(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(opened.count).toBe(0)
+    expect(wrapper.find('[data-testid="setup-code-lost"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="setup-reset-command"]').text()).toBe(
+      'python prks_app.py admin reset-passkeys --root DATA_ROOT -- alice',
+    )
+    expect(wrapper.get('[data-testid="setup-reset-command-testing"]').text()).toBe(
+      'python prks_app.py admin reset-passkeys --root DATA_ROOT --testing -- alice',
+    )
+    expect(wrapper.get('[data-testid="setup-code-lost"]').text()).toContain('started PRKS with --testing')
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['a connection reset', () => { throw new TypeError('connection reset') }],
+    ['a gateway 502', () => new Response('<html>Bad Gateway</html>', { status: 502 })],
+    ['a gateway 504', () => new Response('', { status: 504 })],
+    ['a gateway 502 with a JSON error', () => json(502, { error: 'Bad Gateway' })],
+    ['a gateway 504 with a JSON error', () => json(504, { error: 'Gateway Timeout' })],
+    ['a proxy 503 with a JSON error', () => json(503, { error: 'Service Unavailable' })],
+    ['a proxy 500 with a JSON error', () => json(500, { error: 'Internal Server Error' })],
+    ["PRKS's own 503", () => json(503, { error: 'unavailable' })],
+  ])('names the operator command when %s is followed by already_ready', async (_name, first) => {
+    let attempt = 0
+    vi.stubGlobal('fetch', vi.fn(async (_path: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return json(200, { state, storage })
+      attempt += 1
+      if (attempt === 1) return first()
+      return json(409, { error: 'already_ready' })
+    }))
+    const { wrapper, opened } = await mounted()
+    await fillToReview(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="setup-code-lost"]').exists()).toBe(false)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(attempt).toBe(2)
+    expect(opened.count).toBe(0)
+    expect(wrapper.find('[data-testid="setup-code-lost"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('keeps the login of a lost submission when the next one names another', async () => {
+    let attempt = 0
+    vi.stubGlobal('fetch', vi.fn(async (_path: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return json(200, { state, storage })
+      attempt += 1
+      if (attempt === 1) return new Response('', { status: 502 })
+      return json(409, { error: 'already_ready' })
+    }))
+    const { wrapper } = await mounted()
+    await fillToReview(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text() === 'Back')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('#prks-setup-login').setValue('alice2')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(attempt).toBe(2)
+    expect(wrapper.get('[data-testid="setup-reset-command"]').text()).toBe(
+      'python prks_app.py admin reset-passkeys --root DATA_ROOT -- alice',
+    )
+    expect(wrapper.get('[data-testid="setup-reset-command-testing"]').text()).toBe(
+      'python prks_app.py admin reset-passkeys --root DATA_ROOT --testing -- alice',
+    )
+    expect(wrapper.get('[data-testid="setup-code-lost"]').text()).toContain(
+      'The command uses the login this browser sent, alice. Check that it is the owner',
+    )
+    wrapper.unmount()
+  })
+
+  it('names no login when lost submissions named different logins', async () => {
+    let attempt = 0
+    vi.stubGlobal('fetch', vi.fn(async (_path: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return json(200, { state, storage })
+      attempt += 1
+      if (attempt <= 2) return new Response('', { status: 502 })
+      return json(409, { error: 'already_ready' })
+    }))
+    const { wrapper } = await mounted()
+    await fillToReview(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text() === 'Back')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('#prks-setup-login').setValue("O'Neil")
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(attempt).toBe(3)
+    expect(wrapper.get('[data-testid="setup-reset-command"]').text()).toBe(
+      'python prks_app.py admin reset-passkeys --root DATA_ROOT -- OWNER_LOGIN',
+    )
+    expect(wrapper.get('[data-testid="setup-reset-command-testing"]').text()).toBe(
+      'python prks_app.py admin reset-passkeys --root DATA_ROOT --testing -- OWNER_LOGIN',
+    )
+    expect(wrapper.get('[data-testid="setup-code-lost"]').text()).toContain(
+      "This browser sent setup with these logins: alice, 'O'\\''Neil'. Check the login first",
+    )
+    wrapper.unmount()
+  })
+
+  it.each([
+    [200, false],
+    [401, true],
+  ])('reads the session once after a lost answer and needs recovery only for a %s', async (status, lost) => {
+    vi.stubGlobal('fetch', vi.fn(async (_path: string, init?: RequestInit) => init?.method === 'POST'
+      ? new Response('', { status: 200 })
+      : json(200, { state, storage })))
+    const reads = [503, status]
+    const session = vi.fn(async () => json(reads.shift() ?? 503, {})) as unknown as typeof fetch
+    const sleep = vi.fn(async () => undefined)
+    const { wrapper, opened } = await mounted(() => waitForApplication({ fetchImpl: session, sleep }))
+    await fillToReview(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(session).toHaveBeenCalledTimes(2)
+    expect(opened.count).toBe(lost ? 0 : 1)
+    expect(wrapper.find('[data-testid="setup-code-lost"]').exists()).toBe(lost)
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['a cut-off answer', '{"state": "ready", "created": tr', true],
+    ['a complete answer', JSON.stringify({ state: 'ready', created: true, setup_code: 'C', setup_code_unavailable: false }), false],
+  ])('names the operator command on the stuck page after %s only when the code was lost', async (_name, body, lost) => {
+    vi.stubGlobal('fetch', vi.fn(async (_path: string, init?: RequestInit) => init?.method === 'POST'
+      ? new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } })
+      : json(200, { state, storage })))
+    const { wrapper, opened } = await mounted(async () => null)
+    await fillToReview(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(opened.count).toBe(0)
+    expect(wrapper.text()).toContain('has not opened yet')
+    expect(wrapper.find('[data-testid="setup-code-lost"]').exists()).toBe(lost)
+    expect(wrapper.find('[data-testid="setup-reset-command"]').exists()).toBe(lost)
+    wrapper.unmount()
+  })
+
+  it('hands over no code for a loopback owner', async () => {
+    answer = { status: 200, body: { state: 'ready', created: true, setup_code: null, setup_code_unavailable: false } }
+    const { wrapper, opened } = await mounted()
+    await fillToReview(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(opened.count).toBe(1)
+    expect(window.sessionStorage.getItem('prks-setup-code')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it.each([
+    ["Alice O'Neil", "'Alice O'\\''Neil'"],
+    ['-alice', '-alice'],
+  ])('stays on the page and names the operator command for %s when no code could be issued', async (owner, argument) => {
+    answer = {
+      status: 200,
+      body: { state: 'ready', created: true, setup_code: null, setup_code_unavailable: true },
+    }
+    const { wrapper, opened } = await mounted()
+    await fillToReview(wrapper, owner)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(opened.count).toBe(0)
+    expect(window.sessionStorage.getItem('prks-setup-code')).toBeNull()
+    // One shell argument after `--`, whatever the login holds.
+    expect(wrapper.get('[data-testid="setup-reset-command"]').text()).toBe(
+      `python prks_app.py admin reset-passkeys --root DATA_ROOT -- ${argument}`,
+    )
+    expect(wrapper.get('[data-testid="setup-reset-command-testing"]').text()).toBe(
+      `python prks_app.py admin reset-passkeys --root DATA_ROOT --testing -- ${argument}`,
+    )
+    expect(wrapper.get('[data-testid="setup-code-unavailable"]').text()).toContain('DATA_ROOT is PRKS')
+    await wrapper.get('button').trigger('click')
     expect(opened.count).toBe(1)
     wrapper.unmount()
   })
@@ -211,7 +427,7 @@ describe('SetupApp', () => {
   })
 
   it('says when the application did not open after setup', async () => {
-    const { wrapper, opened } = await mounted(async () => false)
+    const { wrapper, opened } = await mounted(async () => null)
     await fillToReview(wrapper)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
@@ -302,6 +518,17 @@ describe('setup service', () => {
     expect(await submitSetup(input)).toMatchObject({ ok: false, error: 'unavailable' })
   })
 
+  it('reports a success answer it cannot read as lost, never as a null code', async () => {
+    const input = { token: TOKEN, login: 'a', displayName: '', password: 'p', libraryName: '' }
+    for (const body of ['{"state": "ready", "cre', '', '{"state": "ready", "created": true}', '[]']) {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200 })))
+      expect(await submitSetup(input), body).toEqual({ ok: false, error: 'result_lost' })
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => json(200,
+      { state: 'ready', created: true, setup_code: null, setup_code_unavailable: false })))
+    expect(await submitSetup(input)).toEqual({ ok: true, created: true, setupCode: null, codeUnavailable: false })
+  })
+
   it('waits for the application to answer its session read', async () => {
     const statuses = [503, 503, 401]
     const fetchImpl = vi.fn(async () => {
@@ -310,10 +537,12 @@ describe('setup service', () => {
       return json(status, {})
     }) as unknown as typeof fetch
     const sleep = vi.fn(async () => undefined)
-    expect(await waitForApplication({ fetchImpl, sleep })).toBe(true)
+    expect(await waitForApplication({ fetchImpl, sleep })).toBe('sign-in')
     expect(sleep).toHaveBeenCalledTimes(2)
+    const open = vi.fn(async () => json(200, {})) as unknown as typeof fetch
+    expect(await waitForApplication({ fetchImpl: open, sleep })).toBe('open')
     const down = vi.fn(async () => { throw new TypeError('down') }) as unknown as typeof fetch
-    expect(await waitForApplication({ fetchImpl: down, sleep, maxAttempts: 3 })).toBe(false)
+    expect(await waitForApplication({ fetchImpl: down, sleep, maxAttempts: 3 })).toBeNull()
   })
 
   it('gives up a hanging handoff request and tries again', async () => {
@@ -326,7 +555,7 @@ describe('setup service', () => {
       })
     }) as unknown as typeof fetch
     const sleep = vi.fn(async () => undefined)
-    expect(await waitForApplication({ fetchImpl, sleep, timeoutMs: 5 })).toBe(true)
+    expect(await waitForApplication({ fetchImpl, sleep, timeoutMs: 5 })).toBe('sign-in')
     expect(calls).toBe(2)
   })
 })
