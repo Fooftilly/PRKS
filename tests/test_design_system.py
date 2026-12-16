@@ -1,6 +1,7 @@
 """Structural guards for DESIGN.md, tokens, primitives, and inline-style policy."""
 from __future__ import annotations
 
+import glob
 import os
 import re
 import unittest
@@ -454,6 +455,22 @@ class DesignSystemContractTests(unittest.TestCase):
             self.assertEqual(declarations[-1].strip(), "var(--accent-text)", selector)
             if selector.endswith(".wiki-link-internal"):
                 self.assertIn("text-decoration: underline;", rules[-1])
+
+    def test_accent_colors_only_icons_and_never_text(self):
+        css = _read(_CSS)
+        for vue in glob.glob(os.path.join(_PROJECT_DIR, "frontend-app", "src", "**", "*.vue"), recursive=True):
+            css += "\n" + "\n".join(re.findall(r"<style[^>]*>(.*?)</style>", _read(vue), re.S))
+        icon_rules = {
+            ".group-detail__children .prks-icon",
+            ".person-edit-groups .combobox-results .result-item:not(.no-results)::after",
+            ".tag-add-shell__icon",
+            ".research-graph__legend-icon",
+            ".work-upload-meta__summary-chevron",
+        }
+        for selector, body in re.findall(r"(?m)^([^{}@\n][^{}]*?)\s*\{([^{}]*)\}", css):
+            if re.search(r"(?:^|;)\s*color:\s*var\(--accent\)\s*(?:;|$)", body):
+                with self.subTest(selector=selector.strip()):
+                    self.assertIn(selector.strip(), icon_rules, "accent text must use --accent-text")
 
     def test_primary_button_text_meets_aa_contrast_in_both_themes(self):
         css = _read(_CSS)

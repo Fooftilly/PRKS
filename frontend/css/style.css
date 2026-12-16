@@ -7701,7 +7701,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .prks-hint-btn:hover,
 .prks-hint-btn:focus-visible {
     border-color: var(--accent);
-    color: var(--accent);
+    color: var(--accent-text);
     outline: 2px solid var(--focus-ring);
     outline-offset: 1px;
 }
@@ -8130,7 +8130,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     font-weight: var(--weight-semibold);
 }
 .close-btn { background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-secondary); transition: var(--transition); }
-.close-btn:hover { color: var(--accent); }
+.close-btn:hover { color: var(--accent-text); }
 .modal-body { padding: var(--space-2xl); }
 .modal-body--scroll {
     min-height: 0;
@@ -13711,7 +13711,7 @@ a.prks-project-link__title:focus-visible {
     margin: 0 0 var(--space-md);
     font-size: var(--text-sm);
     font-weight: var(--weight-bold);
-    color: var(--accent);
+    color: var(--accent-text);
 }
 
 .prks-setup__step {

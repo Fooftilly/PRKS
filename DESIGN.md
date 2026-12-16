@@ -226,7 +226,8 @@ Do not use opacity hacks to manufacture a fourth hierarchy.
 
 | Token | Role |
 | --- | --- |
-| `--accent` | Primary interaction |
+| `--accent` | Primary interaction: fills, borders, focus, icons |
+| `--accent-text` | Accent-colored text on surfaces; it MUST keep 4.5:1 text contrast in both themes. `--accent` itself is never a text color |
 | `--accent-hover` | Hover of accent |
 | `--accent-strong` / `--accent-strong-hover` | Primary action fill under `--text-inverse`; it MUST keep 4.5:1 text contrast in both themes |
 | `--accent-soft` | Soft accent fill |
