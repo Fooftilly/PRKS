@@ -71,6 +71,13 @@ class PublishersRouteSurfaceTests(unittest.TestCase):
         page.wait_for_selector(f'{main} [data-publisher-alias-remove="E2E RTP"]', timeout=15000)
         self.assertEqual(row.locator(".publishers-page__list-stats").inner_text(), "0 files · 1 alias")
 
+        # Force the alias list to overflow at the taller keyboard height.
+        for n in range(8):
+            alias = f"Press imprint {n}"
+            page.fill(f"{main} #publishers-page-alias-input", alias)
+            page.click(f"{main} #publishers-page-alias-add-btn")
+            page.wait_for_selector(f'{main} [data-publisher-alias-remove="{alias}"]', timeout=15000)
+
         # A software keyboard may shrink and pan only the visual viewport.
         # The layout remains 320 x 720, so 100dvh alone cannot pass this check.
         editor = page.locator(f"{main} #publishers-page-alias-modal")
@@ -82,18 +89,22 @@ class PublishersRouteSurfaceTests(unittest.TestCase):
                 viewport.dispatchEvent(new Event('resize'))
                 Object.defineProperty(viewport, 'offsetTop', {value: 52, configurable: true})
                 viewport.dispatchEvent(new Event('scroll'))
-                const rect = dialog.getBoundingClientRect()
                 const last = dialog.querySelector('#publishers-page-delete-btn')
                 last.scrollIntoView({block: 'nearest', behavior: 'instant'})
-                const end = last.getBoundingClientRect()
+                const records = dialog.querySelector('.tags-page-alias-records')
+                if (records.scrollHeight <= records.clientHeight || records.scrollTop <= 0) return false
+                const controls = [last, dialog.querySelector('#publishers-page-alias-add-btn')]
+                const visible = el => {
+                    const rect = el.getBoundingClientRect()
+                    return rect.top >= 52 && rect.bottom <= 472
+                }
                 const field = dialog.querySelector('#publishers-page-alias-input')
-                if (rect.top < 52 || rect.bottom > 472 || end.bottom > 472 ||
-                    field.getBoundingClientRect().top < 52) return false
+                if (!visible(dialog) || !visible(field) || !controls.every(visible) ||
+                    parseFloat(getComputedStyle(field).fontSize) < 16) return false
 
                 // With only 240px left the records and input share one scrollport.
                 Object.defineProperty(viewport, 'height', {value: 240, configurable: true})
                 viewport.dispatchEvent(new Event('resize'))
-                const records = dialog.querySelector('.tags-page-alias-records')
                 const body = dialog.querySelector('.modal-body')
                 last.scrollIntoView({block: 'nearest', behavior: 'instant'})
                 const bottom = last.getBoundingClientRect().bottom

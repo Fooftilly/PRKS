@@ -27,6 +27,8 @@ const props = withDefaults(
     /** Extra classes on the dialog root, such as `modal-wide`. */
     dialogClass?: string
     bodyClass?: string
+    /** Keep the header and focused field inside the visible area above the keyboard. */
+    fitViewport?: boolean
     withFooter?: boolean
   }>(),
   { dialogClass: '', bodyClass: '', withFooter: false },
@@ -34,7 +36,7 @@ const props = withDefaults(
 
 // Fixed for the dialog's life: Vue never patches it again, and `reflect`
 // owns `hidden` from mount on.
-const rootClass = ['modal', props.dialogClass, 'hidden'].filter(Boolean).join(' ')
+const rootClass = ['modal', props.dialogClass, props.fitViewport && 'modal--fit-viewport', 'hidden'].filter(Boolean).join(' ')
 
 const root = ref<HTMLElement | null>(null)
 const titleId = `${props.id}-title`
@@ -65,9 +67,32 @@ watch(
   { flush: 'sync' },
 )
 
-onMounted(reflect)
+const body = ref<HTMLElement | null>(null)
+let observer: ResizeObserver | undefined
 
-onBeforeUnmount(() => unregisterDialog(props.id))
+function revealField(): void {
+  const field = document.activeElement
+  if (!props.fitViewport || !(field instanceof HTMLInputElement) || !body.value?.contains(field)) return
+  if (dialogState.active !== props.id) return
+  const bounds = body.value.getBoundingClientRect()
+  const rect = field.getBoundingClientRect()
+  if (rect.top < bounds.top || rect.bottom > bounds.bottom) {
+    field.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+  }
+}
+
+onMounted(() => {
+  reflect()
+  if (props.fitViewport && body.value && typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(revealField)
+    observer.observe(body.value)
+  }
+})
+
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  unregisterDialog(props.id)
+})
 
 function onClose(): void {
   window.requestModalClose?.('button')
@@ -88,7 +113,7 @@ function onClose(): void {
       <h3 :id="titleId"><PrksIcon v-if="titleIcon" :name="titleIcon" size="nav" />{{ title }}</h3>
       <PrksIconButton class="close-btn" :label="t('components.dialog.close')" @click="onClose">&times;</PrksIconButton>
     </div>
-    <div :class="['modal-body', bodyClass]">
+    <div ref="body" :class="['modal-body', bodyClass]" @focusin="revealField">
       <slot />
     </div>
     <div
