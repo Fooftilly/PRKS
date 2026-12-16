@@ -221,10 +221,11 @@ function byline(entry: ImportEntry): string {
           {{ failureText(failure) }}
         </li>
       </ul>
-      <label v-if="importable.length > 1" class="meta-row">
+      <label v-if="importable.length > 1" class="prks-citation-import__all">
         <input
           type="checkbox"
           :checked="chosen.size === importable.length"
+          :indeterminate="chosen.size > 0 && chosen.size < importable.length"
           :disabled="busy !== '' || unconfirmed !== null"
           data-citation-import-all
           @change="chooseAll(($event.target as HTMLInputElement).checked)"
@@ -245,9 +246,11 @@ function byline(entry: ImportEntry): string {
               :disabled="blocked(entry) || busy !== '' || unconfirmed !== null"
               @change="toggle(entry.number, ($event.target as HTMLInputElement).checked)"
             >
-            <span class="prks-citation-import__name">{{ entry.fields.title }}</span>
+            <span>
+              <span class="prks-citation-import__name">{{ entry.fields.title }}</span>
+              <span class="meta-row">{{ [entry.key, entry.entry_type, byline(entry)].filter(Boolean).join(' · ') }}</span>
+            </span>
           </label>
-          <span class="meta-row">{{ [entry.key, entry.entry_type, byline(entry)].filter(Boolean).join(' · ') }}</span>
           <I18nText v-if="entry.duplicate" class="meta-row" data-citation-import-duplicate keypath="processing.citation.duplicate">
             <template #identifier>{{ entry.duplicate.identifier.toUpperCase() }}</template>
             <template #work><a :href="`#/works/${encodeURIComponent(entry.duplicate.work_id)}`">{{ entry.duplicate.title || t('processing.citation.aWork') }}</a></template>
@@ -266,9 +269,10 @@ function byline(entry: ImportEntry): string {
           </span>
         </li>
       </ul>
-      <div class="prks-form-actions form-actions">
+      <div class="prks-form-actions form-actions prks-citation-import__actions">
         <PrksButton
           variant="primary"
+          icon="check"
           :disabled="!chosen.size || busy === 'reading'"
           :busy="busy === 'importing'"
           :busy-label="t('processing.citation.importing')"
@@ -308,8 +312,60 @@ function byline(entry: ImportEntry): string {
 }
 
 .prks-citation-import__review {
-  border: 1px solid var(--border);
-  padding: var(--space-sm);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.prks-citation-import__review > .meta-row {
+  margin: 0;
+  font-weight: 600;
+}
+
+.prks-citation-import__all,
+.prks-citation-import__choice {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: var(--text-md);
+}
+
+.prks-citation-import__all {
+  width: fit-content;
+  max-width: 100%;
+}
+
+.prks-citation-import__entry:has(input:enabled):hover {
+  background: var(--surface-muted);
+}
+
+.prks-citation-import__choice:has(input:disabled) {
+  cursor: default;
+}
+
+.prks-citation-import__review input[type="checkbox"] {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--accent);
+  scroll-margin-block: var(--space-xs);
+}
+
+.prks-citation-import__actions {
+  margin: 0;
+  padding-block: var(--space-sm);
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+.prks-citation-import__actions :deep(.prks-btn) {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-height: 44px;
+  height: auto;
 }
 
 .prks-citation-import__errors,
@@ -320,15 +376,28 @@ function byline(entry: ImportEntry): string {
   padding: 0;
 }
 
+.prks-citation-import__entries {
+  max-height: clamp(10rem, 46dvh, 34rem);
+  overflow-y: auto;
+  scroll-padding-block: var(--space-xs);
+  margin-bottom: 0;
+  padding-inline: var(--space-xs);
+}
+
 .prks-citation-import__entry {
   display: grid;
   gap: 0.125rem;
   padding: var(--space-xs) 0;
-  border-bottom: 1px solid var(--border);
+  border-top: 1px solid var(--border);
 }
 
 .prks-citation-import__entry .meta-row {
-  margin: 0 0 0 1.5rem;
+  display: block;
+  margin: 0;
+}
+
+.prks-citation-import__entry > .meta-row {
+  margin-inline-start: calc(1rem + var(--space-sm));
   overflow-wrap: anywhere;
 }
 

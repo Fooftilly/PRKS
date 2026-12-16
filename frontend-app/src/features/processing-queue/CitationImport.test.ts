@@ -61,6 +61,23 @@ describe('works-import client', () => {
 })
 
 describe('CitationImport', () => {
+  it('labels the entire citation and shows a partial choice without counting duplicates', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => answer(200, PREVIEW)))
+    const view = mount(CitationImport)
+    await choose(view)
+    const all = view.get('[data-citation-import-all]').element as HTMLInputElement
+    expect(all.checked).toBe(true)
+    expect(all.indeterminate).toBe(false)
+    const first = view.get('[data-citation-import-entry="1"]')
+    expect(first.get('label').text()).toContain('k1')
+    await first.get('input').setValue(false)
+    expect(all.indeterminate).toBe(true)
+    await view.get('[data-citation-import-entry="3"] input').setValue(false)
+    expect(all.indeterminate).toBe(false)
+    expect(all.checked).toBe(false)
+    expect(view.get('[data-citation-import-run]').attributes('disabled')).toBeDefined()
+  })
+
   it('previews a file, keeps duplicates out, and imports the chosen entries', async () => {
     const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => url === '/api/works/import-preview'
       ? answer(200, PREVIEW)
