@@ -521,6 +521,11 @@ class PlaylistsOfflineTests(unittest.TestCase):
         self.assertFalse(page.locator('#prks-playlist-add-clear').is_disabled())
 
         self.offline(page, context)
+        page.wait_for_function("() => document.getElementById('prks-playlist-add-clear').disabled")
+        self.online(page, context)
+        page.wait_for_function("() => !document.getElementById('prks-playlist-add-clear').disabled")
+        self.assertEqual(page.locator('#prks-playlist-add-search').input_value(), 'video')
+        self.offline(page, context)
         seen = self.watch(page, ('POST', 'PATCH', 'DELETE'))
         for selector in ('#prks-playlist-edit-title', '#prks-playlist-edit-desc',
                          '#prks-playlist-edit-original-url', '#prks-playlist-edit-save'):
@@ -560,8 +565,6 @@ class PlaylistsOfflineTests(unittest.TestCase):
             page,
             "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
             timeout=30000, message='the field operations never retired')
-        page.wait_for_function("() => !document.getElementById('prks-playlist-add-clear')?.disabled")
-        self.assertEqual(page.locator('#prks-playlist-add-search').input_value(), 'video')
         self.assertEqual(self.playlist(server, pid)['title'],
                          'Renamed while disconnected')
 
