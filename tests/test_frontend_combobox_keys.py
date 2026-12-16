@@ -25,11 +25,6 @@ class ComboboxKeysTests(unittest.TestCase):
         for name in ("work-tag-editor.js", "folder-tag-editor.js"):
             src = _read(os.path.join(_ROOT, "frontend", "js", name))
             self.assertIn("prksSubmitNewTag", src)
-            if name == "folder-tag-editor.js":
-                self.assertIn("prksBindComboboxKeys", src)
-                self.assertIn("enterCreates: true", src)
-                self.assertIn("div.onmousedown", src)
-                continue
             self.assertIn("root.prksBindPanelTagPicker(input, results", src)
 
     def test_script_loads_before_the_new_file_binder(self):
