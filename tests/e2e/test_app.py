@@ -10256,6 +10256,19 @@ class WorkspaceTilingTests(_BrowserE2E):
         page.wait_for_function("() => location.hash === '#/projects'")
         self.assertEqual(opener.get_attribute("aria-expanded"), "false")
 
+        # A tap on the centre of the parked Work's Close closes that tab, not its neighbour.
+        tabs = page.locator(".prks-workspace-tab")
+        count = tabs.count()
+        close = parked.locator(".prks-workspace-tab__close")
+        close.scroll_into_view_if_needed()
+        box = close.bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        self.assertTrue(close.evaluate("(button, [x, y]) => button.contains(document.elementFromPoint(x, y))", [x, y]))
+        page.mouse.click(x, y)
+        parked.wait_for(state="detached")
+        self.assertEqual(tabs.count(), count - 1)
+        self.assertEqual(page.evaluate("() => location.hash"), "#/projects")
+
     def test_workspace_overview_narrow_fallback_main_only(self):
         server, page, _collector = self._start_app()
         page.set_viewport_size({"width": 1600, "height": 900})

@@ -1130,8 +1130,13 @@ body {
         --tab-height: 44px;
     }
 
+    .prks-workspace-tab {
+        max-width: none;
+    }
+
     .prks-workspace-tab__activate {
         min-width: 5.5rem;
+        max-width: 8.5rem;
     }
 
     .prks-workspace-tab__close,
