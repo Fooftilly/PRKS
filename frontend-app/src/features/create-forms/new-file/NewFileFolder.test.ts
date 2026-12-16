@@ -84,7 +84,11 @@ describe('New File destination', () => {
       await search.setValue(title)
       expect(button().exists()).toBe(false)
     }
+    await search.setValue('Coa')
+    expect(button().attributes('title')).toContain('Coa')
+    expect(button().classes()).toContain('prks-btn--compact')
     await search.setValue(' Shore ')
+    expect(button().classes()).not.toContain('prks-btn--compact')
     expect(button().text()).toContain('Shore')
     await button().trigger('click')
     await flushPromises()

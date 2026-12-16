@@ -178,7 +178,7 @@ defineExpose({ applyFolder, isCommitted, reset, close: combobox.close })
 <template>
   <div class="prks-field">
     <label for="work-folder-search">{{ t('createForms.newFile.folder') }} <span class="prks-field__required" aria-hidden="true">{{ t('common.required') }}</span></label>
-    <div ref="actionRow" class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
+    <div ref="actionRow" class="prks-file-destination tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
       <div class="tag-add-shell__field">
         <span class="tag-add-shell__icon"><i data-lucide="search" class="prks-icon" aria-hidden="true"></i></span>
         <input
@@ -201,10 +201,11 @@ defineExpose({ applyFolder, isCommitted, reset, close: combobox.close })
       <PrksButton
         v-if="canCreate"
         class="prks-file-create-folder"
+        :compact-label="rows.length ? t('createForms.newFile.createFolderNamed', { title: typedTitle }) : undefined"
         variant="ghost"
         icon="folder-plus"
         :busy="creating"
-        :busy-label="t('createForms.folder.creating')"
+        :busy-label="rows.length ? undefined : t('createForms.folder.creating')"
         @mousedown.prevent
         @click="quickCreate"
         @blur="onBlur"
