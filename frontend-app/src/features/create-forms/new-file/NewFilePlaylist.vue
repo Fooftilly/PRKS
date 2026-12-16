@@ -2,6 +2,9 @@
 import { t } from '../../../i18n'
 import { ref } from 'vue'
 import { fieldValue, setFieldValue } from '../dom'
+import PrksButton from '../../../components/PrksButton.vue'
+import FilePickerOption from './FilePickerOption.vue'
+import { rankOptions } from './rank-options'
 import { useInlineCombobox } from './combobox'
 import { alertMessage, loadList, runtime, type PlaylistRow } from './runtime'
 import { useNewFileState } from './state'
@@ -11,6 +14,9 @@ import { useNewFileState } from './state'
 const state = useNewFileState()
 const rows = ref<PlaylistRow[]>([])
 const createTitle = ref('')
+const loading = ref(false)
+const hasQuery = ref(false)
+let edit = 0
 let playlists: PlaylistRow[] = []
 
 function normalize(value: unknown): string {
@@ -21,14 +27,20 @@ function normalize(value: unknown): string {
 
 function render(): void {
   const raw = fieldValue('work-video-playlist-search').trim()
-  const query = normalize(raw)
-  rows.value = (query ? playlists.filter((row) => normalize(row.title).includes(query)) : playlists).slice(0, 40)
-  createTitle.value = query && !playlists.some((row) => normalize(row.title) === query) ? raw : ''
+  const current = state.playlistId.value
+  const query = current ? '' : normalize(raw)
+  hasQuery.value = !!query
+  const matches = loading.value ? [] : playlists.filter(row => normalize(row.title).includes(query))
+  const ranked = rankOptions(matches, query, row => String(row.title || ''))
+  const selected = current ? ranked.findIndex(row => row.id === current) : -1
+  if (selected > 0) ranked.unshift(...ranked.splice(selected, 1))
+  rows.value = ranked.slice(0, 40)
+  createTitle.value = query && !loading.value && normalize(ranked[0]?.title) !== query ? raw : ''
   combobox.shown()
 }
 
 const combobox = useInlineCombobox('work-video-playlist-search', 'work-video-playlist-results', {
-  onOpen: render,
+  onOpen: onFocus,
   enterCreates: true,
 })
 
@@ -46,15 +58,28 @@ async function loadPlaylists(): Promise<boolean> {
 
 async function onFocus(): Promise<void> {
   combobox.cancelBlur()
-  if (await loadPlaylists()) render()
+  loading.value = true
+  render()
+  if (!await loadPlaylists()) return
+  loading.value = false
+  if (combobox.open.value && document.activeElement === document.getElementById('work-video-playlist-search')) render()
+}
+
+function clearPlaylist(): void {
+  const input = document.getElementById('work-video-playlist-search')
+  setFieldValue('work-video-playlist-search', '')
+  onInput()
+  input?.focus()
 }
 
 function onInput(): void {
+  edit += 1
   state.playlistId.value = ''
   render()
 }
 
 function pick(row: PlaylistRow): void {
+  edit += 1
   setFieldValue('work-video-playlist-search', String(row.title || ''))
   state.playlistId.value = String(row.id)
   combobox.hide()
@@ -67,6 +92,7 @@ function create(): void {
   const title = createTitle.value
   if (!title || creating.value) return
   creating.value = true
+  const startedAt = edit
   const w = runtime()
   // A create that outlives its opening must never touch the next form.
   const opening = state.currentOpening()
@@ -79,8 +105,13 @@ function create(): void {
         const id = typeof w.createPlaylist === 'function' ? await w.createPlaylist(title, '') : null
         if (!id) throw new Error('create failed')
         if (!stillApplies()) return false
-        await loadPlaylists()
-        if (!stillApplies()) return false
+        // A late create belongs in the catalogue, but must not overwrite a
+        // more recent pick, query or clear. Focus will refresh the list.
+        if (!playlists.some(row => row.id === id)) playlists = [{ id, title }, ...playlists]
+        if (edit !== startedAt) {
+          if (combobox.open.value && document.activeElement === document.getElementById('work-video-playlist-search')) render()
+          return true
+        }
         setFieldValue('work-video-playlist-search', title)
         state.playlistId.value = id
         combobox.hide()
@@ -98,6 +129,9 @@ function create(): void {
 
 function reset(): void {
   loadSeq += 1
+  playlists = []
+  loading.value = false
+  edit += 1
   creating.value = false
   setFieldValue('work-video-playlist-search', '')
   state.playlistId.value = ''
@@ -110,9 +144,9 @@ defineExpose({ reset, close: combobox.close })
 <template>
   <div id="work-video-playlist-row" class="prks-field" :class="{ hidden: state.kind.value !== 'video' }">
     <label for="work-video-playlist-search">{{ t('createForms.playlist.field') }}</label>
-    <div class="tag-add-shell combobox-container tag-add-shell--flush">
+    <div class="tag-add-shell combobox-container tag-add-shell--flush prks-file-picker">
       <div class="tag-add-shell__field">
-        <span class="tag-add-shell__icon"><i data-lucide="plus" class="prks-icon" aria-hidden="true"></i></span>
+        <span class="tag-add-shell__icon"><i data-lucide="search" class="prks-icon" aria-hidden="true"></i></span>
         <input
           id="work-video-playlist-search"
           type="text"
@@ -122,9 +156,18 @@ defineExpose({ reset, close: combobox.close })
           autocomplete="off"
           aria-describedby="work-video-playlist-hint"
           @focus="onFocus"
+          @click="!combobox.open.value && onFocus()"
           @input="onInput"
           @blur="combobox.onBlur"
         >
+        <PrksButton
+          class="prks-file-picker__clear"
+          variant="ghost"
+          icon="x"
+          :compact-label="t('createForms.playlist.clear')"
+          @mousedown.prevent
+          @click="clearPlaylist"
+        />
         <input id="work-video-playlist-id" type="hidden" :value="state.playlistId.value" data-prks-count>
       </div>
       <div
@@ -136,14 +179,24 @@ defineExpose({ reset, close: combobox.close })
           v-if="createTitle"
           class="result-item result-item--create"
           @mousedown.prevent="create"
-        >{{ t('createForms.playlist.createRow', { title: createTitle }) }}</div>
-        <div v-if="rows.length === 0 && !createTitle" class="result-item no-results">{{ t('createForms.playlist.noResults') }}</div>
+        >
+          <FilePickerOption icon="plus" :label="t('createForms.playlist.createRow', { title: createTitle })" :enter="!rows.length" />
+        </div>
+        <div v-if="rows.length === 0 && !createTitle" class="result-item no-results">{{ loading ? t('common.status.loading') : t('createForms.playlist.noResults') }}</div>
         <div
-          v-for="row in rows"
+          v-for="(row, index) in rows"
           :key="row.id"
           class="result-item"
+          :aria-current="state.playlistId.value === row.id ? 'true' : undefined"
           @mousedown.prevent="pick(row)"
-        >{{ row.title || t('createForms.playlist.fallbackName') }}</div>
+        >
+          <FilePickerOption
+            :icon="state.playlistId.value === row.id ? 'check' : 'list-video'"
+            :label="row.title || t('createForms.playlist.fallbackName')"
+            :detail="String(row.description || '').trim().split('\n')[0]"
+            :enter="index === 0 && hasQuery"
+          />
+        </div>
       </div>
     </div>
     <p id="work-video-playlist-hint" class="meta-row meta-row--hint meta-row--compact">{{ t('createForms.playlist.hint') }}</p>
