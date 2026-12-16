@@ -35,7 +35,7 @@ from backend.jobs.worker import StartRefused
 from backend.domain.objects.malware_scan import tls_context as scanner_tls_context
 from backend.db.role_expiry import LOGIN_REFUSED, NO_ADDRESS_ACCEPTED, RoleExpiry, login_refusal
 from backend.web.app import App
-from backend.web.settings import HttpServerSettings
+from backend.web.settings import HttpServerSettings, served_tls_context
 from backend.runtime import credential_expiry
 from backend.runtime.credential_expiry import (
     Certificates,
@@ -49,6 +49,7 @@ from backend.runtime.credential_expiry import (
 )
 
 NOW = dt.datetime(2027, 3, 1, 12, 0, tzinfo=dt.timezone.utc)
+WAIT_SECONDS = 10
 
 
 def expiring(role: str, days: float) -> RoleExpiry:
@@ -222,6 +223,41 @@ class CertificateNoticeTests(unittest.TestCase):
         self.assertIn("in 7 days", warning)
         (notice,) = certificates.notices(dt.datetime.now(dt.timezone.utc))
         self.assertIn("in 7 days", notice.text)
+
+    def served_chain(self, cert_file: str, key_file: str) -> list[x509.Certificate]:
+        """The chain a TLS client receives from the listener's context."""
+        context, _chain = served_tls_context(cert_file, key_file)
+        with socket.create_server(("127.0.0.1", 0)) as listener:
+            port = listener.getsockname()[1]
+
+            def serve() -> None:
+                conn, _ = listener.accept()
+                context.wrap_socket(conn, server_side=True).close()
+
+            thread = threading.Thread(target=serve)
+            thread.start()
+            client = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            client.check_hostname = False
+            client.verify_mode = ssl.CERT_NONE
+            with client.wrap_socket(socket.create_connection(("127.0.0.1", port))) as tls:
+                received = [x509.load_der_x509_certificate(cert) for cert in tls.get_unverified_chain()]
+            thread.join(WAIT_SECONDS)
+        return received
+
+    def test_the_served_deadline_follows_the_chain_a_client_receives(self) -> None:
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory)
+        extra = certificate(dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=7))
+        for name, block, sent in (("plain", extra, 2), ("trusted", trusted(extra), 1)):
+            with self.subTest(encoding=name):
+                cert_file, key_file = self.write_pair(directory, 180)
+                with open(cert_file, "ab") as out:
+                    out.write(block)
+                received = self.served_chain(cert_file, key_file)
+                self.assertEqual(len(received), sent)
+                with open(cert_file, "rb") as handle:
+                    expiry = credential_expiry.chain_expiry(handle.read())
+                self.assertEqual(expiry, min(c.not_valid_after_utc for c in received))
 
     def test_a_served_chain_read_without_a_certificate_warns_that_its_expiry_is_unknown(self) -> None:
         served = credential_expiry.ServedCertificate()

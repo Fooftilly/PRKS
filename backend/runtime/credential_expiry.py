@@ -72,6 +72,9 @@ def role_notice(expiry: RoleExpiry) -> Notice:
 # The PEM names OpenSSL takes certificates from in a CA file. A TRUSTED
 # CERTIFICATE block is the certificate's DER followed by OpenSSL's trust settings.
 _CERTIFICATE_NAMES = (b"CERTIFICATE", b"X509 CERTIFICATE", b"TRUSTED CERTIFICATE")
+# A server chain file: the leaf may carry trust settings, the certificates
+# after it may not, so OpenSSL skips a TRUSTED CERTIFICATE there.
+_CHAIN_NAMES = (b"CERTIFICATE", b"X509 CERTIFICATE")
 
 
 class _Unknown:
@@ -90,8 +93,10 @@ def _first_der(der: bytes) -> bytes:
     return der[:2 + size + int.from_bytes(der[2:2 + size], "big")]
 
 
-def _pem_certificates(data: bytes) -> list[bytes]:
+def _pem_certificates(data: bytes, *, chain: bool = False) -> list[bytes]:
     """The DER of each certificate block, by OpenSSL's PEM line rules.
+
+    ``chain``: the blocks OpenSSL loads from a server certificate chain file.
 
     OpenSSL drops trailing whitespace from every line, and a UTF-8 BOM from
     the first line it reads for each block. It takes a delimiter only at the
@@ -112,7 +117,7 @@ def _pem_certificates(data: bytes) -> list[bytes]:
         elif line.startswith(b"-----END "):
             if line != b"-----END " + name + b"-----":
                 raise ValueError("unmatched PEM end line")
-            if name in _CERTIFICATE_NAMES:
+            if name in (_CHAIN_NAMES if chain and found else _CERTIFICATE_NAMES):
                 found.append(_first_der(base64.b64decode(b"".join(payload).translate(None, bytes(range(33))),
                                                          validate=True)))
             name, first = None, True
@@ -130,7 +135,7 @@ def chain_expiry(chain: bytes) -> datetime | _Unknown:
     from cryptography import x509
 
     try:
-        certificates = [x509.load_der_x509_certificate(der) for der in _pem_certificates(chain)]
+        certificates = [x509.load_der_x509_certificate(der) for der in _pem_certificates(chain, chain=True)]
     except ValueError:
         return UNKNOWN_EXPIRY
     return min((c.not_valid_after_utc for c in certificates), default=UNKNOWN_EXPIRY)
