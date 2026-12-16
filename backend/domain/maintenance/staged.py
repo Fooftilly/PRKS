@@ -4,8 +4,10 @@
 ``<root>/.prks-maintenance/restore-staged`` and verifies it (R0) here; a later
 ``POST /api/backups/restore`` names it by its token. A staged file is named
 by its token and a hash of the uploading user, so another account's token
-resolves to nothing. Uploads nobody restored are removed by the next stage
-after :data:`STAGED_TTL_SECONDS`.
+resolves to nothing. An upload is received and verified under a locked
+``.receiving`` name and gets its ``.staged`` name only once verified, so its
+:data:`STAGED_TTL_SECONDS` start then. Uploads nobody restored, and
+receptions nobody holds, are removed by the next sweep after that time.
 """
 
 from __future__ import annotations
@@ -22,11 +24,13 @@ from typing import Any, Optional
 
 from backend.domain.maintenance.archive import Archive, check_schema, open_archive
 from backend.domain.maintenance.connection import maintenance_connection
+from backend.storage.file_lock import ExclusiveFileLock, LockBusy, LockUnavailable
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS
 
 STAGED_DIRNAME = os.path.join(".prks-maintenance", "restore-staged")
 STAGED_TTL_SECONDS = 60 * 60
 _STAGED_SUFFIX = ".staged"
+_RECEIVING_SUFFIX = ".receiving"
 TOKEN_RE = re.compile(r"^[0-9a-f]{32}$")
 
 
@@ -75,20 +79,30 @@ def discard(path: str) -> None:
 
 
 def prune_staged(root: str, *, now: Optional[float] = None) -> int:
-    """Remove staged uploads older than :data:`STAGED_TTL_SECONDS`."""
+    """Remove staged uploads and receptions older than :data:`STAGED_TTL_SECONDS` that nobody holds.
+
+    A reception in progress and an upload a restore holds are locked, so they stay.
+    """
     removed = 0
     cutoff = (time.time() if now is None else now) - STAGED_TTL_SECONDS
     directory = staged_dir(root)
     for name in os.listdir(directory):
-        if not name.endswith(_STAGED_SUFFIX):
+        if not name.endswith((_STAGED_SUFFIX, _RECEIVING_SUFFIX)):
             continue
         path = os.path.join(directory, name)
         try:
-            if os.lstat(path).st_mtime < cutoff:
-                os.unlink(path)
-                removed += 1
+            if os.lstat(path).st_mtime >= cutoff:
+                continue
+            lock = ExclusiveFileLock.acquire(path, create=False)
+        except (FileNotFoundError, LockBusy, LockUnavailable):
+            continue
+        try:
+            os.unlink(path)
+            removed += 1
         except FileNotFoundError:
             pass
+        finally:
+            lock.release()
     return removed
 
 
@@ -102,15 +116,22 @@ def stage_archive(conninfo: str, root: str, user_id: str, restore_dir: str,
     prune_staged(root)
     token = uuid.uuid4().hex
     path = staged_path(root, token, user_id)
+    receiving = path[:-len(_STAGED_SUFFIX)] + _RECEIVING_SUFFIX
+    lock = ExclusiveFileLock.acquire(receiving)
     try:
-        receive(path)
+        receive(receiving)
         with maintenance_connection(conninfo) as conn, \
-                open_archive(path, staging_dir=restore_dir) as archive:
+                open_archive(receiving, staging_dir=restore_dir) as archive:
             check_schema(conn, archive)
             summary = summarize(archive)
+        os.rename(receiving, path)
+        os.utime(path)
     except BaseException:
+        discard(receiving)
         discard(path)
         raise
+    finally:
+        lock.release()
     return Staged(token=token, summary=summary)
 
 

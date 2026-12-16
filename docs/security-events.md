@@ -204,15 +204,28 @@ lines that start with `{"time":`. The `PRKS_LOG_LEVEL` and
 The file in the data root is under the control of the PRKS user. A person
 or process with that user's rights can change it or delete it. To keep a
 copy that PRKS cannot change, send the events to a separate log server.
-PRKS has no forwarding code: a standard collector reads stderr and sends it.
+PRKS has no forwarding code: a standard collector reads stderr, and the
+admin lines of the file, and sends them.
 
 **Compose (tested in CI).** Save the block below as
 `compose.log-forwarding.yml` beside `docker-compose.yml`. It gives
 `migrate`, `web` and `worker` Docker's syslog log driver. It sends every
 output line as RFC 5424 syslog over TLS (RFC 5425) to
 `PRKS_LOG_FORWARD_ADDRESS` and verifies the server certificate and host name
-with `PRKS_LOG_FORWARD_CA_FILE`, a CA file on the Docker host. Start the
-stack with both files:
+with `PRKS_LOG_FORWARD_CA_FILE`, a CA file on the Docker host.
+
+An `admin` command run with `docker compose exec web` writes to the exec
+client, not to the log driver of `web`. Its events reach the collector
+through `admin-events`: this service follows `prks-security.log` read-only
+and passes on only the lines of `"process":"admin"`. Command results, such as
+a one-time code, go to the operator's terminal only. The service has no
+network. It starts each time with the whole current file, so the collector
+can receive an admin line twice. A second copy is identical to the first, to
+the millisecond in `time`. An admin event that the file does not keep (see
+Storage budget), or that a command records before it proves the data root,
+is not forwarded.
+
+Start the stack with both files:
 
 ```sh
 PRKS_LOG_FORWARD_ADDRESS=logs.example.org:6514 \
@@ -239,16 +252,37 @@ services:
     logging: *forward-logs
   worker:
     logging: *forward-logs
+  admin-events:
+    image: prks:latest
+    user: "${UID:-1000}:${GID:-1000}"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+    entrypoint:
+      - sh
+      - -c
+      - tail -F -n +1 /data/prks-security.log | grep --line-buffered '"process":"admin"'
+    volumes:
+      - "${PRKS_DATA_DIR:-./data}:/data:ro"
+    restart: unless-stopped
+    logging: *forward-logs
 ```
 
 The acceptance run (`scripts/ci/test_postgres_compose.sh`) uses this block.
-It checks that a refused request reaches a disposable TLS syslog server, and
-that a server the CA did not sign receives nothing and stops the service
-from starting.
+It checks that a refused request and the event of an `admin reset-password`
+run with `docker compose exec` reach a disposable TLS syslog server, that the
+one-time code of that command does not, and that a server the CA did not
+sign gets no lines, fails the TLS handshake and stops the service from
+starting.
 
 **systemd.** journald holds the stderr of a PRKS unit. Send it on with the
 collector you use, for example `systemd-journal-upload` over HTTPS or
-rsyslog `omfwd` with TLS. This path has no PRKS test.
+rsyslog `omfwd` with TLS. An `admin` command run from a shell writes to the
+terminal: have the collector also read the `"process":"admin"` lines of
+`prks-security.log`, for example with rsyslog `imfile`. This path has no
+PRKS test.
 
 The operator MUST:
 

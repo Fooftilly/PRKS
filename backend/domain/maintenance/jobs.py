@@ -68,8 +68,9 @@ from backend.storage.objects import StorageBackend
 BACKUP_KIND = "backup.create"
 RECOVER_EVERY = timedelta(minutes=1)
 ARCHIVE_LIFETIME = timedelta(hours=24)
-ARCHIVE_DIRNAME = os.path.join(".prks-maintenance", "backups")
-RESTORE_DIRNAME = os.path.join(".prks-maintenance", "restore")
+MAINTENANCE_DIRNAME = ".prks-maintenance"
+ARCHIVE_DIRNAME = os.path.join(MAINTENANCE_DIRNAME, "backups")
+RESTORE_DIRNAME = os.path.join(MAINTENANCE_DIRNAME, "restore")
 _COPY_SUFFIX = ".upload"
 _COPY_CHUNK = 1024 * 1024
 

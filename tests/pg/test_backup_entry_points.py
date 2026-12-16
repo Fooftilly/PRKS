@@ -510,6 +510,16 @@ class AdminBackupRestoreTests(RootPairingTestCase):
         self.assertEqual(os.listdir(backup_jobs.restore_dir(self.root)), [])
         self.assertEqual(self.sql("SELECT count(*) FROM prks.restore_runs")[0][0], 0)
 
+    def test_backup_refuses_the_directories_the_worker_sweeps(self) -> None:
+        for managed in (backup_jobs.archive_dir(self.root), backup_jobs.restore_dir(self.root),
+                        os.path.join(self.root, backup_jobs.MAINTENANCE_DIRNAME)):
+            with self.subTest(managed=managed):
+                code, _out, err = self.run_cli("backup", "--library", self.boot.library_id, "--out", managed)
+                self.assertEqual(code, admin.EXIT_USAGE)
+                self.assertIn(".prks-maintenance", err)
+                self.assertEqual(os.listdir(backup_jobs.archive_dir(self.root)), [])
+        self.assertEqual(self.events, [])
+
     def test_backup_refuses_a_missing_out_directory_and_an_unknown_library(self) -> None:
         code, _out, _err = self.run_cli("backup", "--library", self.boot.library_id,
                                         "--out", os.path.join(self.out, "nope"))

@@ -967,6 +967,7 @@ def _backup(args: argparse.Namespace, db: Database, io: _Io) -> int:
     """Write a verified backup of ``--library`` into ``--out`` (§11.4)."""
     from backend.domain.identity.authorization import record_privilege_refusal
     from backend.domain.maintenance import backup
+    from backend.domain.maintenance import jobs as backup_jobs
     from backend.version import PRKS_VERSION
 
     out = os.path.realpath(args.out)
@@ -975,7 +976,13 @@ def _backup(args: argparse.Namespace, db: Database, io: _Io) -> int:
         return EXIT_USAGE
 
     def run() -> int:
-        storage = _maintenance_storage(_real_root(args.root))
+        root = _real_root(args.root)
+        managed = os.path.join(root, backup_jobs.MAINTENANCE_DIRNAME)
+        if out == managed or out.startswith(managed + os.sep):
+            # The worker deletes what it finds there: Settings archives after a day, staged uploads after an hour.
+            io.refuse("Choose an --out directory outside the data root's .prks-maintenance directory.")
+            return EXIT_USAGE
+        storage = _maintenance_storage(root)
         try:
             result = backup.write_backup(db.config.conninfo, storage, args.library, out, prks_version=PRKS_VERSION,
                                          originator=None)

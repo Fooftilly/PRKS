@@ -130,24 +130,26 @@ and the backup files.
 ### 4.1 Retention
 
 PRKS never deletes S2 on its own: research content stays until a member
-deletes it. The other data has a fixed end.
+deletes it. The other data has a fixed end of use. For the identity rows,
+PRKS refuses a row past its end at each read, but no job deletes it yet:
+the row stays until the event in the last column (#1784).
 
 | Data | Class | Kept | Removed by |
 | --- | --- | --- | --- |
-| Sessions | S1, S3 | Until 1 h idle or 24 h after sign-in (`PRKS_SESSION_IDLE_MINUTES`, `PRKS_SESSION_MAX_HOURS`), or until revoked | `sessions.prune` job |
-| Session ceremonies (step-up, add passkey) | S1 | Until the first answer or the end of the session | The answer, or the `sessions.prune` job with the session |
-| Waiting second sign-in steps | S1 | 5 minutes | `sessions.prune` job |
-| Login device tokens | S1 | 365 days | `sessions.prune` job |
-| Sign-in limiter windows | S3 | Until the window ends | `sessions.prune` job |
+| Sessions | S1, S3 | Usable until 1 h idle or 24 h after sign-in (`PRKS_SESSION_IDLE_MINUTES`, `PRKS_SESSION_MAX_HOURS`), or until revoked | Account deletion. An ended row stays until then (#1784) |
+| Session ceremonies (step-up, add passkey) | S1 | Until the first answer or the end of the session | The answer, or the session row's deletion |
+| Waiting second sign-in steps | S1 | Usable 5 minutes | The second step, the account's next sign-in (expired rows), or account deletion |
+| Login device tokens | S1 | Usable 365 days | A password change or reset, or account deletion |
+| Sign-in limiter windows | S3 | Until the window ends | A correct sign-in for that key. An ended window stays until then (#1784) |
 | Setup and reset codes | S1 (digest) | Valid 72 h; the row stays until spent, replaced, or the account is deleted | The command that spends or replaces it |
 | Recovery codes, passkeys | S1, S3 | Until used, replaced or removed | The account owner |
-| Request outcomes (replay ledger) | S3, S4 | While the Library exists | Library deletion |
+| Request outcomes (replay ledger) | S2, S3, S4 | While the Library exists. A replayed answer can hold research text (a new Passage's quote, prefix and suffix), and that copy outlives the deleted source. A restore replaces the ledger with the one in the backup | Library deletion (#66 decides a shorter end) |
 | Finished jobs | S4 | `succeeded` and `cancelled`: 7 days. `failed`: until dismissed | `jobs.prune` job |
 | Staged restore uploads | S2 | 1 hour | Worker maintenance pass, and the next upload |
 | Private restore copies | S2 | Until the restoring process ends | Worker maintenance pass |
-| Backup archives made in Settings | S2 | Published: 24 hours, then the download is refused. Failed or unknown: removed | Worker maintenance pass |
+| Backup archives made in Settings | S2 | Published: downloads are refused 24 hours after creation. Failed or unknown: removed | The worker's next maintenance pass after that time (at most once a minute, after the job it runs ends) |
 | Security event log | S3, S4 | `PRKS_SECURITY_LOG_RETENTION_DAYS` (default 90) within `PRKS_SECURITY_LOG_MAX_BYTES` | The writer at each write (`docs/security-events.md`) |
-| Error log | S4 | `PRKS_LOG_RETENTION_DAYS` (default 7) | Daily rollover |
+| Error log | S4 | The current file plus `PRKS_LOG_RETENTION_DAYS` (default 7) rotated copies. This is a count of files, not an age: a copy can hold older lines when errors are rare | The rollover at the first write after midnight UTC deletes copies past the count |
 | Process log, forwarded events | S4 | The operator's policy | The operator's supervisor or collector |
 | Browser stores | S1 to S3 | #1784 | #1784 |
 
@@ -429,7 +431,7 @@ exception on a recorded date), **Planned** (feature not built).
 | Id | STRIDE | Threat | Mitigation in code | Verification | Status | Owner |
 | --- | --- | --- | --- | --- | --- | --- |
 | T-LOG-1 | I | Research content or secrets in logs | `log_safety.py`, `PrivacySafeFormatter`, Uvicorn TRACE off | `tests/test_logging_privacy.py` | Mitigated (review check only for new log lines) | |
-| T-LOG-2 | R | No record of sign-ins, refusals or administrative changes | Security events through one interface (`backend/runtime/security_events.py`, `docs/security-events.md`): sign-in, sign-out, password change and reset, sessions ended, login unlock, account and membership changes, authorization refusals with the actor, setup, backup create, download, upload and restore, Host, Origin and body refusals, control failures, security log policy changes. Serve, worker and admin write them. JSON lines in owner-only `prks-security.log` and on stderr; repeats collapse in the file | `tests/test_security_events.py`, `tests/pg/test_security_event_wiring.py`, `tests/pg/test_http_backup_stage.py`, `tests/test_control_refusals.py` | Partial: field validation refusals and PostgreSQL TLS failures are not events; without forwarding (`docs/security-events.md` "Forwarding") the PRKS user can change the file (accepted exception E18, ASVS 16.4.2) | #1787 |
+| T-LOG-2 | R | No record of sign-ins, refusals or administrative changes | Security events through one interface (`backend/runtime/security_events.py`, `docs/security-events.md`): sign-in, sign-out, password change and reset, sessions ended, login unlock, account and membership changes, authorization refusals with the actor, setup, backup create, download, upload and restore, Host, Origin and body refusals, control failures, security log policy changes. Serve, worker and admin write them. JSON lines in owner-only `prks-security.log` and on stderr; repeats collapse in the file | `tests/test_security_events.py`, `tests/pg/test_security_event_wiring.py`, `tests/pg/test_http_backup_stage.py`, `tests/test_control_refusals.py` | Partial: field validation refusals and PostgreSQL TLS failures are not events; without forwarding (`docs/security-events.md` "Forwarding") the PRKS user can change the file (accepted exception E18, ASVS 16.4.2); `admin` events reach a log server only through the file | #1787 |
 | T-LOG-3 | T | Log injection | Labels limited to `[A-Za-z0-9_-]`, ids validated | `tests/test_logging_privacy.py` | Mitigated | |
 | T-LOG-4 | R | Timestamps without a zone | Error, process and security logs write UTC with `Z` | `tests/test_log_config.py`, `tests/test_security_events.py` | Mitigated | |
 | T-LOG-5 | D | A flood of events, or several processes at once, fill the data root through the security log | `PRKS_SECURITY_LOG_MAX_BYTES` counted over the files kept, with an equal share per day; one process-shared lock covers rollover, check and write; a full day ends with one `log.capacity` line that latches it for every process and restart, a `CRITICAL` notice, and stderr only; nothing is deleted early (`docs/security-events.md`) | `tests/test_security_events.py` (`BudgetTests`, multiprocess case) | Mitigated | |

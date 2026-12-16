@@ -56,9 +56,17 @@ if [[ -n "${PRKS_COMPOSE_EXTRA_FILE:-}" ]]; then
   compose+=(--file "$PRKS_COMPOSE_EXTRA_FILE")
 fi
 
+stop_sink() {
+  [[ -n "${sink_pid:-}" ]] || return 0
+  kill "$sink_pid" 2>/dev/null || true
+  wait "$sink_pid" 2>/dev/null || true
+  sink_pid=
+}
+
 cleanup() {
   status=$?
   trap - EXIT
+  stop_sink
   if (( status != 0 )); then
     printf '%s\n' "PostgreSQL Compose acceptance failed; recent logs:"
     "${compose[@]}" logs --tail 40 2>&1 || true
@@ -540,7 +548,9 @@ pass "rotating passwords: URLs keep verify-full, each is checked in its own serv
 # --- forwarding to a separate log server (docs/security-events.md, "Forwarding") -----
 
 log_sink() {
-  # log_sink DIR PORT OUT: a TLS syslog server with DIR's certificate; it appends what it receives to OUT.
+  # log_sink DIR PORT OUT: a TLS syslog server with DIR's certificate. It appends what it receives
+  # to OUT, each failed handshake to OUT.handshake, and creates OUT.ready once it listens.
+  rm -f "$3.ready" "$3.handshake"
   python3 - "$@" <<'PY' &
 import socket, ssl, sys, threading
 certs, port, out = sys.argv[1], int(sys.argv[2]), sys.argv[3]
@@ -548,15 +558,22 @@ context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 context.minimum_version = ssl.TLSVersion.TLSv1_2
 context.load_cert_chain(f"{certs}/cert.pem", f"{certs}/key.pem")
 server = socket.create_server(("127.0.0.1", port))
+open(f"{out}.ready", "w").close()
 lock = threading.Lock()
 
 def serve(conn):
     try:
-        with context.wrap_socket(conn, server_side=True) as tls:
+        tls = context.wrap_socket(conn, server_side=True)
+    except (ssl.SSLError, OSError) as exc:
+        with lock, open(f"{out}.handshake", "a") as handle:
+            handle.write(f"{type(exc).__name__}: {exc}\n")
+        return
+    try:
+        with tls:
             while chunk := tls.recv(65536):
                 with lock, open(out, "ab") as handle:
                     handle.write(chunk)
-    except (ssl.SSLError, OSError):
+    except OSError:
         pass
 
 while True:
@@ -564,6 +581,7 @@ while True:
     threading.Thread(target=serve, args=(conn,), daemon=True).start()
 PY
   sink_pid=$!
+  wait_for 10 "the log server to listen" test -e "$3.ready"
 }
 sink_port=$((port + 1))
 disposable_tls "$temp/log-sink"
@@ -576,28 +594,41 @@ grep -q "driver: syslog" "$temp/compose.log-forwarding.yml" || fail "docs/securi
 compose_forward=("${compose_ca[@]}" --file "$temp/compose.log-forwarding.yml")
 export PRKS_LOG_FORWARD_ADDRESS="127.0.0.1:$sink_port" PRKS_LOG_FORWARD_CA_FILE="$temp/log-sink/cert.pem"
 log_sink "$temp/log-sink" "$sink_port" "$temp/forwarded.log"
-docker compose "${compose_forward[@]}" up --detach --force-recreate --no-deps web worker \
-  || fail "web and worker do not start with log forwarding"
+docker compose "${compose_forward[@]}" up --detach --force-recreate --no-deps web worker admin-events \
+  || fail "web, worker and admin-events do not start with log forwarding"
 wait_for 90 "web with log forwarding to be ready" is_ready
 code=$(curl "${https[@]}" --silent --output /dev/null --write-out '%{http_code}' --max-time 5 \
   --header "Host: attacker.example" "https://127.0.0.1:$port/api/works" || true)
 [[ "$code" == 421 ]] || fail "a request for another host was not refused: $code"
 forwarded() { grep -q 'prks-.*"event":"request.refused","outcome":"refused".*"reason":"untrusted_host"' "$temp/forwarded.log" 2>/dev/null; }
 wait_for 30 "the refused request to reach the log server" forwarded
-kill "$sink_pid"
+# exec output bypasses the log driver of web: admin-events forwards the event, not the code.
+issued="$(docker compose "${compose_forward[@]}" exec -T web python /app/prks_app.py admin reset-password owner --root /data)" \
+  || fail "admin reset-password failed"
+code="$(sed -n 's/^One-time code: //p' <<<"$issued")"
+unset issued
+[[ -n "$code" ]] || fail "admin reset-password printed no one-time code"
+admin_forwarded() { grep -q 'prks-.*"event":"account.setup_code","outcome":"success","process":"admin","reason":"operator"' "$temp/forwarded.log" 2>/dev/null; }
+wait_for 30 "the admin event to reach the log server" admin_forwarded
+! grep -qF "$code" "$temp/forwarded.log" || fail "the log server received a one-time code"
+unset code
+docker compose "${compose_forward[@]}" rm --stop --force admin-events >/dev/null \
+  || fail "admin-events does not stop"
+stop_sink
 # A log server whose certificate the CA did not sign gets nothing: the service does not start.
 log_sink "$temp/log-sink-other" "$sink_port" "$temp/forwarded-other.log"
 if out=$(docker compose "${compose_forward[@]}" up --detach --force-recreate --no-deps web 2>&1); then
   fail "web started although the log server is not trusted"
 fi
-kill "$sink_pid"
-[[ "$out" == *"logging driver"* ]] || fail "web failed to start for another reason: $out"
+[[ "$out" == *"logging driver"* && "$out" == *x509* ]] || fail "web failed to start for another reason: $out"
+wait_for 10 "the log server to record the refused handshake" test -s "$temp/forwarded-other.log.handshake"
+stop_sink
 [[ ! -s "$temp/forwarded-other.log" ]] || fail "an untrusted log server received lines"
 unset PRKS_LOG_FORWARD_ADDRESS PRKS_LOG_FORWARD_CA_FILE
 docker compose "${compose_ca[@]}" up --detach --force-recreate --no-deps web \
   || fail "web does not start again without log forwarding"
 wait_for 90 "web without log forwarding to be ready" is_ready
-pass "log forwarding: security events reach a separate syslog server over verified TLS; an untrusted server gets nothing"
+pass "log forwarding: security events, admin events included, reach a separate syslog server over verified TLS without command results; an untrusted server gets nothing"
 # The next volume has no server certificate.
 printf 'postgresql://prks:%s@db:5432/prks\n' "$password" > "$temp/database_url"
 printf 'postgresql://prks_owner:%s@db:5432/prks\n' "$owner_password" > "$temp/owner_database_url"

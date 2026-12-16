@@ -75,8 +75,16 @@ class DownloadEventTests(unittest.TestCase):
 
     def test_an_archive_that_cannot_be_opened_is_a_failure(self) -> None:
         with self.assertRaises(OSError):
-            self.download(self.path + ".gone")
+            self.download(os.path.dirname(self.path))
         self.assertEqual(self.outcomes(), [(Event.BACKUP_DOWNLOAD, Outcome.FAILURE, "file_unavailable")])
+
+    def test_an_archive_the_sweep_removed_after_the_lookup_is_not_available(self) -> None:
+        captured: list[tuple[int, Any]] = []
+        with mock.patch.object(maintenance, "json_response",
+                               side_effect=lambda _req, status, body: captured.append((status, body))):
+            self.download(self.path + ".swept")
+        self.assertEqual([(status, body["reason"]) for status, body in captured], [(404, "unknown_token")])
+        self.assertEqual(self.outcomes(), [(Event.BACKUP_DOWNLOAD, Outcome.FAILURE, "unknown_token")])
 
     def test_an_empty_archive_is_a_failed_transfer(self) -> None:
         with open(self.path, "wb"):
@@ -107,6 +115,23 @@ class DownloadEventTests(unittest.TestCase):
 
 
 class RestoreLookupEventTests(unittest.TestCase):
+    def test_an_upload_the_sweep_removed_after_the_lookup_is_an_unknown_token(self) -> None:
+        from backend.domain.maintenance import jobs as backup_jobs
+        from backend.domain.maintenance import staged
+        from backend.domain.objects import jobs as object_jobs
+
+        ctx = SimpleNamespace(user_id="U-1", library_id="LIB-1", step_up=False, session_id=None, epoch=1)
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(maintenance, "_record") as record, \
+                mock.patch.object(backup_jobs, "authorize_admin"), \
+                mock.patch.object(staged, "find_staged", return_value=os.path.join(root, "swept.staged")), \
+                mock.patch.object(object_jobs, "root_storage", return_value=object()):
+            status, body, epoch = maintenance.restore_staged(
+                SimpleNamespace(database=None), ctx, root, {"token": "t", "confirm": maintenance.CONFIRM})
+        self.assertEqual((status, body["reason"], epoch), (400, "unknown_token", None))
+        self.assertEqual([call.args[:2] + call.args[3:] for call in record.call_args_list],
+                         [(Event.BACKUP_RESTORE, Outcome.REFUSED, "unknown_token")])
+
     def test_a_staging_directory_that_cannot_be_read_is_a_failure_and_raises(self) -> None:
         from backend.domain.maintenance import jobs as backup_jobs
         from backend.domain.maintenance import staged

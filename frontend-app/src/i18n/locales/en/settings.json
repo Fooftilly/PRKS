@@ -31,7 +31,7 @@
     "unavailable": "Backup API unavailable.",
     "ownerOnly": "Only an owner of this Library can download a backup.",
     "createHeading": "Create backup",
-    "createHint": "Create a verified backup of your PRKS library. Includes database, PDFs and managed person files. Search index and thumbnails are rebuilt automatically. PRKS deletes the backup file 24 hours after it is made: download it before then.",
+    "createHint": "Create a verified backup of your PRKS library. Includes database, PDFs and managed person files. Search index and thumbnails are rebuilt automatically. PRKS refuses the download 24 hours after the backup is made, then deletes the file: download it before then.",
     "download": "Download backup",
     "stop": "Stop backup",
     "restoreHeading": "Restore backup",

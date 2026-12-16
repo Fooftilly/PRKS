@@ -207,6 +207,10 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
         return 409, {"error": f"Restore failed. Current PRKS data was not changed. {exc.message}",
                      "reason": exc.reason}, None
     except backup_jobs.CopyFailed as exc:
+        if exc.reason == "lock_file_missing":
+            # The sweep removed the expired upload after the token was found.
+            _record(Event.BACKUP_RESTORE, EventOutcome.REFUSED, ctx, "unknown_token")
+            return 400, {"error": "Backup is not available.", "reason": "unknown_token"}, None
         _record(Event.BACKUP_RESTORE, EventOutcome.FAILURE, ctx, exc.reason)
         return 507, {"error": "The backup could not be prepared for the restore; nothing was changed.",
                      "reason": exc.reason}, None
@@ -354,15 +358,18 @@ def download(req: Request) -> Response:
     except Exception as exc:
         _record(Event.BACKUP_DOWNLOAD, EventOutcome.FAILURE, req.ctx, _lookup_reason(exc))
         raise
-    if path is None:
-        _record(Event.BACKUP_DOWNLOAD, EventOutcome.FAILURE, req.ctx, "unknown_token")
-        return json_response(req, 404, {"error": "Backup is not available.", "reason": "unknown_token",
-                                        "request_id": req.request_id})
     try:
-        handle = open(path, "rb")
+        handle = None if path is None else open(path, "rb")
+    except FileNotFoundError:
+        # The sweep removed the expired archive after the lookup.
+        handle = None
     except OSError:
         _record(Event.BACKUP_DOWNLOAD, EventOutcome.FAILURE, req.ctx, "file_unavailable")
         raise
+    if path is None or handle is None:
+        _record(Event.BACKUP_DOWNLOAD, EventOutcome.FAILURE, req.ctx, "unknown_token")
+        return json_response(req, 404, {"error": "Backup is not available.", "reason": "unknown_token",
+                                        "request_id": req.request_id})
     try:
         size = os.fstat(handle.fileno()).st_size
     except BaseException:

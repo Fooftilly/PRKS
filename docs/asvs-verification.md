@@ -524,7 +524,7 @@ added; reassess them then.
 | 14.2.4 | 2 | Partial | Log privacy enforced (`log_safety.py`) | Depends on 14.1.2 | #1784, #1787 |
 | 14.2.5 | 3 | Partial | Shared-cache rules for private responses are 14.2.2. An unknown path answers the application shell with `no-store` | **Adopt:** 404 for an unknown path that has a file extension (`static.serve_frontend` answers the shell for `/x.css`); plus 14.2.2 | #1786 |
 | 14.2.6 | 3 | Partial | No response carries a secret or hash (8.2.3); diagnostics are owner-only except performance (13.4.5) | **Adopt:** a DTO review for account and member data (who sees login names, session addresses) | #1780 |
-| 14.2.7 | 3 | Partial | One server retention table per data class (TM §4.1): sessions, codes and login devices pruned; error log 7 days, security log 90 days by default; staged uploads 1 hour and backup archives 24 hours, removed by the worker; research never pruned | **Adopt:** browser stores (#1784) and the sync ledger (#66; request outcomes are kept while the Library exists) | #1784 |
+| 14.2.7 | 3 | Partial | One server retention table per data class (TM §4.1): error log 7 rotated copies, security log 90 days by default; staged uploads 1 hour after verification and Settings archives 24 hours after creation, removed by the worker; research never pruned | **Adopt:** a cleanup job for ended identity rows (sessions, waiting sign-ins, login devices, limiter windows: refused at read, not deleted), browser stores (#1784), and the sync ledger (#66; request outcomes, which can hold research text, are kept while the Library exists) | #1784 |
 | 14.2.8 | 3 | Partial (accepted exception) | Remote fetch: images are re-encoded without metadata (probe: EXIF dropped by `person_image` re-encode). Not covered: restore accepts portrait and remote-image objects byte for byte, checked only by namespace, name, size and SHA-256, so their metadata is kept unchecked. PDFs are kept byte for byte, metadata included, as immutable originals | **Adopt** (#1801 Level 3 scope): identify sensitive embedded metadata; for image objects that restore accepts, remove or validate their metadata, or record a justified retention policy, with a synthetic restore regression that covers metadata (beside the pixel-limit regression of 5.2.6, #1780); an explicit retention policy and uploader consent for preservation originals; a safe metadata-removal choice for derived, shared and exported copies that never changes the original, its provenance, annotations or page labels; regression tests for each and for image re-encoding. E15 covers only that the original bytes keep their metadata (§4.1) | #1801 |
 | 14.3.1 | 1 | Missing | Offline stores keep Library data after sign-out by design | Restricted-device mode with cleanup; exception E3 for trusted devices | #1784 |
 | 14.3.2 | 2 | Partial | `no-store` on shell, PDFs, admission replies, member setup-code answers | ETag JSON `private, no-cache` stays in the browser cache | #1786 |
@@ -572,7 +572,7 @@ added; reassess them then.
 | 16.3.4 | 2 | Partial | Unhandled errors logged by type and route. `control.refused` for a provider certificate that fails verification (`lookup_tls`, `oembed_tls`, `image_tls`), a clamd address or TLS refusal (`clamd_address`, `clamd_tls`) and a statement PostgreSQL refuses for privilege (`database_privilege`, SQLSTATE 42501). `tests/test_control_refusals.py`, `tests/pg/test_security_event_wiring.py` | A PostgreSQL TLS failure shows as an unreachable database, not as a control failure | #1787 |
 | 16.4.1 | 2 | Verified | Labels restricted to `[A-Za-z0-9_-]`. `tests/test_logging_privacy.py` | | |
 | 16.4.2 | 2 | Partial (accepted exception) | Log file mode 0600 (`log_config.py`). The security log opens only as a regular file with one name that the PRKS user owns, owner-only before any write or rollover (no symlink, hard link, FIFO or other user's file), joins a root only after the start check paired it, and `PRKS_LOG_FILE` cannot name it. One retention and budget policy holds per root: the web service stores it, every writer applies it, and a writer with a conflicting explicit setting records to stderr only. A file kept from a process by a passing failure is tried again on later events, with a growing delay (`tests/test_security_events.py` `DestinationTests`, `PolicyTests`, `RetryTests`, `tests/pg/test_admin_bootstrap.py`, `tests/test_storage_root_binding.py`) | E18 (accepted 2026-12-16) covers the file in the data root, which the PRKS user can change (§4.1). A copy the PRKS user cannot change exists only when the operator forwards the events (16.4.3) | #1787 |
-| 16.4.3 | 2 | Verified | Security events go to stderr; the Compose block in `docs/security-events.md` ("Forwarding") sends `migrate`, `web` and `worker` output through Docker's syslog driver as RFC 5424 over TLS with a verified server certificate. `scripts/ci/test_postgres_compose.sh` checks delivery of a `request.refused` event to a disposable TLS syslog server, and that an untrusted server receives nothing | | |
+| 16.4.3 | 2 | Verified | Security events go to stderr; the Compose block in `docs/security-events.md` ("Forwarding") sends `migrate`, `web` and `worker` output through Docker's syslog driver as RFC 5424 over TLS with a verified server certificate. `admin` commands run with `docker compose exec`, so their stderr goes to the operator's terminal: the `admin-events` service of the same block follows `prks-security.log` and forwards only its `"process":"admin"` lines, never command results. `scripts/ci/test_postgres_compose.sh` checks delivery of a `request.refused` event and of the `account.setup_code` event of an `admin reset-password` run with `docker compose exec` to a disposable TLS syslog server, that the command's one-time code does not reach it, and that an untrusted server gets no lines and fails the TLS handshake. The systemd path (journald plus the operator's collector) has no PRKS test | | |
 | 16.5.1 | 2 | Verified | Fixed error bodies with request id. `tests/pg/test_http_route_failures.py` | | |
 | 16.5.2 | 2 | Verified | Provider and image fetch failures answer 404 or an empty lookup; the database being down answers 503 | | |
 | 16.5.3 | 2 | Partial | Fail-closed admission (503 without identity), refusal on parse errors; keyed routes refuse an unclaimed success | One config parse falls back instead of refusing (T-BAK-3) | #1780 |
@@ -776,16 +776,23 @@ security event file in the data root can be changed by the PRKS user.
   PRKS user owns, owner-only before any write, with no symlink, hard link
   or FIFO; it joins a root only after the start check; `PRKS_LOG_FILE`
   cannot name it; one retention and budget policy per root, with
-  `config.change` when it changes; every event also goes to stderr, where
-  Docker or journald keeps its own copy; the Compose block in
-  `docs/security-events.md` ("Forwarding") sends the events over verified
-  TLS to a separate server, tested in the Compose acceptance run (16.4.3);
-  the same section lists the operator duties for that server.
+  `config.change` when it changes; every event of `migrate`, `web` and
+  `worker` also goes to stderr, where Docker or journald keeps its own copy
+  (an `admin` command writes its stderr to the operator's terminal); the
+  Compose block in `docs/security-events.md` ("Forwarding") sends the
+  output of `migrate`, `web` and `worker`, and the `admin` lines of the file,
+  over verified TLS to a separate server, tested in the Compose acceptance
+  run (16.4.3); the same section lists the operator duties for that server.
 - Residual risk: without forwarding, an attacker who runs code as the PRKS
   user, or a host administrator, can change or delete local events, and
   nothing shows the change. Events written before the change are lost
   unless the container runtime or journald kept them. With forwarding, the
-  events the syslog driver had not sent yet (up to 4 MiB) can be lost.
+  events the syslog driver had not sent yet (up to 4 MiB) can be lost. An
+  `admin` event reaches the server only through the file: an event that
+  the file did not keep (budget full), or that the command recorded before
+  it proved the data root, stays on the operator's terminal. An attacker
+  with the PRKS user's rights can change an `admin` line in the short time
+  before `admin-events` reads it.
 - Review conditions: review E18 when a hosted PRKS offering is planned,
   when PRKS gains a component that runs under other credentials than the
   PRKS user, when a deployment class must prove log integrity to a third

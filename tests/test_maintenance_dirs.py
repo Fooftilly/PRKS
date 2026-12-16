@@ -8,11 +8,14 @@ own entries: the marker, the lease, the claim and anything they do not
 recognise stay. No database is opened.
 """
 
+import contextlib
 import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _PROJECT_DIR not in sys.path:
@@ -20,6 +23,7 @@ if _PROJECT_DIR not in sys.path:
 
 from backend.domain.maintenance import jobs, staged
 from backend.storage import root_marker
+from backend.storage.file_lock import ExclusiveFileLock
 
 _ROOT_FILES = (root_marker.ROOT_LOCK_NAME, root_marker.CLAIM_LOCK_NAME, root_marker.OPEN_LOCK_NAME)
 
@@ -65,6 +69,43 @@ class MaintenanceDirectoryTests(unittest.TestCase):
         for path in kept:
             with self.subTest(path=os.path.relpath(path, self.root)):
                 self.assertTrue(os.path.isfile(path))
+
+    def test_a_sweep_during_verification_keeps_the_upload_and_its_hour_starts_at_publication(self):
+        swept = []
+
+        @contextlib.contextmanager
+        def verifying(_conninfo):
+            # A sweep long after the reception started, while the archive is still being read.
+            swept.append(staged.prune_staged(self.root, now=time.time() + 10 * staged.STAGED_TTL_SECONDS))
+            yield None
+
+        def receive(path):
+            with open(path, "wb") as handle:
+                handle.write(b"archive")
+            os.utime(path, (0, 0))
+
+        with mock.patch.object(staged, "maintenance_connection", verifying), \
+                mock.patch.object(staged, "open_archive", lambda *_a, **_k: contextlib.nullcontext()), \
+                mock.patch.object(staged, "check_schema"), \
+                mock.patch.object(staged, "summarize", return_value={}):
+            result = staged.stage_archive("", self.root, "U-1", jobs.restore_dir(self.root), receive)
+        self.assertEqual(swept, [0])
+        path = staged.find_staged(self.root, result.token, "U-1")
+        self.assertIsNotNone(path)
+        self.assertEqual(staged.prune_staged(self.root), 0)
+        self.assertEqual(staged.prune_staged(self.root, now=time.time() + staged.STAGED_TTL_SECONDS + 5), 1)
+
+    def test_an_abandoned_reception_is_swept_and_a_held_one_is_kept(self):
+        directory = staged.staged_dir(self.root)
+        abandoned = os.path.join(directory, "a" * 32 + ".owner.receiving")
+        held = os.path.join(directory, "b" * 32 + ".owner.receiving")
+        for path in (abandoned, held):
+            with open(path, "wb") as handle:
+                handle.write(b"x")
+            os.utime(path, (0, 0))
+        with ExclusiveFileLock.acquire(held, create=False):
+            self.assertEqual(staged.prune_staged(self.root), 1)
+        self.assertEqual((os.path.exists(abandoned), os.path.exists(held)), (False, True))
 
     def test_a_token_only_names_a_file_its_user_staged(self):
         path = staged.staged_path(self.root, "b" * 32, "U-1")
