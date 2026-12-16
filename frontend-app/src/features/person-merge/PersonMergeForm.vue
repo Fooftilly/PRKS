@@ -337,7 +337,7 @@ defineExpose({ openFor, prepare, loadPreview })
           :key="row.key"
           class="result-item"
           :data-person-id="row.key"
-          @mousedown.prevent="pickTarget(row)"
+          @mousedown.left.prevent="pickTarget(row)"
         >
           <span class="prks-work-merge__label">{{ row.label }}</span>
           <span class="prks-work-merge__detail">{{ row.detail }}</span>

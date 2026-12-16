@@ -135,14 +135,14 @@ defineExpose({ reset, close: combobox.close })
         <div
           v-if="createTitle"
           class="result-item result-item--create"
-          @mousedown.prevent="create"
+          @mousedown.left.prevent="create"
         >{{ t('createForms.playlist.createRow', { title: createTitle }) }}</div>
         <div v-if="rows.length === 0 && !createTitle" class="result-item no-results">{{ t('createForms.playlist.noResults') }}</div>
         <div
           v-for="row in rows"
           :key="row.id"
           class="result-item"
-          @mousedown.prevent="pick(row)"
+          @mousedown.left.prevent="pick(row)"
         >{{ row.title || t('createForms.playlist.fallbackName') }}</div>
       </div>
     </div>

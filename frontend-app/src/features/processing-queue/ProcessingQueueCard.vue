@@ -262,26 +262,26 @@ watch(draft, () => {
           <option value="">{{ t('processing.card.noFolder') }}</option>
           <option v-for="option in folderChoices" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
-        <input
-          v-if="folders.length > 6"
-          ref="folderInput" v-model="folderQuery" type="search" autocomplete="off" data-processing-folder-query
-          :placeholder="t('processing.card.findFolder')" :aria-label="t('processing.card.findFolder')"
-          :disabled="importing" @input="showFolders" @focus="showFolders" @blur="folderOpen = false"
-          @keydown.enter.prevent
-        >
-        <div
-          v-if="folders.length > 6"
-          ref="folderResults" class="processing-folder-matches"
-          :class="{ hidden: !folderOpen }"
-        >
+        <div v-if="folders.length > 6" class="processing-folder-find">
+          <input
+            ref="folderInput" v-model="folderQuery" type="search" autocomplete="off" data-processing-folder-query
+            :placeholder="t('processing.card.findFolder')" :aria-label="t('processing.card.findFolder')"
+            :disabled="importing" @input="showFolders" @focus="showFolders" @blur="folderOpen = false"
+            @keydown.enter.prevent
+          >
           <div
-            v-for="choice in matches" :key="choice.value" class="result-item"
-            @mousedown.prevent="!importing && chooseFolder(choice.value)"
-          >{{ choice.label }}</div>
-          <span v-if="!matches.length" role="status" class="meta-row">{{ t('common.noResults') }}</span>
+            ref="folderResults" class="combobox-results processing-folder-matches"
+            :class="{ hidden: !folderOpen }"
+          >
+            <div
+              v-for="choice in matches" :key="choice.value" class="result-item"
+              @mousedown.left.prevent="!importing && chooseFolder(choice.value)"
+            >{{ choice.label }}</div>
+            <span v-if="!matches.length" role="status" class="result-item no-results">{{ t('common.noResults') }}</span>
+          </div>
         </div>
         <PrksButton
-          v-if="!folderOpen && lastFolder && lastFolder.value !== draft.target_folder_id"
+          v-if="lastFolder && lastFolder.value !== draft.target_folder_id"
           size="sm" variant="ghost" icon="folder" :disabled="importing" class="processing-recent-folder"
           @click="chooseFolder(lastFolder.value)"
         >{{ t('processing.card.reuseFolder', { name: lastFolder.label }) }}</PrksButton>
@@ -362,13 +362,11 @@ watch(draft, () => {
   gap: var(--space-xs);
   flex-wrap: wrap;
 }
-[data-processing-folder-query] { margin-top: var(--space-xs); }
-.processing-folder-matches:not(.hidden) {
-  max-height: 12rem;
-  overflow: auto;
-  padding: var(--space-xs);
-  display: grid;
+.processing-folder-find {
+  position: relative;
+  margin-top: var(--space-xs);
 }
+.processing-folder-matches:not(.hidden) { display: grid; }
 .processing-folder-matches .result-item, .processing-recent-folder, .processing-types .prks-btn {
   justify-content: flex-start;
   text-align: start;

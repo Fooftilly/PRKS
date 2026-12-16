@@ -319,7 +319,7 @@ onBeforeUnmount(() => {
             v-for="row in parentRows"
             :key="row.id"
             class="result-item"
-            @mousedown.prevent="pickParent(row)"
+            @mousedown.left.prevent="pickParent(row)"
           >{{ row.label }}</div>
         </div>
       </div>

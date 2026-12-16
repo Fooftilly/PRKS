@@ -91,16 +91,25 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value : typeof value === 'number' ? String(value) : ''
 }
 
-/** Folder rows as the coordinator's folder read returns them. */
+interface FolderLabelRoot {
+  prksFolderRowLabel?: (folder: Record<string, unknown>, all: Record<string, unknown>[]) => string
+}
+
+/**
+ * Folder rows as the coordinator's folder read returns them. A nested folder
+ * carries its path, so two folders with one title never read the same.
+ */
 export function folderOptions(value: unknown): ProcessingQueueOption[] {
   if (!Array.isArray(value)) return []
+  const rows = value.filter((row): row is Record<string, unknown> => !!row && typeof row === 'object')
+  const rowLabel = (globalThis as FolderLabelRoot).prksFolderRowLabel
   const options: ProcessingQueueOption[] = []
-  for (const row of value) {
-    if (!row || typeof row !== 'object') continue
-    const record = row as Record<string, unknown>
+  for (const record of rows) {
     const id = text(record.id)
     if (!id) continue
-    options.push({ value: id, label: text(record.title) || text(record.name) || t('processing.queue.untitledFolder') })
+    const title = text(record.title) || text(record.name) || t('processing.queue.untitledFolder')
+    const label = typeof rowLabel === 'function' ? rowLabel({ ...record, title }, rows) : title
+    options.push({ value: id, label })
   }
   return options.sort((a, b) => a.label.localeCompare(b.label))
 }
