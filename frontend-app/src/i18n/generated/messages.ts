@@ -2958,6 +2958,7 @@ export interface MessageParams {
   'work.annotations.drawer': never
   'work.annotations.editComment': never
   'work.annotations.empty': never
+  'work.annotations.find': never
   'work.annotations.heading': never
   'work.annotations.keepServer': never
   'work.annotations.pdfIncomplete': { count: number }

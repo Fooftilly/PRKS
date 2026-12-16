@@ -7777,6 +7777,23 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     flex-shrink: 0;
 }
 
+.pdf-annotation-drawer__header .prks-name-filter {
+    flex: 1 1 6rem;
+    min-width: 0;
+}
+
+.pdf-annotation-drawer__header .prks-input {
+    width: 100%;
+    min-width: 0;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .pdf-annotation-drawer__header .prks-input {
+        min-height: 44px;
+        font-size: max(16px, var(--text-sm));
+    }
+}
+
 .pdf-annotation-drawer__resize {
     position: absolute;
     top: 0;
