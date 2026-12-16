@@ -1332,7 +1332,7 @@ class WorkDetailsPolishTests(_BrowserE2E):
         ids = seed_library(root)
         db = fixtures.open_library(fixtures.StorageConfig.for_testing(root))
         ctx = fixtures.current_context()
-        for name in ("Annual marsh survey", "Marsh", "Marsh birds"):
+        for name in ("Annual marsh survey", "Marsh", "Marsh birds", "Straße", "Strasse survey"):
             tag_commands.create(db.database, ctx, name, "#4868a0")
         tag_id = tag_commands.create(db.database, ctx, "Wetlands", "#408060")["id"]
         tag_commands.add_alias(db.database, ctx, tag_id, "Marsh habitat")
@@ -1356,19 +1356,21 @@ class WorkDetailsPolishTests(_BrowserE2E):
         _open_work_from_home(page, WORK_A_TITLE)
         page.locator("#panel-content").get_by_role("button", name="Manage tags", exact=True).click()
         search = page.locator("#work-tag-search")
-        search.fill("birds")
-        page.locator("#work-tag-search-results .result-item", has_text="Marsh birds").wait_for()
-        page.locator(".prks-panel-tag-picker .tag-add-shell__clear").click()
-        self.assertTrue(search.evaluate("el => document.activeElement === el && !el.value"))
-        search.fill("marsh")
+        search.fill("STRASSE")
         first = page.locator("#work-tag-search-results .result-item").first
-        first.filter(has_text=re.compile("^Marsh$")).wait_for()
+        first.filter(has_text=re.compile("^Straße$")).wait_for()
+        self.assertEqual(page.locator("#work-tag-search-results .result-item--create").count(), 0)
         search.press("Escape")
         search.press("ArrowDown")
         first.and_(page.locator(".result-item--active")).wait_for()
+        page.locator(".prks-panel-tag-picker .tag-add-shell__clear").click()
+        self.assertTrue(search.evaluate("el => document.activeElement === el && !el.value"))
+
+        search.fill("marsh")
+        first.filter(has_text=re.compile("^Marsh$")).wait_for()
+        self.assertIsNone(search.get_attribute("aria-activedescendant"))
         search.press("Enter")
-        page.locator("#work-tags-list .work-tag-chip", has_text="Marsh").wait_for()
-        self.assertNotIn("Annual marsh survey", page.locator("#work-tags-list").inner_text())
+        page.locator("#work-tags-list .work-tag-chip__link", has_text=re.compile("^Marsh$")).wait_for()
 
     def test_manage_tags_add_remove_existing_tag_stays_active_until_done(self):
         _server, page, _collector = self._start_app(seed_fn=seed_ux_tour_library)
