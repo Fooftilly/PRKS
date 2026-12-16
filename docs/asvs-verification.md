@@ -123,8 +123,8 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 41 | 77 | 25 | 143 |
-| Partial | 13 | 40 | 32 | 85 |
+| Verified | 41 | 78 | 27 | 146 |
+| Partial | 13 | 39 | 30 | 82 |
 | Missing | 1 | 2 | 14 | 17 |
 | N/A | 13 | 62 | 18 | 93 |
 | Not verified | 2 | 1 | 3 | 6 |
@@ -133,8 +133,8 @@ the Compose acceptance run checks the deployed roles,
 
 Verified includes 28 rows verified by review only, with no test (5 at
 L1, 13 at L2, 10 at L3; §1.2). Of the 178 applicable Level 1 and 2 rows,
-118 are verified (66%). Of the 74
-applicable Level 3 rows, 25 are verified. N/A means only that the
+119 are verified (67%). Of the 74
+applicable Level 3 rows, 27 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
 stays Partial, Missing or Not verified and carries its disposition.
 
@@ -143,7 +143,7 @@ conditions on Level 1 and 2 rows:
 
 | Disposition | Open L3 rows | L3 conditions |
 | --- | --- | --- |
-| Adopt | 36 | 2 |
+| Adopt | 34 | 2 |
 | Optional | 5 | 1 |
 | Deferred | 8 | 2 |
 | holds | | 1 |
@@ -328,7 +328,7 @@ conditions start Remaining with their disposition (§1.3).
 | 6.5.3 | 2 | Verified | Recovery codes come from `secrets.choice` (CSPRNG); WebAuthn challenges from `secrets.token_bytes` (`recovery_codes.py`, `passkeys.new_challenge`). No TOTP or out-of-band code | | |
 | 6.5.4 | 2 | Verified | Recovery codes: 24 Crockford base32 characters, 120 bits (`recovery_codes.py`). No out-of-band code | | |
 | 6.5.5 | 2 | N/A | No out-of-band or TOTP today; applicable if #1782 adds TOTP | | #1782 |
-| 6.5.6 | 3 | Partial | Password: change and reset; sessions and login devices: revocable (7.4.3, 7.5.2). The host operator revokes every passkey and recovery code of an account (`admin reset-passkeys`) | **Adopt:** the holder removes one lost passkey and replaces the recovery codes in Settings | #1782 |
+| 6.5.6 | 3 | Verified | Password: change and reset; sessions and login devices: revocable (7.4.3, 7.5.2). The holder removes a lost passkey and replaces every recovery code in Settings > Account after a step-up with another passkey (`account_factors.remove_passkey`, `new_recovery_codes`); the last passkey stays until another is added, and whoever lost every passkey signs in with a recovery code and adds one. The host operator revokes every passkey and recovery code of an account (`admin reset-passkeys`). `tests/pg/test_account_factors.py`, `tests/pg/test_http_account_factors.py`, `tests/pg/test_admin_reset_password.py`, `tests/e2e/test_browser_scope.py` (`test_the_owner_manages_passkeys_and_proves_one_before_a_member_change`) | | |
 | 6.5.7 | 3 | N/A | No biometric factor |  |  |
 | 6.5.8 | 3 | N/A | No TOTP today | If #1782 adds TOTP: server clock only | #1782 |
 | 6.6.1 | 2 | N/A | No phone or SMS factor (#1782 excludes SMS) | L3 condition (no phone or SMS): holds | |
@@ -357,12 +357,12 @@ conditions start Remaining with their disposition (§1.3).
 | 7.3.2 | 2 | Verified | Maximum lifetime from sign-in, default 24 hours, 1 to 24 (`PRKS_SESSION_MAX_HOURS`); renewal never passes it; a web start stores both limits in every live session, so a lower value ends older sessions and a later higher value does not revive them. `tests/pg/test_sessions.py`, `tests/pg/test_web_start.py` | | |
 | 7.4.1 | 1 | Verified | `revoked_at` and expiry checked on every request; renewal locks and re-checks. `tests/pg/test_sessions.py` | | |
 | 7.4.2 | 1 | Verified | `members.py`: a disable revokes every session of the account and deletes its login devices and setup code; a removal deletes the membership and its sessions (and the devices when no Library is left); a demotion revokes the member's sessions in that Library; all in the transaction that shrinks access. Re-enabling revives no session. `tests/pg/test_members.py` (`RemoveAndDisableTests`, `test_a_change_waits_for_the_members_command_in_flight_and_refuses_the_next`), `tests/pg/test_http_members.py` (`assert_signed_out`: session read, write and queued sync operation answer 401 with nothing written) | | |
-| 7.4.3 | 2 | Verified | A password change or reset ends every session and login device of the user in the same transaction; the changing browser gets a new session. The first passkey is added by spending a code, which does the same; `admin reset-passkeys` ends every session and login device. `tests/pg/test_password_change.py`, `tests/pg/test_admin_reset_password.py` | Settings passkey changes (#1782 part 2) MUST do the same | |
+| 7.4.3 | 2 | Verified | A password change or reset ends every session and login device of the user in the same transaction; the changing browser gets a new session. The first passkey is added by spending a code, which does the same; `admin reset-passkeys` ends every session and login device. Adding or removing a passkey and new recovery codes in Settings > Account keep the sessions and give the option on the same page: **Sign out other sessions**, and the notice after a removal points to it. `tests/pg/test_password_change.py`, `tests/pg/test_admin_reset_password.py`, `tests/pg/test_account_sessions.py`, `frontend-app/src/features/settings/SettingsAccountPasskeys.test.ts` | | |
 | 7.4.4 | 2 | Verified | Sign out icon button in the sidebar header on every page of a password sign-in (in the drawer on narrow screens), and Sign out of this browser in Settings > Account; both call `prksBrowserScope.signOut()`, which ends the server session and retires every page of the scope. `frontend-app/src/app-shell/chrome.test.ts`, `SettingsAccountSessions.test.ts`, `tests/browser/run_browser_scope_selftest.js` | | |
 | 7.4.5 | 2 | Verified | The Library owner lists a member's live sessions in this Library and signs out one or all of them after the owner's current password (`credentials.list_member_sessions`, `end_member_sessions`; `GET /api/members/{id}/sessions`, `POST …/sessions/end`; Settings > Members). Editors and readers are refused before the password check; a wrong password ends nothing and counts against the owner's reauthentication limit; the owner's asking session and the member's sessions in other Libraries stay. The host operator: `prks admin end-sessions LOGIN` or `--all`. `tests/pg/test_http_members.py` (`MemberSessionsTests`), `tests/pg/test_admin_end_sessions.py`, `frontend-app/src/features/settings/SettingsMembers.test.ts` | | |
-| 7.5.1 | 2 | Partial | A password change requires the current password (`credentials.change_password`). `tests/pg/test_password_change.py` | Passkey and recovery-code changes in Settings | #1782 |
+| 7.5.1 | 2 | Verified | A password change requires the current password (`credentials.change_password`). Adding or removing a passkey and new recovery codes require a step-up in the last five minutes, checked again under the session lock (`account_factors.py`): in a running session a passkey with user verification (a multi-factor cryptographic authenticator); or a fresh sign-in, which is the password and then a passkey or a recovery code (the documented route for a holder who lost every passkey). A recovery code never steps up a running session. `tests/pg/test_password_change.py`, `tests/pg/test_account_factors.py`, `tests/pg/test_http_account_factors.py`, `tests/e2e/test_browser_scope.py` | | |
 | 7.5.2 | 2 | Verified | Settings > Account lists the user's live sessions (`GET /api/account/sessions`) and signs out one or every other one after the current password (`POST /api/account/sessions/end`, `reauth:` limiter key, session rechecked in the write). `tests/pg/test_account_sessions.py`, `SettingsAccountSessions.test.ts` | | |
-| 7.5.3 | 3 | Partial | Password change and ending sessions need the current password (`credentials._reauthenticate`). `tests/pg/test_password_change.py`, `tests/pg/test_account_sessions.py` | **Adopt:** step-up for backup download, restore and membership changes | #1782 |
+| 7.5.3 | 3 | Verified | Password change and ending sessions need the current password (`credentials._reauthenticate`). Backup download and restore, every membership change and every factor change need a step-up in the last five minutes: a passkey proved again in the running session, or a fresh sign-in (password, then a passkey or a recovery code) (`route(..., step_up=True)`; `authorize` refuses with 403 `step_up_required` after the capability check, in the transaction that does the work; a restore checks it again when its run starts). `tests/test_web_routing.py` (step-up route pin), `tests/pg/test_http_account_factors.py`, `tests/pg/test_account_factors.py` (`test_the_transaction_that_does_the_work_checks_the_step_up_again`), `tests/pg/test_restore_commit.py` (`test_a_step_up_that_ran_out_before_the_run_starts_refuses_it`, `test_a_step_up_that_runs_out_while_the_run_waits_for_the_session_lock_refuses_it`), `tests/pg/test_password_change.py`, `tests/pg/test_account_sessions.py`, `tests/e2e/test_browser_scope.py` | | |
 | 7.6.1 | 2 | N/A | No federation | | |
 | 7.6.2 | 2 | N/A | No federation | | |
 
@@ -738,7 +738,7 @@ implementation work.
 | 3 | Done: restricted child for MuPDF, qpdf and Pillow (thumbnails out of the web process, minimal environment, Landlock, seccomp, limits, fail closed). Optional clamd scan with an `off`, `on` or `required` policy; E13 accepted 2026-12-11 for deployments without it. OCR and LaTeX MUST use the restricted child | 1.4.1, 5.2.1, 13.3.1, 15.2.2, 5.4.3 (E13) | T-DOC-1, T-DOC-2, T-DOC-7, T-OCR-1, T-TEX-* | #1785 | P1 |
 | 4 | Done: database role separation (migration owner vs runtime), TLS pins and certificate key strength for D5, Compose capabilities, secret rotation, `verify-full` enforced beyond `db`, loopback and sockets (E6 accepted 2026-12-14), checkout runs refused (13.4.1). Open: long-lived database password (13.2.1) | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.2, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-SUP-3 | #1789 | P1 |
 | 5 | Done: account and membership commands, routes and CLI with session revocation (7.4.2), one-time setup codes, owner reset of a forgotten password with the same code (6.4.6 Partial), Settings > Members and the sign-in code form, owner ends a member's sessions (7.4.5). the operator reset prints a one-time code (6.4.6 Partial: the issuer can read it until SMTP), `backup.create` rechecks its originator at start and publish (8.3.3) | 7.4.2, 7.4.5, 6.4.6, 8.3.3 | T-AUTHZ-4, T-AUTHZ-7 | #1791 | P1 |
-| 6 | Done: a passkey after the password for every account, recovery codes, the first passkey only with a one-time code, operator passkey reset. Open: passkey and recovery-code changes in Settings with re-authentication (7.5.1, 6.5.6) and step-up for backup download, restore and membership changes (7.5.3) | 6.3.3, 6.4.4, 6.5.1 to 6.5.4, 6.7.1, 6.7.2, 7.5.1 | T-AUTH-4, T-AUTH-8, T-AUTH-9 | #1782 | P1 |
+| 6 | Done: a passkey after the password for every account, recovery codes, the first passkey only with a one-time code, operator passkey reset, passkey and recovery-code changes in Settings after a step-up (7.5.1, 6.5.6), step-up for backup download, restore and membership changes (7.5.3) | 6.3.3, 6.4.4, 6.5.1 to 6.5.4, 6.5.6, 6.7.1, 6.7.2, 7.5.1, 7.5.3 | T-AUTH-4, T-AUTH-8, T-AUTH-9, T-SES-7 | #1782 | P1 |
 | 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check | 3.2.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
 | 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, refusal, operator and setup events. Open: backup, restore, configuration and membership events, Origin and Host refusals, control failures, forwarding, the L3 16.3.2 condition | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
 | 9 | Offline data protection: trusted and restricted device modes | 14.3.1, 14.3.3, 14.1.2 | T-OFF-1, T-OFF-4 | #1784 | P2 |
@@ -781,8 +781,8 @@ parallel; none of them waits for this whole list.
    (#1787).
 6. **#1782 MFA**, after #1781 and #1783 (it needs re-authentication and
    session revocation). Done: a passkey after the password for every
-   account, recovery codes and the operator passkey reset. Open: Settings
-   passkey management and step-up.
+   account, recovery codes, the operator passkey reset, Settings passkey
+   management and step-up.
 7. **#1787 security events**: the interface and the sign-in, account,
    refusal, operator and setup events are done. Backup, restore,
    configuration and membership events follow.
@@ -804,7 +804,6 @@ criteria with negative tests. Where an owner is already in the order of
 | Owner | Rows |
 | --- | --- |
 | #1780 | 1.2.10 (E14), 1.5.3, 3.2.3, 4.2.5, 5.2.4, 5.2.6, 8.1.3, 8.1.4, 11.1.3, 11.1.4, 14.2.6, 15.2.5, 15.4.4 |
-| #1782 | 6.5.6, 7.5.3 |
 | #1784 | 8.3.2 |
 | #1786 | 3.1.1, 3.4.8, 3.5.8, 3.7.5, 4.2.2, 4.2.3, 4.2.4, 11.6.2 (D4), 12.1.2 (L3 condition), 13.4.7, 14.2.5 |
 | #1787 | 3.4.7, 6.3.5, 6.3.7, 14.2.7, 16.3.2 (L3 condition) |

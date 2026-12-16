@@ -37,7 +37,11 @@ _NOT_PORTED = frozenset({"linearizeExistingPdfs"})
 _ADMISSION = frozenset((r.method, r.pattern) for r in IDENTITY_ROUTES)
 _ACCOUNT = {("POST", "/api/account/password"), ("GET", "/api/account/sessions"),
             ("POST", "/api/account/sessions/end"), ("GET", "/api/members/{user_id}/sessions"),
-            ("POST", "/api/members/{user_id}/sessions/end")}
+            ("POST", "/api/members/{user_id}/sessions/end"), ("GET", "/api/account/passkeys"),
+            ("POST", "/api/account/passkeys"), ("POST", "/api/account/passkeys/options"),
+            ("PATCH", "/api/account/passkeys/{passkey_id}"), ("DELETE", "/api/account/passkeys/{passkey_id}"),
+            ("POST", "/api/account/recovery-codes"), ("POST", "/api/account/step-up/options"),
+            ("POST", "/api/account/step-up")}
 
 
 def _operations(document: dict) -> dict[tuple[str, str], dict]:
@@ -70,6 +74,8 @@ class OpenApiDocumentTests(unittest.TestCase):
                                       ("POST", "/api/account/setup/passkey"),
                                       ("GET", "/api/members/{user_id}/sessions"),
                                       ("POST", "/api/members/{user_id}/sessions/end"),
+                                      *(entry for entry in _ACCOUNT if "/api/account/pass" in entry[1]
+                                        or entry[1].startswith(("/api/account/recovery", "/api/account/step-up"))),
                                       ("HEAD", "/api/session"), ("GET", "/api/setup"), ("HEAD", "/api/setup"),
                                       ("POST", "/api/setup"), ("POST", "/api/setup/storage")})
 
