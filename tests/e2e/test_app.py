@@ -1329,7 +1329,7 @@ class WorkDetailsPolishTests(_BrowserE2E):
         first.filter(has_text=re.compile("^Marsh$")).wait_for()
         search.press("Escape")
         search.press("ArrowDown")
-        page.wait_for_selector("#work-tag-search-results .result-item--active")
+        first.and_(page.locator(".result-item--active")).wait_for()
         search.press("Enter")
         page.locator("#work-tags-list .work-tag-chip", has_text="Marsh").wait_for()
         self.assertNotIn("Annual marsh survey", page.locator("#work-tags-list").inner_text())
