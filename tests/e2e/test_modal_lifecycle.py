@@ -283,7 +283,7 @@ class ModalLifecycleTests(unittest.TestCase):
         assert_editor_ready()
         self.assertEqual(page.locator("#pd-first-name").input_value(), "Revised")
 
-    def test_link_person_keeps_the_keyboard_file_above_the_sticky_action(self):
+    def test_link_person_keeps_the_keyboard_file_above_the_action_footer(self):
         server = AppServer(seed_fn=seed_person_profile_draft_library)
         self.addCleanup(server.stop_later)
         server.start()
@@ -308,7 +308,7 @@ class ModalLifecycleTests(unittest.TestCase):
         }""")
         self.assertEqual(mark["content"], '"×"', "an unrendered Clear icon still shows its mark")
         self.assertGreater(mark["width"], 0)
-        bar = page.locator("#role-modal .role-link-actions")
+        bar = page.locator("#role-modal-footer")
         for presses in range(1, 6):
             page.keyboard.press("ArrowDown")
             active = page.locator("#role-work-results .result-item--active")

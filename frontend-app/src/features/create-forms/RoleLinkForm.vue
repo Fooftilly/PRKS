@@ -579,26 +579,24 @@ defineExpose({ prepare, focusInitial, closeOpenList })
         </div>
         <div id="role-link-credit-aliases" class="prks-role-credit-picker__aliases" hidden role="group" :aria-label="t('createForms.roleLink.aliases')"></div>
       </div>
-      <div class="role-link-actions">
-        <PrksButton id="save-role-btn" icon="link" variant="primary" :busy="busy" :busy-label="t('createForms.roleLink.linking')" @click="onSave">{{ t('createForms.roleLink.save') }}</PrksButton>
-      </div>
     </div>
   </div>
+  <Teleport defer to="#role-modal-footer">
+    <PrksButton
+      id="save-role-btn"
+      class="role-link-save"
+      icon="link"
+      variant="primary"
+      :busy="busy"
+      :busy-label="t('createForms.roleLink.linking')"
+      @click="onSave"
+    >{{ t('createForms.roleLink.save') }}</PrksButton>
+  </Teleport>
 </template>
 
 <style scoped>
-.role-link-actions {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  background: var(--surface);
-  padding-top: var(--space-xs);
-}
-.role-link-actions .prks-btn {
-  width: 100%;
-}
-.role-link-form :deep(:is(input, button, .result-item)) {
-  scroll-margin-bottom: 4rem;
+.role-link-save {
+  flex: 1 1 auto;
 }
 .role-link-form .tag-add-shell__field {
   padding-inline-end: var(--space-xs);

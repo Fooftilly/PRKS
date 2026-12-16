@@ -84,7 +84,7 @@ beforeAll(async () => {
 })
 
 beforeEach(() => {
-  document.body.innerHTML = '<div id="role-modal" class="modal"><div id="role-modal-vue"></div></div>'
+  document.body.innerHTML = '<div id="role-modal" class="modal"><div id="role-modal-vue"></div><div id="role-modal-footer"></div></div>'
   pickerCalls = []
   const w = stubs()
   w.prksSetPersonCatalogue = (rows) => {
