@@ -79,11 +79,14 @@ def read_role_expiries(conn: Transaction | psycopg.Connection[Any]) -> tuple[Rol
         else:
             values = tuple(row)
         role, signed_in, owns_database, valid_until, seconds_left = values
-        finite = valid_until is not None and seconds_left is not None
+        until: Optional[str] = None
+        left: Optional[float] = None
+        if valid_until is not None and seconds_left is not None:
+            until, left = str(valid_until), float(seconds_left)
         expiries.append(RoleExpiry(
             role=str(role),
-            valid_until=str(valid_until) if finite else None,
-            seconds_left=float(seconds_left) if finite else None,
+            valid_until=until,
+            seconds_left=left,
             signed_in=bool(signed_in),
             owns_database=bool(owns_database),
         ))
