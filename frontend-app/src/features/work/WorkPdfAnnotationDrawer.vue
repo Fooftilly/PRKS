@@ -327,6 +327,9 @@ onBeforeUnmount(() => {
         role="listitem"
         tabindex="0"
         :data-ann-id="item.id"
+        :aria-current="state.selectedId === item.id ? 'true' : undefined"
+        @keydown.enter.self.prevent="onJump(item.id, ticket())"
+        @keydown.space.self.prevent="onJump(item.id, ticket())"
         :data-selected="state.selectedId === item.id ? 'true' : 'false'"
       >
         <div class="annotation-row__header">
@@ -336,7 +339,9 @@ onBeforeUnmount(() => {
           <PrksButton
             size="sm"
             class="annotation-row__copy-link"
-            :title="t('work.annotations.copyLinkTitle')"
+            :icon="copies.get(item.id)?.ok === true ? 'check' : 'link'"
+            :compact-label="copies.get(item.id)?.ok === false ? undefined : copyLabel(item.id)"
+            :title="copies.get(item.id)?.ok === undefined ? t('work.annotations.copyLinkTitle') : copyLabel(item.id)"
             aria-live="polite"
             @click="copyLink(item.id)"
           >{{ copyLabel(item.id) }}</PrksButton>
