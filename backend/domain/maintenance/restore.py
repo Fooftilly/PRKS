@@ -51,6 +51,7 @@ private copy in the maintenance area, never a path another user can swap.
 
 from __future__ import annotations
 
+import logging
 import time
 import uuid
 from collections.abc import Callable, Iterator
@@ -74,7 +75,10 @@ from backend.domain.objects import jobs as object_jobs
 from backend.domain.objects import remote_images
 from backend.domain.page_labels import materialize as page_labels
 from backend.domain.search import rebuild
+from backend.runtime.log_safety import safe_error_type
 from backend.storage.objects import ObjectExists, StorageBackend, StorageKey, WriteSink
+
+LOGGER = logging.getLogger("prks.maintenance")
 
 DEFAULT_LEASE_SECONDS = 300
 DEFAULT_DRAIN_TIMEOUT_SECONDS = 30.0
@@ -600,11 +604,19 @@ def restore_library(
             raise RestoreFailed(reason, message) from exc
         finally:
             if archive is not None:
-                archive.close()  # the validated ZipFile R0 kept open
+                _close_archive(archive)
         _release(conn, run_id)
         return RestoreResult(run_id=run_id, library_id=library_id, epoch=epoch,
                              new_devices=staged.new_devices, objects_written=staged.objects_written,
                              objects_reused=staged.objects_reused, objects_held=held)
+
+
+def _close_archive(archive: Archive) -> None:
+    """Close the validated ZipFile R0 kept open; never raises, since the restore's outcome is decided."""
+    try:
+        archive.close()
+    except OSError as exc:
+        LOGGER.warning("restore_archive_close_failed error_type=%s", safe_error_type(exc))
 
 
 @contextmanager

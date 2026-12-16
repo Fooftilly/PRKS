@@ -154,7 +154,11 @@ def _open_database(environ: Mapping[str, str]) -> Database:
     # connection of their own.
     config = load_database_config(environ, role="worker")
     # Refuses the schema owner as web and worker do (a runtime role only).
-    verify_schema(config.conninfo)
+    try:
+        verify_schema(config.conninfo)
+    except MigrationError as exc:
+        record_privilege_refusal(exc, None, None)
+        raise
     return Database(dataclasses.replace(config, pool_min=0, pool_max=2))
 
 
@@ -993,7 +997,11 @@ def _backup(args: argparse.Namespace, db: Database, io: _Io) -> int:
     library = _library_id(args.library)
 
     def run() -> int:
-        storage = _maintenance_storage(_real_root(args.root))
+        try:
+            storage = _maintenance_storage(_real_root(args.root))
+        except RootPairingRefused as exc:
+            security_events.record(Event.BACKUP_CREATE, Outcome.REFUSED, reason=exc.reason, library=library)
+            raise
         try:
             result = backup.write_backup(db.config.conninfo, storage, args.library, out, prks_version=PRKS_VERSION,
                                          originator=None)
@@ -1035,7 +1043,11 @@ def _restore(args: argparse.Namespace, db: Database, io: _Io) -> int:
 
     def run() -> int:
         root = _real_root(args.root)
-        storage = _maintenance_storage(root)
+        try:
+            storage = _maintenance_storage(root)
+        except RootPairingRefused as exc:
+            security_events.record(Event.BACKUP_RESTORE, Outcome.REFUSED, reason=exc.reason, library=library)
+            raise
         try:
             identity_key(args.owner)
             rows = db.query(lambda tx: tx.execute(_OWNER_ID_SQL, (args.owner,)).fetchall())
