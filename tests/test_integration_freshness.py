@@ -110,7 +110,7 @@ class JudgeTests(unittest.TestCase):
                     self.assertEqual(_judge(theirs, ours).state, "failure")
 
     def test_compose_inputs_leave_unrelated_markdown_alone(self):
-        self.assertEqual(_judge(["docs/releases.md"], ["docs/http-server.md"]).state, "success")
+        self.assertEqual(_judge(["docs/releases.md"], ["docs/unrelated-guide.md"]).state, "success")
 
     def test_shared_paths_ignore_files_they_cannot_affect(self):
         self.assertEqual(_judge(["frontend-app/package-lock.json"], ["backend/api/works.py"]).state, "success")
