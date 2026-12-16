@@ -6,9 +6,10 @@ encrypted at rest with the host key or a TPM. PRKS needs no code for this:
 the unit points ``PRKS_DATABASE_URL_FILE`` at ``%d/<name>``. These tests
 install ``migrate`` as a unit file, because systemd expands ``%d`` only when
 it loads a unit file (``systemd-run -p`` passes it unchanged). They need
-systemd as PID 1 and password-free ``sudo`` (a GitHub-hosted runner).
-Elsewhere they skip, unless ``PRKS_REQUIRE_SYSTEMD_CREDENTIALS=1`` makes a
-missing systemd a failure.
+systemd as PID 1 and password-free ``sudo`` (a GitHub-hosted runner). They
+install system units and can create the host credential key, a change cleanup
+cannot undo, so they run only with ``PRKS_REQUIRE_SYSTEMD_CREDENTIALS=1``
+(the CI PostgreSQL step), where a missing prerequisite is a failure.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import getpass
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -62,11 +64,11 @@ def _remove_unit(name: str, target: str) -> None:
 class SystemdCredentialTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        if not REQUIRED:
+            raise unittest.SkipTest("changes the host; set PRKS_REQUIRE_SYSTEMD_CREDENTIALS=1 to run")
         reason = _systemd_ready()
         if reason:
-            if REQUIRED:
-                raise AssertionError(f"PRKS_REQUIRE_SYSTEMD_CREDENTIALS=1, but {reason}")
-            raise unittest.SkipTest(reason)
+            raise AssertionError(f"PRKS_REQUIRE_SYSTEMD_CREDENTIALS=1, but {reason}")
 
     def setUp(self) -> None:
         self.harness = get_harness()
@@ -195,3 +197,24 @@ class CredentialProbeTests(unittest.TestCase):
         self.assertIn(stranger, credential_probe.access(self.path)["users"])
         subprocess.run(["setfacl", "-m", "m::-", self.path], check=True)
         self.assertNotIn(stranger, credential_probe.access(self.path)["users"])
+
+    def test_a_group_read_grant_is_not_the_service_alone(self) -> None:
+        os.chmod(self.path, 0o400)
+        self.assertTrue(credential_probe.only_user_reads(credential_probe.access(self.path), os.getuid()))
+        os.chmod(self.path, 0o440)
+        seen = credential_probe.access(self.path)
+        self.assertIn(os.stat(self.path).st_gid, seen["groups"])
+        self.assertFalse(credential_probe.only_user_reads(seen, os.getuid()))
+
+    @unittest.skipUnless(shutil.which("setfacl"), "setfacl is missing")
+    def test_a_named_service_user_acl_without_a_group_grant_is_the_service_alone(self) -> None:
+        os.chmod(self.path, 0o400)
+        service = 65533
+        done = subprocess.run(["setfacl", "-m", f"u:{service}:r,g::-,m::r", self.path], capture_output=True,
+                              text=True)
+        if done.returncode != 0:
+            self.skipTest("the file system has no ACL support")
+        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o440)
+        self.assertTrue(credential_probe.only_user_reads(credential_probe.access(self.path), service))
+        subprocess.run(["setfacl", "-m", "g::r", self.path], check=True)
+        self.assertFalse(credential_probe.only_user_reads(credential_probe.access(self.path), service))

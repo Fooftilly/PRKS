@@ -29,7 +29,7 @@ def _acl(path: str) -> list[tuple[int, int, int]]:
 
 
 def access(path: str) -> dict[str, Any]:
-    """Who other than root may read the file, and whether anyone may write it."""
+    """Which users other than root and which groups may read the file, and whether anyone may write it."""
     st = os.stat(path)
     mode = stat.S_IMODE(st.st_mode)
     entries = _acl(path)
@@ -56,7 +56,12 @@ def access(path: str) -> dict[str, Any]:
             groups.add(ident)
         elif tag == _OTHER:
             other = True
-    return {"users": users - {0}, "groups": groups - {0}, "other": other, "writable": writable}
+    return {"users": users - {0}, "groups": groups, "other": other, "writable": writable}
+
+
+def only_user_reads(seen: dict[str, Any], uid: int) -> bool:
+    """Apart from root, only ``uid`` may read: no other user and no group, the owner's group included."""
+    return seen["users"] <= {uid} and not seen["groups"]
 
 
 def secret_in(environ: bytes, url: str) -> bool:
@@ -73,7 +78,7 @@ def facts(path: str, environ: bytes, credentials_directory: str | None) -> dict[
     return {
         "in_credentials_directory": os.path.dirname(path) == credentials_directory,
         "readable": os.access(path, os.R_OK),
-        "readers_are_the_service": seen["users"] <= {os.getuid()} and seen["groups"] <= {os.getgid()},
+        "readers_are_the_service": only_user_reads(seen, os.getuid()),
         "other_can_read": seen["other"],
         "writable": seen["writable"],
         "secret_in_environment": secret_in(environ, url),

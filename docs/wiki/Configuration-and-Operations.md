@@ -175,18 +175,27 @@ template {
 }
 ```
 
-Set `PRKS_DATABASE_URL_FILE=/run/prks/database-url`. Under Compose, write the file on the host and name it in `PRKS_DB_URL_FILE`. Keep the destination on a memory file system (`/run`) and owned by the PRKS user. `backup = false` stops the agent from keeping the old file beside the new one. Revoke a secret in the manager and rotate it in PostgreSQL: the manager alone does not change the role password.
+Choose the destination by deployment:
+
+- Direct installation: `/run/prks/database-url` on a memory file system, owned by the PRKS user, with `PRKS_DATABASE_URL_FILE=/run/prks/database-url`.
+- Compose: the URL file that `PRKS_DB_URL_FILE` names, on persistent, encrypted, owner-only storage, for example `/var/lib/prks/secrets/database-url`. `scripts/rotate-db-password` stages `<file>.new` beside it, and `--finish` needs that stage after a reboot. A memory file system loses it.
+
+`backup = false` stops the agent from keeping the old file beside the new one. Revoke a secret in the manager and rotate it in PostgreSQL: the manager alone does not change the role password.
 
 When a manager writes the URL file, keep one writer at a time. To rotate a database password:
 
 1. Stop the agent, so it does not render the old URL during the rotation.
 2. Change the password and the URL file:
    - Compose with the `db` service: run `scripts/rotate-db-password prks`. It changes the password in PostgreSQL, writes the URL file and recreates `web` and `worker`.
-   - A server you manage yourself (a direct installation, or Compose with an outside database): the script does not apply. Make a new password (see Create above). Connect to the server as an administrator with `psql` and run `\password prks`: `psql` sends only the SCRAM verifier, so the password reaches no server log. Then set a new expiry, for example `ALTER ROLE prks VALID UNTIL '2027-12-31'` (see [Password expiry](#password-expiry)). Write the new URL into the URL file (mode `0600`), then restart `serve` and `worker`.
-3. Write the new URL from that file into the manager, for example `vault kv patch kv/prks database_url=@/run/prks/database-url`.
+   - A server you manage yourself (a direct installation, or Compose with an outside database): the script does not apply. Make a new password (see Create above). Connect to the server as an administrator with `psql`. Run `SET password_encryption = 'scram-sha-256';` first: `\password` makes its verifier with the session's setting, and an MD5 verifier fails a SCRAM-only rule. Then run `\password prks`: `psql` sends only the verifier, so the password reaches no server log. Check the result with `SELECT left(rolpassword, 14) FROM pg_authid WHERE rolname = 'prks';`, which MUST show `SCRAM-SHA-256$`. Then set a new expiry, for example `ALTER ROLE prks VALID UNTIL '2027-12-31'` (see [Password expiry](#password-expiry)). Write the new URL into the URL file (mode `0600`), then restart `serve` and `worker`.
+3. Write the new URL from that file into the manager, for example `vault kv patch kv/prks database_url=@/run/prks/database-url` (Compose: the persistent file).
 4. Start the agent again. It renders the same URL, so its restart command changes nothing.
 
-If the agent renders before step 3, for example after a reboot, it writes the old URL back and PRKS cannot open new database connections. Then do step 3 and restart the PRKS services.
+If the agent renders before step 3, for example after a reboot, it writes the old URL over the new one. The new password then exists only in PostgreSQL, and PRKS cannot open new database connections. Do not copy the file into the manager: it holds the old URL. Recover:
+
+1. Stop the agent.
+2. Do step 2 again. The script accepts a URL whose password PostgreSQL shows to be out of date, so it sets another new password. On a server you manage yourself, change the password again by hand.
+3. Do steps 3 and 4.
 
 ### Rotating secrets
 
