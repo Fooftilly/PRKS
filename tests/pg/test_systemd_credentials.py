@@ -208,13 +208,14 @@ class CredentialProbeTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("setfacl"), "setfacl is missing")
     def test_a_named_service_user_acl_without_a_group_grant_is_the_service_alone(self) -> None:
-        os.chmod(self.path, 0o400)
+        # systemd's credential files belong to root, which the probe leaves out; this owner reads nothing.
+        os.chmod(self.path, 0o000)
         service = 65533
         done = subprocess.run(["setfacl", "-m", f"u:{service}:r,g::-,m::r", self.path], capture_output=True,
                               text=True)
         if done.returncode != 0:
             self.skipTest("the file system has no ACL support")
-        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o440)
+        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o040)
         self.assertTrue(credential_probe.only_user_reads(credential_probe.access(self.path), service))
         subprocess.run(["setfacl", "-m", "g::r", self.path], check=True)
         self.assertFalse(credential_probe.only_user_reads(credential_probe.access(self.path), service))
