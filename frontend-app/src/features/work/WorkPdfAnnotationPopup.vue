@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, nextTick, onBeforeUnmount, reactive, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { bindFloatingPosition } from '../../floating/bind-floating-position'
 import { popupDraftForSession, type PopupDraftIdentity } from './pdf-annotation-popup-draft'
@@ -38,7 +38,7 @@ const props = defineProps<{
   onPassage?: (ticket: { generation: number; annId: string; epoch: number }) => unknown
 }>()
 
-const commentId = useId()
+const commentId = computed(() => `prks-pdf-comment-${props.tabId}`)
 const draft = ref('')
 const previous = ref<PopupDraftIdentity | null>(null)
 const floatingRef = ref<HTMLElement | null>(null)
