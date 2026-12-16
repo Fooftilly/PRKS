@@ -52,7 +52,7 @@ from backend.db.library_isolation import (
     refuse_schema_owner,
     require_schema_owner,
 )
-from backend.db.role_expiry import RoleExpiry, read_role_expiry, refusal
+from backend.db.role_expiry import RoleExpiry, read_role_expiries, refusal
 
 SCHEMA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema")
 
@@ -106,7 +106,7 @@ class AppliedFile:
 class MigrationResult:
     applied: tuple[str, ...]  # filenames this run applied, in order
     current: int  # number of files already applied before this run
-    credential: Optional[RoleExpiry] = field(default=None, compare=False)
+    credentials: tuple[RoleExpiry, ...] = field(default=(), compare=False)
 
 
 def load_schema_files(directory: str = SCHEMA_DIR) -> list[SchemaFile]:
@@ -408,7 +408,7 @@ def migrate(
             raise MigrationError(
                 "schema_file_failed", "Creating prks.schema_migrations failed."
             ) from None
-        credential = _credential(conn)
+        credentials = _credentials(conn)
         pending = plan(files, applied)
         done: list[str] = []
         for schema_file in pending:
@@ -416,26 +416,26 @@ def migrate(
                 before_apply(schema_file)
             _apply(conn, schema_file)
             done.append(schema_file.filename)
-        return MigrationResult(applied=tuple(done), current=len(applied), credential=credential)
+        return MigrationResult(applied=tuple(done), current=len(applied), credentials=credentials)
     finally:
         # Closing the session releases the advisory lock on every path.
         conn.close()
 
 
-def _credential(conn: psycopg.Connection[Any]) -> RoleExpiry:
+def _credentials(conn: psycopg.Connection[Any]) -> tuple[RoleExpiry, ...]:
     try:
-        return read_role_expiry(conn)
+        return read_role_expiries(conn)
     except psycopg.Error:
         raise MigrationError("database_unavailable", "Cannot read the password expiry of the database role.") from None
 
 
-def verify_schema(conninfo: str, *, directory: str = SCHEMA_DIR) -> RoleExpiry:
+def verify_schema(conninfo: str, *, directory: str = SCHEMA_DIR) -> tuple[RoleExpiry, ...]:
     """Startup validation (§4.4): the database applied exactly the files on disk.
 
     Raises ``MigrationError`` with ``not_migrated`` (empty database) or
     ``pending`` (files not applied yet), or any refusal of :func:`plan`.
-    Reads only ``prks.schema_migrations`` and the role's password expiry,
-    which it returns.
+    Reads only ``prks.schema_migrations`` and the password expiries of the session
+    role and the database owner, which it returns.
     """
     files = load_schema_files(directory)
     conn = _connect(conninfo, DEFAULT_LOCK_TIMEOUT_MS, runner=False)
@@ -444,7 +444,7 @@ def verify_schema(conninfo: str, *, directory: str = SCHEMA_DIR) -> RoleExpiry:
             applied = _applied(conn)
         except psycopg.Error:
             raise MigrationError("database_unavailable", "Cannot read the schema version.") from None
-        credential = _credential(conn)
+        credentials = _credentials(conn)
     finally:
         conn.close()
     if applied is None or not applied:
@@ -454,4 +454,4 @@ def verify_schema(conninfo: str, *, directory: str = SCHEMA_DIR) -> RoleExpiry:
         raise MigrationError(
             "pending", f"Schema file {pending[0].filename} is not applied yet; run migrate."
         )
-    return credential
+    return credentials

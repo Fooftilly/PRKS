@@ -148,7 +148,7 @@ def run_migrate(
             return EXIT_REFUSED
         for filename in result.applied:
             print(f"migrate: applied {filename}", file=out)
-        print_notices(start_notices(result.credential, Certificates()), "migrate: ", err)
+        print_notices(start_notices(result.credentials, Certificates()), "migrate: ", err)
         if not result.applied:
             print("migrate: schema is up to date", file=out)
         try:

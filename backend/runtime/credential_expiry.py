@@ -23,6 +23,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional, TextIO
 
 from backend.db.role_expiry import RoleExpiry
+from backend.runtime.log_safety import safe_error_type
 from backend.runtime.socket_deadline import client_tls_context
 
 LOGGER = logging.getLogger("prks.credentials")
@@ -42,16 +43,29 @@ def _days(seconds: float) -> int:
     return math.ceil(seconds / 86400) if seconds > 0 else 0
 
 
+# Role names an operator chose may identify a person; the Compose roles are fixed.
+_COMPOSE_ROLES = frozenset(("prks", "prks_owner"))
+
+
+def _role_label(expiry: RoleExpiry) -> str:
+    if expiry.role in _COMPOSE_ROLES:
+        return f"database role {expiry.role}"
+    if expiry.signed_in:
+        return "the database role PRKS signs in as"
+    return "the login role that owns the PRKS database"
+
+
 def role_notice(expiry: RoleExpiry) -> Notice:
     left = expiry.seconds_left
+    label = _role_label(expiry)
     if left is None or expiry.valid_until is None:
-        return Notice(False, f"The password of database role {expiry.role} has no expiry (VALID UNTIL). "
+        return Notice(False, f"The password of {label} has no expiry (VALID UNTIL). "
                              f"Give it one when you rotate it: see {ROTATING}.")
     if left <= WARN_DAYS * 86400:
-        return Notice(True, f"The password of database role {expiry.role} expires on {expiry.valid_until}, in "
-                            f"{_days(left)} days. PRKS cannot sign in to the database after that. Rotate it "
+        return Notice(True, f"The password of {label} expires on {expiry.valid_until}, in "
+                            f"{_days(left)} days. PRKS cannot sign in with it after that. Rotate it "
                             f"with a new VALID UNTIL time: see {ROTATING}.")
-    return Notice(False, f"The password of database role {expiry.role} expires on {expiry.valid_until}, "
+    return Notice(False, f"The password of {label} expires on {expiry.valid_until}, "
                          f"in {_days(left)} days.")
 
 
@@ -225,10 +239,9 @@ def process_certificates(environ: Mapping[str, str], *, serves_https: bool) -> C
                         (("PRKS_CLAMD_CA_FILE", clamd_ca),) if clamd_ca else ())
 
 
-def start_notices(role: Optional[RoleExpiry], certificates: Certificates,
+def start_notices(roles: Sequence[RoleExpiry], certificates: Certificates,
                   now: Optional[datetime] = None) -> list[Notice]:
-    notices = [role_notice(role)] if role is not None else []
-    return notices + certificates.notices(now or datetime.now(timezone.utc))
+    return [role_notice(role) for role in roles] + certificates.notices(now or datetime.now(timezone.utc))
 
 
 def print_notices(notices: Sequence[Notice], prefix: str, stream: TextIO) -> None:
@@ -239,19 +252,20 @@ def print_notices(notices: Sequence[Notice], prefix: str, stream: TextIO) -> Non
 class CredentialWatch:
     """Once a day, log a warning for each credential within :data:`WARN_DAYS` of its expiry.
 
-    ``read_role`` reads the expiry of this process's database role; it may
-    raise, and the next check tries again.
+    ``read_roles`` reads the expiries of this process's database role and of
+    the database owner (:func:`backend.db.role_expiry.read_role_expiries`);
+    it may raise, and the next check tries again.
     """
 
     def __init__(
         self,
-        read_role: Callable[[], RoleExpiry],
+        read_roles: Callable[[], Sequence[RoleExpiry]],
         certificates: Certificates,
         *,
         every: timedelta = CHECK_EVERY,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     ) -> None:
-        self._read_role = read_role
+        self._read_roles = read_roles
         self._certificates = certificates
         self._every = every.total_seconds()
         self._clock = clock
@@ -267,13 +281,13 @@ class CredentialWatch:
             self._thread.join(5)
 
     def report(self) -> list[Notice]:
-        """The start report: every notice, the role's expiry included when it is far off."""
+        """The start report: every notice, the roles' expiries included when they are far off."""
         try:
-            role: Optional[RoleExpiry] = self._read_role()
+            roles: Sequence[RoleExpiry] = self._read_roles()
         except Exception as exc:  # noqa: BLE001 - the start goes on, and the daily check reads again
-            LOGGER.warning("credential_check_failed step=role error=%s", type(exc).__name__)
-            role = None
-        notices = start_notices(role, self._certificates, self._clock())
+            LOGGER.warning("credential_check_failed step=role error=%s", safe_error_type(exc))
+            roles = ()
+        notices = start_notices(roles, self._certificates, self._clock())
         for notice in notices:
             (LOGGER.warning if notice.warning else LOGGER.info)("credential_expiry %s", notice.text)
         return notices
@@ -281,12 +295,11 @@ class CredentialWatch:
     def check(self) -> list[Notice]:
         notices = []
         try:
-            role = role_notice(self._read_role())
+            roles = self._read_roles()
         except Exception as exc:  # noqa: BLE001 - a failed read must not stop the watch
-            LOGGER.warning("credential_check_failed step=role error=%s", type(exc).__name__)
+            LOGGER.warning("credential_check_failed step=role error=%s", safe_error_type(exc))
         else:
-            if role.warning:
-                notices.append(role)
+            notices += [notice for notice in map(role_notice, roles) if notice.warning]
         notices += self._certificates.notices(self._clock())
         for notice in notices:
             LOGGER.warning("credential_expiry %s", notice.text)

@@ -518,7 +518,7 @@ def schema_on_start(db, owner_conninfo, *, testing=False):
     try:
         if owner_conninfo is not None:
             migrate(owner_conninfo, prove_target=functools.partial(prove_owner_session, runtime_conninfo=db.config.conninfo))
-        credential = verify_schema(db.config.conninfo)
+        credentials = verify_schema(db.config.conninfo)
     except TestingDatabaseRefused as exc:
         db.close()
         print(f"PRKS refuses to start: {exc.message}", file=sys.stderr)
@@ -538,7 +538,7 @@ def schema_on_start(db, owner_conninfo, *, testing=False):
         raise SystemExit(2) from None
     from backend.runtime.credential_expiry import print_notices, process_certificates, start_notices
 
-    print_notices(start_notices(credential, process_certificates(os.environ, serves_https=True)), "PRKS: ", sys.stderr)
+    print_notices(start_notices(credentials, process_certificates(os.environ, serves_https=True)), "PRKS: ", sys.stderr)
 
 
 def readiness_for(auth, root):
@@ -1077,12 +1077,12 @@ def serve_identity(args, config, identity, http_settings):
     """
     from backend.runtime.startup_profile import phase as startup_phase
 
-    from backend.db.role_expiry import read_role_expiry
+    from backend.db.role_expiry import read_role_expiries
     from backend.runtime.credential_expiry import CredentialWatch, process_certificates
 
     library_database = identity[0]
     watch = CredentialWatch(
-        lambda: library_database.query(read_role_expiry), process_certificates(os.environ, serves_https=True)
+        lambda: library_database.query(read_role_expiries), process_certificates(os.environ, serves_https=True)
     )
     watch.start()
     try:

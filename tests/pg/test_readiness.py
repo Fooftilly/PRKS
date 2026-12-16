@@ -285,9 +285,9 @@ class WebProcessTests(RootPairingTestCase):
         root = self.new_root()
         proc = self.web(name, root, _free_port(), auth="session")
         assert proc.stderr is not None
-        # The start reports the role's password expiry first.
+        # The start reports the roles' password expiries first.
         line = proc.stderr.readline()
-        while line.startswith("PRKS: The password of database role"):
+        while line.startswith("PRKS: The password of "):
             line = proc.stderr.readline()
         self.assertIn("waiting for setup", line)
         err = self.stop(proc)

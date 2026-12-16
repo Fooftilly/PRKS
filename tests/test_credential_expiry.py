@@ -116,6 +116,31 @@ class RoleNoticeTests(unittest.TestCase):
         self.assertIn("prks has no expiry (VALID UNTIL)", notice.text)
 
 
+    def test_an_operator_role_name_stays_out_of_the_notice(self) -> None:
+        cases = (
+            (RoleExpiry("alice.smith\nforged", "2031-01-01 00:00 UTC", 5 * 86400), "the database role PRKS signs in as"),
+            (RoleExpiry("bob", "2031-01-01 00:00 UTC", 5 * 86400, signed_in=False, owns_database=True),
+             "the login role that owns the PRKS database"),
+            (RoleExpiry("prks_owner", "2031-01-01 00:00 UTC", 5 * 86400, signed_in=False, owns_database=True),
+             "database role prks_owner"),
+        )
+        for expiry, label in cases:
+            with self.subTest(role=expiry.role):
+                text = role_notice(expiry).text
+                self.assertTrue(text.startswith(f"The password of {label} expires on"))
+                if expiry.role != "prks_owner":
+                    self.assertNotIn(expiry.role.split("\n")[0], text)
+                    self.assertNotIn("\n", text)
+
+    def test_the_daily_check_warns_for_every_role_it_reads(self) -> None:
+        owner = RoleExpiry("prks_owner", "2031-01-01 00:00 UTC", 9 * 86400, signed_in=False, owns_database=True)
+        watch = CredentialWatch(lambda: [expiring("prks", 200), owner], Certificates(), clock=lambda: NOW)
+        with self.assertLogs("prks.credentials", "WARNING") as logged:
+            (notice,) = watch.check()
+        self.assertIn("database role prks_owner expires on", notice.text)
+        self.assertEqual(len(logged.output), 1)
+
+
 class CertificateNoticeTests(unittest.TestCase):
     def write(self, *not_after: dt.datetime) -> str:
         handle, path = tempfile.mkstemp(suffix=".pem")
@@ -234,7 +259,7 @@ class CertificateNoticeTests(unittest.TestCase):
                 context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
                 context.load_verify_locations(cafile=path)
                 self.assertEqual(context.cert_store_stats()["x509"], len(blocks))
-                notices = start_notices(RoleExpiry("prks", None, None), certificates, NOW)
+                notices = start_notices([RoleExpiry("prks", None, None)], certificates, NOW)
                 self.assertIn("PRKS_CLAMD_CA_FILE expires on", notices[1].text)
                 self.assertIn("in 9 days", notices[1].text)
                 with open(path, "wb") as out:  # replaced: the next check reads the new bundle
@@ -267,7 +292,7 @@ class CertificateNoticeTests(unittest.TestCase):
                 self.assertTrue(loaded)
                 earliest = min(x509.load_der_x509_certificate(der).not_valid_after_utc for der in loaded)
                 self.assertEqual(ca_file_expiry(path), earliest)
-                notices = start_notices(RoleExpiry("prks", None, None), certificates, NOW)
+                notices = start_notices([RoleExpiry("prks", None, None)], certificates, NOW)
                 if earliest - NOW < dt.timedelta(days=30):
                     self.assertIn("in 7 days", notices[1].text)
                 else:
@@ -296,22 +321,22 @@ class CertificateNoticeTests(unittest.TestCase):
     def test_the_start_reports_the_role_then_the_certificates(self) -> None:
         path = self.write(NOW + dt.timedelta(days=5))
         certificates = process_certificates({"PRKS_CLAMD_CA_FILE": path}, serves_https=False)
-        notices = start_notices(RoleExpiry("prks", None, None), certificates, NOW)
+        notices = start_notices([RoleExpiry("prks", None, None)], certificates, NOW)
         self.assertEqual([n.warning for n in notices], [False, True])
 
 
 class WatchTests(unittest.TestCase):
     def test_a_check_logs_only_warnings(self) -> None:
-        watch = CredentialWatch(lambda: expiring("prks", 4), Certificates(), clock=lambda: NOW)
+        watch = CredentialWatch(lambda: [expiring("prks", 4)], Certificates(), clock=lambda: NOW)
         with self.assertLogs("prks.credentials", "WARNING") as logged:
             notices = watch.check()
         self.assertEqual(len(notices), 1)
         self.assertIn("in 4 days", logged.output[0])
-        quiet = CredentialWatch(lambda: RoleExpiry("prks", None, None), Certificates(), clock=lambda: NOW)
+        quiet = CredentialWatch(lambda: [RoleExpiry("prks", None, None)], Certificates(), clock=lambda: NOW)
         self.assertEqual(quiet.check(), [])
 
     def test_a_failed_read_is_logged_by_type_and_the_watch_goes_on(self) -> None:
-        def fail() -> RoleExpiry:
+        def fail() -> list[RoleExpiry]:
             raise psycopg.OperationalError("secret detail")
 
         watch = CredentialWatch(fail, Certificates(), clock=lambda: NOW)
@@ -321,14 +346,14 @@ class WatchTests(unittest.TestCase):
         self.assertNotIn("secret detail", logged.output[0])
 
     def test_the_start_report_logs_every_notice_and_survives_a_failed_read(self) -> None:
-        watch = CredentialWatch(lambda: expiring("prks", 200), Certificates(), clock=lambda: NOW)
+        watch = CredentialWatch(lambda: [expiring("prks", 200)], Certificates(), clock=lambda: NOW)
         with self.assertLogs("prks.credentials", "INFO") as logged:
             (notice,) = watch.report()
         self.assertFalse(notice.warning)
         self.assertIn("INFO:prks.credentials:credential_expiry The password of database role prks expires on",
                       logged.output[0])
 
-        def fail() -> RoleExpiry:
+        def fail() -> list[RoleExpiry]:
             raise psycopg.OperationalError("secret detail")
 
         with self.assertLogs("prks.credentials", "WARNING") as logged:
@@ -337,7 +362,7 @@ class WatchTests(unittest.TestCase):
 
     def test_the_thread_checks_on_each_interval_and_stops(self) -> None:
         checked = []
-        watch = CredentialWatch(lambda: RoleExpiry("prks", None, None), Certificates(), every=dt.timedelta(milliseconds=10))
+        watch = CredentialWatch(lambda: [RoleExpiry("prks", None, None)], Certificates(), every=dt.timedelta(milliseconds=10))
         with mock.patch.object(watch, "check", side_effect=lambda: checked.append(1)):
             watch.start()
             deadline = dt.datetime.now() + dt.timedelta(seconds=5)
@@ -371,7 +396,7 @@ class RefusedLoginTests(unittest.TestCase):
             with self.assertRaises(StartRefused) as caught:
                 worker_module._check_schema(db, SCHEMA_DIR)  # type: ignore[arg-type]
         self.assertTrue(caught.exception.retryable)
-        cleared = RoleExpiry("prks", None, None)
+        cleared = (RoleExpiry("prks", None, None),)
         with mock.patch.object(worker_module, "verify_schema", return_value=cleared):
             self.assertIs(worker_module._check_schema(db, SCHEMA_DIR), cleared)  # type: ignore[arg-type]
 

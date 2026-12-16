@@ -564,7 +564,7 @@ class WorkerStartTests(RootPairingTestCase):
                 return sum(line in logged for logged in logs.output)
 
             wait_until(lambda: waited("worker_waiting reason=pending") == 1, "the worker to wait for the schema")
-            self.assertIn("credential_expiry The password of database role", "\n".join(credentials.output))
+            self.assertIn("credential_expiry The password of the database role PRKS signs in as", "\n".join(credentials.output))
             with patch.object(psycopg, "connect", side_effect=refused) as expired:  # VALID UNTIL passed
                 wait_until(lambda: waited(LOGIN_REFUSED) == 1, "the worker to name a possible expiry")
                 wait_until(lambda: expired.call_count >= 4, "more polls of the refused login")

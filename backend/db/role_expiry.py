@@ -1,4 +1,6 @@
-"""The password expiry (``VALID UNTIL``) of the role a PRKS session signed in as.
+"""The password expiry (``VALID UNTIL``) of the role a PRKS session signed in as,
+and of the login role that owns the database: the migration role, which a
+running ``serve`` or ``worker`` never signs in as.
 
 PostgreSQL refuses a login once the role's ``VALID UNTIL`` time has passed,
 and tells the client only that the password failed. So PRKS reads the time
@@ -41,13 +43,16 @@ LOGIN_HINTS = frozenset((LOGIN_REFUSED, NO_ADDRESS_ACCEPTED))
 # PostgreSQL computes both values: a finite deadline can lie beyond Python's
 # datetime range (year 10000 in a positive-offset session time zone).
 _SQL = (
-    "SELECT r.rolname AS role, "
+    "SELECT r.rolname AS role, r.rolname = session_user AS signed_in, r.oid = d.datdba AS owns_database, "
     "CASE WHEN pg_catalog.isfinite(r.rolvaliduntil) "
     "THEN pg_catalog.to_char(r.rolvaliduntil AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') || ' UTC' "
     "WHEN r.rolvaliduntil = '-infinity' THEN '-infinity' END AS valid_until, "
     "CASE WHEN r.rolvaliduntil <> 'infinity' "
     "THEN EXTRACT(EPOCH FROM r.rolvaliduntil - pg_catalog.now())::float8 END AS seconds_left "
-    "FROM pg_catalog.pg_roles r WHERE r.rolname = session_user"
+    "FROM pg_catalog.pg_roles r, pg_catalog.pg_database d "
+    "WHERE d.datname = pg_catalog.current_database() "
+    "AND (r.rolname = session_user OR (r.oid = d.datdba AND r.rolcanlogin)) "
+    "ORDER BY signed_in DESC"
 )
 
 
@@ -58,20 +63,33 @@ class RoleExpiry:
     valid_until: Optional[str]
     # By the server's clock, which decides the expiry; None with valid_until.
     seconds_left: Optional[float]
+    signed_in: bool = True
+    owns_database: bool = False
 
 
-def read_role_expiry(conn: Transaction | psycopg.Connection[Any]) -> RoleExpiry:
-    """The expiry of ``session_user``; raises ``psycopg.Error`` when it cannot be read."""
-    row = conn.execute(_SQL).fetchone()
-    if row is None:
+def read_role_expiries(conn: Transaction | psycopg.Connection[Any]) -> tuple[RoleExpiry, ...]:
+    """``session_user`` first, then the database owner when it is another login role.
+
+    Raises ``psycopg.Error`` when they cannot be read.
+    """
+    expiries = []
+    for row in conn.execute(_SQL).fetchall():
+        if isinstance(row, dict):
+            values = (row["role"], row["signed_in"], row["owns_database"], row["valid_until"], row["seconds_left"])
+        else:
+            values = tuple(row)
+        role, signed_in, owns_database, valid_until, seconds_left = values
+        finite = valid_until is not None and seconds_left is not None
+        expiries.append(RoleExpiry(
+            role=str(role),
+            valid_until=str(valid_until) if finite else None,
+            seconds_left=float(seconds_left) if finite else None,
+            signed_in=bool(signed_in),
+            owns_database=bool(owns_database),
+        ))
+    if not expiries or not expiries[0].signed_in:
         raise psycopg.DataError("the session's role is not in pg_roles")
-    if isinstance(row, dict):
-        role, valid_until, seconds_left = row["role"], row["valid_until"], row["seconds_left"]
-    else:
-        role, valid_until, seconds_left = row
-    if valid_until is None or seconds_left is None:
-        return RoleExpiry(role=str(role), valid_until=None, seconds_left=None)
-    return RoleExpiry(role=str(role), valid_until=str(valid_until), seconds_left=float(seconds_left))
+    return tuple(expiries)
 
 
 def _attempts(conninfo: str) -> int:
