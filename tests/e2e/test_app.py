@@ -10202,9 +10202,7 @@ class WorkspaceTilingTests(_BrowserE2E):
     def test_workspace_overview_find_tab_on_phone(self):
         server, page, _collector = self._start_app()
         page.set_viewport_size({"width": 320, "height": 720})
-        page.evaluate("id => window.prksNavigate('#/works/' + id)", server.ids["work_a"])
-        page.wait_for_function("() => location.hash.startsWith('#/works/')")
-        for route in ("projects", "people", "playlists", "tags"):
+        for route in ("projects", "people", "works/" + server.ids["work_a"], "playlists", "tags"):
             page.evaluate(
                 """route => window.prksNavigate('#/' + route, { target: 'new-tab', activate: true })""",
                 arg=route,
@@ -10236,6 +10234,17 @@ class WorkspaceTilingTests(_BrowserE2E):
         self.assertGreaterEqual(sizes["activate"], 44, sizes)
         self.assertGreaterEqual(sizes["title"], 40, sizes)
         self.assertGreaterEqual(min(sizes["split"], sizes["close"]), 44, sizes)
+        # Every tab is wider than the strip here; arrow keys keep the focused title in view.
+        title_in_view = """() => {
+            const strip = document.getElementById('prks-workspace-tabs').getBoundingClientRect();
+            const title = document.activeElement.querySelector('.prks-workspace-tab__title').getBoundingClientRect();
+            return Math.min(title.right, strip.right) - Math.max(title.left, strip.left);
+        }"""
+        page.locator(".prks-workspace-tab__activate").first.focus()
+        steps = page.locator(".prks-workspace-tab").count() - 1
+        for key in ["ArrowRight"] * steps + ["ArrowLeft"] * steps:
+            page.keyboard.press(key)
+            self.assertGreaterEqual(page.evaluate(title_in_view), 20, key)
         opener.click()
         search = page.locator("[data-prks-tab-filter]")
         search.fill("missing tab")
