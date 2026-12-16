@@ -203,6 +203,11 @@
             const list = items();
             let pick = active >= 0 ? list[active] : null;
             if (!pick && String(input.value || '').trim()) {
+                if (options && options.allowDefault && !options.allowDefault()) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    return;
+                }
                 pick =
                     list.find((el) => !el.classList.contains('result-item--create')) ||
                     (enterCreates ? list.find((el) => el.classList.contains('result-item--create')) : null) ||

@@ -13422,6 +13422,12 @@ button.tag-add-shell__icon:focus-visible {
     overflow-wrap: anywhere;
 }
 
+.prks-panel-tag-picker .combobox-results .result-item[aria-disabled="true"] {
+    cursor: default;
+    color: var(--text-secondary);
+    background: var(--surface-muted);
+}
+
 .prks-panel-tag-picker .result-item .prks-icon { flex: none; }
 .prks-panel-tag-picker .prks-tag-enter {
     margin-inline-start: auto;

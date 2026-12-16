@@ -5951,7 +5951,7 @@ function prksPanelTagChoices(catalog, assigned, query) {
         const aliases = prksTagAliasesList(tag).map(prksTagKey);
         const exactAlias = aliases.includes(key);
         if (name === key || exactAlias) create = false;
-        if (assigned.has(tag.id)) continue;
+        else if (assigned.has(tag.id)) continue;
         if (name === key) groups[0].push(tag);
         else if (exactAlias) groups[1].push(tag);
         else if (name.startsWith(key)) groups[2].push(tag);
@@ -5963,6 +5963,7 @@ function prksPanelTagChoices(catalog, assigned, query) {
 
 function prksBindPanelTagPicker(input, results, owner) {
     const clear = input.parentElement?.querySelector?.('.tag-add-shell__clear');
+    let allowDefault = false;
     let request = 0;
     let blurTimer;
     function dismiss() {
@@ -5980,19 +5981,23 @@ function prksBindPanelTagPicker(input, results, owner) {
         if (!current() || !data) return;
         const { catalog, assigned } = data;
         const { matches, create } = prksPanelTagChoices(catalog, assigned, value);
-        const first = value && matches.find(tag => !owner.blocked(tag.id));
+        // An unavailable exact match must not turn Enter into a different
+        // assignment. A deliberate arrow or pointer choice can still pick it.
+        const disabled = tag => assigned.has(tag.id) || owner.blocked(tag.id);
+        allowDefault = create || !matches.length || !disabled(matches[0]);
+        const first = value && allowDefault && matches.find(tag => !disabled(tag));
         results.replaceChildren();
-        function item(text, action, disabled, isCreate, enter) {
+        function item(text, action, inactive, icon, enter) {
             const div = document.createElement('div');
-            div.className = 'result-item' + (isCreate ? ' result-item--create' : '');
+            div.className = 'result-item' + (icon === 'plus' ? ' result-item--create' : '');
             const label = document.createElement('span');
             label.textContent = text;
             div.appendChild(label);
             if (typeof prksIcon === 'function') {
-                div.insertAdjacentHTML('afterbegin', prksIcon(isCreate ? 'plus' : 'tag'));
+                div.insertAdjacentHTML('afterbegin', prksIcon(icon));
                 if (enter) div.insertAdjacentHTML('beforeend', prksIcon('corner-down-left', { size: 'sm', className: 'prks-tag-enter' }));
             }
-            if (disabled) div.setAttribute('aria-disabled', 'true');
+            if (inactive) div.setAttribute('aria-disabled', 'true');
             else div.onmousedown = ev => {
                 ev.preventDefault();
                 if (!current()) return;
@@ -6002,10 +6007,11 @@ function prksBindPanelTagPicker(input, results, owner) {
             results.appendChild(div);
         }
         if (create) {
-            item(prksI18n.t('sync.tagEditor.create', { name: value }), () => owner.create(value), false, true, !first);
+            item(prksI18n.t('sync.tagEditor.create', { name: value }), () => owner.create(value), false, 'plus', !first);
         }
         for (const tag of matches) {
-            item(prksTagComboboxLabel(tag, value), () => owner.pick(tag.id), owner.blocked(tag.id), false, tag === first);
+            const icon = assigned.has(tag.id) ? 'check' : 'tag';
+            item(prksTagComboboxLabel(tag, value), () => owner.pick(tag.id), disabled(tag), icon, tag === first);
         }
         if (results.childElementCount) {
             if (typeof prksRefreshIcons === 'function') prksRefreshIcons(results);
@@ -6032,6 +6038,7 @@ function prksBindPanelTagPicker(input, results, owner) {
     }
     const unbind = window.prksBindComboboxKeys?.(input, results, {
         enterCreates: true,
+        allowDefault: () => allowDefault,
         onOpen: dropdown,
         onEscape: dismiss,
     });
