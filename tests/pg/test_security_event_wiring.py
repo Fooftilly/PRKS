@@ -281,6 +281,33 @@ class SecurityEventWiringTests(HttpAuthTestCase):
         self.assert_only("access.refused", outcome="refused", reason="not_authenticated", actor=self.owner,
                          library=self.lib)
 
+    def test_a_session_ended_after_admission_of_a_factor_command_is_recorded_once(self) -> None:
+        from backend.domain.identity import account_factors
+
+        real = account_factors._lock
+
+        def ended_meanwhile(*args: Any, **kwargs: Any) -> Any:
+            self.run_sql("UPDATE prks.sessions SET revoked_at = now()")
+            return real(*args, **kwargs)
+
+        access = ("access.refused", {"reason": "not_authenticated"})
+        cases = (
+            ("POST", "/api/account/step-up/options", None, access),
+            ("POST", "/api/account/passkeys/options", {"name": "Laptop"}, access),
+            ("PATCH", "/api/account/passkeys/{id}", {"name": "Laptop"}, access),
+            ("DELETE", "/api/account/passkeys/{id}", None,
+             ("auth.passkey_remove", {"outcome": "failure", "reason": "not_authenticated"})),
+        )
+        for method, path, body, (event, fields) in cases:
+            with self.subTest(method=method, path=path):
+                cookies = self.session_cookie()
+                passkey_id = self.call("GET", "/api/account/passkeys", cookies=cookies).body["passkeys"][0]["id"]
+                self.events.lines.clear()
+                with mock.patch.object(account_factors, "_lock", ended_meanwhile):
+                    res = self.call(method, path.format(id=passkey_id), body=body, cookies=cookies)
+                self.assertEqual(res.status, 401, res.raw)
+                self.assert_only(event, actor=self.owner, library=self.lib, **fields)
+
     def test_a_privilege_refusal_a_factor_command_answers_itself_is_a_control_refusal(self) -> None:
         import psycopg
 

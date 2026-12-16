@@ -1057,6 +1057,60 @@ class RepeatTests(_Isolated):
         self.assertEqual(sum(1 for line in self.lines() if "repeated" in line), 1)
         self.assertEqual(self.lines()[-1]["event"], "auth.sign_out")
 
+    def hold_the_handler(self) -> "tuple[threading.Event, threading.Thread]":
+        """Hold the file handler's lock from another thread until the returned event is set."""
+        handler = security_events._STATE.file
+        assert handler is not None and handler.lock is not None
+        lock = handler.lock
+        holding, done = threading.Event(), threading.Event()
+
+        def hold() -> None:
+            with lock:
+                holding.set()
+                done.wait(10)
+
+        holder = threading.Thread(target=hold, daemon=True)
+        holder.start()
+        self.assertTrue(holding.wait(10))
+        return done, holder
+
+    def test_batches_of_timed_out_writers_are_written_once_by_the_next_writer(self) -> None:
+        burst = security_events.REPEAT_BURST
+        reasons = [f"reason_{number}" for number in range(4)]
+        with mock.patch.object(security_events._REPEATS, "_wake_flusher"), \
+                mock.patch.object(security_events, "_LOCK_WAIT_SECONDS", 0.05):
+            for reason in reasons:
+                for _ in range(burst + 2):
+                    security_events.record(Event.ACCESS_REFUSED, Outcome.REFUSED, reason=reason)
+            self.now += security_events.REPEAT_WINDOW_SECONDS
+            done, holder = self.hold_the_handler()
+            for _ in range(4):
+                security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-1")
+                self.assertEqual(security_events._REPEATS._taken, {})
+                self.assertEqual(len(security_events._REPEATS._returned), len(reasons))
+            done.set()
+            holder.join(10)
+            security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-2")
+        repeats = [line for line in self.lines() if "repeated" in line]
+        self.assertEqual(sorted((line["reason"], line["repeated"]) for line in repeats),
+                         [(reason, 2) for reason in reasons])
+        self.assertEqual(security_events._REPEATS._returned, [])
+        self.assertEqual(self.lines()[-1]["actor"], "U-2")
+
+    def test_the_timer_writes_a_batch_a_timed_out_writer_gave_back(self) -> None:
+        with mock.patch.object(security_events, "_LOCK_WAIT_SECONDS", 0.05):
+            self.flood(security_events.REPEAT_BURST + 3)
+            done, holder = self.hold_the_handler()
+            self.now += security_events.REPEAT_WINDOW_SECONDS
+            security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-1")
+            time.sleep(0.2)
+            done.set()
+            holder.join(10)
+            deadline = time.monotonic() + 10
+            while not any("repeated" in line for line in self.lines()) and time.monotonic() < deadline:
+                time.sleep(0.05)
+        self.assertEqual([line["repeated"] for line in self.lines() if "repeated" in line], [3])
+
     def test_a_failed_timer_start_is_tried_again_on_the_next_repeat(self) -> None:
         start = threading.Thread.start
         failures = [RuntimeError("can't start new thread")]

@@ -253,6 +253,28 @@ class SetupPhaseTests(SetupTestCase):
         self.assertEqual([(line["event"], line["outcome"], line["reason"]) for line in lines],
                          [("setup.complete", "failure", "unavailable")])
 
+    def test_a_token_check_postgresql_refuses_for_privilege_is_also_a_control_refusal(self) -> None:
+        import psycopg
+
+        from backend.db.errors import map_database_error
+        from backend.domain.identity.errors import RootPairingRefused
+
+        cause = psycopg.errors.InsufficientPrivilege()
+        refused = map_database_error(cause)
+        refused.__cause__ = cause
+        name, root = self.database(), self.new_root()
+        token = self.issue(name)
+        phase = self.phase(name, root)
+        with mock.patch.object(self.db(name), "query", side_effect=refused), \
+                self.assertLogs("prks.security", level="INFO") as logs, \
+                self.assertRaises(RootPairingRefused) as caught:
+            phase.complete(parse_request(body(token.reveal())))
+        self.assertEqual(caught.exception.reason, "database_unavailable")
+        lines = [json.loads(record.getMessage()) for record in logs.records]
+        self.assertEqual([(line["event"], line["outcome"], line["reason"]) for line in lines],
+                         [("setup.complete", "failure", "unavailable"),
+                          ("control.refused", "refused", "database_privilege")])
+
     def test_an_expired_token_is_refused(self) -> None:
         name, root = self.database(), self.new_root()
         token = self.issue(name)
