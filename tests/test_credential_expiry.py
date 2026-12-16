@@ -247,6 +247,7 @@ class CertificateNoticeTests(unittest.TestCase):
             thread = threading.Thread(target=serve)
             thread.start()
             client = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            client.minimum_version = ssl.TLSVersion.TLSv1_2
             client.check_hostname = False
             client.verify_mode = ssl.CERT_NONE
             with client.wrap_socket(socket.create_connection(("127.0.0.1", port))) as tls:
