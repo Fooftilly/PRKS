@@ -8194,6 +8194,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 }
 
 .annotation-row__metadata span {
+    overflow-wrap: anywhere;
     font-size: 0.65rem;
     color: var(--text-secondary);
     border: 1px solid var(--border);
@@ -8201,7 +8202,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 }
 
 .annotation-row[data-selected="true"] {
-    border-color: var(--accent);
+    background: var(--surface-selected);
 }
 
 .document-view--work [data-prks-role="pdf-annotation-popup-host"] {
@@ -8293,14 +8294,11 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     flex-direction: column;
     width: 100%;
     text-align: left;
-    padding: 10px 10px 10px 12px;
-    margin: 0 0 6px 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface-muted);
+    padding: var(--space-xs) var(--space-sm) var(--space-sm);
+    border-top: 1px solid var(--border);
+    background: var(--surface);
     color: inherit;
     font-family: var(--font-family);
-    cursor: pointer;
     transition: var(--transition);
 }
 
@@ -8321,7 +8319,8 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 }
 
 .annotation-row__page-jump {
-    flex: 1 1 auto;
+    flex: 1 1 44px;
+    overflow-wrap: anywhere;
     min-width: 44px;
     min-height: var(--control-height-md);
     color: var(--text-secondary);
@@ -8373,12 +8372,14 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     font-size: var(--text-sm);
     line-height: 1.4;
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
-.annotation-row:hover,
+.annotation-row:hover {
+    background: var(--surface-muted);
+}
+
 .annotation-row:focus-visible {
-    background: var(--surface);
-    border-color: var(--accent);
     outline: 2px solid var(--focus-ring);
     outline-offset: -2px;
 }
