@@ -112,6 +112,40 @@ describe('Folder Library route lifecycle hardening', () => {
     wrapper.unmount()
   })
 
+  it('counts title hits, focuses the first match and preserves the original tree on Escape', async () => {
+    vi.useFakeTimers()
+    const contentRoot = document.createElement('div')
+    document.body.appendChild(contentRoot)
+    const writeExpanded = vi.fn()
+    const wrapper = mountRoute({
+      contentRoot,
+      folders: [
+        { id: 'a', title: 'Coast', parent_id: null, child_count: 1, work_count: 0 },
+        { id: 'b', title: 'Survey', parent_id: 'a', child_count: 1, work_count: 1 },
+        { id: 'c', title: 'Tides', parent_id: 'b', child_count: 0, work_count: 0 },
+      ],
+      intents: { ...baseIntents, writeExpanded },
+    })
+    await nextTick()
+    const input = wrapper.get('#prks-folder-library-search')
+    await input.setValue('survey')
+    await input.trigger('keydown', { key: 'Enter', isComposing: true })
+    expect(wrapper.find('#prks-folder-library-expand-toggle').exists()).toBe(true)
+    await input.trigger('keydown', { key: 'Enter' })
+    await nextTick()
+    expect(document.activeElement).toBe(wrapper.get('a[href="#/folders/b"]').element)
+    expect(wrapper.get('.prks-folder-library__matches').text()).toBe('1 matching')
+    expect(wrapper.findAll('.prks-folder-tree__link')).toHaveLength(3)
+    expect(wrapper.find('.prks-folder-tree__toggle').exists()).toBe(false)
+    expect(wrapper.find('#prks-folder-library-expand-toggle').exists()).toBe(false)
+    await input.trigger('keydown', { key: 'Escape' })
+    await vi.advanceTimersByTimeAsync(200)
+    expect(document.activeElement).toBe(input.element)
+    expect(wrapper.get('.prks-folder-tree__branch').classes()).toContain('is-collapsed')
+    expect(writeExpanded).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('invalidates pending debounced folder filter persist on clear', async () => {
     vi.useFakeTimers()
     const contentRoot = document.createElement('div')

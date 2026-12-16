@@ -6814,6 +6814,33 @@ a.tag {
     margin: 0;
 }
 
+.prks-folder-library__folders-toolbar .prks-folder-library__search {
+    flex-basis: 9rem;
+}
+
+.prks-folder-library__matches {
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.prks-folder-tree--filtered .prks-folder-tree__row {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .prks-folder-library__folders-toolbar .tag-add-shell__input {
+        font-size: max(16px, var(--text-sm));
+    }
+
+    .prks-folder-library__folders-toolbar .prks-folder-library__toolbar-btn,
+    .prks-folder-library__folders-toolbar .tag-add-shell__clear {
+        min-width: 44px;
+        min-height: 44px;
+    }
+}
+
 .prks-folder-library__toolbar-actions {
     display: flex;
     flex-shrink: 0;
