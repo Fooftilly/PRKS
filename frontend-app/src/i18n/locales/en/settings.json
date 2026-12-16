@@ -476,6 +476,7 @@
   "stepUp": {
     "required": "Confirm it is you with your passkey, then try again.",
     "cancelled": "No passkey was used, so nothing changed. Without your passkey, sign out and sign in with a recovery code.",
-    "unsupported": "This browser cannot use passkeys here, so nothing changed."
+    "unsupported": "This browser cannot use passkeys here, so nothing changed.",
+    "unavailable": "PRKS could not check your passkey just now, so nothing changed. Try again."
   }
 }

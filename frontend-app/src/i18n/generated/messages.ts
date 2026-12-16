@@ -2367,6 +2367,7 @@ export interface MessageParams {
   'settings.scope.thisDevice': never
   'settings.stepUp.cancelled': never
   'settings.stepUp.required': never
+  'settings.stepUp.unavailable': never
   'settings.stepUp.unsupported': never
   'settings.storage.checkAgain': never
   'settings.storage.configuredAs': { path: string | number }

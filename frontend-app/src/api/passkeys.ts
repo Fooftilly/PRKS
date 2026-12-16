@@ -64,6 +64,29 @@ function count(value: unknown): number {
 
 export type UnconfirmedChange = 'add' | 'rename' | 'remove' | 'recovery_codes'
 
+/** A step-up could not run: the session ended (401) or PRKS could not answer (5xx). Nothing changed. */
+export class StepUpUnavailable extends Error {
+  readonly signedOut: boolean
+
+  constructor(signedOut: boolean) {
+    super(signedOut ? 'step_up_signed_out' : 'step_up_unavailable')
+    this.name = 'StepUpUnavailable'
+    this.signedOut = signedOut
+  }
+}
+
+/** Run one step-up request; a sign-out or a server failure becomes {@link StepUpUnavailable}. */
+async function stepUpRequest<T>(send: () => Promise<T>): Promise<T> {
+  try {
+    return await send()
+  } catch (error) {
+    if (error instanceof PrksApiError && !error.local && (error.status === 401 || error.status >= 500)) {
+      throw new StepUpUnavailable(error.status === 401)
+    }
+    throw error
+  }
+}
+
 /**
  * A change was sent and its answer did not arrive, or was not readable: the
  * server may have made it. The list must be read again before a retry.
@@ -132,11 +155,13 @@ async function ceremony(
  */
 export async function stepUp(signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted()
-  const options = record(await prksApiRequest('/api/account/step-up/options', { method: 'POST', signal })).passkey
+  const options = record(await stepUpRequest(() =>
+    prksApiRequest('/api/account/step-up/options', { method: 'POST', signal }))).passkey
   signal?.throwIfAborted()
   const credential = await ceremony(window.prksGetPasskey, options, signal)
   signal?.throwIfAborted()
-  await prksApiRequest('/api/account/step-up', { method: 'POST', body: JSON.stringify({ credential }), signal })
+  await stepUpRequest(() =>
+    prksApiRequest('/api/account/step-up', { method: 'POST', body: JSON.stringify({ credential }), signal }))
 }
 
 /** True when the server asked for a step-up: from this client, or from a classic call that throws its code. */
@@ -159,7 +184,7 @@ export async function withStepUp<T>(action: () => Promise<T>): Promise<T> {
 /** Seconds left of this session's step-up; null without sign-in (loopback-owner mode), where nothing is proved. */
 async function stepUpSecondsLeft(signal?: AbortSignal): Promise<number | null> {
   try {
-    return (await listFactors(signal)).stepUpSecondsLeft
+    return (await stepUpRequest(() => listFactors(signal))).stepUpSecondsLeft
   } catch (error) {
     if (error instanceof PrksApiError && !error.local && error.status === 404) return null
     throw error
@@ -283,6 +308,9 @@ const REFUSALS = {
 /** The message for a refused passkey, recovery-code or step-up action. */
 export function factorErrorMessage(error: unknown): string {
   if (error instanceof ChangeUnconfirmed) return t(UNCONFIRMED[error.change])
+  if (error instanceof StepUpUnavailable) {
+    return t(error.signedOut ? 'settings.account.sessionsSignedOut' : 'settings.stepUp.unavailable')
+  }
   if (error instanceof PasskeyCeremonyError) {
     if (error.code === 'passkey_exists') return t('settings.passkeys.exists')
     return t(error.code === 'passkey_unsupported' ? 'settings.stepUp.unsupported' : 'settings.stepUp.cancelled')
@@ -298,7 +326,7 @@ const STEP_UP_REFUSALS = new Set(['passkey_refused', 'ceremony_expired', 'no_pas
 
 /** The message when a step-up stopped an action, or null for any other failure. */
 export function stepUpFailure(error: unknown): string | null {
-  if (error instanceof PasskeyCeremonyError) return factorErrorMessage(error)
+  if (error instanceof PasskeyCeremonyError || error instanceof StepUpUnavailable) return factorErrorMessage(error)
   if (error instanceof PrksApiError && !error.local && STEP_UP_REFUSALS.has(error.message)) return factorErrorMessage(error)
   if (stepUpRequired(error)) return t('settings.stepUp.required')
   return null

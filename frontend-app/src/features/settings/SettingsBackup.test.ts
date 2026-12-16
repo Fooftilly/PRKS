@@ -242,3 +242,57 @@ it.each([
   await flushPromises()
   expect(restore).toHaveBeenCalledTimes(kept ? 2 : 1)
 })
+
+function serveStepUp(reads: number[], refusal: { status: number; error: string }, at: 'read' | 'options'): void {
+  const handler = vi.fn(async (url: string) => {
+    const refused = new Response(JSON.stringify({ error: refusal.error }), { status: refusal.status,
+      headers: { 'Content-Type': 'application/json' } })
+    if (String(url).endsWith('/api/account/step-up/options')) return at === 'options' ? refused : json({ passkey: { challenge: 'c' } })
+    if (String(url).endsWith('/api/account/step-up')) return json({ step_up_seconds_left: 300 })
+    const left = reads.shift()
+    if (left === undefined) return refused
+    return json({ passkeys: [], recovery_codes_left: 10, recovery_codes_set: null, step_up_seconds_left: left })
+  })
+  vi.stubGlobal('fetch', handler)
+  vi.stubGlobal('prksRequest', handler)
+}
+
+const SIGNED_OUT = { status: 401, error: 'not_authenticated' }
+const UNAVAILABLE = { status: 503, error: 'unavailable' }
+
+it.each([
+  ['signed out at the click', [], SIGNED_OUT, 'read', 'settings.account.sessionsSignedOut'],
+  ['unavailable at the click', [], UNAVAILABLE, 'read', 'settings.stepUp.unavailable'],
+  ['signed out after the archive is ready', [300, 0], SIGNED_OUT, 'options', 'settings.account.sessionsSignedOut'],
+  ['unavailable after the archive is ready', [300, 0], UNAVAILABLE, 'options', 'settings.stepUp.unavailable'],
+] as const)('a backup whose step-up is %s says so in words', async (_case, reads, refusal, at, key) => {
+  serveStepUp([...reads], refusal, at)
+  window.prksGetPasskey = async () => ({ id: 'cred' })
+  window.prksStartBackupProgress = async () => readyStream()
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+  const wrapper = mountPanel(SettingsBackup)
+  await wrapper.get('#prks-backup-download-btn').trigger('click')
+  await flushPromises()
+  expect(click).not.toHaveBeenCalled()
+  expect(wrapper.get('#prks-backup-download-status').text()).toBe(t(key))
+})
+
+it.each([
+  [SIGNED_OUT, 'settings.account.sessionsSignedOut'],
+  [UNAVAILABLE, 'settings.stepUp.unavailable'],
+] as const)('a restore whose step-up answers %o says so in words', async (refusal, key) => {
+  serveStepUp([], refusal, 'options')
+  window.prksStageBackup = async () => ({ token: 't1', summary: { works: 3 } })
+  window.prksRestoreBackup = async () => { throw new Error('step_up_required') }
+  const wrapper = mountPanel(SettingsBackup)
+  const input = wrapper.get('#prks-backup-file-input').element
+  Object.defineProperty(input, 'files', { value: [new File(['x'], 'b.zip')] })
+  await wrapper.get('#prks-backup-verify-btn').trigger('click')
+  await flushPromises()
+  const dialog = mountPanel(RestoreConfirmForm)
+  await dialog.get('#prks-restore-confirm-input').setValue('RESTORE')
+  await dialog.get('#prks-restore-confirm-submit').trigger('click')
+  await flushPromises()
+  expect(dialog.get('#prks-restore-confirm-status').text()).toBe(t(key))
+  expect(wrapper.get('#prks-backup-verified-panel').classes('hidden')).toBe(false)
+})

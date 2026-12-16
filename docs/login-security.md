@@ -231,7 +231,8 @@ is a link that cannot be sent again, so Settings steps up before it asks
 for the archive unless at least four minutes of the step-up are left, and
 again before it opens the link when less than ten seconds are left. Stop
 during either step-up, or while Settings reads how long the step-up has
-left, ends the backup and closes an open passkey prompt. **Sign out a member's
+left, ends the backup and closes an open passkey prompt. When a step-up request meets an ended session or a server failure, Settings
+says to sign in again or to try again; nothing changed. **Sign out a member's
 sessions** keeps the owner's password check and needs no step-up. Whoever
 lost every passkey signs out, signs in with a recovery code and adds a
 passkey within five minutes. A `loopback-owner`
