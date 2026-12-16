@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import type { ProcessingQueue, ProcessingQueueOption } from './queue'
@@ -25,6 +25,36 @@ let dragDepth = 0
 // Keep every card mounted when changing files so local edits and lookups survive.
 const currentId = ref('')
 const active = computed(() => state.items.find((item) => item.id === currentId.value) ?? state.items[0])
+
+const queueList = ref<HTMLElement | null>(null)
+const activeIndex = computed(() => state.items.indexOf(active.value))
+
+function step(direction: -1 | 1): void {
+  const next = state.items[activeIndex.value + direction]
+  if (next) currentId.value = next.id
+}
+
+// Keep the next review in the same slot after an import or removal.
+watch(() => state.items.map(item => item.id), (ids, previous) => {
+  const index = previous.indexOf(currentId.value)
+  if (index >= 0 && !ids.includes(currentId.value)) {
+    currentId.value = ids[Math.min(index, ids.length - 1)] ?? ''
+  }
+})
+
+// Only move the filenames, never the surrounding draft or page.
+watch(() => active.value?.id, () => {
+  const list = queueList.value
+  const row = list?.querySelector<HTMLElement>('.is-current')
+  if (!list || !row) return
+  const bounds = list.getBoundingClientRect()
+  const rect = row.getBoundingClientRect()
+  if (rect.left < bounds.left || rect.right > bounds.left + list.clientWidth) {
+    list.scrollLeft += rect.left - bounds.left
+  }
+  if (rect.top < bounds.top) list.scrollTop += rect.top - bounds.top
+  else if (rect.bottom > bounds.top + list.clientHeight) list.scrollTop += rect.bottom - bounds.top - list.clientHeight
+}, { flush: 'post' })
 
 const selectedCount = computed(() => state.items.filter((one) => state.selected.has(one.id)).length)
 const selectedUnsaved = computed(() => state.items.some((one) => state.selected.has(one.id) && state.dirty.has(one.id)))
@@ -171,23 +201,40 @@ onMounted(() => {
     </ul>
     <PrksInlineMessage v-if="state.loadError()" tone="error" status data-processing-load-error>{{ state.loadError() }}</PrksInlineMessage>
     <div v-if="state.items.length" class="prks-processing-batch">
-      <strong>{{ t('processing.queueLabel') }} · {{ state.items.length }}</strong>
+      <strong>{{ t('processing.queueLabel') }}<template v-if="state.items.length === 1"> · {{ state.items.length }}</template></strong>
       <label class="meta-row">
-        <input type="checkbox" :checked="allSelected" data-processing-select-all @change="selectAll(($event.target as HTMLInputElement).checked)">
+        <input type="checkbox" :checked="allSelected" :indeterminate="selectedCount > 0 && !allSelected" data-processing-select-all @change="selectAll(($event.target as HTMLInputElement).checked)">
         {{ t('processing.queue.selectAll') }}
       </label>
+      <div v-if="state.items.length > 1" class="processing-review__steps">
+        <PrksButton
+          variant="ghost" size="sm" icon="chevron-left"
+          :compact-label="t('processing.queue.previous')"
+          :disabled="activeIndex <= 0" data-processing-previous @click="step(-1)"
+        />
+        <span class="meta-row" aria-live="polite" aria-atomic="true" data-processing-position>
+          {{ t('processing.queue.position', { current: activeIndex + 1, total: state.items.length }) }}
+        </span>
+        <PrksButton
+          variant="ghost" size="sm" icon="chevron-right"
+          :compact-label="t('processing.queue.next')"
+          :disabled="activeIndex >= state.items.length - 1" data-processing-next @click="step(1)"
+        />
+      </div>
       <PrksButton v-if="selectedCount" variant="primary" :disabled="selectedUnsaved" data-processing-import-selected @click="queue.importSelected()">
         {{ t('processing.queue.importSelected', { count: selectedCount }) }}
       </PrksButton>
       <span v-if="selectedUnsaved" class="meta-row" data-processing-batch-unsaved>{{ t('processing.queue.unsavedSelected') }}</span>
     </div>
     <div class="processing-review">
-      <nav v-if="state.items.length > 1" :aria-label="t('processing.queueLabel')" class="processing-review__queue">
+      <nav v-if="state.items.length > 1" ref="queueList" :aria-label="t('processing.queueLabel')" class="processing-review__queue">
         <div v-for="item in state.items" :key="item.id" class="processing-review__row"
           :class="{ 'is-current': item === active }">
-          <input type="checkbox" :checked="state.selected.has(item.id)" :disabled="state.busy.has(item.id)"
-            :aria-label="t('processing.card.select', { file: item.original_filename })"
-            @change="queue.toggle(item.id, ($event.target as HTMLInputElement).checked)">
+          <label>
+            <input type="checkbox" :checked="state.selected.has(item.id)" :disabled="state.busy.has(item.id)"
+              :aria-label="t('processing.card.select', { file: item.original_filename })"
+              @change="queue.toggle(item.id, ($event.target as HTMLInputElement).checked)">
+          </label>
           <PrksButton variant="ghost" :aria-current="item === active ? 'true' : undefined" @click="currentId = item.id">
             <span>{{ item.original_filename }}</span>
             <small v-if="state.errors[item.id]">{{ state.errors[item.id]?.() }}</small>
@@ -270,10 +317,42 @@ onMounted(() => {
 .processing-review__row {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
-  padding-inline: var(--space-sm);
+  padding-inline-end: var(--space-xs);
   border-bottom: 1px solid var(--border);
 }
+.processing-review__steps {
+  display: inline-flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.processing-review__steps .meta-row {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.processing-review__steps :deep(.prks-btn),
+.processing-review__row label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.processing-review__row label { cursor: pointer; }
+.processing-review__row input,
+.prks-processing-batch input {
+  margin: 0;
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--accent);
+}
+
+.processing-review__row :deep(.prks-btn:focus-visible) {
+  outline-offset: -2px;
+}
+
 .processing-review__row.is-current {
   background: var(--surface-selected);
 }
@@ -288,6 +367,10 @@ onMounted(() => {
   text-align: start;
 }
 @container (max-width: 720px) {
+  .prks-processing-batch:has(.processing-review__steps) > strong {
+    display: none;
+  }
+  .prks-processing-batch .processing-review__steps { margin-inline-start: auto; }
   .processing-review__queue {
     display: flex;
     flex: 1 0 100%;
