@@ -8,7 +8,10 @@ from datetime import datetime, timezone
 import psycopg
 from psycopg import sql
 
+from backend.db.config import DatabaseConfig
+from backend.db.database import Database
 from backend.db.migrate import migrate, verify_schema
+from backend.db.role_expiry import read_role_expiry
 from backend.runtime.credential_expiry import role_notice
 from tests.pg.harness import get_harness
 
@@ -56,6 +59,15 @@ class RoleExpiryTests(unittest.TestCase):
         assert expiry.seconds_left is not None
         self.assertGreater(expiry.seconds_left, 200 * 365 * 86400)
         self.assertIn("expires on 9999-12-31 23:59 UTC", role_notice(expiry).text)
+
+    def test_the_daily_watch_reads_the_expiry_through_the_pool(self) -> None:
+        self.set_valid_until(self.harness.runtime, "2031-05-06 07:08:09+00")
+        db = Database(DatabaseConfig(conninfo=self.harness.conninfo(self.name)))
+        self.addCleanup(db.close)
+        expiry = db.query(read_role_expiry)
+        self.assertEqual((expiry.role, expiry.valid_until), (self.harness.runtime, "2031-05-06 07:08 UTC"))
+        assert expiry.seconds_left is not None
+        self.assertGreater(expiry.seconds_left, 0)
 
     def test_a_role_close_to_its_expiry_gets_a_warning(self) -> None:
         with psycopg.connect(self.harness.admin_conninfo(self.name), autocommit=True) as conn:

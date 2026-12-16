@@ -30,12 +30,12 @@ LOGIN_REFUSED = (
 # PostgreSQL computes both values: a finite deadline can lie beyond Python's
 # datetime range (year 10000 in a positive-offset session time zone).
 _SQL = (
-    "SELECT r.rolname, "
+    "SELECT r.rolname AS role, "
     "CASE WHEN pg_catalog.isfinite(r.rolvaliduntil) "
     "THEN pg_catalog.to_char(r.rolvaliduntil AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') || ' UTC' "
-    "WHEN r.rolvaliduntil = '-infinity' THEN '-infinity' END, "
+    "WHEN r.rolvaliduntil = '-infinity' THEN '-infinity' END AS valid_until, "
     "CASE WHEN r.rolvaliduntil <> 'infinity' "
-    "THEN EXTRACT(EPOCH FROM r.rolvaliduntil - pg_catalog.now())::float8 END "
+    "THEN EXTRACT(EPOCH FROM r.rolvaliduntil - pg_catalog.now())::float8 END AS seconds_left "
     "FROM pg_catalog.pg_roles r WHERE r.rolname = session_user"
 )
 
@@ -54,8 +54,10 @@ def read_role_expiry(conn: Transaction | psycopg.Connection[Any]) -> RoleExpiry:
     row = conn.execute(_SQL).fetchone()
     if row is None:
         raise psycopg.DataError("the session's role is not in pg_roles")
-    values = tuple(row.values()) if isinstance(row, dict) else tuple(row)
-    role, valid_until, seconds_left = values
+    if isinstance(row, dict):
+        role, valid_until, seconds_left = row["role"], row["valid_until"], row["seconds_left"]
+    else:
+        role, valid_until, seconds_left = row
     if valid_until is None or seconds_left is None:
         return RoleExpiry(role=str(role), valid_until=None, seconds_left=None)
     return RoleExpiry(role=str(role), valid_until=str(valid_until), seconds_left=float(seconds_left))
