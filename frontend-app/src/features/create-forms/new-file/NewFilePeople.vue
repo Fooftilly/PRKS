@@ -406,18 +406,17 @@ defineExpose({ reset, close })
           @keydown="onCreditKeydown"
         >
           <div id="upload-role-credit-wrap" class="prks-role-credit-picker" hidden>
-            <label class="prks-role-credit-picker__heading" for="upload-role-credit-input">{{ t('createForms.roleLink.credit') }}</label>
+            <label class="prks-upload-credit-toggle" for="upload-role-credit-enable">
+              <span class="prks-role-credit-picker__check">
+                <input id="upload-role-credit-enable" type="checkbox" class="prks-role-credit-picker__enable-input">
+              </span>
+              {{ t('createForms.roleLink.creditEnable') }}
+            </label>
             <p id="upload-role-credit-profile" class="prks-role-credit-picker__profile meta-row meta-row--hint"></p>
-            <div id="upload-role-credit-shell" class="tag-add-shell tag-add-shell--flush prks-role-credit-picker__shell prks-role-credit-picker__shell--off">
-              <div class="tag-add-shell__field prks-role-credit-picker__field">
-                <label class="prks-role-credit-picker__check" for="upload-role-credit-enable" :title="t('createForms.roleLink.creditEnable')">
-                  <input id="upload-role-credit-enable" type="checkbox" class="prks-role-credit-picker__enable-input" :aria-label="t('createForms.roleLink.creditEnable')">
-                </label>
-                <input id="upload-role-credit-input" type="text" class="tag-add-shell__input prks-role-credit-picker__input" disabled :placeholder="t('createForms.roleLink.creditPlaceholder')" autocomplete="off" :aria-label="t('createForms.roleLink.creditInput')">
-              </div>
+            <div id="upload-role-credit-shell" class="prks-role-credit-picker__shell prks-role-credit-picker__shell--off">
+              <input id="upload-role-credit-input" type="text" class="prks-role-credit-picker__input" disabled :placeholder="t('createForms.roleLink.creditPlaceholder')" autocomplete="off" :aria-label="t('createForms.roleLink.creditInput')">
             </div>
             <div id="upload-role-credit-aliases" class="prks-role-credit-picker__aliases" hidden role="group" :aria-label="t('createForms.roleLink.aliases')"></div>
-            <p class="meta-row meta-row--hint meta-row--compact">{{ t('createForms.roleLink.creditHint') }}</p>
           </div>
           <div class="prks-upload-credit-panel__actions">
             <button id="upload-role-credit-done" type="button" class="prks-btn prks-btn--secondary prks-btn--sm" @click="closeCredit()">{{ t('common.action.done') }}</button>
