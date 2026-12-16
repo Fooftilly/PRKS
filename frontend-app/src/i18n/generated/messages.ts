@@ -2004,6 +2004,7 @@ export interface MessageParams {
   'search.allLabel': never
   'search.allPlaceholder': never
   'search.applied': never
+  'search.appliedFilter': { field: string | number; value: string | number }
   'search.author': never
   'search.authorLabel': never
   'search.authorPlaceholder': never

@@ -36,12 +36,15 @@ const publisher = ref('')
 
 const criteria = computed(() => {
   const applied = request.value
-  if (applied.tag || applied.any || (!applied.author && !applied.publisher)) return []
-  return ([
-    { field: 'q', icon: 'fileText', label: t('search.keywordsLabel') },
+  if (applied.tag) return []
+  const all: { field: 'q' | 'author' | 'publisher', icon: string, label: string }[] = [
+    applied.any
+      ? { field: 'q', icon: 'layers', label: t('search.allLabel') }
+      : { field: 'q', icon: 'fileText', label: t('search.keywordsLabel') },
     { field: 'author', icon: 'user', label: t('search.author') },
-    { field: 'publisher', icon: 'building', label: t('search.publisher') },
-  ] as const).filter(({ field }) => applied[field])
+    { field: 'publisher', icon: 'building-2', label: t('search.publisher') },
+  ]
+  return all.filter(({ field }) => applied[field])
 })
 const changed = computed(() => any.value !== request.value.any || q.value !== request.value.q ||
   author.value !== request.value.author || publisher.value !== request.value.publisher)
@@ -107,7 +110,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
           size="sm"
           :disabled="busy || changed"
           :aria-label="t('search.removeFilter', { field: criterion.label, value: request[criterion.field] })"
-          :title="criterion.label + ' · ' + request[criterion.field]"
+          :title="t('search.appliedFilter', { field: criterion.label, value: request[criterion.field] })"
           @click="removeCriterion(criterion.field)"
         >
           <span class="search-criteria__value">{{ request[criterion.field] }}</span>
