@@ -283,6 +283,41 @@ class ModalLifecycleTests(unittest.TestCase):
         assert_editor_ready()
         self.assertEqual(page.locator("#pd-first-name").input_value(), "Revised")
 
+    def test_link_person_keeps_the_keyboard_file_above_the_sticky_action(self):
+        server = AppServer(seed_fn=seed_person_profile_draft_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin)
+        self.addCleanup(context.close)
+        self.addCleanup(collector.assert_clean)
+        page.wait_for_selector("#sidebar")
+        page.set_viewport_size({"width": 820, "height": 390})
+        page.evaluate("""() => {
+            const rows = Array.from({ length: 8 }, (_, i) => ({ id: 'W' + i, title: 'Harbour survey ' + i }));
+            window.prksOfflineWorksBrowseFetch = async () => ({ value: rows });
+        }""")
+        page.evaluate("id => { window.openModal('role-modal', { personId: id }); }", server.ids["person_a"])
+        _wait_baseline(page, "role-modal")
+        page.locator("#role-work-search").fill("harbour")
+        page.locator("#role-work-results .result-item").nth(4).wait_for()
+        clear = page.locator("#role-work-search + button")
+        mark = clear.evaluate("""button => {
+            button.querySelector('svg').outerHTML = '<i data-lucide="x" class="prks-icon prks-icon--sm"></i>';
+            const icon = button.querySelector('i[data-lucide]');
+            return { content: getComputedStyle(icon, '::before').content, width: icon.getBoundingClientRect().width };
+        }""")
+        self.assertEqual(mark["content"], '"×"', "an unrendered Clear icon still shows its mark")
+        self.assertGreater(mark["width"], 0)
+        bar = page.locator("#role-modal .role-link-actions")
+        for presses in range(1, 6):
+            page.keyboard.press("ArrowDown")
+            active = page.locator("#role-work-results .result-item--active")
+            self.assertLessEqual(
+                active.evaluate("el => el.getBoundingClientRect().bottom"),
+                bar.evaluate("el => el.getBoundingClientRect().top") + 0.5,
+                presses,
+            )
+
     def test_link_person_starts_in_file_and_keeps_credit_with_the_selected_person(self):
         server = AppServer(seed_fn=seed_person_profile_draft_library)
         self.addCleanup(server.stop_later)

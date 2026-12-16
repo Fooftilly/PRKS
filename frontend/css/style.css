@@ -4378,6 +4378,13 @@ a.tag {
     height: var(--prks-icon-size, 16px);
 }
 
+/* A close or clear icon that Lucide did not render still shows its mark. */
+i.prks-icon[data-lucide="x"]::before {
+    content: "×";
+    font-size: var(--prks-icon-size, 16px);
+    line-height: 1;
+}
+
 .prks-icon--sm,
 .prks-icon--sm svg {
     --prks-icon-size: 14px;

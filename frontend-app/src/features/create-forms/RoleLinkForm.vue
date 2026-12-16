@@ -597,7 +597,7 @@ defineExpose({ prepare, focusInitial, closeOpenList })
 .role-link-actions .prks-btn {
   width: 100%;
 }
-.role-link-form :deep(:is(input, button)) {
+.role-link-form :deep(:is(input, button, .result-item)) {
   scroll-margin-bottom: 4rem;
 }
 .role-link-form .tag-add-shell__field {
