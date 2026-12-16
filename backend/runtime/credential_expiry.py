@@ -15,7 +15,6 @@ from __future__ import annotations
 import base64
 import logging
 import math
-import re
 import ssl
 import threading
 from collections.abc import Callable, Mapping, Sequence
@@ -24,6 +23,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional, TextIO
 
 from backend.db.role_expiry import RoleExpiry
+from backend.runtime.socket_deadline import client_tls_context
 
 LOGGER = logging.getLogger("prks.credentials")
 
@@ -66,10 +66,16 @@ def earliest_not_after(data: bytes) -> Optional[datetime]:
     return min(certificate.not_valid_after_utc for certificate in certificates)
 
 
-# The PEM labels OpenSSL reads from a CA file. A TRUSTED CERTIFICATE block is
-# the certificate's DER followed by OpenSSL's trust settings.
-_CA_FILE_PEM = re.compile(rb"-----BEGIN (CERTIFICATE|X509 CERTIFICATE|TRUSTED CERTIFICATE)-----\r?\n"
-                          rb"([A-Za-z0-9+/=\r\n]+?)-----END \1-----")
+# The PEM names OpenSSL takes certificates from in a CA file. A TRUSTED
+# CERTIFICATE block is the certificate's DER followed by OpenSSL's trust settings.
+_CERTIFICATE_NAMES = (b"CERTIFICATE", b"X509 CERTIFICATE", b"TRUSTED CERTIFICATE")
+
+
+class _Unknown:
+    """A CA file whose certificates this module cannot match one for one with the TLS loader's."""
+
+
+UNKNOWN_EXPIRY = _Unknown()
 
 
 def _first_der(der: bytes) -> bytes:
@@ -81,30 +87,62 @@ def _first_der(der: bytes) -> bytes:
     return der[:2 + size + int.from_bytes(der[2:2 + size], "big")]
 
 
-def ca_file_expiry(path: str) -> Optional[datetime]:
-    """The earliest ``notAfter`` of the trust anchors a TLS client loads from ``path``.
+def _pem_certificates(data: bytes) -> list[bytes]:
+    """The DER of each certificate block, by OpenSSL's PEM line rules.
 
-    None when the file cannot be read or the TLS loader takes no certificate
-    from it. A trust anchor need not be a CA certificate, so
-    ``SSLContext.get_ca_certs`` cannot list them all.
+    OpenSSL drops trailing whitespace from every line, and a UTF-8 BOM from
+    the first line it reads for each block. It takes a delimiter only at the
+    start of a line, and skips whitespace inside the base64 payload.
+    """
+    found: list[bytes] = []
+    name: Optional[bytes] = None
+    payload: list[bytes] = []
+    first = True
+    for raw in data.split(b"\n"):
+        line = raw.rstrip(bytes(range(33)))
+        if first and line.startswith(b"\xef\xbb\xbf"):
+            line = line[3:]
+        first = False
+        if name is None:
+            if line.startswith(b"-----BEGIN ") and line.endswith(b"-----") and len(line) > 16:
+                name, payload = line[11:-5], []
+        elif line.startswith(b"-----END "):
+            if line != b"-----END " + name + b"-----":
+                raise ValueError("unmatched PEM end line")
+            if name in _CERTIFICATE_NAMES:
+                found.append(_first_der(base64.b64decode(b"".join(payload).translate(None, bytes(range(33))),
+                                                         validate=True)))
+            name, first = None, True
+        else:
+            payload.append(line)
+    return found
+
+
+def ca_file_expiry(path: str) -> datetime | _Unknown | None:
+    """The earliest ``notAfter`` of the certificates the clamd TLS client loads from ``path``.
+
+    None when the file cannot be read or the loader takes no certificate from
+    it. :data:`UNKNOWN_EXPIRY` when the blocks read here are not the
+    certificates the loader holds. A trust anchor need not be a CA
+    certificate, so ``SSLContext.get_ca_certs`` cannot list them all.
     """
     from cryptography import x509
 
     try:
         with open(path, "rb") as handle:
             data = handle.read()
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        context.load_verify_locations(cafile=path)
+        loaded = client_tls_context(path).cert_store_stats()["x509"]
     except (OSError, ssl.SSLError):
         return None
-    if not context.cert_store_stats()["x509"]:
+    if not loaded:
         return None
     try:
-        certificates = [x509.load_der_x509_certificate(_first_der(base64.b64decode(block.group(2))))
-                        for block in _CA_FILE_PEM.finditer(data)]
+        certificates = {der: x509.load_der_x509_certificate(der) for der in _pem_certificates(data)}
     except ValueError:
-        return None
-    return min((c.not_valid_after_utc for c in certificates), default=None)
+        return UNKNOWN_EXPIRY
+    if len(certificates) != loaded:
+        return UNKNOWN_EXPIRY
+    return min(c.not_valid_after_utc for c in certificates.values())
 
 
 def certificate_notice(setting: str, not_after: datetime, now: datetime) -> Optional[Notice]:
@@ -162,11 +200,15 @@ class Certificates:
 
     def notices(self, now: datetime) -> list[Notice]:
         expiries = self.served.expiries() if self.served is not None else []
+        notices = []
         for setting, path in self.files:
             not_after = ca_file_expiry(path)
-            if not_after is not None:
+            if isinstance(not_after, datetime):
                 expiries.append((setting, not_after))
-        notices = []
+            elif not_after is UNKNOWN_EXPIRY:
+                notices.append(Notice(True, f"PRKS cannot tell when each certificate in {setting} expires, "
+                                            f"because it reads the file in another way than the TLS client. "
+                                            f"Write each certificate as a plain PEM block: see {ROTATING}."))
         for setting, not_after in expiries:
             notice = certificate_notice(setting, not_after, now)
             if notice is not None:

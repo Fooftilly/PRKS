@@ -12,6 +12,7 @@ import struct
 import tempfile
 import threading
 import unittest
+from collections.abc import Callable
 from types import SimpleNamespace
 from unittest import mock
 
@@ -31,6 +32,7 @@ from backend.db.errors import DatabaseLoginRefusedError, DatabaseUnavailableErro
 from backend.db.migrate import SCHEMA_DIR, MigrationError, verify_schema
 from backend.jobs import worker as worker_module
 from backend.jobs.worker import StartRefused
+from backend.domain.objects.malware_scan import tls_context as scanner_tls_context
 from backend.db.role_expiry import LOGIN_REFUSED, NO_ADDRESS_ACCEPTED, RoleExpiry, login_refusal
 from backend.web.app import App
 from backend.web.settings import HttpServerSettings
@@ -38,6 +40,8 @@ from backend.runtime import credential_expiry
 from backend.runtime.credential_expiry import (
     Certificates,
     SERVED_CERTIFICATE,
+    UNKNOWN_EXPIRY,
+    ca_file_expiry,
     CredentialWatch,
     process_certificates,
     role_notice,
@@ -59,6 +63,21 @@ def certificate(not_after: dt.datetime) -> bytes:
             .serial_number(x509.random_serial_number()).not_valid_before(not_after - dt.timedelta(days=400))
             .not_valid_after(not_after).sign(key, hashes.SHA256()))
     return cert.public_bytes(serialization.Encoding.PEM)
+
+
+def ca_certificate(not_after: dt.datetime) -> bytes:
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "prks.test CA")])
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(not_after - dt.timedelta(days=400))
+            .not_valid_after(not_after).add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+            .sign(key, hashes.SHA256()))
+    return cert.public_bytes(serialization.Encoding.PEM)
+
+
+def _lines(pem: bytes, change: Callable[[bytes], bytes], delimiters: bool) -> bytes:
+    return b"\n".join(change(line) if line and line.startswith(b"-----") == delimiters else line
+                      for line in pem.split(b"\n"))
 
 
 # X509_CERT_AUX trusting the certificate for serverAuth.
@@ -194,6 +213,47 @@ class CertificateNoticeTests(unittest.TestCase):
                     out.write(b"".join(blocks[:-1]) + trusted(certificate(NOW + dt.timedelta(days=4))))
                 (notice,) = certificates.notices(NOW)
                 self.assertIn("in 4 days", notice.text)
+
+    def test_the_deadline_is_the_earliest_certificate_the_scanner_loads(self) -> None:
+        soon, later = ca_certificate(NOW + dt.timedelta(days=7)), ca_certificate(NOW + dt.timedelta(days=180))
+        bundles = {
+            "spaces after payload lines": _lines(soon, lambda line: line + b" \t", delimiters=False) + later,
+            "spaces after delimiters": _lines(soon, lambda line: line + b"  ", delimiters=True) + later,
+            "spaces before payload lines": _lines(soon, lambda line: b" " + line, delimiters=False) + later,
+            "CRLF": soon.replace(b"\n", b"\r\n") + later,
+            "BOM before each block": b"\xef\xbb\xbf" + soon + b"\xef\xbb\xbf" + later,
+            "trusted with spaces": _lines(trusted(soon), lambda line: line + b" ", delimiters=False) + later,
+            "comment before BEGIN": b"# " + soon + later,
+            "space before BEGIN": b" " + soon + later,
+            "no newline after the last block": soon + later.rstrip(b"\n"),
+        }
+        handle, path = tempfile.mkstemp(suffix=".pem")
+        os.close(handle)
+        self.addCleanup(os.unlink, path)
+        certificates = process_certificates({"PRKS_CLAMD_CA_FILE": path}, serves_https=False)
+        for name, data in bundles.items():
+            with self.subTest(bundle=name):
+                with open(path, "wb") as out:
+                    out.write(data)
+                loaded = scanner_tls_context(path).get_ca_certs(binary_form=True)
+                self.assertTrue(loaded)
+                earliest = min(x509.load_der_x509_certificate(der).not_valid_after_utc for der in loaded)
+                self.assertEqual(ca_file_expiry(path), earliest)
+                notices = start_notices(RoleExpiry("prks", None, None), certificates, NOW)
+                if earliest - NOW < dt.timedelta(days=30):
+                    self.assertIn("in 7 days", notices[1].text)
+                else:
+                    self.assertEqual(len(notices), 1)
+
+    def test_blocks_read_otherwise_than_by_the_loader_give_a_warning(self) -> None:
+        path = self.write(NOW + dt.timedelta(days=7), NOW + dt.timedelta(days=180))
+        real = credential_expiry._pem_certificates
+        with mock.patch.object(credential_expiry, "_pem_certificates", side_effect=lambda data: real(data)[1:]):
+            self.assertIs(ca_file_expiry(path), UNKNOWN_EXPIRY)
+            (notice,) = Certificates(files=(("PRKS_CLAMD_CA_FILE", path),)).notices(NOW)
+        self.assertTrue(notice.warning)
+        self.assertIn("PRKS cannot tell when each certificate in PRKS_CLAMD_CA_FILE expires", notice.text)
+        self.assertNotIn(path, notice.text)
 
     def test_a_file_the_tls_loader_refuses_gives_no_notice(self) -> None:
         handle, path = tempfile.mkstemp(suffix=".pem")
