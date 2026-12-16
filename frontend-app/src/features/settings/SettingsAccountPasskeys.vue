@@ -52,6 +52,7 @@ const codes = ref<string[] | null>(null)
 const codesSet = ref<string | null>(null)
 const codesWarning = ref('')
 let codesShownAfter = 0
+let codesChecked = false
 const confirmingCodes = ref(false)
 // Until the list is read again, the rows and the recovery-code set may be older than the server.
 const locked = computed(() => busy.value !== null || list.isFetching.value)
@@ -88,6 +89,7 @@ watch(settingsOpenCount, () => {
 watch(() => list.data.value, (data) => {
   if (!codesSet.value || !data || data.started <= codesShownAfter) return
   if (data.recoveryCodesSet === codesSet.value) {
+    codesChecked = true
     if (!codes.value) codesSet.value = null
     return
   }
@@ -122,11 +124,13 @@ function focusSoon(id: string): void {
   void nextTick(() => document.getElementById(id)?.focus())
 }
 watch(locked, (now) => {
+  if (now) return
+  emit('controlReady')
   const focus = focusAfterAction
-  if (now || !focus) return
+  if (!focus) return
   focusAfterAction = null
   focusSoon(focus)
-})
+}, { flush: 'post' })
 
 function openRemove(key: AccountPasskey): void {
   confirmingRemove.value = key.id
@@ -151,8 +155,10 @@ function openCodes(): void {
 
 function closeCodes(): void {
   codes.value = null
+  // A read already confirmed the set and none is left to check: later sets are not these codes' concern.
+  if (codesChecked && !list.isFetching.value) codesSet.value = null
   confirmingCodes.value = false
-  focusSoon('prks-recovery-codes-new')
+  focusSoon(list.isError.value ? 'prks-account-passkeys-retry' : 'prks-recovery-codes-new')
 }
 
 function when(value: string | null): string {
@@ -228,10 +234,13 @@ function remove(key: AccountPasskey): void {
 function replaceCodes(): void {
   if (codesLocked.value) return
   void act('codes', async (current) => {
+    // This replacement retires any earlier codes, so only its own set is checked from here on.
+    codesSet.value = null
     const made = await newRecoveryCodes(list.data.value?.recoveryCodesSet ?? null)
     if (current()) {
       codes.value = made.codes
       codesSet.value = made.set
+      codesChecked = false
       codesShownAfter = readsStarted
       confirmingCodes.value = false
       focusSoon('prks-recovery-codes-saved')
@@ -246,7 +255,7 @@ function replaceCodes(): void {
     <PrksSectionHeader id="prks-settings-passkeys-heading">{{ t('settings.passkeys.heading') }}</PrksSectionHeader>
     <template v-if="list.isError.value">
       <PrksInlineMessage tone="error" status>{{ t('settings.passkeys.loadFailed') }}</PrksInlineMessage>
-      <PrksButton variant="secondary" @click="list.refetch()">{{ t('settings.account.retry') }}</PrksButton>
+      <PrksButton id="prks-account-passkeys-retry" variant="secondary" @click="list.refetch()">{{ t('settings.account.retry') }}</PrksButton>
     </template>
     <p v-else-if="list.isPending.value" class="prks-settings-hint" aria-live="polite">{{ t('settings.passkeys.loading') }}</p>
     <template v-else>

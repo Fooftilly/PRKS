@@ -2720,7 +2720,7 @@
             "$ref": "#/components/responses/UnavailableOrMaintenance"
           },
           "507": {
-            "description": "The staged archive could not be prepared for the restore; nothing changed.",
+            "description": "The staged archive could not be prepared for the restore, or could not be kept after a restore that did not run (staged_lost: the token is gone); nothing changed.",
             "content": {
               "application/json": {
                 "schema": {

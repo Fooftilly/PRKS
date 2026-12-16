@@ -114,6 +114,10 @@ class CopyFailed(Exception):
         self.reason = reason
 
 
+class StagedLost(Exception):
+    """A restore that did not commit could not move the staged upload back; its token no longer resolves."""
+
+
 def _copy_reason(exc: BaseException) -> str:
     if isinstance(exc, LockUnavailable):
         return exc.reason
@@ -162,8 +166,9 @@ def held_staged(path: str, root: str) -> Iterator[str]:
     sent again without a new copy. The file is locked before it moves and
     until it is back, so :func:`prune_restore_copies` leaves it alone and a
     second restore of the same token is refused. Raises :class:`CopyFailed`
-    when the file cannot be locked or moved; errors from the body pass
-    through unchanged.
+    when the file cannot be locked or moved. An error from the body passes
+    through unchanged, unless the file cannot move back: then
+    :class:`StagedLost` replaces it, caused by it.
     """
     try:
         lock = ExclusiveFileLock.acquire(path, create=False)
@@ -179,16 +184,26 @@ def held_staged(path: str, root: str) -> Iterator[str]:
         _sync_move(directories)
         try:
             yield target
-        finally:
-            try:
-                os.rename(target, path)
-            except OSError as exc:
-                # Unlocked below, so the next pass removes it; the holder uploads the archive again.
-                LOGGER.warning("restore_staged_return_failed error_type=%s", safe_error_type(exc))
-            else:
-                _sync_move(directories)
+        except Exception as exc:
+            if not _move_back(target, path, directories):
+                raise StagedLost() from exc
+            raise
+        else:
+            # A committed restore discards the upload, so a failed move back changes nothing for it.
+            _move_back(target, path, directories)
     finally:
         lock.release()
+
+
+def _move_back(target: str, path: str, directories: tuple[str, str]) -> bool:
+    try:
+        os.rename(target, path)
+    except OSError as exc:
+        # Unlocked by the caller, so the next prune pass removes it.
+        LOGGER.warning("restore_staged_return_failed error_type=%s", safe_error_type(exc))
+        return False
+    _sync_move(directories)
+    return True
 
 
 def _sync_move(directories: tuple[str, str]) -> None:

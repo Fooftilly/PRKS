@@ -52,6 +52,9 @@ function setRestoreBusy(busy: boolean): void {
   restoreSession.busy = busy
 }
 
+// Restore refusals after which the server no longer holds the staged upload.
+const LOST_UPLOAD = new Set<string>(['staged_lost', 'unknown_token'])
+
 // The download link is a plain GET that cannot be sent again, so a step-up must still hold when it
 // leaves. One at the click covers a backup that takes up to four minutes; a longer one asks again.
 const STEP_UP_AT_CLICK_SECONDS = 240
@@ -260,6 +263,8 @@ async function submitRestore(): Promise<void> {
   } catch (error) {
     const refused = stepUpFailure(error)
     const message = error instanceof Error ? error.message : ''
+    const reason = (error as { reason?: unknown } | null)?.reason
+    if (typeof reason === 'string' && LOST_UPLOAD.has(reason)) hideVerified()
     reportRestore(() => refused || message || t('settings.backup.restoreFailed'))
     setRestoreBusy(false)
   }

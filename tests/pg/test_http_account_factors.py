@@ -149,6 +149,38 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
             pass
         self.assertTrue(os.path.isfile(path))
 
+    def test_a_refused_restore_whose_upload_cannot_go_back_says_the_upload_is_lost(self) -> None:
+        token, path = self.staged_archive()
+        epoch = self.library_epoch()
+        restore_dir = backup_jobs.restore_dir(self._storage.root)
+        rename = os.rename
+
+        def no_way_back(src: str, dst: str) -> None:
+            if os.path.dirname(src) == restore_dir:
+                raise OSError(errno.ENOSPC, "full")
+            rename(src, dst)
+
+        held = backup_jobs.held_staged
+
+        @contextmanager
+        def expiring(archive: str, root: str) -> Iterator[str]:
+            with held(archive, root) as target:
+                self.expire_step_up()
+                yield target
+
+        with mock.patch.object(backup_jobs, "held_staged", expiring), \
+                mock.patch.object(backup_jobs.os, "rename", side_effect=no_way_back):
+            res = self.send("POST", "/api/backups/restore", {"token": token, "confirm": "RESTORE"})
+        self.assertEqual((res.status, res.body.get("reason")), (507, "staged_lost"), res.raw)
+        self.assertIn(("access.refused", "refused", "step_up_required"), self.events())
+        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.restore_runs")[0]["n"], 0)
+        self.assertEqual(self.library_epoch(), epoch)
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(backup_jobs.prune_restore_copies(self._storage.root), 1)
+        self.assertEqual(self.step_up().status, 200)
+        again = self.send("POST", "/api/backups/restore", {"token": token, "confirm": "RESTORE"})
+        self.assertEqual((again.status, again.body.get("reason")), (400, "unknown_token"), again.raw)
+
     def test_a_member_without_the_capability_is_refused_before_the_step_up(self) -> None:
         self.user("Editor", library=self.lib, role="editor")
         editor = self.session_cookie("Editor")

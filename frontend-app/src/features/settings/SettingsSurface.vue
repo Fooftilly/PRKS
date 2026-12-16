@@ -48,7 +48,8 @@ function focusAccountField(): void {
   if (control && panel && document.activeElement === panel && settingsActiveCategory.value === 'account') {
     if (control.tabIndex < 0) control.tabIndex = -1
     control.focus()
-    pendingControl = ''
+    // A control disabled until a read ends refuses focus; it says so again once it unlocks.
+    if (document.activeElement === control) pendingControl = ''
   }
 }
 

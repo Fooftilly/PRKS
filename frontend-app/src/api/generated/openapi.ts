@@ -11306,7 +11306,7 @@ export interface operations {
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             503: components["responses"]["UnavailableOrMaintenance"];
-            /** @description The staged archive could not be prepared for the restore; nothing changed. */
+            /** @description The staged archive could not be prepared for the restore, or could not be kept after a restore that did not run (staged_lost: the token is gone); nothing changed. */
             507: {
                 headers: {
                     [name: string]: unknown;

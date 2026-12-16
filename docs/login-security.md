@@ -214,7 +214,9 @@ A restore checks it once more when its run starts, under the Library row
 lock. The restore moves the staged upload in one rename, so it starts at
 once, and syncs both directories under the file lock; after a refusal the
 upload goes back the same way, and the same token restores
-after a new step-up. Settings then asks the browser for a passkey and
+after a new step-up. When the upload cannot go back, the restore answers
+507 `staged_lost` instead, still records the refusal, and Settings asks
+for the backup file again. Settings then asks the browser for a passkey and
 sends the same request again, with the same request key.
 
 Refusals and their events:

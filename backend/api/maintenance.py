@@ -142,6 +142,8 @@ def stage_upload(library: Any, ctx: Any, root: str, receive: Callable[[str], Non
 
 def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> tuple[int, dict[str, Any], Optional[int]]:
     """Restore a staged archive over the actor's Library: ``(status, body, new epoch or None)``."""
+    from backend.api.session import record_route_refusal
+    from backend.domain.identity.authorization import AccessRefused
     from backend.domain.maintenance import jobs as backup_jobs
     from backend.domain.maintenance import restore, staged
     from backend.domain.objects.jobs import root_storage
@@ -169,6 +171,12 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
     except backup_jobs.CopyFailed as exc:
         return 507, {"error": "The backup could not be prepared for the restore; nothing was changed.",
                      "reason": exc.reason}, None
+    except backup_jobs.StagedLost as exc:
+        if isinstance(exc.__cause__, AccessRefused):
+            # The refusal stays a security event although the lost upload decides the answer.
+            record_route_refusal(exc.__cause__, ctx)
+        return 507, {"error": "The uploaded backup could not be kept; nothing was changed. "
+                              "Choose the backup file again.", "reason": "staged_lost"}, None
     try:
         staged.discard(archive)
     except OSError as exc:
@@ -337,7 +345,8 @@ ROUTES = (
          400: error("No `confirm: RESTORE` (confirmation_required) or an unknown token (unknown_token).",
                     BackupRefusal),
          409: error("The restore failed and nothing changed (`reason`).", BackupRefusal),
-         507: error("The staged archive could not be prepared for the restore; nothing changed.", BackupRefusal)},
+         507: error("The staged archive could not be prepared for the restore, or could not be kept after a "
+                    "restore that did not run (staged_lost: the token is gone); nothing changed.", BackupRefusal)},
         request=body(RestoreRequest))),
     route("GET", "/api/backups/download", download, step_up=True, contract=Operation(
         "downloadBackup", "Download a published backup archive", _TAG,

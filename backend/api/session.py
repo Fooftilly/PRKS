@@ -1120,6 +1120,12 @@ def handle(auth: WebAuth, request: HttpRequest) -> Outcome:
     return _admit(auth, request)
 
 
+def record_route_refusal(exc: AccessRefused, ctx: Optional[RequestContext]) -> None:
+    """Record a route's refusal as admission records it, also when another failure decides the answer."""
+    if ctx is not None and ctx.session_id is not None:
+        _record_refusal(exc.refusal, ctx.user_id, ctx.library_id)
+
+
 def route_failure(exc: BaseException, ctx: Optional[RequestContext] = None) -> Optional[Reply]:
     """What an admitted route answers when a PostgreSQL call in it raised ``exc``.
 
@@ -1133,8 +1139,7 @@ def route_failure(exc: BaseException, ctx: Optional[RequestContext] = None) -> O
     ``None`` for anything else, which the server answers as a logged 500.
     """
     if isinstance(exc, AccessRefused):
-        if ctx is not None and ctx.session_id is not None:
-            _record_refusal(exc.refusal, ctx.user_id, ctx.library_id)
+        record_route_refusal(exc, ctx)
         return _refused(exc.refusal)
     if isinstance(exc, TransientDatabaseError) or (isinstance(exc, DatabaseError) and exc.http_status < 500):
         headers = (("Retry-After", str(exc.retry_after)),) if exc.retry_after else ()

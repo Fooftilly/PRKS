@@ -201,6 +201,39 @@ describe('Settings surface', () => {
     }
   })
 
+  it('focuses a passkey control found by search once the read on return unlocks it', async () => {
+    installMatchMedia(false)
+    const empty = { passkeys: [], recovery_codes_left: 0, recovery_codes_set: null, step_up_seconds_left: 0 }
+    const held: Array<(response: Response) => void> = []
+    let reads = 0
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).endsWith('/api/session')) return Response.json({ auth_mode: 'session' })
+      if (String(url).endsWith('/api/account/sessions')) return Response.json({ sessions: [] })
+      if (String(url).endsWith('/api/account/passkeys')) {
+        reads += 1
+        if (reads === 1) return Response.json(empty)
+        return new Promise<Response>((resolve) => { held.push(resolve) })
+      }
+      throw new Error('Unexpected request')
+    }))
+    mountSurface()
+    activateSettingsCategory('account')
+    await vi.waitFor(() => expect(document.getElementById('prks-passkey-new-name')).not.toBeNull())
+    activateSettingsCategory('general')
+    await nextTick()
+    const search = document.querySelector<HTMLInputElement>('.prks-settings-search input')!
+    search.value = 'new passkey'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    document.querySelector<HTMLButtonElement>('.prks-settings-results button')!.click()
+    await vi.waitFor(() => expect(held.length).toBeGreaterThan(0))
+    await nextTick()
+    expect(document.querySelector<HTMLInputElement>('#prks-passkey-new-name')!.disabled).toBe(true)
+    expect(document.activeElement?.id).toBe('prks-settings-panel-account')
+    for (const resolve of held.splice(0)) resolve(Response.json(empty))
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe('prks-passkey-new-name'))
+  })
+
   it('offers no passkey result when this instance has no sign-in', async () => {
     installMatchMedia(false)
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {

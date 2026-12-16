@@ -7,7 +7,7 @@ import { installLocaleReactivity } from '../../i18n/vue'
 import RestoreConfirmForm from './RestoreConfirmForm.vue'
 import SettingsBackup from './SettingsBackup.vue'
 import SettingsMaintenance from './SettingsMaintenance.vue'
-import { resetRestoreConfirm, restoreSession } from './restore-session'
+import { requestRestore, resetRestoreConfirm, restoreSession } from './restore-session'
 
 const original = window.prksI18n
 const mounted: VueWrapper[] = []
@@ -41,6 +41,7 @@ afterEach(() => {
   delete window.prksReindexPdfText
   delete window.prksStartBackupProgress
   delete window.prksGetPasskey
+  delete window.prksRestoreBackup
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   resetRestoreConfirm()
@@ -212,4 +213,25 @@ it.each([
   expect(click).not.toHaveBeenCalled()
   expect(wrapper.get('#prks-backup-download-status').text()).toBe(t('settings.backup.phase.cancelled'))
   expect(wrapper.get('#prks-backup-download-btn').attributes('disabled')).toBeUndefined()
+})
+
+it.each([
+  ['staged_lost', false],
+  ['unknown_token', false],
+  ['restore_failed', true],
+])('a restore refused with %s keeps the verified backup only while the server holds it', async (reason, kept) => {
+  window.prksStageBackup = async () => ({ token: 't1', summary: { works: 3 } })
+  window.prksRestoreBackup = async () => {
+    throw Object.assign(new Error('Refused.'), { reason })
+  }
+  const wrapper = mountPanel(SettingsBackup)
+  const input = wrapper.get('#prks-backup-file-input').element
+  Object.defineProperty(input, 'files', { value: [new File(['x'], 'b.zip')] })
+  await wrapper.get('#prks-backup-verify-btn').trigger('click')
+  await flushPromises()
+  restoreSession.confirmText = 'RESTORE'
+  await requestRestore()
+  await flushPromises()
+  expect(wrapper.get('#prks-backup-verified-panel').classes('hidden')).toBe(!kept)
+  expect(restoreSession.confirmStatus()).toBe('Refused.')
 })

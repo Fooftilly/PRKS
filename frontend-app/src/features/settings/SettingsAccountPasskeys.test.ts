@@ -711,6 +711,52 @@ describe('SettingsAccountPasskeys', () => {
     expect(wrapper.get('#prks-passkey-add').attributes('disabled')).toBeUndefined()
   })
 
+  it('names no other tab when this tab\'s own second replacement loses its answer', async () => {
+    let set = SET
+    let made = 0
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/api/account/recovery-codes') && init?.method === 'POST') {
+        made += 1
+        set = made === 1 ? NEW_SET : '9e8d7c6b-5a49-4382-a716-151413121110'
+        if (made === 2) throw new TypeError('Failed to fetch')
+        return new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET }), { status: 200 })
+      }
+      return new Response(JSON.stringify({ passkeys: [KEY_A], recovery_codes_left: 10, recovery_codes_set: set,
+        step_up_seconds_left: 300 }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-recovery-codes-new').trigger('click')
+    await wrapper.get('#prks-recovery-codes-confirm').trigger('click')
+    await flushPromises()
+    await wrapper.get('#prks-recovery-codes-saved').trigger('click')
+    await flushPromises()
+    await wrapper.get('#prks-recovery-codes-new').trigger('click')
+    await wrapper.get('#prks-recovery-codes-confirm').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('#prks-recovery-codes-replaced').exists()).toBe(false)
+    expect(wrapper.text()).toContain('PRKS did not confirm')
+  })
+
+  it('moves focus to Try again when the codes are saved while the list cannot be read', async () => {
+    let made = false
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/api/account/recovery-codes') && init?.method === 'POST') {
+        made = true
+        return new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET }), { status: 200 })
+      }
+      if (made) return new Response('<html>down</html>', { status: 502 })
+      return new Response(JSON.stringify({ passkeys: [KEY_A], recovery_codes_left: 10, recovery_codes_set: SET,
+        step_up_seconds_left: 300 }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-recovery-codes-new').trigger('click')
+    await wrapper.get('#prks-recovery-codes-confirm').trigger('click')
+    await flushPromises()
+    await wrapper.get('#prks-recovery-codes-saved').trigger('click')
+    await flushPromises()
+    expect(document.activeElement?.id).toBe('prks-account-passkeys-retry')
+  })
+
   it('names sign-in, not a password change, when the session ended', async () => {
     server({
       'GET /api/account/passkeys': list([KEY_A, KEY_B], 10, 300),
