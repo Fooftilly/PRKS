@@ -8444,6 +8444,13 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     scroll-padding-block: var(--space-sm);
 }
 
+/* Keep focus from triggering automatic iOS zoom while allowing pinch zoom. */
+@media (any-pointer: coarse) {
+    .modal--fit-viewport .modal-body input {
+        font-size: max(16px, var(--text-md));
+    }
+}
+
 .modal--fit-viewport .form-pane.prks-workspaces {
     overflow: visible;
     max-height: none;
