@@ -278,7 +278,7 @@ watch(() => props.draft.doc_type, () => {
       </div>
     </section>
 
-    <section ref="statusSection" class="work-meta-editor__section" data-prks-role="work-status-editor" tabindex="-1" :aria-label="t('work.meta.status')">
+    <section ref="statusSection" class="work-meta-editor__section" data-prks-role="work-status-editor" tabindex="-1">
       <h4>{{ t('work.meta.progress') }}</h4>
       <div class="prks-work-upload-status-field">
         <label for="meta-status">{{ t('work.meta.status') }}</label>

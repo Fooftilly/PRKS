@@ -117,7 +117,7 @@ function publisherHref(value: string): string {
     <div class="card-heading-row card-heading-row--wrap">
       <span class="meta-row">{{ t('work.panel.status') }}</span>
       <button
-        type="button" class="work-status-shortcut"
+        type="button" class="prks-btn prks-btn--ghost prks-btn--sm work-status-shortcut"
         data-prks-action="work-details-mode" data-prks-action-arg="metadata" data-work-focus="status"
         :title="t('work.panel.editStatus')"
       >

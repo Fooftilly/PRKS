@@ -10458,17 +10458,7 @@ textarea[data-prks-autosize="1"] {
 }
 
 .work-status-shortcut {
-    display: inline-flex;
-    align-items: center;
-    border: 0;
-    padding: 0;
-    background: transparent;
-    min-height: var(--control-height-md);
-    cursor: pointer;
-}
-
-.work-status-shortcut:hover .status-badge {
-    text-decoration: underline;
+    padding-inline: var(--space-xs);
 }
 
 @media (max-width: 900px), (any-pointer: coarse) {
