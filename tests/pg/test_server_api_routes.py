@@ -16,6 +16,7 @@ from typing import Any, Optional
 from unittest import mock
 from urllib.parse import parse_qsl, quote, urlsplit
 
+from backend.runtime.security_events import Event, Outcome
 from backend.api import annotations as annotations_api
 from backend.domain.objects import malware_scan
 from tests.pg.server_api_fixtures import ServerApiTestCase
@@ -37,9 +38,13 @@ class RouteTests(ServerApiTestCase):
         for res, status, code in cases:
             with self.subTest(code=code):
                 self.assertEqual(self.refused(res, status).get("code"), code)
-        with mock.patch.object(annotations_api, "MAX_PDF_BYTES", 10):
+        with mock.patch.object(annotations_api, "MAX_PDF_BYTES", 10), \
+                mock.patch("backend.web.upload_body.security_events.record") as record:
             self.assertEqual(self.refused(self.send("POST", path, b"%PDF-" + b"x" * 20), 413).get("code"),
                              "PDF_UPLOAD_TOO_LARGE")
+        record.assert_called_once_with(Event.REQUEST_REFUSED, Outcome.REFUSED, reason="request_too_large",
+                                       actor=mock.ANY, library=mock.ANY)
+        self.assertIsNotNone(record.call_args.kwargs["actor"])
 
     def test_a_pdf_the_malware_scan_refuses_leaves_the_work_as_it_was(self) -> None:
         work_id = self.create_pdf_work("scanned", "scanned", "scanned.pdf")["id"]

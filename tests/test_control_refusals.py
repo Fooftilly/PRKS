@@ -48,29 +48,39 @@ def _self_signed(directory: str) -> tuple[str, str]:
 
 
 class _UntrustedServer:
-    """A TLS listener whose certificate no system CA signed."""
+    """A TLS listener for one handshake, with a certificate no system CA signed."""
 
     def __init__(self, test: unittest.TestCase) -> None:
-        directory = tempfile.mkdtemp()
-        cert_file, key_file = _self_signed(directory)
+        directory = tempfile.TemporaryDirectory()
+        test.addCleanup(directory.cleanup)
+        cert_file, key_file = _self_signed(directory.name)
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.context.load_cert_chain(cert_file, key_file)
         self.sock = socket.create_server(("127.0.0.1", 0))
+        self.sock.settimeout(0.1)
         self.port = self.sock.getsockname()[1]
+        self.stop = threading.Event()
+        thread = threading.Thread(target=self.serve, daemon=True)
+        thread.start()
         test.addCleanup(self.sock.close)
-        threading.Thread(target=self.serve, daemon=True).start()
+        test.addCleanup(thread.join, 10)
+        test.addCleanup(self.stop.set)
 
     def serve(self) -> None:
-        while True:
+        while not self.stop.is_set():
             try:
                 conn, _ = self.sock.accept()
+            except TimeoutError:
+                continue
             except OSError:
                 return
+            conn.settimeout(10)
             try:
                 with self.context.wrap_socket(conn, server_side=True):
                     pass
             except (OSError, ssl.SSLError):
                 pass
+            return
 
 
 class ControlRefusalTests(unittest.TestCase):

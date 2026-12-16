@@ -710,9 +710,13 @@ def _attach(root: str, settings: Mapping[str, str], *, replaces: object = _ANY_P
     else:
         attached = conflict is None
     with _LOCK:
-        if attempt != _STATE.attempt:
-            handler.close()
-            return False
+        superseded = attempt != _STATE.attempt
+    if superseded:
+        handler.close()
+        if handler.replaced_policy:
+            record(Event.CONFIG_CHANGE, Outcome.SUCCESS, reason="security_log_policy")
+        return False
+    with _LOCK:
         if attached:
             _STATE.file = handler
             _STATE.file_path = path
@@ -731,7 +735,8 @@ def _attach(root: str, settings: Mapping[str, str], *, replaces: object = _ANY_P
         _policy_conflict(conflict)
     elif not attached:
         _write_failed()
-    elif handler.replaced_policy:
+    # The policy is stored before the file opens: a failed open still changed it.
+    if handler.replaced_policy:
         record(Event.CONFIG_CHANGE, Outcome.SUCCESS, reason="security_log_policy")
     return attached
 
@@ -871,6 +876,8 @@ class _Repeats:
         self._windows: dict[_Key, _Window] = {}
         self._flusher: Optional[threading.Thread] = None
         self._closed = False
+        # A batch is taken and written under this lock, so the exit flush cannot pass one in flight.
+        self._writing = threading.Lock()
 
     def admit(self, key: _Key, now: datetime) -> tuple[bool, list[_Due]]:
         """Whether to write this event now, and the repeat lines that are due first."""
@@ -895,6 +902,15 @@ class _Repeats:
     def take(self, *, everything: bool = False) -> list[_Due]:
         with self._lock:
             return self._due(float("inf") if everything else _monotonic())
+
+    def flush(self, *, everything: bool = False, wait: float = -1) -> None:
+        """Write the ended windows (all with ``everything``); waits at most ``wait`` seconds for a batch in flight."""
+        held = self._writing.acquire(timeout=wait)
+        try:
+            _write_repeats(self.take(everything=everything))
+        finally:
+            if held:
+                self._writing.release()
 
     def close(self) -> list[_Due]:
         with self._lock:
@@ -934,7 +950,7 @@ class _Repeats:
             if wait > 0:
                 time.sleep(min(wait, 1.0))
                 continue
-            _write_repeats(self.take())
+            self.flush()
 
 
 REPEAT_WINDOW_SECONDS = 60.0
@@ -958,9 +974,12 @@ def _write_repeats(due: list[_Due]) -> None:
     handler.handle(record)
 
 
+_EXIT_WAIT_SECONDS = 2 * _LOCK_WAIT_SECONDS
+
+
 def flush_repeats() -> None:
     """Write every pending repeat line now (process exit)."""
-    _write_repeats(_REPEATS.take(everything=True))
+    _REPEATS.flush(everything=True, wait=_EXIT_WAIT_SECONDS)
 
 
 class _RepeatFilter(logging.Filter):

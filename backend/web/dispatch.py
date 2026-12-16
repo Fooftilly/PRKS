@@ -506,11 +506,11 @@ def internal_error(request: Request, exc: Optional[BaseException] = None) -> Res
                 # the client re-reads it from /api/session.
                 request.library_epoch = None
             return _session_reply(request, reply)
-    if exc is not None and _privilege_refused(exc):
+    if exc is not None:
+        from backend.domain.identity.authorization import record_privilege_refusal
+
         ctx = request.context
-        security_events.record(security_events.Event.CONTROL_REFUSED, security_events.Outcome.REFUSED,
-                               reason="database_privilege", actor=None if ctx is None else ctx.user_id,
-                               library=None if ctx is None else ctx.library_id)
+        record_privilege_refusal(exc, None if ctx is None else ctx.user_id, None if ctx is None else ctx.library_id)
     fields = request.log_fields()
     if exc is not None:
         LOGGER.error(
@@ -522,17 +522,6 @@ def internal_error(request: Request, exc: Optional[BaseException] = None) -> Res
         LOGGER.error("internal_error method=%s route=%s request_id=%s",
                      fields["method"], fields["route"], fields["request_id"])
     return json_response(request, 500, {"error": "internal_error", "request_id": request.request_id})
-
-
-def _privilege_refused(exc: BaseException) -> bool:
-    from backend.db.errors import INSUFFICIENT_PRIVILEGE
-
-    seen: Optional[BaseException] = exc
-    while seen is not None:
-        if getattr(seen, "sqlstate", None) == INSUFFICIENT_PRIVILEGE:
-            return True
-        seen = seen.__cause__
-    return False
 
 
 def not_ported(request: Request, message: str) -> Response:

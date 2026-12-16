@@ -21,6 +21,7 @@ from typing import Any, Optional
 from unittest import mock
 from urllib.parse import quote
 
+from backend.runtime.security_events import Event, Outcome
 from backend.api import processing as processing_api
 from backend.domain.objects import lifecycle, malware_scan
 from backend.web import upload_body
@@ -166,9 +167,13 @@ class UploadTests(ProcessingHttpTestCase):
             with self.subTest(code=code):
                 self.refused(res, status, code)
                 self.assert_closes(res)
-        with mock.patch.object(processing_api, "MAX_PDF_BYTES", 10):
+        with mock.patch.object(processing_api, "MAX_PDF_BYTES", 10), \
+                mock.patch("backend.web.upload_body.security_events.record") as record:
             res = self.raw_upload(data, send_body=False)
         self.refused(res, 413, "PROCESSING_UPLOAD_TOO_LARGE")
+        record.assert_called_once_with(Event.REQUEST_REFUSED, Outcome.REFUSED, reason="request_too_large",
+                                       actor=mock.ANY, library=mock.ANY)
+        self.assertIsNotNone(record.call_args.kwargs["actor"])
         self.assert_closes(res)
         self.assertEqual(self.ok(self.get("/api/processing-items"))["items"], [])
 
