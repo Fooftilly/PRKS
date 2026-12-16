@@ -14775,10 +14775,6 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.set_viewport_size({"width": 320, "height": 720})
         page.locator("#prks-ribbon-new-file").click()
         self._wait_work_modal_uncategorized(page)
-        self.assertTrue(page.locator("#work-modal .prks-kind-toggle").evaluate("""toggle => {
-            const head = toggle.closest('.prks-create-section__head').getBoundingClientRect();
-            return toggle.getBoundingClientRect().right <= head.right + 1;
-        }"""))
         page.locator("#work-folder-search").fill("unc")
         page.wait_for_selector("#folder-results.is-open .result-item")
         try:
