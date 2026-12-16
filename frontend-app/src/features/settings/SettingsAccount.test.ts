@@ -121,4 +121,34 @@ describe('SettingsAccount', () => {
     expect(wrapper.find('form').exists()).toBe(false)
     expect(sentBodies(fetchMock)).toEqual([])
   })
+
+  it.each([
+    ['answers', () => new Response(JSON.stringify({ removed: true }), { status: 200 })],
+    ['loses its answer', () => { throw new TypeError('Failed to fetch') }],
+  ])('reads the sessions again after a passkey removal that %s', async (_case, reply) => {
+    const time = '2026-12-01T10:00:00+00:00'
+    const row = (id: string, current: boolean) => ({ id, created_at: time, last_used_at: time, expires_at: time, current })
+    let removed = false
+    const key = (id: string, name: string) => ({ id, name, created_at: time, last_used_at: null })
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const path = new URL(String(url), location.origin).pathname
+      if (init?.method === 'DELETE') {
+        removed = true
+        return reply()
+      }
+      const body = path === '/api/session' ? SESSION
+        : path === '/api/account/sessions'
+          // Another device signed in while Account stayed open.
+          ? { sessions: removed ? [row('aaaa', true), row('bbbb', false)] : [row('aaaa', true)] }
+          : { passkeys: [key('k1', 'Laptop'), key('k2', 'Phone')], recovery_codes_left: 10,
+              recovery_codes_set: 'set', step_up_seconds_left: 300 }
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const wrapper = await mountPanel()
+    expect(wrapper.find('#prks-account-sessions-form').exists()).toBe(false)
+    await wrapper.get('[aria-label="Remove Laptop"]').trigger('click')
+    await wrapper.get('#prks-passkey-remove-confirm-k1').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('#prks-account-sessions-form').exists()).toBe(true)
+  })
 })
