@@ -9087,6 +9087,68 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     width: 100%;
 }
 
+#work-modal .prks-file-picker .tag-add-shell__field {
+    padding-inline: var(--space-sm);
+    min-height: 44px;
+}
+#work-modal .prks-file-picker .tag-add-shell__input {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    font-size: max(1rem, 16px);
+}
+#work-modal .prks-file-picker input:placeholder-shown + .prks-file-picker__clear {
+    display: none;
+}
+#work-modal .prks-file-picker__clear:has(svg) {
+    width: 44px;
+    min-height: 44px;
+    margin-inline-end: calc(-1 * var(--space-sm));
+}
+#work-modal .prks-file-picker .result-item:has(.prks-file-option) {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: var(--space-sm);
+}
+.prks-file-option {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    line-height: 1.4;
+}
+.prks-file-option > :first-child,
+.prks-file-option__enter {
+    flex: none;
+}
+.prks-file-option__enter {
+    margin-inline-start: auto;
+    color: var(--text-secondary);
+}
+.prks-file-picker .combobox-results:has(.result-item--active) .prks-file-option__enter {
+    display: none;
+}
+.prks-file-option__detail {
+    display: block;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-normal);
+    color: var(--text-secondary);
+}
+#work-modal #upload-tags-list .work-tag-remove {
+    min-width: 32px;
+    min-height: 32px;
+}
+@media (any-pointer: coarse), (max-width: 640px) {
+    #work-modal #upload-tags-list .work-tag-remove {
+        min-width: 44px;
+        min-height: 44px;
+    }
+}
+
 .prks-upload-person-stack__search > .prks-combobox-with-action {
     flex: 1;
     min-width: 0;
