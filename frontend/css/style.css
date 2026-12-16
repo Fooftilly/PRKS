@@ -11516,6 +11516,32 @@ textarea[data-prks-autosize="1"] {
     white-space: normal;
     line-height: var(--line-compact);
 }
+#prks-folder-library-results.is-open {
+    max-height: clamp(144px, 40dvh, 312px);
+}
+#prks-folder-library-results .folder-choice {
+    cursor: default;
+    padding-block: var(--space-xs);
+}
+#prks-folder-library-results .folder-choice:hover {
+    background: inherit;
+    color: inherit;
+}
+#prks-folder-library-results .prks-btn {
+    min-height: 44px;
+    min-width: 44px;
+    max-width: 42%;
+    padding-inline: var(--space-sm);
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+#prks-folder-library-results .folder-choice > .prks-icon {
+    width: 44px;
+    color: var(--text-secondary);
+}
+#prks-folder-library-status {
+    overflow-wrap: anywhere;
+}
 .folder-choice > .prks-icon { flex: none; }
 .folder-choice__label {
     display: grid;

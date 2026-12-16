@@ -1387,6 +1387,27 @@ class FolderPanelFilingTests(_BrowserE2E):
         self.assertTrue(page.locator("#prks-folder-parent-save-btn").is_disabled())
         self.assertTrue(search.evaluate("el => el === document.activeElement"))
 
+    def test_folder_library_shows_current_file_matches_only(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.locator("#prks-folder-library-edit-btn").click()
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        search.fill("E2E")
+        current = results.locator(".folder-choice", has_text=WORK_A_TITLE)
+        current.get_by_text("In this folder", exact=False).first.wait_for()
+        self.assertEqual(current.locator("button").count(), 0)
+        add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
+        add.wait_for()
+        search.press("ArrowDown")
+        self.assertTrue(add.evaluate("el => el === document.activeElement"))
+        search.fill("Research")
+        self.assertEqual(add.count(), 0)
+        current.wait_for()
+        page.locator("#prks-folder-library-search + .folder-picker__clear").click()
+        self.assertTrue(search.evaluate("el => el === document.activeElement && !el.value"))
+        self.assertEqual(results.locator(".folder-choice").count(), 0)
+
 
 class WorkDetailsPolishTests(_BrowserE2E):
     @staticmethod
