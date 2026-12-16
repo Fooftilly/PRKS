@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import tempfile
 import unittest
@@ -154,3 +155,62 @@ class RestoreLookupEventTests(unittest.TestCase):
                          [(Event.BACKUP_RESTORE, Outcome.FAILURE, "staged_lost")])
         event.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege",
                                       actor="U-1", library="LIB-1")
+
+
+def _stat_refused(path: str) -> Any:
+    """``os.stat`` that raises PermissionError for ``path`` only."""
+    real = os.stat
+
+    def stat(target: Any, *args: Any, **kwargs: Any) -> Any:
+        if os.fspath(target) == path:
+            raise PermissionError("denied")
+        return real(target, *args, **kwargs)
+
+    return mock.patch("os.stat", stat)
+
+
+class StatFailureTests(unittest.TestCase):
+    """A stat error after the token matched is a storage failure, not an unknown token."""
+
+    def setUp(self) -> None:
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = work.name
+        self.token = "0" * 32
+
+    def test_a_restore_whose_staged_file_cannot_be_checked_is_a_failure(self) -> None:
+        from backend.domain.maintenance import jobs as backup_jobs
+        from backend.domain.maintenance import staged
+        from backend.domain.objects import jobs as object_jobs
+
+        ctx = SimpleNamespace(user_id="U-1", library_id="LIB-1")
+        path = os.path.join(staged.staged_dir(self.root), staged._staged_name(self.token, "U-1"))
+        open(path, "wb").close()
+        body = {"token": self.token, "confirm": maintenance.CONFIRM}
+        for refused in (False, True):
+            with self.subTest(refused=refused), \
+                    mock.patch.object(maintenance, "_record") as record, \
+                    mock.patch.object(backup_jobs, "authorize_admin"), \
+                    mock.patch.object(object_jobs, "root_storage", return_value=None), \
+                    (_stat_refused(path) if refused else contextlib.nullcontext()):
+                if refused:
+                    with self.assertRaises(PermissionError):
+                        maintenance.restore_staged(SimpleNamespace(database=None), ctx, self.root, body)
+                else:
+                    maintenance.restore_staged(SimpleNamespace(database=None), ctx, self.root, body)
+                self.assertEqual([call.args[3] for call in record.call_args_list],
+                                 ["file_unavailable"] if refused else ["sqlite_catalogue"])
+
+    def test_a_published_archive_that_cannot_be_checked_raises_and_a_missing_one_is_none(self) -> None:
+        import uuid
+
+        from backend.domain.maintenance import jobs as backup_jobs
+
+        run_id = uuid.UUID(self.token)
+        path = os.path.join(backup_jobs.archive_dir(self.root), f"{run_id}{backup_jobs.BACKUP_EXTENSION}")
+        with mock.patch.object(backup_jobs, "library_query", return_value={"state": "published"}):
+            self.assertIsNone(backup_jobs.published_archive(None, None, self.root, run_id))  # type: ignore[arg-type]
+            open(path, "wb").close()
+            self.assertEqual(backup_jobs.published_archive(None, None, self.root, run_id), path)  # type: ignore[arg-type]
+            with _stat_refused(path), self.assertRaises(PermissionError):
+                backup_jobs.published_archive(None, None, self.root, run_id)  # type: ignore[arg-type]

@@ -51,7 +51,7 @@ from backend.db.errors import DatabaseError, failure_reason, map_database_error
 from backend.domain.identity.authorization import Capability, record_privilege_refusal
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
-from backend.domain.maintenance import backup, restore
+from backend.domain.maintenance import backup, restore, staged
 from backend.domain.maintenance.connection import maintenance_connection
 from backend.domain.maintenance.format import BACKUP_EXTENSION
 from backend.runtime import security_events
@@ -284,7 +284,7 @@ def published_archive(db: Database, ctx: RequestContext, root: str, run_id: uuid
     if row is None or row["state"] != "published":
         return None
     path = os.path.join(archive_dir(root), f"{run_id}{BACKUP_EXTENSION}")
-    return path if os.path.isfile(path) else None
+    return path if staged.regular_file(path) else None
 
 
 def prune_archives(conninfo: str, directory: str) -> int:

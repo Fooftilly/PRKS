@@ -14,6 +14,7 @@ import contextlib
 import hashlib
 import os
 import re
+import stat
 import time
 import uuid
 from collections.abc import Callable
@@ -52,6 +53,14 @@ def staged_path(root: str, token: str, user_id: str) -> str:
     return os.path.join(staged_dir(root), _staged_name(token, user_id))
 
 
+def regular_file(path: str) -> bool:
+    """Whether ``path`` is a regular file; False when it is missing. Other stat errors raise."""
+    try:
+        return stat.S_ISREG(os.stat(path).st_mode)
+    except FileNotFoundError:
+        return False
+
+
 def find_staged(root: str, token: str, user_id: str) -> Optional[str]:
     """The archive ``user_id`` staged under ``token``, or None.
 
@@ -65,7 +74,7 @@ def find_staged(root: str, token: str, user_id: str) -> Optional[str]:
     for name in os.listdir(directory):
         if name == expected:
             path = os.path.join(directory, name)
-            return path if os.path.isfile(path) else None
+            return path if regular_file(path) else None
     return None
 
 
