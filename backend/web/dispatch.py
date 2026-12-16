@@ -48,7 +48,7 @@ from backend.web.hosts import is_trusted_request_host, json_content_type_allowed
 from backend.web.http import Request, Response, error_response, json_response, reply_response
 from backend.web.routing import REQUEST_KEY_HEADER, Body, Match, Outcome
 from backend.web.static import serve_frontend
-from backend.web.upload_body import TimedBody
+from backend.web.upload_body import TimedBody, body_refused
 
 if TYPE_CHECKING:
     from backend.domain.request_outcomes import RequestKey
@@ -184,6 +184,7 @@ def read_json_body(request: Request) -> tuple[Any, bool]:
     if len(types) != 1 or not json_content_type_allowed(types[0]):
         LOGGER.info("request_rejected reason=unsupported_media_type request_id=%s",
                     safe_log_id(request.request_id))
+        body_refused(request, "unsupported_media_type")
         raise BodyRefused(_bare_json(415, {"error": "unsupported_media_type"}))
     raw_length = request.headers.get("Content-Length")
     if raw_length is None:
@@ -191,10 +192,12 @@ def read_json_body(request: Request) -> tuple[Any, bool]:
     try:
         content_length = int(raw_length)
     except (TypeError, ValueError):
-        _invalid_request("invalid Content-Length")
+        content_length = -1
     if content_length < 0:
+        body_refused(request, "invalid_content_length")
         _invalid_request("invalid Content-Length")
     if content_length > MAX_JSON_BODY_BYTES:
+        body_refused(request, "request_too_large")
         raise BodyRefused(_bare_json(413, {"error": "request_too_large"}))
     try:
         timed = TimedBody(request.body, content_length)
@@ -211,6 +214,7 @@ def read_json_body(request: Request) -> tuple[Any, bool]:
     try:
         return decode_json(payload), False
     except ValueError:
+        body_refused(request, "invalid_json")
         _invalid_request("invalid_json")
 
 
@@ -257,6 +261,12 @@ def _rejected(request: Request, status: int, error: str, reason: str) -> Respons
     return json_response(request, status, {"error": error})
 
 
+def _refused(request: Request, status: int, error: str, reason: str) -> Response:
+    """A request a control refused before any route: also a security event."""
+    security_events.record(security_events.Event.REQUEST_REFUSED, security_events.Outcome.REFUSED, reason=reason)
+    return _rejected(request, status, error, reason)
+
+
 def _url_holds_nul(target: str) -> bool:
     """NUL in the request target, raw or after the one percent-decode routes apply.
 
@@ -269,14 +279,14 @@ def _url_holds_nul(target: str) -> bool:
 def _check_host(request: Request) -> Optional[Response]:
     hosts = request.headers.get_all("Host")
     if len(hosts) != 1:
-        return _rejected(request, 400, "invalid_host", "invalid_host")
+        return _refused(request, 400, "invalid_host", "invalid_host")
     parsed = parse_request_host(hosts[0])
     if parsed is None:
-        return _rejected(request, 400, "invalid_host", "invalid_host")
+        return _refused(request, 400, "invalid_host", "invalid_host")
     hostname, _port = parsed
     app = request.app
     if not is_trusted_request_host(hostname, bind_host=app.bind_host, extra_hosts=app.trusted_hosts):
-        return _rejected(request, 421, "untrusted_host", "untrusted_host")
+        return _refused(request, 421, "untrusted_host", "untrusted_host")
     request.host = parsed
     return None
 
@@ -289,7 +299,7 @@ def dispatch(request: Request) -> Response:
         # Before any route or static file: no identifier or query PRKS
         # stores can hold NUL, psycopg refuses to bind one and os.path
         # refuses it for a static file.
-        answer = _rejected(request, 400, "invalid_request", "url_nul")
+        answer = _refused(request, 400, "invalid_request", "url_nul")
         answer.close = True
         return answer
     refused = _check_host(request)
@@ -496,6 +506,11 @@ def internal_error(request: Request, exc: Optional[BaseException] = None) -> Res
                 # the client re-reads it from /api/session.
                 request.library_epoch = None
             return _session_reply(request, reply)
+    if exc is not None and _privilege_refused(exc):
+        ctx = request.context
+        security_events.record(security_events.Event.CONTROL_REFUSED, security_events.Outcome.REFUSED,
+                               reason="database_privilege", actor=None if ctx is None else ctx.user_id,
+                               library=None if ctx is None else ctx.library_id)
     fields = request.log_fields()
     if exc is not None:
         LOGGER.error(
@@ -507,6 +522,17 @@ def internal_error(request: Request, exc: Optional[BaseException] = None) -> Res
         LOGGER.error("internal_error method=%s route=%s request_id=%s",
                      fields["method"], fields["route"], fields["request_id"])
     return json_response(request, 500, {"error": "internal_error", "request_id": request.request_id})
+
+
+def _privilege_refused(exc: BaseException) -> bool:
+    from backend.db.errors import INSUFFICIENT_PRIVILEGE
+
+    seen: Optional[BaseException] = exc
+    while seen is not None:
+        if getattr(seen, "sqlstate", None) == INSUFFICIENT_PRIVILEGE:
+            return True
+        seen = seen.__cause__
+    return False
 
 
 def not_ported(request: Request, message: str) -> Response:

@@ -47,13 +47,15 @@ import psycopg
 
 from backend.db.database import Database
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
-from backend.db.errors import map_database_error
+from backend.db.errors import DatabaseError, map_database_error
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.maintenance import backup, restore
 from backend.domain.maintenance.connection import maintenance_connection
 from backend.domain.maintenance.format import BACKUP_EXTENSION
+from backend.runtime import security_events
+from backend.runtime.security_events import Event, Outcome
 from backend.version import PRKS_VERSION
 from backend.jobs import queue
 from backend.jobs.handlers import HandlerRegistry
@@ -341,9 +343,21 @@ class BackupMaintenance:
             raise ValueError("backup.create acts for the account that asked for it")
         hooks = {phase: beat for phase in (backup.PHASE_LOCKED, backup.PHASE_SNAPSHOT,
                                            backup.PHASE_OBJECTS, backup.PHASE_VERIFY)}
-        result = backup.write_backup(run.db.config.conninfo, self.storage, library_id, archive_dir(self.root),
-                                     prks_version=PRKS_VERSION, originator=originator, hooks=hooks)
-        run.heartbeat({"backup_run": str(result.run_id), "archive_bytes": result.size})
+        try:
+            result = backup.write_backup(run.db.config.conninfo, self.storage, library_id, archive_dir(self.root),
+                                         prks_version=PRKS_VERSION, originator=originator, hooks=hooks)
+            run.heartbeat({"backup_run": str(result.run_id), "archive_bytes": result.size})
+        except backup.BackupFailed as exc:
+            outcome = Outcome.REFUSED if exc.reason == "originator_refused" else Outcome.FAILURE
+            security_events.record(Event.BACKUP_CREATE, outcome, reason=exc.reason, actor=originator,
+                                   library=library_id)
+            raise
+        except Exception as exc:
+            reason = "unavailable" if isinstance(exc, (DatabaseError, psycopg.Error)) else "internal_error"
+            security_events.record(Event.BACKUP_CREATE, Outcome.FAILURE, reason=reason, actor=originator,
+                                   library=library_id)
+            raise
+        security_events.record(Event.BACKUP_CREATE, Outcome.SUCCESS, actor=originator, library=library_id)
 
     def tick(self, db: Database) -> None:
         """The idle task: one recovery pass at most once per interval."""

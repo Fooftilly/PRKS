@@ -45,9 +45,12 @@ from backend.api_contract.maintenance import (
 )
 from backend.api_contract.operation import BINARY, EPOCH_SCHEMA, NO_STORE, Header, Operation, Param, body, error, ok
 from backend.domain.maintenance.upload import RestoreError, backup_max_upload_bytes, stream_upload_to_file
+from backend.runtime import security_events
 from backend.runtime.log_safety import safe_error_type, safe_log_id
+from backend.runtime.security_events import Event, Outcome as EventOutcome
 from backend.web.hosts import octet_stream_content_type_allowed
 from backend.web.http import Request, Response, Write, json_response
+from backend.web.upload_body import body_refused
 from backend.web.routing import Body, Outcome, route
 
 LOGGER = logging.getLogger("prks.api.maintenance")
@@ -55,6 +58,19 @@ LOGGER = logging.getLogger("prks.api.maintenance")
 # How often progress polls the backup job.
 POLL_SECONDS = 0.25
 CONFIRM = "RESTORE"
+
+
+def _record(event: Event, outcome: EventOutcome, ctx: Any, reason: Optional[str] = None) -> None:
+    security_events.record(event, outcome, reason=reason, actor=ctx.user_id, library=ctx.library_id)
+
+
+def _failure_reason(exc: BaseException) -> str:
+    from backend.db.errors import DatabaseError
+    from backend.web.upload_body import UploadTimedOut
+
+    if isinstance(exc, UploadTimedOut):
+        return "upload_timeout"
+    return "unavailable" if isinstance(exc, DatabaseError) else "internal_error"
 
 
 # -- backup -----------------------------------------------------------------------------
@@ -136,7 +152,15 @@ def stage_upload(library: Any, ctx: Any, root: str, receive: Callable[[str], Non
         result = staged.stage_archive(library.database.config.conninfo, root, ctx.user_id,
                                       backup_jobs.restore_dir(root), receive)
     except ArchiveRefused as exc:
+        _record(Event.BACKUP_UPLOAD, EventOutcome.REFUSED, ctx, exc.reason)
         raise StageRefused(400, exc.reason, exc.message) from None
+    except RestoreError as exc:
+        _record(Event.BACKUP_UPLOAD, EventOutcome.FAILURE, ctx, exc.reason)
+        raise
+    except Exception as exc:
+        _record(Event.BACKUP_UPLOAD, EventOutcome.FAILURE, ctx, _failure_reason(exc))
+        raise
+    _record(Event.BACKUP_UPLOAD, EventOutcome.SUCCESS, ctx)
     return {"token": result.token, "verified": True, "summary": result.summary, "warnings": []}
 
 
@@ -151,12 +175,15 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
     backup_jobs.authorize_admin(library.database, ctx)
     token = data.get("token")
     if data.get("confirm") != CONFIRM:
+        _record(Event.BACKUP_RESTORE, EventOutcome.REFUSED, ctx, "confirmation_required")
         return 400, {"error": "Type RESTORE to confirm.", "reason": "confirmation_required"}, None
     archive = staged.find_staged(root, token.strip(), ctx.user_id) if isinstance(token, str) else None
     if archive is None:
+        _record(Event.BACKUP_RESTORE, EventOutcome.REFUSED, ctx, "unknown_token")
         return 400, {"error": "Backup is not available.", "reason": "unknown_token"}, None
     storage = root_storage(root)
     if storage is None:
+        _record(Event.BACKUP_RESTORE, EventOutcome.REFUSED, ctx, "sqlite_catalogue")
         return 409, {"error": "This data root still holds a SQLite catalogue.", "reason": "sqlite_catalogue"}, None
     try:
         with backup_jobs.held_staged(archive, root) as private:
@@ -166,17 +193,25 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
                                              expected_epoch=ctx.epoch,
                                              step_up_session=ctx.session_id if ctx.step_up else None)
     except restore.RestoreFailed as exc:
+        _record(Event.BACKUP_RESTORE, EventOutcome.FAILURE, ctx, exc.reason)
         return 409, {"error": f"Restore failed. Current PRKS data was not changed. {exc.message}",
                      "reason": exc.reason}, None
     except backup_jobs.CopyFailed as exc:
+        _record(Event.BACKUP_RESTORE, EventOutcome.FAILURE, ctx, exc.reason)
         return 507, {"error": "The backup could not be prepared for the restore; nothing was changed.",
                      "reason": exc.reason}, None
     except backup_jobs.StagedLost as exc:
         if isinstance(exc.__cause__, AccessRefused):
             # The refusal stays a security event although the lost upload decides the answer.
             record_route_refusal(exc.__cause__, ctx)
+        _record(Event.BACKUP_RESTORE, EventOutcome.FAILURE, ctx, "staged_lost")
         return 507, {"error": "The uploaded backup could not be kept; nothing was changed. "
                               "Choose the backup file again.", "reason": "staged_lost"}, None
+    except AccessRefused:
+        raise
+    except Exception as exc:
+        _record(Event.BACKUP_RESTORE, EventOutcome.FAILURE, ctx, _failure_reason(exc))
+        raise
     try:
         staged.discard(archive)
     except OSError as exc:
@@ -185,6 +220,7 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
         # next upload's stage_archive prunes it once its TTL has passed.
         LOGGER.warning("restore_staged_discard_failed error_type=%s", safe_error_type(exc))
     LOGGER.info("restore_committed epoch=%d objects_held=%d", result.epoch, result.objects_held)
+    _record(Event.BACKUP_RESTORE, EventOutcome.SUCCESS, ctx)
     return 200, {"status": "restored", "epoch": result.epoch, "objects_held": result.objects_held,
                  "warnings": []}, result.epoch
 
@@ -228,6 +264,7 @@ def _stage_length(req: Request) -> "int | Response":
     types = req.headers.get_all("Content-Type")
     if len(types) != 1 or not octet_stream_content_type_allowed(types[0]):
         LOGGER.info("request_rejected reason=unsupported_media_type request_id=%s", safe_log_id(req.request_id))
+        body_refused(req, "unsupported_media_type")
         return json_response(req, 415, {"error": "unsupported_media_type"})
     raw_length = req.headers.get("Content-Length")
     try:
@@ -235,8 +272,10 @@ def _stage_length(req: Request) -> "int | Response":
     except ValueError:
         content_length = -1
     if content_length < 0:
+        body_refused(req, "invalid_content_length")
         return json_response(req, 400, {"error": "invalid Content-Length", "code": "invalid_request"})
     if content_length > backup_max_upload_bytes():
+        body_refused(req, "request_too_large")
         return json_response(req, 413, {"error": "request_too_large"})
     return content_length
 
@@ -292,6 +331,7 @@ def download(req: Request) -> Response:
     root = req.app.require_storage().root
     path = archive_for_download(req.library, req.ctx, root, req.query_value("token"))
     if path is None:
+        _record(Event.BACKUP_DOWNLOAD, EventOutcome.FAILURE, req.ctx, "unknown_token")
         return json_response(req, 404, {"error": "Backup is not available.", "reason": "unknown_token",
                                         "request_id": req.request_id})
     handle = open(path, "rb")
@@ -300,6 +340,8 @@ def download(req: Request) -> Response:
     except BaseException:
         handle.close()
         raise
+
+    _record(Event.BACKUP_DOWNLOAD, EventOutcome.SUCCESS, req.ctx)
 
     def stream(write: Write) -> None:
         while True:

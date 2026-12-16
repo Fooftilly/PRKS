@@ -8,6 +8,7 @@ import json
 import logging
 import logging.handlers
 import os
+import shutil
 import stat
 import tempfile
 import threading
@@ -497,8 +498,9 @@ class BudgetTests(_Isolated):
             self.assertTrue(security_events.attach_file(root, environ))
             events = 12000  # about 1.2 MB of lines against a 1 MiB daily share
             with self.assertLogs("prks.security_events", level="CRITICAL") as logs:
-                for _ in range(events):
-                    security_events.record(Event.SIGN_IN, Outcome.REFUSED, reason="throttled_acct", actor="U-1")
+                for number in range(events):  # distinct actors: a repeated event would collapse
+                    security_events.record(Event.SIGN_IN, Outcome.REFUSED, reason="throttled_acct",
+                                           actor=f"U-{number}")
             self.assertEqual(logs.output, ["CRITICAL:prks.security_events:security_event_log_full"])
             path = os.path.join(root, security_events.FILE_NAME)
             self.assertLessEqual(os.path.getsize(path), 1 << 20)
@@ -785,7 +787,7 @@ class RetryTests(_Isolated):
             self.assertEqual(logs.output, ["WARNING:prks.security_events:security_event_log_policy_changed "
                                            f"days=365->90 bytes={1 << 30}->{1 << 30}"])
             self.assertEqual(older.stored_policy(), security_events.Policy(90, 1 << 30))
-            self.assertEqual(_events(path), ["auth.sign_in"])
+            self.assertEqual(_events(path), ["config.change", "auth.sign_in"])
 
     def test_other_events_reach_stderr_while_a_retry_waits_for_the_lock(self) -> None:
         with tempfile.TemporaryDirectory() as root:
@@ -835,6 +837,69 @@ class RetryTests(_Isolated):
             self.assertIsNone(security_events._STATE.pending)
 
 
+class RepeatTests(_Isolated):
+    """The file takes a limited number of one repeated event per window; stderr takes every one."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.now = 1000.0
+        clock = mock.patch.object(security_events, "_monotonic", side_effect=lambda: self.now)
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.stderr = io.StringIO()
+        with mock.patch("sys.stderr", self.stderr):
+            security_events.configure("web")
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        self.assertTrue(security_events.attach_file(root, {}))
+        self.path = os.path.join(root, security_events.FILE_NAME)
+
+    def lines(self) -> list[dict[str, object]]:
+        with open(self.path, encoding="utf-8") as handle:
+            return [json.loads(line) for line in handle]
+
+    def flood(self, count: int, **fields: object) -> None:
+        for _ in range(count):
+            security_events.record(Event.REQUEST_REFUSED, Outcome.REFUSED, reason="untrusted_host", **fields)
+
+    def test_a_flood_of_one_event_becomes_one_repeat_line_after_its_window(self) -> None:
+        burst = security_events.REPEAT_BURST
+        self.flood(burst + 5)
+        self.assertEqual(len(self.lines()), burst)
+        self.assertEqual(len(self.stderr.getvalue().splitlines()), burst + 5)
+        self.now += security_events.REPEAT_WINDOW_SECONDS
+        security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-1")
+        *_, repeat, after = self.lines()
+        self.assertEqual((repeat["event"], repeat["reason"], repeat["repeated"]),
+                         ("request.refused", "untrusted_host", 5))
+        self.assertLessEqual(str(repeat["since"]), str(repeat["time"]))
+        self.assertNotIn("repeated", after)
+        self.assertEqual(after["event"], "auth.sign_out")
+        self.flood(1)
+        self.assertEqual(self.lines()[-1].get("repeated"), None)
+
+    def test_events_that_differ_in_any_field_are_counted_apart(self) -> None:
+        burst = security_events.REPEAT_BURST
+        for number in range(burst + 5):
+            security_events.record(Event.ACCESS_REFUSED, Outcome.REFUSED, reason="forbidden", actor=f"U-{number}")
+        self.flood(burst)
+        self.flood(burst, library="LIB-1")
+        self.assertEqual(len(self.lines()), 3 * burst + 5)
+
+    def test_the_repeat_line_is_written_at_exit(self) -> None:
+        self.flood(security_events.REPEAT_BURST + 3)
+        security_events.flush_repeats()
+        self.assertEqual(self.lines()[-1]["repeated"], 3)
+
+    def test_the_repeat_line_is_written_when_the_window_ends_without_another_event(self) -> None:
+        self.flood(security_events.REPEAT_BURST + 2)
+        self.now += security_events.REPEAT_WINDOW_SECONDS
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and "repeated" not in self.lines()[-1]:
+            time.sleep(0.05)
+        self.assertEqual(self.lines()[-1]["repeated"], 2)
+
+
 class PolicyTests(_Isolated):
     """Every writer of one root applies the policy the web service stored."""
 
@@ -871,8 +936,9 @@ class PolicyTests(_Isolated):
             self.assertTrue(self.writer("web", root, stored))
             self.assertTrue(self.writer("admin", root, {}))
             with self.assertLogs("prks.security_events", level="CRITICAL"):
-                for _ in range(12000):  # about 1.2 MB against the stored 1 MiB daily share
-                    security_events.record(Event.SIGN_IN, Outcome.REFUSED, reason="throttled_acct", actor="U-1")
+                for number in range(12000):  # about 1.2 MB against the stored 1 MiB daily share
+                    security_events.record(Event.SIGN_IN, Outcome.REFUSED, reason="throttled_acct",
+                                           actor=f"U-{number}")
             self.assertLessEqual(os.path.getsize(os.path.join(root, security_events.FILE_NAME)), 1 << 20)
 
     def test_an_explicit_conflicting_setting_records_to_stderr_only(self) -> None:

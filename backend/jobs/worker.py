@@ -479,7 +479,8 @@ def root_start_check(
     return check
 
 
-def _attaching_objects(check: StartCheck, registry: HandlerRegistry, root: JoinedRoot) -> StartCheck:
+def _attaching_objects(check: StartCheck, registry: HandlerRegistry, root: JoinedRoot,
+                       attach_security_log: Callable[[str], object] = lambda root: None) -> StartCheck:
     """``check``, then (once, before the first claim) the lanes that read the paired root.
 
     The objects lane (cleanup and sweep), and ``text.extract``,
@@ -494,6 +495,8 @@ def _attaching_objects(check: StartCheck, registry: HandlerRegistry, root: Joine
         if not check():
             return False
         if not attached:
+            # The start check paired the root with this database: its security log is this worker's.
+            attach_security_log(root.path)
             maintenance = object_jobs.attach(registry, root.path)
             if maintenance is not None:
                 search_text.attach(registry, maintenance.storage)
@@ -630,6 +633,7 @@ def main(
     registry: HandlerRegistry = REGISTRY,
     run_worker: Callable[[Worker], None] = run_with_signals,
     schema_dir: str = SCHEMA_DIR,
+    attach_security_log: Callable[[str], object] = lambda root: None,
 ) -> int:
     """``prks worker --root ROOT [--testing]``; returns the exit code.
 
@@ -661,7 +665,7 @@ def main(
                 settings=settings,
                 start_check=_attaching_objects(
                     root_start_check(db, root=root, testing=bool(args.testing), schema_dir=schema_dir),
-                    worker_registry, root,
+                    worker_registry, root, attach_security_log,
                 ),
             )
             LOGGER.info("worker_starting name=%s", worker.name)

@@ -131,7 +131,7 @@ from typing import Any, Optional, Union
 from backend.db.errors import DatabaseError, TransientDatabaseError
 from backend.domain.identity import account_factors, credentials, login as login_module, sessions, setup_codes
 from backend.domain.identity.account_factors import FactorOutcome, FactorResult, PasskeyInfo
-from backend.domain.identity.authorization import AccessRefused, Capability, Refusal
+from backend.domain.identity.authorization import AccessRefused, Capability, Refusal, record_refusal
 from backend.domain.identity.credentials import ChangeOutcome, EndOutcome
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.login import DEVICE_TOKEN_LIFETIME, LoginOutcome, LoginResult, login
@@ -280,19 +280,17 @@ def _refused(refusal: Refusal) -> Reply:
 _UNAVAILABLE = _error(503, "unavailable")
 
 
-_EVENT_REFUSALS = (Refusal.FORBIDDEN, Refusal.NOT_AUTHENTICATED, Refusal.STEP_UP_REQUIRED)
 
 
-def _record_refusal(refusal: Refusal, user_id: Optional[str], library_id: Optional[str]) -> None:
-    """An authorization refusal of a signed-in user is a security event; epoch and maintenance answers are not."""
-    if refusal in _EVENT_REFUSALS:
-        security_events.record(Event.ACCESS_REFUSED, SecurityOutcome.REFUSED, reason=refusal.code,
-                               actor=user_id, library=library_id)
+def refused_request(code: str) -> Reply:
+    """403 for a transport or origin refusal before admission, recorded as ``request.refused``."""
+    security_events.record(Event.REQUEST_REFUSED, SecurityOutcome.REFUSED, reason=code)
+    return _error(403, code)
 
 
 def _access_refused(refusal: Refusal, session: Optional[ValidSession]) -> Reply:
     if session is not None:
-        _record_refusal(refusal, session.user_id, session.library_id)
+        record_refusal(refusal, session.user_id, session.library_id)
     return _refused(refusal)
 
 
@@ -1111,9 +1109,9 @@ def _admit(auth: WebAuth, request: HttpRequest) -> Union[Reply, Admitted]:
 def handle(auth: WebAuth, request: HttpRequest) -> Outcome:
     """Decide one ``/api/`` request: answer it, or admit it to its route."""
     if not transport_allowed(auth.settings, request):
-        return _error(403, "https_required")
+        return refused_request("https_required")
     if request.method in _MUTATING_METHODS and not origin_allowed(request, auth):
-        return _error(403, "origin_not_allowed")
+        return refused_request("origin_not_allowed")
     identity = _identity_route(auth, request)
     if identity is not None:
         return identity
@@ -1123,7 +1121,7 @@ def handle(auth: WebAuth, request: HttpRequest) -> Outcome:
 def record_route_refusal(exc: AccessRefused, ctx: Optional[RequestContext]) -> None:
     """Record a route's refusal as admission records it, also when another failure decides the answer."""
     if ctx is not None and ctx.session_id is not None:
-        _record_refusal(exc.refusal, ctx.user_id, ctx.library_id)
+        record_refusal(exc.refusal, ctx.user_id, ctx.library_id)
 
 
 def route_failure(exc: BaseException, ctx: Optional[RequestContext] = None) -> Optional[Reply]:

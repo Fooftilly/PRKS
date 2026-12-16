@@ -36,6 +36,7 @@ from backend.jobs import queue
 from backend.jobs.handlers import HandlerRegistry
 from backend.jobs import runner
 from backend.jobs.runner import JobRun
+from backend.runtime.security_events import Event, Outcome as SecurityOutcome
 from tests.pg.test_backup_export import BackupTestCase
 from tests.pg.test_root_pairing import OWNER, RootPairingTestCase
 
@@ -157,9 +158,12 @@ class BackupJobTests(BackupTestCase):
                 assert job is not None
                 changed: list[bool] = []
                 try:
-                    outcome = runner.run_job(self.db, job, registry=registry, lease=timedelta(minutes=5),
-                                             heartbeat_every=timedelta(hours=1),
-                                             on_start=self.change_at_first_phase(change, params, changed))
+                    with mock.patch.object(backup_jobs.security_events, "record") as record:
+                        outcome = runner.run_job(self.db, job, registry=registry, lease=timedelta(minutes=5),
+                                                 heartbeat_every=timedelta(hours=1),
+                                                 on_start=self.change_at_first_phase(change, params, changed))
+                    record.assert_called_once_with(Event.BACKUP_CREATE, SecurityOutcome.REFUSED,
+                                                   reason="originator_refused", actor=owner, library=library)
                     self.assertEqual(changed, [True])  # the change came after the start check
                     self.assertIs(outcome, runner.Outcome.FAILED)
                     self.assertEqual(

@@ -54,6 +54,7 @@ from backend.api.session import (
     HttpRequest,
     Reply,
     origin_matches,
+    refused_request,
     transport_allowed,
 )
 from backend.domain.identity.errors import RootPairingRefused
@@ -104,7 +105,7 @@ def _refusal(exc: RootPairingRefused) -> Reply:
 
 def _complete(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
     if not origin_matches(request, phase.settings.public_origin):
-        return _error(403, "origin_not_allowed")
+        return refused_request("origin_not_allowed")
     data = request.read_json()
     if data is ANSWERED:
         return None  # the body reader already answered
@@ -133,7 +134,7 @@ def _complete(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
 
 def _choose(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
     if not origin_matches(request, phase.settings.public_origin):
-        return _error(403, "origin_not_allowed")
+        return refused_request("origin_not_allowed")
     data = request.read_json()
     if data is ANSWERED:
         return None
@@ -170,7 +171,7 @@ def _choose(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
 def handle_setup_phase(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
     """Answer an ``/api/`` request of the setup phase; ``None`` when the body reader already answered."""
     if request.method == "POST" and not transport_allowed(phase.settings, request):
-        return _error(403, "https_required")
+        return refused_request("https_required")
     if request.path == SETUP_PATH:
         if request.method in ("GET", "HEAD"):
             return _state(phase)

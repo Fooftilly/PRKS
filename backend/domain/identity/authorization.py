@@ -44,6 +44,8 @@ from backend.db.database import Transaction
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity.request_context import RequestContext, Source
 from backend.domain.identity.sessions import STEP_UP_WINDOW
+from backend.runtime import security_events
+from backend.runtime.security_events import Event, Outcome
 
 
 class Capability(Enum):
@@ -130,6 +132,16 @@ class AccessRefused(Exception):
     def __init__(self, refusal: Refusal) -> None:
         super().__init__(refusal.message)
         self.refusal = refusal
+
+
+_EVENT_REFUSALS = frozenset((Refusal.FORBIDDEN, Refusal.NOT_AUTHENTICATED, Refusal.STEP_UP_REQUIRED))
+
+
+def record_refusal(refusal: Refusal, user_id: Optional[str], library_id: Optional[str]) -> None:
+    """An authorization refusal of a signed-in user is an ``access.refused`` event; epoch and maintenance answers are not."""
+    if refusal in _EVENT_REFUSALS:
+        security_events.record(Event.ACCESS_REFUSED, Outcome.REFUSED, reason=refusal.code,
+                               actor=user_id, library=library_id)
 
 
 _BROWSER_SQL = """

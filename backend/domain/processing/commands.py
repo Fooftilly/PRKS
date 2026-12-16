@@ -17,7 +17,7 @@ from typing import Any, Callable, Optional, TypeVar
 
 from backend.db.database import Database, Isolation
 from backend.db.errors import DatabaseError
-from backend.domain.identity.authorization import AccessRefused, Capability
+from backend.domain.identity.authorization import AccessRefused, Capability, record_refusal
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.objects import ingest, lifecycle, malware_scan
@@ -157,6 +157,8 @@ def import_many(db: Database, ctx: RequestContext, storage: StorageBackend,
         except items.Refused as exc:
             results.append(ItemResult(item_id, code=exc.code, item=exc.item))
         except AccessRefused as exc:
+            if ctx.session_id is not None:
+                record_refusal(exc.refusal, ctx.user_id, ctx.library_id)
             results.append(ItemResult(item_id, code=exc.refusal.code, message=exc.refusal.message))
         except ObjectMissing as exc:
             results.append(ItemResult(item_id, code="PROCESSING_OBJECT_MISSING", message=str(exc)))

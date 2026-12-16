@@ -14,6 +14,7 @@ import time
 from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any, Optional
+from unittest import mock
 from unittest.mock import patch
 
 import psycopg
@@ -486,7 +487,8 @@ class SettingsTests(WorkerTestCase):
 
 class WorkerStartTests(RootPairingTestCase):
     def worker_main(
-        self, name: str, root: str, registry: HandlerRegistry, *extra: str, schema_dir: str = SCHEMA_DIR
+        self, name: str, root: str, registry: HandlerRegistry, *extra: str, schema_dir: str = SCHEMA_DIR,
+        attach_security_log: Any = None,
     ) -> dict[str, Any]:
         """Run ``prks worker`` on a thread; returns its worker, thread, exit code and stderr."""
         state: dict[str, Any] = {"stderr": io.StringIO(), "exit": []}
@@ -511,6 +513,7 @@ class WorkerStartTests(RootPairingTestCase):
                     registry=registry,
                     run_worker=run_worker,
                     schema_dir=schema_dir,
+                    **({} if attach_security_log is None else {"attach_security_log": attach_security_log}),
                 )
             )
             made.set()
@@ -667,18 +670,34 @@ class WorkerStartTests(RootPairingTestCase):
         self.assert_paired(name, root, 2)  # the worker's own bump
         self.assertEqual(self.finish(state), EXIT_OK)
 
+    def test_the_security_log_joins_the_root_only_after_the_start_check_pairs_it(self) -> None:
+        name, root = self.database(), self.new_root()
+        registry, _ran = self.counting_registry()
+        attach = mock.Mock()
+        with patch.object(root_pairing, "start_process", wraps=root_pairing.start_process) as checks:
+            state = self.worker_main(name, root, registry, attach_security_log=attach)
+            wait_until(lambda: checks.call_count >= 3, "several start checks")
+            attach.assert_not_called()
+        self.bootstrap(name, root)
+        self.assertTrue(state["worker"].started.wait(WAIT))
+        self.assertTrue(state["worker"].idle.wait(WAIT))
+        attach.assert_called_once_with(os.path.realpath(root))
+        self.assertEqual(self.finish(state), EXIT_OK)
+
     def test_a_worker_for_a_foreign_root_is_refused_and_claims_nothing(self) -> None:
         name, _root = self.bootstrapped()
         other = self.new_root("other")
         job_id = self.enqueue(name)
         registry, ran = self.counting_registry()
-        state = self.worker_main(name, other, registry)
+        attach = mock.Mock()
+        state = self.worker_main(name, other, registry, attach_security_log=attach)
         state["thread"].join(WAIT)
         self.assertEqual(state["exit"], [EXIT_REFUSED])
         self.assertIn("belongs to storage root", state["stderr"].getvalue())
         self.assertNotIn(self.harness.conninfo(name), state["stderr"].getvalue())
         self.assertFalse(ran.is_set())
         self.assertEqual(self.job_state(name, job_id), "queued")
+        attach.assert_not_called()
         # Its shared lease is gone: an exclusive holder can take the root.
         root_binding.open_storage_root(StorageConfig.for_testing(other), register=False).release()
 

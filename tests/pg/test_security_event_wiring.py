@@ -152,6 +152,58 @@ class SecurityEventWiringTests(HttpAuthTestCase):
         self.assertEqual(self.add_tag(cookies, epoch=self.library_epoch() + 1).status, 409)
         self.assertEqual(self.taken("access.refused"), [])
 
+    def test_requests_refused_before_any_route_are_recorded_without_an_actor(self) -> None:
+        cookies = self.session_cookie()
+        self.events.lines.clear()
+        self.assertEqual(self.call("GET", "/api/works", cookies=cookies, host="attacker.example").status, 421)
+        self.assert_one("request.refused", outcome="refused", reason="untrusted_host", actor=None)
+        self.assertEqual(self.call("GET", "/api/works", cookies=cookies, host="bad host").status, 400)
+        self.assert_one("request.refused", outcome="refused", reason="invalid_host")
+        self.assertEqual(self.call("GET", "/api/works%00", cookies=cookies).status, 400)
+        self.assert_one("request.refused", outcome="refused", reason="url_nul")
+        self.assertEqual(self.add_tag(cookies, origin="https://attacker.example").status, 403)
+        self.assert_one("request.refused", outcome="refused", reason="origin_not_allowed", actor=None)
+        self.assertEqual(self.taken("access.refused"), [])
+        self.assertIn(self.add_tag(cookies).status, (200, 201))
+        self.assertEqual(self.taken("request.refused"), [])
+
+    def test_a_body_no_client_sends_is_recorded_with_its_actor(self) -> None:
+        cookies = self.session_cookie()
+        self.events.lines.clear()
+        res = self.call("PATCH", "/api/settings", body=b'{"annotation_author": "x"}', cookies=cookies,
+                        epoch=self.library_epoch())
+        self.assertEqual(res.status, 415, res.raw)
+        self.assert_one("request.refused", outcome="refused", reason="unsupported_media_type", actor=self.owner,
+                        library=self.lib)
+        res = self.call("PATCH", "/api/settings", body={"annotation_author": "x"}, cookies=cookies,
+                        epoch=self.library_epoch())
+        self.assertEqual(res.status, 200, res.raw)
+        self.assertEqual(self.taken("request.refused"), [])
+
+    def test_a_statement_postgresql_refuses_for_privilege_is_a_control_refusal(self) -> None:
+        import psycopg
+
+        from backend.db.errors import map_database_error
+
+        cookies = self.session_cookie()
+        self.events.lines.clear()
+        cause = psycopg.errors.InsufficientPrivilege()
+
+        def refused(*_args: Any) -> None:
+            raise map_database_error(cause) from cause
+
+        with mock.patch("backend.domain.settings.commands.patch", side_effect=refused):
+            res = self.call("PATCH", "/api/settings", body={"annotation_author": "x"}, cookies=cookies,
+                            epoch=self.library_epoch())
+        self.assertEqual(res.status, 500, res.raw)
+        self.assert_one("control.refused", outcome="refused", reason="database_privilege", actor=self.owner,
+                        library=self.lib)
+        with mock.patch("backend.domain.settings.commands.patch",
+                        side_effect=DatabaseUnavailableError(sqlstate="57P01")):
+            self.call("PATCH", "/api/settings", body={"annotation_author": "x"}, cookies=cookies,
+                      epoch=self.library_epoch())
+        self.assertEqual(self.taken("control.refused"), [])
+
     def test_revoke_session_reports_whose_session_ended(self) -> None:
         cookies = self.session_cookie()
         revoked = sessions.revoke_session(self.db, cookies["prks_session"])
