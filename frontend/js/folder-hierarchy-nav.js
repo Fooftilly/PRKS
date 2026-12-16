@@ -25,6 +25,7 @@
     let listboxEl = null;
     let optionEls = [];
     let activeIndex = 0;
+    let panelRequest = 0;
     let restoreTarget = null;
     /** Session state for the currently open panel only (derived from trigger). */
     let openOwnerTabId = null;
@@ -124,14 +125,7 @@
                 }
                 // Open panel: reload so crumbs/list match the new structure.
                 if (panelEl && !panelEl.hidden && restoreTarget) {
-                    const trigger = restoreTarget;
-                    const rows = await loadHierarchy(true, signalForOwner(trigger));
-                    if (!panelEl || panelEl.hidden || restoreTarget !== trigger) return;
-                    renderPanelBody(rows);
-                    if (Array.isArray(rows)) {
-                        updateTriggerPath(trigger, { id: openFolderId }, rows);
-                        positionPanel(trigger);
-                    }
+                    await refreshPanel(true);
                 }
             })();
         });
@@ -584,6 +578,7 @@
     }
 
     function closePanel(opts) {
+        panelRequest += 1;
         const options = opts || {};
         const panel = ensurePanel();
         if (!panel || panel.hidden) {
@@ -878,15 +873,7 @@
         filterInput.value = filterQuery;
         filterInput.addEventListener('input', function () {
             filterQuery = filterInput.value;
-            // Preserve the native input, caret and composition across list updates.
-            const query = filterQuery;
-            const owner = restoreTarget;
-            void (async function () {
-                const current = await loadHierarchy(false, signalForOwner(owner));
-                if (panel.hidden || listboxEl !== listHost || restoreTarget !== owner || query !== filterQuery) return;
-                renderOptions(listHost, current, true);
-                positionPanel(owner, true);
-            })();
+            void refreshPanel(false);
         });
         filterInput.addEventListener('keydown', function (ev) {
             if (ev.isComposing) return;
@@ -953,21 +940,7 @@
                 hierarchyRows = null;
                 hierarchyLoadError = false;
                 clearHierarchyPathCache();
-                void (async function () {
-                    const rows = await loadHierarchy(true, signalForOwner(restoreTarget));
-                    if (!panelEl || panelEl.hidden) return;
-                    renderPanelBody(rows);
-                    if (restoreTarget) {
-                        positionPanel(restoreTarget);
-                        const navRoot = navRootFrom(restoreTarget);
-                        const folderId =
-                            restoreTarget.getAttribute('data-prks-folder-nav-current') ||
-                            openFolderId;
-                        if (navRoot && folderId) {
-                            paintBand(navRoot, { id: folderId }, rows);
-                        }
-                    }
-                })();
+                void refreshPanel(true);
             });
             listHost.appendChild(retry);
             optionEls.push(retry);
@@ -1027,7 +1000,7 @@
      * is still current. A superseded flight still returns its projected rows
      * to the caller without writing the module cache.
      */
-    async function loadHierarchy(force, signal) {
+    async function loadHierarchy(force, signal, stillOwned) {
         ensureHierarchySyncBound();
         if (!force && Array.isArray(hierarchyRows)) {
             return await projectHierarchyRows(hierarchyRows);
@@ -1088,6 +1061,7 @@
             }
         }
         if (signal && signal.aborted) return null;
+        if (stillOwned && !stillOwned()) return null;
         const stillCurrent = genAtStart === hierarchyBaseGeneration;
         if (!Array.isArray(rows)) {
             if (stillCurrent) {
@@ -1174,23 +1148,38 @@
         panel.appendChild(loading);
         positionPanel(trigger);
 
-        const rows = await loadHierarchy(false, signalForOwner(trigger));
-        if (!panelEl || panelEl.hidden) return;
-        // Trigger may have unmounted during the await (tab switch / remount).
-        if (!triggerStillLive(trigger) || restoreTarget !== trigger) {
+        await refreshPanel(false);
+    }
+
+    // Opening, retrying, filtering and sync all paint the same shared picker.
+    // Only its latest read may update it, even if the same trigger was reopened.
+    async function refreshPanel(force) {
+        const trigger = restoreTarget;
+        if (!trigger || !panelEl || panelEl.hidden) return;
+        const request = ++panelRequest;
+        const current = () => request === panelRequest && restoreTarget === trigger;
+        const rows = await loadHierarchy(force, signalForOwner(trigger), current);
+        if (!current() || !panelEl || panelEl.hidden) return;
+        if (!triggerStillLive(trigger)) {
             closePanel({ skipFocus: true });
             return;
         }
-        // Re-read ownership from the live trigger in case the instance remounted.
-        openFolderId = trigger.getAttribute('data-prks-folder-nav-current') || openFolderId;
-        openOwnerTabId = trigger.getAttribute('data-prks-folder-nav-tab-id') || openOwnerTabId;
-        if (Array.isArray(rows)) updateTriggerPath(trigger, { id: openFolderId }, rows);
-        renderPanelBody(rows);
-        positionPanel(trigger);
+        const opening = !listboxEl;
         const d = doc();
-        const filterInput = d && d.getElementById(FILTER_ID);
-        if (filterInput) filterInput.focus();
-        else if (optionEls.length) setActiveOption(activeIndex);
+        if (opening || force) {
+            openFolderId = trigger.getAttribute('data-prks-folder-nav-current') || openFolderId;
+            openOwnerTabId = trigger.getAttribute('data-prks-folder-nav-tab-id') || openOwnerTabId;
+            if (Array.isArray(rows)) updateTriggerPath(trigger, { id: openFolderId }, rows);
+        }
+        // Never replace a live filter or steal focus during composition or sync.
+        const optionFocused = listboxEl && listboxEl.contains(d.activeElement);
+        if (opening) renderPanelBody(rows);
+        else renderOptions(listboxEl, rows, !optionFocused);
+        positionPanel(trigger, !opening);
+        if (opening || (optionFocused && !optionEls.length)) {
+            const input = d.getElementById(FILTER_ID);
+            if (input) input.focus({ preventScroll: true });
+        }
     }
 
     function onDocPointer(ev) {
