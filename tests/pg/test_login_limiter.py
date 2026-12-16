@@ -180,8 +180,9 @@ class CountingTests(IdentityTestCase):
             lambda tx: login_limiter.prune_windows(tx, 10))))
         pruner.start()
         deadline = time.monotonic() + 30
-        waiting = ("SELECT 1 FROM pg_locks WHERE NOT granted"
-                   " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())")
+        # A row lock wait is on a transaction id, which has no database: scope by the waiting backend.
+        waiting = ("SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid)"
+                   " WHERE NOT l.granted AND a.datname = current_database()")
         while not self.run_sql(waiting) and time.monotonic() < deadline:
             time.sleep(0.01)
         release.set()
