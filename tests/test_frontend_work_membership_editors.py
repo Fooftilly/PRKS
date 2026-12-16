@@ -65,7 +65,8 @@ class WorkMembershipEditorContractTests(unittest.TestCase):
             self.assertNotIn("prksTabContextOwnsEntityRoute", body, name)
 
     def test_new_folder_and_playlist_capture_the_opener(self):
-        mount = _FOLDERS[_FOLDERS.index("newBtn.onclick"):_FOLDERS.index("input.onfocus")]
+        start = _FOLDERS.index("newBtn.onclick")
+        mount = _FOLDERS[start:_FOLDERS.index("\n    };", start)]
         self.assertIn("workId: wid", mount)
         self.assertIn("tabId:", mount)
         self.assertIn("generation: generation", mount)
