@@ -147,7 +147,10 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         page.set_viewport_size({"width": 320, "height": 720})
         header = page.locator(".prks-tile--main .page-header--search")
         self.assertTrue(header.evaluate("el => el.scrollWidth <= el.clientWidth"))
-        self.assertGreaterEqual(header.locator(".prks-page-title").evaluate("el => el.offsetWidth"), 240)
+        query_chip = header.locator('[data-search-remove="q"]')
+        self.assertTrue(query_chip.is_visible())
+        self.assertEqual(query_chip.locator(".search-criteria__value").inner_text(), "Related")
+        self.assertTrue(query_chip.evaluate("el => el.getBoundingClientRect().right <= innerWidth"))
         header.locator("#search-q-input").fill("Related Work")
         header.locator("#search-author-input").fill("Unsubmitted")
         for name in ("All fields", "Advanced"):
