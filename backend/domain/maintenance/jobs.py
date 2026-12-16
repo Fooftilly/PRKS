@@ -136,7 +136,8 @@ def private_copy(path: str, root: str) -> Iterator[str]:
     so :func:`prune_restore_copies` removes only the copies of a process that
     died before its own cleanup. Raises :class:`CopyFailed` when the copy
     cannot be made (a full disk, a permission, a lock refusal), with any
-    partial copy removed; errors from the body pass through unchanged.
+    partial copy removed; errors from the body pass through unchanged, and a
+    copy that cannot be removed on exit is logged, never raised.
     """
     try:
         target = os.path.join(restore_dir(root), f"{uuid.uuid4()}{_COPY_SUFFIX}")
@@ -153,10 +154,19 @@ def private_copy(path: str, root: str) -> Iterator[str]:
                 raise CopyFailed(_copy_reason(exc)) from exc
             yield target
         finally:
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(target)
+            _remove_copy(target)
     finally:
         lock.release()
+
+
+def _remove_copy(target: str) -> None:
+    # The restore may have committed, so a copy left behind never changes its outcome; the next sweep removes it.
+    try:
+        os.unlink(target)
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        LOGGER.warning("restore_copy_remove_failed error_type=%s", safe_error_type(exc))
 
 
 @contextlib.contextmanager
