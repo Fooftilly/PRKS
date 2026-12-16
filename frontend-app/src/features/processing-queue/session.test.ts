@@ -158,7 +158,12 @@ describe('Processing queue page', () => {
       { value: 'n', label: 'North' },
       { value: 's', label: 'South' },
     ])
+    const labeler = vi.spyOn(window as unknown as { prksFolderRowLabeler: (all: unknown[]) => unknown }, 'prksFolderRowLabeler')
+    folderOptions(rows)
+    expect(labeler).toHaveBeenCalledTimes(1)
+    labeler.mockRestore()
     delete (window as { prksFolderRowLabel?: unknown }).prksFolderRowLabel
+    delete (window as { prksFolderRowLabeler?: unknown }).prksFolderRowLabeler
   })
 })
 

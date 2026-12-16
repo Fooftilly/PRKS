@@ -5152,10 +5152,11 @@ function initForms() {
         function renderFolderParentDropdown() {
             if (!folderParentInput || !folderParentHidden || !folderParentResults) return;
             const q = String(folderParentInput.value || '').trim().toLowerCase();
+            const rowLabel = typeof window.prksFolderRowLabeler === 'function'
+                ? window.prksFolderRowLabeler(folderModalFolders)
+                : (f) => String(f.title || 'Folder');
             const filtered = folderModalFolders.filter((f) => {
-                const label = typeof window.prksFolderRowLabel === 'function'
-                    ? window.prksFolderRowLabel(f, folderModalFolders)
-                    : String(f.title || '');
+                const label = rowLabel(f);
                 return (
                     !q ||
                     label.toLowerCase().includes(q) ||
@@ -5170,9 +5171,7 @@ function initForms() {
                 filtered.slice(0, 80).forEach((f) => {
                     const div = document.createElement('div');
                     div.className = 'result-item';
-                    div.textContent = typeof window.prksFolderRowLabel === 'function'
-                        ? window.prksFolderRowLabel(f, folderModalFolders)
-                        : String(f.title || 'Folder');
+                    div.textContent = rowLabel(f);
                     div.onmousedown = (ev) => {
                         if (ev.button !== 0) return;
                         ev.preventDefault();
