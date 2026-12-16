@@ -42,7 +42,7 @@ export PRKS_PUBLISH_PORT="$port"
 disposable_tls "$temp/tls"
 export PRKS_TLS_DIR="$temp/tls"
 https=(--cacert "$temp/tls/cert.pem")
-export PRKS_SESSION_IDLE_DAYS=2 PRKS_SESSION_MAX_DAYS=9
+export PRKS_SESSION_IDLE_MINUTES=30 PRKS_SESSION_MAX_HOURS=9
 export PRKS_SECURITY_LOG_RETENTION_DAYS=30 PRKS_SECURITY_LOG_MAX_BYTES=268435456
 export UID
 GID="$(id -g)"
@@ -188,7 +188,12 @@ if refusal=$(PRKS_SECURITY_LOG_MAX_BYTES=1 "${compose[@]}" run --rm --no-deps we
 fi
 grep -q "PRKS_SECURITY_LOG_MAX_BYTES must be" <<<"$refusal" \
   || fail "web refused an invalid security log budget for another reason: $refusal"
-pass "web refuses an invalid security log setting"
+if refusal=$(PRKS_SESSION_IDLE_DAYS=7 "${compose[@]}" run --rm --no-deps web serve --host 0.0.0.0 2>&1); then
+  fail "web started with a retired session setting"
+fi
+grep -q "PRKS_SESSION_IDLE_DAYS is no longer read" <<<"$refusal" \
+  || fail "web refused a retired session setting for another reason: $refusal"
+pass "web refuses an invalid security log setting and a retired session setting"
 
 # --- first run --------------------------------------------------------------------
 
@@ -267,7 +272,12 @@ printf '%s' "owner-password-$(openssl rand -hex 8)" \
 admin=("${compose[@]}" exec -T -e PRKS_BOOTSTRAP_TOKEN_FILE=/tmp/bootstrap-token web
        python /app/prks_app.py admin bootstrap)
 "${admin[@]}" issue-token --root /data
-"${admin[@]}" complete --root /data --login owner --password-file /tmp/owner-password
+# The one-time code is a credential: count it, never print it to the log.
+completed="$("${admin[@]}" complete --root /data --login owner --password-file /tmp/owner-password)" \
+  || fail "bootstrap complete failed"
+printed="$(grep -c '^One-time code: ' <<<"$completed" || true)"
+unset completed
+[[ "$printed" == 1 ]] || fail "bootstrap complete printed no one-time code"
 # The claim is generation 1; web and the worker each bump once when they see setup ready.
 wait_settled 3
 pass "bootstrap; web ready and healthy; database and marker at generation 3"
@@ -279,8 +289,8 @@ pass "web answers HTTPS only"
 lifetime="$("${compose[@]}" exec -T web python -c 'import os
 from backend.domain.identity.sessions import lifetime_from_env
 lifetime = lifetime_from_env(os.environ)
-print(lifetime.idle.days, lifetime.maximum.days)')"
-[[ "$lifetime" == "2 9" ]] || fail "web reads the session limits from .env as $lifetime"
+print(int(lifetime.idle.total_seconds()), int(lifetime.maximum.total_seconds()))')"
+[[ "$lifetime" == "1800 32400" ]] || fail "web reads the session limits from .env as $lifetime"
 pass "web reads the session limits that .env sets"
 log_policy="$("${compose[@]}" exec -T web python -c 'import json
 with open("/data/prks-security.log.policy", "rb") as f:

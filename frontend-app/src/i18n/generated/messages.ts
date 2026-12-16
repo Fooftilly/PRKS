@@ -2081,6 +2081,7 @@ export interface MessageParams {
   'settings.backup.fileLabel': never
   'settings.backup.noFile': never
   'settings.backup.notVerified': never
+  'settings.backup.ownerOnly': never
   'settings.backup.phase.archiving': never
   'settings.backup.phase.archivingFiles': { done: string | number; total: string | number }
   'settings.backup.phase.cancelled': never
@@ -2243,7 +2244,7 @@ export interface MessageParams {
   'settings.members.addHeading': never
   'settings.members.addHint': never
   'settings.members.cancel': never
-  'settings.members.codeHint': { name: string | number; time: string | number }
+  'settings.members.codeHint': { action: string | number; name: string | number; time: string | number }
   'settings.members.codeLabel': never
   'settings.members.codeNotShown': { name: string | number }
   'settings.members.confirmDisable': { name: string | number }
@@ -2301,6 +2302,56 @@ export interface MessageParams {
   'settings.offlineCache.summary': { items: string | number; pdfs: string | number; storage: string | number }
   'settings.offlineCache.unavailable': never
   'settings.offlineCache.unsynchronized': { conflicts: string | number; pending: string | number; syncing: string | number; total: string | number }
+  'settings.passkeys.add': never
+  'settings.passkeys.addLost': never
+  'settings.passkeys.added': { name: string | number }
+  'settings.passkeys.addedAt': { time: string | number }
+  'settings.passkeys.adding': never
+  'settings.passkeys.cancel': never
+  'settings.passkeys.codesChanged': never
+  'settings.passkeys.codesConfirm': never
+  'settings.passkeys.codesHeading': never
+  'settings.passkeys.codesLeft': { count: number }
+  'settings.passkeys.codesLost': never
+  'settings.passkeys.codesMade': never
+  'settings.passkeys.codesReplaced': never
+  'settings.passkeys.codesSaved': never
+  'settings.passkeys.codesShownOnce': never
+  'settings.passkeys.enterName': never
+  'settings.passkeys.exists': never
+  'settings.passkeys.expired': never
+  'settings.passkeys.failed': never
+  'settings.passkeys.gone': never
+  'settings.passkeys.heading': never
+  'settings.passkeys.hint': never
+  'settings.passkeys.lastHint': never
+  'settings.passkeys.lastPasskey': never
+  'settings.passkeys.lastUsedAt': { time: string | number }
+  'settings.passkeys.loadFailed': never
+  'settings.passkeys.loading': never
+  'settings.passkeys.makeCodes': never
+  'settings.passkeys.making': never
+  'settings.passkeys.name': never
+  'settings.passkeys.nameInvalid': never
+  'settings.passkeys.neverUsed': never
+  'settings.passkeys.newName': never
+  'settings.passkeys.newNameHelp': never
+  'settings.passkeys.none': never
+  'settings.passkeys.refreshing': never
+  'settings.passkeys.refused': never
+  'settings.passkeys.remove': never
+  'settings.passkeys.removeConfirm': { name: string | number }
+  'settings.passkeys.removeLabel': { name: string | number }
+  'settings.passkeys.removeLost': never
+  'settings.passkeys.removed': { name: string | number }
+  'settings.passkeys.removing': never
+  'settings.passkeys.rename': never
+  'settings.passkeys.renameLabel': { name: string | number }
+  'settings.passkeys.renameLost': never
+  'settings.passkeys.renamed': { name: string | number }
+  'settings.passkeys.save': never
+  'settings.passkeys.saving': never
+  'settings.passkeys.tooMany': never
   'settings.reading.forceMobile': never
   'settings.reading.forceMobileHint': never
   'settings.reading.notesBeside': never
@@ -2317,6 +2368,10 @@ export interface MessageParams {
   'settings.scope.installation': never
   'settings.scope.libraryWide': never
   'settings.scope.thisDevice': never
+  'settings.stepUp.cancelled': never
+  'settings.stepUp.required': never
+  'settings.stepUp.unavailable': never
+  'settings.stepUp.unsupported': never
   'settings.storage.checkAgain': never
   'settings.storage.configuredAs': { path: string | number }
   'settings.storage.database': never
@@ -2380,6 +2435,9 @@ export interface MessageParams {
   'setup.backupNote': never
   'setup.checking': never
   'setup.checkingFolder': never
+  'setup.codeLost': { dataRoot: string | number }
+  'setup.codeNotHandedOff': never
+  'setup.codeUnavailable': { dataRoot: string | number }
   'setup.continue': never
   'setup.displayName': never
   'setup.displayNameHelp': never
@@ -2419,9 +2477,12 @@ export interface MessageParams {
   'setup.openedTitle': never
   'setup.opening': never
   'setup.optional': never
+  'setup.ownerLoginUnconfirmed': { login: string | number }
+  'setup.ownerLoginUnknown': { logins: string | number; ownerLogin: string | number }
   'setup.password': never
   'setup.passwordAgain': never
   'setup.reload': never
+  'setup.resetCommandTesting': never
   'setup.restartChosen': never
   'setup.restartFolder': { folder: string | number }
   'setup.restartNote': never
@@ -2614,22 +2675,41 @@ export interface MessageParams {
   'signIn.codeInvalid': never
   'signIn.codeMissing': never
   'signIn.failed': never
+  'signIn.finishSetup': never
+  'signIn.finishingSetup': never
   'signIn.invalidCredentials': never
   'signIn.login': never
   'signIn.missing': never
   'signIn.newPassword': never
   'signIn.newPasswordAgain': never
+  'signIn.passkeyBusy': never
+  'signIn.passkeyCancelled': never
+  'signIn.passkeyNotCreated': never
+  'signIn.passkeyPrompt': never
+  'signIn.passkeyRefused': never
+  'signIn.passkeyRegistrationRefused': never
+  'signIn.passkeySetupRequired': never
+  'signIn.passkeyUnsupported': never
   'signIn.password': never
   'signIn.passwordSet': never
   'signIn.passwordsDiffer': never
-  'signIn.setPassword': never
-  'signIn.settingPassword': never
+  'signIn.recoveryCode': never
+  'signIn.recoveryCodesDone': never
+  'signIn.recoveryCodesHint': never
+  'signIn.recoveryCodesTitle': never
+  'signIn.recoveryInvalid': never
+  'signIn.recoveryMissing': never
+  'signIn.resetResultLost': never
+  'signIn.setupResultLost': never
+  'signIn.signInExpired': never
   'signIn.submit': never
   'signIn.throttled': never
   'signIn.throttledWait': { count: number }
   'signIn.title': never
   'signIn.unreachable': never
   'signIn.useCode': never
+  'signIn.usePasskey': never
+  'signIn.useRecoveryCode': never
   'sync.annotationNoBase': never
   'sync.copyRetry': never
   'sync.copyText': never

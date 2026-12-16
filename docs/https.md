@@ -59,8 +59,9 @@ With TLS on, PRKS treats the site as HTTPS:
   `PRKS_PUBLIC_ORIGIN` only when browsers use a different name or port than
   the one PRKS serves.
 
-Browsers reach PRKS by the name on the certificate. An IP literal or
-`localhost` needs no further setting; a DNS name such as `prks.home.arpa` must
+Browsers reach PRKS by the name on the certificate. Use a host name:
+every account signs in with a passkey, and browsers refuse a passkey on an
+IP literal. `localhost` (or an IP literal) needs no further setting; a DNS name such as `prks.home.arpa` must
 be listed in `PRKS_TRUSTED_HOSTS`, or PRKS answers 421 (it checks `Host` on
 every request). The host of `PRKS_PUBLIC_ORIGIN`, when it is set, is accepted
 without listing it there.

@@ -32,10 +32,18 @@ import time
 import unittest
 from datetime import datetime, timezone
 
+import psycopg
+
 from backend.storage.config import StorageConfig
 from tests.e2e.fixtures import seed_folders_library, seed_library
 from tests.e2e.harness import AppServer, PageCollector, require_chromium, wait_for_async
-from tests.e2e.postgres_identity import OWNER_LOGIN, PASSWORD
+from tests.e2e.postgres_identity import (
+    OWNER_LOGIN,
+    PASSWORD,
+    add_virtual_authenticator,
+    sign_in,
+    virtual_credentials,
+)
 
 READER = "reader"
 
@@ -156,12 +164,9 @@ class BrowserScopeTests(unittest.TestCase):
     # --- helpers -------------------------------------------------------------
 
     def sign_in(self, login):
-        response = self.context.request.post(
-            self.server.origin + "/api/login",
-            data=json.dumps({"login": login, "password": PASSWORD}),
-            headers={"Content-Type": "application/json", "Origin": self.server.origin},
-        )
+        response = sign_in(self.context.request, self.server.origin, self.server.library, login)
         self.assertEqual(response.status, 200, response.text())
+        self.assertTrue(response.json()["signed_in"])
 
     def expire_session(self):
         """The session ends without this browser signing out (as on expiry)."""
@@ -364,11 +369,7 @@ class BrowserScopeTests(unittest.TestCase):
         self.sign_in(OWNER_LOGIN)
         other = _PW.request.new_context(base_url=self.server.origin)
         self.addCleanup(other.dispose)
-        response = other.post(
-            "/api/login",
-            data=json.dumps({"login": OWNER_LOGIN, "password": PASSWORD}),
-            headers={"Content-Type": "application/json", "Origin": self.server.origin},
-        )
+        response = sign_in(other, self.server.origin, self.server.library, OWNER_LOGIN)
         self.assertEqual(response.status, 200, response.text())
         self.assertEqual(other.get("/api/session").status, 200)
 
@@ -405,11 +406,16 @@ class BrowserScopeTests(unittest.TestCase):
         code.wait_for(state="visible")
         return code.inner_text().strip()
 
-    def _set_password_with_code(self, code, password):
+    def _set_password_with_code(self, code, password, *, first_passkey):
+        """Spends ``code`` on the sign-in page of a new browser with a passkey authenticator.
+
+        Returns the page and its authenticator.
+        """
         context = _BROWSER.new_context(viewport={"width": 1000, "height": 800}, service_workers="block")
         self.addCleanup(context.close)
         page = context.new_page()
         PageCollector(page, self.server.origin)
+        authenticator = add_virtual_authenticator(page)
         page.goto(self.server.origin + "/#/folders", wait_until="domcontentloaded")
         page.locator("#prks-sign-in").wait_for(state="visible")
         page.locator("#prks-sign-in-use-code").click()
@@ -419,19 +425,28 @@ class BrowserScopeTests(unittest.TestCase):
         page.fill("#prks-sign-in-new-password", password)
         page.fill("#prks-sign-in-new-again", password)
         held = []
-        page.route("**/api/account/setup", lambda route: held.append(route))
-        with page.expect_request("**/api/account/setup"):
+        page.route("**/api/account/setup/passkey", lambda route: held.append(route))
+        with page.expect_request("**/api/account/setup/passkey"):
             page.locator("#prks-sign-in-code-form button[type=submit]").click()
         page.wait_for_function("() => document.querySelector('#prks-sign-in-back').disabled")
         self.assertEqual(len(held), 1)
         held[0].continue_()
-        page.unroute("**/api/account/setup")
+        page.unroute("**/api/account/setup/passkey")
+        if first_passkey:
+            codes = page.locator("#prks-sign-in-recovery-code-list li")
+            codes.first.wait_for(state="visible")
+            self.assertEqual(codes.count(), 10)
+            self.assertEqual(len(set(codes.all_inner_texts())), 10)
+            self.assertEqual(len(virtual_credentials(authenticator)), 1, "the browser created no passkey")
+            page.locator("#prks-sign-in-recovery-codes-done").click()
+            self.assertEqual(page.locator("#prks-sign-in-recovery-code-list").count(), 0)
         notice = page.locator("#prks-sign-in-notice")
         notice.wait_for(state="visible")
-        self.assertEqual(notice.inner_text(), "Password set. Sign in with your login and new password.")
-        return page
+        self.assertEqual(notice.inner_text(), "Done. Sign in with your login, your password and your passkey.")
+        return page, authenticator
 
     def _signs_in(self, login, password):
+        """The status of the password step alone."""
         response = _PW.request.new_context(base_url=self.server.origin)
         self.addCleanup(response.dispose)
         answer = response.post("/api/login", data=json.dumps({"login": login, "password": password}),
@@ -454,21 +469,171 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertIn("No password yet", page.locator('[data-prks-member="newcomer"]').inner_text())
 
         password = "a newcomer passphrase of words"
-        holder = self._set_password_with_code(first, password)
+        holder, _authenticator = self._set_password_with_code(first, password, first_passkey=True)
         holder.fill("#prks-sign-in-login", "newcomer")
         holder.fill("#prks-sign-in-password", password)
-        holder.keyboard.press("Enter")
+        with holder.expect_response("**/api/login/passkey") as finished:
+            holder.keyboard.press("Enter")
+        self.assertEqual(finished.value.status, 200)
         holder.wait_for_selector(".prks-folder-library", timeout=20000)
 
         reset = self._member_code(page, "newcomer", "code")
         self.assertNotEqual(reset, first)
         self.assertEqual(self._signs_in("newcomer", password), 200, "an issued code locked the member out")
         renewed = "another newcomer passphrase"
-        self._set_password_with_code(reset, renewed)
+        self._set_password_with_code(reset, renewed, first_passkey=False)
         self.assertEqual(self._signs_in("newcomer", password), 401)
         self.assertEqual(self._signs_in("newcomer", renewed), 200)
         wait_for_async(holder, "async () => (await fetch('/api/session')).status === 401",
                        message="the reset left the member's earlier session signed in")
+
+    def _end_step_up(self):
+        """The owner's sessions lose their step-up, as five minutes after the last passkey."""
+        assert self.server.library is not None
+        with psycopg.connect(self.server.library.fixture_conninfo, autocommit=True) as conn:
+            conn.execute("UPDATE prks.sessions SET stepped_up_at = NULL WHERE user_id = %s",
+                         (self.server.library.accounts[OWNER_LOGIN],))
+
+    def test_the_owner_manages_passkeys_and_proves_one_before_a_member_change(self):
+        """#1782: adding or removing a passkey and changing a member ask for a passkey first."""
+        assert self.server.library is not None
+        self.sign_in(OWNER_LOGIN)
+        page = self.open_page()
+        # A new device: the sign-in used the account's passkey from elsewhere.
+        authenticator = add_virtual_authenticator(page)
+        page.locator("button.settings-btn").click()
+        page.wait_for_selector("#settings-modal:not(.hidden)")
+        page.locator("#prks-settings-tab-account").click()
+        passkeys = page.locator("#prks-account-passkeys > li")
+        passkeys.first.wait_for(state="visible")
+        self.assertEqual(passkeys.count(), 1)
+        self.assertTrue(page.get_by_role("button", name="Remove E2E").is_disabled())
+
+        # The sign-in has just proved a passkey, so adding one asks for nothing more.
+        page.fill("#prks-passkey-new-name", "Laptop")
+        with page.expect_response(lambda r: r.request.method == "POST"
+                                  and r.url.endswith("/api/account/passkeys")) as added:
+            page.locator("#prks-passkey-add").click()
+        self.assertEqual(added.value.status, 201)
+        page.locator("#prks-account-passkeys > li", has_text="Laptop").wait_for(state="visible")
+        self.assertEqual(len(virtual_credentials(authenticator)), 1)
+        # The same device cannot hold a second passkey of the account.
+        page.locator("#prks-passkey-add").click()
+        page.get_by_text("already holds a passkey for this account").wait_for(state="visible")
+        self.assertEqual(passkeys.count(), 2)
+
+        step_ups = []
+        page.on("response", lambda response: step_ups.append(response.status)
+                if response.url.endswith("/api/account/step-up") else None)
+        self._end_step_up()
+        page.get_by_role("button", name="Remove E2E").click()
+        with page.expect_response(lambda r: r.request.method == "DELETE" and r.status == 200):
+            page.locator("#prks-account-passkeys > li", has_text="E2E").get_by_role("button", name="Remove", exact=True).click()
+        page.locator("#prks-account-passkeys > li", has_text="E2E").wait_for(state="detached")
+        self.assertEqual(step_ups, [200])
+        self.assertEqual(passkeys.count(), 1)
+        self.assertTrue(page.get_by_role("button", name="Remove Laptop").is_disabled())
+
+        # Without a step-up the server refuses a member change and changes nothing.
+        self._end_step_up()
+        reader_id = self.server.library.accounts[READER]
+        refused = page.evaluate(
+            """async (id) => {
+                const headers = Object.assign({ 'Content-Type': 'application/json' },
+                    await prksLibraryEpochHeaders(), { 'PRKS-Request-Key': crypto.randomUUID() });
+                const res = await fetch('/api/members/' + id, { method: 'PATCH', headers, body: JSON.stringify({ role: 'reader' }) });
+                return { status: res.status, error: (await res.json()).error };
+            }""",
+            reader_id,
+        )
+        self.assertEqual(refused, {"status": 403, "error": "step_up_required"})
+
+        # Members asks the browser for the passkey, then sends the change again.
+        page.locator("#prks-settings-tab-members").click()
+        member = page.locator('[data-prks-member="reader"]')
+        member.wait_for(state="visible")
+        with page.expect_response(lambda r: r.request.method == "PATCH" and r.status == 200):
+            member.locator("select").select_option("reader")
+        self.assertEqual(step_ups, [200, 200])
+        page.get_by_text("is now Reader").wait_for(state="visible")
+
+    def test_a_lost_setup_answer_points_to_sign_in_not_to_a_new_code(self):
+        """The spend committed, but its answer with the recovery codes did not arrive."""
+        self.sign_in(OWNER_LOGIN)
+        page = self.open_page()
+        page.locator("button.settings-btn").click()
+        page.wait_for_selector("#settings-modal:not(.hidden)")
+        page.locator("#prks-settings-tab-members").click()
+        page.locator('[data-prks-member="reader"]').wait_for(state="visible")
+
+        def cut_off(route):
+            answer = route.fetch()
+            route.fulfill(status=answer.status, headers=answer.headers, body=answer.text()[:40])
+
+        def connection_lost(route):
+            route.fetch()
+            route.abort("connectionreset")
+
+        password = "a latecomer passphrase of words"
+        passkeys = {}
+        for login, lose in (("cutoff", cut_off), ("reset", connection_lost)):
+            with self.subTest(login=login):
+                page.fill("#prks-member-login", login)
+                page.select_option("#prks-member-new-role", "editor")
+                page.locator("#prks-members-create").click()
+                page.locator(f'[data-prks-member="{login}"]').wait_for(state="visible")
+                code = self._member_code(page, login)
+                context = _BROWSER.new_context(viewport={"width": 1000, "height": 800}, service_workers="block")
+                self.addCleanup(context.close)
+                holder = context.new_page()
+                PageCollector(holder, self.server.origin)
+                authenticator = add_virtual_authenticator(holder)
+                holder.goto(self.server.origin + "/#/folders", wait_until="domcontentloaded")
+                holder.locator("#prks-sign-in-use-code").click()
+                holder.fill("#prks-sign-in-code", code)
+                holder.fill("#prks-sign-in-new-password", password)
+                holder.fill("#prks-sign-in-new-again", password)
+                holder.route("**/api/account/setup", lose)
+                holder.locator("#prks-sign-in-code-form button[type=submit]").click()
+                notice = holder.locator("#prks-sign-in-notice")
+                notice.wait_for(state="visible")
+                self.assertTrue(notice.inner_text().startswith("PRKS may have finished the setup"))
+                self.assertIn("reset-passkeys", notice.inner_text())
+                self.assertEqual(len(virtual_credentials(authenticator)), 1)
+                # The spend did commit: the new password and passkey sign in.
+                holder.fill("#prks-sign-in-login", login)
+                holder.fill("#prks-sign-in-password", password)
+                with holder.expect_response("**/api/login/passkey") as finished:
+                    holder.keyboard.press("Enter")
+                self.assertEqual(finished.value.status, 200)
+                holder.wait_for_selector(".prks-folder-library", timeout=20000)
+                # Taken after the sign-in, so the copy's signature counter is current.
+                passkeys[login], = virtual_credentials(authenticator)
+
+        # A lost answer to a reset made no passkey: the existing passkey still signs in.
+        reset = self._member_code(page, "cutoff", "code")
+        context = _BROWSER.new_context(viewport={"width": 1000, "height": 800}, service_workers="block")
+        self.addCleanup(context.close)
+        holder = context.new_page()
+        PageCollector(holder, self.server.origin)
+        add_virtual_authenticator(holder, passkeys["cutoff"])
+        holder.goto(self.server.origin + "/#/folders", wait_until="domcontentloaded")
+        holder.locator("#prks-sign-in-use-code").click()
+        renewed = "a renewed latecomer passphrase"
+        holder.fill("#prks-sign-in-code", reset)
+        holder.fill("#prks-sign-in-new-password", renewed)
+        holder.fill("#prks-sign-in-new-again", renewed)
+        holder.route("**/api/account/setup", cut_off)
+        holder.locator("#prks-sign-in-code-form button[type=submit]").click()
+        notice = holder.locator("#prks-sign-in-notice")
+        notice.wait_for(state="visible")
+        self.assertTrue(notice.inner_text().startswith("PRKS may have set the new password"))
+        self.assertNotIn("reset-passkeys", notice.inner_text())
+        holder.fill("#prks-sign-in-login", "cutoff")
+        holder.fill("#prks-sign-in-password", renewed)
+        with holder.expect_response("**/api/login/passkey") as finished:
+            holder.keyboard.press("Enter")
+        self.assertEqual(finished.value.status, 200)
 
     def test_a_session_answer_older_than_a_sign_out_never_restores_the_account(self):
         self.sign_in(OWNER_LOGIN)
@@ -843,19 +1008,23 @@ class BrowserScopeTests(unittest.TestCase):
         page.fill("#prks-sign-in-code", "A" * 43)
         page.fill("#prks-sign-in-new-password", "a long new passphrase here")
         page.fill("#prks-sign-in-new-again", "a long new passphrase here")
-        page.route("**/api/account/setup", lambda route: held.append(route))
-        with page.expect_request("**/api/account/setup"):
+        page.route("**/api/account/setup/passkey", lambda route: held.append(route))
+        with page.expect_request("**/api/account/setup/passkey"):
             page.locator("#prks-sign-in-code-form button[type=submit]").click()
         page.wait_for_function("() => document.querySelector('#prks-sign-in-back').disabled")
         self.assertEqual(len(held), 2)
         held[1].continue_()
-        page.unroute("**/api/account/setup")
+        page.unroute("**/api/account/setup/passkey")
         code_error = page.locator("#prks-sign-in-code-error")
         code_error.wait_for(state="visible")
         self.assertTrue(code_error.inner_text().startswith("This code does not work."))
         self.assertTrue(page.locator("#prks-sign-in-back").is_enabled())
         page.locator("#prks-sign-in-back").click()
 
+        # The right password asks for the passkey, which the browser's authenticator gives.
+        library = self.server.library
+        assert library is not None
+        add_virtual_authenticator(page, library.passkeys[OWNER_LOGIN])
         page.fill("#prks-sign-in-login", OWNER_LOGIN)
         page.fill("#prks-sign-in-password", PASSWORD)
         with page.expect_navigation(wait_until="domcontentloaded"):
@@ -909,12 +1078,9 @@ class BrowserScopePdfCacheTests(unittest.TestCase):
         self.addCleanup(self.context.close)
 
     def sign_in(self, login):
-        response = self.context.request.post(
-            self.server.origin + "/api/login",
-            data=json.dumps({"login": login, "password": PASSWORD}),
-            headers={"Content-Type": "application/json", "Origin": self.server.origin},
-        )
+        response = sign_in(self.context.request, self.server.origin, self.server.library, login)
         self.assertEqual(response.status, 200, response.text())
+        self.assertTrue(response.json()["signed_in"])
 
     def open_controlled_page(self, bind=True):
         page = self.context.new_page()
