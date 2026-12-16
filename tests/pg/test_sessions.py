@@ -282,6 +282,50 @@ class SessionTests(IdentityTestCase):
         self.assertIsNotNone(self.row(created)["revoked_at"])
         self.assertIsNone(sessions.resolve_session(self.db, created.token.reveal()))
 
+    def test_the_identity_prune_job_deletes_ended_rows_in_batches_and_keeps_live_ones(self) -> None:
+        from unittest import mock
+
+        from backend.domain.identity import cleanup
+        from backend.jobs import queue
+        from backend.jobs.handlers import HandlerRegistry
+        from backend.jobs.runner import run_job
+
+        live = self.new()
+        ended = [self.new() for _ in range(3)]
+        self.run_sql("UPDATE prks.sessions SET expires_at = now() - interval '1 second' WHERE id = ANY(%s)",
+                     ([e.session_id for e in ended[:2]],))
+        sessions.revoke_session(self.db, ended[2].token.reveal())
+        self.run_sql("INSERT INTO prks.session_ceremonies (session_id, purpose, challenge, expires_at)"
+                     " VALUES (%s, 'step_up', %s, now() + interval '5 minutes')", (ended[0].session_id, b"c" * 32))
+        for n, (created, expires) in enumerate((("10 minutes", "5 minutes"), ("1 minute", "-4 minutes"))):
+            self.run_sql("INSERT INTO prks.pending_sign_ins (token_sha256, user_id, challenge, password_hash,"
+                         " gating_key, created_at, expires_at) VALUES (%s, %s, %s, 'x', 'acct:owner',"
+                         " now() - %s::interval, now() - %s::interval)",
+                         (bytes([n]) * 32, self.user_id, b"c" * 32, created, expires))
+        for n, age in enumerate(("366 days", "367 days", "1 day")):
+            self.run_sql("INSERT INTO prks.login_device_tokens (token_sha256, user_id, created_at)"
+                         " VALUES (%s, %s, now() - %s::interval)", (bytes([n + 10]) * 32, self.user_id, age))
+        for key, age in (("ip:192.0.2.1", "25 hours"), ("acct:owner", "2 days"), ("dev:ab", "1 minute")):
+            self.run_sql("INSERT INTO prks.login_attempts (key, attempts, window_start)"
+                         " VALUES (%s, 3, now() - %s::interval)", (key, age))
+        job_id = self.db.command(lambda tx: queue.enqueue(tx, cleanup.KIND, dedupe_key=cleanup.KIND,
+                                                          singleton_key=cleanup.KIND))
+        job = queue.claim(self.db, "test-worker")
+        assert job is not None and job.id == job_id
+        registry = HandlerRegistry()
+        registry.register(cleanup.KIND, cleanup.prune_identity)
+        with mock.patch.object(cleanup, "BATCH", 2):
+            self.assertEqual(run_job(self.db, job, registry=registry, lease=timedelta(minutes=1)).value, "succeeded")
+        self.assertEqual([r["id"] for r in self.run_sql("SELECT id FROM prks.sessions")], [live.session_id])
+        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.session_ceremonies")[0]["n"], 0)
+        self.assertEqual([bytes(r["token_sha256"]) for r in self.run_sql(
+            "SELECT token_sha256 FROM prks.pending_sign_ins")], [bytes([1]) * 32])
+        self.assertEqual([bytes(r["token_sha256"]) for r in self.run_sql(
+            "SELECT token_sha256 FROM prks.login_device_tokens")], [bytes([12]) * 32])
+        self.assertEqual([r["key"] for r in self.run_sql("SELECT key FROM prks.login_attempts")], ["dev:ab"])
+        self.assertEqual(self.run_sql("SELECT progress FROM prks.jobs WHERE id = %s", (job_id,))[0]["progress"],
+                         {"deleted": 3 + 1 + 2 + 2})
+
     def test_prune_deletes_expired_and_revoked_sessions_only(self) -> None:
         live, expired, revoked = self.new(), self.new(), self.new()
         self.run_sql(
@@ -289,7 +333,8 @@ class SessionTests(IdentityTestCase):
             (expired.session_id,),
         )
         sessions.revoke_session(self.db, revoked.token.reveal())
-        self.assertEqual(self.db.command(sessions.prune_sessions), 2)
+        self.assertEqual(self.db.command(lambda tx: sessions.prune_sessions(tx, 1)), 1)
+        self.assertEqual(self.db.command(lambda tx: sessions.prune_sessions(tx, 10)), 1)
         left = self.run_sql("SELECT id FROM prks.sessions")
         self.assertEqual([row["id"] for row in left], [live.session_id])
 
@@ -421,7 +466,7 @@ class SessionTests(IdentityTestCase):
         self.assert_locks_sessions_in_id_order(lambda: sessions.apply_lifetime(self.db, shorter), expire=False)
 
     def test_pruning_locks_sessions_in_id_order(self) -> None:
-        self.assert_locks_sessions_in_id_order(lambda: self.db.command(sessions.prune_sessions), expire=True)
+        self.assert_locks_sessions_in_id_order(lambda: self.db.command(lambda tx: sessions.prune_sessions(tx, 100)), expire=True)
 
     def test_end_sessions_of_one_account_or_all(self) -> None:
         other_user = self.user("Reader", library=self.library_id)

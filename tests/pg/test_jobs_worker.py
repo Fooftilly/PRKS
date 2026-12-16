@@ -175,22 +175,26 @@ class IdleTickTests(WorkerTestCase):
         self.assertEqual(order[:2], ["idle", "job"], "startup recovery waited behind the first job")
 
     def test_prune_is_enqueued_once_per_interval_by_any_number_of_idle_ticks(self) -> None:
+        from backend.domain.identity import cleanup
+
         self.registry.register(prune.PRUNE_KIND, prune.prune_jobs)
+        self.registry.register(cleanup.KIND, cleanup.prune_identity)
+        kinds = [prune.PRUNE_KIND, cleanup.KIND]
         worker = self.start_worker()
         wait_until(
             lambda: self.run_sql(
-                "SELECT count(*) AS n FROM prks.jobs WHERE kind = %s AND state = 'succeeded'",
-                (prune.PRUNE_KIND,),
-            )[0]["n"] == 1,
-            "one prune run",
+                "SELECT count(*) AS n FROM prks.jobs WHERE kind = ANY(%s) AND state = 'succeeded'", (kinds,),
+            )[0]["n"] == 2,
+            "one run of each prune",
         )
         ticks = 0
         while ticks < 5:  # several more idle ticks
             worker.idle.clear()
             self.assertTrue(worker.idle.wait(WAIT))
             ticks += 1
-        rows = self.run_sql("SELECT state FROM prks.jobs WHERE kind = %s", (prune.PRUNE_KIND,))
-        self.assertEqual([row["state"] for row in rows], ["succeeded"])
+        rows = self.run_sql("SELECT kind, state FROM prks.jobs ORDER BY kind")
+        self.assertEqual([(row["kind"], row["state"]) for row in rows],
+                         [(prune.PRUNE_KIND, "succeeded"), (cleanup.KIND, "succeeded")])
 
     def test_a_worker_that_never_runs_out_of_jobs_still_ticks_between_them(self) -> None:
         ticks: list[float] = []

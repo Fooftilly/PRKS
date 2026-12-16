@@ -131,16 +131,16 @@ and the backup files.
 
 PRKS never deletes S2 on its own: research content stays until a member
 deletes it. The other data has a fixed end of use. For the identity rows,
-PRKS refuses a row past its end at each read, but no job deletes it yet:
-the row stays until the event in the last column (cleanup job: #1787).
+PRKS refuses a row past its end at each read. The worker's `sessions.prune`
+job deletes ended rows once an hour (`backend/domain/identity/cleanup.py`).
 
 | Data | Class | Kept | Removed by |
 | --- | --- | --- | --- |
-| Sessions | S1, S3 | Usable until 1 h idle or 24 h after sign-in (`PRKS_SESSION_IDLE_MINUTES`, `PRKS_SESSION_MAX_HOURS`), or until revoked | Account deletion. An ended row stays until then (#1787) |
-| Session ceremonies (step-up, add passkey) | S1 | Usable 5 minutes; one per session. The row stays until removed | The answer, the session's next ceremony (replaces it), or the session row's deletion (#1787) |
-| Waiting second sign-in steps | S1 | Usable 5 minutes | The second step, the account's next sign-in (expired rows), or account deletion |
-| Login device tokens | S1 | Usable 365 days | A successful sign-in that presents it (replaced by a new token), a password change or reset, or account deletion |
-| Sign-in limiter windows | S3 | A window counts attempts for one window length (default 15 minutes). The row has no end: the next attempt after a window ends reuses the row for a new window. No job deletes rows (#1787) | Address (`ip:`): never reset. Account (`acct:`, counted for sign-ins from a device without a login device token): a successful sign-in it gated, a password change or reset, `admin unlock-login`. Device (`dev:`): a successful sign-in it gated. Reauthentication (`reauth:`): a correct current password, a password change or reset. Account deletion leaves the row |
+| Sessions | S1, S3 | Usable until 1 h idle or 24 h after sign-in (`PRKS_SESSION_IDLE_MINUTES`, `PRKS_SESSION_MAX_HOURS`), or until revoked | `sessions.prune` after it ends or is revoked; account or membership deletion |
+| Session ceremonies (step-up, add passkey) | S1 | Usable 5 minutes; one per session. The row stays until removed | The answer, the session's next ceremony (replaces it), or the session row's deletion. An expired ceremony stays until one of these |
+| Waiting second sign-in steps | S1 | Usable 5 minutes | The second step, the account's next sign-in (expired rows), `sessions.prune` after it expires, or account deletion |
+| Login device tokens | S1 | Usable 365 days | A successful sign-in that presents it (replaced by a new token), a password change or reset, `sessions.prune` after 365 days, or account deletion |
+| Sign-in limiter windows | S3 | A window counts attempts for one window length (default 15 minutes). The row has no end: the next attempt after a window ends reuses the row for a new window | `sessions.prune` once the window started more than 1 day ago (the longest window a setting allows). Address (`ip:`): never reset. Account (`acct:`, counted for sign-ins from a device without a login device token): a successful sign-in it gated, a password change or reset, `admin unlock-login`. Device (`dev:`): a successful sign-in it gated. Reauthentication (`reauth:`): a correct current password, a password change or reset. Account deletion leaves the row until `sessions.prune` |
 | Setup and reset codes | S1 (digest) | Valid 72 h; the row stays until spent, replaced, or the account is deleted | The command that spends or replaces it |
 | Recovery codes, passkeys | S1, S3 | Until used, replaced or removed | The account owner |
 | Request outcomes (replay ledger) | S2, S3, S4 | While the Library exists. A replayed answer can hold research text (a new Passage's quote, prefix and suffix), and that copy outlives the deleted source. A restore replaces the ledger with the one in the backup | Library deletion (#66 decides a shorter end) |

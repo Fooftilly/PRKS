@@ -470,14 +470,15 @@ def end_sessions(db: Database, login_name: Optional[str]) -> Optional[EndedSessi
     return db.command(run)
 
 
-def prune_sessions(tx: Transaction) -> int:
-    """Delete expired and revoked sessions (the ``sessions.prune`` job)."""
+def prune_sessions(tx: Transaction, batch: int) -> int:
+    """Delete up to ``batch`` expired or revoked sessions (the ``sessions.prune`` job)."""
     with enter_instance_scope(tx, InstanceScope.SESSION):
         # In id order, like ``lock_unrevoked_sessions``, so it cannot deadlock with a session writer.
-        tx.execute(
-            "SELECT 1 FROM prks.sessions WHERE expires_at <= now() OR revoked_at IS NOT NULL ORDER BY id FOR UPDATE"
-        )
-        cursor = tx.execute(
-            "DELETE FROM prks.sessions WHERE expires_at <= now() OR revoked_at IS NOT NULL"
-        )
-    return cursor.rowcount
+        ids = [row["id"] for row in tx.execute(
+            "SELECT id FROM prks.sessions WHERE expires_at <= now() OR revoked_at IS NOT NULL"
+            " ORDER BY id LIMIT %s FOR UPDATE", (batch,),
+        ).fetchall()]
+        if not ids:
+            return 0
+        tx.execute("DELETE FROM prks.sessions WHERE id = ANY(%s)", (ids,))
+    return len(ids)

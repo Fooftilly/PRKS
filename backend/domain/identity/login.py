@@ -290,12 +290,13 @@ def revoke_device_tokens(tx: Transaction, user_id: str) -> int:
     ).rowcount
 
 
-def prune_device_tokens(tx: Transaction) -> int:
-    """Delete device tokens past their lifetime (the ``sessions.prune`` job)."""
+def prune_device_tokens(tx: Transaction, batch: int) -> int:
+    """Delete up to ``batch`` device tokens past their lifetime (the ``sessions.prune`` job)."""
     return tx.execute(
-        "DELETE FROM prks.login_device_tokens "
-        "WHERE created_at <= now() - make_interval(secs => %s)",
-        (DEVICE_TOKEN_LIFETIME.total_seconds(),),
+        "DELETE FROM prks.login_device_tokens WHERE token_sha256 IN ("
+        " SELECT token_sha256 FROM prks.login_device_tokens"
+        " WHERE created_at <= now() - make_interval(secs => %s) ORDER BY created_at LIMIT %s)",
+        (DEVICE_TOKEN_LIFETIME.total_seconds(), batch),
     ).rowcount
 
 
@@ -767,6 +768,10 @@ def _finish_attempt(
         return LoginResult(LoginOutcome.UNAVAILABLE), None
 
 
-def prune_pending_sign_ins(tx: Transaction) -> int:
-    """Delete waiting sign-ins past their time (the ``sessions.prune`` job)."""
-    return tx.execute("DELETE FROM prks.pending_sign_ins WHERE expires_at <= now()").rowcount
+def prune_pending_sign_ins(tx: Transaction, batch: int) -> int:
+    """Delete up to ``batch`` waiting sign-ins past their time (the ``sessions.prune`` job)."""
+    return tx.execute(
+        "DELETE FROM prks.pending_sign_ins WHERE token_sha256 IN ("
+        " SELECT token_sha256 FROM prks.pending_sign_ins WHERE expires_at <= now() ORDER BY expires_at LIMIT %s)",
+        (batch,),
+    ).rowcount

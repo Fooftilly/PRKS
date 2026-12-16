@@ -148,13 +148,16 @@ class CountingTests(IdentityTestCase):
         self.assertEqual(seen.count(False), 5)
         self.assertEqual(self.attempts(), {"acct:race": 16})
 
-    def test_prune_deletes_only_ended_windows(self) -> None:
-        login_limiter.count_attempt(self.db, ["acct:old", "acct:new"], LoginLimits())
-        self.run_sql(
-            "UPDATE prks.login_attempts SET window_start = now() - interval '16 minutes' WHERE key = 'acct:old'"
-        )
-        self.assertEqual(self.db.command(lambda tx: login_limiter.prune_windows(tx, LoginLimits())), 1)
-        self.assertEqual(self.attempts(), {"acct:new": 1})
+    def test_prune_deletes_only_windows_older_than_the_longest_window(self) -> None:
+        keys = ["acct:old", "ip:192.0.2.9", "acct:in_a_long_window", "acct:new"]
+        login_limiter.count_attempt(self.db, keys, LoginLimits())
+        self.run_sql("UPDATE prks.login_attempts SET window_start = now() - interval '1 day 1 second'"
+                     " WHERE key IN ('acct:old', 'ip:192.0.2.9')")
+        self.run_sql("UPDATE prks.login_attempts SET window_start = now() - interval '23 hours'"
+                     " WHERE key = 'acct:in_a_long_window'")
+        self.assertEqual(self.db.command(lambda tx: login_limiter.prune_windows(tx, 1)), 1)
+        self.assertEqual(self.db.command(lambda tx: login_limiter.prune_windows(tx, 10)), 1)
+        self.assertEqual(self.attempts(), {"acct:in_a_long_window": 1, "acct:new": 1})
 
     def test_the_schema_refuses_keys_of_another_kind(self) -> None:
         from backend.db.errors import DatabaseError

@@ -543,9 +543,9 @@ session cookie. Passwords and login devices stay. Like every command that
 changes data, it first checks that the database is paired with that data
 root. Add `--testing` for a disposable testing instance.
 
-The `sessions.prune` job (when the job runtime arrives) deletes expired and
-revoked sessions, ended attempt windows and login-device tokens older than a
-year.
+The worker runs the `sessions.prune` job once an hour. It deletes expired
+and revoked sessions, expired waiting sign-ins, attempt windows that started
+more than 1 day ago and login-device tokens older than a year.
 
 ## Accounts and members
 
