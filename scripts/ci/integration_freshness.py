@@ -81,6 +81,9 @@ def _policy_paths(name: str) -> tuple[str, ...]:
 # The script loaders and shell that every frontend page runs; the E2E gate
 # runs its full suite for them.
 FRONTEND_CORE = _policy_paths("shared-frontend-core")
+# The Compose acceptance runs this document's forwarding block with Compose.
+FORWARDING_DOC = "docs/security-events.md"
+FORWARDING_CONSUMERS = ("docker-compose.yml", "scripts/ci/test_postgres_compose.sh")
 # Shared paths, each with the files on the other side that it can affect.
 SHARED: tuple[tuple[tuple[str, ...], Callable[[str], bool]], ...] = (
     (("requirements.txt", "requirements-lock.txt"),
@@ -93,8 +96,9 @@ SHARED: tuple[tuple[tuple[str, ...], Callable[[str], bool]], ...] = (
     (("backend/db/schema/", "backend/api_contract/"),
      lambda path: path.startswith(("backend/", "tests/", "frontend-app/src/", "frontend/js/", "prks_app.py"))),
     (("Dockerfile", ".dockerignore", "docker-compose.yml", "docker-entrypoint.sh",
-      "docker/", "prks_app.py"),
+      "docker/", "prks_app.py", FORWARDING_DOC),
      lambda path: is_code(path)),
+    ((FORWARDING_DOC,), lambda path: path in FORWARDING_CONSUMERS),
     (TEST_HARNESS, lambda path: is_code(path)),
     (FRONTEND_CORE, lambda path: path.startswith(_FRONTEND)),
     (GATE_WORKFLOWS, lambda path: True),
