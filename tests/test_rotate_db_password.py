@@ -451,15 +451,16 @@ class RotateRunTests(unittest.TestCase):
 
     def test_an_invalid_validity_setting_changes_nothing(self) -> None:
         config = json.loads(self.env["FAKE_CONFIG"])
-        for days in ("0", "3651", "x", "-1"):
+        before = {name: (self.dir / name).read_bytes() for name in self.secrets()}
+        # Every value docker/postgres/entrypoint.sh refuses before initdb.
+        for days in ("0", "3651", "x", "-1", "01", " 30 ", "30 ", "+30", "1e2", "٣٠"):
             with self.subTest(days=days):
                 config["services"]["db"]["environment"]["PRKS_DB_ROLE_VALID_DAYS"] = days
                 self.env["FAKE_CONFIG"] = json.dumps(config)
                 done = self.rotate()
                 self.assertEqual(done.returncode, 1)
                 self.assertIn("PRKS_DB_ROLE_VALID_DAYS", done.stderr)
-                self.assertEqual(self.secrets(), ["database_url", "db_owner_password", "db_password",
-                                                  "owner_database_url"])
+                self.assertEqual({name: (self.dir / name).read_bytes() for name in self.secrets()}, before)
                 self.assertEqual(self.transactions(), "")
 
     def test_an_explicit_validity_replaces_the_default(self) -> None:

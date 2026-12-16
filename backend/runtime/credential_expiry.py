@@ -12,8 +12,11 @@ Notices name the role or the setting, never a path.
 
 from __future__ import annotations
 
+import base64
 import logging
 import math
+import re
+import ssl
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -63,13 +66,45 @@ def earliest_not_after(data: bytes) -> Optional[datetime]:
     return min(certificate.not_valid_after_utc for certificate in certificates)
 
 
-def earliest_expiry(path: str) -> Optional[datetime]:
-    """:func:`earliest_not_after` of a file; None when it cannot be read."""
+# The PEM labels OpenSSL reads from a CA file. A TRUSTED CERTIFICATE block is
+# the certificate's DER followed by OpenSSL's trust settings.
+_CA_FILE_PEM = re.compile(rb"-----BEGIN (CERTIFICATE|X509 CERTIFICATE|TRUSTED CERTIFICATE)-----\r?\n"
+                          rb"([A-Za-z0-9+/=\r\n]+?)-----END \1-----")
+
+
+def _first_der(der: bytes) -> bytes:
+    if len(der) < 2 or der[0] != 0x30:
+        raise ValueError("not a DER sequence")
+    if der[1] < 0x80:
+        return der[:2 + der[1]]
+    size = der[1] & 0x7F
+    return der[:2 + size + int.from_bytes(der[2:2 + size], "big")]
+
+
+def ca_file_expiry(path: str) -> Optional[datetime]:
+    """The earliest ``notAfter`` of the trust anchors a TLS client loads from ``path``.
+
+    None when the file cannot be read or the TLS loader takes no certificate
+    from it. A trust anchor need not be a CA certificate, so
+    ``SSLContext.get_ca_certs`` cannot list them all.
+    """
+    from cryptography import x509
+
     try:
         with open(path, "rb") as handle:
-            return earliest_not_after(handle.read())
-    except OSError:
+            data = handle.read()
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.load_verify_locations(cafile=path)
+    except (OSError, ssl.SSLError):
         return None
+    if not context.cert_store_stats()["x509"]:
+        return None
+    try:
+        certificates = [x509.load_der_x509_certificate(_first_der(base64.b64decode(block.group(2))))
+                        for block in _CA_FILE_PEM.finditer(data)]
+    except ValueError:
+        return None
+    return min((c.not_valid_after_utc for c in certificates), default=None)
 
 
 def certificate_notice(setting: str, not_after: datetime, now: datetime) -> Optional[Notice]:
@@ -128,7 +163,7 @@ class Certificates:
     def notices(self, now: datetime) -> list[Notice]:
         expiries = self.served.expiries() if self.served is not None else []
         for setting, path in self.files:
-            not_after = earliest_expiry(path)
+            not_after = ca_file_expiry(path)
             if not_after is not None:
                 expiries.append((setting, not_after))
         notices = []

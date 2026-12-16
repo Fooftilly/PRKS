@@ -71,6 +71,13 @@ class PostgresComposeFileTests(unittest.TestCase):
         self.assertNotIn("ALTER ROLE", init)
         self.assertRegex(_read(".env.example"), r"(?m)^PRKS_DB_ROLE_VALID_DAYS=365$")
 
+    def test_the_acceptance_stack_takes_the_default_lifetime_whatever_the_caller_sets(self) -> None:
+        script = _read("scripts/ci/test_postgres_compose.sh")
+        cleared = script.index("\nexport PRKS_DB_ROLE_VALID_DAYS=\n")
+        self.assertLess(cleared, script.index('compose=(docker compose'))
+        self.assertEqual(re.findall(r"PRKS_DB_ROLE_VALID_DAYS=\S+", script), ['PRKS_DB_ROLE_VALID_DAYS=0'])
+        self.assertIn('if refusal=$(PRKS_DB_ROLE_VALID_DAYS=0 "${compose[@]}" run --rm --no-deps db 2>&1)', script)
+
     def test_the_db_entrypoint_refuses_an_invalid_lifetime_before_initdb(self) -> None:
         with tempfile.TemporaryDirectory() as stub:
             marker = os.path.join(stub, "handed-off")
@@ -79,7 +86,7 @@ class PostgresComposeFileTests(unittest.TestCase):
                 handle.write(f"#!/bin/sh\ntouch {marker}\n")
             os.chmod(image_entrypoint, 0o700)
             env = {"PATH": f"{stub}:{os.environ['PATH']}"}
-            for value in ("0", "3651", "01", "x", "-1", "36500"):
+            for value in ("0", "3651", "01", " 30 ", "30 ", "+30", "x", "-1", "36500"):
                 with self.subTest(value=value):
                     done = subprocess.run(
                         ["sh", os.path.join(_PROJECT_DIR, "docker/postgres/entrypoint.sh"), "postgres"],

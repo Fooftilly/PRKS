@@ -52,7 +52,7 @@ from backend.db.library_isolation import (
     refuse_schema_owner,
     require_schema_owner,
 )
-from backend.db.role_expiry import LOGIN_REFUSED, RoleExpiry, read_role_expiry, refused_after_password
+from backend.db.role_expiry import RoleExpiry, read_role_expiry, refusal
 
 SCHEMA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema")
 
@@ -216,7 +216,7 @@ def _connect(conninfo: str, lock_timeout_ms: int, *, runner: bool) -> psycopg.Co
     try:
         conn = psycopg.connect(conninfo, autocommit=True, application_name=APPLICATION_NAME)
     except psycopg.OperationalError as exc:
-        message = LOGIN_REFUSED if refused_after_password(exc) else "Cannot connect to the database."
+        message = refusal(exc, conninfo) or "Cannot connect to the database."
         raise MigrationError("database_unavailable", message) from None
     except psycopg.Error:
         raise MigrationError("database_unavailable", "Cannot connect to the database.") from None

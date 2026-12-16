@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import base64
 import datetime as dt
 import os
+import ssl
 import shutil
+import socket
+import struct
 import tempfile
+import threading
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -26,7 +31,7 @@ from backend.db.errors import DatabaseLoginRefusedError, DatabaseUnavailableErro
 from backend.db.migrate import SCHEMA_DIR, MigrationError, verify_schema
 from backend.jobs import worker as worker_module
 from backend.jobs.worker import StartRefused
-from backend.db.role_expiry import LOGIN_REFUSED, RoleExpiry, login_refused
+from backend.db.role_expiry import LOGIN_REFUSED, NO_ADDRESS_ACCEPTED, RoleExpiry, login_refusal
 from backend.web.app import App
 from backend.web.settings import HttpServerSettings
 from backend.runtime import credential_expiry
@@ -54,6 +59,17 @@ def certificate(not_after: dt.datetime) -> bytes:
             .serial_number(x509.random_serial_number()).not_valid_before(not_after - dt.timedelta(days=400))
             .not_valid_after(not_after).sign(key, hashes.SHA256()))
     return cert.public_bytes(serialization.Encoding.PEM)
+
+
+# X509_CERT_AUX trusting the certificate for serverAuth.
+_SERVER_AUTH_TRUST = bytes.fromhex("300c300a06082b06010505070301")
+
+
+def trusted(pem: bytes) -> bytes:
+    """``pem`` as an OpenSSL TRUSTED CERTIFICATE block, as ``openssl x509 -addtrust`` writes it."""
+    der = x509.load_pem_x509_certificate(pem).public_bytes(serialization.Encoding.DER) + _SERVER_AUTH_TRUST
+    lines = [base64.b64encode(der[i:i + 48]) for i in range(0, len(der), 48)]
+    return b"-----BEGIN TRUSTED CERTIFICATE-----\n" + b"\n".join(lines) + b"\n-----END TRUSTED CERTIFICATE-----\n"
 
 
 class RoleNoticeTests(unittest.TestCase):
@@ -154,6 +170,38 @@ class CertificateNoticeTests(unittest.TestCase):
             out.write(certificate(NOW + dt.timedelta(days=300)))
         self.assertEqual(certificates.notices(NOW), [])
 
+    def test_trusted_certificates_count_as_the_tls_loader_reads_them(self) -> None:
+        handle, path = tempfile.mkstemp(suffix=".pem")
+        os.close(handle)
+        self.addCleanup(os.unlink, path)
+        certificates = process_certificates({"PRKS_CLAMD_CA_FILE": path}, serves_https=False)
+        bundles = {
+            "trusted only": [trusted(certificate(NOW + dt.timedelta(days=9)))],
+            "trusted earliest": [certificate(NOW + dt.timedelta(days=300)), trusted(certificate(NOW + dt.timedelta(days=9)))],
+            "plain earliest": [trusted(certificate(NOW + dt.timedelta(days=300))), certificate(NOW + dt.timedelta(days=9))],
+        }
+        for name, blocks in bundles.items():
+            with self.subTest(bundle=name):
+                with open(path, "wb") as out:
+                    out.write(b"".join(blocks))
+                context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                context.load_verify_locations(cafile=path)
+                self.assertEqual(context.cert_store_stats()["x509"], len(blocks))
+                notices = start_notices(RoleExpiry("prks", None, None), certificates, NOW)
+                self.assertIn("PRKS_CLAMD_CA_FILE expires on", notices[1].text)
+                self.assertIn("in 9 days", notices[1].text)
+                with open(path, "wb") as out:  # replaced: the next check reads the new bundle
+                    out.write(b"".join(blocks[:-1]) + trusted(certificate(NOW + dt.timedelta(days=4))))
+                (notice,) = certificates.notices(NOW)
+                self.assertIn("in 4 days", notice.text)
+
+    def test_a_file_the_tls_loader_refuses_gives_no_notice(self) -> None:
+        handle, path = tempfile.mkstemp(suffix=".pem")
+        with os.fdopen(handle, "wb") as out:
+            out.write(b"-----BEGIN TRUSTED CERTIFICATE-----\nAAAA\n-----END TRUSTED CERTIFICATE-----\n")
+        self.addCleanup(os.unlink, path)
+        self.assertEqual(Certificates(files=(("PRKS_CLAMD_CA_FILE", path),)).notices(NOW), [])
+
     def test_a_process_that_serves_no_https_ignores_the_served_certificate(self) -> None:
         self.assertEqual(process_certificates({"PRKS_CLAMD_CA_FILE": ""}, serves_https=False), Certificates())
 
@@ -202,7 +250,7 @@ class RefusedLoginTests(unittest.TestCase):
         error = psycopg.OperationalError("connection failed", pgconn=SimpleNamespace(used_password=used_password))  # type: ignore[arg-type]
         with mock.patch.object(migrate_module.psycopg, "connect", side_effect=error):
             with self.assertRaises(MigrationError) as caught:
-                verify_schema("host=db user=prks password=x dbname=prks")
+                verify_schema("host=127.0.0.1 user=prks password=x dbname=prks")
         return caught.exception
 
     def test_a_refusal_after_the_password_names_expiry_as_one_possible_cause(self) -> None:
@@ -215,7 +263,7 @@ class RefusedLoginTests(unittest.TestCase):
 
     def test_a_worker_waits_out_a_refusal_after_the_password(self) -> None:
         error = psycopg.OperationalError("connection failed", pgconn=SimpleNamespace(used_password=True))  # type: ignore[arg-type]
-        db = SimpleNamespace(config=SimpleNamespace(conninfo="host=db user=prks password=x dbname=prks"))
+        db = SimpleNamespace(config=SimpleNamespace(conninfo="host=127.0.0.1 user=prks password=x dbname=prks"))
         with mock.patch.object(migrate_module.psycopg, "connect", side_effect=error):
             with self.assertRaises(StartRefused) as caught:
                 worker_module._check_schema(db, SCHEMA_DIR)  # type: ignore[arg-type]
@@ -234,14 +282,15 @@ class RefusedLoginTests(unittest.TestCase):
             error = psycopg.OperationalError("connection failed", pgconn=SimpleNamespace(used_password=used_password))  # type: ignore[arg-type]
             with self.subTest(used_password=used_password):
                 with mock.patch.object(role_expiry_module.psycopg, "connect", side_effect=error):
-                    self.assertIs(login_refused("host=db user=prks password=x dbname=prks"), used_password)
+                    self.assertEqual(login_refusal("host=127.0.0.1 user=prks password=x dbname=prks"),
+                                     LOGIN_REFUSED if used_password else None)
 
 
 class PoolOpenTests(unittest.TestCase):
     CONFIG = DatabaseConfig(conninfo="host=127.0.0.1 port=1 user=prks dbname=prks connect_timeout=1", pool_timeout_seconds=0.2)
 
     def open(self, refused: bool) -> DatabaseUnavailableError:
-        with mock.patch.object(database_module, "login_refused", return_value=refused) as probe:
+        with mock.patch.object(database_module, "login_refusal", return_value=LOGIN_REFUSED if refused else None) as probe:
             with self.assertRaises(DatabaseUnavailableError) as caught:
                 Database(self.CONFIG)
         probe.assert_called_once_with(self.CONFIG.conninfo)
@@ -256,6 +305,80 @@ class PoolOpenTests(unittest.TestCase):
         refused = self.open(False)
         self.assertNotIsInstance(refused, DatabaseLoginRefusedError)
         self.assertEqual(unreachable_reason(refused), "the database cannot be reached.")
+
+
+
+class _RefusingServer:
+    """Speaks just enough PostgreSQL protocol to ask for a password and refuse it, as for an expired role."""
+
+    def __init__(self) -> None:
+        self._socket = socket.create_server(("127.0.0.1", 0))
+        self.port = self._socket.getsockname()[1]
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self) -> None:
+        while True:
+            try:
+                client, _ = self._socket.accept()
+            except OSError:
+                return
+            with client:
+                try:
+                    size = struct.unpack("!I", client.recv(4))[0]
+                    client.recv(size - 4)
+                    client.sendall(b"R" + struct.pack("!II", 8, 3))  # AuthenticationCleartextPassword
+                    client.recv(4096)
+                    fields = b"SFATAL\0VFATAL\0C28P01\0Mpassword authentication failed\0\0"
+                    client.sendall(b"E" + struct.pack("!I", 4 + len(fields)) + fields)
+                except OSError:
+                    pass
+
+    def close(self) -> None:
+        self._socket.close()
+
+
+def _closed_port() -> int:
+    with socket.create_server(("127.0.0.1", 0)) as unused:
+        return unused.getsockname()[1]
+
+
+class MultipleAddressTests(unittest.TestCase):
+    """psycopg keeps only the last address's libpq state; the text must not depend on the order."""
+
+    def setUp(self) -> None:
+        server = _RefusingServer()
+        self.addCleanup(server.close)
+        self.refusing, self.closed = server.port, _closed_port()
+
+    def conninfo(self, *ports: int) -> str:
+        hosts = ",".join("127.0.0.1" for _ in ports)
+        return (f"host={hosts} port={','.join(map(str, ports))} user=prks password=x dbname=prks "
+                "sslmode=disable gssencmode=disable connect_timeout=2")
+
+    def test_one_address_that_refuses_the_password_names_the_refused_login(self) -> None:
+        with self.assertRaises(MigrationError) as caught:
+            verify_schema(self.conninfo(self.refusing))
+        self.assertEqual(caught.exception.message, LOGIN_REFUSED)
+        with self.assertRaises(DatabaseLoginRefusedError) as refused:
+            Database(DatabaseConfig(conninfo=self.conninfo(self.refusing), pool_timeout_seconds=0.5))
+        self.assertEqual(unreachable_reason(refused.exception), LOGIN_REFUSED)
+
+    def test_every_order_of_addresses_gets_the_same_text(self) -> None:
+        for ports in ((self.refusing, self.closed), (self.closed, self.refusing)):
+            with self.subTest(ports=ports):
+                with self.assertRaises(MigrationError) as caught:
+                    verify_schema(self.conninfo(*ports))
+                self.assertEqual(caught.exception.reason, "database_unavailable")
+                self.assertEqual(caught.exception.message, NO_ADDRESS_ACCEPTED)
+                self.assertIn("VALID UNTIL time may have passed", caught.exception.message)
+                with self.assertRaises(DatabaseLoginRefusedError) as refused:
+                    Database(DatabaseConfig(conninfo=self.conninfo(*ports), pool_timeout_seconds=0.5))
+                self.assertEqual(unreachable_reason(refused.exception), NO_ADDRESS_ACCEPTED)
+
+    def test_one_address_that_is_not_reached_stays_unavailable(self) -> None:
+        with self.assertRaises(MigrationError) as caught:
+            verify_schema(self.conninfo(self.closed))
+        self.assertEqual(caught.exception.message, "Cannot connect to the database.")
 
 
 if __name__ == "__main__":

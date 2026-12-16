@@ -44,6 +44,8 @@ export PRKS_TLS_DIR="$temp/tls"
 https=(--cacert "$temp/tls/cert.pem")
 export PRKS_SESSION_IDLE_MINUTES=30 PRKS_SESSION_MAX_HOURS=9
 export PRKS_SECURITY_LOG_RETENTION_DAYS=30 PRKS_SECURITY_LOG_MAX_BYTES=268435456
+# Empty: Compose's default lifetime (365 days), whatever the caller's shell sets.
+export PRKS_DB_ROLE_VALID_DAYS=
 export UID
 GID="$(id -g)"
 export GID

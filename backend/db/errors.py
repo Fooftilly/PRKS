@@ -109,7 +109,7 @@ class DatabaseUnavailableError(TransientDatabaseError):
 
 
 class DatabaseLoginRefusedError(DatabaseUnavailableError):
-    """The server ended the login after it got the password: wrong, expired or no free slot (PostgreSQL does not say)."""
+    """A login PostgreSQL may have refused: a wrong or expired password, or no free slot (PostgreSQL does not say)."""
 
     def __init__(self, message: str) -> None:
         super().__init__()

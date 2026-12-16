@@ -12,19 +12,29 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Optional
 
 import psycopg
+from psycopg.conninfo import conninfo_attempts, conninfo_to_dict
 
 if TYPE_CHECKING:
     from backend.db.database import Transaction
 
 # PostgreSQL gives an expired role the same answer as a wrong password, and
 # libpq also reports a password as used when the server closes the session
-# afterwards for another reason (a connection limit). So this names expiry as
-# one possible cause and never as the cause.
+# afterwards for another reason (a connection limit). So these texts name
+# expiry as one possible cause and never as the cause.
 LOGIN_REFUSED = (
     "PostgreSQL closed the connection after it got the password. The password may be wrong, "
     "the role's VALID UNTIL time may have passed, the role may not be allowed to use this "
     "database, or the server may have no free connection for it. If the role expired, rotate "
     "its password with a new VALID UNTIL time (\"Rotating secrets\" in the configuration guide)."
+)
+# psycopg keeps only the last attempt's libpq state when it tries several
+# addresses, so a failure there cannot tell which server refused the password.
+NO_ADDRESS_ACCEPTED = (
+    "No database address in the connection string accepted the connection. A server may have "
+    "refused the password: it may be wrong, or the role's VALID UNTIL time may have passed. A "
+    "server may also be unreachable, refuse the role this database, or have no free connection. "
+    "If the role expired, rotate its password with a new VALID UNTIL time (\"Rotating secrets\" "
+    "in the configuration guide)."
 )
 
 # PostgreSQL computes both values: a finite deadline can lie beyond Python's
@@ -63,18 +73,33 @@ def read_role_expiry(conn: Transaction | psycopg.Connection[Any]) -> RoleExpiry:
     return RoleExpiry(role=str(role), valid_until=str(valid_until), seconds_left=float(seconds_left))
 
 
-def refused_after_password(exc: psycopg.OperationalError) -> bool:
-    """True when the server ended a connection attempt after libpq sent it the password."""
+def _attempts(conninfo: str) -> int:
+    """How many connection attempts psycopg makes for ``conninfo``: one per host and address."""
+    try:
+        params = conninfo_to_dict(conninfo)
+    except psycopg.Error:
+        return 1
+    try:
+        return len(conninfo_attempts(params))
+    except psycopg.Error:
+        # No host name resolved: count the hosts the string names.
+        return max(1, len(str(params.get("host") or params.get("hostaddr") or "").split(",")))
+
+
+def refusal(exc: psycopg.OperationalError, conninfo: str) -> Optional[str]:
+    """The text for a failed connection that may be a refused login; None when it is not one."""
+    if _attempts(conninfo) > 1:
+        return NO_ADDRESS_ACCEPTED
     pgconn = getattr(exc, "pgconn", None)
-    return bool(pgconn is not None and pgconn.used_password)
+    return LOGIN_REFUSED if pgconn is not None and pgconn.used_password else None
 
 
-def login_refused(conninfo: str, *, timeout: int = 5) -> bool:
-    """One connection attempt: True when the server ended it after the password."""
+def login_refusal(conninfo: str, *, timeout: int = 5) -> Optional[str]:
+    """Connect once more, after a pool got no connection: :func:`refusal` of that attempt."""
     try:
         psycopg.connect(conninfo, connect_timeout=timeout).close()
     except psycopg.OperationalError as exc:
-        return refused_after_password(exc)
+        return refusal(exc, conninfo)
     except psycopg.Error:
-        return False
-    return False
+        return None
+    return None
