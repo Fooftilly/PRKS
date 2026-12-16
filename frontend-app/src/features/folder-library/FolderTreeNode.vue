@@ -45,7 +45,7 @@ const treeItem = props.role === 'treeitem'
     :style="{ '--depth': node.depth }"
   >
     <button
-      v-if="node.hasChildren && role === 'treeitem'"
+      v-if="node.hasChildren && treeItem && !filtering"
       type="button"
       class="prks-folder-tree__toggle"
       :aria-expanded="node.collapsed ? 'false' : 'true'"
@@ -54,7 +54,7 @@ const treeItem = props.role === 'treeitem'
     >
       <FolderIcon name="chevron-right" :size="14" />
     </button>
-    <span v-else-if="treeItem" class="prks-folder-tree__toggle-spacer" aria-hidden="true"></span>
+    <span v-else-if="treeItem && !filtering" class="prks-folder-tree__toggle-spacer" aria-hidden="true"></span>
     <a
       class="prks-folder-tree__link"
       :href="href(node.id)"

@@ -20,6 +20,7 @@ export interface FolderTreeView {
   readonly nodes: readonly FolderTreeNode[]
   readonly empty: boolean
   readonly emptySearch: boolean
+  readonly matchCount: number
   readonly hasCollapsible: boolean
   /** Stored expand set, independent of a filter that forces branches open. */
   readonly allCollapsed: boolean
@@ -118,10 +119,10 @@ export function buildFolderTree(
   const allCollapsed = hasCollapsible && collapsibleIds.every((id) => !expandedIds.has(id))
   const selectedId = options.selectedId == null || options.selectedId === '' ? null : String(options.selectedId)
   if (!folders.length && !filtering) {
-    return { nodes: [], empty: true, emptySearch: false, hasCollapsible, allCollapsed, collapsibleIds }
+    return { nodes: [], matchCount: 0, empty: true, emptySearch: false, hasCollapsible, allCollapsed, collapsibleIds }
   }
   if (filtering && visible.size === 0) {
-    return { nodes: [], empty: false, emptySearch: true, hasCollapsible, allCollapsed, collapsibleIds }
+    return { nodes: [], matchCount: 0, empty: false, emptySearch: true, hasCollapsible, allCollapsed, collapsibleIds }
   }
   const q = query.trim().toLowerCase()
   const matchIds = new Set(
@@ -152,6 +153,7 @@ export function buildFolderTree(
   const roots = (byParent.get('') || []).filter((folder) => !filtering || visible.has(folder.id))
   return {
     nodes: roots.map((folder) => renderNode(folder, 0)),
+    matchCount: matchIds.size,
     empty: false,
     emptySearch: false,
     hasCollapsible,

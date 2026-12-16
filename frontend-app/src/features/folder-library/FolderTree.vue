@@ -92,7 +92,7 @@ function onCreate(): void {
   <div
     v-else
     class="prks-folder-tree"
-    :class="{ 'prks-folder-tree--detail-nav': variant === 'detail' }"
+    :class="{ 'prks-folder-tree--detail-nav': variant === 'detail', 'prks-folder-tree--filtered': filtering }"
     role="tree"
     :aria-label="variant === 'detail' ? t('folders.tree.hierarchy') : undefined"
   >
