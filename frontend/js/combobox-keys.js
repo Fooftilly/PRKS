@@ -163,7 +163,9 @@
             active = index;
             paint();
         };
-        results.addEventListener('mouseover', onHover);
+        // A reflow or scroll can fire mouseover under a stationary pointer.
+        // Only actual pointer travel should replace the keyboard selection.
+        results.addEventListener('mousemove', onHover);
         const onKeydown = (e) => {
             if (e.isComposing) return;
             if (e.key === 'Escape') {
@@ -201,6 +203,11 @@
             const list = items();
             let pick = active >= 0 ? list[active] : null;
             if (!pick && String(input.value || '').trim()) {
+                if (options && options.allowDefault && !options.allowDefault()) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    return;
+                }
                 pick =
                     list.find((el) => !el.classList.contains('result-item--create')) ||
                     (enterCreates ? list.find((el) => el.classList.contains('result-item--create')) : null) ||
@@ -220,7 +227,7 @@
             rowsObserver.disconnect();
             openObserver.disconnect();
             input.removeEventListener('input', onTyped, true);
-            results.removeEventListener('mouseover', onHover);
+            results.removeEventListener('mousemove', onHover);
             input.removeEventListener('keydown', onKeydown);
             if (sessions.get(input) === session) sessions.delete(input);
             delete input.dataset.prksKeysBound;
