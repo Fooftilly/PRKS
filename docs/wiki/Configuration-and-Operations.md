@@ -164,7 +164,7 @@ Each rotation sets a new time in the same transaction as the new password: `PRKS
 
 PRKS reports the expiry of its own role:
 
-- `serve` and `worker` print it at start, `worker` also while it waits for the schema or the data root, and `migrate` prints the expiry of `prks_owner` after it applies the schema. More than 30 days before the time, the line is information: `The password of database role prks expires on 2027-12-16 09:30 UTC, in 365 days.` Within 30 days, it is a warning that names this procedure.
+- `serve` and `worker` print it at start, `worker` also while it waits for the schema or the data root, and `migrate` prints the expiry of `prks_owner` after it applies the schema. More than 30 days before the time, the line is information: `The password of database role prks expires on 2027-12-16 09:30 UTC, in 365 days.` Within 30 days, it is a warning that names this procedure. After the time, the warning says that the password expired and must be renewed now.
 - `serve` and `worker` also report the login role that owns the database (`prks_owner` under Compose), because `migrate` signs in only at a deployment. They read it from `pg_roles` and never need its password.
 - A role name other than `prks` or `prks_owner` is not printed: the line says "the database role PRKS signs in as" or "the login role that owns the PRKS database".
 - While they run, `serve` and `worker` check once a day and log `credential_expiry` as a warning within 30 days. A `worker` that waits to start logs the possible causes of a refused login once, when its wait changes to that state.

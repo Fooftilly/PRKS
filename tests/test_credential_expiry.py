@@ -106,6 +106,16 @@ class RoleNoticeTests(unittest.TestCase):
                 self.assertIn(f"in {days} days", notice.text)
         self.assertIn("Rotate it", role_notice(expiring("prks", 3)).text)
 
+    def test_a_passed_deadline_is_reported_as_expired(self) -> None:
+        for left in (0.0, -45 * 86400.0):
+            with self.subTest(seconds_left=left):
+                notice = role_notice(RoleExpiry("prks_owner", "2027-01-15 12:00 UTC", left, signed_in=False,
+                                                owns_database=True))
+                self.assertTrue(notice.warning)
+                self.assertIn("database role prks_owner expired on 2027-01-15 12:00 UTC", notice.text)
+                self.assertIn("Renew it now", notice.text)
+                self.assertNotIn("days", notice.text)
+
     def test_a_deadline_beyond_python_datetimes_is_reported(self) -> None:
         notice = role_notice(RoleExpiry("prks", "9999-12-31 23:59 UTC", 251_604_877_075.0))
         self.assertFalse(notice.warning)

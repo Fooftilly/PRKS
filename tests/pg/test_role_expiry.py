@@ -12,7 +12,7 @@ from backend.db.config import DatabaseConfig
 from backend.db.database import Database
 from backend.db.migrate import migrate, verify_schema
 from backend.db.role_expiry import RoleExpiry, read_role_expiries
-from backend.runtime.credential_expiry import role_notice
+from backend.runtime.credential_expiry import Certificates, CredentialWatch, role_notice
 from tests.pg.harness import get_harness
 
 
@@ -71,6 +71,23 @@ class RoleExpiryTests(unittest.TestCase):
             conn.execute(sql.SQL("ALTER ROLE {} NOLOGIN").format(sql.Identifier(self.harness.owner)))
         self.addCleanup(self.set_login, self.harness.owner)
         self.assertEqual([e.role for e in db.query(read_role_expiries)], [self.harness.runtime])
+
+    def test_a_past_owner_deadline_reads_as_expired_until_the_role_is_renewed(self) -> None:
+        self.set_valid_until(self.harness.runtime, "infinity")
+        with psycopg.connect(self.harness.admin_conninfo(self.name), autocommit=True) as conn:
+            past = conn.execute("SELECT (now() - interval '45 days')::text").fetchone()
+        assert past is not None
+        self.set_valid_until(self.harness.owner, past[0])
+        db = Database(DatabaseConfig(conninfo=self.harness.conninfo(self.name)))
+        self.addCleanup(db.close)
+        watch = CredentialWatch(lambda: db.query(read_role_expiries), Certificates())
+        with self.assertLogs("prks.credentials", "INFO") as logged:
+            watch.report()
+        self.assertIn("The password of the login role that owns the PRKS database expired on", "\n".join(logged.output))
+        self.assertIn("Renew it now", "\n".join(logged.output))
+        self.assertNotIn("in 0 days", "\n".join(logged.output))
+        self.set_valid_until(self.harness.owner, "2031-01-01 00:00:00+00")
+        self.assertEqual(watch.check(), [])
 
     def set_login(self, role: str) -> None:
         with psycopg.connect(self.harness.admin_conninfo(self.name), autocommit=True) as conn:

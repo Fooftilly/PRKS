@@ -61,6 +61,9 @@ def role_notice(expiry: RoleExpiry) -> Notice:
     if left is None or expiry.valid_until is None:
         return Notice(False, f"The password of {label} has no expiry (VALID UNTIL). "
                              f"Give it one when you rotate it: see {ROTATING}.")
+    if left <= 0:
+        return Notice(True, f"The password of {label} expired on {expiry.valid_until}. PostgreSQL refuses "
+                            f"every sign-in with it. Renew it now with a new VALID UNTIL time: see {ROTATING}.")
     if left <= WARN_DAYS * 86400:
         return Notice(True, f"The password of {label} expires on {expiry.valid_until}, in "
                             f"{_days(left)} days. PRKS cannot sign in with it after that. Rotate it "
