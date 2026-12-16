@@ -298,7 +298,9 @@ def dispatch(request: Request) -> Response:
     if not request.path.startswith("/api/"):
         return _public(request)
     found = request.app.routes.resolve(request.method, request.path)
-    admitted = _admit(request, isinstance(found, Match) and found.route.recalls_outcome)
+    matched = found.route if isinstance(found, Match) else None
+    admitted = _admit(request, matched is not None and matched.recalls_outcome,
+                      matched is not None and matched.step_up)
     if admitted is not None:
         return admitted
     if not isinstance(found, Match):
@@ -330,7 +332,7 @@ def _is_api_pattern(pattern: str) -> bool:
     return pattern == "/api" or pattern.startswith("/api/")
 
 
-def _admit(request: Request, recalls_outcome: bool = False) -> Optional[Response]:
+def _admit(request: Request, recalls_outcome: bool = False, step_up: bool = False) -> Optional[Response]:
     """Authentication admission for an ``/api/`` request (L-ID-1 #626).
 
     ``None`` to run the route, with ``request.context`` and the epoch set;
@@ -372,6 +374,7 @@ def _admit(request: Request, recalls_outcome: bool = False) -> Optional[Response
         read_json=read_json,
         route_fences_epoch=True,
         recalls_outcome=recalls_outcome,
+        needs_step_up=step_up,
     )
     app = request.app
     if app.setup is not None:
@@ -486,7 +489,7 @@ def internal_error(request: Request, exc: Optional[BaseException] = None) -> Res
         if isinstance(exc, ProcessingUnavailable):
             return json_response(request, 503, {"error": "This server cannot read documents.",
                                                 "code": DOCUMENT_PROCESSING_UNAVAILABLE})
-        reply = session_api.route_failure(exc)
+        reply = session_api.route_failure(exc, request.context)
         if reply is not None:
             if isinstance(exc, AccessRefused):
                 # Admission's epoch may be stale by now (a restore since);

@@ -43,6 +43,7 @@ from typing import LiteralString, Optional
 from backend.db.database import Transaction
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity.request_context import RequestContext, Source
+from backend.domain.identity.sessions import STEP_UP_WINDOW
 
 
 class Capability(Enum):
@@ -96,6 +97,8 @@ class Refusal(Enum):
 
     NOT_AUTHENTICATED = ("not_authenticated", 401, "Sign in again.")
     FORBIDDEN = ("forbidden", 403, "You do not have permission to do that.")
+    # The route needs a passkey or recovery code proved within ``sessions.STEP_UP_WINDOW``.
+    STEP_UP_REQUIRED = ("step_up_required", 403, "Confirm it is you with your passkey, then try again.")
     LIBRARY_EPOCH_REQUIRED = (
         "LIBRARY_EPOCH_REQUIRED",
         400,
@@ -130,7 +133,7 @@ class AccessRefused(Exception):
 
 
 _BROWSER_SQL = """
-SELECT m.role, s.expires_at
+SELECT m.role, s.expires_at, s.stepped_up_at
   FROM prks.sessions s
   JOIN prks.users u ON u.id = s.user_id
   JOIN prks.library_memberships m ON m.library_id = s.library_id AND m.user_id = s.user_id
@@ -166,7 +169,14 @@ def _still_unexpired(tx: Transaction, deadline: datetime) -> bool:
     return row is not None and bool(row["live"])
 
 
-def _browser_capabilities(tx: Transaction, ctx: RequestContext) -> frozenset[Capability]:
+def _proved_recently(tx: Transaction, stepped_up_at: Optional[datetime]) -> bool:
+    """A passkey or recovery code was proved within ``STEP_UP_WINDOW``, now, after the lock waits."""
+    if stepped_up_at is None:
+        return False
+    return _still_unexpired(tx, stepped_up_at + STEP_UP_WINDOW)
+
+
+def _browser_capabilities(tx: Transaction, ctx: RequestContext, capability: Capability) -> frozenset[Capability]:
     if ctx.session_id is None or ctx.user_id is None or ctx.library_id is None:
         raise AccessRefused(Refusal.NOT_AUTHENTICATED)
     row = tx.execute(
@@ -184,7 +194,11 @@ def _browser_capabilities(tx: Transaction, ctx: RequestContext) -> frozenset[Cap
             raise AccessRefused(Refusal.FORBIDDEN)
     if not _still_unexpired(tx, row["expires_at"]):
         raise AccessRefused(Refusal.NOT_AUTHENTICATED)
-    return ROLE_CAPABILITIES.get(row["role"], frozenset())
+    granted = ROLE_CAPABILITIES.get(row["role"], frozenset())
+    # After the capability, so a member without it learns nothing about step-up.
+    if capability in granted and ctx.step_up and not _proved_recently(tx, row["stepped_up_at"]):
+        raise AccessRefused(Refusal.STEP_UP_REQUIRED)
+    return granted
 
 
 def _worker_capabilities(tx: Transaction, ctx: RequestContext) -> frozenset[Capability]:
@@ -223,7 +237,7 @@ def authorize(tx: Transaction, ctx: RequestContext, capability: Capability) -> N
     not its own). Library capabilities apply to ``ctx.library_id`` only.
     """
     if ctx.source is Source.BROWSER:
-        granted = _browser_capabilities(tx, ctx)
+        granted = _browser_capabilities(tx, ctx, capability)
     elif ctx.source is Source.WORKER:
         granted = _worker_capabilities(tx, ctx)
     else:

@@ -8,6 +8,8 @@ import {
   backupSummaryRows,
   type BackupProgressEvent,
 } from './backup-format'
+import { getLibraryRole } from '../../api/account'
+import { ensureSteppedUp, stepUpFailure, stepUpRequest, withStepUp } from '../../api/passkeys'
 import { RESTORE_CONFIRM_WORD, restoreSession, setRestoreHandler } from './restore-session'
 
 const downloadBusy = ref(false)
@@ -25,6 +27,11 @@ const verifiedSummary = shallowRef<Record<string, unknown> | null>(null)
 const summaryRows = computed(() => (verifiedSummary.value ? backupSummaryRows(verifiedSummary.value) : []))
 
 let stagedToken = ''
+
+function setStagedToken(token: string): void {
+  stagedToken = token
+  restoreSession.staged = token !== ''
+}
 let backupAbort: AbortController | null = null
 
 function setBackupProgress(event: BackupProgressEvent): void {
@@ -42,7 +49,7 @@ function hideBackupProgress(): void {
 }
 
 function hideVerified(): void {
-  stagedToken = ''
+  setStagedToken('')
   verified.value = false
   verifiedSummary.value = null
 }
@@ -51,7 +58,22 @@ function setRestoreBusy(busy: boolean): void {
   restoreSession.busy = busy
 }
 
-function startBackupDownload(token: string, filename: string | undefined): void {
+// Restore refusals after which the server no longer holds the staged upload.
+const LOST_UPLOAD = new Set<string>(['staged_lost', 'unknown_token'])
+
+// The download link is a plain GET that cannot be sent again, so a step-up must still hold when it
+// leaves. One at the click covers a backup that takes up to four minutes; a longer one asks again.
+const STEP_UP_AT_CLICK_SECONDS = 240
+const STEP_UP_AT_LINK_SECONDS = 10
+
+/** Step up unless enough of the last step-up is left; Stop pressed meanwhile ends the backup. */
+async function steppedUp(seconds: number, signal: AbortSignal): Promise<void> {
+  await ensureSteppedUp(seconds, signal)
+  signal.throwIfAborted()
+}
+
+async function startBackupDownload(token: string, filename: string | undefined, signal: AbortSignal): Promise<void> {
+  await steppedUp(STEP_UP_AT_LINK_SECONDS, signal)
   const link = document.createElement('a')
   const query = new URLSearchParams({ token: String(token || '') })
   link.href = '/api/backups/download?' + query.toString()
@@ -62,7 +84,16 @@ function startBackupDownload(token: string, filename: string | undefined): void 
   link.remove()
 }
 
-async function readBackupProgress(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<BackupProgressEvent | null> {
+/** "Download starting" shows only once the link may leave: after any step-up it needs. */
+async function showBackupEvent(event: BackupProgressEvent, signal: AbortSignal): Promise<void> {
+  if (event.phase === 'ready' && event.token) await startBackupDownload(event.token, event.filename, signal)
+  setBackupProgress(event)
+}
+
+async function readBackupProgress(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  signal: AbortSignal,
+): Promise<BackupProgressEvent | null> {
   const decoder = new TextDecoder()
   let buf = ''
   let last: BackupProgressEvent | null = null
@@ -82,17 +113,19 @@ async function readBackupProgress(reader: ReadableStreamDefaultReader<Uint8Array
         continue
       }
       last = event
-      setBackupProgress(event)
-      if (event.phase === 'ready' && event.token) startBackupDownload(event.token, event.filename)
+      await showBackupEvent(event, signal)
     }
   }
   if (buf.trim()) {
+    let tail: BackupProgressEvent | null = null
     try {
-      last = JSON.parse(buf.trim()) as BackupProgressEvent
-      setBackupProgress(last)
-      if (last.phase === 'ready' && last.token) startBackupDownload(last.token, last.filename)
+      tail = JSON.parse(buf.trim()) as BackupProgressEvent
     } catch {
       /* ignore trailing fragment */
+    }
+    if (tail) {
+      last = tail
+      await showBackupEvent(tail, signal)
     }
   }
   return last
@@ -105,13 +138,32 @@ async function downloadBackup(): Promise<void> {
     return
   }
   downloadBusy.value = true
+  const abort = new AbortController()
+  backupAbort = abort
+  try {
+    // Only an owner may back up; nobody else is asked for a passkey that cannot grant it.
+    if (await stepUpRequest(() => getLibraryRole(abort.signal)) !== 'owner') {
+      downloadStatus.value = () => t('settings.backup.ownerOnly')
+      backupAbort = null
+      downloadBusy.value = false
+      return
+    }
+    await steppedUp(STEP_UP_AT_CLICK_SECONDS, abort.signal)
+  } catch (error) {
+    const cancelled = abort.signal.aborted
+    downloadStatus.value = () => cancelled
+      ? t('settings.backup.phase.cancelled')
+      : stepUpFailure(error) || t('settings.backup.phase.failed')
+    backupAbort = null
+    downloadBusy.value = false
+    return
+  }
   hideBackupProgress()
   setBackupProgress({ phase: 'snapshot', percent: 1 })
   downloadStatus.value = NO_TEXT
-  backupAbort = new AbortController()
   try {
-    const reader = await window.prksStartBackupProgress(backupAbort.signal)
-    const last = await readBackupProgress(reader)
+    const reader = await window.prksStartBackupProgress(abort.signal)
+    const last = await readBackupProgress(reader, abort.signal)
     if (!last || last.phase === 'cancelled') {
       downloadStatus.value = () => t('settings.backup.phase.cancelled')
       hideBackupProgress()
@@ -131,8 +183,10 @@ async function downloadBackup(): Promise<void> {
       downloadStatus.value = () => t('settings.backup.phase.cancelled')
       hideBackupProgress()
     } else {
+      hideBackupProgress()
+      const refused = stepUpFailure(error)
       const message = error instanceof Error ? error.message : ''
-      downloadStatus.value = () => message || t('settings.backup.phase.failed')
+      downloadStatus.value = () => refused || message || t('settings.backup.phase.failed')
     }
   } finally {
     backupAbort = null
@@ -175,7 +229,7 @@ async function verifyBackup(): Promise<void> {
   restoreStatus.value = () => t('settings.backup.verifying')
   try {
     const out = await window.prksStageBackup(file)
-    stagedToken = String(out.token || '')
+    setStagedToken(String(out.token || ''))
     const summary = out.summary && typeof out.summary === 'object' ? out.summary : {}
     verifiedSummary.value = summary
     verified.value = true
@@ -212,14 +266,19 @@ async function submitRestore(): Promise<void> {
   setRestoreBusy(true)
   reportRestore(() => t('settings.backup.restoring'))
   try {
-    const out = await window.prksRestoreBackup(stagedToken)
-    stagedToken = ''
+    const restore = window.prksRestoreBackup
+    const token = stagedToken
+    const out = await withStepUp(() => restore(token))
+    setStagedToken('')
     const extra = Array.isArray(out.warnings) && out.warnings.length ? ` ${out.warnings.join(' ')}` : ''
     reportRestore(() => t('settings.backup.restored') + extra)
     window.location.reload()
   } catch (error) {
+    const refused = stepUpFailure(error)
     const message = error instanceof Error ? error.message : ''
-    reportRestore(() => message || t('settings.backup.restoreFailed'))
+    const reason = (error as { reason?: unknown } | null)?.reason
+    if (typeof reason === 'string' && LOST_UPLOAD.has(reason)) hideVerified()
+    reportRestore(() => refused || message || t('settings.backup.restoreFailed'))
     setRestoreBusy(false)
   }
 }
@@ -230,6 +289,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   setRestoreHandler(null)
+  restoreSession.staged = false
 })
 </script>
 
