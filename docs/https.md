@@ -69,7 +69,7 @@ without listing it there.
 Plain HTTP is not served on the TLS port: one process speaks either HTTP or
 HTTPS. HTTP/2 is not offered.
 
-**Renewal needs a restart.** PRKS reads the certificate only at start. From 30 days before the earliest certificate that `web` loaded from `PRKS_TLS_CERT_FILE` expires, `web` logs a warning at start and once a day. A replaced file stops the warning only after the restart that loads it.
+**Renewal needs a restart.** PRKS reads the certificate only at start. From 30 days before the earliest certificate that `web` serves expires, `web` logs a warning when its listener loads the file and once a day. The warning follows the chain the listener loaded, not the file: a replaced file stops it only after the restart that loads the new chain.
 After you replace the files, restart the web process (`docker compose restart
 web`). Until then it keeps serving the old certificate, and browsers start
 refusing it once it expires.

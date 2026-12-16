@@ -29,8 +29,10 @@ class RoleExpiryTests(unittest.TestCase):
         self.set_valid_until(self.harness.runtime, "2031-05-06 07:08:09+00")
         expiry = verify_schema(self.harness.conninfo(self.name))
         self.assertEqual(expiry.role, self.harness.runtime)
-        self.assertEqual(expiry.valid_until, datetime(2031, 5, 6, 7, 8, 9, tzinfo=timezone.utc))
-        self.assertLess(abs((expiry.now - datetime.now(timezone.utc)).total_seconds()), 60)
+        self.assertEqual(expiry.valid_until, "2031-05-06 07:08 UTC")
+        assert expiry.seconds_left is not None
+        expected = (datetime(2031, 5, 6, 7, 8, 9, tzinfo=timezone.utc) - datetime.now(timezone.utc)).total_seconds()
+        self.assertLess(abs(expiry.seconds_left - expected), 60)
         self.assertFalse(role_notice(expiry).warning)
 
     def test_the_migration_reads_the_expiry_of_the_owner_role(self) -> None:
@@ -38,13 +40,22 @@ class RoleExpiryTests(unittest.TestCase):
         result = migrate(self.harness.owner_conninfo(self.name))
         assert result.credential is not None
         self.assertEqual(result.credential.role, self.harness.owner)
-        self.assertEqual(result.credential.valid_until, datetime(2031, 1, 1, tzinfo=timezone.utc))
+        self.assertEqual(result.credential.valid_until, "2031-01-01 00:00 UTC")
 
     def test_infinity_reads_as_no_expiry(self) -> None:
         self.set_valid_until(self.harness.runtime, "infinity")
         expiry = verify_schema(self.harness.conninfo(self.name))
         self.assertIsNone(expiry.valid_until)
         self.assertIn("has no expiry", role_notice(expiry).text)
+
+    def test_a_deadline_beyond_python_datetimes_reads_in_a_positive_offset_time_zone(self) -> None:
+        self.set_valid_until(self.harness.runtime, "9999-12-31 23:59:59+00")
+        conninfo = self.harness.conninfo(self.name) + " options='-c TimeZone=Europe/Podgorica'"
+        expiry = verify_schema(conninfo)
+        self.assertEqual(expiry.valid_until, "9999-12-31 23:59 UTC")
+        assert expiry.seconds_left is not None
+        self.assertGreater(expiry.seconds_left, 200 * 365 * 86400)
+        self.assertIn("expires on 9999-12-31 23:59 UTC", role_notice(expiry).text)
 
     def test_a_role_close_to_its_expiry_gets_a_warning(self) -> None:
         with psycopg.connect(self.harness.admin_conninfo(self.name), autocommit=True) as conn:

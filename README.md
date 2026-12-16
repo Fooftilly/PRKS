@@ -158,7 +158,7 @@ For other machines on your network, issue the certificate for the name they use.
 
 **Do not regenerate `secrets/db_password` or `secrets/db_owner_password` on an initialized volume:** changing a file does not change the role's password. Rotate a password with `scripts/rotate-db-password` ([Configuration and Operations](docs/wiki/Configuration-and-Operations.md#rotating-secrets)): it changes the role and both files together.
 
-`secrets/db_admin_password` belongs to `postgres`, the database superuser, for your own maintenance only. On a new volume the `db` service creates two login roles without `SUPERUSER` or `BYPASSRLS`. `prks_owner` owns the `prks` database and its schema; only `migrate` connects as it. `prks` is a member of the `prks_runtime` group: it can read and write Library rows but owns nothing, so it cannot turn off row-level security, change policies or create objects outside the temporary schema of a restore run. `web` and `worker` connect as `prks` and refuse to start as a role that owns the database or the schema. The passwords of `prks` and `prks_owner` expire `PRKS_DB_ROLE_VALID_DAYS` days (default 365) after the volume is created, and each rotation renews them; `postgres` never expires. The services warn 30 days before ([Password expiry](docs/wiki/Configuration-and-Operations.md#password-expiry)). On a volume created before this, the roles have no expiry and the services report it: the next rotation of each role sets one. Row-level security keeps each Library's rows apart only for such roles, so every service refuses a superuser. A volume created by a Compose file without `secrets/db_admin_password` has `prks` as its superuser, which PostgreSQL cannot demote: make a Library backup, then start on a new volume and a new data directory, set up, and restore the backup there ([Storage, Backup, and Restore](docs/wiki/Storage-Backup-and-Restore.md)).
+`secrets/db_admin_password` belongs to `postgres`, the database superuser, for your own maintenance only. On a new volume the `db` service creates two login roles without `SUPERUSER` or `BYPASSRLS`. `prks_owner` owns the `prks` database and its schema; only `migrate` connects as it. `prks` is a member of the `prks_runtime` group: it can read and write Library rows but owns nothing, so it cannot turn off row-level security, change policies or create objects outside the temporary schema of a restore run. `web` and `worker` connect as `prks` and refuse to start as a role that owns the database or the schema. The passwords of `prks` and `prks_owner` expire `PRKS_DB_ROLE_VALID_DAYS` days (default 365) after the volume is created, and each rotation renews them; `postgres` never expires. The services warn 30 days before ([Password expiry](docs/wiki/Configuration-and-Operations.md#password-expiry)). The role split below gives both passwords the same lifetime. A volume split before expiry existed has roles without one, and the services report it: the next rotation of each role sets one. Row-level security keeps each Library's rows apart only for such roles, so every service refuses a superuser. A volume created by a Compose file without `secrets/db_admin_password` has `prks` as its superuser, which PostgreSQL cannot demote: make a Library backup, then start on a new volume and a new data directory, set up, and restore the backup there ([Storage, Backup, and Restore](docs/wiki/Storage-Backup-and-Restore.md)).
 
 **Volumes created before the role split** have `prks` as the owner of the database and the schema. The new `migrate` refuses such a database, and the new `web` and `worker` refuse to connect as an owner. Split the roles once, as the superuser, before you start the new image. Create `secrets/db_owner_password` and `secrets/owner_database_url` as in step 1 first. The split runs in one transaction: if it stops, nothing changed, and you can run it again after you fix the cause.
 
@@ -166,10 +166,13 @@ For other machines on your network, issue the certificate for the name they use.
 docker compose stop web worker migrate
 docker compose up --detach --wait db
 docker compose exec -T db psql --no-psqlrc -v ON_ERROR_STOP=1 -U postgres -d prks \
-  --set=owner_password="$(cat secrets/db_owner_password)" <<'SQL'
+  --set=owner_password="$(cat secrets/db_owner_password)" \
+  --set=days="$(docker compose exec -T db printenv PRKS_DB_ROLE_VALID_DAYS)" <<'SQL'
 BEGIN;
-CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'owner_password';
+SELECT (pg_catalog.now() + pg_catalog.make_interval(days => :days))::text AS valid_until \gset
+CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'owner_password' VALID UNTIL :'valid_until';
 CREATE ROLE prks_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+ALTER ROLE prks VALID UNTIL :'valid_until';
 REASSIGN OWNED BY prks TO prks_owner;
 GRANT prks_runtime TO prks;
 REVOKE CONNECT, TEMPORARY ON DATABASE prks FROM PUBLIC;

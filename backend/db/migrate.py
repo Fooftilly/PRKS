@@ -216,9 +216,8 @@ def _connect(conninfo: str, lock_timeout_ms: int, *, runner: bool) -> psycopg.Co
     try:
         conn = psycopg.connect(conninfo, autocommit=True, application_name=APPLICATION_NAME)
     except psycopg.OperationalError as exc:
-        if refused_after_password(exc):
-            raise MigrationError("login_refused", LOGIN_REFUSED) from None
-        raise MigrationError("database_unavailable", "Cannot connect to the database.") from None
+        message = LOGIN_REFUSED if refused_after_password(exc) else "Cannot connect to the database."
+        raise MigrationError("database_unavailable", message) from None
     except psycopg.Error:
         raise MigrationError("database_unavailable", "Cannot connect to the database.") from None
     try:

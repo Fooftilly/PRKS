@@ -9,7 +9,6 @@ while it still can sign in, and reports it (``backend.runtime.credential_expiry`
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
 from typing import TYPE_CHECKING, Any, Optional
 
 import psycopg
@@ -17,16 +16,26 @@ import psycopg
 if TYPE_CHECKING:
     from backend.db.database import Transaction
 
-# PostgreSQL gives an expired role the same answer as a wrong password.
+# PostgreSQL gives an expired role the same answer as a wrong password, and
+# libpq also reports a password as used when the server closes the session
+# afterwards for another reason (a connection limit). So this names expiry as
+# one possible cause and never as the cause.
 LOGIN_REFUSED = (
-    "PostgreSQL refused the login after it got the password: the password is wrong, the "
-    "role's VALID UNTIL time has passed, or the role may not use this database. "
-    "Rotate the password with a new VALID UNTIL time (\"Rotating secrets\" in the "
-    "configuration guide)."
+    "PostgreSQL closed the connection after it got the password. The password may be wrong, "
+    "the role's VALID UNTIL time may have passed, the role may not be allowed to use this "
+    "database, or the server may have no free connection for it. If the role expired, rotate "
+    "its password with a new VALID UNTIL time (\"Rotating secrets\" in the configuration guide)."
 )
 
+# PostgreSQL computes both values: a finite deadline can lie beyond Python's
+# datetime range (year 10000 in a positive-offset session time zone).
 _SQL = (
-    "SELECT r.rolname, NULLIF(r.rolvaliduntil, 'infinity'), pg_catalog.now() "
+    "SELECT r.rolname, "
+    "CASE WHEN pg_catalog.isfinite(r.rolvaliduntil) "
+    "THEN pg_catalog.to_char(r.rolvaliduntil AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') || ' UTC' "
+    "WHEN r.rolvaliduntil = '-infinity' THEN '-infinity' END, "
+    "CASE WHEN r.rolvaliduntil <> 'infinity' "
+    "THEN EXTRACT(EPOCH FROM r.rolvaliduntil - pg_catalog.now())::float8 END "
     "FROM pg_catalog.pg_roles r WHERE r.rolname = session_user"
 )
 
@@ -34,16 +43,10 @@ _SQL = (
 @dataclass(frozen=True)
 class RoleExpiry:
     role: str
-    # None: no VALID UNTIL, or 'infinity'.
-    valid_until: Optional[datetime]
-    # The server's clock, which decides the expiry.
-    now: datetime
-
-    @property
-    def seconds_left(self) -> Optional[float]:
-        if self.valid_until is None:
-            return None
-        return (self.valid_until - self.now).total_seconds()
+    # The deadline as UTC text; None: no VALID UNTIL, or 'infinity'.
+    valid_until: Optional[str]
+    # By the server's clock, which decides the expiry; None with valid_until.
+    seconds_left: Optional[float]
 
 
 def read_role_expiry(conn: Transaction | psycopg.Connection[Any]) -> RoleExpiry:
@@ -52,18 +55,20 @@ def read_role_expiry(conn: Transaction | psycopg.Connection[Any]) -> RoleExpiry:
     if row is None:
         raise psycopg.DataError("the session's role is not in pg_roles")
     values = tuple(row.values()) if isinstance(row, dict) else tuple(row)
-    role, valid_until, now = values
-    return RoleExpiry(role=str(role), valid_until=valid_until, now=now)
+    role, valid_until, seconds_left = values
+    if valid_until is None or seconds_left is None:
+        return RoleExpiry(role=str(role), valid_until=None, seconds_left=None)
+    return RoleExpiry(role=str(role), valid_until=str(valid_until), seconds_left=float(seconds_left))
 
 
 def refused_after_password(exc: psycopg.OperationalError) -> bool:
-    """True when the server refused a connection after libpq sent it the password."""
+    """True when the server ended a connection attempt after libpq sent it the password."""
     pgconn = getattr(exc, "pgconn", None)
     return bool(pgconn is not None and pgconn.used_password)
 
 
 def login_refused(conninfo: str, *, timeout: int = 5) -> bool:
-    """One connection attempt: True when the server refused it after the password."""
+    """One connection attempt: True when the server ended it after the password."""
     try:
         psycopg.connect(conninfo, connect_timeout=timeout).close()
     except psycopg.OperationalError as exc:

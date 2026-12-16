@@ -36,7 +36,7 @@ class Notice:
 
 
 def _days(seconds: float) -> int:
-    return max(0, math.ceil(seconds / 86400))
+    return math.ceil(seconds / 86400) if seconds > 0 else 0
 
 
 def role_notice(expiry: RoleExpiry) -> Notice:
@@ -44,25 +44,32 @@ def role_notice(expiry: RoleExpiry) -> Notice:
     if left is None or expiry.valid_until is None:
         return Notice(False, f"The password of database role {expiry.role} has no expiry (VALID UNTIL). "
                              f"Give it one when you rotate it: see {ROTATING}.")
-    date = expiry.valid_until.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     if left <= WARN_DAYS * 86400:
-        return Notice(True, f"The password of database role {expiry.role} expires on {date}, in "
+        return Notice(True, f"The password of database role {expiry.role} expires on {expiry.valid_until}, in "
                             f"{_days(left)} days. PRKS cannot sign in to the database after that. Rotate it "
                             f"with a new VALID UNTIL time: see {ROTATING}.")
-    return Notice(False, f"The password of database role {expiry.role} expires on {date}, in {_days(left)} days.")
+    return Notice(False, f"The password of database role {expiry.role} expires on {expiry.valid_until}, "
+                         f"in {_days(left)} days.")
 
 
-def earliest_expiry(path: str) -> Optional[datetime]:
-    """The earliest ``notAfter`` of the PEM certificates in ``path``; None when it has none or cannot be read."""
+def earliest_not_after(data: bytes) -> Optional[datetime]:
+    """The earliest ``notAfter`` of the PEM certificates in ``data``; None when it holds none."""
     from cryptography import x509
 
     try:
-        with open(path, "rb") as handle:
-            data = handle.read()
         certificates = x509.load_pem_x509_certificates(data)
-    except (OSError, ValueError):
+    except ValueError:
         return None
     return min(certificate.not_valid_after_utc for certificate in certificates)
+
+
+def earliest_expiry(path: str) -> Optional[datetime]:
+    """:func:`earliest_not_after` of a file; None when it cannot be read."""
+    try:
+        with open(path, "rb") as handle:
+            return earliest_not_after(handle.read())
+    except OSError:
+        return None
 
 
 def certificate_notice(setting: str, not_after: datetime, now: datetime) -> Optional[Notice]:
@@ -76,21 +83,50 @@ def certificate_notice(setting: str, not_after: datetime, now: datetime) -> Opti
     return None
 
 
+class ServedCertificate:
+    """The expiry of the certificate chain this process's HTTPS listener loaded last.
+
+    A listener reads its certificate once, and first-run setup hands off from
+    one listener to the next, so only the listener knows which chain is served.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._not_after: Optional[datetime] = None
+
+    def loaded(self, chain: bytes, now: Optional[datetime] = None) -> None:
+        """Record a chain a listener now serves, and warn at once when it expires soon."""
+        not_after = earliest_not_after(chain)
+        with self._lock:
+            self._not_after = not_after
+        if not_after is not None:
+            notice = certificate_notice(SERVED_SETTING, not_after, now or datetime.now(timezone.utc))
+            if notice is not None:
+                LOGGER.warning("credential_expiry %s", notice.text)
+
+    def expiries(self) -> list[tuple[str, datetime]]:
+        with self._lock:
+            return [] if self._not_after is None else [(SERVED_SETTING, self._not_after)]
+
+
+SERVED_SETTING = "PRKS_TLS_CERT_FILE"
+SERVED_CERTIFICATE = ServedCertificate()
+
+
 @dataclass(frozen=True)
 class Certificates:
     """The certificates a process uses, by setting.
 
-    ``loaded`` holds the expiry read at start: the HTTPS listener loads its
-    certificate once, so a replaced file does not renew it until a restart.
-    ``files`` are read again at each check: a clamd scan loads its CA file
-    for each connection.
+    ``served`` is the chain the HTTPS listener loaded (:class:`ServedCertificate`).
+    ``files`` are read again at each check: a clamd scan loads its CA file for
+    each connection.
     """
 
-    loaded: tuple[tuple[str, datetime], ...] = ()
+    served: Optional[ServedCertificate] = None
     files: tuple[tuple[str, str], ...] = ()
 
     def notices(self, now: datetime) -> list[Notice]:
-        expiries = list(self.loaded)
+        expiries = self.served.expiries() if self.served is not None else []
         for setting, path in self.files:
             not_after = earliest_expiry(path)
             if not_after is not None:
@@ -105,14 +141,9 @@ class Certificates:
 
 def process_certificates(environ: Mapping[str, str], *, serves_https: bool) -> Certificates:
     """The certificates of this process; the start already checked that each loads."""
-    loaded = []
-    tls_cert = (environ.get("PRKS_TLS_CERT_FILE") or "").strip()
-    if serves_https and tls_cert:
-        not_after = earliest_expiry(tls_cert)
-        if not_after is not None:
-            loaded.append(("PRKS_TLS_CERT_FILE", not_after))
     clamd_ca = (environ.get("PRKS_CLAMD_CA_FILE") or "").strip()
-    return Certificates(tuple(loaded), (("PRKS_CLAMD_CA_FILE", clamd_ca),) if clamd_ca else ())
+    return Certificates(SERVED_CERTIFICATE if serves_https else None,
+                        (("PRKS_CLAMD_CA_FILE", clamd_ca),) if clamd_ca else ())
 
 
 def start_notices(role: Optional[RoleExpiry], certificates: Certificates,

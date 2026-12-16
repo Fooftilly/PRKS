@@ -7,6 +7,8 @@ careless edit could drop without that workflow running.
 
 import os
 import re
+import subprocess
+import tempfile
 import unittest
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -68,6 +70,23 @@ class PostgresComposeFileTests(unittest.TestCase):
         self.assertRegex(init, r"CREATE ROLE prks LOGIN [^;]* VALID UNTIL :'valid_until';")
         self.assertNotIn("ALTER ROLE", init)
         self.assertRegex(_read(".env.example"), r"(?m)^PRKS_DB_ROLE_VALID_DAYS=365$")
+
+    def test_the_db_entrypoint_refuses_an_invalid_lifetime_before_initdb(self) -> None:
+        with tempfile.TemporaryDirectory() as stub:
+            marker = os.path.join(stub, "handed-off")
+            image_entrypoint = os.path.join(stub, "docker-entrypoint.sh")
+            with open(image_entrypoint, "w", encoding="utf-8") as handle:
+                handle.write(f"#!/bin/sh\ntouch {marker}\n")
+            os.chmod(image_entrypoint, 0o755)
+            env = {"PATH": f"{stub}:{os.environ['PATH']}"}
+            for value in ("0", "3651", "01", "x", "-1", "36500"):
+                with self.subTest(value=value):
+                    done = subprocess.run(
+                        ["sh", os.path.join(_PROJECT_DIR, "docker/postgres/entrypoint.sh"), "postgres"],
+                        env={**env, "PRKS_DB_ROLE_VALID_DAYS": value}, capture_output=True, text=True, check=False)
+                    self.assertEqual(done.returncode, 1)
+                    self.assertIn("PRKS_DB_ROLE_VALID_DAYS must be a whole number from 1 to 3650.", done.stderr)
+                    self.assertFalse(os.path.exists(marker))
 
     def test_migrate_is_the_only_schema_runner_and_runs_first(self) -> None:
         self.assertNotIn("PRKS_MIGRATE_ON_START", self.text)

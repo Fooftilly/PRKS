@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import shutil
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -15,17 +16,23 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
+from backend import server as server_module
 from backend.db import database as database_module
 from backend.db import migrate as migrate_module
 from backend.db import role_expiry as role_expiry_module
 from backend.db.config import DatabaseConfig
 from backend.db.database import Database
 from backend.db.errors import DatabaseLoginRefusedError, DatabaseUnavailableError, unreachable_reason
-from backend.db.migrate import MigrationError, verify_schema
+from backend.db.migrate import SCHEMA_DIR, MigrationError, verify_schema
+from backend.jobs import worker as worker_module
+from backend.jobs.worker import StartRefused
 from backend.db.role_expiry import LOGIN_REFUSED, RoleExpiry, login_refused
+from backend.web.app import App
+from backend.web.settings import HttpServerSettings
 from backend.runtime import credential_expiry
 from backend.runtime.credential_expiry import (
     Certificates,
+    SERVED_CERTIFICATE,
     CredentialWatch,
     process_certificates,
     role_notice,
@@ -33,6 +40,11 @@ from backend.runtime.credential_expiry import (
 )
 
 NOW = dt.datetime(2027, 3, 1, 12, 0, tzinfo=dt.timezone.utc)
+
+
+def expiring(role: str, days: float) -> RoleExpiry:
+    when = (NOW + dt.timedelta(days=days)).strftime("%Y-%m-%d %H:%M UTC")
+    return RoleExpiry(role, when, days * 86400)
 
 
 def certificate(not_after: dt.datetime) -> bytes:
@@ -46,20 +58,25 @@ def certificate(not_after: dt.datetime) -> bytes:
 
 class RoleNoticeTests(unittest.TestCase):
     def test_a_distant_expiry_is_reported_without_a_warning(self) -> None:
-        notice = role_notice(RoleExpiry("prks", NOW + dt.timedelta(days=365), NOW))
+        notice = role_notice(expiring("prks", 365))
         self.assertFalse(notice.warning)
         self.assertIn("prks expires on 2028-02-29 12:00 UTC, in 365 days", notice.text)
 
     def test_thirty_days_or_less_is_a_warning(self) -> None:
         for days, warns in ((31, False), (30, True), (1, True)):
             with self.subTest(days=days):
-                notice = role_notice(RoleExpiry("prks_owner", NOW + dt.timedelta(days=days), NOW))
+                notice = role_notice(expiring("prks_owner", days))
                 self.assertEqual(notice.warning, warns)
                 self.assertIn(f"in {days} days", notice.text)
-        self.assertIn("Rotate it", role_notice(RoleExpiry("prks", NOW + dt.timedelta(days=3), NOW)).text)
+        self.assertIn("Rotate it", role_notice(expiring("prks", 3)).text)
+
+    def test_a_deadline_beyond_python_datetimes_is_reported(self) -> None:
+        notice = role_notice(RoleExpiry("prks", "9999-12-31 23:59 UTC", 251_604_877_075.0))
+        self.assertFalse(notice.warning)
+        self.assertIn("expires on 9999-12-31 23:59 UTC", notice.text)
 
     def test_a_role_without_expiry_is_reported(self) -> None:
-        notice = role_notice(RoleExpiry("prks", None, NOW))
+        notice = role_notice(RoleExpiry("prks", None, None))
         self.assertFalse(notice.warning)
         self.assertIn("prks has no expiry (VALID UNTIL)", notice.text)
 
@@ -91,15 +108,43 @@ class CertificateNoticeTests(unittest.TestCase):
     def test_an_unreadable_file_gives_no_notice(self) -> None:
         self.assertEqual(Certificates(files=(("PRKS_CLAMD_CA_FILE", "/nonexistent/ca.pem"),)).notices(NOW), [])
 
-    def test_the_served_certificate_is_the_one_read_at_start(self) -> None:
-        path = self.write(NOW + dt.timedelta(days=5))
-        certificates = process_certificates({"PRKS_TLS_CERT_FILE": f" {path} ", "PRKS_TLS_KEY_FILE": "/k"},
-                                            serves_https=True)
-        with open(path, "wb") as out:
-            out.write(certificate(NOW + dt.timedelta(days=300)))
-        (notice,) = certificates.notices(NOW)
-        self.assertIn("PRKS_TLS_CERT_FILE expires on", notice.text)
-        self.assertIn("in 5 days", notice.text)
+    def write_pair(self, directory: str, days: int) -> tuple[str, str]:
+        key = ec.generate_private_key(ec.SECP256R1())
+        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "prks.test")])
+        now = dt.datetime.now(dt.timezone.utc)
+        cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+                .serial_number(x509.random_serial_number()).not_valid_before(now - dt.timedelta(days=1))
+                .not_valid_after(now + dt.timedelta(days=days)).sign(key, hashes.SHA256()))
+        cert_file, key_file = os.path.join(directory, "cert.pem"), os.path.join(directory, "key.pem")
+        with open(cert_file, "wb") as out:
+            out.write(cert.public_bytes(serialization.Encoding.PEM))
+        with open(key_file, "wb") as out:
+            out.write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                        serialization.NoEncryption()))
+        return cert_file, key_file
+
+    def listen(self, cert_file: str, key_file: str) -> None:
+        listener = server_module.make_server(("127.0.0.1", 0), App(bind_host="127.0.0.1", trusted_hosts=frozenset()),
+                               HttpServerSettings(2, tls_cert_file=cert_file, tls_key_file=key_file))
+        listener.server_close()
+
+    def test_the_watch_follows_the_chain_each_listener_loads(self) -> None:
+        self.addCleanup(setattr, SERVED_CERTIFICATE, "_not_after", None)
+        certificates = process_certificates({}, serves_https=True)
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory)
+        cert_file, key_file = self.write_pair(directory, 180)
+        self.listen(cert_file, key_file)  # the setup listener
+        self.write_pair(directory, 7)  # renewed while setup waits: no listener loaded it yet
+        self.assertEqual(certificates.notices(dt.datetime.now(dt.timezone.utc)), [])
+        with self.assertLogs("prks.credentials", "WARNING") as logged:
+            self.listen(cert_file, key_file)  # the normal listener after setup
+        self.assertIn("PRKS_TLS_CERT_FILE expires on", logged.output[0])
+        (notice,) = certificates.notices(dt.datetime.now(dt.timezone.utc))
+        self.assertIn("in 7 days", notice.text)
+        self.assertNotIn(directory, notice.text)
+        self.write_pair(directory, 300)  # replaced while that listener serves the 7-day chain
+        self.assertEqual(len(certificates.notices(dt.datetime.now(dt.timezone.utc))), 1)
 
     def test_the_clamd_ca_file_is_read_again_at_each_check(self) -> None:
         path = self.write(NOW + dt.timedelta(days=5))
@@ -109,26 +154,24 @@ class CertificateNoticeTests(unittest.TestCase):
             out.write(certificate(NOW + dt.timedelta(days=300)))
         self.assertEqual(certificates.notices(NOW), [])
 
-    def test_a_process_that_serves_no_https_ignores_the_tls_certificate(self) -> None:
-        path = self.write(NOW + dt.timedelta(days=5))
-        env = {"PRKS_TLS_CERT_FILE": path, "PRKS_CLAMD_CA_FILE": ""}
-        self.assertEqual(process_certificates(env, serves_https=False), Certificates())
+    def test_a_process_that_serves_no_https_ignores_the_served_certificate(self) -> None:
+        self.assertEqual(process_certificates({"PRKS_CLAMD_CA_FILE": ""}, serves_https=False), Certificates())
 
     def test_the_start_reports_the_role_then_the_certificates(self) -> None:
         path = self.write(NOW + dt.timedelta(days=5))
-        certificates = process_certificates({"PRKS_TLS_CERT_FILE": path}, serves_https=True)
-        notices = start_notices(RoleExpiry("prks", None, NOW), certificates, NOW)
+        certificates = process_certificates({"PRKS_CLAMD_CA_FILE": path}, serves_https=False)
+        notices = start_notices(RoleExpiry("prks", None, None), certificates, NOW)
         self.assertEqual([n.warning for n in notices], [False, True])
 
 
 class WatchTests(unittest.TestCase):
     def test_a_check_logs_only_warnings(self) -> None:
-        watch = CredentialWatch(lambda: RoleExpiry("prks", NOW + dt.timedelta(days=4), NOW), Certificates(), clock=lambda: NOW)
+        watch = CredentialWatch(lambda: expiring("prks", 4), Certificates(), clock=lambda: NOW)
         with self.assertLogs("prks.credentials", "WARNING") as logged:
             notices = watch.check()
         self.assertEqual(len(notices), 1)
         self.assertIn("in 4 days", logged.output[0])
-        quiet = CredentialWatch(lambda: RoleExpiry("prks", None, NOW), Certificates(), clock=lambda: NOW)
+        quiet = CredentialWatch(lambda: RoleExpiry("prks", None, None), Certificates(), clock=lambda: NOW)
         self.assertEqual(quiet.check(), [])
 
     def test_a_failed_read_is_logged_by_type_and_the_watch_goes_on(self) -> None:
@@ -143,7 +186,7 @@ class WatchTests(unittest.TestCase):
 
     def test_the_thread_checks_on_each_interval_and_stops(self) -> None:
         checked = []
-        watch = CredentialWatch(lambda: RoleExpiry("prks", None, NOW), Certificates(), every=dt.timedelta(milliseconds=10))
+        watch = CredentialWatch(lambda: RoleExpiry("prks", None, None), Certificates(), every=dt.timedelta(milliseconds=10))
         with mock.patch.object(watch, "check", side_effect=lambda: checked.append(1)):
             watch.start()
             deadline = dt.datetime.now() + dt.timedelta(seconds=5)
@@ -162,11 +205,24 @@ class RefusedLoginTests(unittest.TestCase):
                 verify_schema("host=db user=prks password=x dbname=prks")
         return caught.exception
 
-    def test_a_login_refused_after_the_password_names_expiry(self) -> None:
+    def test_a_refusal_after_the_password_names_expiry_as_one_possible_cause(self) -> None:
         refused = self.refuse(True)
-        self.assertEqual(refused.reason, "login_refused")
+        # libpq also reports a used password when a connection limit ends the session.
+        self.assertEqual(refused.reason, "database_unavailable")
         self.assertEqual(refused.message, LOGIN_REFUSED)
-        self.assertIn("VALID UNTIL", refused.message)
+        self.assertIn("VALID UNTIL time may have passed", refused.message)
+        self.assertIn("no free connection", refused.message)
+
+    def test_a_worker_waits_out_a_refusal_after_the_password(self) -> None:
+        error = psycopg.OperationalError("connection failed", pgconn=SimpleNamespace(used_password=True))  # type: ignore[arg-type]
+        db = SimpleNamespace(config=SimpleNamespace(conninfo="host=db user=prks password=x dbname=prks"))
+        with mock.patch.object(migrate_module.psycopg, "connect", side_effect=error):
+            with self.assertRaises(StartRefused) as caught:
+                worker_module._check_schema(db, SCHEMA_DIR)  # type: ignore[arg-type]
+        self.assertTrue(caught.exception.retryable)
+        cleared = RoleExpiry("prks", None, None)
+        with mock.patch.object(worker_module, "verify_schema", return_value=cleared):
+            self.assertIs(worker_module._check_schema(db, SCHEMA_DIR), cleared)  # type: ignore[arg-type]
 
     def test_a_server_that_was_not_reached_stays_unavailable(self) -> None:
         refused = self.refuse(False)

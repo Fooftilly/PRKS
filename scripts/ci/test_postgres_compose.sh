@@ -197,6 +197,16 @@ pass "web refuses an invalid security log setting and a retired session setting"
 
 # --- first run --------------------------------------------------------------------
 
+if refusal=$(PRKS_DB_ROLE_VALID_DAYS=0 "${compose[@]}" run --rm --no-deps db 2>&1); then
+  fail "db started with an invalid password lifetime"
+fi
+grep -q "PRKS_DB_ROLE_VALID_DAYS must be a whole number from 1 to 3650" <<<"$refusal" \
+  || fail "db refused an invalid password lifetime for another reason: $refusal"
+"${compose[@]}" run --rm --no-deps --entrypoint sh db -c 'test ! -e "$PGDATA/PG_VERSION"' \
+  || fail "an invalid password lifetime left an initialized database volume"
+pass "db refuses an invalid password lifetime before it initializes the volume"
+# The corrected start below initializes the same volume: both roles get 365 days.
+
 "${compose[@]}" up --detach
 db=$("${compose[@]}" ps -q db)
 mount=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql"}}{{.Type}}:{{.Name}}{{end}}{{end}}' "$db")
@@ -493,7 +503,7 @@ rm "$temp/database_url.kept"
 query "ALTER ROLE prks VALID UNTIL '2000-01-01'" >/dev/null
 docker compose "${compose_ca[@]}" up --detach --force-recreate --no-deps web
 wait_for 60 "web to refuse the expired role" \
-  bash -c '"$@" logs web 2>&1 | grep -q "the role.s VALID UNTIL time has passed"' sh "${compose[@]}"
+  bash -c '"$@" logs web 2>&1 | grep -q "the role.s VALID UNTIL time may have passed"' sh "${compose[@]}"
 [[ "$(readyz)" != 200 ]] || fail "web is ready although its role has expired"
 "$root/scripts/rotate-db-password" prks "${compose_ca[@]}" \
   || fail "scripts/rotate-db-password prks failed for an expired role"
