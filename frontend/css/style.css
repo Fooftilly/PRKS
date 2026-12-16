@@ -14968,7 +14968,9 @@ body.prks-bulk-selection-active #main-content {
 
 .prks-bulk-sheet {
     position: fixed;
-    inset: 0;
+    inset: var(--prks-dialog-top, 0px) 0 auto;
+    height: var(--prks-dialog-height, 100dvh);
+    container: bulk-sheet / size;
     z-index: var(--z-modal);
     padding: var(--space-xl);
     box-sizing: border-box;
@@ -14991,7 +14993,7 @@ body.prks-bulk-selection-active #main-content {
     z-index: 1;
     width: 100%;
     max-width: 32rem;
-    max-height: min(44rem, 100dvh - 2 * var(--space-xl));
+    max-height: min(44rem, 100%);
     overflow: auto;
     overscroll-behavior: contain;
     overflow-wrap: anywhere;
@@ -15087,6 +15089,66 @@ body.prks-bulk-selection-active #main-content {
 /* Keep the search field still as a long catalog narrows to a few hits. */
 .prks-bulk-choice-list:has(> :nth-child(6)) {
     height: min(32dvh, 17rem);
+}
+
+/* Keep search, confirmation and Apply in view as the keyboard opens.
+   Below one usable row, let the entire panel scroll instead. */
+@container bulk-sheet (min-height: 300px) {
+    .prks-bulk-sheet__panel:has(.prks-bulk-choice-list) {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .prks-bulk-sheet__body:has(.prks-bulk-choice-list) {
+        display: contents;
+    }
+
+    .prks-bulk-sheet__panel > *,
+    .prks-bulk-sheet__body > :not(.prks-bulk-choice-list) {
+        flex: none;
+    }
+
+    .prks-bulk-choice-list {
+        min-height: 46px;
+    }
+}
+
+@container bulk-sheet (max-height: 525px) {
+    .prks-bulk-sheet .prks-bulk-sheet__panel {
+        padding: var(--space-sm) var(--space-md);
+    }
+
+    .prks-bulk-sheet__title,
+    .prks-bulk-tag-op {
+        margin-bottom: var(--space-xs);
+    }
+
+    .prks-bulk-results {
+        margin-block: var(--space-xs);
+    }
+
+    .prks-bulk-sheet__confirm,
+    .prks-bulk-sheet__actions {
+        margin-block: var(--space-xs) 0;
+    }
+}
+
+@container bulk-sheet (max-height: 299px) {
+    .prks-bulk-sheet .prks-bulk-choice-list {
+        height: auto;
+        max-height: none;
+        overflow: visible;
+    }
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+    .prks-bulk-tag-op .prks-segmented__btn {
+        min-height: 44px;
+    }
+
+    .prks-bulk-search .tag-add-shell__input {
+        font-size: max(1rem, 16px);
+    }
 }
 
 .prks-bulk-sheet .prks-segmented--status .prks-segmented__btn {
