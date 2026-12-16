@@ -298,6 +298,26 @@ describe('Workspaces dialog', () => {
     expect(document.activeElement?.id).toBe('prks-workspace-name')
   })
 
+  it('keeps the keyboard closed on touch screens after Archive and Delete', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }) as MediaQueryList)
+    try {
+      await saveAs('Thesis')
+      await saveAs('Reading')
+      button('Archive Thesis').click()
+      await flush()
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('Open workspace Reading')
+      window.prksConfirmDestructive = vi.fn(async () => true)
+      button('Delete Reading').click()
+      await flush()
+      expect(document.activeElement?.textContent).toBe('Archived (1)')
+      button('Delete Thesis').click()
+      await flush()
+      expect(document.activeElement?.id).toBe('prks-workspace-name')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('updates only after confirming', async () => {
     await saveAs('Thesis')
     const update = vi.spyOn(store, 'updateWithCurrent')

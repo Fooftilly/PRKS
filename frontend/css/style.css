@@ -8195,6 +8195,43 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .modal:not(.hidden) {
     animation: prksModalIn 0.2s var(--ease-out-soft);
 }
+.modal--fit-viewport:not(.hidden) {
+    display: flex;
+    flex-direction: column;
+    top: calc(var(--prks-dialog-top, 0px) + var(--prks-dialog-height, 100dvh) / 2);
+    max-height: calc(var(--prks-dialog-height, 100dvh) - 2 * var(--space-sm));
+}
+
+.modal--fit-viewport .modal-header {
+    padding: var(--space-xs) var(--space-md);
+    gap: var(--space-sm);
+    overflow-wrap: anywhere;
+}
+
+.modal--fit-viewport .modal-body {
+    padding: var(--space-md);
+    scroll-padding-block: var(--space-sm);
+}
+
+/* Keep focus from triggering automatic iOS zoom while allowing pinch zoom. */
+@media (any-pointer: coarse) {
+    .modal--fit-viewport .modal-body input {
+        font-size: max(16px, var(--text-md));
+    }
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .modal--fit-viewport .close-btn {
+        min-width: 44px;
+        min-height: 44px;
+    }
+}
+
+.modal--fit-viewport .form-pane.prks-workspaces {
+    overflow: visible;
+    max-height: none;
+}
+
 .modal-wide {
     width: 1200px !important;
     max-width: 95vw;
