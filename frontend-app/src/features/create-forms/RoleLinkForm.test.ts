@@ -13,6 +13,8 @@ interface StubWindow {
   prksOfflineWorksBrowseFetch?: () => Promise<{ value: unknown[] | null } | null>
   fetchPersons?: () => Promise<unknown[]>
   fetchWorks?: () => Promise<unknown[]>
+  prksHydratePendingWorkMetadata?: () => Promise<void>
+  prksEffectiveBrowseRows?: (rows: unknown[], projection: string) => unknown[]
   prksFocusedEntity?: (type: string) => unknown
   prksRefreshRoleCreditPicker?: (prefix: string, person: unknown) => void
   prksBindRoleCreditPicker?: (prefix: string) => void
@@ -32,6 +34,8 @@ const KEYS: Array<keyof StubWindow> = [
   'prksOfflineWorksBrowseFetch',
   'fetchPersons',
   'fetchWorks',
+  'prksHydratePendingWorkMetadata',
+  'prksEffectiveBrowseRows',
   'prksFocusedEntity',
   'prksRefreshRoleCreditPicker',
   'prksBindRoleCreditPicker',
@@ -291,6 +295,22 @@ describe('Link Person to Work form', () => {
     expect(value('role-work-id')).toBe('')
     expect(value('role-work-search')).toBe('')
     expect(document.activeElement?.id).toBe('role-work-search')
+  })
+
+  it('lists files with their pending local edits applied', async () => {
+    let hydrated = false
+    stubs().prksOfflineWorksBrowseFetch = async () => ({ value: [{ ...WORK_B, year: 1960 }] })
+    stubs().prksHydratePendingWorkMetadata = vi.fn(async () => { hydrated = true })
+    stubs().prksEffectiveBrowseRows = (rows, projection) => {
+      expect(projection).toBe('works-browse')
+      return hydrated ? rows.map((row) => ({ ...(row as object), year: 1975 })) : rows
+    }
+    await form().prepare(() => true)
+    const work = document.getElementById('role-work-search') as HTMLInputElement
+    work.value = 'comp'
+    work.dispatchEvent(new Event('input'))
+    await flush()
+    expect(document.querySelector('#role-work-results .role-link-year')?.textContent).toBe('1975')
   })
 
   it('changing the selected person clears the id and previous file credit', async () => {
