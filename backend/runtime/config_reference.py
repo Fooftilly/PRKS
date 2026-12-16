@@ -233,6 +233,9 @@ SETTINGS: tuple[Setting, ...] = (
             "the schema owner migrate connects as (db only).", "./secrets/db_owner_password", ("compose",)),
     Setting("PRKS_DB_PASSWORD_FILE", Scope.COMPOSE, "Owner-only file with the password of prks, the runtime "
             "role web and worker connect as (db only).", "./secrets/db_password", ("compose",)),
+    Setting("PRKS_DB_ROLE_VALID_DAYS", Scope.COMPOSE, "Days until the passwords of prks and prks_owner expire, "
+            "1 to 3650: set when the db volume is created and at each scripts/rotate-db-password run. Each start "
+            "warns 30 days ahead.", "365", ("compose",)),
     Setting("PRKS_DB_OWNER_URL_FILE", Scope.COMPOSE, "Owner-only file with the schema owner's database URL "
             "(the prks_owner_database_url secret, migrate only).", "./secrets/owner_database_url", ("compose",)),
     Setting("PRKS_DB_URL_FILE", Scope.COMPOSE, "Owner-only file with the runtime role's database URL (the "
