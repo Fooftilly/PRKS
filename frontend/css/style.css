@@ -11506,7 +11506,7 @@ textarea[data-prks-autosize="1"] {
     color: var(--text-primary);
 }
 .editor-recovery-review__column:has(textarea:not([readonly])) .editor-recovery-review__column-label {
-    color: var(--accent);
+    color: var(--accent-text);
 }
 .editor-recovery-review__column textarea.prks-input:not([readonly]) {
     border-color: var(--accent);
