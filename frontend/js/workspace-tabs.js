@@ -2794,7 +2794,14 @@
             { passive: false }
         );
         list.addEventListener('scroll', updateTabOverflow);
-        list.addEventListener('focusin', syncTrailingTabStops);
+        list.addEventListener('focusin', function (event) {
+            syncTrailingTabStops();
+            const target = event.target;
+            // The browser does not scroll a partly visible control into view.
+            if (!target || !target.closest || target.classList.contains('prks-workspace-tab__activate')) return;
+            const tab = target.closest('[data-tab-id]');
+            if (tab) revealWorkspaceTab(tab.getAttribute('data-tab-id'));
+        });
         if (typeof ResizeObserver !== 'undefined') {
             const ro = new ResizeObserver(function () {
                 updateTabOverflow();
