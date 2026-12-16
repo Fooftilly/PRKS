@@ -74,8 +74,6 @@ class JudgeTests(unittest.TestCase):
             ("scripts/ci/docs_only.py", "backend/api/works.py"),
             ("frontend/index.html", "frontend/js/components/folders.js"),
             ("frontend/sw.source.js", "frontend-app/src/main.ts"),
-            ("docs/security-events.md", "docker-compose.yml"),
-            ("docs/security-events.md", "scripts/ci/test_postgres_compose.sh"),
             ("docs/security-events.md", "backend/runtime/security_events.py"),
         ):
             for theirs, ours in (([shared], [other]), ([other], [shared])):
@@ -97,6 +95,22 @@ class JudgeTests(unittest.TestCase):
 
     def test_an_e2e_test_file_is_not_harness(self):
         self.assertEqual(_judge(["tests/e2e/test_app.py"], ["frontend/js/app.js"]).state, "success")
+
+    def test_files_the_compose_checks_read_together_fail_in_both_directions(self):
+        for one, other in (
+            ("docs/security-events.md", "docker-compose.yml"),
+            ("docs/security-events.md", "scripts/ci/test_postgres_compose.sh"),
+            ("docs/security-events.md", "Dockerfile"),
+            ("docs/releases.md", "tests/test_postgres_compose_file.py"),
+            ("docs/releases.md", "docker-compose.yml"),
+            ("docs/releases.md", "docs/security-events.md"),
+        ):
+            for theirs, ours in (([one], [other]), ([other], [one])):
+                with self.subTest(theirs=theirs, ours=ours):
+                    self.assertEqual(_judge(theirs, ours).state, "failure")
+
+    def test_compose_inputs_leave_unrelated_markdown_alone(self):
+        self.assertEqual(_judge(["docs/releases.md"], ["docs/http-server.md"]).state, "success")
 
     def test_shared_paths_ignore_files_they_cannot_affect(self):
         self.assertEqual(_judge(["frontend-app/package-lock.json"], ["backend/api/works.py"]).state, "success")
