@@ -13,6 +13,11 @@ import { createSubmitKeyHandler, focusField, focusInitialField } from './keyboar
 const personBusy = ref(false)
 const imageError = ref<string | null>(null)
 const links = ref<HTMLDetailsElement | null>(null)
+const linksFilled = ref(0)
+function countLinks(): void {
+  const fields = links.value?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea') ?? []
+  linksFilled.value = [...fields].filter((field) => field.value.trim()).length
+}
 const gate = createPersonSaveGate()
 
 interface PersonWindow {
@@ -136,6 +141,7 @@ const FIELD_IDS = [
  */
 function resetForOpening(): void {
   if (links.value) links.value.open = false
+  linksFilled.value = 0
   window._personAliasesManual = false
   for (const id of FIELD_IDS) {
     setFieldValue(id, '')
@@ -219,8 +225,11 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
       <p id="person-date-help" class="prks-field__help">{{ t('createForms.person.dateHelp') }}</p>
     </div>
     <details ref="links" class="person-links">
-      <summary>{{ t('people.detail.portrait') }} · {{ t('people.detail.references') }}</summary>
-      <div class="person-links__fields">
+      <summary>
+        {{ t('createForms.person.linksSummary') }}
+        <span v-if="linksFilled" class="meta-row">{{ t('common.countSet', { count: linksFilled }) }}</span>
+      </summary>
+      <div class="person-links__fields" @input="countLinks">
         <PrksField
           v-slot="{ labelledBy, describedBy }"
           :label="t('createForms.person.portrait')"
@@ -300,7 +309,7 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
   padding: var(--space-md);
   min-height: 44px;
   background: var(--surface-muted);
-  color: var(--accent);
+  color: var(--text-primary);
   font-weight: 600;
   cursor: pointer;
 }
