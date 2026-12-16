@@ -200,3 +200,30 @@ class PostgresComposeFileTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LogForwardingBlockTests(unittest.TestCase):
+    """The forwarding block in docs/security-events.md is the one the Compose acceptance run starts."""
+
+    def setUp(self) -> None:
+        docs = _read("docs/security-events.md")
+        match = re.search(r"^<!-- compose-log-forwarding:.*?-->\n```yaml\n(.*?)^```$", docs, re.S | re.M)
+        assert match is not None, "docs/security-events.md has no forwarding block"
+        self.block = match.group(1)
+
+    def test_it_sends_over_verified_tls_without_blocking(self) -> None:
+        for line in ("driver: syslog", 'syslog-address: "tcp+tls://${PRKS_LOG_FORWARD_ADDRESS:?',
+                     'syslog-tls-ca-cert: "${PRKS_LOG_FORWARD_CA_FILE:?', "syslog-format: rfc5424micro",
+                     "mode: non-blocking"):
+            with self.subTest(line=line):
+                self.assertIn(line, self.block)
+
+    def test_it_covers_every_prks_process(self) -> None:
+        for name in ("migrate", "web", "worker"):
+            with self.subTest(service=name):
+                self.assertIn(f"  {name}:\n    logging: *forward-logs\n", self.block)
+
+    def test_the_acceptance_run_extracts_it(self) -> None:
+        script = _read("scripts/ci/test_postgres_compose.sh")
+        self.assertIn("/^<!-- compose-log-forwarding:/", script)
+        self.assertIn('--file "$temp/compose.log-forwarding.yml"', script)

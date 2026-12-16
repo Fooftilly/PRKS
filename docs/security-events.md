@@ -206,14 +206,45 @@ or process with that user's rights can change it or delete it. To keep a
 copy that PRKS cannot change, send the events to a separate log server.
 PRKS has no forwarding code: a standard collector reads stderr and sends it.
 
-**Compose (tested in CI).** `docker-compose.log-forwarding.yml` gives
+**Compose (tested in CI).** Save the block below as
+`compose.log-forwarding.yml` beside `docker-compose.yml`. It gives
 `migrate`, `web` and `worker` Docker's syslog log driver. It sends every
 output line as RFC 5424 syslog over TLS (RFC 5425) to
 `PRKS_LOG_FORWARD_ADDRESS` and verifies the server certificate and host name
-with `PRKS_LOG_FORWARD_CA_FILE`, a CA file on the Docker host. The
-acceptance run (`scripts/ci/test_postgres_compose.sh`) checks that a refused
-request reaches a disposable TLS syslog server, and that a server the CA did
-not sign receives nothing and stops the service from starting.
+with `PRKS_LOG_FORWARD_CA_FILE`, a CA file on the Docker host. Start the
+stack with both files:
+
+```sh
+PRKS_LOG_FORWARD_ADDRESS=logs.example.org:6514 \
+PRKS_LOG_FORWARD_CA_FILE=/etc/prks/log-ca.pem \
+docker compose -f docker-compose.yml -f compose.log-forwarding.yml up -d
+```
+
+<!-- compose-log-forwarding: scripts/ci/test_postgres_compose.sh runs this block -->
+```yaml
+x-forward-logs: &forward-logs
+  driver: syslog
+  options:
+    syslog-address: "tcp+tls://${PRKS_LOG_FORWARD_ADDRESS:?set PRKS_LOG_FORWARD_ADDRESS to host:port}"
+    syslog-tls-ca-cert: "${PRKS_LOG_FORWARD_CA_FILE:?set PRKS_LOG_FORWARD_CA_FILE to the CA file of the log server}"
+    syslog-format: rfc5424micro
+    tag: "prks-{{.Name}}"
+    mode: non-blocking
+    max-buffer-size: 4m
+
+services:
+  migrate:
+    logging: *forward-logs
+  web:
+    logging: *forward-logs
+  worker:
+    logging: *forward-logs
+```
+
+The acceptance run (`scripts/ci/test_postgres_compose.sh`) uses this block.
+It checks that a refused request reaches a disposable TLS syslog server, and
+that a server the CA did not sign receives nothing and stops the service
+from starting.
 
 **systemd.** journald holds the stderr of a PRKS unit. Send it on with the
 collector you use, for example `systemd-journal-upload` over HTTPS or

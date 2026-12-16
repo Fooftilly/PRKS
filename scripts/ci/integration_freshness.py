@@ -92,7 +92,7 @@ SHARED: tuple[tuple[tuple[str, ...], Callable[[str], bool]], ...] = (
      lambda path: path.startswith(_FRONTEND)),
     (("backend/db/schema/", "backend/api_contract/"),
      lambda path: path.startswith(("backend/", "tests/", "frontend-app/src/", "frontend/js/", "prks_app.py"))),
-    (("Dockerfile", ".dockerignore", "docker-compose.yml", "docker-compose.log-forwarding.yml", "docker-entrypoint.sh",
+    (("Dockerfile", ".dockerignore", "docker-compose.yml", "docker-entrypoint.sh",
       "docker/", "prks_app.py"),
      lambda path: is_code(path)),
     (TEST_HARNESS, lambda path: is_code(path)),
