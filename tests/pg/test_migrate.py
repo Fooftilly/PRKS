@@ -7,6 +7,8 @@ state a fresh install has.
 from __future__ import annotations
 
 import ast
+import contextlib
+import io
 import os
 import shutil
 import subprocess
@@ -427,6 +429,40 @@ class MigrateTests(EmptyDatabaseTestCase):
         migrate(self.conninfo)
         self.assert_refused("privileged_role", verify_schema, self.conninfo)
         verify_schema(self.runtime_conninfo)
+
+    def test_a_schema_read_refused_for_privilege_is_one_control_refusal_on_every_start_path(self) -> None:
+        from unittest import mock
+
+        import prks_app
+        from backend.db.config import DatabaseConfig
+        from backend.db.database import Database
+        from backend.domain.identity import admin
+        from backend.jobs import worker
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event, Outcome
+
+        migrate(self.conninfo)
+        self.query("REVOKE SELECT ON prks.schema_migrations FROM prks_runtime")
+        db = Database(DatabaseConfig(conninfo=self.runtime_conninfo, role="worker", pool_min=0))
+        self.addCleanup(db.close)
+        web_db = Database(DatabaseConfig(conninfo=self.runtime_conninfo, role="web", pool_min=0))
+        starts = (
+            ("admin", lambda: admin._open_database({"PRKS_DATABASE_URL": self.runtime_conninfo}), MigrationError),
+            ("worker", lambda: worker._check_schema(db, SCHEMA_DIR), worker.StartRefused),
+            ("web", lambda: prks_app.schema_on_start(web_db, None), SystemExit),
+        )
+        for name, start, refused in starts:
+            with self.subTest(start=name):
+                with mock.patch.object(security_events, "record") as record, self.assertRaises(refused) as caught, \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    start()
+                record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege",
+                                               actor=None, library=None)
+                if isinstance(caught.exception, worker.StartRefused):
+                    self.assertEqual((caught.exception.reason, caught.exception.retryable),
+                                     ("database_unavailable", True))
+                elif isinstance(caught.exception, MigrationError):
+                    self.assertEqual(caught.exception.reason, "database_unavailable")
 
     def test_migrate_refuses_until_the_runtime_group_exists(self) -> None:
         from unittest import mock

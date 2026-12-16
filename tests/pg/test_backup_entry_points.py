@@ -541,6 +541,51 @@ class AdminBackupRestoreTests(RootPairingTestCase):
         self.assertEqual(backup_jobs.prune_restore_copies(self.root), 1)
         self.assertEqual(os.listdir(copies), [])
 
+    def test_a_root_holding_a_sqlite_catalogue_refuses_both_commands_and_records_it(self) -> None:
+        code, _out, err = self.run_cli("backup", "--library", self.boot.library_id, "--out", self.out)
+        self.assertEqual(code, admin.EXIT_OK, err)
+        (archive,) = os.listdir(self.out)
+        with open(os.path.join(self.root, object_jobs.SQLITE_CATALOGUES[0]), "wb"):
+            pass
+        for command, extra, event in (
+                ("backup", ("--out", self.out), Event.BACKUP_CREATE),
+                ("restore", ("--archive", os.path.join(self.out, archive), "--owner", OWNER.login_name),
+                 Event.BACKUP_RESTORE)):
+            with self.subTest(command=command):
+                code, _out, err = self.run_cli(command, "--library", self.boot.library_id, *extra)
+                self.assertEqual(code, admin.EXIT_REFUSED, err)
+                self.assertIn("SQLite catalogue", err)
+                self.assertEqual(self.events, [(event, SecurityOutcome.REFUSED, "sqlite_catalogue",
+                                                self.boot.library_id, None)])
+        self.assertEqual(os.listdir(self.out), [archive])
+
+    def test_a_committed_restore_stays_a_success_when_its_archive_cannot_be_closed(self) -> None:
+        from backend.domain.maintenance.archive import Archive
+
+        self.sql("INSERT INTO prks.library_settings (library_id, key, value) VALUES (%s, 'theme', 'Before')",
+                 (self.boot.library_id,))
+        code, _out, err = self.run_cli("backup", "--library", self.boot.library_id, "--out", self.out)
+        self.assertEqual(code, admin.EXIT_OK, err)
+        (archive,) = os.listdir(self.out)
+        self.sql("UPDATE prks.library_settings SET value = 'After'")
+        close = Archive.close
+
+        def failing_close(opened: Archive) -> None:
+            close(opened)
+            raise OSError(errno.EIO, "I/O error")
+
+        with mock.patch.object(Archive, "close", failing_close), \
+                self.assertLogs(restore.LOGGER, "WARNING") as logs:
+            code, out, err = self.run_cli("restore", "--library", self.boot.library_id,
+                                          "--archive", os.path.join(self.out, archive), "--owner", OWNER.login_name)
+        self.assertEqual((code, err), (admin.EXIT_OK, ""), err)
+        self.assertIn("epoch 2", out)
+        self.assertEqual(self.events, [(Event.BACKUP_RESTORE, SecurityOutcome.SUCCESS, None, self.boot.library_id,
+                                        None)])
+        self.assertEqual(self.sql("SELECT value FROM prks.library_settings"), [("Before",)])
+        self.assertEqual(self.sql("SELECT state FROM prks.restore_runs"), [("committed",)])
+        self.assertIn(f"WARNING:{restore.LOGGER.name}:restore_archive_close_failed error_type=OSError", logs.output)
+
     def pairing(self, name: str, root: str) -> tuple[Any, bytes, list[Any]]:
         tokens = self.sql_in(name, "SELECT id, consumed_at, revoked_at FROM prks.bootstrap_tokens ORDER BY id")
         return self.instance(name), self.marker_bytes(root), tokens
