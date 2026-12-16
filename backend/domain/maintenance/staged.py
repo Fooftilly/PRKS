@@ -24,7 +24,9 @@ from typing import Any, Optional
 
 from backend.domain.maintenance.archive import Archive, check_schema, open_archive
 from backend.domain.maintenance.connection import maintenance_connection
+from backend.domain.maintenance.upload import RestoreError
 from backend.storage.file_lock import ExclusiveFileLock, LockBusy, LockUnavailable
+from backend.storage.fs_durability import fsync_directory
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS
 
 STAGED_DIRNAME = os.path.join(".prks-maintenance", "restore-staged")
@@ -126,6 +128,10 @@ def stage_archive(conninfo: str, root: str, user_id: str, restore_dir: str,
             summary = summarize(archive)
         os.rename(receiving, path)
         os.utime(path)
+        # Without it a crash can bring the upload back as .receiving, which no token finds.
+        if not fsync_directory(os.path.dirname(path)):
+            raise RestoreError("staged_not_durable", "The upload could not be stored durably. Upload it again.",
+                               http_status=507)
     except BaseException:
         discard(receiving)
         discard(path)

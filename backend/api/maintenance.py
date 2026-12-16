@@ -421,7 +421,8 @@ ROUTES = (
                     "(`reason`).", BackupRefusal),
          408: error("The upload stalled (upload_timeout).", BackupRefusal),
          413: error("Larger than the upload limit (request_too_large).", BackupRefusal),
-         415: error("Not sent as application/octet-stream (unsupported_media_type).", BackupRefusal)},
+         415: error("Not sent as application/octet-stream (unsupported_media_type).", BackupRefusal),
+         507: error("The upload could not be stored durably (staged_not_durable); send it again.", BackupRefusal)},
         request=body(BINARY, media_type="application/octet-stream"),
         params=(Param("Content-Length", "header", {"type": "integer", "minimum": 0}, required=True),))),
     route("POST", "/api/backups/restore", restore, outcome=Outcome.UNPROTECTED, step_up=True, contract=Operation(
