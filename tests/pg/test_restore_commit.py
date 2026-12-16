@@ -329,6 +329,45 @@ class RefusalTests(RestoreTestCase):
         self.assertEqual(self.library_row()["epoch"], 1)
         self.assertEqual(self.restore(self.archive, step_up_session=session("now()")).epoch, 2)
 
+    def test_a_step_up_that_runs_out_while_the_run_waits_for_the_session_lock_refuses_it(self) -> None:
+        import threading
+
+        proved = self.sql(
+            "INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at, stepped_up_at) "
+            "VALUES (%s, %s, %s, now() + interval '1 hour', now() - interval '4 minutes 59 seconds') "
+            "RETURNING id, stepped_up_at + interval '5 minutes' AS deadline",
+            (uuid.uuid4().bytes * 2, self.actor.user_id, self.actor.library_id))[0]
+        holder = psycopg.connect(self.conninfo)
+        self.addCleanup(holder.close)
+        instance_scope(holder)
+        holder.execute("SELECT 1 FROM prks.sessions WHERE id = %s FOR NO KEY UPDATE", (proved["id"],))
+        waited: list[bool] = []
+
+        def release_after_the_proof_runs_out() -> None:
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline and not waited:
+                if self.sql("SELECT count(*) AS n FROM pg_locks WHERE NOT granted "
+                            "AND locktype IN ('transactionid', 'tuple')"
+                            " AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())")[0]["n"]:
+                    waited.append(True)
+                time.sleep(0.01)
+            while time.monotonic() < deadline and not self.sql(
+                    "SELECT %s < clock_timestamp() AS past", (proved["deadline"],))[0]["past"]:
+                time.sleep(0.05)
+            holder.rollback()
+
+        releaser = threading.Thread(target=release_after_the_proof_runs_out)
+        releaser.start()
+        try:
+            with self.assertRaises(AccessRefused) as caught:
+                self.restore(self.archive, step_up_session=proved["id"])
+        finally:
+            releaser.join()
+        self.assertEqual(waited, [True])
+        self.assertEqual(caught.exception.refusal.code, "step_up_required")
+        self.assertEqual(self.restore_runs(), [])
+        self.assertEqual(self.library_row()["epoch"], 1)
+
     def test_a_restore_is_refused_while_the_library_is_in_maintenance(self) -> None:
         self.sql("UPDATE prks.libraries SET maintenance = 'rebuild', maintenance_run = %s WHERE id = %s",
                  (uuid.uuid4(), self.actor.library_id))

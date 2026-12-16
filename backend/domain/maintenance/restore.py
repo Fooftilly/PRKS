@@ -133,7 +133,7 @@ SELECT l.maintenance, l.epoch,
   FROM prks.libraries l WHERE l.id = %(library_id)s FOR NO KEY UPDATE
 """
 _PROOF_SQL: LiteralString = """
-SELECT s.stepped_up_at + %(window)s > clock_timestamp() AS fresh
+SELECT s.stepped_up_at
   FROM prks.sessions s
  WHERE s.id = %(session_id)s AND s.user_id = %(user_id)s AND s.library_id = %(library_id)s
    AND s.revoked_at IS NULL
@@ -163,9 +163,13 @@ def _start_run(conn: psycopg.Connection[Any], library_id: str, owner_user_id: st
         if not row[2]:
             raise RestoreFailed("forbidden", "Only an owner of the Library can restore it.")
         if step_up_session is not None:
-            proof = conn.execute(_PROOF_SQL, {"window": STEP_UP_WINDOW, "session_id": step_up_session,
+            proof = conn.execute(_PROOF_SQL, {"session_id": step_up_session,
                                               "user_id": owner_user_id, "library_id": library_id}).fetchone()
-            if proof is None or not proof[0]:
+            if proof is None or proof[0] is None:
+                raise AccessRefused(Refusal.STEP_UP_REQUIRED)
+            # A separate statement: the locking SELECT may evaluate its target list before the lock wait.
+            fresh = conn.execute("SELECT %s > clock_timestamp()", (proof[0] + STEP_UP_WINDOW,)).fetchone()
+            if fresh is None or not fresh[0]:
                 raise AccessRefused(Refusal.STEP_UP_REQUIRED)
         if row[0] is not None:
             raise RestoreFailed("MAINTENANCE", "The Library is under maintenance; try the restore again later.")
