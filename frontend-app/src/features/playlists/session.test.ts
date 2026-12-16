@@ -578,7 +578,7 @@ describe('Playlists route surface', () => {
     expect(document.activeElement).toBe(input)
     expect(input.value).toBe('coastal')
     expect(el.querySelector('#prks-playlist-add-results')?.classList.contains('hidden')).toBe(true)
-    el.querySelector<HTMLButtonElement>('.prks-playlist-detail__add .prks-icon-btn')!.click()
+    el.querySelector<HTMLButtonElement>('#prks-playlist-add-clear')!.click()
     await nextTick()
     expect(input.value).toBe('')
     expect(buttons()).toHaveLength(30)

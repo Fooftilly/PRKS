@@ -552,6 +552,7 @@ function onAddFocusOut(event: FocusEvent): void {
             >
             <PrksIconButton
               v-if="addQuery"
+              id="prks-playlist-add-clear"
               variant="ghost"
               :label="t('common.clearSearch')"
               :title="t('common.clearSearch')"
