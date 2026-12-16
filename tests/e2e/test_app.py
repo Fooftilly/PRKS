@@ -1350,6 +1350,12 @@ class FolderPanelFilingTests(_BrowserE2E):
         self.assertEqual(page.locator("#prks-folder-parent-id").input_value(), "")
         self.assertTrue(page.locator("#prks-folder-parent-save-btn").is_disabled())
         self.assertTrue(search.evaluate("el => el === document.activeElement"))
+        search.fill("marsh")
+        results.first.locator("strong", has_text=re.compile("^Marsh$")).click()
+        page.locator("#prks-folder-parent-save-btn").click()
+        parent = page.locator("#panel-content").get_by_role("link", name="Marsh", exact=True)
+        parent.wait_for()
+        self.assertEqual(parent.get_attribute("href"), "#/folders/" + server.ids["destination"])
 
 
 class WorkDetailsPolishTests(_BrowserE2E):
