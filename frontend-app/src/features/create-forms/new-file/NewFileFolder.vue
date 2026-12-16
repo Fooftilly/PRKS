@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { t } from '../../../i18n'
 import { ref } from 'vue'
+import ParentOptionLabel from '../ParentOptionLabel.vue'
+import { parentOptions, type ParentOption } from '../parent-options'
 import { fieldValue, setFieldValue } from '../dom'
 import { useInlineCombobox } from './combobox'
 import { canonicalUncategorizedFolder, folderChoiceFor, FOLDER_NOT_PICKED } from './folder'
@@ -9,14 +11,7 @@ import { useNewFileState } from './state'
 
 const state = useNewFileState()
 
-interface FolderOption {
-  key: string
-  id: string
-  label: string
-  isDefault: boolean
-}
-
-const rows = ref<FolderOption[]>([])
+const rows = ref<ParentOption<FolderRow>[]>([])
 
 function rowLabel(folder: FolderRow, all: readonly FolderRow[]): string {
   const label = runtime().prksFolderRowLabel
@@ -25,27 +20,16 @@ function rowLabel(folder: FolderRow, all: readonly FolderRow[]): string {
 }
 
 function render(): void {
-  const raw = fieldValue('work-folder-search')
-  const query = raw.toLowerCase()
   const all = state.folders.value
-  const next: FolderOption[] = []
-  // The synthetic default row only while no real Uncategorized exists, so
-  // there are never two rows that read the same.
+  let catalogue = all
+  // Keep the server default searchable, but never duplicate a real destination.
   if (!canonicalUncategorizedFolder(all)) {
-    const q = raw.trim().toLowerCase()
-    const label = t('createForms.newFile.uncategorized')
-    if (!q || label.toLowerCase().includes(q)) {
-      next.push({ key: '__default', id: '', label, isDefault: true })
-    }
+    catalogue = [{ id: '', title: t('createForms.newFile.uncategorized') }, ...all]
   }
-  all.forEach((folder) => {
-    const label = rowLabel(folder, all)
-    const title = String(folder.title || '')
-    if (!query || label.toLowerCase().includes(query) || title.toLowerCase().includes(query)) {
-      next.push({ key: String(folder.id), id: String(folder.id), label, isDefault: false })
-    }
-  })
-  rows.value = next
+  // This field also browses the full catalogue. Keep every destination reachable.
+  rows.value = parentOptions(catalogue, fieldValue('work-folder-search'), folder =>
+    String(folder.title || folder.id), catalogue.length,
+  )
   combobox.shown()
 }
 
@@ -58,8 +42,9 @@ function choose(id: string, label: string, isDefault: boolean): void {
   state.errors.folder = ''
 }
 
-function pick(row: FolderOption): void {
-  choose(row.id, row.label, row.isDefault)
+function pick(row: ParentOption<FolderRow>): void {
+  const id = row.item.id
+  choose(id, id ? rowLabel(row.item, state.folders.value) : row.name, !id)
   combobox.hide()
 }
 
@@ -196,10 +181,12 @@ defineExpose({ applyFolder, isCommitted, reset, close: combobox.close })
           <div v-if="rows.length === 0" class="result-item no-results">{{ t('common.noResults') }}</div>
           <div
             v-for="row in rows"
-            :key="row.key"
+            :key="row.item.id"
             class="result-item"
             @mousedown.prevent="pick(row)"
-          >{{ row.label }}</div>
+          >
+            <ParentOptionLabel :name="row.name" :path="row.path" icon="folder" />
+          </div>
         </div>
       </div>
       <button
