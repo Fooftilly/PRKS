@@ -1162,10 +1162,6 @@ body {
 }
 
 @media (max-width: 380px) {
-    .prks-workspace-tabs-shell :is(#prks-workspaces-btn, #prks-workspace-tab-overflow, #prks-workspace-new-tab) {
-        min-width: 36px;
-    }
-
     .prks-workspace-tab__activate {
         padding-inline: var(--space-sm);
     }

@@ -10212,9 +10212,14 @@ class WorkspaceTilingTests(_BrowserE2E):
         opener = page.locator("#prks-workspace-overview-btn")
         for button in (
             opener,
+            page.locator("#prks-workspaces-btn"),
+            page.locator("#prks-workspace-new-tab"),
+            page.locator("#prks-workspace-tab-overflow"),
             page.locator("#prks-workspace-tile-layout"),
             page.locator(".is-main .prks-workspace-tab__close"),
         ):
+            if not button.is_visible():
+                continue
             box = button.bounding_box()
             self.assertIsNotNone(box)
             self.assertGreaterEqual(min(box["width"], box["height"]), 44)
