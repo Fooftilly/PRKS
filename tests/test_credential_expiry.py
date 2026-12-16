@@ -292,6 +292,21 @@ class WatchTests(unittest.TestCase):
         self.assertIn("credential_check_failed step=role error=OperationalError", logged.output[0])
         self.assertNotIn("secret detail", logged.output[0])
 
+    def test_the_start_report_logs_every_notice_and_survives_a_failed_read(self) -> None:
+        watch = CredentialWatch(lambda: expiring("prks", 200), Certificates(), clock=lambda: NOW)
+        with self.assertLogs("prks.credentials", "INFO") as logged:
+            (notice,) = watch.report()
+        self.assertFalse(notice.warning)
+        self.assertIn("INFO:prks.credentials:credential_expiry The password of database role prks expires on",
+                      logged.output[0])
+
+        def fail() -> RoleExpiry:
+            raise psycopg.OperationalError("secret detail")
+
+        with self.assertLogs("prks.credentials", "WARNING") as logged:
+            self.assertEqual(CredentialWatch(fail, Certificates(), clock=lambda: NOW).report(), [])
+        self.assertEqual(logged.output, ["WARNING:prks.credentials:credential_check_failed step=role error=OperationalError"])
+
     def test_the_thread_checks_on_each_interval_and_stops(self) -> None:
         checked = []
         watch = CredentialWatch(lambda: RoleExpiry("prks", None, None), Certificates(), every=dt.timedelta(milliseconds=10))

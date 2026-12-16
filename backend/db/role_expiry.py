@@ -36,6 +36,7 @@ NO_ADDRESS_ACCEPTED = (
     "If the role expired, rotate its password with a new VALID UNTIL time (\"Rotating secrets\" "
     "in the configuration guide)."
 )
+LOGIN_HINTS = frozenset((LOGIN_REFUSED, NO_ADDRESS_ACCEPTED))
 
 # PostgreSQL computes both values: a finite deadline can lie beyond Python's
 # datetime range (year 10000 in a positive-offset session time zone).

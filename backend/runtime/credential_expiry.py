@@ -264,6 +264,18 @@ class CredentialWatch:
         if self._thread.is_alive():
             self._thread.join(5)
 
+    def report(self) -> list[Notice]:
+        """The start report: every notice, the role's expiry included when it is far off."""
+        try:
+            role: Optional[RoleExpiry] = self._read_role()
+        except Exception as exc:  # noqa: BLE001 - the start goes on, and the daily check reads again
+            LOGGER.warning("credential_check_failed step=role error=%s", type(exc).__name__)
+            role = None
+        notices = start_notices(role, self._certificates, self._clock())
+        for notice in notices:
+            (LOGGER.warning if notice.warning else LOGGER.info)("credential_expiry %s", notice.text)
+        return notices
+
     def check(self) -> list[Notice]:
         notices = []
         try:

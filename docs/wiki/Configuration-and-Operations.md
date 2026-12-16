@@ -164,8 +164,8 @@ Each rotation sets a new time in the same transaction as the new password: `PRKS
 
 PRKS reports the expiry of its own role:
 
-- `serve` and `worker` print it at start, and `migrate` prints the expiry of `prks_owner` after it applies the schema. More than 30 days before the time, the line is information: `The password of database role prks expires on 2027-12-16 09:30 UTC, in 365 days.` Within 30 days, it is a warning that names this procedure.
-- While they run, `serve` and `worker` check once a day and log `credential_expiry` as a warning within 30 days.
+- `serve` and `worker` print it at start, `worker` also while it waits for the schema or the data root, and `migrate` prints the expiry of `prks_owner` after it applies the schema. More than 30 days before the time, the line is information: `The password of database role prks expires on 2027-12-16 09:30 UTC, in 365 days.` Within 30 days, it is a warning that names this procedure.
+- While they run, `serve` and `worker` check once a day and log `credential_expiry` as a warning within 30 days. A `worker` that waits to start logs the possible causes of a refused login once, when its wait changes to that state.
 - A role without `VALID UNTIL`, for example on a database you manage yourself, gets the information line `The password of database role prks has no expiry (VALID UNTIL).` PRKS never changes the role or the server configuration.
 - `PRKS_TLS_CERT_FILE` and `PRKS_CLAMD_CA_FILE` get the same warnings 30 days before the earliest certificate expires, and after it expired. For `PRKS_TLS_CERT_FILE`, that is the chain the HTTPS listener of `web` loaded (after first-run setup, the listener that serves the Library), because a new file takes effect only after a restart. The clamd CA file is read again at each check, as each scan reads it, and every certificate the TLS loader takes from it counts, `TRUSTED CERTIFICATE` blocks included. When PRKS cannot match the blocks it reads with the certificates the TLS loader holds, it warns that it cannot tell the expiry. The line names the setting, not the path.
 
