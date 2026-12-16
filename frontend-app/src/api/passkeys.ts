@@ -80,7 +80,8 @@ async function stepUpRequest<T>(send: () => Promise<T>): Promise<T> {
   try {
     return await send()
   } catch (error) {
-    if (error instanceof PrksApiError && !error.local && (error.status === 401 || error.status >= 500)) {
+    // An answer without a PRKS error body still carries its HTTP status; client-side failures carry 0.
+    if (error instanceof PrksApiError && (error.status === 401 || error.status >= 500)) {
       throw new StepUpUnavailable(error.status === 401)
     }
     throw error

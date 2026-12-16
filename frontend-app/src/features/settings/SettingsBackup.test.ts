@@ -296,3 +296,15 @@ it.each([
   expect(dialog.get('#prks-restore-confirm-status').text()).toBe(t(key))
   expect(wrapper.get('#prks-backup-verified-panel').classes('hidden')).toBe(false)
 })
+
+it('a backup whose step-up check gets a proxy error page says to try again', async () => {
+  const handler = vi.fn(async () => new Response('<html>Bad gateway</html>', { status: 502,
+    headers: { 'Content-Type': 'text/html' } }))
+  vi.stubGlobal('fetch', handler)
+  vi.stubGlobal('prksRequest', handler)
+  window.prksStartBackupProgress = async () => readyStream()
+  const wrapper = mountPanel(SettingsBackup)
+  await wrapper.get('#prks-backup-download-btn').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('#prks-backup-download-status').text()).toBe(t('settings.stepUp.unavailable'))
+})

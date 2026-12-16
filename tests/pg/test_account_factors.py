@@ -228,6 +228,13 @@ class StepUpTests(AccountFactorsTestCase):
             self.assertIs(result.outcome, FactorOutcome.NOT_AUTHENTICATED)
         self.assertIsNone(account_factors.factors(self.db, wrong))
         self.assertEqual(self.factor_state(), before)
+        begun_add = account_factors.begin_add_passkey(self.db, session, RP)
+        assert begun_add.options is not None
+        created = SoftwareAuthenticator(ORIGIN).create(begun_add.options)
+        self.assertIs(account_factors.add_passkey(self.db, wrong, RP, created, "Elsewhere").outcome,
+                      FactorOutcome.NOT_AUTHENTICATED)
+        self.assertEqual(self.passkey_ids(user_id), [passkey_id])
+        self.assertIs(account_factors.add_passkey(self.db, session, RP, created).outcome, FactorOutcome.CEREMONY_EXPIRED)
         self.expire_step_up(session)
         begun = account_factors.begin_step_up(self.db, session, RP)
         assert begun.options is not None
