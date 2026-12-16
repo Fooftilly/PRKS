@@ -1709,7 +1709,10 @@ export interface MessageParams {
   'processing.citation.failureEntry': { line: string | number; message: string | number; number: string | number }
   'processing.citation.failureEntryKey': { key: string | number; line: string | number; message: string | number; number: string | number }
   'processing.citation.failureLine': { line: string | number; message: string | number }
+  'processing.citation.find': never
+  'processing.citation.found': { shown: string | number; total: string | number }
   'processing.citation.help': never
+  'processing.citation.hidden': { count: number }
   'processing.citation.import': { count: number }
   'processing.citation.imported': { work: string | number }
   'processing.citation.importing': never
@@ -1718,12 +1721,14 @@ export interface MessageParams {
   'processing.citation.notImported': { fields: string | number }
   'processing.citation.notUtf8': { file: string | number }
   'processing.citation.nowInLibrary': { work: string | number }
+  'processing.citation.only': never
   'processing.citation.pickerLabel': never
   'processing.citation.reading': never
   'processing.citation.refused': never
   'processing.citation.retry': never
   'processing.citation.sameAsEntry': { number: string | number }
   'processing.citation.sameIdentifierWork': never
+  'processing.citation.shown': never
   'processing.citation.summary': { count: number; file: string | number }
   'processing.citation.summaryFailed': { count: number; failed: string | number; file: string | number }
   'processing.citation.title': never

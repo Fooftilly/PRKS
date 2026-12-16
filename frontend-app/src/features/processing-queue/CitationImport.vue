@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
-import { computed, ref } from 'vue'
+import { computed, ref, useId } from 'vue'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { PrksApiError, serverExplanation } from '../../api/http'
@@ -50,7 +51,23 @@ const summary = computed(() => {
     : t('processing.citation.summary', { file: file.filename, count })
 })
 
-const importable = computed(() => loaded.value?.preview.entries.filter((entry) => !blocked(entry)) ?? [])
+const searchId = useId()
+const search = ref('')
+const query = computed(() => search.value.trim().replace(/\s+/g, ' ').toLowerCase())
+const results = computed(() => {
+  const entries = loaded.value?.preview.entries ?? []
+  if (!query.value) return entries
+  return entries.filter(entry => [
+    entry.fields.title, entry.key, entry.entry_type, byline(entry), entry.fields.doi, entry.fields.isbn,
+  ].some(value => value?.replace(/\s+/g, ' ').toLowerCase().includes(query.value)))
+})
+const importable = computed(() => results.value.filter(entry => !blocked(entry)))
+const selectedHere = computed(() => importable.value.filter(entry => chosen.value.has(entry.number)).length)
+const hiddenCount = computed(() => chosen.value.size - selectedHere.value)
+
+function dismissKeyboard(): void {
+  document.getElementById(searchId)?.blur()
+}
 
 function blocked(entry: ImportEntry): boolean {
   return entry.duplicate != null || entry.duplicate_of_entry != null || conflicts.value.has(entry.number)
@@ -120,7 +137,14 @@ function toggle(number: number, on: boolean): void {
 }
 
 function chooseAll(on: boolean): void {
-  chosen.value = new Set(on ? importable.value.map((entry) => entry.number) : [])
+  // The checkbox affects visible entries only. Replacing the entire selection
+  // is a separate, explicit action, since a file starts with all eligible rows chosen.
+  const next = new Set(chosen.value)
+  for (const entry of importable.value) {
+    if (on) next.add(entry.number)
+    else next.delete(entry.number)
+  }
+  chosen.value = next
 }
 
 async function runImport(): Promise<void> {
@@ -156,6 +180,7 @@ async function runImport(): Promise<void> {
 }
 
 function close(): void {
+  search.value = ''
   loaded.value = null
   chosen.value = new Set()
   conflicts.value = new Map()
@@ -221,20 +246,41 @@ function byline(entry: ImportEntry): string {
           {{ failureText(failure) }}
         </li>
       </ul>
+      <div v-if="loaded.preview.entries.length >= 3" class="citation-find">
+        <PrksNameFilter
+          v-model="search"
+          :input-id="searchId"
+          :label="t('processing.citation.find')"
+          :placeholder="t('processing.citation.find')"
+          @submit="dismissKeyboard"
+        />
+        <div v-if="query" class="citation-find__scope">
+          <span class="meta-row" role="status">
+            {{ results.length ? t('processing.citation.found', { shown: results.length, total: loaded.preview.entries.length }) : t('common.noResults') }}
+          </span>
+          <PrksButton
+            v-if="hiddenCount && importable.length"
+            size="sm" variant="secondary"
+            data-citation-only
+            :disabled="busy !== '' || unconfirmed !== null"
+            @click="chosen = new Set(importable.map(entry => entry.number))"
+          >{{ t('processing.citation.only') }}</PrksButton>
+        </div>
+      </div>
       <label v-if="importable.length > 1" class="prks-citation-import__all">
         <input
           type="checkbox"
-          :checked="chosen.size === importable.length"
-          :indeterminate="chosen.size > 0 && chosen.size < importable.length"
+          :checked="selectedHere === importable.length"
+          :indeterminate="selectedHere > 0 && selectedHere < importable.length"
           :disabled="busy !== '' || unconfirmed !== null"
           data-citation-import-all
           @change="chooseAll(($event.target as HTMLInputElement).checked)"
         >
-        {{ t('processing.citation.chooseAll') }}
+        {{ query ? t('processing.citation.shown') : t('processing.citation.chooseAll') }}
       </label>
-      <ul class="prks-citation-import__entries">
+      <ul :key="query" class="prks-citation-import__entries">
         <li
-          v-for="entry in loaded.preview.entries"
+          v-for="entry in results"
           :key="entry.number"
           class="prks-citation-import__entry"
           :data-citation-import-entry="entry.number"
@@ -270,6 +316,9 @@ function byline(entry: ImportEntry): string {
         </li>
       </ul>
       <div class="prks-form-actions form-actions prks-citation-import__actions">
+        <span v-if="query && hiddenCount" class="citation-find__hidden meta-row" role="status">
+          {{ t('processing.citation.hidden', { count: hiddenCount }) }}
+        </span>
         <PrksButton
           variant="primary"
           icon="check"
@@ -289,6 +338,39 @@ function byline(entry: ImportEntry): string {
 </template>
 
 <style scoped>
+.citation-find {
+  margin-block: var(--space-sm);
+}
+
+.citation-find__scope {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-sm);
+  margin-top: var(--space-sm);
+}
+
+.citation-find__hidden {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.citation-find :deep(.prks-name-filter) {
+  width: min(100%, 28rem);
+  min-width: 0;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+  .citation-find :deep(input) {
+    min-height: 44px;
+    font-size: max(16px, var(--text-md));
+  }
+  .citation-find :deep(button) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
 .prks-citation-import {
   display: flex;
   flex-wrap: wrap;
