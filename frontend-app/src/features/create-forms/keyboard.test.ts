@@ -316,6 +316,56 @@ describe('create form keyboard completion', () => {
     expect(input('group-parent-id').value).toBe('s')
   })
 
+  it('clears a nested folder, rechecks top-level duplicates and keeps the draft', async () => {
+    install()
+    const w = stubs()
+    w.fetchFolders = async () => [
+      { id: 'west', title: 'West' },
+      { id: 's', title: 'Survey', parent_id: 'west' },
+    ]
+    show('folder-modal')
+    await flush()
+    type(input('folder-title'), 'West')
+    const search = input('folder-parent-search')
+    type(search, 'sur')
+    await flush()
+    key(search, 'Enter')
+    await flush()
+    expect(search.value).toBe('Survey')
+    expect(document.getElementById('folder-parent-search-help')?.textContent).toBe('West')
+    const save = document.getElementById('save-folder-btn') as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    document.querySelector<HTMLButtonElement>('#folder-modal .prks-parent-clear')?.click()
+    await flush()
+    expect(search.value).toBe('')
+    expect(input('folder-parent-id').value).toBe('')
+    expect(input('folder-title').value).toBe('West')
+    expect(save.disabled).toBe(true)
+    expect(document.activeElement).toBe(search)
+  })
+
+  it('forgets an explicit new parent group when cleared, even if the same query is retyped', async () => {
+    install()
+    const w = stubs()
+    w.prksEnsureAllGroupsCache = async () => []
+    show('group-modal')
+    await flush()
+    type(input('group-name'), 'Team')
+    const search = input('group-parent-search')
+    type(search, 'Survey')
+    await flush()
+    key(search, 'Enter')
+    await flush()
+    document.querySelector<HTMLButtonElement>('#group-modal .prks-parent-clear')?.click()
+    await flush()
+    expect(search.value).toBe('')
+    expect(document.activeElement).toBe(search)
+    type(search, 'Survey')
+    document.getElementById('save-group-btn')?.click()
+    await flush()
+    expect(document.getElementById('group-parent-search-error')?.textContent).toContain('Pick a parent group')
+  })
+
   it('offers an explicit Create group row and refuses an unpicked parent query (#467)', async () => {
     install()
     const w = stubs()

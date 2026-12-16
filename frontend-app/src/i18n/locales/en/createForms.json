@@ -11,6 +11,7 @@
   "folder": {
     "titlePlaceholder": "Folder title",
     "parent": "Parent folder (optional)",
+    "clearParent": "Clear parent folder",
     "parentHelp": "Leave blank for a top-level folder.",
     "parentPlaceholder": "Find a folder…",
     "parentSearch": "Search parent folder",
@@ -26,6 +27,7 @@
   "group": {
     "namePlaceholder": "e.g. Frankfurt School",
     "parent": "Parent group (optional)",
+    "clearParent": "Clear parent group",
     "parentHelp": "Choose an existing group or select “Create group” to add a new parent.",
     "parentPlaceholder": "Find or create a group…",
     "parentSearch": "Search or type parent group",

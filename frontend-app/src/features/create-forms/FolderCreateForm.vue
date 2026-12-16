@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import ParentOptionLabel from './ParentOptionLabel.vue'
 import { parentOptions, type ParentOption } from './parent-options'
+import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import { t } from '../../i18n'
 import { useDialogLifecycle, type DialogOpening } from '../../modal/dialogs'
@@ -15,7 +16,6 @@ import { bindComboboxKeys, createSubmitKeyHandler, focusField, focusInitialField
 
 interface FolderWindow {
   fetchFolders?: () => Promise<FolderTitleRow[] | null>
-  prksFolderRowLabel?: (folder: FolderTitleRow, all: FolderTitleRow[]) => string
   createFolder?: (title: string, description: string, options: { parent_id: string | null }) => Promise<string>
   prksAlertMessage?: (message: string, title?: string) => Promise<void> | void
   prksOfflineWasGuardRefusal?: (error: unknown) => boolean
@@ -24,6 +24,7 @@ interface FolderWindow {
 
 const folderError = ref<string | null>(null)
 const descriptionError = ref<string | null>(null)
+const parentPath = ref('')
 const parentError = ref<string | null>(null)
 const folderBusy = ref(false)
 const folderBlocked = ref(false)
@@ -50,12 +51,6 @@ function readDraft(): FolderDraft {
     description: fieldValue('folder-description'),
     parentId: fieldValue('folder-parent-id'),
   }
-}
-
-function rowLabel(folder: FolderTitleRow): string {
-  const label = runtime().prksFolderRowLabel
-  if (typeof label === 'function') return label(folder, folders)
-  return String(folder.title || t('createForms.folder.fallbackName'))
 }
 
 function applyChrome(): void {
@@ -110,7 +105,15 @@ function onParentFocus(): void {
   renderParents()
 }
 
+function clearParent(): void {
+  cancelBlurCollapse()
+  setFieldValue('folder-parent-search', '')
+  focusField('folder-parent-search')
+  onParentInput()
+}
+
 function onParentInput(): void {
+  parentPath.value = ''
   parentError.value = null
   setFieldValue('folder-parent-id', '')
   renderParents()
@@ -137,7 +140,8 @@ function onParentBlur(): void {
 
 function pickParent(row: ParentOption<FolderTitleRow>): void {
   setFieldValue('folder-parent-id', String(row.item.id || ''))
-  setFieldValue('folder-parent-search', rowLabel(row.item))
+  setFieldValue('folder-parent-search', row.name)
+  parentPath.value = row.path
   parentError.value = null
   hideParentNow()
   applyChrome()
@@ -217,6 +221,7 @@ function focusInitial(): void {
 
 /** A closed dialog drops its draft, so the next New Folder starts blank (#373). */
 function resetFields(): void {
+  parentPath.value = ''
   validationEpoch += 1
   cancelBlurCollapse()
   setFieldValue('folder-title', '')
@@ -292,7 +297,7 @@ onBeforeUnmount(() => {
       v-slot="{ labelledBy, describedBy }"
       :label="t('createForms.folder.parent')"
       for-id="folder-parent-search"
-      :help="t('createForms.folder.parentHelp')"
+      :help="parentPath || t('createForms.folder.parentHelp')"
       :error="parentError"
     >
       <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
@@ -309,9 +314,18 @@ onBeforeUnmount(() => {
             :aria-describedby="describedBy"
             :aria-invalid="parentError ? 'true' : undefined"
             @focus="onParentFocus"
+            @click="!parentOpen && onParentFocus()"
             @input="onParentInput"
             @blur="onParentBlur"
           >
+          <PrksButton
+            class="prks-parent-clear"
+            variant="ghost"
+            icon="x"
+            :compact-label="t('createForms.folder.clearParent')"
+            @mousedown.prevent
+            @click="clearParent"
+          />
         </div>
         <input id="folder-parent-id" type="hidden">
         <div
