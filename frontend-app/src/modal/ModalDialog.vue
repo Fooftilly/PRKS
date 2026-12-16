@@ -69,6 +69,8 @@ watch(
 
 const body = ref<HTMLElement | null>(null)
 let observer: ResizeObserver | undefined
+let contentObserver: MutationObserver | undefined
+let revealFrame = 0
 
 function revealField(): void {
   const field = document.activeElement
@@ -87,10 +89,23 @@ onMounted(() => {
     observer = new ResizeObserver(revealField)
     observer.observe(body.value)
   }
+  if (props.fitViewport && body.value && typeof MutationObserver !== 'undefined') {
+    // A body at its height limit does not resize when content above the focus grows.
+    contentObserver = new MutationObserver(() => {
+      if (revealFrame) return
+      revealFrame = requestAnimationFrame(() => {
+        revealFrame = 0
+        revealField()
+      })
+    })
+    contentObserver.observe(body.value, { childList: true, subtree: true, characterData: true })
+  }
 })
 
 onBeforeUnmount(() => {
   observer?.disconnect()
+  contentObserver?.disconnect()
+  if (revealFrame) cancelAnimationFrame(revealFrame)
   unregisterDialog(props.id)
 })
 
