@@ -114,12 +114,14 @@ class RequestContext:
     session_id: Optional[uuid.UUID] = None
     job_id: Optional[uuid.UUID] = None
     lease_id: Optional[uuid.UUID] = None
+    # The route needs a passkey proved within ``sessions.STEP_UP_WINDOW``; ``authorize`` checks it.
+    step_up: bool = False
     _seal: object = field(default=None, repr=False, compare=False)
 
     def _issued_values(self) -> tuple[object, ...]:
         return (
             _ISSUER, self.source, self.user_id, self.library_id, self.epoch,
-            self.device_id, self.session_id, self.job_id, self.lease_id,
+            self.device_id, self.session_id, self.job_id, self.lease_id, self.step_up,
         )
 
     def __post_init__(self) -> None:
@@ -130,19 +132,20 @@ class RequestContext:
     def _issue(cls, source: Source, user_id: Optional[str], library_id: Optional[str],
                epoch: Optional[int], *, device_id: Optional[uuid.UUID] = None,
                session_id: Optional[uuid.UUID] = None, job_id: Optional[uuid.UUID] = None,
-               lease_id: Optional[uuid.UUID] = None) -> RequestContext:
-        seal = (_ISSUER, source, user_id, library_id, epoch, device_id, session_id, job_id, lease_id)
-        return cls(source, user_id, library_id, epoch, device_id, session_id, job_id, lease_id, seal)
+               lease_id: Optional[uuid.UUID] = None, step_up: bool = False) -> RequestContext:
+        seal = (_ISSUER, source, user_id, library_id, epoch, device_id, session_id, job_id, lease_id, step_up)
+        return cls(source, user_id, library_id, epoch, device_id, session_id, job_id, lease_id, step_up, seal)
 
     @classmethod
     def for_session(
-        cls, session: ValidSession, *, epoch: object = None, device_id: object = None
+        cls, session: ValidSession, *, epoch: object = None, device_id: object = None, step_up: bool = False
     ) -> RequestContext:
         """A browser request. ``session`` must come from ``resolve_session``.
 
         ``epoch`` and ``device_id`` are the client's claims (the
         ``PRKS-Library-Epoch`` header and the sync device id); a device id
-        that is not a UUID raises :class:`DeviceClaimInvalid`.
+        that is not a UUID raises :class:`DeviceClaimInvalid`. ``step_up``
+        when the route needs a recent passkey.
         """
         return cls._issue(
             Source.BROWSER,
@@ -151,6 +154,7 @@ class RequestContext:
             parse_epoch(epoch),
             device_id=_parse_device(device_id),
             session_id=session.session_id,
+            step_up=step_up,
         )
 
     @classmethod
