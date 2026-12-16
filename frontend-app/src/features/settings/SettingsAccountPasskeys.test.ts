@@ -530,4 +530,37 @@ describe('SettingsAccountPasskeys', () => {
     expect(wrapper.get('[data-passkey-id="aaaa"] strong').text()).toBe(kept)
     expect(wrapper.text()).toContain('PRKS did not confirm the new name.')
   })
+
+  it.each([
+    ['answers', () => new Response(JSON.stringify({ removed: true }), { status: 200 }),
+      'Laptop was removed. To end the sessions it may have signed in'],
+    ['loses its answer', () => { throw new TypeError('Failed to fetch') },
+      'PRKS did not confirm whether the passkey was removed. Check the list before you try again.'],
+  ])('keeps a removal that %s beside the warning that the codes on screen were replaced', async (_case, reply, message) => {
+    let set = SET
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/api/account/recovery-codes') && init?.method === 'POST') {
+        set = NEW_SET
+        return new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET }), { status: 200 })
+      }
+      if (init?.method === 'DELETE') {
+        // Another tab replaced the codes shown here before this removal.
+        set = '9e8d7c6b-5a49-4382-a716-151413121110'
+        return reply()
+      }
+      return new Response(JSON.stringify({ passkeys: [KEY_A, KEY_B], recovery_codes_left: 10, recovery_codes_set: set,
+        step_up_seconds_left: 300 }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-recovery-codes-new').trigger('click')
+    await wrapper.get('#prks-recovery-codes-confirm').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('New recovery codes were made.')
+    await wrapper.get('[aria-label="Remove Laptop"]').trigger('click')
+    await wrapper.get('#prks-passkey-remove-confirm-aaaa').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('#prks-account-recovery-codes').exists()).toBe(false)
+    expect(wrapper.get('#prks-recovery-codes-replaced').text()).toContain('These recovery codes were replaced')
+    expect(wrapper.text()).toContain(message)
+  })
 })

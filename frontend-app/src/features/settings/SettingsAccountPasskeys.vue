@@ -50,6 +50,7 @@ const renameError = ref('')
 const confirmingRemove = ref<string | null>(null)
 const codes = ref<string[] | null>(null)
 const codesSet = ref<string | null>(null)
+const codesWarning = ref('')
 let codesShownAfter = 0
 const confirmingCodes = ref(false)
 
@@ -57,6 +58,7 @@ const emit = defineEmits<{ controlReady: [] }>()
 
 function reset(): void {
   codes.value = null
+  codesWarning.value = ''
   codesSet.value = null
   confirmingCodes.value = false
   confirmingRemove.value = null
@@ -83,8 +85,8 @@ watch(() => list.data.value, (data) => {
   const focused = document.activeElement?.id === 'prks-recovery-codes-saved'
   codes.value = null
   codesSet.value = null
-  status.value = ''
-  formError.value = t('settings.passkeys.codesReplaced')
+  if (status.value === t('settings.passkeys.codesMade')) status.value = ''
+  codesWarning.value = t('settings.passkeys.codesReplaced')
   if (focused) focusSoon('prks-recovery-codes-new')
 })
 
@@ -127,6 +129,7 @@ function closeRename(key: AccountPasskey): void {
 }
 
 function openCodes(): void {
+  codesWarning.value = ''
   confirmingCodes.value = true
   focusSoon('prks-recovery-codes-confirm')
 }
@@ -163,7 +166,8 @@ async function act(key: string, run: (current: () => boolean) => Promise<string>
     const focus = focusAfterAction
     focusAfterAction = null
     if (focus && current()) focusSoon(focus)
-    await queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.passkeys() })
+    // A passkey change can leave other sessions signed in: the sessions panel reads them again too.
+    await queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.all() })
   }
 }
 
@@ -339,6 +343,7 @@ function replaceCodes(): void {
   </section>
   <section v-if="list.data.value" class="prks-settings-section" aria-labelledby="prks-settings-recovery-codes-heading">
     <PrksSectionHeader id="prks-settings-recovery-codes-heading" @vue:mounted="emit('controlReady')">{{ t('settings.passkeys.codesHeading') }}</PrksSectionHeader>
+    <PrksInlineMessage v-if="codesWarning" id="prks-recovery-codes-replaced" tone="warning" status>{{ codesWarning }}</PrksInlineMessage>
     <p id="prks-recovery-codes-left" class="prks-settings-hint">
       {{ t('settings.passkeys.codesLeft', { count: list.data.value.recoveryCodesLeft }) }}
     </p>
