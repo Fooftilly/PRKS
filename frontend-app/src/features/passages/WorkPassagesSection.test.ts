@@ -1045,6 +1045,33 @@ describe('Passages in the Work panel', () => {
       row({ id: 'PS-2', title: 'Right', quote: 'the right text', corrects_passage_id: 'PS-1', page_index_start: 6 }),
     ]
 
+    it('selects and clears all links without moving anything until confirmation', async () => {
+      world(corrected())
+      const links = [reference('1', 'Estuary'), reference('2', 'Coast'), reference('3', 'Marsh')]
+      vi.mocked(passageLinks).mockResolvedValue(links)
+      const view = open()
+      await flushPromises()
+      await view.get('[data-prks-role="work-passage-move-links"]').trigger('click')
+      await flushPromises()
+      const all = view.get('[data-prks-role="toggle-links"]')
+      const confirm = view.get('[data-prks-role="work-passage-move-confirm"]')
+      const choices = view.findAll('[data-prks-role="work-passage-move-choice"] input')
+      await choices[1].setValue(true)
+      expect(view.text()).toContain('1 selected')
+      await all.trigger('click')
+      expect(view.text()).toContain('3 selected')
+      expect(all.text()).toBe('Clear')
+      await all.trigger('click')
+      expect(confirm.attributes('disabled')).toBeDefined()
+      expect(view.text()).toContain('0 selected')
+      await all.trigger('click')
+      await choices[1].setValue(false)
+      expect(moveLinksToCorrection).not.toHaveBeenCalled()
+      await confirm.trigger('click')
+      await flushPromises()
+      expect(moveLinksToCorrection).toHaveBeenCalledWith([links[0], links[2]], 'PS-2', expect.anything())
+    })
+
     it('moves only the links the researcher chose, after the confirmation', async () => {
       world(corrected())
       const links = [reference('RL-1', 'Benjamin'), reference('RL-2', 'Kafka', 'Said?')]

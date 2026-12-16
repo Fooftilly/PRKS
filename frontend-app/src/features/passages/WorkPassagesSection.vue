@@ -397,8 +397,14 @@ async function moveLinks(row: PassageRow): Promise<void> {
   }
 }
 
-function linkName(link: ProjectReference): string {
-  return [link.project_title, link.question_statement, linkRoleLabel(link.role)].filter(Boolean).join(' · ')
+function toggleLinks(): void {
+  const choice = moving.value
+  if (!choice || busy.value) return
+  choice.chosen = choice.chosen.length === choice.links.length ? [] : choice.links.map(link => link.link_id)
+}
+
+function linkDetail(link: ProjectReference): string {
+  return [link.question_statement, linkRoleLabel(link.role)].filter(Boolean).join(' · ')
 }
 
 /** The delete confirmation names how many Research Projects lose a link; without a server answer it says that links go too. */
@@ -644,9 +650,21 @@ async function remove(row: PassageRow): Promise<void> {
               <option v-for="to in moveTargets" :key="to.id" :value="to.id">{{ passageLabel(to) }}</option>
             </select>
           </template>
+          <div v-if="moving.links.length > 1" class="prks-work-passages__selection">
+            <span class="meta-row" role="status">{{ t('bulk.selected', { count: moving.chosen.length }) }}</span>
+            <PrksButton
+              variant="ghost"
+              size="sm"
+              data-prks-role="toggle-links"
+              :disabled="busy !== null"
+              @click="toggleLinks"
+            >
+              {{ moving.chosen.length === moving.links.length ? t('bulk.clear') : t('passages.moveLinks.selectAll') }}
+            </PrksButton>
+          </div>
           <label v-for="link in moving.links" :key="link.link_id" class="prks-work-passages__choice" data-prks-role="work-passage-move-choice">
-            <input v-model="moving.chosen" type="checkbox" :value="link.link_id" />
-            <span>{{ linkName(link) }}</span>
+            <input v-model="moving.chosen" type="checkbox" :value="link.link_id" :disabled="busy !== null" />
+            <span><strong>{{ link.project_title }}</strong> · {{ linkDetail(link) }}</span>
           </label>
           <div class="prks-work-passages__actions">
             <PrksButton
@@ -749,6 +767,7 @@ async function remove(row: PassageRow): Promise<void> {
 @media (max-width: 900px), (any-pointer: coarse) {
   .prks-work-passages__page,
   .prks-work-passages__actions .prks-btn,
+  .prks-work-passages__selection .prks-btn,
   .prks-work-passages__choice,
   [data-prks-role="work-passage-region"] { min-height: 44px; }
 }
@@ -759,12 +778,34 @@ async function remove(row: PassageRow): Promise<void> {
   margin-top: var(--space-xs);
 }
 
+.prks-work-passages__selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+}
+
 .prks-work-passages__choice {
   display: flex;
-  gap: var(--space-xs);
+  gap: var(--space-sm);
   align-items: center;
+  padding: var(--space-xs) var(--space-sm);
+  font-size: var(--text-md);
   overflow-wrap: anywhere;
   cursor: pointer;
+}
+
+.prks-work-passages__choice input {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.prks-work-passages__choice:has(:checked) {
+  background: var(--surface-selected);
 }
 
 .prks-work-passages__correction {

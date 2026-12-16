@@ -52,6 +52,7 @@
     "invalid": "PRKS cannot save this as it is."
   },
   "moveLinks": {
+    "selectAll": "Select all",
     "action": "Move links",
     "actionNamed": "Move Research Project links of {{name}} to its correction",
     "intro": "Choose the Research Project links that move to the correction “{{name}}”.",
