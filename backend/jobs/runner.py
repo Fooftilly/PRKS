@@ -46,7 +46,7 @@ from typing import Any, Optional, TypeVar
 
 from backend.db.database import Database, Isolation, Transaction
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
-from backend.domain.identity.authorization import Capability
+from backend.domain.identity.authorization import Capability, record_privilege_refusal
 from backend.domain.identity.library_scope import LibraryScope, library_command
 from backend.domain.identity.request_context import RequestContext
 from backend.jobs import queue
@@ -227,6 +227,7 @@ class _Heartbeat:
                 LOGGER.warning(
                     "job_heartbeat_failed job_id=%s error=%s", self._run.job.id, queue.error_code(exc)
                 )
+                _record_refusal(self._run.job, exc)
 
 
 def run_job(
@@ -262,6 +263,7 @@ def run_job(
     except LeaseLost:
         return _log(job, Outcome.LOST)
     except Exception as exc:
+        _record_refusal(job, exc)
         if run.lost:
             # Abandoned (a worker stop): its lease may still match, but the run was handed back.
             return _log(job, Outcome.LOST)
@@ -269,6 +271,10 @@ def run_job(
     if run.lost or not queue.complete(db, job):
         return _log(job, Outcome.LOST)
     return _log(job, Outcome.SUCCEEDED)
+
+
+def _record_refusal(job: ClaimedJob, exc: BaseException) -> None:
+    record_privilege_refusal(exc, job.created_by, job.library_id)
 
 
 def _failed(db: Database, job: ClaimedJob, error: str, backoff: Backoff) -> Outcome:

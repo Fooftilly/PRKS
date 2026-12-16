@@ -260,6 +260,24 @@ class PruneTests(WorkerTestCase):
         self.assertEqual(remaining, set(kept) | {job_id})
         self.assertEqual(self.row(job_id)["progress"], {"deleted": 6})  # type: ignore[arg-type]
 
+    def test_a_job_handler_postgresql_refuses_for_privilege_is_one_control_refusal(self) -> None:
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event
+
+        self.finished("succeeded", 8)
+        self.owner_sql("REVOKE DELETE ON prks.jobs FROM prks_runtime")
+        registry = HandlerRegistry()
+        registry.register(prune.PRUNE_KIND, prune.prune_jobs)
+        job_id = self.enqueue_instance(kind=prune.PRUNE_KIND, priority=10)
+        job = self.claim()
+        assert job is not None and job.id == job_id
+        worker = Worker(self.db, name="worker", registry=registry, settings=WorkerSettings(lease=LEASE))
+        with patch.object(security_events, "record", wraps=security_events.record) as record:
+            worker._run(job)
+        self.assertEqual([(call.args[0], call.kwargs) for call in record.call_args_list],
+                         [(Event.CONTROL_REFUSED, {"reason": "database_privilege", "actor": None, "library": None})])
+        self.assertEqual(self.row(job.id)["last_error"], "DATABASE_ERROR")
+
 
 class GracefulStopTests(WorkerTestCase):
     def test_a_running_job_finishes_and_nothing_more_is_claimed(self) -> None:

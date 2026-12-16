@@ -417,7 +417,7 @@ class Worker:
     def _error(self, step: str, exc: DatabaseError) -> None:
         self.stats.add("errors")
         LOGGER.warning("worker_error step=%s error=%s", step, queue.error_code(exc))
-        # A job handler's own errors end in run_job, so a refusal reaches here only once.
+        # run_job records a handler's own refusals; these are the worker's steps.
         record_privilege_refusal(exc, None, None)
 
 
