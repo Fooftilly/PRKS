@@ -1114,11 +1114,14 @@ def _admit(auth: WebAuth, request: HttpRequest) -> Union[Reply, Admitted]:
         session = _principal(auth, request)
         if session is None:
             return _refused(Refusal.NOT_AUTHENTICATED)
-        return _authorized(auth, request, session, capability, fenced, epoch)
+        admitted = _authorized(auth, request, session, capability, fenced, epoch)
     except AccessRefused as exc:
         return _access_refused(exc.refusal, session)
     except DatabaseError as exc:
         return database_unavailable(exc, session)
+    security_events.record(Event.ACCESS_GRANTED, SecurityOutcome.SUCCESS, reason=capability.value,
+                           actor=admitted.context.user_id, library=admitted.context.library_id)
+    return admitted
 
 
 def handle(auth: WebAuth, request: HttpRequest) -> Outcome:

@@ -68,6 +68,7 @@ A value that fails it is written as `invalid` (ids) or left out
 | `member.remove` | `members.remove_member`, `admin remove-member` | `success` with `target`; `refused` (`not_found`, `no_library`, `last_owner`, `membership_changed`) |
 
 | `access.refused` | request admission, an `AccessRefused` in an admitted route's own transaction (`session.route_failure`: `authorize` again, or a restore at its run start), and an item of a batch import that its own transaction refused (`processing.import_many`) | `refused` with `forbidden`, `not_authenticated` or `step_up_required` (a route that needs a step-up, without a proof in the last 5 minutes), for a request that holds a session. The passkey list, step-up options, new passkey options and a passkey rename record it when the session ended after admission. Passkey and recovery-code changes record their own `auth.*` event instead. Epoch and maintenance answers are not events. A request without a session is a sign-in matter, not an event |
+| `access.granted` | Request admission (`session.handle`), for every `/api/` request it admits for a session | `success` with the capability the route needs (`read_library`, `edit_library`, `admin_library`, `admin_instance`), the session's `actor` and `library`. One line on stderr per request; the file collapses repeats (Repeated events). A route that later refuses in its own transaction also records `access.refused`. Identity routes (`/api/session`, `/api/login`, `/api/account/...`) record their own `auth.*` events |
 | `setup.token_issue` | `bootstrap_tokens.issue_token`; `admin bootstrap issue-token` for a token file it cannot use or a ready instance | `success`; `refused` with the setup refusal code, `bootstrap_token_malformed` or `already_ready`; `failure` with `unavailable` when a database call fails (the setup state read or the issuance) |
 | `setup.complete` | `root_pairing.bootstrap`; `admin bootstrap complete` for a token it cannot use (malformed, missing) or a ready instance; browser setup (`POST /api/setup`, `web_setup`) for a malformed or refused token or too many attempts | `success` with the owner as `actor`; `refused` with the setup refusal code, `bootstrap_token_malformed` or `too_many_attempts`; `failure` with `unavailable` when a database call fails (the token check, the claim or the completion) |
 | `setup.choose_folder` | Browser setup (`POST /api/setup/storage`, `web_setup`), choosing the Library folder | `refused` with the token refusal code, `bootstrap_token_malformed` or `too_many_attempts` |
@@ -317,6 +318,5 @@ when the log server is unreachable or untrusted at start.
 
 ## Not recorded yet
 
-Every authorization decision and every read of sensitive data (the Level 3
-condition of ASVS 16.3.2) and notices to users are #1787 work. Deployment settings other than the security log
+Notices to users are #1787 work. Deployment settings other than the security log
 policy change only with a restart: their change is not an event.

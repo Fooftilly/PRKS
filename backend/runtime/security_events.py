@@ -117,6 +117,7 @@ class Event(Enum):
     MEMBER_ROLE = "member.role"
     MEMBER_REMOVE = "member.remove"
     ACCESS_REFUSED = "access.refused"
+    ACCESS_GRANTED = "access.granted"
     SETUP_TOKEN_ISSUE = "setup.token_issue"
     SETUP_COMPLETE = "setup.complete"
     SETUP_CHOOSE_FOLDER = "setup.choose_folder"

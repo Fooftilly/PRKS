@@ -152,6 +152,23 @@ class SecurityEventWiringTests(HttpAuthTestCase):
         self.assertEqual(self.add_tag(cookies).status, 403)
         self.assert_one("access.refused", outcome="refused", reason="forbidden", actor=reader, library=self.lib)
 
+    def test_every_admitted_request_is_one_grant_with_its_capability(self) -> None:
+        reader = self.user("Reader", library=self.lib, role="reader")
+        cookies = self.session_cookie()
+        self.events.lines.clear()
+        self.assertEqual(self.call("GET", "/api/works", cookies=cookies).status, 200)
+        self.assert_one("access.granted", outcome="success", reason="read_library", actor=self.owner, library=self.lib)
+        self.assertEqual(self.add_tag(cookies).status, 200)
+        self.assert_one("access.granted", outcome="success", reason="edit_library", actor=self.owner, library=self.lib)
+        reader_cookies = self.session_cookie("Reader")
+        self.events.lines.clear()
+        self.assertEqual(self.add_tag(reader_cookies).status, 403)
+        self.assertEqual(self.taken("access.granted"), [])
+        self.assertEqual(self.add_tag(None).status, 401)
+        self.assertEqual(self.add_tag(cookies, epoch=self.library_epoch() + 1).status, 409)
+        self.assertEqual(self.taken("access.granted"), [])
+        self.assertNotEqual(reader, self.owner)
+
     def test_requests_without_a_session_and_epoch_answers_are_not_access_events(self) -> None:
         self.assertEqual(self.add_tag(None).status, 401)
         self.assertEqual(self.taken("access.refused"), [])
