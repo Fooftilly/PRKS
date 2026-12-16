@@ -248,13 +248,14 @@ it.each([
   expect(restore).toHaveBeenCalledTimes(kept ? 2 : 1)
 })
 
-function serveStepUp(reads: number[], refusal: { status: number; error: string }, at: 'read' | 'options'): void {
+function serveStepUp(reads: number[], refusal: { status: number; error: string }, at: 'read' | 'options',
+  proved: () => Response = () => json({ step_up_seconds_left: 300 })): void {
   const handler = vi.fn(async (url: string) => {
     const refused = new Response(JSON.stringify({ error: refusal.error }), { status: refusal.status,
       headers: { 'Content-Type': 'application/json' } })
     if (String(url).endsWith('/api/session')) return sessionAnswer()
     if (String(url).endsWith('/api/account/step-up/options')) return at === 'options' ? refused : json({ passkey: { challenge: 'c' } })
-    if (String(url).endsWith('/api/account/step-up')) return json({ step_up_seconds_left: 300 })
+    if (String(url).endsWith('/api/account/step-up')) return proved()
     const left = reads.shift()
     if (left === undefined) return refused
     return json({ passkeys: [], recovery_codes_left: 10, recovery_codes_set: null, step_up_seconds_left: left })
@@ -281,6 +282,22 @@ it.each([
   await flushPromises()
   expect(click).not.toHaveBeenCalled()
   expect(wrapper.get('#prks-backup-download-status').text()).toBe(t(key))
+})
+
+it.each([
+  ['a proxy page', () => new Response('<html>Signed in</html>', { status: 200, headers: { 'Content-Type': 'text/html' } })],
+  ['an empty answer', () => json({})],
+  ['no time left', () => json({ step_up_seconds_left: 0 })],
+] as const)('a step-up after the archive is ready that answers %s opens no link', async (_case, proved) => {
+  serveStepUp([300, 0], UNAVAILABLE, 'read', proved)
+  window.prksGetPasskey = async () => ({ id: 'cred' })
+  window.prksStartBackupProgress = async () => readyStream()
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+  const wrapper = mountPanel(SettingsBackup)
+  await wrapper.get('#prks-backup-download-btn').trigger('click')
+  await flushPromises()
+  expect(click).not.toHaveBeenCalled()
+  expect(wrapper.get('#prks-backup-download-status').text()).toBe(t('settings.stepUp.unavailable'))
 })
 
 it.each([

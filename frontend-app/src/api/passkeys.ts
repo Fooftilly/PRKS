@@ -165,8 +165,12 @@ export async function stepUp(signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted()
   const credential = await ceremony(window.prksGetPasskey, options, signal)
   signal?.throwIfAborted()
-  await stepUpRequest(() =>
-    prksApiRequest('/api/account/step-up', { method: 'POST', body: JSON.stringify({ credential }), signal }))
+  await stepUpRequest(async () => {
+    const answer = record(await prksApiRequest('/api/account/step-up', {
+      method: 'POST', body: JSON.stringify({ credential }), signal }))
+    // A proxy page or an empty body proves nothing; the next request would meet step_up_required.
+    if (count(answer.step_up_seconds_left) === 0) throw invalid()
+  })
 }
 
 /** True when the server asked for a step-up: from this client, or from a classic call that throws its code. */
