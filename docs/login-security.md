@@ -1,9 +1,9 @@
-# Sign-in: passwords, attempt limits, login devices and sessions
+# Sign-in: passwords, passkeys, attempt limits, login devices and sessions
 
 L-ID-1 (#626); design in `docs/postgresql-architecture.md` §9.3. Every web
 process signs requests in (PG-C2 #641): `PRKS_AUTH` chooses how (see
 "Sign-in modes" below). Code: `backend/domain/identity/login.py`, `login_limiter.py`,
-`password_policy.py`, `credentials.py`, `sessions.py`, `secret_tokens.py` and `web_start.py`, and the HTTP boundary
+`password_policy.py`, `passkeys.py`, `recovery_codes.py`, `credentials.py`, `sessions.py`, `secret_tokens.py` and `web_start.py`, and the HTTP boundary
 `backend/api/session.py`.
 
 ## Password policy
@@ -61,6 +61,201 @@ The browser shows the reason with the password field. The HTTP answers are
 `invalid` and `required` on its `password` field). The admin CLI prints the
 same reason as a sentence and exits with status 1.
 
+## Passkeys
+
+Every account signs in with its password and a passkey (#1782). This
+applies to every account of every instance with accounts. A
+`loopback-owner` testing instance has no sign-in and no passkeys.
+
+**Sign-in.** `POST /api/login` checks the password as before. A right
+password signs nobody in yet. PRKS stores a waiting sign-in
+(`prks.pending_sign_ins`: the SHA-256 of a 256-bit token, a 32-byte
+challenge, the password hash that matched, the limiter key, five minutes,
+one use) and answers `{"signed_in": false, "passkey": <options>}` with the
+token in the `prks_sign_in` cookie (`HttpOnly`, `SameSite=Strict`,
+`Path=/`, five minutes). The browser asks the person for a passkey of the
+account and sends the answer to `POST /api/login/passkey`. PRKS deletes the
+waiting sign-in first, in its own transaction, so no answer is checked
+twice. Then, in one transaction, it:
+
+1. locks the account and refuses the step when the account was disabled or
+   its password changed since the password step;
+2. verifies the assertion: the challenge, the origin, the relying party ID,
+   user presence and user verification, the signature, the user handle and
+   the signature counter;
+3. stores the new counter, resets the limiter key, replaces the login
+   device and creates the session.
+
+A refused step answers 401 (`passkey_refused`, `sign_in_expired`) and the
+person starts again from the password. The password attempt stays counted,
+so the limiter also bounds guesses at the second step.
+
+**What PRKS asks of a passkey.** User verification is required: the
+authenticator checks a PIN or a biometric, so the passkey alone is not a
+second factor that anyone holding the device can use. Attestation is not
+requested (`none`): PRKS accepts any authenticator the person trusts. The
+algorithms are ES256, EdDSA and RS256. A passkey is bound to one relying
+party ID: the host name of the origin PRKS expects (`PRKS_PUBLIC_ORIGIN`,
+else the request's own host). An answer from any other origin is refused,
+as a cross-site request is. Browsers refuse an IP address as a relying
+party ID, so open PRKS by a host name (`localhost` on the same computer).
+A passkey made for one host name does not work on another: changing
+`PRKS_PUBLIC_ORIGIN` to a new host name needs new passkeys
+(`reset-passkeys`, below). A signature counter that does not grow refuses
+the sign-in, because it can show a cloned authenticator; authenticators
+that always send 0 (synced passkeys) are accepted. The library is `fido2`
+(Yubico); PRKS checks the counter itself.
+
+**The first passkey.** Only a one-time code adds the first passkey of an
+account. On the sign-in page, **Set up with a code** asks for the code and
+the password. When the account has no passkey, the browser creates one
+before the code is spent. `POST /api/account/setup/passkey` checks the new
+password against the password policy first, so a refused password makes no
+passkey; then it gives the options and stores the challenge on the code
+row. A new code for the account drops that challenge. `POST /api/account/setup`
+then sets the password, stores the passkey and returns ten recovery codes,
+in one transaction. A refused passkey keeps the code, and the person tries
+again. A right password on an account without a passkey is refused with
+403 `passkey_setup_required`. That answer tells only someone who knows the
+password that the account still needs a code.
+
+The first owner gets the code from setup: browser setup hands it to the
+sign-in page, and `admin bootstrap complete` prints it. The handed-over code
+stays in the tab's session storage until a spend sets the password or the
+server refuses the code, so a reload does not lose it.
+
+**Recovery codes.** Ten codes of 24 Crockford base32 characters (120 bits),
+shown once, when the first passkey is added. PRKS stores the SHA-256 of
+each. `POST /api/login/recovery` spends one in place of the passkey, under
+the same rules, and the answer tells how many are left. A recovery code is
+not a password: it works only after the right password. **Settings >
+Account > Recovery codes** makes ten new codes after a step-up
+(`POST /api/account/recovery-codes`). Every earlier code stops working in
+the same transaction, and the new codes are shown once. All codes of one
+set share an id (`recovery_codes_set` in `GET /api/account/passkeys`), and
+the request names the set it replaces. When the current set is another
+one, the server answers 409 `recovery_codes_changed` and changes nothing,
+so a repeated request never replaces the set it made. The answer names the
+new set. Settings keeps that id until a read started after the codes
+arrived names the same set, also after the holder confirms they saved
+them and after Settings reopens. When that read names another set, Settings removes any codes on
+screen and says that they were replaced. The warning stays, also when
+Settings reopens, until the holder asks for new codes. Each read compares again, also
+one that names the same set as the read before it. While a read of the list
+fails, Settings hides the code count and offers no replacement. When the answer is lost after the request left, Settings says
+that the earlier codes may no longer work and that new codes give a set the
+holder can see.
+
+**Managing passkeys.** **Settings > Account > Passkeys** lists the
+account's passkeys (`GET /api/account/passkeys`) and adds, renames and
+removes them:
+
+- **Add.** `POST /api/account/passkeys/options` needs a step-up and gives
+  the creation options. It checks the name first (400 `invalid_name`), so
+  a refused name stops before the browser asks the authenticator. The
+  options list the account's passkeys as
+  `excludeCredentials`, so an authenticator that already holds one of them
+  refuses to make another, and Settings says so. `POST /api/account/passkeys`
+  verifies the answer and stores the passkey. With less than two minutes of
+  step-up left, Settings first asks for a passkey, so the proof outlasts
+  the browser prompt. When that proof is not possible (the earlier passkey
+  is not at hand, or a recovery-code sign-in left no passkey) and the
+  step-up still holds, the registration goes on with the time left; with no
+  step-up left, nothing is added. When the step-up runs out during the
+  prompt, the last request answers
+  `step_up_required`; Settings asks for a passkey again and starts a new
+  registration, because the first challenge is spent. An account holds at most 20
+  passkeys (409 `too_many_passkeys`).
+- **Rename.** `PATCH /api/account/passkeys/{id}` changes only the label
+  and needs no step-up. A name has at most 100 printable characters after
+  trimming: no tabs, line breaks or special spaces (400 `invalid_name`).
+- **Remove.** `DELETE /api/account/passkeys/{id}` needs a step-up. The last
+  passkey cannot be removed (409 `last_passkey`): every account keeps one.
+  Removing a passkey does not end the sessions it signed in; **Sign out
+  other sessions** below does.
+
+When the answer to an add, a rename or a removal is lost after the request
+left, or does not confirm the change (a removal answers `{"removed": true}`),
+Settings does not say that nothing changed: it reads the list again, keeps
+the controls disabled until that read ends (also a read that starts when
+the holder comes back to Account), shows the name the server kept, and asks the holder to check it before a new
+attempt. A pending removal closes when a new read leaves one passkey.
+
+Each challenge is stored in `prks.session_ceremonies`: one row for each
+session, with its purpose (`step_up` or `add_passkey`), for five minutes.
+The first answer deletes the row in its own transaction, so no challenge is
+answered twice, and a new request replaces the row. A change of passkeys or
+recovery codes locks the session row, then the account row, then the
+account's passkeys, and checks the step-up again under those locks.
+
+**Step-up.** Some actions need a fresh proof of a second factor in the
+last five minutes (`STEP_UP_WINDOW`), in addition to the session:
+
+| Action | Route |
+| --- | --- |
+| Download a backup | `GET /api/backups/download` |
+| Restore a backup | `POST /api/backups/restore` |
+| Change members: add, change a role, remove, disable, enable, new code | every mutation under `/api/members` |
+| Add or remove a passkey, make new recovery codes | the routes above |
+
+Two proofs set `prks.sessions.stepped_up_at`:
+
+- **A fresh sign-in.** The second sign-in step, with a passkey or with a
+  recovery code after the right password, counts for five minutes. This is
+  how a holder who lost every passkey adds a new one.
+- **A step-up in a running session.** `POST /api/account/step-up/options`
+  and `POST /api/account/step-up` prove a passkey with user verification.
+  A recovery code cannot step up a running session.
+
+A route that needs a step-up refuses an older proof with 403
+`step_up_required`. `authorize` checks it after the capability, so a member
+without the right gets `forbidden` first, and checks it again in the
+transaction that does the work, with the clock read after the lock waits.
+Settings keeps that order: before it asks for a passkey for a backup, it
+reads the session's role and tells a reader or an editor that backups are
+for owners. A restore checks it once more when its run starts, under the Library row
+lock. The restore moves the staged upload in one rename, so it starts at
+once, and syncs both directories under the file lock; after a refusal the
+upload goes back the same way, and the same token restores
+after a new step-up. When the upload cannot go back, the restore answers
+507 `staged_lost` instead, still records the refusal, and Settings asks
+for the backup file again. Settings then asks the browser for a passkey and
+sends the same request again, with the same request key.
+
+Refusals and their events:
+
+| Where it is refused | Answer | Event |
+| --- | --- | --- |
+| Request admission | 403 `step_up_required` | `access.refused` |
+| The route's own transaction (`authorize` again, or a restore at its run start) | 403 `step_up_required` | `access.refused` |
+| A passkey or recovery-code change (`account_factors`) | 403 `step_up_required` | the change's own event, `refused` with `step_up_required` (`auth.passkey_add`, `auth.passkey_remove`, `auth.recovery_codes`) |
+ A backup download
+is a link that cannot be sent again, so Settings steps up before it asks
+for the archive unless at least four minutes of the step-up are left, and
+again before it opens the link when less than ten seconds are left. Stop
+during either step-up, or while Settings reads how long the step-up has
+left, ends the backup and closes an open passkey prompt. When a step-up request meets an ended session or a server failure, Settings
+says to sign in again or to try again; nothing changed. A step-up counts
+only when its answer names the time left; any other answer gets the same
+try-again message, and Settings opens no link. **Sign out a member's
+sessions** keeps the owner's password check and needs no step-up. Whoever
+lost every passkey signs out, signs in with a recovery code and adds a
+passkey within five minutes. A `loopback-owner`
+instance has no sessions, so no action asks for a step-up there.
+
+**A lost passkey.** A password reset keeps every passkey: a code for a
+forgotten password changes only the password. Whoever lost every passkey
+and every recovery code asks the host operator:
+
+```bash
+python -m backend.domain.identity.admin reset-passkeys <login> --root /path/to/data-root
+```
+
+It deletes the account's passkeys, recovery codes and waiting sign-ins,
+ends every session and login device and prints a one-time code. The holder
+adds a new passkey with it on the sign-in page. A Library owner cannot
+remove another account's passkeys.
+
 ## Changing and resetting a password
 
 **Change (signed in).** Settings > Account > Change password sends
@@ -86,8 +281,7 @@ without any write.
 
 **Reset (forgotten password).** PRKS sends no e-mail yet. The person gets
 a one-time code (72 h, single use; a new code replaces the earlier one)
-and chooses the new password with it on the sign-in page (**Set a
-password with a code**). Two people can issue a code: the Library owner in
+and chooses the new password with it on the sign-in page (**Set up with a code**). Two people can issue a code: the Library owner in
 Settings > Members, for an account that belongs to that Library alone
 ("Accounts and members"), and the host operator, for any enabled account:
 
@@ -110,28 +304,33 @@ deletes the outstanding code. For a suspected compromise:
    belongs to this Library alone (`account_shared` otherwise). A disable
    ends every session and login device and refuses every sign-in. It is
    refused with `last_owner` when a Library the account owns has no
-   other enabled owner with a password. First give such an owner the
-   role in each of those Libraries: `set-role` for a member,
+   other enabled owner with a password and a passkey. First give such an
+   owner the role in each of those Libraries: `set-role` for a member,
    `add-member` for an existing account outside the Library. A new
-   account has no password: create it in Settings > Members, and its
-   holder sets a password with the setup code before you retry the
-   disable.
+   account has neither: create it in Settings > Members, and its holder
+   sets a password and adds a passkey with the setup code before you
+   retry the disable. An account after `reset-passkeys` also counts only
+   once its holder has added a passkey with the new code.
 2. Contact the holder. Then re-enable the account and issue the code in
    one step after the other, and give the code to the holder at once. A
    disabled account gets no code, so the re-enable comes first.
 3. The holder spends the code at once. Until then the old password still
-   works; this window is the residual risk of a reset without MFA.
+   works, but a sign-in with it also needs one of the account's passkeys
+   or recovery codes. When those may be compromised too, the operator
+   uses `reset-passkeys` instead of `reset-password`: it removes them and
+   issues the code in one step.
 
 Spending the code writes the new password (the policy
 applies; the current password is accepted too), ends every session and login device of the account and clears
 its `acct:` and `reauth:` counts. The code is not a password and no
 session starts on it. Access to the host is the operator's proof of
-identity; once MFA exists (#1782) a reset MUST NOT remove an enrolled
-factor.
+identity. A reset never removes a passkey; only `reset-passkeys` does.
 
 ## Attempt limits
 
-Every password login is counted before the password is checked. A login over
+Every password login is counted before the password is checked. The
+count stays until the passkey step succeeds, so a refused passkey or
+recovery code costs one attempt as a wrong password does. A login over
 a limit is refused with HTTP 429 and a `Retry-After` header until its window
 ends, without any password check. The window starts at the first attempt and
 lasts 15 minutes by default.
@@ -180,8 +379,8 @@ A parameter change therefore requires, before it ships:
 | `PRKS_LOGIN_ADDRESS_LIMIT` | `20` | 1 to 10000 |
 | `PRKS_LOGIN_DEVICE_LIMIT` | `5` | 1 to 10000 |
 | `PRKS_TRUSTED_PROXIES` | empty | addresses or CIDR networks, comma- or space-separated |
-| `PRKS_SESSION_IDLE_DAYS` | `7` | 1 to 30, at most `PRKS_SESSION_MAX_DAYS` |
-| `PRKS_SESSION_MAX_DAYS` | `30` | 1 to 30 |
+| `PRKS_SESSION_IDLE_MINUTES` | `60` | 1 to 60 |
+| `PRKS_SESSION_MAX_HOURS` | `24` | 1 to 24 |
 
 An unusable value is refused when the settings are read, never replaced by a
 default.
@@ -269,8 +468,8 @@ authorization stay on in every shape.
 
 A session ends at the first of:
 
-- `PRKS_SESSION_IDLE_DAYS` (default 7) without use;
-- `PRKS_SESSION_MAX_DAYS` (default 30) after sign-in, however often it is
+- `PRKS_SESSION_IDLE_MINUTES` (default 60) without use;
+- `PRKS_SESSION_MAX_HOURS` (default 24) after sign-in, however often it is
   used. Renewal never moves the expiry past this point. A lower value also
   ends older sessions at once;
 - sign-out, a password change or reset, or `prks admin end-sessions`;
@@ -283,18 +482,21 @@ expiry when it starts. So a lower value ends older sessions at once, also
 sessions that another process made under a higher value during a rolling
 restart, and a later higher value never brings them back.
 
+A use renews the stored expiry only when the last renewal is at least one
+minute old, or half the idle limit when that is shorter. This saves a
+database write on each request. So a session can end up to that long
+before the idle limit after its last use, never after it.
+
 The session cookie is set once, at sign-in (or at a password change or
 setup), with `Max-Age` equal to the maximum lifetime. Renewal moves only the server-side expiry and never sets the
 cookie again, so a late answer from an earlier request cannot put back a
 token that a password change or sign-out ended.
 
-The limits follow NIST SP 800-63B-4. PRKS signs in with a password only,
-which is authentication assurance level 1 (AAL1). At AAL1, reauthentication
-SHOULD happen at least once every 30 days, and there is no idle limit. So 30 days
-is the upper bound of both settings. The 7-day idle default ends a session
-on a lost, shared or forgotten browser after a week without use. A
-deployment MAY shorten both. When MFA arrives (#1782), AAL2 limits (24 hours
-overall, 1 hour idle) MUST be reviewed.
+The limits follow NIST SP 800-63B-4. Every account signs in with a password
+and a passkey, which is authentication assurance level 2 (AAL2). At AAL2,
+reauthentication SHOULD happen at least once every 24 hours, and after at
+most 1 hour without use. So these values are the defaults and also the
+upper bounds of the settings. A deployment MAY shorten both.
 
 ### Concurrent sessions
 
@@ -354,7 +556,8 @@ The Library owner manages who may use the Library through `/api/members`
   role. The account has no password. The owner gets a one-time setup code,
   shown once, and hands it to the person. The code expires after 72 hours.
   The person sends the code with the password they choose to
-  `POST /api/account/setup`; the password policy applies. Only then can they sign in. A lost or expired code is replaced:
+  `POST /api/account/setup`, together with the account's first passkey
+  ("Passkeys"); the password policy applies. Only then can they sign in. A lost or expired code is replaced:
   the owner asks for a new one, and the old one stops working. An answer
   that a request key replays never shows the code again, and the same
   request key never issues a second code. An answer with a code is
@@ -374,7 +577,7 @@ The Library owner manages who may use the Library through `/api/members`
   another Library deletes its outstanding code.
 - **Where the code goes.** PRKS has no mail delivery yet, so the owner
   sees the code once in Settings > Members and hands it over. The person
-  enters it on the sign-in page (**Set a password with a code**) together
+  enters it on the sign-in page (**Set up with a code**) together
   with the new password, in one step: the code is never a password and no
   session starts on it. When SMTP delivery exists, a code will go to the
   account's address by email and the owner will not see it; without SMTP
@@ -388,8 +591,8 @@ The Library owner manages who may use the Library through `/api/members`
   revives nothing: earlier sessions stay ended.
 
 Every change is refused when it would leave the Library without an owner
-who can sign in: enabled, with a password (`last_owner`). An owner who has
-not set a password yet does not count. An owner never disables their own account
+who can sign in: enabled, with a password and a passkey (`last_owner`). An
+owner who has not set them up yet does not count. An owner never disables their own account
 (`own_account`). An account can belong to several Libraries, so one owner
 never disables, re-enables or issues a password code for an account that also
 belongs to another Library (`account_shared`); the host operator does.
@@ -440,12 +643,17 @@ root's lease shared for its whole run, beside `worker`, `migrate` and any
 other web process (`docs/storage-architecture.md`). Login attempt counts live
 in PostgreSQL, so the limits hold across processes.
 
-**`session`.** Every `/api/` route except `POST /api/login` needs a
-`prks_session` cookie. The server itself answers these identity routes:
+**`session`.** Every `/api/` route needs a `prks_session` cookie, except
+the sign-in steps and the code routes below. Sign-in has two steps
+(see "Passkeys" above); `docs/api/openapi.json` gives every field. The
+server itself answers these identity routes:
 
 | Route | Answer |
 | --- | --- |
-| `POST /api/login` `{"login", "password"}` | 200 with both cookies and the session (as below); 401 `invalid_credentials`; 429 `too_many_attempts` with `Retry-After`; 503 `unavailable` |
+| `POST /api/login` `{"login", "password"}` | 200 `{"signed_in": false, "passkey": <options>}` with the `prks_sign_in` cookie (five minutes, one use) and no session; 401 `invalid_credentials`; 403 `passkey_setup_required` (the account has no passkey: spend a one-time code first); 429 `too_many_attempts` with `Retry-After`; 503 `unavailable` |
+| `POST /api/login/passkey` `{"credential"}`, `POST /api/login/recovery` `{"code"}` (with `prks_sign_in`) | 200 with the session cookie, a new login-device cookie and the session (a recovery code adds `recovery_codes_left`); 401 `passkey_refused`, `recovery_code_invalid` or `sign_in_expired`: sign in again from the password. Every answer of the second-step handler clears `prks_sign_in`, also a 400 `invalid_request` for an empty body or a missing or wrong field: start again with the password. A request refused before the handler reads its body (for example a 403 `origin_not_allowed`, or a body that is not JSON, too large or of another media type) leaves the cookie unchanged until it expires |
+| `POST /api/account/setup/passkey` | the first-passkey options for a one-time code; the code stays unused, and a new request replaces the challenge. No session needed |
+| `POST /api/account/setup` | sets the password and adds the first passkey when the account needs one; success spends the one-time code (see "Passkeys" above). No session needed |
 | `GET /api/session` | 200 `{auth_mode, instance_id, user: {id, display_name}, library: {id, name, role, epoch}, expires_at}`, or 401 `not_authenticated` |
 | `POST /api/logout` | 200; the session is revoked and its cookie cleared |
 | `POST /api/account/password` `{"current_password", "new_password"}` | 200 with a new session cookie (see "Changing and resetting a password"); 400 `password_refused` with `reason`; 403 `current_password_invalid`; 409 `password_changed`; 429 `too_many_attempts` |
@@ -453,10 +661,13 @@ in PostgreSQL, so the limits hold across processes.
 **The browser's sign-in page.** A page whose first `GET /api/session`
 answers 401 shows one sign-in dialog over the application
 (`frontend/js/sign-in.js`, through `prksBrowserScope.signIn`): Login,
-Password and Sign in. A refused sign-in shows a fixed message (wrong login or
-password, too many attempts with the `Retry-After` wait, PRKS not answering)
-and clears the password; a successful one reloads the page, so the browser
-scope and every store bind to that account from the start. An unreachable
+Password and Sign in. A right password moves the dialog to the passkey step,
+which asks the browser for the passkey at once and also takes a recovery
+code; **Set up with a code** spends a one-time code. A refused step shows a
+fixed message (wrong login or password, a passkey or recovery code refused,
+too many attempts with the `Retry-After` wait, PRKS not answering) and clears
+the password; a finished sign-in reloads the page, so the browser scope and
+every store bind to that account from the start. An unreachable
 server, a page bound offline and `loopback-owner` never show it.
 
 **`loopback-owner`** is for development and local testing. Every request acts

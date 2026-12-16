@@ -11,7 +11,7 @@ Every PRKS web process authenticates requests. `PRKS_AUTH` chooses how:
 
 Direct runs bind **127.0.0.1** by default. Docker Compose publishes the host port on **127.0.0.1** by default. Plain HTTP is allowed only on a direct run bound to a loopback address with no proxy. Any other address, and every Docker Compose deployment, needs HTTPS, and PRKS refuses to start without it. Either put an HTTPS reverse proxy such as Caddy in front of it (recommended for the internet; set `PRKS_PUBLIC_ORIGIN` and `PRKS_TRUSTED_PROXIES`), or let PRKS serve HTTPS itself with `PRKS_TLS_CERT_FILE` and `PRKS_TLS_KEY_FILE`. With its own TLS, PRKS sets `Secure` on its cookies, sends `Strict-Transport-Security` and expects an `https` origin; it does not obtain or renew certificates, and a renewed certificate takes effect only after a restart. [HTTPS](https://github.com/Fooftilly/PRKS/blob/master/docs/https.md) has the settings and a Compose example of each.
 
-Local browser use through `http://127.0.0.1:8080` or `http://localhost:8080` works without extra Host configuration. LAN access by IP literal (after `PRKS_PUBLISH_HOST=0.0.0.0`) also needs no `PRKS_TRUSTED_HOSTS` setting.
+Local browser use through `http://localhost:8080` works without extra Host configuration. Every account signs in with a passkey, and browsers refuse a passkey on an IP literal such as `http://127.0.0.1:8080`, so reach PRKS by a host name. LAN access needs a DNS name for the server (listed in `PRKS_TRUSTED_HOSTS`, with a certificate for it).
 
 Custom LAN DNS names must be listed exactly:
 
