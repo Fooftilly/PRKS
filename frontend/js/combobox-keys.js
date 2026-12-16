@@ -96,9 +96,11 @@
             });
             if (active < 0 || !nav[active]) input.removeAttribute('aria-activedescendant');
         };
+        let pointer = '';
         const hideList = () => {
             highlightOnRender = false;
             active = -1;
+            pointer = '';
             if (typeof onEscape === 'function') onEscape();
             else if (typeof root.prksHideInlineComboboxResults === 'function') {
                 root.prksHideInlineComboboxResults(results);
@@ -154,6 +156,10 @@
         input.addEventListener('input', onTyped, true);
         const onHover = (event) => {
             if (!prksComboboxPanelIsOpen(results)) return;
+            const at = event.clientX + ',' + event.clientY;
+            const moved = pointer !== '' && pointer !== at;
+            pointer = at;
+            if (!moved) return;
             const target = event.target;
             const el = target && target.closest ? target.closest('.result-item') : null;
             if (!el || !results.contains(el)) return;
@@ -163,8 +169,8 @@
             active = index;
             paint();
         };
-        // A reflow or scroll can fire mouseover under a stationary pointer.
-        // Only actual pointer travel should replace the keyboard selection.
+        // A reflow or scroll can fire mouseover, and in WebKit mousemove, under a
+        // stationary pointer. Only actual pointer travel replaces the keyboard selection.
         results.addEventListener('mousemove', onHover);
         const onKeydown = (e) => {
             if (e.isComposing) return;
