@@ -225,8 +225,9 @@ function prksApplyWorkFolderOfflineState(ctx) {
     const online = prksFolderRuntimeOnline();
     const editing = !!(ctx && ctx.ui && ctx.ui.workFolderEditing);
     panel.querySelectorAll(PRKS_WORK_FOLDER_MUTATION_SELECTOR).forEach(function (el) {
-        el.disabled = !online;
-        if (online) el.removeAttribute('aria-disabled');
+        const needsFolder = el.id === 'prks-work-folder-set-btn' && !panel.querySelector('#prks-work-folder-id')?.value;
+        el.disabled = !online || needsFolder;
+        if (!el.disabled) el.removeAttribute('aria-disabled');
         else el.setAttribute('aria-disabled', 'true');
     });
     const editBtn = panel.querySelector('#prks-work-folder-edit-btn');
@@ -950,16 +951,18 @@ function renderFolderAttachControlsHtml(work, ownerCtx) {
                 <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" id="prks-work-folder-edit-btn" aria-expanded="true">${prksWorkFolderEsc(prksI18n.t('common.action.done'))}</button>
             </div>
             <p class="meta-row meta-row--spaced">${currentLineExpanded}</p>
-            <div class="tag-add-shell combobox-container">
+            <div class="tag-add-shell combobox-container folder-picker">
                 <div class="tag-add-shell__field">
-                    ${typeof prksTagPlusIconHtml === 'function' ? prksTagPlusIconHtml() : ''}
+                    ${typeof prksTagSearchIconHtml === 'function' ? prksTagSearchIconHtml() : ''}
                     <input type="text" id="prks-work-folder-search" class="tag-add-shell__input" placeholder="${prksWorkFolderEsc(prksI18n.t('folders.attach.searchPlaceholder'))}" maxlength="300" autocomplete="off" aria-label="${prksWorkFolderEsc(prksI18n.t('folders.attach.search'))}">
-                    <input type="hidden" id="prks-work-folder-id" value="${prksWorkFolderEsc(current)}">
+                    <button type="button" class="tag-add-shell__clear folder-picker__clear" aria-label="${prksWorkFolderEsc(prksI18n.t('common.clearSearch'))}">&times;</button>
+                    <input type="hidden" id="prks-work-folder-id" value="">
                 </div>
                 <div id="prks-work-folder-results" class="combobox-results combobox-results--tag-panel hidden"></div>
             </div>
+            <div id="prks-work-folder-search-selection" class="meta-row folder-picker__selection"></div>
             <div class="prks-work-folder-controls">
-                <button type="button" class="prks-btn prks-btn--primary" id="prks-work-folder-set-btn">${prksWorkFolderEsc(prksI18n.t('folders.attach.set'))}</button>
+                <button type="button" class="prks-btn prks-btn--primary" id="prks-work-folder-set-btn" disabled>${prksWorkFolderEsc(prksI18n.t('folders.attach.set'))}</button>
                 <button type="button" class="prks-btn prks-btn--secondary" id="prks-work-folder-clear-btn">${prksWorkFolderEsc(prksI18n.t('bulk.clear'))}</button>
                 <button type="button" class="prks-btn prks-btn--secondary" id="prks-work-folder-new-btn">${prksWorkFolderEsc(prksI18n.t('folders.attach.new'))}</button>
             </div>
@@ -1061,10 +1064,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
     // The catalog read can straddle a disconnect; settle again on the result.
     prksApplyWorkFolderOfflineState(ctx);
 
-    if (work && work.folder_id && work.folder_title && !String(input.value || '').trim()) {
-        input.value = String(work.folder_title);
-        hidden.value = String(work.folder_id);
-    }
+    if (document.getElementById('prks-work-folder-search') !== input || !folderStill()) return;
 
     async function assignToNewFolderAndRefresh(newFolderId, message) {
         if (!folderStill() || typeof patchWorkFolder !== 'function') return;
@@ -1085,74 +1085,35 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
         }
     }
 
-    function renderDropdown() {
-        const rawQ = String(input.value || '').trim();
-        const q = rawQ.toLowerCase();
-        const filtered = !q
-            ? folderRows.slice(0, 40)
-            : folderRows
-                  .filter((f) => {
-                      const label = prksFolderRowLabel(f, folderRows).toLowerCase();
-                      return label.includes(q) || String(f.title || '').toLowerCase().includes(q);
-                  })
-                  .slice(0, 40);
-        const keyQ = prksNormFolderTitleKey(rawQ);
-        const exactExists =
-            keyQ &&
-            folderRows.some((f) => prksNormFolderTitleKey(f.title) === keyQ);
-        results.innerHTML = '';
-        if (keyQ && !exactExists) {
-            const c = document.createElement('div');
-            c.className = 'result-item result-item--create';
-            c.textContent = prksI18n.t('folders.attach.createNamed', { name: rawQ });
-            c.onmousedown = (ev) => {
-                ev.preventDefault();
-                void (async () => {
-                    try {
-                        if (typeof createFolder !== 'function') return;
-                        const newId = await createFolder(rawQ, '');
-                        await assignToNewFolderAndRefresh(newId, prksI18n.t('folders.attach.createdAndSet'));
-                    } catch (e) {
-                        if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.attach.createFailed'));
-                    }
-                })();
+    let creating = false;
+    prksBindFolderDestination(input, hidden, results, prksFolderChoices(folderRows, new Set()), {
+        limit: 40,
+        changed() {
+            prksApplyWorkFolderOfflineState(ctx);
+            if (status) status.textContent = '';
+        },
+        create(rawQ) {
+            const row = document.createElement('div');
+            row.className = 'result-item folder-choice result-item--create';
+            row.innerHTML = prksIcon('plus');
+            row.appendChild(prksFolderChoiceLabel(prksI18n.t('folders.attach.createNamed', { name: rawQ })));
+            row.onmousedown = async event => {
+                event.preventDefault();
+                if (creating || !folderStill() || !input.isConnected || input.disabled) return;
+                creating = true;
+                prksHideInlineComboboxResults(results);
+                try {
+                    const newId = await createFolder(rawQ, '');
+                    await assignToNewFolderAndRefresh(newId, prksI18n.t('folders.attach.createdAndSet'));
+                } catch (e) {
+                    if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.attach.createFailed'));
+                } finally {
+                    creating = false;
+                }
             };
-            results.appendChild(c);
-        }
-        if (filtered.length === 0) {
-            if (!keyQ || exactExists) {
-                const empty = document.createElement('div');
-                empty.className = 'result-item no-results';
-                empty.textContent = prksI18n.t('createForms.folder.noResults');
-                results.appendChild(empty);
-            }
-        } else {
-            for (const f of filtered) {
-                const div = document.createElement('div');
-                div.className = 'result-item';
-                div.textContent = prksFolderRowLabel(f, folderRows);
-                div.onmousedown = (ev) => {
-                    ev.preventDefault();
-                    input.value = prksFolderRowLabel(f, folderRows);
-                    hidden.value = f.id;
-                    prksHideInlineComboboxResults(results);
-                };
-                results.appendChild(div);
-            }
-        }
-        if (typeof prksShowInlineComboboxResults === 'function') {
-            prksShowInlineComboboxResults(input, results);
-        } else {
-            results.classList.remove('hidden');
-        }
-    }
-
-    input.onfocus = () => renderDropdown();
-    input.oninput = () => {
-        hidden.value = '';
-        renderDropdown();
-    };
-    input.onblur = () => setTimeout(() => prksHideInlineComboboxResults(results), 200);
+            results.appendChild(row);
+        },
+    });
 
     setBtn.onclick = async () => {
         const pid = String(hidden.value || '').trim();
