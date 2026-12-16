@@ -151,7 +151,12 @@ describe('shared combobox keys', () => {
     const last = box.results.querySelectorAll('.result-item')[2]
     last.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
     expect(box.results.querySelector('.result-item--active')?.textContent).toBe('Alpha')
-    last.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
+    const move = (x: number) => last.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: x, clientY: 5 }))
+    move(10)
+    expect(box.results.querySelector('.result-item--active')?.textContent).toBe('Alpha')
+    move(10)
+    expect(box.results.querySelector('.result-item--active')?.textContent).toBe('Alpha')
+    move(12)
     expect(box.results.querySelector('.result-item--active')?.textContent).toBe('Alpine')
     key(box.input, 'Enter')
     expect(box.picked).toEqual(['Alpine'])
