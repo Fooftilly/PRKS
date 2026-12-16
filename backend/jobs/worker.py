@@ -65,8 +65,10 @@ from psycopg import sql
 
 from backend.db.config import load_database_config
 from backend.db.database import Database
-from backend.db.errors import DatabaseConfigError, DatabaseError
+from backend.db.errors import DatabaseConfigError, DatabaseError, unreachable_reason
 from backend.db.migrate import SCHEMA_DIR, MigrationError, verify_schema
+from backend.db.role_expiry import LOGIN_HINTS, RoleExpiry, read_role_expiries
+from backend.runtime.credential_expiry import CredentialWatch, process_certificates
 from backend.domain.identity import root_pairing
 from backend.domain.identity.errors import RootPairingRefused
 from backend.domain.maintenance import jobs as backup_jobs
@@ -278,9 +280,11 @@ class Worker:
     def _wait_until_started(self) -> bool:
         poll = self.settings.poll.total_seconds()
         waiting_for: Optional[str] = None
+        hinted: Optional[str] = None
         while not self._stop.is_set():
             if self._start_check is None:
                 return True
+            hint = None
             try:
                 if self._start_check():
                     self.waiting_for = None
@@ -290,10 +294,15 @@ class Worker:
                 if not exc.retryable:
                     raise
                 reason = exc.reason
+                hint = exc.message if exc.message in LOGIN_HINTS else None
             if reason != waiting_for:  # once per reason, not on every poll
                 LOGGER.warning("worker_waiting reason=%s", reason)
                 waiting_for = reason
                 self.waiting_for = reason
+            if hint != hinted:  # a login the server may have refused, once until the wait changes
+                if hint is not None:
+                    LOGGER.warning("worker_waiting %s", hint)
+                hinted = hint
             self._stop.wait(poll)
         return False
 
@@ -422,9 +431,9 @@ def open_worker_database(environ: Mapping[str, str]) -> Database:
     return Database(load_database_config(environ, role="worker"))
 
 
-def _check_schema(db: Database, schema_dir: str) -> None:
+def _check_schema(db: Database, schema_dir: str) -> tuple[RoleExpiry, ...]:
     try:
-        verify_schema(db.config.conninfo, directory=schema_dir)
+        return verify_schema(db.config.conninfo, directory=schema_dir)
     except MigrationError as exc:
         raise StartRefused(exc.reason, exc.message, retryable=exc.reason in _SCHEMA_WAIT) from None
 
@@ -641,8 +650,8 @@ def main(
     except DatabaseConfigError as exc:
         print(f"prks worker: {exc.message}", file=err)
         return EXIT_USAGE
-    except DatabaseError:
-        print("prks worker: the database cannot be reached.", file=err)
+    except DatabaseError as exc:
+        print(f"prks worker: {unreachable_reason(exc)}", file=err)
         return EXIT_REFUSED
     try:
         with db:
@@ -656,7 +665,14 @@ def main(
                 ),
             )
             LOGGER.info("worker_starting name=%s", worker.name)
-            run_worker(worker)
+            watch = CredentialWatch(lambda: db.query(read_role_expiries), process_certificates(env, serves_https=False))
+            # The pool signed in, so the deadline is readable before the schema is.
+            watch.report()
+            watch.start()
+            try:
+                run_worker(worker)
+            finally:
+                watch.stop()
     except StartRefused as exc:
         print(f"prks worker: {exc.message}", file=err)
         return EXIT_REFUSED

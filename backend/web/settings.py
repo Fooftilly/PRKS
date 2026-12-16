@@ -81,12 +81,18 @@ def _tls_files(env: Mapping[str, str]) -> tuple[Optional[str], Optional[str]]:
 
 
 def server_tls_context(cert: str, key: str) -> ssl.SSLContext:
+    """:func:`served_tls_context` without the chain."""
+    return served_tls_context(cert, key)[0]
+
+
+def served_tls_context(cert: str, key: str) -> tuple[ssl.SSLContext, bytes]:
     """The context PRKS serves HTTPS with: TLS 1.2 or 1.3, forward-secret AEAD suites only.
 
     The certificate file is read once; the key strength is checked on the
     same bytes the context serves, and the key must match them. Each listener
     calls this, so a renewed certificate is checked when it is loaded.
-    Raises :class:`HttpSettingsError`, which names no path.
+    Returns the context and the chain bytes it serves. Raises
+    :class:`HttpSettingsError`, which names no path.
     """
     try:
         with open(cert, "rb") as handle:
@@ -121,7 +127,7 @@ def server_tls_context(cert: str, key: str) -> ssl.SSLContext:
             f"{ENV_TLS_CERT_FILE} names a certificate with a key weaker than 128 bits. "
             "Use an RSA key of at least 3072 bits or an EC key of at least 256 bits (P-256)."
         )
-    return context
+    return context, chain
 
 
 def _leaf_key_is_strong(leaf_file: str, key: str) -> bool:
