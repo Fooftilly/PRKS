@@ -5505,14 +5505,14 @@ function renderFolderDetailsPanel(folder) {
     const editLabel = escapeHtml(editing ? prksI18n.t('folders.panel.done') : prksI18n.t('folders.panel.manageFiles'));
     const searchBlock = editing
         ? `
-            <div class="tag-add-shell combobox-container">
+            <div class="tag-add-shell combobox-container folder-picker">
                 <div class="tag-add-shell__field">
-                    ${typeof prksTagPlusIconHtml === 'function' ? prksTagPlusIconHtml() : '<span class="tag-add-shell__icon"></span>'}
+                    ${typeof prksTagSearchIconHtml === 'function' ? prksTagSearchIconHtml() : '<span class="tag-add-shell__icon"></span>'}
                     <input type="text" id="prks-folder-library-search" class="tag-add-shell__input" placeholder="${escapeHtml(prksI18n.t('folders.panel.searchFiles'))}" maxlength="300" autocomplete="off" aria-label="${escapeHtml(prksI18n.t('folders.panel.searchFilesLabel'))}">
+                    <button type="button" class="tag-add-shell__clear folder-picker__clear" aria-label="${escapeHtml(prksI18n.t('common.clearSearch'))}">&times;</button>
                 </div>
                 <div id="prks-folder-library-results" class="combobox-results combobox-results--tag-panel hidden"></div>
             </div>
-            <p class="meta-row meta-row--spaced">${escapeHtml(prksI18n.t('folders.panel.searchHelp'))}</p>
         `
         : '';
     return `
@@ -5557,7 +5557,7 @@ function renderFolderDetailsPanel(folder) {
                 <h3>${escapeHtml(prksI18n.t('folders.panel.files'))}</h3>
                 <button type="button" class="prks-btn prks-btn--secondary" id="prks-folder-library-edit-btn" aria-expanded="${editing ? 'true' : 'false'}">${editLabel}</button>
             </div>
-            <p class="meta-row">${escapeHtml(prksI18n.t('folders.panel.filesHelp'))}</p>
+            <p class="meta-row">${escapeHtml(prksI18n.t(editing ? 'folders.panel.searchHelp' : 'folders.panel.filesHelp'))}</p>
             ${searchBlock}
             <p id="prks-folder-library-status" class="meta-row meta-row--spaced" aria-live="polite"></p>
         </div>
@@ -5782,6 +5782,7 @@ async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceT
             panel.innerHTML = prksFolderRightPanelStackHtml(_tf);
             initPrksPrivateNotesEditor('folder', entityId, ctx);
             initFolderTagCombobox(entityId);
+            void mountFolderHierarchyControls(_tf);
             if (typeof mountFolderLibraryAttachControls === 'function') {
                 void mountFolderLibraryAttachControls(_tf);
             }
@@ -6083,85 +6084,124 @@ async function mountFolderLibraryAttachControls(folder) {
     const status = document.getElementById('prks-folder-library-status');
     if (!input || !results) return;
 
-    let debounceTimer = null;
-    async function runSearch() {
-        const q = String(input.value || '').trim();
-        results.innerHTML = '';
-        if (!q) {
-            results.innerHTML = `<div class="result-item no-results">${escapeHtml(prksI18n.t('folders.panel.typeToSearch'))}</div>`;
-            prksShowInlineComboboxResults(input, results);
-            return;
-        }
-        const rows = typeof fetchSearch === 'function' ? await fetchSearch(q) : [];
-        const list = Array.isArray(rows) ? rows : [];
-        if (list.length === 0) {
-            results.innerHTML = `<div class="result-item no-results">${escapeHtml(prksI18n.t('folders.panel.noFiles'))}</div>`;
-        } else {
-            for (const w of list.slice(0, 40)) {
-                const wid = w && w.id ? String(w.id) : '';
-                const title = w && w.title ? String(w.title) : wid;
-                const wf = w && w.folder_id ? String(w.folder_id) : '';
-                const row = document.createElement('div');
-                row.className = 'result-item';
-                row.style.cssText =
-                    'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;';
-                const label = document.createElement('span');
-                label.textContent = title;
-                label.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;';
-                const actionHost = document.createElement('div');
-                if (!wf) {
-                    const btn = document.createElement('button');
-                    btn.type = 'button';
-                    btn.className = 'prks-btn prks-btn--secondary prks-btn--sm';
-                    btn.textContent = prksI18n.t('folders.panel.add');
-                    btn.onclick = async () => {
-                        try {
-                            if (typeof addWorkToFolder !== 'function') return;
-                            await addWorkToFolder(fid, wid);
-                            if (status) status.textContent = prksI18n.t('folders.panel.added');
-                            await prksReloadEntityTagsUI('folder', fid, ownerCtx);
-                        } catch (e) {
-                            if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.panel.addFailed'));
-                        }
-                    };
-                    actionHost.appendChild(btn);
-                } else if (wf === fid) {
-                    const s = document.createElement('span');
-                    s.className = 'meta-row';
-                    s.style.cssText = 'font-size:0.75rem;color:var(--text-secondary);';
-                    s.textContent = prksI18n.t('folders.panel.inFolder');
-                    actionHost.appendChild(s);
-                } else {
-                    const btn = document.createElement('button');
-                    btn.type = 'button';
-                    btn.className = 'prks-btn prks-btn--secondary prks-btn--sm';
-                    btn.textContent = prksI18n.t('folders.panel.moveHere');
-                    btn.onclick = async () => {
-                        try {
-                            if (typeof patchWorkFolder !== 'function') return;
-                            await patchWorkFolder(wid, fid);
-                            if (status) status.textContent = prksI18n.t('folders.panel.moved');
-                            await prksReloadEntityTagsUI('folder', fid, ownerCtx);
-                        } catch (e) {
-                            if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.panel.moveFileFailed'));
-                        }
-                    };
-                    actionHost.appendChild(btn);
-                }
-                row.appendChild(label);
-                row.appendChild(actionHost);
-                results.appendChild(row);
+    const clear = input.closest('.folder-picker').querySelector('.folder-picker__clear');
+    const owns = () => prksRightPanelOwnedBy(ownerCtx, input);
+    let timer;
+    let request;
+    let filing = false;
+
+    function dismiss() {
+        window.clearTimeout(timer);
+        request?.abort();
+        request = null;
+        results.replaceChildren();
+        prksHideInlineComboboxResults(results);
+        if (status) status.textContent = '';
+    }
+    async function file(workId, moving) {
+        if (filing || !owns()) return;
+        filing = true;
+        for (const button of results.querySelectorAll('button')) button.disabled = true;
+        try {
+            if (moving) await patchWorkFolder(workId, fid, owns);
+            else await addWorkToFolder(fid, workId, owns);
+            if (!owns()) return;
+            if (status) status.textContent = prksI18n.t(moving ? 'folders.panel.moved' : 'folders.panel.added');
+            await prksReloadEntityTagsUI('folder', fid, ownerCtx);
+        } catch (e) {
+            if (status && owns()) {
+                status.textContent = String(e?.message || prksI18n.t(moving ? 'folders.panel.moveFileFailed' : 'folders.panel.addFailed'));
             }
+        } finally {
+            filing = false;
+            for (const button of results.querySelectorAll('button')) button.disabled = false;
+        }
+    }
+
+    function result(work) {
+        const row = document.createElement('div');
+        row.className = 'result-item folder-choice';
+        const title = work.title || work.id;
+        const credit = work.primary_author || work.author_text || work.primary_editor;
+        const detail = [credit, work.year].filter(Boolean).join(' · ');
+        const here = work.folder_id === fid;
+        const state = here ? prksI18n.t('folders.panel.inFolder') : '';
+        row.appendChild(prksFolderChoiceLabel(title, [detail, state].filter(Boolean).join(' · ')));
+        if (here) {
+            row.insertAdjacentHTML('beforeend', prksIcon('check'));
+        } else {
+            const moving = !!work.folder_id;
+            const action = prksI18n.t(moving ? 'folders.panel.moveHere' : 'folders.panel.add');
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'prks-btn prks-btn--secondary prks-btn--sm';
+            button.disabled = filing;
+            button.setAttribute('aria-label', [action, title, detail].filter(Boolean).join(' · '));
+            if (moving) button.textContent = action;
+            else {
+                button.title = action;
+                button.innerHTML = prksIcon('plus');
+            }
+            button.onclick = () => void file(work.id, moving);
+            row.appendChild(button);
+        }
+        return row;
+    }
+
+    async function search(query, controller) {
+        if (!owns() || controller !== request) return;
+        const rows = await fetchSearch(query, '', { signal: controller.signal });
+        if (controller !== request || !owns() || input.value.trim() !== query) return;
+        const error = prksConsumeApiError(controller.signal);
+        if (status) status.textContent = '';
+        if (error) {
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = 'prks-btn prks-btn--secondary';
+            retry.textContent = prksI18n.t('common.action.retry');
+            retry.onclick = () => { input.focus(); schedule(); };
+            results.appendChild(retry);
+            if (status) status.textContent = prksI18n.t('folders.panel.searchFailed');
+        } else if (!rows.length) {
+            if (status) status.textContent = prksI18n.t('folders.panel.noFiles');
+            return;
+        } else {
+            for (const work of rows.slice(0, 40)) results.appendChild(result(work));
+            prksRefreshIcons(results);
         }
         prksShowInlineComboboxResults(input, results);
     }
 
-    input.onfocus = () => void runSearch();
-    input.oninput = () => {
-        window.clearTimeout(debounceTimer);
-        debounceTimer = window.setTimeout(() => void runSearch(), 280);
+    function schedule() {
+        // Invalidate the old rows as soon as the user types, before debouncing.
+        dismiss();
+        const query = input.value.trim();
+        if (!query) return;
+        if (status) status.textContent = prksI18n.t('common.status.loading');
+        const controller = new AbortController();
+        request = controller;
+        timer = window.setTimeout(() => void search(query, controller), 280);
+    }
+    input.oninput = schedule;
+    input.onfocus = () => { if (!request && input.value.trim()) schedule(); };
+    input.onkeydown = event => {
+        if (event.isComposing) return;
+        if (event.key === 'Escape' && request) {
+            event.preventDefault();
+            event.stopPropagation();
+            dismiss();
+        } else if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            if (request) results.querySelector('button:enabled')?.focus();
+            else schedule();
+        }
     };
-    input.onblur = () => setTimeout(() => prksHideInlineComboboxResults(results), 200);
+    clear.onmousedown = event => event.preventDefault();
+    clear.onclick = () => {
+        input.value = '';
+        dismiss();
+        input.focus();
+    };
 }
 
 async function prksRemoveWorkTag(workId, tagId, btn) {

@@ -920,6 +920,7 @@ export interface MessageParams {
   'folders.panel.pickDestination': never
   'folders.panel.searchDestination': never
   'folders.panel.searchDestinationLabel': never
+  'folders.panel.searchFailed': never
   'folders.panel.searchFiles': never
   'folders.panel.searchFilesLabel': never
   'folders.panel.searchHelp': never
@@ -927,7 +928,6 @@ export interface MessageParams {
   'folders.panel.tagSearch': never
   'folders.panel.tags': never
   'folders.panel.topLevel': never
-  'folders.panel.typeToSearch': never
   'folders.recent.added': { date: string | number }
   'folders.recent.empty': never
   'folders.recent.hint': never

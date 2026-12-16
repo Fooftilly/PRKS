@@ -80,7 +80,7 @@
     "noMatchingFolders": "No matching folders",
     "pickDestination": "Pick destination folder first.",
     "moveFailed": "Could not move folder.",
-    "typeToSearch": "Type to search your library…",
+    "searchFailed": "Could not search library files.",
     "noFiles": "No files found",
     "add": "Add",
     "added": "Added.",
