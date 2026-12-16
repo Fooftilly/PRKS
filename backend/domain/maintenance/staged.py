@@ -13,7 +13,9 @@ receptions nobody holds, are removed by the next sweep after that time.
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
+import logging
 import os
 import re
 import stat
@@ -35,6 +37,31 @@ STAGED_TTL_SECONDS = 60 * 60
 _STAGED_SUFFIX = ".staged"
 _RECEIVING_SUFFIX = ".receiving"
 TOKEN_RE = re.compile(r"^[0-9a-f]{32}$")
+LOGGER = logging.getLogger("prks.maintenance")
+
+
+class SweepFailures:
+    """Entries one sweep pass could not remove: the pass goes on and reports them in one warning."""
+
+    def __init__(self, sweep: str) -> None:
+        self.sweep = sweep
+        self.first: Optional[str] = None
+        self.count = 0
+
+    def add(self, exc: BaseException) -> None:
+        if isinstance(exc, LockUnavailable):
+            reason = exc.reason
+        elif isinstance(exc, OSError) and exc.errno is not None:
+            reason = errno.errorcode.get(exc.errno, "EIO")
+        else:
+            reason = type(exc).__name__
+        self.first = self.first or reason
+        self.count += 1
+
+    def report(self) -> None:
+        if self.count:
+            LOGGER.warning("maintenance_sweep_incomplete sweep=%s reason=%s count=%d",
+                           self.sweep, self.first, self.count)
 
 
 @dataclass(frozen=True)
@@ -105,6 +132,7 @@ def prune_staged(root: str, *, now: Optional[float] = None) -> int:
     A reception in progress and an upload a restore holds are locked, so they stay.
     """
     removed = 0
+    failures = SweepFailures("staged")
     cutoff = (time.time() if now is None else now) - STAGED_TTL_SECONDS
     directory = staged_dir(root)
     for name in os.listdir(directory):
@@ -115,7 +143,14 @@ def prune_staged(root: str, *, now: Optional[float] = None) -> int:
             if os.lstat(path).st_mtime >= cutoff:
                 continue
             lock = ExclusiveFileLock.acquire(path, create=False)
-        except (FileNotFoundError, LockBusy, LockUnavailable):
+        except (FileNotFoundError, LockBusy):
+            continue
+        except LockUnavailable as exc:
+            if exc.reason != "lock_file_missing":
+                failures.add(exc)
+            continue
+        except OSError as exc:
+            failures.add(exc)
             continue
         try:
             # A reception may have published and dated the file since the first look.
@@ -125,8 +160,11 @@ def prune_staged(root: str, *, now: Optional[float] = None) -> int:
             removed += 1
         except FileNotFoundError:
             pass
+        except OSError as exc:
+            failures.add(exc)
         finally:
             lock.release()
+    failures.report()
     return removed
 
 

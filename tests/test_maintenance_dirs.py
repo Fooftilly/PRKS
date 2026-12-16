@@ -134,6 +134,36 @@ class MaintenanceDirectoryTests(unittest.TestCase):
             self.assertEqual(staged.prune_staged(self.root), 1)
         self.assertEqual((os.path.exists(abandoned), os.path.exists(held)), (False, True))
 
+    def test_a_lock_failure_is_reported_and_the_next_sweep_removes_the_file(self):
+        from backend.storage.file_lock import LockUnavailable
+
+        unreadable = staged.staged_path(self.root, "1" * 32, "U-1")
+        removable = staged.staged_path(self.root, "2" * 32, "U-1")
+        stale_copy = os.path.join(jobs.restore_dir(self.root), "c.upload")
+        for path in (unreadable, removable, stale_copy):
+            with open(path, "wb") as handle:
+                handle.write(b"x")
+            os.utime(path, (0, 0))
+        acquire = ExclusiveFileLock.acquire
+
+        def unopenable(target, **kwargs):
+            if target in (unreadable, stale_copy):
+                raise LockUnavailable("lock_file_unopenable")
+            return acquire(target, **kwargs)
+
+        with mock.patch.object(ExclusiveFileLock, "acquire", side_effect=unopenable), \
+                self.assertLogs(staged.LOGGER, "WARNING") as logs:
+            self.assertEqual(staged.prune_staged(self.root), 1)
+            self.assertEqual(jobs.prune_restore_copies(self.root), 0)
+        self.assertEqual(logs.output, [
+            "WARNING:prks.maintenance:maintenance_sweep_incomplete sweep=staged reason=lock_file_unopenable count=1",
+            "WARNING:prks.maintenance:maintenance_sweep_incomplete sweep=restore_copies "
+            "reason=lock_file_unopenable count=1",
+        ])
+        self.assertEqual((os.path.exists(unreadable), os.path.exists(removable)), (True, False))
+        self.assertEqual((staged.prune_staged(self.root), jobs.prune_restore_copies(self.root)), (1, 1))
+        self.assertFalse(os.path.exists(unreadable) or os.path.exists(stale_copy))
+
     def test_a_token_only_names_a_file_its_user_staged(self):
         path = staged.staged_path(self.root, "b" * 32, "U-1")
         with open(path, "wb") as handle:

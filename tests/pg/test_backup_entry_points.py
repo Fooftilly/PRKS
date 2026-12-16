@@ -355,30 +355,31 @@ class BackupJobTests(BackupTestCase):
         self.assertFalse(os.path.exists(kept))
         self.assertEqual({row["id"]: row["state"] for row in self.runs()}[run_id], "published")
 
-    def test_a_failed_archive_removal_leaves_the_other_sweeps_running(self) -> None:
+    def test_a_failed_archive_removal_leaves_every_other_removal_running(self) -> None:
         kept, run_id = self.published_archive_file()
         self.finished(run_id, "25 hours")
+        orphan = os.path.join(os.path.dirname(kept), f"ffffffff-ffff-4fff-bfff-{'f' * 12}.prks-backup")
         abandoned_copy = os.path.join(backup_jobs.restore_dir(self.storage.root), f"{uuid.uuid4()}.upload")
         old_upload = staged.staged_path(self.storage.root, "e" * 32, "U-1")
-        for path in (abandoned_copy, old_upload):
+        for path in (orphan, abandoned_copy, old_upload):
             with open(path, "wb") as handle:
                 handle.write(b"x")
         two_hours_ago = time.time() - 2 * 60 * 60
         os.utime(old_upload, (two_hours_ago, two_hours_ago))
         unlink = os.unlink
 
-        def read_only_archives(path: str) -> None:
-            if os.path.dirname(path) == os.path.dirname(kept):
-                raise PermissionError(13, "read-only file system", path)
+        def undeletable_first_archive(path: str) -> None:
+            if path == kept:
+                raise PermissionError(13, "Permission denied", path)
             unlink(path)
 
-        with mock.patch.object(backup_jobs.os, "unlink", side_effect=read_only_archives), \
+        with mock.patch.object(backup_jobs.os, "unlink", side_effect=undeletable_first_archive), \
                 self.assertLogs(backup_jobs.LOGGER, "WARNING") as logs:
             self.lane.tick(self.db)
-        self.assertEqual((os.path.exists(kept), os.path.exists(abandoned_copy), os.path.exists(old_upload)),
-                         (True, False, False))
-        self.assertEqual(logs.output, [f"WARNING:{backup_jobs.LOGGER.name}:maintenance_sweep_failed sweep=archives "
-                                       "error_type=PermissionError"])
+        self.assertEqual([os.path.exists(path) for path in (kept, orphan, abandoned_copy, old_upload)],
+                         [True, False, False, False])
+        self.assertEqual(logs.output, [f"WARNING:{backup_jobs.LOGGER.name}:maintenance_sweep_incomplete "
+                                       "sweep=archives reason=EACCES count=1"])
         self.lane.tick(self.db)
         self.assertFalse(os.path.exists(kept))
 
