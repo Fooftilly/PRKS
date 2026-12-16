@@ -39,9 +39,10 @@ with open(path, encoding="utf-8") as handle:
 environ = open("/proc/self/environ", "rb").read().decode("utf-8", "replace")
 print(json.dumps({
     "in_credentials_directory": os.path.dirname(path) == os.environ.get("CREDENTIALS_DIRECTORY"),
-    "group_or_other_bits": stat.S_IMODE(st.st_mode) & 0o077,
-    "owner_writable": bool(st.st_mode & stat.S_IWUSR),
-    "owned_by_service_user": st.st_uid == os.getuid(),
+    "other_bits": stat.S_IMODE(st.st_mode) & 0o007,
+    "write_bits": stat.S_IMODE(st.st_mode) & 0o222,
+    "owner_or_group_is_the_service": st.st_uid == os.getuid() or st.st_gid == os.getgid(),
+    "readable": os.access(path, os.R_OK),
     "secret_in_environment": secret in environ,
 }))
 """
@@ -152,9 +153,10 @@ class SystemdCredentialTests(unittest.TestCase):
         facts = json.loads(output.strip().splitlines()[-1])
         self.assertEqual(facts, {
             "in_credentials_directory": True,
-            "group_or_other_bits": 0,
-            "owner_writable": False,
-            "owned_by_service_user": True,
+            "other_bits": 0,
+            "write_bits": 0,
+            "owner_or_group_is_the_service": True,
+            "readable": True,
             "secret_in_environment": False,
         })
 

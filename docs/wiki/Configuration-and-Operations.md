@@ -161,7 +161,7 @@ Environment=PRKS_TLS_KEY_FILE=%d/prks-tls-key
 ExecStart=/opt/prks/venv/bin/python /opt/prks/prks_app.py serve
 ```
 
-`%d` is the credentials directory. The certificate is not secret, so it stays a plain file; PRKS needs both TLS settings or neither. Give `migrate` its own unit with the schema owner's URL, so `serve` never holds it. The test runs `migrate` with a plain and an encrypted credential, and checks that the file is owner-only and read-only, that the password is not in the process environment, and that a missing credential stops the start.
+`%d` is the credentials directory. The certificate is not secret, so it stays a plain file; PRKS needs both TLS settings or neither. Give `migrate` its own unit with the schema owner's URL, so `serve` never holds it. The test runs `migrate` with a plain and an encrypted credential, and checks that only the service user and root can read the file and that it has no write bits (systemd gives it mode 0440 with the service's group, or 0400 to the service user), that the password is not in the process environment, and that a missing credential stops the start.
 
 **Vault Agent or OpenBao Agent**: let the agent write the file, and restart PRKS when it changes:
 
