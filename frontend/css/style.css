@@ -9781,6 +9781,33 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     align-items: end;
 }
 .modal--create-record .form-grid-2 > .prks-field__help { grid-column: 1 / -1; }
+.modal--create-record .result-item:has(.prks-parent-option) {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding-block: var(--space-sm);
+}
+
+.prks-parent-option {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-sm);
+    min-width: 0;
+    overflow-wrap: anywhere;
+    line-height: 1.4;
+}
+
+.prks-parent-option > :first-child {
+    flex: none;
+    color: var(--text-secondary);
+}
+
+.prks-parent-option__path {
+    display: block;
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+}
+
 .modal--create-record .tag-add-shell__field { padding-inline: var(--space-sm); }
 .modal--create-record .tag-add-shell__input {
     padding: 0;
