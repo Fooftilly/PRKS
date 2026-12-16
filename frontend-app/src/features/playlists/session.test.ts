@@ -607,6 +607,38 @@ describe('Playlists route surface', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(input))
   })
 
+  it('leaves focus alone when the user moves away while a video is being added', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksConsumeApiError = () => null
+    window.prksInferWorkSourceKind = () => 'video'
+    window.fetchWorks = vi.fn(async () => [{ id: 'V1', title: 'Tides' }])
+    let finish: (value: null) => void = () => {}
+    window.addWorkToPlaylist = vi.fn(() => new Promise<null>((resolve) => { finish = resolve }))
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    presentPlaylistDetail({ owner: pane, host: el, playlist, editing: true, generation: 1 })
+    const input = el.querySelector<HTMLInputElement>('#prks-playlist-add-search')!
+    input.focus()
+    const button = () => el.querySelector<HTMLButtonElement>('.prks-playlist-add-result button')
+    await vi.waitFor(() => expect(button()).not.toBeNull())
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    button()!.click()
+    await vi.waitFor(() => expect(window.addWorkToPlaylist).toHaveBeenCalled())
+    const elsewhere = document.createElement('input')
+    document.body.append(elsewhere)
+    try {
+      elsewhere.focus()
+      finish(null)
+      await vi.waitFor(() => expect(el.querySelector('#prks-playlist-add-status')?.textContent).toBe('Added.'))
+      await nextTick()
+      expect(document.activeElement).toBe(elsewhere)
+    } finally {
+      elsewhere.remove()
+    }
+  })
+
   it('finds an untitled video by the title it shows', async () => {
     window.prksTabContextOwnsEntityRoute = () => true
     window.prksOfflineRuntimeState = () => 'online'
