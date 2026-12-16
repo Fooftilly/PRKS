@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import threading
+import time
 import unittest
 from datetime import timedelta
+from typing import Any
 
 from backend.domain.identity import login_limiter
 from backend.domain.identity.login_limiter import (
@@ -158,6 +160,33 @@ class CountingTests(IdentityTestCase):
         self.assertEqual(self.db.command(lambda tx: login_limiter.prune_windows(tx, 1)), 1)
         self.assertEqual(self.db.command(lambda tx: login_limiter.prune_windows(tx, 10)), 1)
         self.assertEqual(self.attempts(), {"acct:in_a_long_window": 1, "acct:new": 1})
+
+    def test_prune_keeps_a_window_a_concurrent_count_restarts(self) -> None:
+        login_limiter.count_attempt(self.db, ["acct:stale"], LoginLimits())
+        self.run_sql("UPDATE prks.login_attempts SET attempts = 5, window_start = now() - interval '1 day 1 second'")
+        db = self.open_db()
+        counted, release = threading.Event(), threading.Event()
+        pruned: list[int] = []
+
+        def count(tx: Any) -> None:
+            login_limiter._count_one(tx, "acct:stale", LoginLimits().window)
+            counted.set()
+            release.wait(30)
+
+        counter = threading.Thread(target=lambda: db.command(count))
+        counter.start()
+        self.assertTrue(counted.wait(30))
+        pruner = threading.Thread(target=lambda: pruned.append(db.command(
+            lambda tx: login_limiter.prune_windows(tx, 10))))
+        pruner.start()
+        deadline = time.monotonic() + 30
+        while not self.run_sql("SELECT 1 FROM pg_locks WHERE NOT granted") and time.monotonic() < deadline:
+            time.sleep(0.01)
+        release.set()
+        counter.join(30)
+        pruner.join(30)
+        self.assertEqual(pruned, [0])
+        self.assertEqual(self.attempts(), {"acct:stale": 1})
 
     def test_the_schema_refuses_keys_of_another_kind(self) -> None:
         from backend.db.errors import DatabaseError

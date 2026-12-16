@@ -309,8 +309,10 @@ def prune_windows(tx: Transaction, batch: int) -> int:
     The worker does not know the web service's window, so it waits for the
     longest one any setting allows.
     """
+    # The outer predicate is checked again on a row a concurrent count restarted, so its new window stays.
     return tx.execute(
         "DELETE FROM prks.login_attempts WHERE key IN ("
-        " SELECT key FROM prks.login_attempts WHERE window_start <= now() - %s ORDER BY window_start LIMIT %s)",
-        (MAX_WINDOW, batch),
+        " SELECT key FROM prks.login_attempts WHERE window_start <= now() - %(max)s"
+        " ORDER BY window_start LIMIT %(batch)s) AND window_start <= now() - %(max)s",
+        {"max": MAX_WINDOW, "batch": batch},
     ).rowcount
