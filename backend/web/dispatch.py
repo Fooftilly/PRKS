@@ -51,6 +51,7 @@ from backend.web.static import serve_frontend
 from backend.web.upload_body import TimedBody, body_refused
 
 if TYPE_CHECKING:
+    from backend.domain.identity.sessions import ValidSession
     from backend.domain.request_outcomes import RequestKey
 
 LOGGER = logging.getLogger("prks.server")
@@ -171,7 +172,7 @@ def decode_json(payload: bytes | bytearray) -> Any:
     return data
 
 
-def read_json_body(request: Request) -> tuple[Any, bool]:
+def read_json_body(request: Request, session: Optional[ValidSession] = None) -> tuple[Any, bool]:
     """``(document, absent)``: the request's JSON body, read once.
 
     ``absent`` when no ``Content-Length`` or an empty body was sent. Raises
@@ -184,7 +185,7 @@ def read_json_body(request: Request) -> tuple[Any, bool]:
     if len(types) != 1 or not json_content_type_allowed(types[0]):
         LOGGER.info("request_rejected reason=unsupported_media_type request_id=%s",
                     safe_log_id(request.request_id))
-        body_refused(request, "unsupported_media_type")
+        body_refused(request, session=session, reason="unsupported_media_type")
         raise BodyRefused(_bare_json(415, {"error": "unsupported_media_type"}))
     raw_length = request.headers.get("Content-Length")
     if raw_length is None:
@@ -194,10 +195,10 @@ def read_json_body(request: Request) -> tuple[Any, bool]:
     except (TypeError, ValueError):
         content_length = -1
     if content_length < 0:
-        body_refused(request, "invalid_content_length")
+        body_refused(request, session=session, reason="invalid_content_length")
         _invalid_request("invalid Content-Length")
     if content_length > MAX_JSON_BODY_BYTES:
-        body_refused(request, "request_too_large")
+        body_refused(request, session=session, reason="request_too_large")
         raise BodyRefused(_bare_json(413, {"error": "request_too_large"}))
     try:
         timed = TimedBody(request.body, content_length)
@@ -214,7 +215,7 @@ def read_json_body(request: Request) -> tuple[Any, bool]:
     try:
         return decode_json(payload), False
     except ValueError:
-        body_refused(request, "invalid_json")
+        body_refused(request, session=session, reason="invalid_json")
         _invalid_request("invalid_json")
 
 
@@ -357,9 +358,9 @@ def _admit(request: Request, recalls_outcome: bool = False, step_up: bool = Fals
 
     refusal: list[Response] = []
 
-    def read_json() -> object:
+    def read_json(session: Optional[ValidSession]) -> object:
         try:
-            data, _absent = read_json_body(request)
+            data, _absent = read_json_body(request, session)
         except BodyRefused as exc:
             refusal.append(exc.response)
             return session_api.ANSWERED

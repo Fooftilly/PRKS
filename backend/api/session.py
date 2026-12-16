@@ -258,7 +258,8 @@ class HttpRequest:
     scheme: str  # "https" when PRKS itself served the request over TLS
     parse_origin: OriginParser
     # Reads the JSON body; returns ANSWERED when it already sent a refusal.
-    read_json: Callable[[], object]
+    # A refused body names the session the handler resolved (None before one).
+    read_json: Callable[[Optional[ValidSession]], object]
     # The route fences the epoch itself, after a ledger lookup (the PostgreSQL
     # sync protocol, §7.3): admission authorizes it but leaves the fence there.
     route_fences_epoch: bool = False
@@ -563,7 +564,7 @@ def _client(auth: WebAuth, request: HttpRequest) -> ClientAddress:
 
 
 def _login(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
-    data = request.read_json()
+    data = request.read_json(None)
     if isinstance(data, _Answered):
         return data
     if not isinstance(data, dict):
@@ -598,7 +599,7 @@ def _login(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
 
 def _finish_sign_in(auth: WebAuth, request: HttpRequest, *, recovery: bool) -> Union[Reply, _Answered]:
     """The second step: a passkey answer or a recovery code. The waiting sign-in ends either way."""
-    data = request.read_json()
+    data = request.read_json(None)
     if isinstance(data, _Answered):
         return data
     cleared = set_cookie(auth.settings, request, SIGN_IN_COOKIE, "", max_age=0)
@@ -665,7 +666,7 @@ def _change_password(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answe
     session = _member_session(auth, request)
     if isinstance(session, Reply):
         return session
-    data = request.read_json()
+    data = request.read_json(session)
     if isinstance(data, _Answered):
         return data
     if not isinstance(data, dict):
@@ -722,7 +723,7 @@ def _end_sessions(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered
     session = _member_session(auth, request)
     if isinstance(session, Reply):
         return session
-    data = request.read_json()
+    data = request.read_json(session)
     if isinstance(data, _Answered):
         return data
     if not isinstance(data, dict):
@@ -750,7 +751,7 @@ def _end_sessions(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered
 
 
 def _setup_password(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
-    data = request.read_json()
+    data = request.read_json(None)
     if isinstance(data, _Answered):
         return data
     if not isinstance(data, dict):
@@ -768,7 +769,7 @@ def _setup_password(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answer
 
 
 def _setup_passkey(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
-    data = request.read_json()
+    data = request.read_json(None)
     if isinstance(data, _Answered):
         return data
     if not isinstance(data, dict):
@@ -823,7 +824,7 @@ def _end_member_sessions(auth: WebAuth, request: HttpRequest, member_id: str) ->
     session = _owner_session(auth, request)
     if isinstance(session, Reply):
         return session
-    data = request.read_json()
+    data = request.read_json(session)
     if isinstance(data, _Answered):
         return data
     if not isinstance(data, dict):
@@ -890,7 +891,7 @@ def _add_passkey_options(auth: WebAuth, request: HttpRequest) -> Union[Reply, _A
     session = _member_session(auth, request)
     if isinstance(session, Reply):
         return session
-    data = _object_body(request)
+    data = _object_body(request, session)
     if not isinstance(data, dict):
         return data
     return _options_reply(account_factors.begin_add_passkey(
@@ -905,8 +906,8 @@ def _step_up_options(auth: WebAuth, request: HttpRequest) -> Reply:
         auth.db, session, relying_party(request, auth), lifetime=auth.settings.lifetime))
 
 
-def _object_body(request: HttpRequest) -> Union[dict[str, Any], Reply, _Answered]:
-    data = request.read_json()
+def _object_body(request: HttpRequest, session: ValidSession) -> Union[dict[str, Any], Reply, _Answered]:
+    data = request.read_json(session)
     if isinstance(data, _Answered):
         return data
     if not isinstance(data, dict):
@@ -918,7 +919,7 @@ def _step_up(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
     session = _member_session(auth, request)
     if isinstance(session, Reply):
         return session
-    data = _object_body(request)
+    data = _object_body(request, session)
     if not isinstance(data, dict):
         return data
     result = account_factors.step_up(auth.db, session, relying_party(request, auth), data.get("credential"),
@@ -932,7 +933,7 @@ def _add_passkey(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]
     session = _member_session(auth, request)
     if isinstance(session, Reply):
         return session
-    data = _object_body(request)
+    data = _object_body(request, session)
     if not isinstance(data, dict):
         return data
     result = account_factors.add_passkey(auth.db, session, relying_party(request, auth), data.get("credential"),
@@ -953,7 +954,7 @@ def _one_passkey(auth: WebAuth, request: HttpRequest, raw_id: str) -> Union[Repl
     if request.method == "DELETE":
         result = account_factors.remove_passkey(auth.db, session, passkey_id, lifetime=auth.settings.lifetime)
         return _factor_refusal(result) if result.outcome is not FactorOutcome.DONE else Reply(200, {"removed": True})
-    data = _object_body(request)
+    data = _object_body(request, session)
     if not isinstance(data, dict):
         return data
     result = account_factors.rename_passkey(auth.db, session, passkey_id, data.get("name"),
@@ -981,7 +982,7 @@ def _new_recovery_codes(auth: WebAuth, request: HttpRequest) -> Union[Reply, _An
     session = _member_session(auth, request)
     if isinstance(session, Reply):
         return session
-    data = _object_body(request)
+    data = _object_body(request, session)
     if not isinstance(data, dict):
         return data
     replaces = _set_id(data)

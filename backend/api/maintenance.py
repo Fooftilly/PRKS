@@ -73,6 +73,11 @@ def _failure_reason(exc: BaseException) -> str:
     return failure_reason(exc)
 
 
+def _lookup_reason(exc: BaseException) -> str:
+    """The reason when finding an archive fails: its directory, or the database."""
+    return "file_unavailable" if isinstance(exc, OSError) else _failure_reason(exc)
+
+
 # -- backup -----------------------------------------------------------------------------
 
 
@@ -177,7 +182,11 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
     if data.get("confirm") != CONFIRM:
         _record(Event.BACKUP_RESTORE, EventOutcome.REFUSED, ctx, "confirmation_required")
         return 400, {"error": "Type RESTORE to confirm.", "reason": "confirmation_required"}, None
-    archive = staged.find_staged(root, token.strip(), ctx.user_id) if isinstance(token, str) else None
+    try:
+        archive = staged.find_staged(root, token.strip(), ctx.user_id) if isinstance(token, str) else None
+    except Exception as exc:
+        _record(Event.BACKUP_RESTORE, EventOutcome.FAILURE, ctx, _lookup_reason(exc))
+        raise
     if archive is None:
         _record(Event.BACKUP_RESTORE, EventOutcome.REFUSED, ctx, "unknown_token")
         return 400, {"error": "Backup is not available.", "reason": "unknown_token"}, None
@@ -205,6 +214,7 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
         if isinstance(exc.__cause__, AccessRefused):
             # The refusal stays a security event although the lost upload decides the answer.
             record_route_refusal(exc.__cause__, ctx)
+        record_privilege_refusal(exc, ctx.user_id, ctx.library_id)
         _record(Event.BACKUP_RESTORE, EventOutcome.FAILURE, ctx, "staged_lost")
         return 507, {"error": "The uploaded backup could not be kept; nothing was changed. "
                               "Choose the backup file again.", "reason": "staged_lost"}, None
@@ -334,8 +344,16 @@ def restore(req: Request) -> Response:
 
 def download(req: Request) -> Response:
     """``GET /api/backups/download?token=<run>``: a published archive of the actor's Library."""
+    from backend.domain.identity.authorization import AccessRefused
+
     root = req.app.require_storage().root
-    path = archive_for_download(req.library, req.ctx, root, req.query_value("token"))
+    try:
+        path = archive_for_download(req.library, req.ctx, root, req.query_value("token"))
+    except AccessRefused:
+        raise
+    except Exception as exc:
+        _record(Event.BACKUP_DOWNLOAD, EventOutcome.FAILURE, req.ctx, _lookup_reason(exc))
+        raise
     if path is None:
         _record(Event.BACKUP_DOWNLOAD, EventOutcome.FAILURE, req.ctx, "unknown_token")
         return json_response(req, 404, {"error": "Backup is not available.", "reason": "unknown_token",
@@ -366,7 +384,8 @@ def download(req: Request) -> Response:
                 _record(Event.BACKUP_DOWNLOAD, EventOutcome.FAILURE, req.ctx, "transfer_failed")
             raise
         if not sent:
-            _record(Event.BACKUP_DOWNLOAD, EventOutcome.SUCCESS, req.ctx)
+            # A published archive is never empty: no byte reached the client.
+            _record(Event.BACKUP_DOWNLOAD, EventOutcome.FAILURE, req.ctx, "transfer_failed")
 
     return Response(200, [
         ("Content-Type", "application/octet-stream"),

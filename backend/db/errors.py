@@ -328,7 +328,7 @@ def map_database_error(
 
 def failure_reason(exc: BaseException) -> str:
     """The security event reason for a failed operation: ``unavailable`` or ``internal_error``."""
-    if isinstance(exc, (DatabaseError, PoolTimeout)):
+    if isinstance(exc, (TransientDatabaseError, PoolTimeout)):
         return "unavailable"
     if isinstance(exc, psycopg.Error) and isinstance(map_database_error(exc), TransientDatabaseError):
         return "unavailable"

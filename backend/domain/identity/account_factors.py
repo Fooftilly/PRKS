@@ -33,6 +33,7 @@ from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity import passkeys, recovery_codes, sessions
+from backend.domain.identity.authorization import Refusal, record_refusal
 from backend.domain.identity.login import stored_passkeys
 from backend.domain.identity.passkeys import CEREMONY_TIMEOUT, PasskeyRefused, RelyingParty
 from backend.domain.identity.sessions import DEFAULT_LIFETIME, STEP_UP_WINDOW, SessionLifetime, ValidSession
@@ -311,7 +312,11 @@ def begin_add_passkey(db: Database, session: ValidSession, rp: RelyingParty, nam
             challenge=challenge, existing=ids,
         ))
 
-    return _run(db, write)
+    result = _run(db, write)
+    if result.outcome is FactorOutcome.STEP_UP_REQUIRED:
+        # The ceremony that follows records auth.passkey_add; this refusal ends before it.
+        record_refusal(Refusal.STEP_UP_REQUIRED, session.user_id, session.library_id)
+    return result
 
 
 def _name(raw: object) -> Optional[str]:

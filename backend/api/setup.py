@@ -107,7 +107,7 @@ def _refusal(exc: RootPairingRefused) -> Reply:
 def _complete(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
     if not origin_matches(request, phase.settings.public_origin):
         return refused_request("origin_not_allowed")
-    data = request.read_json()
+    data = request.read_json(None)
     if data is ANSWERED:
         return None  # the body reader already answered
     try:
@@ -136,7 +136,7 @@ def _complete(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
 def _choose(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
     if not origin_matches(request, phase.settings.public_origin):
         return refused_request("origin_not_allowed")
-    data = request.read_json()
+    data = request.read_json(None)
     if data is ANSWERED:
         return None
     if not isinstance(data, dict):

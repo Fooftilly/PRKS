@@ -965,6 +965,7 @@ def _maintenance_storage(root: str) -> StorageBackend:
 
 def _backup(args: argparse.Namespace, db: Database, io: _Io) -> int:
     """Write a verified backup of ``--library`` into ``--out`` (§11.4)."""
+    from backend.domain.identity.authorization import record_privilege_refusal
     from backend.domain.maintenance import backup
     from backend.version import PRKS_VERSION
 
@@ -984,11 +985,13 @@ def _backup(args: argparse.Namespace, db: Database, io: _Io) -> int:
             return EXIT_REFUSED
         except backup.BackupFailed as exc:
             security_events.record(Event.BACKUP_CREATE, Outcome.FAILURE, reason=exc.reason, library=args.library)
+            record_privilege_refusal(exc, None, args.library)
             io.refuse(exc.message)
             return EXIT_REFUSED
         except Exception as exc:
             security_events.record(Event.BACKUP_CREATE, Outcome.FAILURE, reason=failure_reason(exc),
                                    library=args.library)
+            record_privilege_refusal(exc, None, args.library)
             raise
         security_events.record(Event.BACKUP_CREATE, Outcome.SUCCESS, library=args.library)
         io.say(f"Wrote {os.path.basename(result.path)} ({result.size} bytes, sha256 {result.sha256}).")
@@ -1002,6 +1005,7 @@ _OWNER_ID_SQL = "SELECT id FROM prks.users WHERE login_key = prks.identity_key(%
 
 def _restore(args: argparse.Namespace, db: Database, io: _Io) -> int:
     """Restore ``--archive`` over ``--library`` as ``--owner`` (§11.4), from a private copy."""
+    from backend.domain.identity.authorization import record_privilege_refusal
     from backend.domain.maintenance import jobs as backup_jobs
     from backend.domain.maintenance import restore
     from backend.domain.maintenance.format import is_library_id
@@ -1021,8 +1025,9 @@ def _restore(args: argparse.Namespace, db: Database, io: _Io) -> int:
             rows = db.query(lambda tx: tx.execute(_OWNER_ID_SQL, (args.owner,)).fetchall())
         except UnsupportedTextError:
             rows = []
-        except DatabaseError:
-            security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason="unavailable", library=library)
+        except DatabaseError as exc:
+            security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason=failure_reason(exc), library=library)
+            record_privilege_refusal(exc, None, library)
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
         if not rows:
@@ -1036,6 +1041,7 @@ def _restore(args: argparse.Namespace, db: Database, io: _Io) -> int:
                                                  staging_dir=backup_jobs.restore_dir(root))
         except restore.RestoreFailed as exc:
             security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason=exc.reason, library=library)
+            record_privilege_refusal(exc, None, library)
             io.refuse(f"The restore failed ({exc.reason}): {exc.message}")
             return EXIT_REFUSED
         except backup_jobs.CopyFailed as exc:
@@ -1045,6 +1051,7 @@ def _restore(args: argparse.Namespace, db: Database, io: _Io) -> int:
         except Exception as exc:
             security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason=failure_reason(exc),
                                    library=library)
+            record_privilege_refusal(exc, None, library)
             raise
         security_events.record(Event.BACKUP_RESTORE, Outcome.SUCCESS, library=library)
         io.say(f"Restored the Library (epoch {result.epoch}); {result.objects_held} replaced file(s) are held. "

@@ -123,7 +123,7 @@ class AfterSetupTests(unittest.TestCase):
         from backend.api.setup import handle_after_setup
         from backend.web.http import Headers
 
-        def unread() -> object:
+        def unread(_session: object) -> object:
             raise AssertionError("the body is never read after setup")
 
         return handle_after_setup(HttpRequest(

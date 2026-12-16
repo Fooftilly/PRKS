@@ -52,6 +52,14 @@ class SecurityEventWiringTests(HttpAuthTestCase):
             self.assertEqual(found[0].get(key), value, (key, found[0]))
         return found[0]
 
+    def assert_only(self, event: str, **expected: Any) -> None:
+        """The request recorded this one event and nothing else."""
+        lines = list(self.events.lines)
+        self.events.lines.clear()
+        self.assertEqual([line["event"] for line in lines], [event], lines)
+        for key, value in expected.items():
+            self.assertEqual(lines[0].get(key), value, (key, lines[0]))
+
     def test_sign_in_outcomes(self) -> None:
         self.assertEqual(self.sign_in("Nobody").status, 401)
         self.assert_one("auth.sign_in", outcome="failure", reason="invalid_credentials", actor=None)
@@ -156,14 +164,13 @@ class SecurityEventWiringTests(HttpAuthTestCase):
         cookies = self.session_cookie()
         self.events.lines.clear()
         self.assertEqual(self.call("GET", "/api/works", cookies=cookies, host="attacker.example").status, 421)
-        self.assert_one("request.refused", outcome="refused", reason="untrusted_host", actor=None)
+        self.assert_only("request.refused", outcome="refused", reason="untrusted_host", actor=None)
         self.assertEqual(self.call("GET", "/api/works", cookies=cookies, host="bad host").status, 400)
-        self.assert_one("request.refused", outcome="refused", reason="invalid_host")
+        self.assert_only("request.refused", outcome="refused", reason="invalid_host", actor=None)
         self.assertEqual(self.call("GET", "/api/works%00", cookies=cookies).status, 400)
-        self.assert_one("request.refused", outcome="refused", reason="url_nul")
+        self.assert_only("request.refused", outcome="refused", reason="url_nul", actor=None)
         self.assertEqual(self.add_tag(cookies, origin="https://attacker.example").status, 403)
-        self.assert_one("request.refused", outcome="refused", reason="origin_not_allowed", actor=None)
-        self.assertEqual(self.taken("access.refused"), [])
+        self.assert_only("request.refused", outcome="refused", reason="origin_not_allowed", actor=None)
         self.assertIn(self.add_tag(cookies).status, (200, 201))
         self.assertEqual(self.taken("request.refused"), [])
 
@@ -179,6 +186,20 @@ class SecurityEventWiringTests(HttpAuthTestCase):
                         epoch=self.library_epoch())
         self.assertEqual(res.status, 200, res.raw)
         self.assertEqual(self.taken("request.refused"), [])
+
+    def test_a_body_an_identity_route_refuses_names_the_session_it_resolved(self) -> None:
+        cookies = self.session_cookie()
+        self.events.lines.clear()
+        for path in ("/api/account/password", "/api/account/sessions/end", "/api/account/passkeys/options",
+                     "/api/account/recovery-codes"):
+            with self.subTest(path=path):
+                res = self.call("POST", path, body=b'{"current_password": "x"}', cookies=cookies)
+                self.assertEqual(res.status, 415, res.raw)
+                self.assert_only("request.refused", outcome="refused", reason="unsupported_media_type",
+                                 actor=self.owner, library=self.lib)
+        res = self.call("POST", "/api/login", body=b'{"login": "x"}')
+        self.assertEqual(res.status, 415, res.raw)
+        self.assert_only("request.refused", reason="unsupported_media_type", actor=None, library=None)
 
     def test_a_statement_postgresql_refuses_for_privilege_is_a_control_refusal(self) -> None:
         import psycopg
