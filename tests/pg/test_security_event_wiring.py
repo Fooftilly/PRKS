@@ -60,6 +60,15 @@ class SecurityEventWiringTests(HttpAuthTestCase):
         for key, value in expected.items():
             self.assertEqual(lines[0].get(key), value, (key, lines[0]))
 
+    def assert_after_grant(self, event: str, **expected: Any) -> None:
+        """The identity route granted its membership check, then recorded this one event."""
+        lines = list(self.events.lines)
+        self.events.lines.clear()
+        self.assertEqual([line["event"] for line in lines], ["access.granted", event], lines)
+        self.assertEqual(lines[0]["reason"], "read_library")
+        for key, value in expected.items():
+            self.assertEqual(lines[1].get(key), value, (key, lines[1]))
+
     def test_sign_in_outcomes(self) -> None:
         self.assertEqual(self.sign_in("Nobody").status, 401)
         self.assert_one("auth.sign_in", outcome="failure", reason="invalid_credentials", actor=None)
@@ -169,6 +178,23 @@ class SecurityEventWiringTests(HttpAuthTestCase):
         self.assertEqual(self.taken("access.granted"), [])
         self.assertNotEqual(reader, self.owner)
 
+    def test_every_identity_read_is_one_grant_with_the_capability_it_checked(self) -> None:
+        reader = self.user("Reader", library=self.lib, role="reader")
+        cookies = self.session_cookie()
+        reader_cookies = self.session_cookie("Reader")
+        for path, capability in (("/api/session", "read_library"), ("/api/account/sessions", "read_library"),
+                                 ("/api/account/passkeys", "read_library"),
+                                 (f"/api/members/{reader}/sessions", "admin_library")):
+            with self.subTest(path=path):
+                self.events.lines.clear()
+                res = self.call("GET", path, cookies=cookies)
+                self.assertEqual(res.status, 200, res.raw)
+                self.assert_only("access.granted", outcome="success", reason=capability, actor=self.owner,
+                                 library=self.lib)
+        self.events.lines.clear()
+        self.assertEqual(self.call("GET", f"/api/members/{self.owner}/sessions", cookies=reader_cookies).status, 403)
+        self.assertEqual(self.taken("access.granted"), [])
+
     def test_requests_without_a_session_and_epoch_answers_are_not_access_events(self) -> None:
         self.assertEqual(self.add_tag(None).status, 401)
         self.assertEqual(self.taken("access.refused"), [])
@@ -212,8 +238,8 @@ class SecurityEventWiringTests(HttpAuthTestCase):
             with self.subTest(path=path):
                 res = self.call("POST", path, body=b'{"current_password": "x"}', cookies=cookies)
                 self.assertEqual(res.status, 415, res.raw)
-                self.assert_only("request.refused", outcome="refused", reason="unsupported_media_type",
-                                 actor=self.owner, library=self.lib)
+                self.assert_after_grant("request.refused", outcome="refused", reason="unsupported_media_type",
+                                        actor=self.owner, library=self.lib)
         res = self.call("POST", "/api/login", body=b'{"login": "x"}')
         self.assertEqual(res.status, 415, res.raw)
         self.assert_only("request.refused", reason="unsupported_media_type", actor=None, library=None)
@@ -295,8 +321,8 @@ class SecurityEventWiringTests(HttpAuthTestCase):
         with mock.patch.object(account_factors, "factors", ended_meanwhile):
             res = self.call("GET", "/api/account/passkeys", cookies=cookies)
         self.assertEqual(res.status, 401, res.raw)
-        self.assert_only("access.refused", outcome="refused", reason="not_authenticated", actor=self.owner,
-                         library=self.lib)
+        self.assert_after_grant("access.refused", outcome="refused", reason="not_authenticated", actor=self.owner,
+                                library=self.lib)
 
     def test_a_session_ended_after_admission_of_a_factor_command_is_recorded_once(self) -> None:
         from backend.domain.identity import account_factors
@@ -323,7 +349,7 @@ class SecurityEventWiringTests(HttpAuthTestCase):
                 with mock.patch.object(account_factors, "_lock", ended_meanwhile):
                     res = self.call(method, path.format(id=passkey_id), body=body, cookies=cookies)
                 self.assertEqual(res.status, 401, res.raw)
-                self.assert_only(event, actor=self.owner, library=self.lib, **fields)
+                self.assert_after_grant(event, actor=self.owner, library=self.lib, **fields)
 
     def test_a_privilege_refusal_a_factor_command_answers_itself_is_a_control_refusal(self) -> None:
         import psycopg
