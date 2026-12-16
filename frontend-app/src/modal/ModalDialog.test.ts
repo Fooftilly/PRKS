@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { h } from 'vue'
+import { h, nextTick, ref } from 'vue'
 import ModalDialog from './ModalDialog.vue'
 import {
   dialogState,
@@ -112,6 +112,32 @@ describe('ModalDialog', () => {
       expect(reveal).toHaveBeenCalledTimes(1)
       wrapper.unmount()
       expect(disconnect).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('reveals the focused field when content above it grows in a body at its height limit', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => setTimeout(() => callback(0), 0) as unknown as number)
+    try {
+      const prompt = ref('Pick a target.')
+      const wrapper = mount(ModalDialog, {
+        props: { id: 'fit-modal', title: 'Test', fitViewport: true },
+        slots: { default: () => [h('p', prompt.value), h('input', { class: 'fit-target' })] },
+        attachTo: document.body,
+      })
+      showDialog('fit-modal')
+      const field = wrapper.get('.fit-target').element as HTMLElement
+      const reveal = vi.fn()
+      field.scrollIntoView = reveal
+      field.focus()
+      vi.spyOn(field, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 200, 80, 44))
+      prompt.value = 'Merging moves every link, file and note into the target. '.repeat(3)
+      await nextTick()
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      expect(reveal).toHaveBeenCalledWith({ block: 'nearest', behavior: 'instant' })
+      wrapper.unmount()
     } finally {
       vi.unstubAllGlobals()
     }
