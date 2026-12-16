@@ -22,7 +22,7 @@ const props = defineProps<{
 }>()
 
 const intents = inject(personGroupIntentsKey)
-const { actionBusy, resetPending, withBusy } = usePersonGroupPendingAction()
+const { actionBusy, actionBlocked, resetPending, withBusy } = usePersonGroupPendingAction()
 const rootEl = ref<HTMLElement | null>(null)
 const fieldBaseline = ref<PersonGroupFieldDraft | null>(null)
 const status = ref<EditStatus | null>(null)
@@ -34,13 +34,8 @@ const unavailable = computed(() => props.projection.availability === 'unavailabl
 const notFound = computed(() => !unavailable.value && (props.projection.availability === 'not-found' || !group.value))
 const description = computed(() => group.value?.description.trim() || '')
 
-watch(
-  () => group.value?.id || '',
-  () => {
-    resetPending()
-  },
-)
 watch([() => group.value?.id || '', editing], () => {
+  resetPending()
   status.value = null
 })
 const parentHint = computed(() =>
@@ -116,21 +111,16 @@ async function onSave(): Promise<void> {
   const root = rootEl.value
   const current = group.value
   const baseline = fieldBaseline.value
-  const btn = root?.querySelector('#gd-save-btn')
-  if (!root || !current || !baseline || !intents || !(btn instanceof HTMLButtonElement)) return
+  if (!root || !current || !baseline || !intents) return
   const session = intents.editSession()
   const draft = readDraft(root)
-  const busy = window.prksSetButtonBusy
-  status.value = null
-  if (typeof busy === 'function') busy(btn, true, { busyLabel: t('common.status.saving') })
-  try {
+  await withBusy('save', async () => {
+    status.value = null
     const result = await intents.save(current.id, draft, baseline, session)
     report(result, current.id, session)
     if (!result || !result.ok || result.quiet || !viewStill(current.id, session)) return
     intents.cancelEdit()
-  } finally {
-    if (typeof busy === 'function') busy(btn, false)
-  }
+  })
 }
 
 async function onDelete(): Promise<void> {
@@ -293,7 +283,16 @@ onUpdated(stampEditor)
             </div>
             <div class="form-actions prks-form-actions--split group-sidebar__sticky-actions">
               <PrksButton icon="x" data-prks-group-edit-cancel @click="onCancel">{{ t('common.action.cancel') }}</PrksButton>
-              <PrksButton icon="check" id="gd-save-btn" variant="primary">{{ t('personGroups.detail.saveChanges') }}</PrksButton>
+              <PrksButton
+                id="gd-save-btn"
+                icon="check"
+                variant="primary"
+                :busy="actionBusy('save')"
+                :busy-label="t('common.status.saving')"
+                :disabled="actionBlocked('save')"
+              >
+                {{ t('personGroups.detail.saveChanges') }}
+              </PrksButton>
             </div>
             <PrksEditStatus id="gd-edit-status" data-prks-role="group-edit-status" :status="status" />
             <details class="group-sidebar__advanced">
@@ -303,6 +302,7 @@ onUpdated(stampEditor)
                 icon="trash"
                 variant="danger"
                 class="group-sidebar__delete"
+                :disabled="actionBlocked('delete')"
                 :busy="actionBusy('delete')"
                 :busy-label="t('common.status.deleting')"
               >
