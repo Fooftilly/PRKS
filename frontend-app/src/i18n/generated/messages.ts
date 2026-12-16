@@ -1095,6 +1095,8 @@ export interface MessageParams {
   'pageLabels.duplicate': { label: string | number; pages: string | number }
   'pageLabels.duplicateMore': { label: string | number; pages: string | number }
   'pageLabels.duplicates': never
+  'pageLabels.editRange': never
+  'pageLabels.editSummary': { summary: string | number }
   'pageLabels.error.first': { max: string | number }
   'pageLabels.error.page': { max: string | number }
   'pageLabels.error.prefixChars': never
