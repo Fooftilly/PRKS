@@ -298,6 +298,8 @@ async function onAdd(workId: string): Promise<void> {
   const current = playlist.value
   const identity = viewIdentity()
   if (!current || !identity || !workId) return
+  const results = rootEl.value?.querySelector('#prks-playlist-add-results')
+  const fromResults = !!results?.contains(document.activeElement)
   await withBusy(`add:${workId}`, async () => {
     const result = await intents?.addWork(current.id, workId)
     if (!viewStill(identity) || !result) return
@@ -308,6 +310,10 @@ async function onAdd(workId: string): Promise<void> {
       addOpen.value = false
     }
   })
+  if (!fromResults || !viewStill(identity)) return
+  await nextTick()
+  // The busy button was disabled and a success hides the results, so focus would drop to the page.
+  if (!addOpen.value || !results?.contains(document.activeElement)) addSearch.value?.focus()
 }
 
 async function onBeginRename(item: PlaylistWorkItem): Promise<void> {
@@ -574,7 +580,7 @@ function onAddFocusOut(event: FocusEvent): void {
               <PrksButton
                 icon="plus"
                 :compact-label="t('playlists.detail.add')"
-                :aria-label="actionBusy(`add:${choice.id}`) ? t('common.status.adding') : [t('playlists.detail.add'), workTitleText(choice.title), choice.subtitle].filter(Boolean).join(' · ')"
+                :aria-label="actionBusy(`add:${choice.id}`) ? t('common.status.adding') : choice.subtitle ? t('playlists.detail.addNamedDetails', { title: workTitleText(choice.title), details: choice.subtitle }) : t('playlists.detail.addNamed', { title: workTitleText(choice.title) })"
                 :busy="actionBusy(`add:${choice.id}`)"
                 :disabled="actionBlocked(`add:${choice.id}`)"
                 :busy-label="t('common.status.adding')"
