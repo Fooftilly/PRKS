@@ -246,6 +246,35 @@ describe('shared combobox keys', () => {
     expect(box.picked).toEqual(['Archive'])
   })
 
+  it('keeps option IDs unique when a new row renders ahead of a kept row', async () => {
+    const keys = await loadKeys()
+    const box = harness()
+    keys.prksBindComboboxKeys(box.input, box.results, box.options)
+    const row = (text: string) => {
+      const el = document.createElement('div')
+      el.className = 'result-item'
+      el.textContent = text
+      el.addEventListener('mousedown', () => box.picked.push(text))
+      return el
+    }
+    const kept = row('Advanced Compilers')
+    box.results.append(kept)
+    box.results.classList.remove('hidden')
+    box.results.classList.add('is-open')
+    await flush()
+    box.results.insertBefore(row('Compilers'), kept)
+    await flush()
+
+    const ids = Array.from(box.results.children, (el) => el.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    key(box.input, 'ArrowDown')
+    key(box.input, 'ArrowDown')
+    const active = box.input.getAttribute('aria-activedescendant') ?? ''
+    expect(document.getElementById(active)?.textContent).toBe('Advanced Compilers')
+    key(box.input, 'Enter')
+    expect(box.picked).toEqual(['Advanced Compilers'])
+  })
+
   it('stops observing and listening after unbind', async () => {
     const keys = await loadKeys()
     const box = harness()
