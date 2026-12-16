@@ -127,6 +127,30 @@ does not encrypt data at rest. That is a proposed exception (E5 in
 `asvs-verification.md`): the operator protects the disk, the database volume
 and the backup files.
 
+### 4.1 Retention
+
+PRKS never deletes S2 on its own: research content stays until a member
+deletes it. The other data has a fixed end.
+
+| Data | Class | Kept | Removed by |
+| --- | --- | --- | --- |
+| Sessions | S1, S3 | Until 1 h idle or 24 h after sign-in (`PRKS_SESSION_IDLE_MINUTES`, `PRKS_SESSION_MAX_HOURS`), or until revoked | `sessions.prune` job |
+| Session ceremonies (step-up, add passkey) | S1 | Until the first answer or the end of the session | The answer, or the `sessions.prune` job with the session |
+| Waiting second sign-in steps | S1 | 5 minutes | `sessions.prune` job |
+| Login device tokens | S1 | 365 days | `sessions.prune` job |
+| Sign-in limiter windows | S3 | Until the window ends | `sessions.prune` job |
+| Setup and reset codes | S1 (digest) | Valid 72 h; the row stays until spent, replaced, or the account is deleted | The command that spends or replaces it |
+| Recovery codes, passkeys | S1, S3 | Until used, replaced or removed | The account owner |
+| Request outcomes (replay ledger) | S3, S4 | While the Library exists | Library deletion |
+| Finished jobs | S4 | `succeeded` and `cancelled`: 7 days. `failed`: until dismissed | `jobs.prune` job |
+| Staged restore uploads | S2 | 1 hour | Worker maintenance pass, and the next upload |
+| Private restore copies | S2 | Until the restoring process ends | Worker maintenance pass |
+| Backup archives made in Settings | S2 | Published: no limit yet. Failed or unknown: removed | Worker maintenance pass |
+| Security event log | S3, S4 | `PRKS_SECURITY_LOG_RETENTION_DAYS` (default 90) within `PRKS_SECURITY_LOG_MAX_BYTES` | The writer at each write (`docs/security-events.md`) |
+| Error log | S4 | `PRKS_LOG_RETENTION_DAYS` (default 7) | Daily rollover |
+| Process log, forwarded events | S4 | The operator's policy | The operator's supervisor or collector |
+| Browser stores | S1 to S3 | #1784 | #1784 |
+
 ## 5. Inventories
 
 ### 5.1 Authentication pathways

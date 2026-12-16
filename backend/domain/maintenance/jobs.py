@@ -51,7 +51,7 @@ from backend.db.errors import DatabaseError, map_database_error
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
-from backend.domain.maintenance import backup, restore
+from backend.domain.maintenance import backup, restore, staged
 from backend.domain.maintenance.connection import maintenance_connection
 from backend.domain.maintenance.format import BACKUP_EXTENSION
 from backend.runtime import security_events
@@ -315,6 +315,7 @@ def recover_now(conninfo: str, root: Optional[str] = None) -> restore.Recovered:
     if root is not None:
         prune_archives(conninfo, archive_dir(root))
         prune_restore_copies(root)
+        staged.prune_staged(root)
     return recovered
 
 

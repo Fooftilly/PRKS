@@ -30,7 +30,7 @@ from backend.db.errors import DatabaseError
 from backend.domain.identity import admin
 from backend.domain.identity.authorization import AccessRefused
 from backend.domain.maintenance import jobs as backup_jobs
-from backend.domain.maintenance import backup, restore
+from backend.domain.maintenance import backup, restore, staged
 from backend.domain.objects import jobs as object_jobs
 from backend.jobs import queue
 from backend.jobs.handlers import HandlerRegistry
@@ -302,6 +302,18 @@ class RestoreCopyTests(BackupTestCase):
             handle.write(b"not ours")
         backup_jobs.recover_now(self.conninfo, self.storage.root)
         self.assertEqual(os.listdir(directory), ["notes.txt"])
+
+    def test_the_maintenance_pass_removes_an_abandoned_staged_upload(self) -> None:
+        directory = staged.staged_dir(self.storage.root)
+        old = os.path.join(directory, f"{uuid.uuid4().hex}.{'0' * 32}.staged")
+        fresh = os.path.join(directory, f"{uuid.uuid4().hex}.{'1' * 32}.staged")
+        for path in (old, fresh):
+            with open(path, "wb") as handle:
+                handle.write(b"staged")
+        past = time.time() - staged.STAGED_TTL_SECONDS - 60
+        os.utime(old, (past, past))
+        backup_jobs.recover_now(self.conninfo, self.storage.root)
+        self.assertEqual(os.listdir(directory), [os.path.basename(fresh)])
 
     def staging_root(self) -> str:
         path = tempfile.mkdtemp(prefix="prks-pg-copy-")
