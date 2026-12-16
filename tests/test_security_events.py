@@ -1138,6 +1138,25 @@ class RepeatTests(_Isolated):
         self.assertEqual(self.lines()[-1]["actor"], "U-2")
         self.assertEqual(security_events._REPEATS._returned, [])
 
+    def test_a_written_batch_is_not_written_again_when_dating_the_file_fails(self) -> None:
+        utime = os.utime
+
+        def failing_touch(target: Any, *args: Any, **kwargs: Any) -> None:
+            if isinstance(target, int):
+                raise OSError(5, "I/O error")
+            utime(target, *args, **kwargs)
+
+        with mock.patch.object(security_events._REPEATS, "_wake_flusher"):
+            self.flood(security_events.REPEAT_BURST + 3)
+        self.now += security_events.REPEAT_WINDOW_SECONDS
+        with mock.patch.object(security_events._REPEATS, "_wake_flusher"), \
+                mock.patch.object(security_events.os, "utime", failing_touch):
+            security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-1")
+        security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-2")
+        self.assertEqual([line["repeated"] for line in self.lines() if "repeated" in line], [3])
+        self.assertEqual(security_events._REPEATS._returned, [])
+        self.assertFalse(security_events._STATE.write_failed)
+
     def test_the_timer_waits_before_it_tries_a_returned_batch_again(self) -> None:
         moment = datetime.now(timezone.utc)
         with mock.patch.object(security_events._REPEATS, "_wake_flusher"):
