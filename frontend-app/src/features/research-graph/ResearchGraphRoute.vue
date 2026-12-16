@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import PrksIcon from '../../components/PrksIcon.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksDisclosureButton from '../../components/PrksDisclosureButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -70,6 +71,10 @@ onBeforeUnmount(() => {
         <button type="button" class="prks-segmented__btn" :aria-pressed="list" @click="list = true">{{ t('graph.connections') }}</button>
       </div>
       <input v-if="list" v-model="term" class="prks-input" type="search" :placeholder="t('graph.searchLinks')" :aria-label="t('graph.searchLinks')" @input="limit = 40">
+      <PrksButton v-show="!list" icon="maximize" :title="t('graph.fit')" data-prks-role="graph-fit">
+        <span class="research-graph__tool-label">{{ t('graph.fit') }}</span>
+      </PrksButton>
+      <PrksButton v-show="!list" icon="rotate-ccw" data-prks-role="graph-reset">{{ t('graph.reset') }}</PrksButton>
       <label
         v-show="!list"
         class="research-graph__find-label"
@@ -90,18 +95,24 @@ onBeforeUnmount(() => {
       >
       <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="people" :checked="includePeople"> <span>{{ t('graph.filter.people') }}</span></label>
       <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="projects" disabled> <span>{{ t('graph.filter.projects') }}</span></label>
-      <PrksButton v-show="!list" data-prks-role="graph-fit">{{ t('graph.fit') }}</PrksButton>
-      <PrksButton v-show="!list" data-prks-role="graph-reset">{{ t('graph.reset') }}</PrksButton>
       <PrksDisclosureButton
         :expanded="false"
         :controls="chrome?.filtersPanelId"
+        :title="t('graph.filters')"
         data-prks-role="graph-filters-toggle"
-      >{{ t('graph.filters') }}</PrksDisclosureButton>
+      >
+        <PrksIcon name="sliders-horizontal" size="nav" />
+        <span class="research-graph__tool-label">{{ t('graph.filters') }}</span>
+      </PrksDisclosureButton>
       <PrksDisclosureButton
         :expanded="false"
         :controls="chrome?.legendPanelId"
+        :title="t('graph.legend')"
         data-prks-role="graph-legend-toggle"
-      >{{ t('graph.legend') }}</PrksDisclosureButton>
+      >
+        <PrksIcon name="list" size="nav" />
+        <span class="research-graph__tool-label">{{ t('graph.legend') }}</span>
+      </PrksDisclosureButton>
     </div>
     <div
       :id="chrome?.resultsId || undefined"
@@ -209,6 +220,17 @@ onBeforeUnmount(() => {
   overflow: auto;
 }
 .research-graph__toolbar .prks-input { min-width: min(100%, 9rem); }
+.research-graph__toolbar { container: graph-toolbar / inline-size; }
+@container graph-toolbar (max-width: 36rem) {
+  .research-graph__tool-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
 @media (max-width: 900px) {
   .research-graph__toolbar .prks-segmented,
   .research-graph__toolbar .prks-segmented__btn { min-height: 44px; }
