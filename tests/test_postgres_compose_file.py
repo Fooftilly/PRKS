@@ -77,7 +77,7 @@ class PostgresComposeFileTests(unittest.TestCase):
             image_entrypoint = os.path.join(stub, "docker-entrypoint.sh")
             with open(image_entrypoint, "w", encoding="utf-8") as handle:
                 handle.write(f"#!/bin/sh\ntouch {marker}\n")
-            os.chmod(image_entrypoint, 0o755)
+            os.chmod(image_entrypoint, 0o700)
             env = {"PATH": f"{stub}:{os.environ['PATH']}"}
             for value in ("0", "3651", "01", "x", "-1", "36500"):
                 with self.subTest(value=value):
