@@ -10295,6 +10295,22 @@ class WorkspaceTilingTests(_BrowserE2E):
         work.locator(".prks-workspace-tab__activate").focus()
         page.keyboard.press("ArrowRight")
         self.assertGreaterEqual(page.evaluate(title_in_view), 20)
+        neighbor = page.evaluate_handle("() => document.activeElement")
+        self.assertFalse(work.locator(".prks-workspace-tab__activate").evaluate("el => el === document.activeElement"))
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.evaluate("""id => {
+            window.prksHasPendingWorkAnnotationSync = () => true;
+            window.prksWorkspaceRefreshTabStatus(id);
+        }""", work_tab)
+        work.locator(".prks-workspace-tab__status--saving").wait_for(state="attached")
+        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        self.assertTrue(neighbor.evaluate("el => el === document.activeElement"))
+        self.assertGreaterEqual(page.evaluate(title_in_view), 20)
+        page.evaluate("""id => {
+            window.prksHasPendingWorkAnnotationSync = window.__realPendingSync;
+            window.prksWorkspaceRefreshTabStatus(id);
+        }""", work_tab)
+        work.locator(".prks-workspace-tab__status").wait_for(state="detached")
         # Shift+Tab back from Split and Close of a parked tab shows its title again.
         main_tab = work.locator("xpath=preceding-sibling::*[@data-tab-id][1]")
         main_tab.locator(".prks-workspace-tab__activate").click()
@@ -10312,18 +10328,6 @@ class WorkspaceTilingTests(_BrowserE2E):
         work.locator(".prks-workspace-tab__activate").click()
         page.wait_for_function("() => location.hash.startsWith('#/works/')")
         page.set_viewport_size({"width": 320, "height": 720})
-        page.evaluate("""id => {
-            window.prksHasPendingWorkAnnotationSync = () => true;
-            window.prksWorkspaceRefreshTabStatus(id);
-        }""", work_tab)
-        work.locator(".prks-workspace-tab__status--saving").wait_for(state="attached")
-        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
-        self.assertGreaterEqual(page.evaluate(title_in_view), 20)
-        page.evaluate("""id => {
-            window.prksHasPendingWorkAnnotationSync = window.__realPendingSync;
-            window.prksWorkspaceRefreshTabStatus(id);
-        }""", work_tab)
-        work.locator(".prks-workspace-tab__status").wait_for(state="detached")
         opener.click()
         search = page.locator("[data-prks-tab-filter]")
         search.fill("missing tab")
