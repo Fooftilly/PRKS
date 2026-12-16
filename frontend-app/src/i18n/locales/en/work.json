@@ -1,5 +1,6 @@
 {
   "meta": {
+    "publication": "Publication details",
     "unsaved": "Unsaved changes",
     "statusUnsaved": "{{status}} · Unsaved changes",
     "heading": "Edit Metadata",

@@ -3108,6 +3108,7 @@ export interface MessageParams {
   'work.meta.locationPlaceholder': never
   'work.meta.pages': never
   'work.meta.progress': never
+  'work.meta.publication': never
   'work.meta.publishedDate': never
   'work.meta.publisher': never
   'work.meta.save': never
