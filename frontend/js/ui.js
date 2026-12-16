@@ -5455,10 +5455,11 @@ function renderWorkMetaTab(work, mode = 'view') {
             <div class="card-heading-row card-heading-row--wrap"><h3>${escapeHtml(prksI18n.t('work.panel.tags'))}</h3><button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-prks-action="work-details-mode" data-prks-action-arg="${managingTags ? 'view' : 'tags'}">${escapeHtml(managingTags ? prksI18n.t('work.panel.done') : prksI18n.t('work.panel.manageTags'))}</button></div>
             <div id="work-tags-list" class="tag-cloud work-tags-list">${renderWorkTagsChips(work, { editable: managingTags })}</div>
             ${managingTags ? `<p class="tag-add-field__caption">${escapeHtml(prksI18n.t('common.addTag'))}</p>
-            <div class="tag-add-shell combobox-container">
+            <div class="tag-add-shell combobox-container prks-panel-tag-picker">
                 <div class="tag-add-shell__field">
-                    ${typeof prksTagPlusIconHtml === 'function' ? prksTagPlusIconHtml() : '<span class="tag-add-shell__icon"></span>'}
+                    ${typeof prksTagSearchIconHtml === 'function' ? prksTagSearchIconHtml() : '<span class="tag-add-shell__icon"></span>'}
                     <input type="text" id="work-tag-search" class="tag-add-shell__input" placeholder="${escapeHtml(prksI18n.t('work.panel.tagSearch'))}" maxlength="120" autocomplete="off" aria-label="${escapeHtml(prksI18n.t('work.panel.tagSearchLabel'))}">
+                    <button type="button" class="tag-add-shell__clear" aria-label="${escapeHtml(prksI18n.t('common.clearSearch'))}" title="${escapeHtml(prksI18n.t('common.clearSearch'))}">&times;</button>
                 </div>
                 <div id="work-tag-search-results" class="combobox-results combobox-results--tag-panel hidden"></div>
             </div>` : ''}
@@ -5876,6 +5877,108 @@ function prksTagComboboxLabel(tag, valLower) {
     const hit = prksTagAliasesList(tag).find((a) => String(a || '').toLowerCase().includes(valLower));
     if (hit) return String(hit) + ' → ' + name;
     return name;
+}
+
+/** Work and folder pickers receive the current owner's effective catalogue.
+ * Resolve exact names and aliases before applying the result limit. */
+function prksPanelTagMatches(available, query) {
+    if (!query) return available.slice(0, 40);
+    const groups = [[], [], [], [], []];
+    for (const tag of available) {
+        if (!prksTagMatchesQuery(tag, query)) continue;
+        const name = String(tag.name || '').trim().toLowerCase();
+        if (name === query) groups[0].push(tag);
+        else if (prksTagExactMatch(tag, query)) groups[1].push(tag);
+        else if (name.startsWith(query)) groups[2].push(tag);
+        else if (name.includes(query)) groups[3].push(tag);
+        else groups[4].push(tag);
+    }
+    return groups.flat().slice(0, 40);
+}
+
+function prksBindPanelTagPicker(input, results, owner) {
+    const clear = input.parentElement?.querySelector?.('.tag-add-shell__clear');
+    let request = 0;
+    let blurTimer;
+    function dismiss() {
+        request++;
+        clearTimeout(blurTimer);
+        prksHideInlineComboboxResults(results);
+    }
+    async function dropdown() {
+        clearTimeout(blurTimer);
+        const ticket = ++request;
+        if (!owner.active() || input.disabled) return;
+        const value = input.value.trim();
+        const query = value.toLowerCase();
+        const current = () => ticket === request && owner.active() && !input.disabled && input.value.trim() === value;
+        const data = await owner.choices();
+        if (!current() || !data) return;
+        const { catalog, assigned } = data;
+        const matches = prksPanelTagMatches(catalog.filter(tag => !assigned.has(tag.id)), query);
+        const create = value && !catalog.some(tag => prksTagExactMatch(tag, query));
+        const first = query && matches.find(tag => !owner.blocked(tag.id));
+        results.replaceChildren();
+        function item(text, action, disabled, isCreate, enter) {
+            const div = document.createElement('div');
+            div.className = 'result-item' + (isCreate ? ' result-item--create' : '');
+            const label = document.createElement('span');
+            label.textContent = text;
+            div.appendChild(label);
+            if (typeof prksIcon === 'function') {
+                div.insertAdjacentHTML('afterbegin', prksIcon(isCreate ? 'plus' : 'tag'));
+                if (enter) div.insertAdjacentHTML('beforeend', prksIcon('corner-down-left', { size: 'sm', className: 'prks-tag-enter' }));
+            }
+            if (disabled) div.setAttribute('aria-disabled', 'true');
+            else div.onmousedown = ev => {
+                ev.preventDefault();
+                if (!current()) return;
+                dismiss();
+                void action();
+            };
+            results.appendChild(div);
+        }
+        if (create) {
+            item(prksI18n.t('sync.tagEditor.create', { name: value }), () => owner.create(value), false, true, !first);
+        }
+        for (const tag of matches) {
+            item(prksTagComboboxLabel(tag, query), () => owner.pick(tag.id), owner.blocked(tag.id), false, tag === first);
+        }
+        if (results.childElementCount) {
+            if (typeof prksRefreshIcons === 'function') prksRefreshIcons(results);
+            prksShowInlineComboboxResults(input, results);
+        } else dismiss();
+    }
+    input.onfocus = input.oninput = () => void dropdown();
+    input.onmousedown = () => {
+        if (document.activeElement === input && !results.classList.contains('is-open')) void dropdown();
+    };
+    input.onblur = () => {
+        request++;
+        clearTimeout(blurTimer);
+        blurTimer = setTimeout(dismiss, 200);
+    };
+    if (clear) {
+        clear.onmousedown = event => event.preventDefault();
+        clear.onclick = () => {
+            if (input.disabled || !owner.active()) return;
+            input.value = '';
+            if (document.activeElement === input) void dropdown();
+            else input.focus();
+        };
+    }
+    const unbind = window.prksBindComboboxKeys?.(input, results, {
+        enterCreates: true,
+        onOpen: dropdown,
+        onEscape: dismiss,
+    });
+    return () => {
+        request++;
+        clearTimeout(blurTimer);
+        unbind?.();
+        input.onfocus = input.oninput = input.onblur = input.onmousedown = null;
+        if (clear) clear.onmousedown = clear.onclick = null;
+    };
 }
 
 /** Action phrases that cached callers still send. */
