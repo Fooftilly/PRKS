@@ -3,6 +3,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PassageQuote from './PassageQuote.vue'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { t } from '../../i18n'
 import type { ProjectReference } from '../../api/projects'
@@ -52,6 +54,7 @@ const props = defineProps<{
 }>()
 
 const rows = ref<PassageRow[]>([])
+const filter = ref('')
 const unread = ref(false)
 const refused = ref<RefusedCapture[]>([])
 /** The Passage that the reader's next capture corrects. The reader owns it. */
@@ -185,6 +188,7 @@ watch(
     held = null
     waiting = []
     rows.value = []
+    filter.value = ''
     refused.value = []
     correcting.value = ''
     copiedRefused.value = null
@@ -208,6 +212,27 @@ const visible = computed(
   () => rows.value.length > 0 || refused.value.length > 0 || stranded.value.length > 0 || props.pdfAssetId !== '',
 )
 const headingId = computed(() => `prks-work-passages-h-${props.ownerTabId}`)
+
+// Search only the rows already read for this Work. Keep open edits and decisions
+// mounted even if a new query (or a refreshed title) stops matching them.
+const query = computed(() => filter.value.trim().replace(/\s+/g, ' '))
+const pattern = computed(() => query.value
+  ? new RegExp(query.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu')
+  : null)
+const matches = computed(() => {
+  const find = pattern.value
+  return new Set(rows.value.filter(row => !find || [row.title, row.quote, pageReference(row), currentReference(row)]
+    .some(value => find.test(value.replace(/\s+/g, ' ')))).map(row => row.id))
+})
+const shownRows = computed(() => !pattern.value ? rows.value : rows.value.filter(row =>
+  matches.value.has(row.id) || row.id === editing.value || row.id === correcting.value ||
+  row.id === moving.value?.id || row.id === busy.value || row.id === failure.value?.id,
+))
+
+function dismissKeyboard(): void {
+  const input = document.getElementById(headingId.value + '-filter')
+  if (input === document.activeElement) input?.blur()
+}
 
 function meta(row: PassageRow): string {
   const parts: string[] = []
@@ -535,10 +560,23 @@ async function remove(row: PassageRow): Promise<void> {
       </div>
     </div>
     <p v-if="rows.length === 0 && refused.length === 0 && !unread" class="meta-row">{{ t('passages.hint') }}</p>
-    <ul v-if="rows.length" class="prks-work-passages" :aria-labelledby="headingId">
-      <li v-for="row in rows" :key="row.id" class="prks-work-passages__row" data-prks-role="work-passage">
+    <div v-if="rows.length >= 3 || filter" class="prks-work-passages__find">
+      <PrksNameFilter
+        v-model="filter"
+        :input-id="headingId + '-filter'"
+        :label="t('passages.find')"
+        :placeholder="t('passages.filterPlaceholder')"
+        :maxlength="240"
+        @submit="dismissKeyboard"
+      />
+      <div aria-live="polite">
+        <PrksScopeLine v-if="query" :shown="matches.size" :total="rows.length" :filter="query" />
+      </div>
+    </div>
+    <ul v-if="shownRows.length" class="prks-work-passages" :aria-labelledby="headingId">
+      <li v-for="row in shownRows" :key="row.id" class="prks-work-passages__row" data-prks-role="work-passage">
         <p v-if="row.title && editing !== row.id" class="prks-work-passages__title">{{ row.title }}</p>
-        <PassageQuote :quote="row.quote" :name="passageName(row)" />
+        <PassageQuote :pattern="pattern" :quote="row.quote" :name="passageName(row)" />
         <p class="meta-row prks-work-passages__meta">
           <button
             v-if="editing !== row.id && row.asset_id === pdfAssetId && row.source_state === 'current'"
@@ -681,6 +719,31 @@ async function remove(row: PassageRow): Promise<void> {
 </template>
 
 <style scoped>
+.prks-work-passages__find {
+  margin: var(--space-xs) 0 var(--space-sm);
+}
+
+.prks-work-passages__find :deep(.prks-scope-line) {
+  margin-top: var(--space-sm);
+}
+
+.prks-work-passages__find :deep(.prks-name-filter) {
+  width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+  .prks-work-passages__find :deep(input) {
+    min-height: 44px;
+    font-size: max(16px, var(--text-md));
+  }
+
+  .prks-work-passages__find :deep(button) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 .prks-work-passages {
   list-style: none;
   margin: 0;
