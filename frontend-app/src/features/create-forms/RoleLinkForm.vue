@@ -8,6 +8,7 @@
  * and the opener checks plus durable write (`prksLinkPersonFromRoleModal`)
  * stay classic. The hidden ids hold the picked Person and File, as before.
  */
+import { effectiveWorkBrowseRows } from '../../domain/effective-work-rows'
 import { t } from '../../i18n'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
@@ -308,7 +309,7 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   const profileId = window.__prksRoleModalOrigin?.personId
   const [peopleList, workList] = await Promise.all([
     listOf<PersonRow>(w.prksOfflinePeopleFetch, w.fetchPersons),
-    listOf<WorkRow>(w.prksOfflineWorksBrowseFetch, w.fetchWorks),
+    listOf<WorkRow>(w.prksOfflineWorksBrowseFetch, w.fetchWorks).then(effectiveWorkBrowseRows),
   ])
   if (mine !== opening || !stillOpening()) return
   if (typeof w.prksSetPersonCatalogue === 'function') w.prksSetPersonCatalogue(peopleList)
