@@ -615,7 +615,7 @@
         }
     }
 
-    function setActiveOption(index) {
+    function setActiveOption(index, moveFocus = true) {
         if (!optionEls.length) return;
         let i = index;
         if (i < 0) i = optionEls.length - 1;
@@ -626,7 +626,10 @@
             el.classList.toggle('is-active', on);
             el.setAttribute('aria-selected', on ? 'true' : 'false');
             el.tabIndex = on ? 0 : -1;
-            if (on) el.focus({ preventScroll: true });
+            if (on && moveFocus) {
+                el.focus({ preventScroll: true });
+                el.scrollIntoView({ block: 'nearest' });
+            }
         });
         if (listboxEl) {
             const active = optionEls[i];
@@ -819,31 +822,38 @@
             addOption(host, {
                 id: row.id,
                 title: row.title,
-                meta: row.path === row.title ? null : row.path,
+                meta: row.path.endsWith(' → ' + row.title)
+                    ? row.path.slice(0, -(' → ' + row.title).length)
+                    : (row.path === row.title ? null : row.path),
                 current: isCurrent,
             });
         });
     }
 
-    function positionPanel(anchor) {
+    function positionPanel(anchor, keepTop = false) {
         const d = doc();
         const panel = ensurePanel();
         if (!panel || !anchor) return;
         panel.hidden = false;
         const rect = typeof anchor.getBoundingClientRect === 'function' ? anchor.getBoundingClientRect() : null;
-        const vw = (d.documentElement && d.documentElement.clientWidth) || root.innerWidth || 800;
-        const vh = (d.documentElement && d.documentElement.clientHeight) || root.innerHeight || 600;
-        const mw = Math.min(360, Math.max(260, (rect && rect.width) || 280));
-        panel.style.width = mw + 'px';
-        const mh = panel.offsetHeight || 280;
-        let x = rect ? rect.left : 8;
-        let y = rect ? rect.bottom + 4 : 8;
-        if (x + mw > vw - 8) x = Math.max(8, vw - mw - 8);
-        if (y + mh > vh - 8) y = Math.max(8, (rect ? rect.top : vh) - mh - 4);
-        if (x < 8) x = 8;
-        if (y < 8) y = 8;
+        const viewport = root.visualViewport;
+        const vw = viewport ? viewport.width : d.documentElement.clientWidth;
+        const vh = viewport ? viewport.height : d.documentElement.clientHeight;
+        const left = (viewport ? viewport.offsetLeft : 0) + 8;
+        const top = (viewport ? viewport.offsetTop : 0) + 8;
+        const right = left + vw - 16;
+        const bottom = top + vh - 16;
+        const width = Math.min(400, vw - 16);
+        panel.style.width = width + 'px';
+        panel.style.maxHeight = 'min(28rem, ' + Math.max(0, vh - 16) + 'px)';
+        const height = panel.offsetHeight;
+        const x = Math.max(left, Math.min(rect ? rect.left : left, right - width));
+        const below = rect ? rect.bottom + 4 : top;
+        const above = rect ? rect.top - height - 4 : top;
+        const y = keepTop ? panel.getBoundingClientRect().top
+            : (below + height <= bottom ? below : Math.max(top, above));
         panel.style.left = Math.round(x) + 'px';
-        panel.style.top = Math.round(y) + 'px';
+        panel.style.top = Math.round(Math.max(top, Math.min(y, bottom - height))) + 'px';
     }
 
     function renderPanelBody(rows) {
@@ -867,24 +877,19 @@
         filterInput.autocomplete = 'off';
         filterInput.value = filterQuery;
         filterInput.addEventListener('input', function () {
-            filterQuery = String(filterInput.value || '');
+            filterQuery = filterInput.value;
+            // Preserve the native input, caret and composition across list updates.
+            const query = filterQuery;
+            const owner = restoreTarget;
             void (async function () {
-                const rows = await loadHierarchy(false, signalForOwner(restoreTarget));
-                if (!panelEl || panelEl.hidden) return;
-                renderPanelBody(rows);
-                const again = d.getElementById(FILTER_ID);
-                if (again) {
-                    again.focus();
-                    try {
-                        const len = again.value.length;
-                        again.setSelectionRange(len, len);
-                    } catch (_e) {
-                        /* ignore */
-                    }
-                }
+                const current = await loadHierarchy(false, signalForOwner(owner));
+                if (panel.hidden || listboxEl !== listHost || restoreTarget !== owner || query !== filterQuery) return;
+                renderOptions(listHost, current, true);
+                positionPanel(owner, true);
             })();
         });
         filterInput.addEventListener('keydown', function (ev) {
+            if (ev.isComposing) return;
             if (ev.key === 'ArrowDown') {
                 ev.preventDefault();
                 if (optionEls.length) setActiveOption(0);
@@ -901,6 +906,12 @@
             }
         });
         filterWrap.appendChild(filterInput);
+        const close = d.createElement('button');
+        close.type = 'button';
+        close.className = 'prks-btn prks-btn--secondary prks-folder-nav__close';
+        close.textContent = T('common.action.close');
+        close.addEventListener('click', function () { closePanel(); });
+        filterWrap.appendChild(close);
         panel.appendChild(filterWrap);
 
         // Filter stays outside the listbox (valid dialog + listbox structure).
@@ -912,7 +923,16 @@
         listHost.tabIndex = -1;
         panel.appendChild(listHost);
         listboxEl = listHost;
+        renderOptions(listHost, rows, false);
+    }
 
+    function renderOptions(listHost, rows, keepFocus) {
+        const d = doc();
+        optionEls = [];
+        activeIndex = 0;
+        listHost.replaceChildren();
+        listHost.removeAttribute('aria-activedescendant');
+        listHost.scrollTop = 0;
         const q = String(filterQuery || '').trim();
         if (hierarchyLoadError && !Array.isArray(rows)) {
             addEmpty(listHost, T('folders.nav.loadFailed'));
@@ -957,13 +977,14 @@
             fillNearby(listHost, prksFolderHierarchyContext(openFolderId, rows || []));
         }
 
-        if (typeof root.prksRefreshIcons === 'function') root.prksRefreshIcons(panel);
+        if (typeof root.prksRefreshIcons === 'function') root.prksRefreshIcons(listHost);
 
         const currentOpt = optionEls.find(function (el) {
             return el.classList.contains('is-current');
         });
-        if (currentOpt) setActiveOption(optionEls.indexOf(currentOpt));
-        else if (optionEls.length) setActiveOption(0);
+        if (optionEls.length) {
+            setActiveOption(!q && currentOpt ? optionEls.indexOf(currentOpt) : 0, !keepFocus);
+        }
     }
 
     function isAbortError(err) {
@@ -1184,24 +1205,23 @@
 
     function onViewportChange() {
         if (!panelEl || panelEl.hidden) return;
-        if (!triggerStillLive(restoreTarget)) {
+        if (!triggerStillLive(restoreTarget) || !restoreTarget.getClientRects().length) {
             closePanel({ skipFocus: true });
             return;
         }
-        // Scroll/resize: keep the dialog attached by closing rather than chasing
-        // a moving layout (fixed popover + workspace tiles).
-        closePanel({ skipFocus: true });
+        positionPanel(restoreTarget);
     }
 
     function onScroll(ev) {
         if (!panelEl || panelEl.hidden) return;
         // Scrolling the options list must not dismiss the dialog.
         if (ev && ev.target && panelEl.contains(ev.target)) return;
-        onViewportChange();
+        if (ev.target === doc() && doc().activeElement?.id === FILTER_ID) onViewportChange();
+        else closePanel({ skipFocus: true });
     }
 
     function onDocKey(ev) {
-        if (!panelEl || panelEl.hidden) return;
+        if (!panelEl || panelEl.hidden || ev.isComposing) return;
         const t = ev.target;
         const filterFocused = t && t.id === FILTER_ID;
         if (ev.key === 'Escape') {
@@ -1209,7 +1229,7 @@
             closePanel();
             return;
         }
-        if (filterFocused) return;
+        if (filterFocused || (t && t.classList && t.classList.contains('prks-folder-nav__close'))) return;
         if (ev.key === 'ArrowDown') {
             ev.preventDefault();
             setActiveOption(activeIndex + 1);
@@ -1300,6 +1320,10 @@
         if (!boundViewport && typeof root.addEventListener === 'function') {
             boundViewport = true;
             root.addEventListener('resize', onViewportChange);
+            if (root.visualViewport) {
+                root.visualViewport.addEventListener('resize', onViewportChange);
+                root.visualViewport.addEventListener('scroll', onViewportChange);
+            }
             // Capture so nested scroll containers (tiles, page) dismiss the panel.
             root.addEventListener('scroll', onScroll, true);
         }
