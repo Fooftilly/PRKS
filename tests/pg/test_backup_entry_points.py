@@ -37,6 +37,7 @@ from backend.jobs.handlers import HandlerRegistry
 from backend.jobs import runner
 from backend.jobs.runner import JobRun
 from backend.runtime.security_events import Event, Outcome as SecurityOutcome
+from tests.pg.facade_context import provision_actor
 from tests.pg.test_backup_export import BackupTestCase
 from tests.pg.test_root_pairing import OWNER, RootPairingTestCase
 
@@ -345,6 +346,9 @@ class BackupJobTests(BackupTestCase):
         kept = os.path.join(directory, os.path.basename(published.path))
         os.replace(published.path, kept)
         run_id = uuid.UUID(os.path.basename(kept).split(".")[0])
+        self.assertEqual(backup_jobs.published_archive(self.db, self.actor.context, self.storage.root, run_id), kept)
+        stranger = provision_actor(self.db, name="Other")
+        self.assertIsNone(backup_jobs.published_archive(self.db, stranger.context, self.storage.root, run_id))
         self.assertEqual(backup_jobs.published_archive(self.db, self.actor.context, self.storage.root, run_id), kept)
         self.lane.tick(self.db)
         self.assertTrue(os.path.exists(kept))

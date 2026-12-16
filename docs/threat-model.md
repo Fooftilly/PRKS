@@ -137,9 +137,9 @@ the row stays until the event in the last column (#1784).
 | Data | Class | Kept | Removed by |
 | --- | --- | --- | --- |
 | Sessions | S1, S3 | Usable until 1 h idle or 24 h after sign-in (`PRKS_SESSION_IDLE_MINUTES`, `PRKS_SESSION_MAX_HOURS`), or until revoked | Account deletion. An ended row stays until then (#1784) |
-| Session ceremonies (step-up, add passkey) | S1 | Until the first answer or the end of the session | The answer, or the session row's deletion |
+| Session ceremonies (step-up, add passkey) | S1 | Usable 5 minutes; one per session. The row stays until removed | The answer, the session's next ceremony (replaces it), or the session row's deletion (#1784) |
 | Waiting second sign-in steps | S1 | Usable 5 minutes | The second step, the account's next sign-in (expired rows), or account deletion |
-| Login device tokens | S1 | Usable 365 days | A password change or reset, or account deletion |
+| Login device tokens | S1 | Usable 365 days | A successful sign-in that presents it (replaced by a new token), a password change or reset, or account deletion |
 | Sign-in limiter windows | S3 | Until the window ends | A correct sign-in for that key. An ended window stays until then (#1784) |
 | Setup and reset codes | S1 (digest) | Valid 72 h; the row stays until spent, replaced, or the account is deleted | The command that spends or replaces it |
 | Recovery codes, passkeys | S1, S3 | Until used, replaced or removed | The account owner |
