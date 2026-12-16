@@ -10,12 +10,19 @@ function prksFolderPathLabel(folderId, byId) {
     return parts.join(' → ');
 }
 
-function prksFolderRowLabel(folder, allList) {
+/** Labels rows of one catalogue; build it once per list, not once per row. */
+function prksFolderRowLabeler(allList) {
     const list = Array.isArray(allList) ? allList : [];
     const byId = new Map(list.map((x) => [x.id, x]));
-    const path = prksFolderPathLabel(folder.id, byId);
-    const title = String(folder && folder.title ? folder.title : 'Folder');
-    return path === title ? title : `${title} (${path})`;
+    return (folder) => {
+        const path = prksFolderPathLabel(folder.id, byId);
+        const title = String(folder && folder.title ? folder.title : 'Folder');
+        return path === title ? title : `${title} (${path})`;
+    };
+}
+
+function prksFolderRowLabel(folder, allList) {
+    return prksFolderRowLabeler(allList)(folder);
 }
 
 function prksCollectFolderDescendantIds(folderId, allList) {
@@ -972,11 +979,12 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
     function renderDropdown() {
         const rawQ = String(input.value || '').trim();
         const q = rawQ.toLowerCase();
+        const rowLabel = prksFolderRowLabeler(folderRows);
         const filtered = !q
             ? folderRows.slice(0, 40)
             : folderRows
                   .filter((f) => {
-                      const label = prksFolderRowLabel(f, folderRows).toLowerCase();
+                      const label = rowLabel(f).toLowerCase();
                       return label.includes(q) || String(f.title || '').toLowerCase().includes(q);
                   })
                   .slice(0, 40);
@@ -1015,11 +1023,11 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
             for (const f of filtered) {
                 const div = document.createElement('div');
                 div.className = 'result-item';
-                div.textContent = prksFolderRowLabel(f, folderRows);
+                div.textContent = rowLabel(f);
                 div.onmousedown = (ev) => {
                     if (ev.button !== 0) return;
                     ev.preventDefault();
-                    input.value = prksFolderRowLabel(f, folderRows);
+                    input.value = rowLabel(f);
                     hidden.value = f.id;
                     prksHideInlineComboboxResults(results);
                 };
@@ -1091,6 +1099,7 @@ window.renderFolderAttachControlsHtml = renderFolderAttachControlsHtml;
 window.mountFolderAttachControlsForWork = mountFolderAttachControlsForWork;
 window.prksRefreshOwnedWorkFolder = prksRefreshOwnedWorkFolder;
 window.prksFolderRowLabel = prksFolderRowLabel;
+window.prksFolderRowLabeler = prksFolderRowLabeler;
 window.prksCollectFolderDescendantIds = prksCollectFolderDescendantIds;
 window.prksRefreshLiveFolderDetailTrees = prksRefreshLiveFolderDetailTrees;
 window.prksFillFolderDetailTree = prksFillFolderDetailTree;

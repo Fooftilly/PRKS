@@ -92,7 +92,7 @@ function text(value: unknown): string {
 }
 
 interface FolderLabelRoot {
-  prksFolderRowLabel?: (folder: Record<string, unknown>, all: Record<string, unknown>[]) => string
+  prksFolderRowLabeler?: (all: Record<string, unknown>[]) => (folder: Record<string, unknown>) => string
 }
 
 /**
@@ -102,13 +102,14 @@ interface FolderLabelRoot {
 export function folderOptions(value: unknown): ProcessingQueueOption[] {
   if (!Array.isArray(value)) return []
   const rows = value.filter((row): row is Record<string, unknown> => !!row && typeof row === 'object')
-  const rowLabel = (globalThis as FolderLabelRoot).prksFolderRowLabel
+  const labeler = (globalThis as FolderLabelRoot).prksFolderRowLabeler
+  const rowLabel = typeof labeler === 'function' ? labeler(rows) : null
   const options: ProcessingQueueOption[] = []
   for (const record of rows) {
     const id = text(record.id)
     if (!id) continue
     const title = text(record.title) || text(record.name) || t('processing.queue.untitledFolder')
-    const label = typeof rowLabel === 'function' ? rowLabel({ ...record, title }, rows) : title
+    const label = rowLabel ? rowLabel({ ...record, title }) : title
     options.push({ value: id, label })
   }
   return options.sort((a, b) => a.label.localeCompare(b.label))

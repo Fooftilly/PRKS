@@ -13,7 +13,7 @@ import { bindComboboxKeys, createSubmitKeyHandler, focusField, focusInitialField
 
 interface FolderWindow {
   fetchFolders?: () => Promise<FolderTitleRow[] | null>
-  prksFolderRowLabel?: (folder: FolderTitleRow, all: FolderTitleRow[]) => string
+  prksFolderRowLabeler?: (all: FolderTitleRow[]) => (folder: FolderTitleRow) => string
   createFolder?: (title: string, description: string, options: { parent_id: string | null }) => Promise<string>
   prksAlertMessage?: (message: string, title?: string) => Promise<void> | void
   prksOfflineWasGuardRefusal?: (error: unknown) => boolean
@@ -50,10 +50,10 @@ function readDraft(): FolderDraft {
   }
 }
 
-function rowLabel(folder: FolderTitleRow): string {
-  const label = runtime().prksFolderRowLabel
-  if (typeof label === 'function') return label(folder, folders)
-  return String(folder.title || t('createForms.folder.fallbackName'))
+function rowLabeler(): (folder: FolderTitleRow) => string {
+  const labeler = runtime().prksFolderRowLabeler
+  if (typeof labeler === 'function') return labeler(folders)
+  return (folder) => String(folder.title || t('createForms.folder.fallbackName'))
 }
 
 function applyChrome(): void {
@@ -79,6 +79,7 @@ function applyChrome(): void {
 
 function renderParents(): void {
   const query = fieldValue('folder-parent-search').trim().toLowerCase()
+  const rowLabel = rowLabeler()
   const filtered = folders.filter((folder) => {
     const label = rowLabel(folder)
     return !query || label.toLowerCase().includes(query) || String(folder.title || '').toLowerCase().includes(query)
