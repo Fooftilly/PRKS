@@ -47,13 +47,20 @@ const shown = computed<PlaylistFieldDraft>(() => ({
   original_url: playlist.value?.originalUrl || '',
 }))
 
-const indexedChoices = computed(() => choices.value.map(choice => ({
+// A catalogue read can predate the latest add, so live membership filters it.
+const justAdded = ref<ReadonlySet<string>>(new Set())
+const availableChoices = computed(() => {
+  const members = new Set(playlist.value?.items.map((item) => item.id) ?? [])
+  return choices.value.filter((choice) => !members.has(choice.id) && !justAdded.value.has(choice.id))
+})
+
+const indexedChoices = computed(() => availableChoices.value.map(choice => ({
   choice, title: videoSearchKey(workTitleText(choice.title)), channel: videoSearchKey(choice.channel),
 })))
 
 const matchingChoices = computed(() => {
   const query = addQuery.value && videoSearchKey(addQuery.value)
-  if (!query) return choices.value.slice(0, 30)
+  if (!query) return availableChoices.value.slice(0, 30)
   // Rank the entire catalogue before limiting the panel, retaining title order within each group.
   const exact: PlaylistVideoChoice[] = []
   const titles: PlaylistVideoChoice[] = []
@@ -186,6 +193,7 @@ watch(
     return `${current.id}|${current.items.map((item) => item.id).join(',')}`
   },
   () => {
+    justAdded.value = new Set()
     void refreshChoices()
   },
   { immediate: true },
@@ -306,6 +314,7 @@ async function onAdd(workId: string): Promise<void> {
     if (!result.ok) addStatus.value = result.message
     else {
       addStatus.value = () => t('playlists.detail.added')
+      justAdded.value = new Set([...justAdded.value, workId])
       addQuery.value = ''
       addOpen.value = false
     }
