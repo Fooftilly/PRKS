@@ -507,6 +507,8 @@ docker compose "${compose_ca[@]}" up --detach --force-recreate --no-deps web
 wait_for 60 "web to refuse the expired role" \
   bash -c '"$@" logs web 2>&1 | grep -q "the role.s VALID UNTIL time may have passed"' sh "${compose[@]}"
 [[ "$(readyz)" != 200 ]] || fail "web is ready although its role has expired"
+# Its restart loop would read the new URL file before the rotation recreates it, a start too many.
+"${compose[@]}" stop web >/dev/null
 "$root/scripts/rotate-db-password" prks "${compose_ca[@]}" \
   || fail "scripts/rotate-db-password prks failed for an expired role"
 password="$(cat "$temp/db_password")"
