@@ -279,6 +279,46 @@ class PruneTests(WorkerTestCase):
         self.assertEqual(self.row(job.id)["last_error"], "DATABASE_ERROR")
 
 
+    def test_a_start_wait_records_a_privilege_refusal_once_per_wait_not_per_poll(self) -> None:
+        from backend.domain.identity.authorization import record_privilege_refusal
+        from backend.runtime import security_events
+
+        class Refused(Exception):
+            sqlstate = "42501"
+
+        def refused(reason: str, *, privilege: bool, retryable: bool = True) -> worker_module.StartRefused:
+            if privilege:
+                record_privilege_refusal(Refused(), None, None)
+            return worker_module.StartRefused(reason, "refused", retryable=retryable)
+
+        polls = iter([
+            ("database_unavailable", True), ("database_unavailable", True), ("database_unavailable", True),
+            ("root_unbound", False),
+            ("database_unavailable", True), ("database_unavailable", True),
+        ])
+
+        def check() -> bool:
+            step = next(polls, None)
+            if step is None:
+                return True
+            raise refused(step[0], privilege=step[1])
+
+        worker = Worker(self.db, name="worker", registry=self.registry,
+                        settings=WorkerSettings(lease=LEASE, poll=timedelta(milliseconds=1)), start_check=check)
+        with patch.object(security_events, "record") as record, self.assertLogs(worker_module.LOGGER, "WARNING"):
+            self.assertTrue(worker._wait_until_started())
+        self.assertEqual(record.call_count, 2)
+
+        def ends_the_wait() -> bool:
+            raise refused("database_unavailable", privilege=True, retryable=False)
+
+        worker = Worker(self.db, name="worker", registry=self.registry,
+                        settings=WorkerSettings(lease=LEASE, poll=timedelta(milliseconds=1)), start_check=ends_the_wait)
+        with patch.object(security_events, "record") as record, self.assertRaises(worker_module.StartRefused):
+            worker._wait_until_started()
+        self.assertEqual(record.call_count, 1)
+
+
 class GracefulStopTests(WorkerTestCase):
     def test_a_running_job_finishes_and_nothing_more_is_claimed(self) -> None:
         inside, go = self.blocking_handler()

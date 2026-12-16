@@ -238,13 +238,28 @@ describe('create form host', () => {
     }
     open(document.getElementById('person-modal'))
     input('person-lname', 'Synthetic')
+    const portrait = document.getElementById('person-image-url') as HTMLInputElement
+    const links = portrait.closest('details')!
+    expect(links.open).toBe(false)
+    const summary = links.querySelector('summary')!
+    expect(summary.textContent?.trim()).toBe('Portrait and reference links')
+    links.open = true
     input('person-image-url', 'javascript:alert(1)')
+    links.open = false
     await nextTick()
+    expect(summary.textContent).toContain('1 set')
     expect(document.getElementById('person-image-url-error')?.textContent).toContain('http:// or https://')
     document.getElementById('save-person-btn')?.click()
     await flush()
     expect(persons).toBe(0)
     expect(alerts).toEqual([])
+    expect(links.open).toBe(true)
+    expect(document.activeElement).toBe(portrait)
+    open(document.getElementById('person-modal'))
+    expect(links.open).toBe(false)
+    expect(portrait.value).toBe('')
+    await nextTick()
+    expect(summary.textContent?.trim()).toBe('Portrait and reference links')
   })
 
   it('checks the trimmed value of each draft against the server limits', async () => {
