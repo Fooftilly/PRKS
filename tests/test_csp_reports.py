@@ -156,9 +156,9 @@ class CspReportTests(unittest.TestCase):
                 self.assertEqual(self.post(LEGACY)[0], 204)
             self.assertEqual(self.record.call_count, csp_reports.REPORTS_PER_MINUTE)
             now[0] = 61.0
-            with self.assertLogs("prks.server", "WARNING") as logs:
+            with self.assertLogs("prks.server", "ERROR") as logs:
                 self.assertEqual(self.post(LEGACY)[0], 204)
-        self.assertEqual(logs.output, ["WARNING:prks.server:csp_reports_dropped count=5"])
+        self.assertEqual(logs.output, ["ERROR:prks.server:csp_reports_dropped count=5"])
         self.assertEqual(self.record.call_count, csp_reports.REPORTS_PER_MINUTE + 1)
 
     def test_drops_are_logged_once_when_the_window_ends_with_no_later_report(self) -> None:
@@ -170,21 +170,21 @@ class CspReportTests(unittest.TestCase):
                 self.assertEqual(self.post(LEGACY)[0], 204)
         self.assertEqual([delay for delay, _fn in timers.started], [50.0])
         now[0] = 60.0
-        with self.assertLogs("prks.server", "WARNING") as logs:
+        with self.assertLogs("prks.server", "ERROR") as logs:
             timers.started[0][1]()
             budget.take()
             budget.close()
-        self.assertEqual(logs.output, ["WARNING:prks.server:csp_reports_dropped count=5"])
+        self.assertEqual(logs.output, ["ERROR:prks.server:csp_reports_dropped count=5"])
 
     def test_drops_of_the_current_window_are_logged_at_exit(self) -> None:
         budget = csp_reports._Budget(clock=lambda: 0.0, timer=_Timers())
         for _ in range(csp_reports.REPORTS_PER_MINUTE + 2):
             budget.take()
-        with self.assertLogs("prks.server", "WARNING") as logs:
+        with self.assertLogs("prks.server", "ERROR") as logs:
             budget.window_ended()
             budget.close()
             budget.close()
-        self.assertEqual(logs.output, ["WARNING:prks.server:csp_reports_dropped count=2"])
+        self.assertEqual(logs.output, ["ERROR:prks.server:csp_reports_dropped count=2"])
 
     def test_every_response_names_the_report_endpoint(self) -> None:
         conn = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=5)

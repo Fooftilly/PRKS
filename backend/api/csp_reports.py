@@ -93,7 +93,7 @@ class _Budget:
 
 def _report(dropped: int) -> None:
     if dropped:
-        LOGGER.warning("csp_reports_dropped count=%s", dropped)
+        LOGGER.error("csp_reports_dropped count=%s", dropped)
 
 
 _BUDGET = _Budget()
