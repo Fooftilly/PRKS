@@ -136,13 +136,14 @@ the row stays until the event in the last column (cleanup job: #1787).
 
 | Data | Class | Kept | Removed by |
 | --- | --- | --- | --- |
-| Sessions | S1, S3 | Usable until 1 h idle or 24 h after sign-in (`PRKS_SESSION_IDLE_MINUTES`, `PRKS_SESSION_MAX_HOURS`), or until revoked | Account deletion. An ended row stays until then (#1787) |
+| Sessions | S1, S3 | Usable until 1 h idle or 24 h after sign-in (`PRKS_SESSION_IDLE_MINUTES`, `PRKS_SESSION_MAX_HOURS`), or until revoked | Deleted with its membership (the member's removal) or the account. A disable, a password change or reset, an operator passkey reset or sign-out revokes it: the row stays until then (#1787) |
 | Session ceremonies (step-up, add passkey) | S1 | Usable 5 minutes; one per session. The row stays until removed | The answer, the session's next ceremony (replaces it), or the session row's deletion (#1787) |
-| Waiting second sign-in steps | S1 | Usable 5 minutes | The second step, the account's next sign-in (expired rows), or account deletion |
-| Login device tokens | S1 | Usable 365 days | A successful sign-in that presents it (replaced by a new token), a password change or reset, or account deletion |
+| Waiting second sign-in steps | S1 | Usable 5 minutes | The second step, the account's next sign-in (expired rows), an operator passkey reset (`admin reset-passkeys`), or account deletion |
+| Login device tokens | S1 | Usable 365 days | A successful sign-in that presents it (replaced by a new token), a password change or reset, a disable, the removal of the account's last membership, an operator passkey reset, or account deletion |
 | Sign-in limiter windows | S3 | A window counts attempts for one window length (default 15 minutes). The row has no end: the next attempt after a window ends reuses the row for a new window. No job deletes rows (#1787) | Address (`ip:`): never reset. Account (`acct:`, counted for sign-ins from a device without a login device token): a successful sign-in it gated, a password change or reset, `admin unlock-login`. Device (`dev:`): a successful sign-in it gated. Reauthentication (`reauth:`): a correct current password, a password change or reset. Account deletion leaves the row |
-| Setup and reset codes | S1 (digest) | Valid 72 h; the row stays until spent, replaced, or the account is deleted | The command that spends or replaces it |
-| Recovery codes, passkeys | S1, S3 | Until used, replaced or removed | The account owner |
+| Setup and reset codes | S1 (digest) | Valid 72 h; the row stays until spent, replaced, or the account is deleted | The command that spends or replaces it, a password change, a disable, the removal of the account's last membership, or account deletion |
+| Instance setup (bootstrap) tokens | S1 (digest) | Valid 24 h by default (`admin bootstrap issue-token --ttl-hours`). A new token marks the earlier one revoked; setup marks it consumed. Every row stays, with its digest, while the instance exists: setup checks earlier digests so a used token never works again and a finished setup is recognized | Not deleted |
+| Recovery codes, passkeys | S1, S3 | Until used, replaced or removed | The account owner (a used recovery code is deleted; a new set replaces the old one), an operator passkey reset (`admin reset-passkeys`), or account deletion |
 | Request outcomes (replay ledger) | S2, S3, S4 | While the Library exists. A replayed answer can hold research text (a new Passage's quote, prefix and suffix), and that copy outlives the deleted source. A restore replaces the ledger with the one in the backup | Library deletion (#66 decides a shorter end) |
 | Finished jobs | S4 | `succeeded` and `cancelled`: 7 days. `failed`: until dismissed | `jobs.prune` job |
 | Staged restore uploads | S2 | 1 hour | Worker maintenance pass, and the next upload |

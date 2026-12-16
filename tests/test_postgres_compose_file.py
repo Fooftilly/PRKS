@@ -6,6 +6,7 @@ careless edit could drop without that workflow running.
 """
 
 import json
+from typing import Any
 import os
 import re
 import shutil
@@ -244,17 +245,12 @@ class LogForwardingBlockTests(unittest.TestCase):
                     self.assertEqual(done.returncode, status, done.stderr)
                     self.assertIn(message, done.stderr)
 
-    def test_a_release_installation_pins_and_pulls_every_prks_service(self) -> None:
-        digest = "ghcr.io/fooftilly/prks@sha256:" + "a" * 64
-        docs = _read("docs/security-events.md")
-        self.assertIn("pull migrate web worker admin-events", docs)
-        self.assertIn("-f docker-compose.yml -f compose.release.yml -f compose.log-forwarding.yml", docs)
+    def release_config(self, digest: str) -> dict[str, Any]:
+        """``docker compose config`` of a forwarding release installation pinned to ``digest``."""
         release = re.search(r"^   ```yaml\n(.*?)^   ```$", _read("docs/releases.md"), re.S | re.M)
         assert release is not None
         pin = re.sub(r"^   ", "", release.group(1), flags=re.M).replace("ghcr.io/fooftilly/prks@sha256:<digest from "
                                                                          "image-digest.txt>", digest)
-        if shutil.which("docker") is None:
-            self.skipTest("docker compose is not installed")
         with tempfile.TemporaryDirectory() as work:
             files = {"compose.release.yml": pin, "compose.log-forwarding.yml": self.block.replace(
                 "image: prks:latest", f"image: {digest}")}
@@ -269,10 +265,31 @@ class LogForwardingBlockTests(unittest.TestCase):
                      "PRKS_LOG_FORWARD_CA_FILE": os.path.join(work, "ca.pem")},
                 capture_output=True, text=True, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
-        images = {name: service.get("image") for name, service in json.loads(done.stdout)["services"].items()}
-        self.assertEqual({name for name, image in images.items() if image == digest},
-                         {"migrate", "web", "worker", "admin-events"})
-        self.assertNotIn("prks:latest", images.values())
+        return json.loads(done.stdout)["services"]
+
+    def test_a_release_installation_pins_and_pulls_every_prks_service(self) -> None:
+        files = "-f docker-compose.yml -f compose.release.yml -f compose.log-forwarding.yml"
+        for name in ("docs/security-events.md", "docs/releases.md"):
+            with self.subTest(doc=name):
+                text = _read(name)
+                self.assertIn(f"{files} pull migrate web worker admin-events", text)
+                self.assertIn(f"{files} up --detach --no-build", text)
+        upgrade = _read("docs/releases.md").split("## Upgrade", 1)[1].split("## Verify", 1)[0]
+        for step in ("3. ", "4. "):
+            with self.subTest(upgrade_step=step):
+                line = next(part for part in upgrade.splitlines() if part.startswith(step))
+                self.assertIn("compose.log-forwarding.yml", line)
+        if shutil.which("docker") is None:
+            self.skipTest("docker compose is not installed")
+        for digest in ("ghcr.io/fooftilly/prks@sha256:" + "a" * 64, "ghcr.io/fooftilly/prks@sha256:" + "b" * 64):
+            with self.subTest(digest=digest):
+                services = self.release_config(digest)
+                images = {name: service.get("image") for name, service in services.items()}
+                self.assertEqual({name for name, image in images.items() if image == digest},
+                                 {"migrate", "web", "worker", "admin-events"})
+                self.assertNotIn("prks:latest", images.values())
+                for name in ("migrate", "web", "worker", "admin-events"):
+                    self.assertEqual(services[name]["logging"]["driver"], "syslog", name)
 
     def test_the_acceptance_run_extracts_it(self) -> None:
         script = _read("scripts/ci/test_postgres_compose.sh")

@@ -42,15 +42,26 @@ The image, both archives and the SBOM each have a build provenance attestation.
 
 To forward security events, also pin `admin-events` to the same digest in
 `compose.log-forwarding.yml` and give that file last (`docs/security-events.md`, "Forwarding").
+Every later `docker compose` command for the stack, in an upgrade and in a
+rollback too, MUST then use the same three files in that order, and a pull
+MUST name `admin-events` as well:
+
+```sh
+docker compose -f docker-compose.yml -f compose.release.yml -f compose.log-forwarding.yml pull migrate web worker admin-events
+docker compose -f docker-compose.yml -f compose.release.yml -f compose.log-forwarding.yml up --detach --no-build
+```
+
+A command without the forwarding file recreates `migrate`, `web` and
+`worker` without the syslog driver, and forwarding stops.
 
 ## Upgrade
 
 An upgrade migrates the database. Pinning the previous digest again is not a rollback: the old release cannot read the migrated database.
 
 1. Back up each Library while the stack runs: `prks_app.py admin backup --root /data --library <id> --out <folder>`. A Library backup recovers content only, never the instance: it holds no accounts, credentials, Library memberships, instance settings or secrets.
-2. Prepare the rollback: stop the stack with `docker compose stop`, then copy the database's data directory and the data root at the same moment. Also keep the release's own Compose files, `.env` and `secrets/`: a release can change the services, the secrets they read and the database roles. To roll back, stop the stack, put the database copy, the data root copy and that release's Compose files, `.env` and `secrets/` back together, pin the previous digest and start. This restores the whole instance: accounts, credentials, Library memberships, instance settings and every Library.
-3. Put the new digest in `compose.release.yml` and pull it. Take the new release's `docker-compose.yml` and compare its `.env.example` with your `.env`. Create every secret file the new release needs before the first start (`README.md`, "Docker"). The release that splits the database roles also needs the one-time role split on an existing volume (`README.md`, "Volumes created before the role split"): it starts only `db`, and step 4 then starts the rest from the pinned digest.
-4. Run `docker compose -f docker-compose.yml -f compose.release.yml up --detach --no-build`. The one-shot `migrate` service applies the new schema, as the schema owner, before web and worker start.
+2. Prepare the rollback: stop the stack with `docker compose stop`, then copy the database's data directory and the data root at the same moment. Also keep the release's own Compose files, `.env` and `secrets/`: a release can change the services, the secrets they read and the database roles. To roll back, stop the stack, put the database copy, the data root copy and that release's Compose files, `.env` and `secrets/` back together, pin the previous digest (in `compose.log-forwarding.yml` too, when forwarding) and start with the same files as before. This restores the whole instance: accounts, credentials, Library memberships, instance settings and every Library.
+3. Put the new digest in `compose.release.yml`, and in `compose.log-forwarding.yml` when forwarding, and pull it (with `admin-events` when forwarding). Take the new release's `docker-compose.yml` and compare its `.env.example` with your `.env`. Create every secret file the new release needs before the first start (`README.md`, "Docker"). The release that splits the database roles also needs the one-time role split on an existing volume (`README.md`, "Volumes created before the role split"): it starts only `db`, and step 4 then starts the rest from the pinned digest.
+4. Run `docker compose -f docker-compose.yml -f compose.release.yml up --detach --no-build`, with `-f compose.log-forwarding.yml` last when forwarding. The one-shot `migrate` service applies the new schema, as the schema owner, before web and worker start.
 5. If the upgrade fails, roll back with the copy from step 2. Never start the previous release against the migrated database, or with the new release's Compose files and secrets.
 
 If the offline copy is lost, recover the content: start the previous release as a fresh instance with a new database volume and its own new data root, set up the owner with `admin bootstrap`, and restore each backup into a Library there with `prks_app.py admin restore --root <new data root> --library <new library id> --archive <file> --owner <login>`. Then create the other accounts again and grant their Library access. Never restore into the old database on this data root.

@@ -241,10 +241,13 @@ release file before the forwarding file, and pull `admin-events` too:
 
 ```sh
 export PRKS_LOG_FORWARD_ADDRESS=logs.example.org:6514 PRKS_LOG_FORWARD_CA_FILE=/etc/prks/log-ca.pem
-files=(-f docker-compose.yml -f compose.release.yml -f compose.log-forwarding.yml)
-docker compose "${files[@]}" pull migrate web worker admin-events
-docker compose "${files[@]}" up --detach --no-build
+docker compose -f docker-compose.yml -f compose.release.yml -f compose.log-forwarding.yml pull migrate web worker admin-events
+docker compose -f docker-compose.yml -f compose.release.yml -f compose.log-forwarding.yml up --detach --no-build
 ```
+
+Use the same files in this order, and both pins, for every upgrade and
+rollback (`docs/releases.md`). Without the forwarding file, Compose recreates
+the services without the syslog driver.
 
 <!-- compose-log-forwarding: scripts/ci/test_postgres_compose.sh runs this block -->
 ```yaml
