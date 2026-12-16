@@ -139,7 +139,8 @@ so a repeated request never replaces the set it made. The answer names the
 new set. Settings keeps that id until a read started after the codes
 arrived names the same set, also after the holder confirms they saved
 them and after Settings reopens. When that read names another set, Settings removes any codes on
-screen and says that they were replaced. Each read compares again, also
+screen and says that they were replaced. The warning stays, also when
+Settings reopens, until the holder asks for new codes. Each read compares again, also
 one that names the same set as the read before it. While a read of the list
 fails, Settings hides the code count and offers no replacement. When the answer is lost after the request left, Settings says
 that the earlier codes may no longer work and that new codes give a set the

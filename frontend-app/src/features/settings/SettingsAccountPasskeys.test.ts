@@ -645,6 +645,36 @@ describe('SettingsAccountPasskeys', () => {
     expect(wrapper.text()).not.toContain('New recovery codes were made.')
   })
 
+  it('keeps the replacement warning when the read after the codes ends while Settings is closed', async () => {
+    const reads: ((response: Response) => void)[] = []
+    let made = false
+    const other = '9e8d7c6b-5a49-4382-a716-151413121110'
+    const answer = (set: string) => new Response(JSON.stringify({ passkeys: [KEY_A], recovery_codes_left: 10,
+      recovery_codes_set: set, step_up_seconds_left: 300 }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/api/account/recovery-codes') && init?.method === 'POST') {
+        made = true
+        return new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET }), { status: 200 })
+      }
+      if (made) return new Promise<Response>((resolve) => { reads.push(resolve) })
+      return answer(SET)
+    }))
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-recovery-codes-new').trigger('click')
+    await wrapper.get('#prks-recovery-codes-confirm').trigger('click')
+    await flushPromises()
+    await wrapper.get('#prks-recovery-codes-saved').trigger('click')
+    // Settings is closed (hidden, still mounted) while the read after the codes ends.
+    reads[0]?.(answer(other))
+    await flushPromises()
+    settingsOpenCount.value += 1
+    await flushPromises()
+    reads[1]?.(answer(other))
+    await flushPromises()
+    expect(wrapper.get('#prks-recovery-codes-replaced').text()).toContain('These recovery codes were replaced')
+    expect(wrapper.find('#prks-account-recovery-codes').exists()).toBe(false)
+  })
+
   it('keeps the new codes but hides the old count and blocks a replacement while the list read fails', async () => {
     let made = false
     let down = true

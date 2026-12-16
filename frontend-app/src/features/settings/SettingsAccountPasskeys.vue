@@ -67,7 +67,6 @@ function retireCheckedSet(): void {
 
 function reset(): void {
   codes.value = null
-  codesWarning.value = ''
   retireCheckedSet()
   confirmingCodes.value = false
   confirmingRemove.value = null
