@@ -71,6 +71,7 @@ from backend.db.role_expiry import LOGIN_HINTS, RoleExpiry, read_role_expiries
 from backend.runtime.credential_expiry import CredentialWatch, process_certificates
 from backend.domain.identity import cleanup as identity_cleanup  # importing it registers sessions.prune
 from backend.domain.identity import root_pairing
+from backend.domain.identity.authorization import record_privilege_refusal
 from backend.domain.identity.errors import RootPairingRefused
 from backend.domain.maintenance import jobs as backup_jobs
 from backend.domain.objects import jobs as object_jobs
@@ -421,6 +422,8 @@ class Worker:
     def _error(self, step: str, exc: DatabaseError) -> None:
         self.stats.add("errors")
         LOGGER.warning("worker_error step=%s error=%s", step, queue.error_code(exc))
+        # A job handler's own errors end in run_job, so a refusal reaches here only once.
+        record_privilege_refusal(exc, None, None)
 
 
 # --- prks worker ----------------------------------------------------------------------
