@@ -248,7 +248,7 @@ onBeforeUnmount(() => {
     </div>
     <p id="prks-backup-download-status" class="prks-settings-hint" aria-live="polite">{{ downloadStatus() }}</p>
   </section>
-  <section class="prks-settings-section prks-settings-section--sep" aria-labelledby="prks-settings-backup-restore-heading">
+  <section class="prks-settings-section" aria-labelledby="prks-settings-backup-restore-heading">
     <PrksSectionHeader id="prks-settings-backup-restore-heading">{{ t('settings.backup.restoreHeading') }}</PrksSectionHeader>
     <p class="prks-settings-hint">{{ t('settings.backup.restoreHint') }}</p>
     <div class="prks-backup-restore-row">

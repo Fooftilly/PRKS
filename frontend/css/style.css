@@ -8375,11 +8375,6 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     font-weight: 400;
     vertical-align: middle;
 }
-.prks-settings-section--sep {
-    margin-top: var(--space-xl);
-    padding-top: var(--space-lg);
-    border-top: 1px solid var(--border);
-}
 .prks-bibtex-export-summary {
     font-weight: 600;
     color: var(--text-primary);
@@ -8416,7 +8411,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .prks-settings-section {
     margin-top: var(--space-lg);
 }
-.prks-settings-content .prks-settings-section + .prks-settings-section {
+.prks-settings-content .prks-settings-section ~ .prks-settings-section {
     padding-top: var(--space-md);
     border-top: 1px solid var(--border);
 }
