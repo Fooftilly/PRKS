@@ -155,8 +155,8 @@ function openCodes(): void {
 
 function closeCodes(): void {
   codes.value = null
-  // A read already confirmed the set and none is left to check: later sets are not these codes' concern.
-  if (codesChecked && !list.isFetching.value) codesSet.value = null
+  // The latest read confirmed the set and none is left to check: later sets are not these codes' concern.
+  if (codesChecked && !list.isFetching.value && !list.isError.value) codesSet.value = null
   confirmingCodes.value = false
   focusSoon(list.isError.value ? 'prks-account-passkeys-retry' : 'prks-recovery-codes-new')
 }

@@ -26,6 +26,11 @@ const verifiedSummary = shallowRef<Record<string, unknown> | null>(null)
 const summaryRows = computed(() => (verifiedSummary.value ? backupSummaryRows(verifiedSummary.value) : []))
 
 let stagedToken = ''
+
+function setStagedToken(token: string): void {
+  stagedToken = token
+  restoreSession.staged = token !== ''
+}
 let backupAbort: AbortController | null = null
 
 function setBackupProgress(event: BackupProgressEvent): void {
@@ -43,7 +48,7 @@ function hideBackupProgress(): void {
 }
 
 function hideVerified(): void {
-  stagedToken = ''
+  setStagedToken('')
   verified.value = false
   verifiedSummary.value = null
 }
@@ -216,7 +221,7 @@ async function verifyBackup(): Promise<void> {
   restoreStatus.value = () => t('settings.backup.verifying')
   try {
     const out = await window.prksStageBackup(file)
-    stagedToken = String(out.token || '')
+    setStagedToken(String(out.token || ''))
     const summary = out.summary && typeof out.summary === 'object' ? out.summary : {}
     verifiedSummary.value = summary
     verified.value = true
@@ -256,7 +261,7 @@ async function submitRestore(): Promise<void> {
     const restore = window.prksRestoreBackup
     const token = stagedToken
     const out = await withStepUp(() => restore(token))
-    stagedToken = ''
+    setStagedToken('')
     const extra = Array.isArray(out.warnings) && out.warnings.length ? ` ${out.warnings.join(' ')}` : ''
     reportRestore(() => t('settings.backup.restored') + extra)
     window.location.reload()
@@ -276,6 +281,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   setRestoreHandler(null)
+  restoreSession.staged = false
 })
 </script>
 

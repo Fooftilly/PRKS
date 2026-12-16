@@ -7,7 +7,7 @@ import { installLocaleReactivity } from '../../i18n/vue'
 import RestoreConfirmForm from './RestoreConfirmForm.vue'
 import SettingsBackup from './SettingsBackup.vue'
 import SettingsMaintenance from './SettingsMaintenance.vue'
-import { requestRestore, resetRestoreConfirm, restoreSession } from './restore-session'
+import { resetRestoreConfirm, restoreSession } from './restore-session'
 
 const original = window.prksI18n
 const mounted: VueWrapper[] = []
@@ -221,17 +221,24 @@ it.each([
   ['restore_failed', true],
 ])('a restore refused with %s keeps the verified backup only while the server holds it', async (reason, kept) => {
   window.prksStageBackup = async () => ({ token: 't1', summary: { works: 3 } })
-  window.prksRestoreBackup = async () => {
+  const restore = vi.fn(async () => {
     throw Object.assign(new Error('Refused.'), { reason })
-  }
+  })
+  window.prksRestoreBackup = restore
   const wrapper = mountPanel(SettingsBackup)
   const input = wrapper.get('#prks-backup-file-input').element
   Object.defineProperty(input, 'files', { value: [new File(['x'], 'b.zip')] })
   await wrapper.get('#prks-backup-verify-btn').trigger('click')
   await flushPromises()
-  restoreSession.confirmText = 'RESTORE'
-  await requestRestore()
+  const dialog = mountPanel(RestoreConfirmForm)
+  await dialog.get('#prks-restore-confirm-input').setValue('RESTORE')
+  await dialog.get('#prks-restore-confirm-submit').trigger('click')
   await flushPromises()
   expect(wrapper.get('#prks-backup-verified-panel').classes('hidden')).toBe(!kept)
-  expect(restoreSession.confirmStatus()).toBe('Refused.')
+  expect(dialog.get('#prks-restore-confirm-status').text()).toBe('Refused.')
+  // Restore stays offered only while the server still holds the upload.
+  expect(dialog.get('#prks-restore-confirm-submit').attributes('disabled') === undefined).toBe(kept)
+  await dialog.get('#prks-restore-confirm-submit').trigger('click')
+  await flushPromises()
+  expect(restore).toHaveBeenCalledTimes(kept ? 2 : 1)
 })
