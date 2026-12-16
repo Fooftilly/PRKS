@@ -35,6 +35,7 @@ const props = defineProps<{
 }>()
 
 const MODAL_ID = 'workspaces-modal'
+const pane = ref<HTMLElement | null>(null)
 const NAME_ID = 'prks-workspace-name'
 const OPEN_BUTTON_ID = 'prks-workspaces-btn'
 
@@ -143,7 +144,7 @@ async function setArchived(item: NamedWorkspaceSummary, archived: boolean): Prom
   listError.value = failed(await store.setArchived(item.id, archived))
   // The row and its focused button moved to the other list.
   await nextTick()
-  focusField(NAME_ID)
+  focusAfterListChange()
 }
 
 async function deleteItem(item: NamedWorkspaceSummary): Promise<void> {
@@ -156,6 +157,18 @@ async function deleteItem(item: NamedWorkspaceSummary): Promise<void> {
   listError.value = failed(await store.remove(item.id))
   // The row and its focused button are gone.
   await nextTick()
+  focusAfterListChange()
+}
+
+/** On a touch screen the name field would summon the keyboard over the list. */
+function focusAfterListChange(): void {
+  if (window.matchMedia?.('(pointer: coarse)').matches) {
+    const first = pane.value?.querySelector<HTMLElement>('button.prks-workspaces__open, .prks-workspaces__archived summary')
+    if (first) {
+      first.focus({ preventScroll: true })
+      return
+    }
+  }
   focusField(NAME_ID)
 }
 
@@ -221,24 +234,15 @@ useDialogLifecycle({
     refresh()
   },
   focusInitial: () => {
-    // On touch screens, browsing saved layouts should not summon a keyboard.
-    const modal = document.getElementById(MODAL_ID)
-    const body = modal?.querySelector('.modal-body')
+    const body = document.getElementById(MODAL_ID)?.querySelector('.modal-body')
     if (body) body.scrollTop = 0
-    if (items.value.length && window.matchMedia?.('(pointer: coarse)').matches) {
-      const first = modal?.querySelector<HTMLElement>('button.prks-workspaces__open, .prks-workspaces__archived summary')
-      if (first) {
-        first.focus({ preventScroll: true })
-        return
-      }
-    }
-    focusField(NAME_ID)
+    focusAfterListChange()
   },
 })
 </script>
 
 <template>
-  <div class="form-pane prks-workspaces">
+  <div ref="pane" class="form-pane prks-workspaces">
     <div class="prks-workspaces__save">
       <PrksField
         v-slot="{ labelledBy, describedBy }"
