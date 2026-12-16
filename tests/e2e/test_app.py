@@ -1345,6 +1345,28 @@ class FolderPanelFilingTests(_BrowserE2E):
         folder_commands.file_work(db.database, ctx, ids["source"], ids["work_a"])
         return ids
 
+    def test_work_folder_browse_and_select(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        _open_work_from_home(page, WORK_A_TITLE)
+        page.locator("#prks-work-folder-edit-btn").click()
+        search = page.locator("#prks-work-folder-search")
+        search.click()
+        results = page.locator("#prks-work-folder-results .folder-choice")
+        results.filter(has_text="Annual marsh survey").wait_for()
+        self.assertEqual(search.input_value(), "")
+        search.fill("marsh")
+        results.first.locator("strong", has_text=re.compile("^Marsh$")).wait_for()
+        search.press("Enter")
+        target = page.locator("#prks-work-folder-id")
+        self.assertEqual(target.input_value(), server.ids["destination"])
+        self.assertEqual(page.locator("#prks-work-folder-search-selection").inner_text(), "Field studies")
+        self.assertTrue(page.locator("#prks-work-folder-set-btn").is_enabled())
+        page.locator(".prks-work-folder-card .folder-picker__clear").click()
+        self.assertEqual(target.input_value(), "")
+        self.assertTrue(page.locator("#prks-work-folder-set-btn").is_disabled())
+        self.assertEqual(page.locator(".prks-work-folder-card a").first.get_attribute("href"),
+                         "#/folders/" + server.ids["source"])
+
     def test_move_folder_picks_an_exact_destination_without_moving_on_enter(self):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
