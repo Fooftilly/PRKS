@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import PrksIcon from '../../components/PrksIcon.vue'
+import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksWorkBrowseHeader from '../../components/PrksWorkBrowseHeader.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import { t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import { workCardCollectionFingerprint, workCardThumbOptions } from '../../components/work-card'
-import type { TypeDetailProjection } from './projection'
+import { typeFileCountLabel, type TypeDetailProjection } from './projection'
 
 const props = defineProps<{
   projection: TypeDetailProjection
@@ -46,8 +48,14 @@ useWorkCardCollection(rootEl, {
 <template>
   <div ref="rootEl" class="types-page types-page--detail" data-prks-types-detail>
     <PrksWorkBrowseHeader mode-id="prks-work-browse-mode-types" :generation="projection.generation">
+      <template #context>
+        <a class="types-page__index-link route-sidebar__link" href="#/types" data-prks-route="#/types" data-prks-middleclick-nav="1">
+          <PrksIcon name="library" size="nav" />{{ t('types.title') }}
+        </a>
+      </template>
       <h2 class="prks-page-title">{{ t('types.files') }}</h2>
       <span class="work-html-slot" v-html="badgeHtml"></span>
+      <PrksScopeLine :text="typeFileCountLabel(rows.length)" />
     </PrksWorkBrowseHeader>
     <div :class="collectionClass">
       <p v-if="!rows.length" class="tags-page__empty types-page__empty">{{ t('types.emptyType') }}</p>
