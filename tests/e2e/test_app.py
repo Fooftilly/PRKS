@@ -10260,6 +10260,21 @@ class WorkspaceTilingTests(_BrowserE2E):
                 && box.left >= strip.left - 1 && box.right <= strip.right + 1;
         }"""
         self.assertTrue(page.evaluate(close_in_view))
+        # Tab to a partly clipped Close brings it fully into the strip.
+        for width in range(330, 441, 5):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 720})
+                work.locator(".prks-workspace-tab__activate").focus()
+                work.evaluate("""tab => {
+                    const strip = document.getElementById('prks-workspace-tabs');
+                    const start = tab.querySelector('.prks-workspace-tab__activate').getBoundingClientRect().left;
+                    strip.scrollLeft += start - strip.getBoundingClientRect().left;
+                }""")
+                page.keyboard.press("Tab")
+                self.assertTrue(page.evaluate(close_in_view))
+        page.set_viewport_size({"width": 320, "height": 720})
+        work.locator(".prks-workspace-tab__activate").focus()
+        page.keyboard.press("Tab")
         page.evaluate("""id => {
             window.__realPendingSync = window.prksHasPendingWorkAnnotationSync;
             window.prksHasPendingWorkAnnotationSync = () => true;
