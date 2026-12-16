@@ -169,8 +169,8 @@ def held_staged(path: str, root: str) -> Iterator[str]:
     except (LockBusy, LockUnavailable) as exc:
         raise CopyFailed(_copy_reason(exc)) from exc
     try:
-        directories = (os.path.dirname(path), restore_dir(root))
         try:
+            directories = (os.path.dirname(path), restore_dir(root))
             target = os.path.join(directories[1], f"{uuid.uuid4()}{_COPY_SUFFIX}")
             os.rename(path, target)
         except OSError as exc:

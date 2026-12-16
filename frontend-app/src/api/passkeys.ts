@@ -231,7 +231,9 @@ export async function renamePasskey(id: string, name: string): Promise<AccountPa
 export async function removePasskey(id: string): Promise<void> {
   await withStepUp(() => settled('remove', () => prksApiRequest(`/api/account/passkeys/${encodeURIComponent(id)}`, {
     method: 'DELETE',
-  }), () => undefined))
+  }), (answer) => {
+    if (record(answer).removed !== true) throw invalid()
+  }))
 }
 
 export interface NewRecoveryCodes {

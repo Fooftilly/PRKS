@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { formatters, t } from '../../i18n'
 import {
+  ChangeUnconfirmed,
   addPasskey,
   factorErrorMessage,
   listFactors,
@@ -25,13 +26,18 @@ import { settingsActiveCategory, settingsOpenCount } from './navigation'
  * minutes. New codes show once and are forgotten when Settings reopens.
  */
 const queryClient = useQueryClient()
+let readsStarted = 0
 const list = useQuery({
   queryKey: prksQueryKeys.account.passkeys(),
   enabled: computed(() => settingsActiveCategory.value === 'account'),
   staleTime: 0,
   refetchOnWindowFocus: false,
   retry: false,
-  queryFn: ({ signal }) => listFactors(signal),
+  // `started` orders each read against the codes on screen, and keeps an unchanged answer a new value.
+  queryFn: async ({ signal }) => {
+    const started = ++readsStarted
+    return { ...(await listFactors(signal)), started }
+  },
 })
 
 const busy = ref<string | null>(null)
@@ -44,6 +50,7 @@ const renameError = ref('')
 const confirmingRemove = ref<string | null>(null)
 const codes = ref<string[] | null>(null)
 const codesSet = ref<string | null>(null)
+let codesShownAfter = 0
 const confirmingCodes = ref(false)
 
 const emit = defineEmits<{ controlReady: [] }>()
@@ -69,9 +76,10 @@ watch(settingsOpenCount, () => {
   if (settingsActiveCategory.value === 'account' && readBefore()) void list.refetch()
 })
 
-// Codes on screen that a later replacement made worthless must not be saved.
-watch(() => list.data.value?.recoveryCodesSet, (set) => {
-  if (!codes.value || set === undefined || set === codesSet.value) return
+// Codes on screen that a later replacement made worthless must not be saved. Only a read
+// started after the codes arrived can tell: an earlier one may predate their own set.
+watch(() => list.data.value, (data) => {
+  if (!codes.value || !data || data.started <= codesShownAfter || data.recoveryCodesSet === codesSet.value) return
   const focused = document.activeElement?.id === 'prks-recovery-codes-saved'
   codes.value = null
   codesSet.value = null
@@ -82,6 +90,11 @@ watch(() => list.data.value?.recoveryCodesSet, (set) => {
 
 const passkeys = computed<AccountPasskey[]>(() => list.data.value?.passkeys ?? [])
 const onlyOne = computed(() => passkeys.value.length <= 1)
+watch(passkeys, (keys) => {
+  if (confirmingRemove.value && (onlyOne.value || !keys.some((key) => key.id === confirmingRemove.value))) {
+    confirmingRemove.value = null
+  }
+})
 
 let focusAfterAction: string | null = null
 
@@ -176,7 +189,14 @@ function saveRename(key: AccountPasskey): void {
     return
   }
   void act(`rename:${key.id}`, async (current) => {
-    const renamed = await renamePasskey(key.id, name)
+    let renamed: AccountPasskey
+    try {
+      renamed = await renamePasskey(key.id, name)
+    } catch (error) {
+      // The refreshed row, not the draft, shows which name the server kept.
+      if (error instanceof ChangeUnconfirmed && current()) closeRename(key)
+      throw error
+    }
     if (current()) closeRename(key)
     return t('settings.passkeys.renamed', { name: renamed.name })
   })
@@ -196,6 +216,7 @@ function replaceCodes(): void {
     if (current()) {
       codes.value = made.codes
       codesSet.value = made.set
+      codesShownAfter = readsStarted
       confirmingCodes.value = false
       focusSoon('prks-recovery-codes-saved')
     }
@@ -262,7 +283,7 @@ function replaceCodes(): void {
                 variant="danger"
                 :busy="busy === `remove:${key.id}`"
                 :busy-label="t('settings.passkeys.removing')"
-                :disabled="busy !== null"
+                :disabled="busy !== null || onlyOne"
                 @click="remove(key)"
               >
                 {{ t('settings.passkeys.remove') }}

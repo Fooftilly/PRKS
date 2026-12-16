@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import shutil
@@ -135,6 +136,18 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
         self.assertEqual((restored.status, restored.body.get("status")), (200, "restored"), restored.raw)
         self.assertEqual(restored.body["epoch"], epoch + 1)
         self.assertFalse(os.path.exists(path))
+
+    def test_a_restore_directory_that_cannot_be_made_answers_507_and_keeps_the_upload(self) -> None:
+        token, path = self.staged_archive()
+        epoch = self.library_epoch()
+        with mock.patch.object(backup_jobs, "restore_dir", side_effect=OSError(errno.ENOSPC, "full")):
+            res = self.send("POST", "/api/backups/restore", {"token": token, "confirm": "RESTORE"})
+        self.assertEqual(res.status, 507, res.raw)
+        self.assertTrue(os.path.isfile(path))
+        self.assertEqual(self.library_epoch(), epoch)
+        with backup_jobs.held_staged(path, self._storage.root):
+            pass
+        self.assertTrue(os.path.isfile(path))
 
     def test_a_member_without_the_capability_is_refused_before_the_step_up(self) -> None:
         self.user("Editor", library=self.lib, role="editor")

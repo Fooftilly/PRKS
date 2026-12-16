@@ -48,6 +48,18 @@ const list = (keys: unknown[], left = 10, stepUpLeft = 0): Route => () => ({
     step_up_seconds_left: stepUpLeft },
 })
 const ok = (body: unknown): Route => () => ({ status: 200, body })
+/** A list and a replacement that share one current set, as the server keeps it. */
+function codesRoutes(keys: unknown[]): Record<string, Route> {
+  let set = SET
+  return {
+    'GET /api/account/passkeys': () => ({ status: 200, body: { passkeys: keys, recovery_codes_left: 10,
+      recovery_codes_set: set, step_up_seconds_left: 300 } }),
+    'POST /api/account/recovery-codes': () => {
+      set = NEW_SET
+      return { status: 200, body: { recovery_codes: CODES, recovery_codes_set: NEW_SET } }
+    },
+  }
+}
 const stepUpNeeded: Route = () => ({ status: 403, body: { error: 'step_up_required' } })
 
 async function mountPanel(): Promise<VueWrapper> {
@@ -117,8 +129,7 @@ describe('SettingsAccountPasskeys', () => {
 
   it('shows new recovery codes once and forgets them when Settings reopens', async () => {
     server({
-      'GET /api/account/passkeys': list([KEY_A]),
-      'POST /api/account/recovery-codes': ok({ recovery_codes: CODES, recovery_codes_set: NEW_SET }),
+      ...codesRoutes([KEY_A]),
     })
     const wrapper = await mountPanel()
     await wrapper.get('#prks-recovery-codes-new').trigger('click')
@@ -167,13 +178,15 @@ describe('SettingsAccountPasskeys', () => {
   })
 
   it('locks the other controls while a change waits for its answer', async () => {
+    let answered = false
     let answer: (response: Response) => void = () => undefined
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (String(url).endsWith('/api/account/recovery-codes') && init?.method === 'POST') {
         return new Promise<Response>((resolve) => { answer = resolve })
       }
-      return new Response(JSON.stringify({ passkeys: [KEY_A, KEY_B], recovery_codes_left: 10, recovery_codes_set: SET,
-        step_up_seconds_left: 300 }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      return new Response(JSON.stringify({ passkeys: [KEY_A, KEY_B], recovery_codes_left: 10,
+        recovery_codes_set: answered ? NEW_SET : SET, step_up_seconds_left: 300 }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
     const wrapper = await mountPanel()
     await wrapper.get('#prks-recovery-codes-new').trigger('click')
@@ -183,6 +196,7 @@ describe('SettingsAccountPasskeys', () => {
       '[aria-label="Rename Laptop"]', '[aria-label="Remove Phone"]']) {
       expect(wrapper.get(selector).attributes('disabled'), selector).toBeDefined()
     }
+    answered = true
     answer(new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET }),
       { status: 200, headers: { 'Content-Type': 'application/json' } }))
     await flushPromises()
@@ -215,8 +229,7 @@ describe('SettingsAccountPasskeys', () => {
 
   it('keeps keyboard focus on the control that takes the place of the one used', async () => {
     server({
-      'GET /api/account/passkeys': list([KEY_A, KEY_B]),
-      'POST /api/account/recovery-codes': ok({ recovery_codes: CODES, recovery_codes_set: NEW_SET }),
+      ...codesRoutes([KEY_A, KEY_B]),
     })
     const wrapper = await mountPanel()
     const focused = () => document.activeElement?.id
@@ -434,5 +447,87 @@ describe('SettingsAccountPasskeys', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('Renamed to Desk.')
     expect(document.activeElement?.id).toBe('prks-passkey-rename-aaaa')
+  })
+
+  it.each([
+    ['a truncated answer', '{"remo'],
+    ['an HTML page', '<html>ok</html>'],
+    ['an answer that says nothing was removed', '{"removed":false}'],
+  ])('does not report a removal on %s', async (_case, text) => {
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'DELETE') return new Response(text, { status: 200 })
+      return new Response(JSON.stringify({ passkeys: [KEY_A, KEY_B], recovery_codes_left: 10, recovery_codes_set: SET,
+        step_up_seconds_left: 300 }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const wrapper = await mountPanel()
+    await wrapper.get('[aria-label="Remove Laptop"]').trigger('click')
+    await wrapper.get('#prks-passkey-remove-confirm-aaaa').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('PRKS did not confirm whether the passkey was removed.')
+    expect(wrapper.text()).not.toContain('Laptop was removed')
+  })
+
+  it('discards codes whose delayed answer arrives after another tab replaced them', async () => {
+    let answer: (response: Response) => void = () => undefined
+    let current = SET
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/api/account/recovery-codes') && init?.method === 'POST') {
+        return new Promise<Response>((resolve) => { answer = resolve })
+      }
+      return new Response(JSON.stringify({ passkeys: [KEY_A], recovery_codes_left: 10, recovery_codes_set: current,
+        step_up_seconds_left: 300 }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-recovery-codes-new').trigger('click')
+    await wrapper.get('#prks-recovery-codes-confirm').trigger('click')
+    await flushPromises()
+    // This tab's replacement made NEW_SET; another tab replaced it before this answer arrived.
+    current = '9e8d7c6b-5a49-4382-a716-151413121110'
+    activateSettingsCategory('general')
+    await flushPromises()
+    activateSettingsCategory('account')
+    await flushPromises()
+    answer(new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    await flushPromises()
+    expect(wrapper.find('#prks-account-recovery-codes').exists()).toBe(false)
+    expect(wrapper.text()).toContain('These recovery codes were replaced in another tab or window')
+  })
+
+  it('closes a pending removal when another tab leaves only one passkey', async () => {
+    server({ 'GET /api/account/passkeys': [list([KEY_A, KEY_B]), list([KEY_A]), list([KEY_A])] })
+    const wrapper = await mountPanel()
+    await wrapper.get('[aria-label="Remove Laptop"]').trigger('click')
+    expect(wrapper.find('#prks-passkey-remove-confirm-aaaa').exists()).toBe(true)
+    activateSettingsCategory('general')
+    await flushPromises()
+    activateSettingsCategory('account')
+    await flushPromises()
+    expect(wrapper.find('#prks-passkey-remove-confirm-aaaa').exists()).toBe(false)
+    expect(wrapper.get('[aria-label="Remove Laptop"]').attributes('disabled')).toBeDefined()
+  })
+
+  it.each([
+    ['was not saved', 'Laptop'],
+    ['was saved', 'Desk'],
+  ])('shows the name the server kept when a rename answer is lost and it %s', async (_case, kept) => {
+    let renamed = false
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') {
+        renamed = true
+        throw new TypeError('Failed to fetch')
+      }
+      const name = renamed ? kept : 'Laptop'
+      return new Response(JSON.stringify({ passkeys: [{ ...KEY_A, name }, KEY_B], recovery_codes_left: 10,
+        recovery_codes_set: SET, step_up_seconds_left: 300 }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const wrapper = await mountPanel()
+    await wrapper.get('[aria-label="Rename Laptop"]').trigger('click')
+    await wrapper.get('#prks-passkey-name-aaaa').setValue('Desk')
+    await wrapper.get('#prks-passkey-name-aaaa').element.closest('form')?.dispatchEvent(new Event('submit'))
+    await flushPromises()
+    expect(wrapper.find('#prks-passkey-name-aaaa').exists()).toBe(false)
+    expect(wrapper.get('[data-passkey-id="aaaa"] strong').text()).toBe(kept)
+    expect(wrapper.text()).toContain('PRKS did not confirm the new name.')
   })
 })
