@@ -18,6 +18,8 @@ export interface AccountPasskey {
 export interface AccountFactors {
   passkeys: AccountPasskey[]
   recoveryCodesLeft: number
+  /** The current set of recovery codes, named by a replacement; null when no code is left. */
+  recoveryCodesSet: string | null
   stepUpSecondsLeft: number
 }
 
@@ -60,13 +62,27 @@ function count(value: unknown): number {
   return value
 }
 
+/**
+ * A recovery-code replacement was sent and its answer did not arrive, or was
+ * not readable: the server may have replaced the codes.
+ */
+export class RecoveryCodesLost extends Error {
+  constructor() {
+    super('recovery_codes_lost')
+    this.name = 'RecoveryCodesLost'
+  }
+}
+
 /** GET /api/account/passkeys. */
 export async function listFactors(signal?: AbortSignal): Promise<AccountFactors> {
   const answer = record(await prksApiRequest('/api/account/passkeys', { signal }))
   if (!Array.isArray(answer.passkeys)) throw invalid()
+  const set = answer.recovery_codes_set
+  if (set !== null && typeof set !== 'string') throw invalid()
   return {
     passkeys: answer.passkeys.map(passkey),
     recoveryCodesLeft: count(answer.recovery_codes_left),
+    recoveryCodesSet: set,
     stepUpSecondsLeft: count(answer.step_up_seconds_left),
   }
 }
@@ -86,11 +102,18 @@ async function ceremony(
   }
 }
 
-/** Prove a passkey again; the session may then use the routes that need a step-up for five minutes. */
-export async function stepUp(): Promise<void> {
-  const options = record(await prksApiRequest('/api/account/step-up/options', { method: 'POST' })).passkey
+/**
+ * Prove a passkey again; the session may then use the routes that need a
+ * step-up for five minutes. An aborted `signal` stops it before the browser
+ * prompt and before each request.
+ */
+export async function stepUp(signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted()
+  const options = record(await prksApiRequest('/api/account/step-up/options', { method: 'POST', signal })).passkey
+  signal?.throwIfAborted()
   const credential = await ceremony(window.prksGetPasskey, options)
-  await prksApiRequest('/api/account/step-up', { method: 'POST', body: JSON.stringify({ credential }) })
+  signal?.throwIfAborted()
+  await prksApiRequest('/api/account/step-up', { method: 'POST', body: JSON.stringify({ credential }), signal })
 }
 
 /** True when the server asked for a step-up: from this client, or from a classic call that throws its code. */
@@ -112,30 +135,46 @@ export async function withStepUp<T>(action: () => Promise<T>): Promise<T> {
 
 /**
  * Step up unless the session's step-up holds at least `seconds` more, for a
- * request that cannot be sent again (a download link). Without sign-in
- * (loopback-owner mode) there is nothing to prove.
+ * request that cannot be sent again (a download link) or that waits on the
+ * browser. Without sign-in (loopback-owner mode) there is nothing to prove.
  */
-export async function ensureSteppedUp(seconds: number): Promise<void> {
+export async function ensureSteppedUp(seconds: number, signal?: AbortSignal): Promise<void> {
   let left: number
   try {
-    left = (await listFactors()).stepUpSecondsLeft
+    left = (await listFactors(signal)).stepUpSecondsLeft
   } catch (error) {
     if (error instanceof PrksApiError && !error.local && error.status === 404) return
     throw error
   }
-  if (left < seconds) await stepUp()
+  if (left < seconds) await stepUp(signal)
 }
 
-/** Register another passkey: a step-up first when the server asks for one. */
-export async function addPasskey(name: string): Promise<AccountPasskey> {
-  const options = await withStepUp(
-    async () => record(await prksApiRequest('/api/account/passkeys/options', { method: 'POST' })).passkey,
-  )
+// The browser's create prompt can take a while; the registration's last request must still find the step-up.
+const STEP_UP_FOR_ADD_SECONDS = 120
+
+async function registerOnce(name: string): Promise<AccountPasskey> {
+  const options = record(await prksApiRequest('/api/account/passkeys/options', { method: 'POST' })).passkey
   const credential = await ceremony(window.prksCreatePasskey, options)
   return passkey(await prksApiRequest('/api/account/passkeys', {
     method: 'POST',
     body: JSON.stringify({ credential, name: name.trim() || null }),
   }))
+}
+
+/**
+ * Register another passkey. The step-up must hold for the browser prompt;
+ * when it still runs out first, the person proves a passkey again and the
+ * registration starts over, because the server spent the first challenge.
+ */
+export async function addPasskey(name: string): Promise<AccountPasskey> {
+  await ensureSteppedUp(STEP_UP_FOR_ADD_SECONDS)
+  try {
+    return await registerOnce(name)
+  } catch (error) {
+    if (!stepUpRequired(error)) throw error
+  }
+  await stepUp()
+  return registerOnce(name)
 }
 
 export async function renamePasskey(id: string, name: string): Promise<AccountPasskey> {
@@ -149,12 +188,29 @@ export async function removePasskey(id: string): Promise<void> {
   await withStepUp(() => prksApiRequest(`/api/account/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' }))
 }
 
-/** Replace every recovery code; the new codes, to show once. */
-export async function newRecoveryCodes(): Promise<string[]> {
-  const answer = record(await withStepUp(() => prksApiRequest('/api/account/recovery-codes', { method: 'POST' })))
-  const codes = answer.recovery_codes
-  if (!Array.isArray(codes) || !codes.every((code) => typeof code === 'string')) throw invalid()
+async function replaceCodesOnce(replaces: string | null): Promise<string[]> {
+  let answer: unknown
+  try {
+    answer = await prksApiRequest('/api/account/recovery-codes', {
+      method: 'POST',
+      body: JSON.stringify({ replaces }),
+    })
+  } catch (error) {
+    // Only a PRKS refusal says nothing changed; anything else may follow a committed replacement.
+    if (error instanceof PrksApiError && !error.local && error.status < 500) throw error
+    throw new RecoveryCodesLost()
+  }
+  const codes = answer !== null && typeof answer === 'object' ? (answer as Record<string, unknown>).recovery_codes : null
+  if (!Array.isArray(codes) || !codes.every((code) => typeof code === 'string')) throw new RecoveryCodesLost()
   return codes as string[]
+}
+
+/**
+ * Replace the set `replaces` (as the list read it); the new codes, to show
+ * once. Throws {@link RecoveryCodesLost} when the answer did not arrive.
+ */
+export async function newRecoveryCodes(replaces: string | null): Promise<string[]> {
+  return withStepUp(() => replaceCodesOnce(replaces))
 }
 
 const REFUSALS = {
@@ -166,10 +222,12 @@ const REFUSALS = {
   not_found: 'settings.passkeys.gone',
   no_passkey: 'settings.passkeys.none',
   step_up_required: 'settings.stepUp.required',
+  recovery_codes_changed: 'settings.passkeys.codesChanged',
 } as const
 
 /** The message for a refused passkey, recovery-code or step-up action. */
 export function factorErrorMessage(error: unknown): string {
+  if (error instanceof RecoveryCodesLost) return t('settings.passkeys.codesLost')
   if (error instanceof PasskeyCeremonyError) {
     if (error.code === 'passkey_exists') return t('settings.passkeys.exists')
     return t(error.code === 'passkey_unsupported' ? 'settings.stepUp.unsupported' : 'settings.stepUp.cancelled')

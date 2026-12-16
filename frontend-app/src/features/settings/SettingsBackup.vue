@@ -59,7 +59,7 @@ const STEP_UP_AT_LINK_SECONDS = 10
 
 /** Step up unless enough of the last step-up is left; Stop pressed meanwhile ends the backup. */
 async function steppedUp(seconds: number, signal: AbortSignal): Promise<void> {
-  await ensureSteppedUp(seconds)
+  await ensureSteppedUp(seconds, signal)
   signal.throwIfAborted()
 }
 
@@ -73,6 +73,12 @@ async function startBackupDownload(token: string, filename: string | undefined, 
   document.body.appendChild(link)
   link.click()
   link.remove()
+}
+
+/** "Download starting" shows only once the link may leave: after any step-up it needs. */
+async function showBackupEvent(event: BackupProgressEvent, signal: AbortSignal): Promise<void> {
+  if (event.phase === 'ready' && event.token) await startBackupDownload(event.token, event.filename, signal)
+  setBackupProgress(event)
 }
 
 async function readBackupProgress(
@@ -98,8 +104,7 @@ async function readBackupProgress(
         continue
       }
       last = event
-      setBackupProgress(event)
-      if (event.phase === 'ready' && event.token) await startBackupDownload(event.token, event.filename, signal)
+      await showBackupEvent(event, signal)
     }
   }
   if (buf.trim()) {
@@ -111,8 +116,7 @@ async function readBackupProgress(
     }
     if (tail) {
       last = tail
-      setBackupProgress(tail)
-      if (tail.phase === 'ready' && tail.token) await startBackupDownload(tail.token, tail.filename, signal)
+      await showBackupEvent(tail, signal)
     }
   }
   return last
@@ -163,6 +167,7 @@ async function downloadBackup(): Promise<void> {
       downloadStatus.value = () => t('settings.backup.phase.cancelled')
       hideBackupProgress()
     } else {
+      hideBackupProgress()
       const refused = stepUpFailure(error)
       const message = error instanceof Error ? error.message : ''
       downloadStatus.value = () => refused || message || t('settings.backup.phase.failed')

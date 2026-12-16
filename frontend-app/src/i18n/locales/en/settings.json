@@ -454,6 +454,8 @@
     "makeCodes": "Make new recovery codes",
     "making": "Making codes…",
     "codesMade": "New recovery codes were made. Every earlier code no longer works.",
+    "codesLost": "PRKS did not confirm the new recovery codes. Your earlier codes may no longer work. Make new codes again to get a set you can see and save.",
+    "codesChanged": "Your recovery codes were replaced after this page read them, in another tab or by an earlier attempt. The codes you have may no longer work. Make new codes again to get a set you can see and save.",
     "codesShownOnce": "Copy these codes and keep them somewhere safe. PRKS shows them only now.",
     "codesSaved": "I saved them",
     "refused": "The passkey was refused. Try again.",

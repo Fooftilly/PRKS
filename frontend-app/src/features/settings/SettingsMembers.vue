@@ -157,9 +157,11 @@ function changeRole(member: Member, event: Event): void {
 
 function issueCode(member: Member): void {
   const at = opening
+  // One key for the step-up retry too: the server answers a repeat without issuing a second code.
+  const key = newRequestId()
   void act(`code:${member.userId}`, async () => {
     forgetCode()
-    const issued = await issueMemberCode(member.userId)
+    const issued = await issueMemberCode(member.userId, key)
     if (!issued || at !== opening) return t('settings.members.codeNotShown', { name: nameOf(member) })
     shownCode.value = { userId: member.userId, name: nameOf(member), issued }
   })

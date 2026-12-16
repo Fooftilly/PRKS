@@ -40,8 +40,11 @@ function sent(fetchMock: ReturnType<typeof vi.fn>): string[] {
     `${(init as RequestInit | undefined)?.method ?? 'GET'} ${new URL(String(url), location.origin).pathname}`)
 }
 
-const list = (keys: unknown[], left = 10): Route => () => ({
-  status: 200, body: { passkeys: keys, recovery_codes_left: left, step_up_seconds_left: 0 },
+const SET = '0b3c1c3e-4b7f-4c46-9a43-1d1c1f2e3a4b'
+const list = (keys: unknown[], left = 10, stepUpLeft = 0): Route => () => ({
+  status: 200,
+  body: { passkeys: keys, recovery_codes_left: left, recovery_codes_set: left ? SET : null,
+    step_up_seconds_left: stepUpLeft },
 })
 const ok = (body: unknown): Route => () => ({ status: 200, body })
 const stepUpNeeded: Route = () => ({ status: 403, body: { error: 'step_up_required' } })
@@ -129,13 +132,71 @@ describe('SettingsAccountPasskeys', () => {
     expect(wrapper.find('#prks-account-recovery-codes').exists()).toBe(false)
   })
 
+  it('names the set it replaces and says so when another request replaced it first', async () => {
+    const fetchMock = server({
+      'GET /api/account/passkeys': list([KEY_A]),
+      'POST /api/account/recovery-codes': () => ({ status: 409, body: { error: 'recovery_codes_changed' } }),
+    })
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-recovery-codes-new').trigger('click')
+    await wrapper.get('#prks-recovery-codes-confirm').trigger('click')
+    await flushPromises()
+    const post = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/api/account/recovery-codes'))
+    expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ replaces: SET })
+    expect(wrapper.text()).toContain('Your recovery codes were replaced after this page read them')
+    expect(wrapper.find('#prks-account-recovery-codes').exists()).toBe(false)
+  })
+
+  it.each([
+    ['the connection drops', () => { throw new TypeError('Failed to fetch') }],
+    ['a gateway answers', () => new Response('<html>Bad gateway</html>', { status: 502 })],
+    ['the answer is not readable', () => new Response('{"recovery', { status: 200 })],
+  ])('warns that the earlier codes may have stopped working when %s after the replacement was sent', async (_case, reply) => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/api/account/recovery-codes') && init?.method === 'POST') return reply()
+      return new Response(JSON.stringify({ passkeys: [KEY_A], recovery_codes_left: 10, recovery_codes_set: SET,
+        step_up_seconds_left: 300 }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-recovery-codes-new').trigger('click')
+    await wrapper.get('#prks-recovery-codes-confirm').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('PRKS did not confirm the new recovery codes. Your earlier codes may no longer work.')
+    expect(wrapper.text()).not.toContain('The change could not be made')
+  })
+
+  it('locks the other controls while a change waits for its answer', async () => {
+    let answer: (response: Response) => void = () => undefined
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/api/account/recovery-codes') && init?.method === 'POST') {
+        return new Promise<Response>((resolve) => { answer = resolve })
+      }
+      return new Response(JSON.stringify({ passkeys: [KEY_A, KEY_B], recovery_codes_left: 10, recovery_codes_set: SET,
+        step_up_seconds_left: 300 }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-recovery-codes-new').trigger('click')
+    await wrapper.get('#prks-recovery-codes-confirm').trigger('click')
+    await flushPromises()
+    for (const selector of ['#prks-recovery-codes-cancel', '#prks-passkey-new-name', '#prks-passkey-add',
+      '[aria-label="Rename Laptop"]', '[aria-label="Remove Phone"]']) {
+      expect(wrapper.get(selector).attributes('disabled'), selector).toBeDefined()
+    }
+    answer(new Response(JSON.stringify({ recovery_codes: CODES }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    await flushPromises()
+    expect(wrapper.get('#prks-account-recovery-codes').findAll('li')).toHaveLength(10)
+    expect(wrapper.get('#prks-passkey-new-name').attributes('disabled')).toBeUndefined()
+  })
+
   it('shows no recovery codes that answer after Settings reopened', async () => {
     let answer: (response: Response) => void = () => undefined
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (String(url).endsWith('/api/account/recovery-codes') && init?.method === 'POST') {
         return new Promise<Response>((resolve) => { answer = resolve })
       }
-      return new Response(JSON.stringify({ passkeys: [KEY_A], recovery_codes_left: 10, step_up_seconds_left: 300 }),
+      return new Response(JSON.stringify({ passkeys: [KEY_A], recovery_codes_left: 10, recovery_codes_set: SET,
+        step_up_seconds_left: 300 }),
         { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
     const wrapper = await mountPanel()
@@ -185,7 +246,7 @@ describe('SettingsAccountPasskeys', () => {
     const created = { id: 'n', rawId: 'n', type: 'public-key' }
     window.prksCreatePasskey = vi.fn(async () => created)
     const fetchMock = server({
-      'GET /api/account/passkeys': list([KEY_A]),
+      'GET /api/account/passkeys': list([KEY_A], 10, 300),
       'POST /api/account/passkeys/options': ok({ passkey: { challenge: 'c' } }),
       'POST /api/account/passkeys': ok({ ...KEY_B, id: 'cccc', name: 'Security key' }),
       'PATCH /api/account/passkeys/aaaa': ok({ ...KEY_A, name: 'Desk' }),
@@ -206,10 +267,36 @@ describe('SettingsAccountPasskeys', () => {
     expect(sent(fetchMock)).not.toContain('POST /api/account/step-up/options')
   })
 
+  it('proves a passkey before the browser prompt and starts over when the step-up runs out during it', async () => {
+    const getPasskey = vi.fn(async () => ({ id: 'x', rawId: 'x', type: 'public-key' }))
+    window.prksGetPasskey = getPasskey
+    const createPasskey = vi.fn(async () => ({ id: 'n', rawId: 'n', type: 'public-key' }))
+    window.prksCreatePasskey = createPasskey
+    const fetchMock = server({
+      'GET /api/account/passkeys': list([KEY_A], 10, 30),
+      'POST /api/account/step-up/options': ok({ passkey: { challenge: 's' } }),
+      'POST /api/account/step-up': ok({ step_up_seconds_left: 300 }),
+      'POST /api/account/passkeys/options': ok({ passkey: { challenge: 'c' } }),
+      'POST /api/account/passkeys': [stepUpNeeded, ok({ ...KEY_B, id: 'cccc', name: 'Key' })],
+    })
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-passkey-add-form').trigger('submit')
+    await flushPromises()
+    expect(sent(fetchMock).filter((call) => call.startsWith('POST'))).toEqual([
+      'POST /api/account/step-up/options', 'POST /api/account/step-up',
+      'POST /api/account/passkeys/options', 'POST /api/account/passkeys',
+      'POST /api/account/step-up/options', 'POST /api/account/step-up',
+      'POST /api/account/passkeys/options', 'POST /api/account/passkeys',
+    ])
+    expect(getPasskey).toHaveBeenCalledTimes(2)
+    expect(createPasskey).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('Key was added.')
+  })
+
   it('says so when this authenticator already holds one of the account’s passkeys', async () => {
     window.prksCreatePasskey = vi.fn(async () => { throw new DOMException('excluded', 'InvalidStateError') })
     const fetchMock = server({
-      'GET /api/account/passkeys': list([KEY_A]),
+      'GET /api/account/passkeys': list([KEY_A], 10, 300),
       'POST /api/account/passkeys/options': ok({ passkey: { challenge: 'c' } }),
     })
     const wrapper = await mountPanel()

@@ -106,7 +106,7 @@ function serveFactors(answers: Array<Promise<Response> | Response>): void {
   const handler = vi.fn(async (url: string) => {
     if (String(url).endsWith('/api/account/step-up/options')) return json({ passkey: { challenge: 'c' } })
     if (String(url).endsWith('/api/account/step-up')) return json({ step_up_seconds_left: 300 })
-    return answers.shift() ?? json({ passkeys: [], recovery_codes_left: 10, step_up_seconds_left: 300 })
+    return answers.shift() ?? json({ passkeys: [], recovery_codes_left: 10, recovery_codes_set: null, step_up_seconds_left: 300 })
   })
   vi.stubGlobal('fetch', handler)
   vi.stubGlobal('prksRequest', handler)
@@ -123,7 +123,7 @@ function readyStream(): ReadableStreamDefaultReader<Uint8Array> {
 }
 
 it('Stop during the step-up at the click starts no backup', async () => {
-  serveFactors([json({ passkeys: [], recovery_codes_left: 10, step_up_seconds_left: 0 })])
+  serveFactors([json({ passkeys: [], recovery_codes_left: 10, recovery_codes_set: null, step_up_seconds_left: 0 })])
   const passkey = deferred<Record<string, unknown>>()
   window.prksGetPasskey = () => passkey.promise
   const start = vi.fn(async () => readyStream())
@@ -140,15 +140,51 @@ it('Stop during the step-up at the click starts no backup', async () => {
 
 it('Stop during the step-up before the link opens no download', async () => {
   const atLink = deferred<Response>()
-  serveFactors([json({ passkeys: [], recovery_codes_left: 10, step_up_seconds_left: 300 }), atLink.promise])
+  serveFactors([json({ passkeys: [], recovery_codes_left: 10, recovery_codes_set: null, step_up_seconds_left: 300 }), atLink.promise])
   window.prksStartBackupProgress = async () => readyStream()
   const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
   const wrapper = mountPanel(SettingsBackup)
   await wrapper.get('#prks-backup-download-btn').trigger('click')
   await flushPromises()
   await wrapper.get('#prks-backup-cancel-btn').trigger('click')
-  atLink.resolve(json({ passkeys: [], recovery_codes_left: 10, step_up_seconds_left: 300 }))
+  atLink.resolve(json({ passkeys: [], recovery_codes_left: 10, recovery_codes_set: null, step_up_seconds_left: 300 }))
   await flushPromises()
   expect(click).not.toHaveBeenCalled()
   expect(wrapper.get('#prks-backup-download-status').text()).toBe(t('settings.backup.phase.cancelled'))
+})
+
+it('Stop while the step-up time is read asks for no passkey', async () => {
+  const read = deferred<Response>()
+  serveFactors([read.promise])
+  const getPasskey = vi.fn(async () => ({ id: 'cred' }))
+  window.prksGetPasskey = getPasskey
+  const start = vi.fn(async () => readyStream())
+  window.prksStartBackupProgress = start
+  const wrapper = mountPanel(SettingsBackup)
+  await wrapper.get('#prks-backup-download-btn').trigger('click')
+  await flushPromises()
+  await wrapper.get('#prks-backup-cancel-btn').trigger('click')
+  read.resolve(json({ passkeys: [], recovery_codes_left: 10, recovery_codes_set: null, step_up_seconds_left: 0 }))
+  await flushPromises()
+  expect(getPasskey).not.toHaveBeenCalled()
+  expect(start).not.toHaveBeenCalled()
+  expect(wrapper.get('#prks-backup-download-status').text()).toBe(t('settings.backup.phase.cancelled'))
+  expect(wrapper.get('#prks-backup-download-btn').attributes('disabled')).toBeUndefined()
+})
+
+it('a passkey prompt cancelled before the link clears the progress and opens no download', async () => {
+  serveFactors([
+    json({ passkeys: [], recovery_codes_left: 10, recovery_codes_set: null, step_up_seconds_left: 300 }),
+    json({ passkeys: [], recovery_codes_left: 10, recovery_codes_set: null, step_up_seconds_left: 0 }),
+  ])
+  window.prksGetPasskey = async () => { throw new DOMException('cancelled', 'NotAllowedError') }
+  window.prksStartBackupProgress = async () => readyStream()
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+  const wrapper = mountPanel(SettingsBackup)
+  await wrapper.get('#prks-backup-download-btn').trigger('click')
+  await flushPromises()
+  expect(click).not.toHaveBeenCalled()
+  expect(wrapper.get('#prks-backup-progress').classes()).toContain('hidden')
+  expect(wrapper.get('#prks-backup-progress-label').text()).toBe('')
+  expect(wrapper.get('#prks-backup-download-status').text()).toBe(t('settings.stepUp.cancelled'))
 })

@@ -131,7 +131,13 @@ the same rules, and the answer tells how many are left. A recovery code is
 not a password: it works only after the right password. **Settings >
 Account > Recovery codes** makes ten new codes after a step-up
 (`POST /api/account/recovery-codes`). Every earlier code stops working in
-the same transaction, and the new codes are shown once.
+the same transaction, and the new codes are shown once. All codes of one
+set share an id (`recovery_codes_set` in `GET /api/account/passkeys`), and
+the request names the set it replaces. When the current set is another
+one, the server answers 409 `recovery_codes_changed` and changes nothing,
+so a repeated request never replaces the set it made. When the answer is
+lost after the request left, Settings says that the earlier codes may no
+longer work and that new codes give a set the holder can see.
 
 **Managing passkeys.** **Settings > Account > Passkeys** lists the
 account's passkeys (`GET /api/account/passkeys`) and adds, renames and
@@ -141,7 +147,11 @@ removes them:
   the creation options. They list the account's passkeys as
   `excludeCredentials`, so an authenticator that already holds one of them
   refuses to make another, and Settings says so. `POST /api/account/passkeys`
-  verifies the answer and stores the passkey. An account holds at most 20
+  verifies the answer and stores the passkey. Settings first makes sure that
+  at least two minutes of the step-up are left for the browser prompt. When
+  the step-up still runs out first, the last request answers
+  `step_up_required`; Settings asks for a passkey again and starts a new
+  registration, because the first challenge is spent. An account holds at most 20
   passkeys (409 `too_many_passkeys`).
 - **Rename.** `PATCH /api/account/passkeys/{id}` changes only the label
   and needs no step-up. A name has at most 100 characters and no control
@@ -158,8 +168,8 @@ answered twice, and a new request replaces the row. A change of passkeys or
 recovery codes locks the session row, then the account row, then the
 account's passkeys, and checks the step-up again under those locks.
 
-**Step-up.** Some actions need a passkey proved in the last five minutes
-(`STEP_UP_WINDOW`), in addition to the session:
+**Step-up.** Some actions need a fresh proof of a second factor in the
+last five minutes (`STEP_UP_WINDOW`), in addition to the session:
 
 | Action | Route |
 | --- | --- |
@@ -168,24 +178,41 @@ account's passkeys, and checks the step-up again under those locks.
 | Change members: add, change a role, remove, disable, enable, new code | every mutation under `/api/members` |
 | Add or remove a passkey, make new recovery codes | the routes above |
 
-The second sign-in step counts as a step-up, with a passkey or with a
-recovery code. Later, `POST /api/account/step-up/options` and
-`POST /api/account/step-up` prove a passkey again and set
-`prks.sessions.stepped_up_at`. A route that needs a step-up refuses an
-older session with 403 `step_up_required`. `authorize` checks it after the
-capability, so a member without the right gets `forbidden` first, and
-checks it again in the transaction that does the work, with the clock read
-after the lock waits. A restore checks it once more when its run starts,
-after it copied the archive, under the Library row lock. The refusal is an
-`access.refused` event. Settings then asks the browser for a passkey and
-sends the same request again, with the same request key. A backup download
+Two proofs set `prks.sessions.stepped_up_at`:
+
+- **A fresh sign-in.** The second sign-in step, with a passkey or with a
+  recovery code after the right password, counts for five minutes. This is
+  how a holder who lost every passkey adds a new one.
+- **A step-up in a running session.** `POST /api/account/step-up/options`
+  and `POST /api/account/step-up` prove a passkey with user verification.
+  A recovery code cannot step up a running session.
+
+A route that needs a step-up refuses an older proof with 403
+`step_up_required`. `authorize` checks it after the capability, so a member
+without the right gets `forbidden` first, and checks it again in the
+transaction that does the work, with the clock read after the lock waits.
+A restore checks it once more when its run starts, under the Library row
+lock. The restore moves the staged upload in one rename, so it starts at
+once; after a refusal the upload goes back, and the same token restores
+after a new step-up. Settings then asks the browser for a passkey and
+sends the same request again, with the same request key.
+
+Refusals and their events:
+
+| Where it is refused | Answer | Event |
+| --- | --- | --- |
+| Request admission | 403 `step_up_required` | `access.refused` |
+| The route's own transaction (`authorize` again, or a restore at its run start) | 403 `step_up_required` | `access.refused` |
+| A passkey or recovery-code change (`account_factors`) | 403 `step_up_required` | the change's own event, `refused` with `step_up_required` (`auth.passkey_add`, `auth.passkey_remove`, `auth.recovery_codes`) |
+ A backup download
 is a link that cannot be sent again, so Settings steps up before it asks
 for the archive unless at least four minutes of the step-up are left, and
 again before it opens the link when less than ten seconds are left. Stop
-during either step-up ends the backup. **Sign out a member's sessions** keeps the owner's
-password check and needs no step-up. A recovery code does not step up a
-running session: whoever lost every passkey signs out, signs in with a
-recovery code and adds a passkey within five minutes. A `loopback-owner`
+during either step-up, or while Settings reads how long the step-up has
+left, ends the backup before any passkey prompt. **Sign out a member's
+sessions** keeps the owner's password check and needs no step-up. Whoever
+lost every passkey signs out, signs in with a recovery code and adds a
+passkey within five minutes. A `loopback-owner`
 instance has no sessions, so no action asks for a step-up there.
 
 **A lost passkey.** A password reset keeps every passkey: a code for a

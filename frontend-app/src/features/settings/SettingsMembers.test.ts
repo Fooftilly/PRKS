@@ -189,6 +189,31 @@ describe('SettingsMembers', () => {
     expect(row(wrapper, 'bob').get('#prks-member-code').text()).toBe(CODE)
   })
 
+  it('sends a new setup code again with the same request key after the step-up', async () => {
+    let steppedUp = false
+    vi.stubGlobal('prksGetPasskey', vi.fn(async () => ({ id: 'cred' })))
+    const handler = serve((method, url) => {
+      if (method === 'POST' && url.endsWith('/api/account/step-up/options')) {
+        return { status: 200, body: { passkey: { challenge: 'abc' } } }
+      }
+      if (method === 'POST' && url.endsWith('/api/account/step-up')) {
+        steppedUp = true
+        return { status: 200, body: { step_up_seconds_left: 300 } }
+      }
+      if (method !== 'POST' || !url.endsWith('/setup-code')) return undefined
+      if (!steppedUp) return { status: 403, body: { error: 'step_up_required' } }
+      return { status: 200, body: { setup_code: CODE, expires_at: '2026-12-17T10:00:00+00:00' } }
+    }, [OWNER, EDITOR])
+    const wrapper = await mountPanel()
+    await row(wrapper, EDITOR.login).get('[data-prks-member-action="code"]').trigger('click')
+    await flushPromises()
+    const posts = calls(handler, 'POST').filter((call) => call.url.endsWith('/setup-code'))
+    expect(posts).toHaveLength(2)
+    const keys = posts.map((call) => (call.headers as Record<string, string>)['PRKS-Request-Key'])
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/)
+    expect(keys[1]).toBe(keys[0])
+  })
+
   it('changes nothing and says so when the passkey is not used', async () => {
     vi.stubGlobal('prksGetPasskey', vi.fn(async () => { throw new DOMException('stopped', 'NotAllowedError') }))
     vi.stubGlobal('prksPasskeyFailure', () => 'passkey_cancelled')

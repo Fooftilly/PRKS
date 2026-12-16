@@ -2304,9 +2304,11 @@ export interface MessageParams {
   'settings.passkeys.addedAt': { time: string | number }
   'settings.passkeys.adding': never
   'settings.passkeys.cancel': never
+  'settings.passkeys.codesChanged': never
   'settings.passkeys.codesConfirm': never
   'settings.passkeys.codesHeading': never
   'settings.passkeys.codesLeft': { count: number }
+  'settings.passkeys.codesLost': never
   'settings.passkeys.codesMade': never
   'settings.passkeys.codesSaved': never
   'settings.passkeys.codesShownOnce': never

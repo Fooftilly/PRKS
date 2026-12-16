@@ -163,7 +163,7 @@ function remove(key: AccountPasskey): void {
 
 function replaceCodes(): void {
   void act('codes', async (current) => {
-    const made = await newRecoveryCodes()
+    const made = await newRecoveryCodes(list.data.value?.recoveryCodesSet ?? null)
     if (current()) {
       codes.value = made
       confirmingCodes.value = false
@@ -201,15 +201,22 @@ function replaceCodes(): void {
                   :aria-describedby="describedBy"
                   class="prks-input"
                   maxlength="100"
+                  :disabled="busy !== null"
                   :aria-invalid="renameError ? 'true' : 'false'"
                 />
               </template>
             </PrksField>
             <div class="prks-form-actions">
-              <PrksButton type="submit" variant="primary" :busy="busy === `rename:${key.id}`" :busy-label="t('settings.passkeys.saving')">
+              <PrksButton
+                type="submit"
+                variant="primary"
+                :busy="busy === `rename:${key.id}`"
+                :busy-label="t('settings.passkeys.saving')"
+                :disabled="busy !== null"
+              >
                 {{ t('settings.passkeys.save') }}
               </PrksButton>
-              <PrksButton variant="ghost" @click="closeRename(key)">{{ t('settings.passkeys.cancel') }}</PrksButton>
+              <PrksButton variant="ghost" :disabled="busy !== null" @click="closeRename(key)">{{ t('settings.passkeys.cancel') }}</PrksButton>
             </div>
           </form>
           <template v-else>
@@ -225,11 +232,12 @@ function replaceCodes(): void {
                 variant="danger"
                 :busy="busy === `remove:${key.id}`"
                 :busy-label="t('settings.passkeys.removing')"
+                :disabled="busy !== null"
                 @click="remove(key)"
               >
                 {{ t('settings.passkeys.remove') }}
               </PrksButton>
-              <PrksButton variant="ghost" @click="closeRemove(key)">{{ t('settings.passkeys.cancel') }}</PrksButton>
+              <PrksButton variant="ghost" :disabled="busy !== null" @click="closeRemove(key)">{{ t('settings.passkeys.cancel') }}</PrksButton>
             </div>
             <div v-else class="prks-form-actions">
               <PrksButton
@@ -265,6 +273,7 @@ function replaceCodes(): void {
               :aria-describedby="describedBy"
               class="prks-input"
               maxlength="100"
+              :disabled="busy !== null"
             />
           </template>
         </PrksField>
@@ -292,10 +301,17 @@ function replaceCodes(): void {
     </template>
     <div v-else-if="confirmingCodes" class="prks-form-actions">
       <span>{{ t('settings.passkeys.codesConfirm') }}</span>
-      <PrksButton id="prks-recovery-codes-confirm" variant="danger" :busy="busy === 'codes'" :busy-label="t('settings.passkeys.making')" @click="replaceCodes">
+      <PrksButton
+        id="prks-recovery-codes-confirm"
+        variant="danger"
+        :busy="busy === 'codes'"
+        :busy-label="t('settings.passkeys.making')"
+        :disabled="busy !== null"
+        @click="replaceCodes"
+      >
         {{ t('settings.passkeys.makeCodes') }}
       </PrksButton>
-      <PrksButton variant="ghost" @click="closeCodes">{{ t('settings.passkeys.cancel') }}</PrksButton>
+      <PrksButton id="prks-recovery-codes-cancel" variant="ghost" :disabled="busy !== null" @click="closeCodes">{{ t('settings.passkeys.cancel') }}</PrksButton>
     </div>
     <div v-else class="prks-form-actions">
       <PrksButton id="prks-recovery-codes-new" variant="secondary" :disabled="busy !== null" @click="openCodes">
