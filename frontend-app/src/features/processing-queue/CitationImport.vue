@@ -58,7 +58,9 @@ const results = computed(() => {
   const entries = loaded.value?.preview.entries ?? []
   if (!query.value) return entries
   return entries.filter(entry => [
-    entry.fields.title, entry.key, entry.entry_type, byline(entry), entry.fields.doi, entry.fields.isbn,
+    entry.fields.title, entry.key, entry.entry_type, entry.fields.author_text,
+    entry.fields.year, entry.fields.published_date, entry.fields.journal, entry.fields.publisher,
+    entry.fields.doi, entry.fields.isbn,
   ].some(value => value?.replace(/\s+/g, ' ').toLowerCase().includes(query.value)))
 })
 const importable = computed(() => results.value.filter(entry => !blocked(entry)))
