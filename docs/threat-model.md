@@ -132,15 +132,15 @@ and the backup files.
 PRKS never deletes S2 on its own: research content stays until a member
 deletes it. The other data has a fixed end of use. For the identity rows,
 PRKS refuses a row past its end at each read, but no job deletes it yet:
-the row stays until the event in the last column (#1784).
+the row stays until the event in the last column (cleanup job: #1787).
 
 | Data | Class | Kept | Removed by |
 | --- | --- | --- | --- |
-| Sessions | S1, S3 | Usable until 1 h idle or 24 h after sign-in (`PRKS_SESSION_IDLE_MINUTES`, `PRKS_SESSION_MAX_HOURS`), or until revoked | Account deletion. An ended row stays until then (#1784) |
-| Session ceremonies (step-up, add passkey) | S1 | Usable 5 minutes; one per session. The row stays until removed | The answer, the session's next ceremony (replaces it), or the session row's deletion (#1784) |
+| Sessions | S1, S3 | Usable until 1 h idle or 24 h after sign-in (`PRKS_SESSION_IDLE_MINUTES`, `PRKS_SESSION_MAX_HOURS`), or until revoked | Account deletion. An ended row stays until then (#1787) |
+| Session ceremonies (step-up, add passkey) | S1 | Usable 5 minutes; one per session. The row stays until removed | The answer, the session's next ceremony (replaces it), or the session row's deletion (#1787) |
 | Waiting second sign-in steps | S1 | Usable 5 minutes | The second step, the account's next sign-in (expired rows), or account deletion |
 | Login device tokens | S1 | Usable 365 days | A successful sign-in that presents it (replaced by a new token), a password change or reset, or account deletion |
-| Sign-in limiter windows | S3 | Until the window ends | A correct sign-in for that key. An ended window stays until then (#1784) |
+| Sign-in limiter windows | S3 | A window counts attempts for one window length (default 15 minutes). The row has no end: the next attempt after a window ends reuses the row for a new window. No job deletes rows (#1787) | Address (`ip:`): never reset. Account (`acct:`, counted for sign-ins from a device without a login device token): a successful sign-in it gated, a password change or reset, `admin unlock-login`. Device (`dev:`): a successful sign-in it gated. Reauthentication (`reauth:`): a correct current password, a password change or reset. Account deletion leaves the row |
 | Setup and reset codes | S1 (digest) | Valid 72 h; the row stays until spent, replaced, or the account is deleted | The command that spends or replaces it |
 | Recovery codes, passkeys | S1, S3 | Until used, replaced or removed | The account owner |
 | Request outcomes (replay ledger) | S2, S3, S4 | While the Library exists. A replayed answer can hold research text (a new Passage's quote, prefix and suffix), and that copy outlives the deleted source. A restore replaces the ledger with the one in the backup | Library deletion (#66 decides a shorter end) |
@@ -150,7 +150,8 @@ the row stays until the event in the last column (#1784).
 | Backup archives made in Settings | S2 | Published: downloads are refused 24 hours after creation. Failed or unknown: removed | The worker's next maintenance pass after that time (at most once a minute, after the job it runs ends) |
 | Security event log | S3, S4 | `PRKS_SECURITY_LOG_RETENTION_DAYS` (default 90) within `PRKS_SECURITY_LOG_MAX_BYTES` | The writer at each write (`docs/security-events.md`) |
 | Error log | S4 | The current file plus `PRKS_LOG_RETENTION_DAYS` (default 7) rotated copies. This is a count of files, not an age: a copy can hold older lines when errors are rare | The rollover at the first write after midnight UTC deletes copies past the count |
-| Process log, forwarded events | S4 | The operator's policy | The operator's supervisor or collector |
+| Process log (stderr) | S4 | The operator's policy | The operator's supervisor |
+| Forwarded security events | S3, S4 (actor and target ids) | At least `PRKS_SECURITY_LOG_RETENTION_DAYS`, by the operator's log server | The operator's log server (`docs/security-events.md` "Forwarding") |
 | Browser stores | S1 to S3 | #1784 | #1784 |
 
 ## 5. Inventories

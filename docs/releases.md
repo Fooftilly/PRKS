@@ -40,6 +40,9 @@ The image, both archives and the SBOM each have a build provenance attestation.
 
 5. Set up the owner with `prks_app.py admin bootstrap`, as for a source build.
 
+To forward security events, also pin `admin-events` to the same digest in
+`compose.log-forwarding.yml` and give that file last (`docs/security-events.md`, "Forwarding").
+
 ## Upgrade
 
 An upgrade migrates the database. Pinning the previous digest again is not a rollback: the old release cannot read the migrated database.

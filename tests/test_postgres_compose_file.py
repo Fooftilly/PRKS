@@ -5,8 +5,10 @@ The running stack is exercised by ``scripts/ci/test_postgres_compose.sh``
 careless edit could drop without that workflow running.
 """
 
+import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -222,6 +224,55 @@ class LogForwardingBlockTests(unittest.TestCase):
         for name in ("migrate", "web", "worker"):
             with self.subTest(service=name):
                 self.assertIn(f"  {name}:\n    logging: *forward-logs\n", self.block)
+
+    def test_the_absence_check_fails_on_a_match_and_on_a_search_error(self) -> None:
+        script = _read("scripts/ci/test_postgres_compose.sh")
+        found = [re.search(r"^%s\(\) \{\n.*?^\}\n" % name, script, re.S | re.M) for name in ("fail", "lacks")]
+        self.assertNotIn(None, found)
+        functions = "\n".join(match.group(0) for match in found if match)
+        with tempfile.TemporaryDirectory() as work:
+            log = os.path.join(work, "forwarded.log")
+            with open(log, "w", encoding="utf-8") as handle:
+                handle.write("prks-web: -x9Q-code -- in a line\n")
+            cases = (("-x9Q-code", log, 1, "secret seen"), ("absent-value", log, 0, ""),
+                     ("--", log, 1, "secret seen"), ("absent-value", os.path.join(work, "missing.log"), 1,
+                                                     "cannot search"))
+            for value, path, status, message in cases:
+                with self.subTest(value=value, path=path):
+                    done = subprocess.run(["bash", "-c", functions + '\nlacks "$1" "$2" "secret seen"', "bash",
+                                           value, path], capture_output=True, text=True, check=False)
+                    self.assertEqual(done.returncode, status, done.stderr)
+                    self.assertIn(message, done.stderr)
+
+    def test_a_release_installation_pins_and_pulls_every_prks_service(self) -> None:
+        digest = "ghcr.io/fooftilly/prks@sha256:" + "a" * 64
+        docs = _read("docs/security-events.md")
+        self.assertIn("pull migrate web worker admin-events", docs)
+        self.assertIn("-f docker-compose.yml -f compose.release.yml -f compose.log-forwarding.yml", docs)
+        release = re.search(r"^   ```yaml\n(.*?)^   ```$", _read("docs/releases.md"), re.S | re.M)
+        assert release is not None
+        pin = re.sub(r"^   ", "", release.group(1), flags=re.M).replace("ghcr.io/fooftilly/prks@sha256:<digest from "
+                                                                         "image-digest.txt>", digest)
+        if shutil.which("docker") is None:
+            self.skipTest("docker compose is not installed")
+        with tempfile.TemporaryDirectory() as work:
+            files = {"compose.release.yml": pin, "compose.log-forwarding.yml": self.block.replace(
+                "image: prks:latest", f"image: {digest}")}
+            for name, text in files.items():
+                with open(os.path.join(work, name), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            done = subprocess.run(
+                ["docker", "compose", "-f", os.path.join(_PROJECT_DIR, "docker-compose.yml"),
+                 "-f", os.path.join(work, "compose.release.yml"), "-f", os.path.join(work, "compose.log-forwarding.yml"),
+                 "config", "--format", "json"],
+                env={**os.environ, "PRKS_LOG_FORWARD_ADDRESS": "logs.example:6514",
+                     "PRKS_LOG_FORWARD_CA_FILE": os.path.join(work, "ca.pem")},
+                capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        images = {name: service.get("image") for name, service in json.loads(done.stdout)["services"].items()}
+        self.assertEqual({name for name, image in images.items() if image == digest},
+                         {"migrate", "web", "worker", "admin-events"})
+        self.assertNotIn("prks:latest", images.values())
 
     def test_the_acceptance_run_extracts_it(self) -> None:
         script = _read("scripts/ci/test_postgres_compose.sh")

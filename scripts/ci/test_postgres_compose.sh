@@ -82,6 +82,17 @@ fail() {
   exit 1
 }
 
+lacks() {
+  # lacks VALUE FILE WHAT: fail with WHAT when FILE holds VALUE, and also when FILE cannot be searched.
+  local found=0
+  grep -qF -e "$1" -- "$2" || found=$?
+  case $found in
+    0) fail "$3" ;;
+    1) ;;
+    *) fail "cannot search $2 (grep exit $found)" ;;
+  esac
+}
+
 pass() {
   echo "ok: $*"
 }
@@ -610,7 +621,7 @@ unset issued
 [[ -n "$code" ]] || fail "admin reset-password printed no one-time code"
 admin_forwarded() { grep -q 'prks-.*"event":"account.setup_code","outcome":"success","process":"admin","reason":"operator"' "$temp/forwarded.log" 2>/dev/null; }
 wait_for 30 "the admin event to reach the log server" admin_forwarded
-! grep -qF "$code" "$temp/forwarded.log" || fail "the log server received a one-time code"
+lacks "$code" "$temp/forwarded.log" "the log server received a one-time code"
 unset code
 docker compose "${compose_forward[@]}" rm --stop --force admin-events >/dev/null \
   || fail "admin-events does not stop"

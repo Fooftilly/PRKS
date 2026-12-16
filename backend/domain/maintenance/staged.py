@@ -59,12 +59,18 @@ def staged_path(root: str, token: str, user_id: str) -> str:
     return os.path.join(staged_dir(root), _staged_name(token, user_id))
 
 
+def _regular_stat(path: str) -> Optional[os.stat_result]:
+    """``os.stat`` of ``path`` when it is a regular file; None when it is missing. Other stat errors raise."""
+    try:
+        found = os.stat(path)
+    except FileNotFoundError:
+        return None
+    return found if stat.S_ISREG(found.st_mode) else None
+
+
 def regular_file(path: str) -> bool:
     """Whether ``path`` is a regular file; False when it is missing. Other stat errors raise."""
-    try:
-        return stat.S_ISREG(os.stat(path).st_mode)
-    except FileNotFoundError:
-        return False
+    return _regular_stat(path) is not None
 
 
 def find_staged(root: str, token: str, user_id: str) -> Optional[str]:
@@ -80,7 +86,11 @@ def find_staged(root: str, token: str, user_id: str) -> Optional[str]:
     for name in os.listdir(directory):
         if name == expected:
             path = os.path.join(directory, name)
-            return path if regular_file(path) else None
+            found = _regular_stat(path)
+            # The sweep may delete an upload past its hour at any moment: it is gone already.
+            if found is None or found.st_mtime < time.time() - STAGED_TTL_SECONDS:
+                return None
+            return path
     return None
 
 
@@ -108,6 +118,9 @@ def prune_staged(root: str, *, now: Optional[float] = None) -> int:
         except (FileNotFoundError, LockBusy, LockUnavailable):
             continue
         try:
+            # A reception may have published and dated the file since the first look.
+            if lock.fstat().st_mtime >= cutoff:
+                continue
             os.unlink(path)
             removed += 1
         except FileNotFoundError:

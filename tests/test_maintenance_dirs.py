@@ -143,6 +143,42 @@ class MaintenanceDirectoryTests(unittest.TestCase):
             with self.subTest(token=token, user=user):
                 self.assertIsNone(staged.find_staged(self.root, token, user))
 
+    def test_a_sweep_rechecks_the_age_under_the_lock(self):
+        path = staged.staged_path(self.root, "c" * 32, "U-1")
+        with open(path, "wb") as handle:
+            handle.write(b"x")
+        os.utime(path, (0, 0))
+        acquire = ExclusiveFileLock.acquire
+
+        def published_meanwhile(target, **kwargs):
+            # The reception publishes and dates the file between the sweep's first look and its lock.
+            os.utime(target)
+            return acquire(target, **kwargs)
+
+        with mock.patch.object(staged.ExclusiveFileLock, "acquire", side_effect=published_meanwhile):
+            self.assertEqual(staged.prune_staged(self.root), 0)
+        self.assertEqual(staged.find_staged(self.root, "c" * 32, "U-1"), path)
+
+    def test_an_upload_past_its_hour_is_unknown_even_while_the_sweep_holds_it(self):
+        from types import SimpleNamespace
+
+        from backend.api import maintenance
+
+        path = staged.staged_path(self.root, "d" * 32, "U-1")
+        with open(path, "wb") as handle:
+            handle.write(b"x")
+        aged = time.time() - staged.STAGED_TTL_SECONDS - 5
+        os.utime(path, (aged, aged))
+        self.assertIsNone(staged.find_staged(self.root, "d" * 32, "U-1"))
+        ctx = SimpleNamespace(user_id="U-1", library_id="LIB-1")
+        with ExclusiveFileLock.acquire(path, create=False), \
+                mock.patch.object(jobs, "authorize_admin"), \
+                mock.patch.object(maintenance, "_record") as record:
+            status, body, _ = maintenance.restore_staged(SimpleNamespace(database=None), ctx, self.root,
+                                                         {"token": "d" * 32, "confirm": maintenance.CONFIRM})
+        self.assertEqual((status, body["reason"]), (400, "unknown_token"))
+        self.assertEqual([call.args[3] for call in record.call_args_list], ["unknown_token"])
+
     def test_no_maintenance_module_extracts_an_archive_wholesale(self):
         """Restore reads each member through the archive's checks, never ``extractall``."""
         directory = os.path.join(_PROJECT_DIR, "backend", "domain", "maintenance")

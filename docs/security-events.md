@@ -233,6 +233,18 @@ PRKS_LOG_FORWARD_CA_FILE=/etc/prks/log-ca.pem \
 docker compose -f docker-compose.yml -f compose.log-forwarding.yml up -d
 ```
 
+A release installation (`docs/releases.md`) has no local `prks:latest`
+image. In `compose.log-forwarding.yml`, replace `image: prks:latest` of
+`admin-events` with the digest that `compose.release.yml` pins. Give the
+release file before the forwarding file, and pull `admin-events` too:
+
+```sh
+export PRKS_LOG_FORWARD_ADDRESS=logs.example.org:6514 PRKS_LOG_FORWARD_CA_FILE=/etc/prks/log-ca.pem
+files=(-f docker-compose.yml -f compose.release.yml -f compose.log-forwarding.yml)
+docker compose "${files[@]}" pull migrate web worker admin-events
+docker compose "${files[@]}" up --detach --no-build
+```
+
 <!-- compose-log-forwarding: scripts/ci/test_postgres_compose.sh runs this block -->
 ```yaml
 x-forward-logs: &forward-logs
