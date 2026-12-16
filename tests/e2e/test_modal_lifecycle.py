@@ -318,6 +318,29 @@ class ModalLifecycleTests(unittest.TestCase):
                 presses,
             )
 
+    def test_link_person_from_a_person_shows_the_focused_file_field_in_a_short_window(self):
+        server = AppServer(seed_fn=seed_person_profile_draft_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin)
+        self.addCleanup(context.close)
+        self.addCleanup(collector.assert_clean)
+        page.wait_for_selector("#sidebar")
+        for width, height in ((640, 256), (740, 240)):
+            with self.subTest(viewport=(width, height)):
+                page.set_viewport_size({"width": width, "height": height})
+                page.evaluate("id => { window.openModal('role-modal', { personId: id }); }", server.ids["person_a"])
+                _wait_baseline(page, "role-modal")
+                self.assertEqual(page.evaluate("document.activeElement.id"), "role-work-search")
+                hit = page.evaluate("""() => {
+                    const r = document.activeElement.getBoundingClientRect();
+                    const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+                    return el && el.id;
+                }""")
+                self.assertEqual(hit, "role-work-search")
+                page.evaluate("() => { window.closeModals(); }")
+                page.locator("#role-modal").wait_for(state="hidden")
+
     def test_link_person_starts_in_file_and_keeps_credit_with_the_selected_person(self):
         server = AppServer(seed_fn=seed_person_profile_draft_library)
         self.addCleanup(server.stop_later)
