@@ -18,6 +18,7 @@ from typing import Any, Optional
 from backend.api_contract.operation import Header, Operation, Param, Reply, body, plain
 from backend.runtime import security_events
 from backend.runtime.security_events import Event, Outcome
+from backend.web.dispatch import decode_json
 from backend.web.http import Request, Response, error_response
 from backend.web.routing import Body, route
 from backend.web.routing import Outcome as RouteOutcome
@@ -118,7 +119,7 @@ def csp_report(req: Request) -> Response:
             if not chunk:
                 break
             data.extend(chunk)
-        found = directives(json.loads(bytes(data)), media_type)
+        found = directives(decode_json(bytes(data)), media_type)
     except UploadTimedOut:
         return error_response(408, "Request Timeout")
     except (ValueError, OSError):
