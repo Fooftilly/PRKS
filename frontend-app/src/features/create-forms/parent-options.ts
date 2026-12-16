@@ -9,6 +9,24 @@ export interface ParentOption<T> {
   path: string
 }
 
+export function ancestorPath<T extends HierarchyRow>(
+  item: T,
+  byId: ReadonlyMap<string | undefined, T>,
+  nameOf: (row: T) => string,
+): string {
+  const seen = new Set([item.id])
+  const parents: string[] = []
+  let id = item.parent_id
+  while (id && !seen.has(id)) {
+    const parent = byId.get(id)
+    if (!parent) break
+    seen.add(id)
+    parents.push(nameOf(parent))
+    id = parent.parent_id
+  }
+  return parents.reverse().join(' → ')
+}
+
 /** Keep catalogue order within each tier and apply the display limit after ranking. */
 export function parentOptions<T extends HierarchyRow>(
   rows: readonly T[],
@@ -22,17 +40,7 @@ export function parentOptions<T extends HierarchyRow>(
   for (const item of rows) {
     const name = nameOf(item)
     const key = name.trim().toLowerCase()
-    const seen = new Set([item.id])
-    const parents: string[] = []
-    let id = item.parent_id
-    while (id && !seen.has(id)) {
-      const parent = byId.get(id)
-      if (!parent) break
-      seen.add(id)
-      parents.push(nameOf(parent))
-      id = parent.parent_id
-    }
-    const path = parents.reverse().join(' → ')
+    const path = ancestorPath(item, byId, nameOf)
     const option = { item, name, path }
     if (!needle || key === needle) tiers[0].push(option)
     else if (key.startsWith(needle)) tiers[1].push(option)

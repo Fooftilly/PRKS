@@ -9308,6 +9308,24 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 #work-modal.modal--create-file .modal-body--scroll button:focus {
     scroll-margin-bottom: var(--space-lg);
 }
+#work-modal #work-folder-search {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    font-size: max(1rem, 16px);
+}
+#work-folder-path {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+#folder-results .result-item[aria-current="true"] {
+    justify-content: space-between;
+    gap: var(--space-sm);
+}
+#folder-results .result-item[aria-current="true"] > :last-child {
+    color: var(--accent-text);
+    flex: none;
+}
 #work-modal.modal--create-file .form-pane {
     overflow: visible;
     max-height: none;
