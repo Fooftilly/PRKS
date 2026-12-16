@@ -13113,7 +13113,7 @@ a.prks-project-link__title:focus-visible {
 
 .research-graph__toolbar .prks-btn[aria-expanded="true"] {
     background: var(--surface-selected);
-    border-color: var(--accent);
+    border-color: var(--border-strong);
 }
 
 .research-graph__toolbar .prks-filter-toggle {

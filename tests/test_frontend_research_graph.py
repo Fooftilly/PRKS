@@ -194,7 +194,7 @@ class FrontendResearchGraphTests(unittest.TestCase):
         self.assertIn("graph-dim", graph)
         self.assertIn("nodeDimensionsIncludeLabels: true", graph)
         vue = _read(_GRAPH_VUE)
-        self.assertIn('compact-label="Fit" data-prks-role="graph-fit"', vue)
+        self.assertIn('data-prks-role="graph-fit"', vue)
         self.assertIn("function legendIcon", vue)
         self.assertIn("legendIcon('network'", vue)
         self.assertIn("prksLucideSvgDataUri", graph)
@@ -219,8 +219,12 @@ class FrontendResearchGraphTests(unittest.TestCase):
         vue = _read(_GRAPH_VUE)
         # Permanent primary toolbar lives in the Vue shell: Find, Fit, Reset, Filters, Legend.
         self.assertIn('data-prks-role="graph-find"', vue)
-        self.assertIn('compact-label="Fit" data-prks-role="graph-fit"', vue)
-        self.assertIn('compact-label="Reset layout" data-prks-role="graph-reset"', vue)
+        self.assertIn('data-prks-role="graph-fit"', vue)
+        self.assertIn('data-prks-role="graph-reset">Reset layout</PrksButton>', vue)
+        # Only a narrow toolbar hides tool names; Reset layout discards the
+        # arrangement, so its text never hides.
+        self.assertIn("@container graph-toolbar (max-width: 36rem)", vue)
+        self.assertNotIn("compact-label", vue)
         self.assertIn('data-prks-role="graph-filters-toggle"', vue)
         self.assertIn('data-prks-role="graph-legend-toggle"', vue)
         self.assertIn(">Filters</span>", vue)
