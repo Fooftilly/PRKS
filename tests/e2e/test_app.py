@@ -1323,6 +1323,49 @@ class DirtyNavigationGuardTests(_BrowserE2E):
         )
 
 
+class FolderPanelFilingTests(_BrowserE2E):
+    @staticmethod
+    def _seed_filing(root):
+        from backend.domain.organization import folder_commands
+        from tests.e2e import fixtures
+
+        ids = seed_library(root)
+        db = fixtures.open_library(fixtures.StorageConfig.for_testing(root))
+        ctx = fixtures.current_context()
+
+        def folder(title, parent=None):
+            return folder_commands.create(db.database, ctx, title, "", parent)
+
+        field = folder("Field studies")
+        folder("Annual marsh survey", field)
+        ids["destination"] = folder("Marsh", field)
+        folder("Water quality", ids["destination"])
+        ids["source"] = folder("Estuary", field)
+        folder("Marsh plots", ids["source"])
+        folder_commands.file_work(db.database, ctx, ids["source"], ids["work_a"])
+        return ids
+
+    def test_move_folder_picks_an_exact_destination_without_moving_on_enter(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.locator("#prks-folder-parent-edit-btn").click()
+        search = page.locator("#prks-folder-parent-search")
+        search.wait_for()
+        self.assertEqual(search.input_value(), "")
+        search.fill("marsh")
+        results = page.locator("#prks-folder-parent-results .folder-choice")
+        results.first.locator("strong", has_text=re.compile("^Marsh$")).wait_for()
+        self.assertEqual(results.first.locator(".meta-row").inner_text(), "Field studies")
+        self.assertEqual(results.filter(has_text="Marsh plots").count(), 0)
+        search.press("Enter")
+        self.assertEqual(page.locator("#prks-folder-parent-id").input_value(), server.ids["destination"])
+        self.assertTrue(page.locator("#prks-folder-parent-save-btn").is_enabled())
+        page.locator("#prks-folder-parent-edit-wrap .folder-picker__clear").click()
+        self.assertEqual(page.locator("#prks-folder-parent-id").input_value(), "")
+        self.assertTrue(page.locator("#prks-folder-parent-save-btn").is_disabled())
+        self.assertTrue(search.evaluate("el => el === document.activeElement"))
+
+
 class WorkDetailsPolishTests(_BrowserE2E):
     @staticmethod
     def _seed_similar_tags(root):

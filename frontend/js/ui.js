@@ -5578,16 +5578,18 @@ function renderFolderDetailsPanel(folder) {
             <p class="meta-row">${parentLine}</p>
             ${childrenLine}
             <div id="prks-folder-parent-edit-wrap" class="${parentEditing ? '' : 'hidden'}">
-                <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
+                <div class="tag-add-shell combobox-container folder-picker tag-add-shell--flush prks-inline-combobox-shell">
                     <div class="tag-add-shell__field">
                         ${typeof prksTagSearchIconHtml === 'function' ? prksTagSearchIconHtml() : '<span class="tag-add-shell__icon"></span>'}
                         <input type="text" id="prks-folder-parent-search" class="tag-add-shell__input" placeholder="${escapeHtml(prksI18n.t('folders.panel.searchDestination'))}" autocomplete="off" aria-label="${escapeHtml(prksI18n.t('folders.panel.searchDestinationLabel'))}">
+                        <button type="button" class="tag-add-shell__clear folder-picker__clear" aria-label="${escapeHtml(prksI18n.t('common.clearSearch'))}">&times;</button>
                     </div>
                     <input type="hidden" id="prks-folder-parent-id" value="">
                     <div id="prks-folder-parent-results" class="combobox-results combobox-results--tag-panel hidden"></div>
                 </div>
+                <div id="prks-folder-parent-search-selection" class="meta-row folder-picker__selection"></div>
                 <div class="prks-work-folder-controls">
-                    <button type="button" class="prks-btn prks-btn--primary" id="prks-folder-parent-save-btn">${escapeHtml(prksI18n.t('folders.panel.moveHere'))}</button>
+                    <button type="button" class="prks-btn prks-btn--primary" id="prks-folder-parent-save-btn" disabled>${escapeHtml(prksI18n.t('folders.panel.moveHere'))}</button>
                     ${
                         folder.parent
                             ? `<button type="button" class="prks-btn prks-btn--secondary" id="prks-folder-parent-top-btn">${escapeHtml(prksI18n.t('folders.panel.makeTopLevel'))}</button>`
@@ -6191,64 +6193,15 @@ async function mountFolderHierarchyControls(folder) {
             : new Set();
     descendants.add(fid);
 
-    if (folder.parent) {
-        hidden.value = String(folder.parent.id || '');
-        const p = folderRows.find((x) => String(x.id) === String(folder.parent.id));
-        const label =
-            p && typeof window.prksFolderRowLabel === 'function'
-                ? window.prksFolderRowLabel(p, folderRows)
-                : String(folder.parent.title || folder.parent.id);
-        input.value = label;
-    } else {
-        hidden.value = '';
-        input.value = '';
-    }
-
-    function rowLabel(row) {
-        if (typeof window.prksFolderRowLabel === 'function') {
-            return window.prksFolderRowLabel(row, folderRows);
-        }
-        return String(row && row.title ? row.title : 'Folder');
-    }
-
-    function renderDropdown() {
-        const q = String(input.value || '').trim().toLowerCase();
-        const filtered = folderRows
-            .filter((row) => !descendants.has(row.id))
-            .filter((row) => {
-                const label = rowLabel(row).toLowerCase();
-                return !q || label.includes(q) || String(row.title || '').toLowerCase().includes(q);
-            })
-            .slice(0, 80);
-        results.innerHTML = '';
-        if (filtered.length === 0) {
-            results.innerHTML = `<div class="result-item no-results">${escapeHtml(prksI18n.t('folders.panel.noMatchingFolders'))}</div>`;
-        } else {
-            filtered.forEach((row) => {
-                const div = document.createElement('div');
-                div.className = 'result-item';
-                div.textContent = rowLabel(row);
-                div.onmousedown = (ev) => {
-                    ev.preventDefault();
-                    hidden.value = String(row.id || '');
-                    input.value = div.textContent || '';
-                    prksHideInlineComboboxResults(results);
-                };
-                results.appendChild(div);
-            });
-        }
-        prksShowInlineComboboxResults(input, results);
-    }
-
-    input.onfocus = () => renderDropdown();
-    input.oninput = () => {
-        hidden.value = '';
-        renderDropdown();
-    };
-    input.onblur = () =>
-        setTimeout(() => {
-            prksHideInlineComboboxResults(results);
-        }, 200);
+    if (!input.isConnected) return;
+    if (folder.parent) descendants.add(folder.parent.id);
+    prksBindFolderDestination(input, hidden, results, prksFolderChoices(folderRows, descendants), {
+        limit: 80,
+        changed() {
+            saveBtn.disabled = !hidden.value;
+            if (status) status.textContent = '';
+        },
+    });
 
     saveBtn.onclick = async () => {
         const pid = String(hidden.value || '').trim();
