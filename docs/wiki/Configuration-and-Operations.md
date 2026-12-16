@@ -114,6 +114,96 @@ Set the same parameters in both URLs, the owner's for `migrate` and the runtime 
 | `PRKS_PUBLIC_ORIGIN`, `PRKS_TRUSTED_PROXIES`, `PRKS_TRUSTED_HOSTS`, `PRKS_HTTP_THREADS` | empty | Passed to `web` (above). |
 | `PRKS_TLS_CERT_FILE`, `PRKS_TLS_KEY_FILE` | empty | Passed to `web` (above): paths inside the container. Mount the files with an override file ([HTTPS](https://github.com/Fooftilly/PRKS/blob/master/docs/https.md)); the `web` health check then probes over `https`. |
 
+### Secrets
+
+PRKS reads every backend secret from a file whose path a setting names. It never reads a secret from the network, and it needs no secrets manager. A file can come from Compose secrets, from systemd credentials, or from an external secrets manager that writes the file. This is exception E17 (ASVS 13.3.1, `docs/asvs-verification.md` §4.1).
+
+| Secret | Setting | Read by | Made by |
+| ------ | ------- | ------- | ------- |
+| Runtime database URL (password of `prks`) | `PRKS_DATABASE_URL_FILE` | `serve`, `worker`, `admin` | `scripts/rotate-db-password prks`, or you |
+| Schema owner database URL (password of `prks_owner`) | `PRKS_DATABASE_URL_FILE` of `migrate` | `migrate` | `scripts/rotate-db-password prks_owner`, or you |
+| Role passwords and the `postgres` password (Compose) | `PRKS_DB_*_PASSWORD_FILE` | `db` only | `scripts/rotate-db-password`, or you |
+| TLS private key | `PRKS_TLS_KEY_FILE` | `serve` | You, with each certificate |
+| Bootstrap token you choose | `PRKS_BOOTSTRAP_TOKEN_FILE` | `admin bootstrap` | You, once |
+
+`PRKS_DATABASE_URL` also accepts the URL as a value. Use the file: a value in the environment shows in `docker inspect`, in `/proc/<pid>/environ` to the same user, and in every child of a shell that exports it.
+
+How to handle each secret:
+
+- **Create.** Use a random generator, never a chosen word: `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`. `scripts/rotate-db-password` makes its own passwords. Never reuse a secret for two roles or two instances.
+- **Store.** One regular file per secret, mode `0600`, owned by the user that reads it. Use `0400` only for a file that nothing rewrites in place: `scripts/rotate-db-password` opens the password and URL files for writing and refuses a file it cannot write. Keep it outside the data root and outside the PRKS checkout. The `secrets/` directory and `.env` are in `.gitignore` and `.dockerignore`, so Git and a Docker build context leave them out. Never put a password or a URL in `.env`, a command argument, a shell profile or a backup of the data root. PRKS refuses a bootstrap token file that a group or other users can read.
+- **Distribute.** Give each secret only to the service that uses it. Compose does this with `secrets:` (row 13.3.2). On a host with systemd, use credentials (below): each service gets its own copy that no other user can read.
+- **Rotate.** On the schedule in [Rotating secrets](#rotating-secrets).
+- **Revoke.** A database password stops working when the rotation commits: rotate at once after a leak. For a leaked TLS key, ask your CA to revoke the certificate, then replace the key and the certificate. A bootstrap token works once. To end sessions, run `admin end-sessions --all --root <data root>` (Compose: [Rotating secrets](#rotating-secrets), row Sessions).
+- **Destroy.** `scripts/rotate-db-password` writes the new file over the old one and deletes its staged files. Delete any other copy yourself: an old file, a copy in a backup, a line in shell history. Overwriting a file does not erase it from an SSD or a copy-on-write file system, so keep secrets on an encrypted disk.
+
+PRKS never writes a secret to a log, to an error message, to Settings or to a backup. `tests/test_secret_exposure.py` checks the start errors, the Settings deployment view, Git and the image build. `tests/pg/test_systemd_credentials.py` checks the credential files.
+
+#### Secrets managers
+
+PRKS reads a secret file once, at start. After the file changes, restart the service. A manager that writes the file works without a PRKS change. PRKS has no code for any manager and depends on none.
+
+**systemd credentials** (tested in CI): systemd gives the service a private copy of the file in `$CREDENTIALS_DIRECTORY`, readable only by the service user. `LoadCredentialEncrypted=` keeps the file encrypted on disk with the host key or a TPM:
+
+```bash
+sudo systemd-creds encrypt --name=prks-database-url /root/prks-database-url /etc/prks/database-url.cred \
+  && sudo shred -u /root/prks-database-url
+```
+
+```ini
+[Service]
+User=prks
+LoadCredentialEncrypted=prks-database-url:/etc/prks/database-url.cred
+LoadCredential=prks-tls-key:/etc/prks/tls/key.pem
+Environment=PRKS_DATABASE_URL_FILE=%d/prks-database-url
+Environment=PRKS_TLS_CERT_FILE=/etc/prks/tls/cert.pem
+Environment=PRKS_TLS_KEY_FILE=%d/prks-tls-key
+ExecStart=/opt/prks/venv/bin/python /opt/prks/prks_app.py serve
+```
+
+`%d` is the credentials directory. The certificate is not secret, so it stays a plain file; PRKS needs both TLS settings or neither. Give `migrate` its own unit with the schema owner's URL, so `serve` never holds it. The test runs `migrate` with a plain and an encrypted credential, and checks that the service user can read the file, that no other user or group can (from the mode bits and the access ACL; systemd grants the service user access through an ACL where the file system supports one), and that no one has write permission, that neither the password nor the URL is in the process environment, and that a missing credential stops the start.
+
+**Vault Agent or OpenBao Agent**: let the agent write the file. On a direct installation it also restarts PRKS when the file changes:
+
+```hcl
+template {
+  contents    = "{{ with secret \"kv/data/prks\" }}{{ .Data.data.database_url }}{{ end }}"
+  destination = "/run/prks/database-url"
+  perms       = "0600"
+  backup      = false
+  # Direct installation only: Compose has no prks unit, and a failed command fails the render.
+  command     = "systemctl restart prks"
+}
+```
+
+Choose the destination by deployment:
+
+- Direct installation: `/run/prks/database-url` on a memory file system, owned by the PRKS user, with `PRKS_DATABASE_URL_FILE=/run/prks/database-url`.
+- Compose: the URL file that `PRKS_DB_URL_FILE` names, on persistent, encrypted, owner-only storage, for example `/var/lib/prks/secrets/database-url`. `scripts/rotate-db-password` stages `<file>.new` beside it, and `--finish` needs that stage after a reboot. A memory file system loses it. Leave out `command`. `web` and `worker` read the URL; a container keeps the file it mounted, so after the agent renders a change outside the rotation below, recreate both: `docker compose up -d --force-recreate --no-deps web worker`.
+
+`backup = false` stops the agent from keeping the old file beside the new one. Revoke a secret in the manager and rotate it in PostgreSQL: the manager alone does not change the role password.
+
+When a manager writes the URL file, keep one writer at a time. To rotate a database password:
+
+1. Stop the agent, so it does not render the old URL during the rotation.
+2. Change the password and the URL file:
+   - Compose with the `db` service: run `scripts/rotate-db-password prks`. It changes the password in PostgreSQL, writes the URL file and recreates `web` and `worker`.
+   - A server you manage yourself (a direct installation, or Compose with an outside database): the script does not apply. Make a new password (see Create above). Connect to the server as an administrator with `psql`. Run `SET password_encryption = 'scram-sha-256';` first: `\password` makes its verifier with the session's setting, and an MD5 verifier fails a SCRAM-only rule. Then run `\password prks`: `psql` sends only the verifier, so the password reaches no server log. Check the result with `SELECT left(rolpassword, 14) FROM pg_authid WHERE rolname = 'prks';`, which MUST show `SCRAM-SHA-256$`. Then set a new expiry, for example `ALTER ROLE prks VALID UNTIL '2027-12-31'` (see [Password expiry](#password-expiry)). Write the new URL into the URL file (mode `0600`), then restart `serve` and `worker`.
+3. Write the new URL from that file into the manager, for example `vault kv patch kv/prks database_url=@/run/prks/database-url` (Compose: the persistent file).
+4. Start the agent again. It renders the same URL, so nothing restarts.
+
+If the agent renders before step 3, for example after a reboot, it writes the old URL over the new one. Then:
+
+- PostgreSQL holds the verifier of the new password.
+- The URL file holds the old password, so PRKS cannot open new database connections. Do not copy the file into the manager.
+- With Compose, the password file that `PRKS_DB_PASSWORD_FILE` names still holds the new password: the script writes it, and the agent does not. It is a live copy of the current password. Keep it under the same protection as the URL file.
+
+Recover:
+
+1. Stop the agent.
+2. Do step 2 again. The script accepts a URL whose password PostgreSQL shows to be out of date, so it sets another new password. On a server you manage yourself, change the password again by hand.
+3. Do steps 3 and 4.
+
 ### Rotating secrets
 
 Rotate each secret on this schedule, and at once when it may have leaked or when someone who knew it no longer needs it. Shorten the intervals if your own threat model asks for it.
