@@ -3235,6 +3235,7 @@ export interface MessageParams {
   'workspaces.error.notPersistable': never
   'workspaces.error.unavailable': never
   'workspaces.error.writeFailed': never
+  'workspaces.find': never
   'workspaces.namePlaceholder': never
   'workspaces.none': never
   'workspaces.open': { name: string | number }
