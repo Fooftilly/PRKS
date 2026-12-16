@@ -163,6 +163,22 @@ class IdleTickTests(WorkerTestCase):
         self.assertEqual(self.row(crashed)["last_error"], "lease_expired")
         self.assertEqual(worker.stats.snapshot()["reaped"], 1)
 
+    def test_a_privilege_refusal_in_a_worker_step_is_one_control_refusal(self) -> None:
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event
+
+        self.owner_sql("REVOKE SELECT ON prks.instance_effects FROM prks_runtime")
+        def read_effects(db: Database) -> None:
+            db.query(lambda tx: tx.execute("SELECT note FROM prks.instance_effects").fetchall())
+
+        self.registry.add_idle_task(read_effects)
+        worker = Worker(self.db, name="worker", registry=self.registry, settings=WorkerSettings(lease=LEASE))
+        with mock.patch.object(security_events, "record", wraps=security_events.record) as record:
+            worker._idle_tick()
+        self.assertEqual([(call.args[0], call.kwargs) for call in record.call_args_list],
+                         [(Event.CONTROL_REFUSED, {"reason": "database_privilege", "actor": None, "library": None})])
+        self.assertEqual(worker.stats.snapshot()["errors"], 1)
+
     def test_the_idle_tasks_run_once_before_the_first_claim(self) -> None:
         order: list[str] = []
         inside, go = self.blocking_handler()
