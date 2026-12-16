@@ -1290,7 +1290,7 @@ class DirtyNavigationGuardTests(_BrowserE2E):
 class WorkDetailsPolishTests(_BrowserE2E):
     @staticmethod
     def _seed_similar_tags(root):
-        from backend.domain.organization import tag_commands
+        from backend.domain.organization import folder_commands, tag_commands
         from tests.e2e import fixtures
 
         ids = seed_library(root)
@@ -1298,7 +1298,22 @@ class WorkDetailsPolishTests(_BrowserE2E):
         ctx = fixtures.current_context()
         for name in ("Annual marsh survey", "Marsh", "Marsh birds"):
             tag_commands.create(db.database, ctx, name, "#4868a0")
+        tag_id = tag_commands.create(db.database, ctx, "Wetlands", "#408060")["id"]
+        tag_commands.add_alias(db.database, ctx, tag_id, "Marsh habitat")
+        tag_commands.create(db.database, ctx, "Annual marsh habitat survey", "#4868a0")
+        ids["folder"] = folder_commands.create(db.database, ctx, "Fieldwork", "", None)
         return ids
+
+    def test_folder_tags_enter_prefers_exact_alias(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_similar_tags)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["folder"])
+        search = page.locator("#folder-tag-search")
+        search.fill("marsh habitat")
+        results = page.locator("#folder-tag-search-results .result-item")
+        results.first.filter(has_text="Marsh habitat → Wetlands").wait_for()
+        self.assertEqual(page.locator("#folder-tag-search-results .result-item--create").count(), 0)
+        search.press("Enter")
+        page.locator("#folder-panel-tags-list .work-tag-chip", has_text="Wetlands").wait_for()
 
     def test_work_tags_enter_prefers_exact_name(self):
         _server, page, _collector = self._start_app(seed_fn=self._seed_similar_tags)
