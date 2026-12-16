@@ -2820,12 +2820,25 @@
      * DOM effects for one painted projection. Overflow is measured before reveal
      * so showing the overflow control cannot clamp the scroll we just applied.
      */
+    let revealedSelection = '';
+
     function prksWorkspaceApplyShellDomEffects(rendered) {
         if (typeof document === 'undefined' || !rendered || !rendered.state) return;
         const snap = rendered.state;
         updateTabOverflow();
         syncTrailingTabStops();
         paintSplitControl();
+        const selection = snap.mainTabId + '|' + (rendered.visualTiled ? snap.focusedTabId : '');
+        const unchanged = selection === revealedSelection;
+        revealedSelection = selection;
+        const list = document.getElementById('prks-workspace-tabs');
+        const focused = document.activeElement;
+        const focusedTab = list && focused && list.contains(focused) ? focused.closest('[data-tab-id]') : null;
+        if (unchanged && focusedTab) {
+            // A repaint that changed no selection keeps the keyboard's tab in view.
+            revealWorkspaceTab(focusedTab.getAttribute('data-tab-id'));
+            return;
+        }
         revealWorkspaceTab(snap.mainTabId);
         if (rendered.visualTiled && snap.focusedTabId && snap.focusedTabId !== snap.mainTabId) {
             revealWorkspaceTab(snap.focusedTabId);
