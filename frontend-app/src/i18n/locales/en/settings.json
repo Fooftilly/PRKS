@@ -424,6 +424,7 @@
     "heading": "Passkeys",
     "hint": "You sign in with your password and one of these passkeys. Adding or removing a passkey and making new recovery codes ask for a passkey first.",
     "loading": "Loading passkeys…",
+    "refreshing": "Reading the passkey list again…",
     "loadFailed": "Passkeys could not be loaded.",
     "addedAt": "Added {{time}}",
     "lastUsedAt": "Last used {{time}}",

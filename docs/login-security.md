@@ -173,8 +173,8 @@ removes them:
 
 When the answer to an add, a rename or a removal is lost after the request
 left, or does not confirm the change (a removal answers `{"removed": true}`),
-Settings does not say that nothing changed: it reads the list again, shows
-the name the server kept, and asks the holder to check it before a new
+Settings does not say that nothing changed: it reads the list again, keeps
+the controls disabled until that read ends, shows the name the server kept, and asks the holder to check it before a new
 attempt. A pending removal closes when a new read leaves one passkey.
 
 Each challenge is stored in `prks.session_ceremonies`: one row for each
@@ -226,7 +226,7 @@ is a link that cannot be sent again, so Settings steps up before it asks
 for the archive unless at least four minutes of the step-up are left, and
 again before it opens the link when less than ten seconds are left. Stop
 during either step-up, or while Settings reads how long the step-up has
-left, ends the backup before any passkey prompt. **Sign out a member's
+left, ends the backup and closes an open passkey prompt. **Sign out a member's
 sessions** keeps the owner's password check and needs no step-up. Whoever
 lost every passkey signs out, signs in with a recovery code and adds a
 passkey within five minutes. A `loopback-owner`

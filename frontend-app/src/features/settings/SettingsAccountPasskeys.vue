@@ -162,12 +162,14 @@ async function act(key: string, run: (current: () => boolean) => Promise<string>
   } catch (error) {
     if (current()) formError.value = factorErrorMessage(error)
   } finally {
+    // The controls wait for the new read: after a lost answer only it shows what the server kept.
+    // A passkey change can leave other sessions signed in, so the sessions panel reads again too.
+    busy.value = 'refresh'
+    await queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.all() })
     busy.value = null
     const focus = focusAfterAction
     focusAfterAction = null
     if (focus && current()) focusSoon(focus)
-    // A passkey change can leave other sessions signed in: the sessions panel reads them again too.
-    await queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.all() })
   }
 }
 
@@ -188,10 +190,8 @@ function startRename(key: AccountPasskey): void {
 
 function saveRename(key: AccountPasskey): void {
   const name = renameText.value.trim()
-  if (!name) {
-    renameError.value = t('settings.passkeys.enterName')
-    return
-  }
+  renameError.value = name ? '' : t('settings.passkeys.enterName')
+  if (!name) return
   void act(`rename:${key.id}`, async (current) => {
     let renamed: AccountPasskey
     try {
@@ -239,6 +239,9 @@ function replaceCodes(): void {
     <p v-else-if="list.isPending.value" class="prks-settings-hint" aria-live="polite">{{ t('settings.passkeys.loading') }}</p>
     <template v-else>
       <p class="prks-settings-hint">{{ t('settings.passkeys.hint') }}</p>
+      <p v-if="busy === 'refresh'" id="prks-account-passkeys-refreshing" class="prks-settings-hint" aria-live="polite">
+        {{ t('settings.passkeys.refreshing') }}
+      </p>
       <ul id="prks-account-passkeys" class="prks-account-sessions">
         <li v-for="key in passkeys" :key="key.id" class="prks-account-sessions__row" :data-passkey-id="key.id">
           <form

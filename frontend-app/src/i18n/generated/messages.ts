@@ -2334,6 +2334,7 @@ export interface MessageParams {
   'settings.passkeys.newName': never
   'settings.passkeys.newNameHelp': never
   'settings.passkeys.none': never
+  'settings.passkeys.refreshing': never
   'settings.passkeys.refused': never
   'settings.passkeys.remove': never
   'settings.passkeys.removeConfirm': { name: string | number }

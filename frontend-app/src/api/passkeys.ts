@@ -109,14 +109,16 @@ export async function listFactors(signal?: AbortSignal): Promise<AccountFactors>
 }
 
 async function ceremony(
-  run: ((options: Record<string, unknown>) => Promise<Record<string, unknown>>) | undefined,
+  run: ((options: Record<string, unknown>, signal?: AbortSignal) => Promise<Record<string, unknown>>) | undefined,
   options: unknown,
+  signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
   if (typeof run !== 'function') throw new PasskeyCeremonyError('passkey_unsupported')
   try {
-    return await run(record(options))
+    return await run(record(options), signal)
   } catch (error) {
     if (error instanceof PrksApiError) throw error
+    signal?.throwIfAborted()
     // excludeCredentials lists the account's passkeys: an authenticator that holds one refuses to make another.
     if (error instanceof DOMException && error.name === 'InvalidStateError') throw new PasskeyCeremonyError('passkey_exists')
     throw new PasskeyCeremonyError(window.prksPasskeyFailure?.(error) ?? 'passkey_cancelled')
@@ -132,7 +134,7 @@ export async function stepUp(signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted()
   const options = record(await prksApiRequest('/api/account/step-up/options', { method: 'POST', signal })).passkey
   signal?.throwIfAborted()
-  const credential = await ceremony(window.prksGetPasskey, options)
+  const credential = await ceremony(window.prksGetPasskey, options, signal)
   signal?.throwIfAborted()
   await prksApiRequest('/api/account/step-up', { method: 'POST', body: JSON.stringify({ credential }), signal })
 }
@@ -287,7 +289,7 @@ export function factorErrorMessage(error: unknown): string {
   }
   if (error instanceof PrksApiError && !error.local) {
     if (Object.hasOwn(REFUSALS, error.message)) return t(REFUSALS[error.message as keyof typeof REFUSALS])
-    if (error.status === 401) return t('settings.account.signedOut')
+    if (error.status === 401) return t('settings.account.sessionsSignedOut')
   }
   return t('settings.passkeys.failed')
 }

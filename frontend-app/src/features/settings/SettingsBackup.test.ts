@@ -188,3 +188,28 @@ it('a passkey prompt cancelled before the link clears the progress and opens no 
   expect(wrapper.get('#prks-backup-progress-label').text()).toBe('')
   expect(wrapper.get('#prks-backup-download-status').text()).toBe(t('settings.stepUp.cancelled'))
 })
+
+it.each([
+  ['at the click', [0]],
+  ['before the link', [300, 0]],
+])('Stop closes an open passkey prompt %s without the person dismissing it', async (_case, lefts) => {
+  serveFactors(lefts.map((left) => json({ passkeys: [], recovery_codes_left: 10, recovery_codes_set: null,
+    step_up_seconds_left: left })))
+  // A prompt that settles only when its signal aborts, as navigator.credentials.get does.
+  const getPasskey = vi.fn((_options: Record<string, unknown>, signal?: AbortSignal) =>
+    new Promise<Record<string, unknown>>((_resolve, reject) => {
+      signal?.addEventListener('abort', () => reject(new DOMException('closed', 'NotAllowedError')))
+    }))
+  window.prksGetPasskey = getPasskey
+  window.prksStartBackupProgress = async () => readyStream()
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+  const wrapper = mountPanel(SettingsBackup)
+  await wrapper.get('#prks-backup-download-btn').trigger('click')
+  await flushPromises()
+  expect(getPasskey).toHaveBeenCalledTimes(1)
+  await wrapper.get('#prks-backup-cancel-btn').trigger('click')
+  await flushPromises()
+  expect(click).not.toHaveBeenCalled()
+  expect(wrapper.get('#prks-backup-download-status').text()).toBe(t('settings.backup.phase.cancelled'))
+  expect(wrapper.get('#prks-backup-download-btn').attributes('disabled')).toBeUndefined()
+})

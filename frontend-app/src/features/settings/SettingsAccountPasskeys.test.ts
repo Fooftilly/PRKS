@@ -102,7 +102,7 @@ describe('SettingsAccountPasskeys', () => {
     const confirm = wrapper.findAll('button').find((button) => button.text() === 'Remove' && button.classes().join(' ').includes('danger'))
     await confirm?.trigger('click')
     await flushPromises()
-    expect(getPasskey).toHaveBeenCalledWith({ challenge: 'c', rpId: 'localhost' })
+    expect(getPasskey).toHaveBeenCalledWith({ challenge: 'c', rpId: 'localhost' }, undefined)
     expect(sent(fetchMock)).toEqual([
       'GET /api/account/passkeys', 'DELETE /api/account/passkeys/aaaa', 'POST /api/account/step-up/options',
       'POST /api/account/step-up', 'DELETE /api/account/passkeys/aaaa', 'GET /api/account/passkeys',
@@ -562,5 +562,91 @@ describe('SettingsAccountPasskeys', () => {
     expect(wrapper.find('#prks-account-recovery-codes').exists()).toBe(false)
     expect(wrapper.get('#prks-recovery-codes-replaced').text()).toContain('These recovery codes were replaced')
     expect(wrapper.text()).toContain(message)
+  })
+
+  it('keeps the controls locked until the list read after a lost removal answer settles', async () => {
+    let read: (response: Response) => void = () => undefined
+    let deleted = false
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'DELETE') {
+        deleted = true
+        throw new TypeError('Failed to fetch')
+      }
+      const body = JSON.stringify({ passkeys: deleted ? [KEY_B] : [KEY_A, KEY_B], recovery_codes_left: 10,
+        recovery_codes_set: SET, step_up_seconds_left: 300 })
+      if (deleted) return new Promise<Response>((resolve) => { read = resolve })
+      return new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const wrapper = await mountPanel()
+    await wrapper.get('[aria-label="Remove Laptop"]').trigger('click')
+    await wrapper.get('#prks-passkey-remove-confirm-aaaa').trigger('click')
+    await flushPromises()
+    // The removed key is still on screen: nothing may act on it before the new read.
+    expect(wrapper.get('#prks-account-passkeys-refreshing').text()).toContain('Reading the passkey list again')
+    for (const selector of ['#prks-passkey-remove-confirm-aaaa', '[aria-label="Rename Phone"]', '#prks-passkey-add',
+      '#prks-recovery-codes-new']) {
+      expect(wrapper.get(selector).attributes('disabled'), selector).toBeDefined()
+    }
+    expect(wrapper.text()).toContain('PRKS did not confirm whether the passkey was removed.')
+    read(new Response(JSON.stringify({ passkeys: [KEY_B], recovery_codes_left: 10, recovery_codes_set: SET,
+      step_up_seconds_left: 300 }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    await flushPromises()
+    expect(wrapper.find('#prks-account-passkeys-refreshing').exists()).toBe(false)
+    expect(wrapper.find('[data-passkey-id="aaaa"]').exists()).toBe(false)
+    expect(wrapper.get('#prks-passkey-add').attributes('disabled')).toBeUndefined()
+    expect(wrapper.text()).toContain('PRKS did not confirm whether the passkey was removed.')
+  })
+
+  it('offers the retry when the list read after a change fails', async () => {
+    let failed = false
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') {
+        failed = true
+        throw new TypeError('Failed to fetch')
+      }
+      if (failed) return new Response('<html>down</html>', { status: 502 })
+      return new Response(JSON.stringify({ passkeys: [KEY_A, KEY_B], recovery_codes_left: 10, recovery_codes_set: SET,
+        step_up_seconds_left: 300 }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const wrapper = await mountPanel()
+    await wrapper.get('[aria-label="Rename Laptop"]').trigger('click')
+    await wrapper.get('#prks-passkey-name-aaaa').setValue('Desk')
+    await wrapper.get('#prks-passkey-name-aaaa').element.closest('form')?.dispatchEvent(new Event('submit'))
+    await flushPromises()
+    expect(wrapper.text()).toContain('Passkeys could not be loaded.')
+    expect(wrapper.findAll('button').some((button) => button.text() === 'Try again')).toBe(true)
+  })
+
+  it('names sign-in, not a password change, when the session ended', async () => {
+    server({
+      'GET /api/account/passkeys': list([KEY_A, KEY_B], 10, 300),
+      'DELETE /api/account/passkeys/aaaa': () => ({ status: 401, body: { error: 'not_authenticated' } }),
+    })
+    const wrapper = await mountPanel()
+    await wrapper.get('[aria-label="Remove Laptop"]').trigger('click')
+    await wrapper.get('#prks-passkey-remove-confirm-aaaa').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('You are signed out. Sign in again.')
+    expect(wrapper.text()).not.toContain('change the password')
+  })
+
+  it('drops the empty-name error when a corrected name is sent', async () => {
+    server({
+      'GET /api/account/passkeys': list([KEY_A, KEY_B]),
+      'PATCH /api/account/passkeys/aaaa': () => ({ status: 400, body: { error: 'invalid_name' } }),
+    })
+    const wrapper = await mountPanel()
+    await wrapper.get('[aria-label="Rename Laptop"]').trigger('click')
+    const field = wrapper.get('#prks-passkey-name-aaaa')
+    await field.setValue('  ')
+    await field.element.closest('form')?.dispatchEvent(new Event('submit'))
+    await flushPromises()
+    expect(wrapper.text()).toContain('Enter a name.')
+    await field.setValue('Desk\u00a0key')
+    await field.element.closest('form')?.dispatchEvent(new Event('submit'))
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Enter a name.')
+    expect(wrapper.get('#prks-passkey-name-aaaa').attributes('aria-invalid')).toBe('false')
+    expect(wrapper.text()).toContain('Tabs, line breaks and special spaces are not allowed.')
   })
 })
