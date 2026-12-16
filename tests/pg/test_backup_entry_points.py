@@ -340,29 +340,56 @@ class BackupJobTests(BackupTestCase):
         self.assertEqual(states[crashed], "failed")
 
 
-    def test_a_published_archive_is_offered_and_kept_for_its_lifetime_only(self) -> None:
-        directory = backup_jobs.archive_dir(self.storage.root)
-        published = self.backup(library_id=None)
-        kept = os.path.join(directory, os.path.basename(published.path))
-        os.replace(published.path, kept)
-        run_id = uuid.UUID(os.path.basename(kept).split(".")[0])
+    def test_a_published_archive_is_offered_and_kept_for_24_hours_only(self) -> None:
+        kept, run_id = self.published_archive_file()
         self.assertEqual(backup_jobs.published_archive(self.db, self.actor.context, self.storage.root, run_id), kept)
         stranger = provision_actor(self.db, name="Other")
         self.assertIsNone(backup_jobs.published_archive(self.db, stranger.context, self.storage.root, run_id))
+        self.finished(run_id, "23 hours 59 minutes")
         self.assertEqual(backup_jobs.published_archive(self.db, self.actor.context, self.storage.root, run_id), kept)
         self.lane.tick(self.db)
         self.assertTrue(os.path.exists(kept))
-        lifetime = int(backup_jobs.ARCHIVE_LIFETIME.total_seconds())
-        self.sql("UPDATE prks.backup_runs SET finished_at = now() - make_interval(secs => %s) + interval '1 minute'"
-                 " WHERE id = %s", (lifetime, run_id))
-        self.lane.tick(self.db)
-        self.assertTrue(os.path.exists(kept))
-        self.sql("UPDATE prks.backup_runs SET finished_at = now() - make_interval(secs => %s) WHERE id = %s",
-                 (lifetime, run_id))
+        self.finished(run_id, "24 hours 1 minute")
         self.assertIsNone(backup_jobs.published_archive(self.db, self.actor.context, self.storage.root, run_id))
         self.lane.tick(self.db)
         self.assertFalse(os.path.exists(kept))
         self.assertEqual({row["id"]: row["state"] for row in self.runs()}[run_id], "published")
+
+    def test_a_failed_archive_removal_leaves_the_other_sweeps_running(self) -> None:
+        kept, run_id = self.published_archive_file()
+        self.finished(run_id, "25 hours")
+        abandoned_copy = os.path.join(backup_jobs.restore_dir(self.storage.root), f"{uuid.uuid4()}.upload")
+        old_upload = staged.staged_path(self.storage.root, "e" * 32, "U-1")
+        for path in (abandoned_copy, old_upload):
+            with open(path, "wb") as handle:
+                handle.write(b"x")
+        two_hours_ago = time.time() - 2 * 60 * 60
+        os.utime(old_upload, (two_hours_ago, two_hours_ago))
+        unlink = os.unlink
+
+        def read_only_archives(path: str) -> None:
+            if os.path.dirname(path) == os.path.dirname(kept):
+                raise PermissionError(13, "read-only file system", path)
+            unlink(path)
+
+        with mock.patch.object(backup_jobs.os, "unlink", side_effect=read_only_archives), \
+                self.assertLogs(backup_jobs.LOGGER, "WARNING") as logs:
+            self.lane.tick(self.db)
+        self.assertEqual((os.path.exists(kept), os.path.exists(abandoned_copy), os.path.exists(old_upload)),
+                         (True, False, False))
+        self.assertEqual(logs.output, [f"WARNING:{backup_jobs.LOGGER.name}:maintenance_sweep_failed sweep=archives "
+                                       "error_type=PermissionError"])
+        self.lane.tick(self.db)
+        self.assertFalse(os.path.exists(kept))
+
+    def published_archive_file(self) -> tuple[str, uuid.UUID]:
+        published = self.backup(library_id=None)
+        kept = os.path.join(backup_jobs.archive_dir(self.storage.root), os.path.basename(published.path))
+        os.replace(published.path, kept)
+        return kept, uuid.UUID(os.path.basename(kept).split(".")[0])
+
+    def finished(self, run_id: uuid.UUID, age: str) -> None:
+        self.sql("UPDATE prks.backup_runs SET finished_at = now() - %s::interval WHERE id = %s", (age, run_id))
 
 
 class RestoreCopyTests(BackupTestCase):
@@ -388,17 +415,18 @@ class RestoreCopyTests(BackupTestCase):
         backup_jobs.recover_now(self.conninfo, self.storage.root)
         self.assertEqual(os.listdir(directory), ["notes.txt"])
 
-    def test_the_maintenance_pass_removes_an_abandoned_staged_upload(self) -> None:
-        directory = staged.staged_dir(self.storage.root)
-        old = os.path.join(directory, f"{uuid.uuid4().hex}.{'0' * 32}.staged")
-        fresh = os.path.join(directory, f"{uuid.uuid4().hex}.{'1' * 32}.staged")
-        for path in (old, fresh):
+    def test_the_maintenance_pass_keeps_a_staged_upload_for_one_hour_only(self) -> None:
+        older = staged.staged_path(self.storage.root, "0" * 32, "U-1")
+        younger = staged.staged_path(self.storage.root, "1" * 32, "U-1")
+        for path, minutes in ((older, 61), (younger, 59)):
             with open(path, "wb") as handle:
                 handle.write(b"staged")
-        past = time.time() - staged.STAGED_TTL_SECONDS - 60
-        os.utime(old, (past, past))
+            moment = time.time() - minutes * 60
+            os.utime(path, (moment, moment))
+        self.assertEqual((staged.find_staged(self.storage.root, "0" * 32, "U-1"),
+                          staged.find_staged(self.storage.root, "1" * 32, "U-1")), (None, younger))
         backup_jobs.recover_now(self.conninfo, self.storage.root)
-        self.assertEqual(os.listdir(directory), [os.path.basename(fresh)])
+        self.assertEqual(os.listdir(staged.staged_dir(self.storage.root)), [os.path.basename(younger)])
 
     def staging_root(self) -> str:
         path = tempfile.mkdtemp(prefix="prks-pg-copy-")
