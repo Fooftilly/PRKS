@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, useId, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { bindFloatingPosition } from '../../floating/bind-floating-position'
 import { popupDraftForSession, type PopupDraftIdentity } from './pdf-annotation-popup-draft'
@@ -38,6 +38,7 @@ const props = defineProps<{
   onPassage?: (ticket: { generation: number; annId: string; epoch: number }) => unknown
 }>()
 
+const commentId = useId()
 const draft = ref('')
 const previous = ref<PopupDraftIdentity | null>(null)
 const floatingRef = ref<HTMLElement | null>(null)
@@ -96,6 +97,13 @@ function restoreOpener() {
   focusRestored = true
   focusAfterAnnotationPopupClose(opener, viewerHost())
   opener = null
+}
+
+function onCommentEnter(event: KeyboardEvent) {
+  if (event.isComposing || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey)) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (!event.repeat) props.onSave(draft.value, ticket())
 }
 
 function onDocumentKeydown(event: KeyboardEvent) {
@@ -244,19 +252,30 @@ onBeforeUnmount(() => {
     :data-prks-popup-epoch="state.epoch"
     @pointerdown.stop
   >
-    <div class="pdf-annotation-popup__meta">{{ state.meta }}</div>
-    <label class="pdf-annotation-popup__label">
-      {{ t('work.annotations.comment') }}
-      <textarea
-        ref="textRef"
-        v-model="draft"
-        class="textarea-md pdf-annotation-popup__text"
-        data-prks-role="pdf-annotation-popup-text"
-        :placeholder="t('work.annotations.commentPlaceholder')"
-      ></textarea>
-    </label>
+    <div class="pdf-annotation-popup__header">
+      <div class="pdf-annotation-popup__heading">
+        <label class="pdf-annotation-popup__label" :for="commentId">{{ t('work.annotations.comment') }}</label>
+        <div class="pdf-annotation-popup__meta">{{ state.meta }}</div>
+      </div>
+      <PrksButton
+        v-if="state.deletable"
+        variant="quiet-danger"
+        icon="trash"
+        :compact-label="t('work.annotations.deleteAnnotation')"
+        @click="onDelete(ticket())"
+      />
+      <PrksButton icon="x" :compact-label="t('common.action.cancel')" @click="onClose(ticket())" />
+    </div>
+    <textarea
+      :id="commentId"
+      ref="textRef"
+      v-model="draft"
+      class="textarea-md pdf-annotation-popup__text"
+      data-prks-role="pdf-annotation-popup-text"
+      :placeholder="t('work.annotations.commentPlaceholder')"
+      @keydown.enter="onCommentEnter"
+    ></textarea>
     <div class="pdf-annotation-popup__actions">
-      <PrksButton @click="onClose(ticket())">{{ t('common.action.cancel') }}</PrksButton>
       <PrksButton
         v-if="onPassage && state.quotable"
         data-prks-role="pdf-annotation-popup-passage"
@@ -264,8 +283,11 @@ onBeforeUnmount(() => {
         :busy-label="t('passages.capture.busy')"
         @click="quote"
       >{{ t('passages.capture.action') }}</PrksButton>
-      <PrksButton v-if="state.deletable" variant="danger" @click="onDelete(ticket())">{{ t('work.annotations.deleteAnnotation') }}</PrksButton>
-      <PrksButton variant="primary" @click="onSave(draft, ticket())">{{ t('work.annotations.saveComment') }}</PrksButton>
+      <PrksButton
+        variant="primary"
+        aria-keyshortcuts="Control+Enter Meta+Enter"
+        @click="onSave(draft, ticket())"
+      >{{ t('work.annotations.saveComment') }}</PrksButton>
     </div>
   </div>
 </template>
