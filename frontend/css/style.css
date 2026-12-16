@@ -3811,7 +3811,8 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 .tags-page .modal {
     display: flex;
     flex-direction: column;
-    max-height: calc(100dvh - 2 * var(--space-sm));
+    top: calc(var(--prks-dialog-top, 0px) + var(--prks-dialog-height, 100dvh) / 2);
+    max-height: calc(var(--prks-dialog-height, 100dvh) - 2 * var(--space-sm));
 }
 
 @media (max-height: 540px) {
@@ -3932,7 +3933,7 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 
 /* Tag merge: pick target then confirm */
 .tags-page .tags-page-merge-modal {
-    max-height: min(36rem, 100dvh - 2 * var(--space-sm));
+    max-height: min(36rem, var(--prks-dialog-height, 100dvh) - 2 * var(--space-sm));
     width: min(440px, 92vw);
 }
 

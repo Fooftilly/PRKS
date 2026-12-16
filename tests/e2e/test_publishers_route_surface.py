@@ -71,10 +71,33 @@ class PublishersRouteSurfaceTests(unittest.TestCase):
         page.wait_for_selector(f'{main} [data-publisher-alias-remove="E2E RTP"]', timeout=15000)
         self.assertEqual(row.locator(".publishers-page__list-stats").inner_text(), "0 files · 1 alias")
 
+        # A software keyboard may shrink and pan only the visual viewport.
+        # The layout remains 320 x 720, so 100dvh alone cannot pass this check.
+        editor = page.locator(f"{main} #publishers-page-alias-modal")
+        editor.locator("#publishers-page-alias-input").focus()
+        self.assertTrue(editor.evaluate("""dialog => {
+            const viewport = window.visualViewport
+            try {
+                Object.defineProperty(viewport, 'height', {value: 330, configurable: true})
+                viewport.dispatchEvent(new Event('resize'))
+                Object.defineProperty(viewport, 'offsetTop', {value: 52, configurable: true})
+                viewport.dispatchEvent(new Event('scroll'))
+                const rect = dialog.getBoundingClientRect()
+                const last = dialog.querySelector('#publishers-page-delete-btn')
+                last.scrollIntoView({block: 'nearest', behavior: 'instant'})
+                const end = last.getBoundingClientRect()
+                return rect.top >= 52 && rect.bottom <= 382 && end.bottom <= 382 &&
+                    dialog.querySelector('#publishers-page-alias-input').getBoundingClientRect().top >= 52
+            } finally {
+                delete viewport.height
+                delete viewport.offsetTop
+                viewport.dispatchEvent(new Event('resize'))
+            }
+        }"""))
+
         # At high browser zoom, each action must fit inside the scrollport
         # and stay clear of the ribbon, fixed dialog header and bottom nav.
         page.set_viewport_size({"width": 320, "height": 256})
-        editor = page.locator(f"{main} #publishers-page-alias-modal")
         self.assertGreaterEqual(editor.locator(".modal-body").evaluate("body => body.clientHeight"), 88)
         for selector in (
             "#publishers-page-alias-input",
