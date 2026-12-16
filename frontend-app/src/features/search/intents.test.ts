@@ -38,6 +38,21 @@ describe('search intents', () => {
     expect(navigate).toHaveBeenCalledTimes(1)
   })
 
+  it('removes one criterion only on the owning search tab', () => {
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    const state = { generation: 2 }
+    const intents = browserSearchIntents(owner(state), 2, '#/search?any=1&q=a&author=b')
+    const applied = { any: true, q: 'a', tag: '', author: 'b', publisher: '' }
+    intents.removeCriterion(applied, 'q')
+    expect(navigate).toHaveBeenLastCalledWith('#/search?author=b', { tabId: 'tab-main' })
+    intents.removeCriterion({ ...applied, q: '' }, 'author')
+    expect(navigate).toHaveBeenLastCalledWith('#/search', { tabId: 'tab-main' })
+    state.generation++
+    intents.removeCriterion(applied, 'author')
+    expect(navigate).toHaveBeenCalledTimes(2)
+  })
+
   it('does not navigate an empty form', () => {
     const navigate = vi.fn()
     window.prksNavigate = navigate

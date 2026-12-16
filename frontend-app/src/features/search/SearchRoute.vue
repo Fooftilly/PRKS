@@ -51,8 +51,8 @@ const changed = computed(() => any.value !== request.value.any || q.value !== re
 
 function removeCriterion(field?: 'q' | 'author' | 'publisher'): void {
   if (busy.value || changed.value) return
-  if (!field || criteria.value.length === 1) props.intents.clear()
-  else props.intents.run({ ...request.value, [field]: '' })
+  if (field) props.intents.removeCriterion(request.value, field)
+  else props.intents.clear()
 }
 
 function resetDraft(): void {
