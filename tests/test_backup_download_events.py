@@ -125,7 +125,7 @@ class RestoreLookupEventTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root, \
                 mock.patch.object(maintenance, "_record") as record, \
                 mock.patch.object(backup_jobs, "authorize_admin"), \
-                mock.patch.object(staged, "find_staged", return_value=os.path.join(root, "swept.staged")), \
+                mock.patch.object(staged, "find_staged", side_effect=[os.path.join(root, "swept.staged"), None]), \
                 mock.patch.object(object_jobs, "root_storage", return_value=object()):
             status, body, epoch = maintenance.restore_staged(
                 SimpleNamespace(database=None), ctx, root, {"token": "t", "confirm": maintenance.CONFIRM})
