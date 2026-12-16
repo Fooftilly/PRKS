@@ -333,8 +333,8 @@ class SessionTests(IdentityTestCase):
             (expired.session_id,),
         )
         sessions.revoke_session(self.db, revoked.token.reveal())
-        self.assertEqual(self.db.command(lambda tx: sessions.prune_sessions(tx, 1)), 1)
-        self.assertEqual(self.db.command(lambda tx: sessions.prune_sessions(tx, 10)), 1)
+        self.assertEqual(self.db.command(lambda tx: sessions.prune_sessions(tx, 1)), (1, 1))
+        self.assertEqual(self.db.command(lambda tx: sessions.prune_sessions(tx, 10)), (1, 1))
         left = self.run_sql("SELECT id FROM prks.sessions")
         self.assertEqual([row["id"] for row in left], [live.session_id])
 

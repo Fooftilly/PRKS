@@ -303,16 +303,19 @@ def unlock_account(db: Database, login_name: str) -> Optional[Unlocked]:
     return db.command(run)
 
 
-def prune_windows(tx: Transaction, batch: int) -> int:
+def prune_windows(tx: Transaction, batch: int) -> tuple[int, int]:
     """Delete up to ``batch`` limiter rows older than the longest window (the ``sessions.prune`` job).
 
     The worker does not know the web service's window, so it waits for the
-    longest one any setting allows.
+    longest one any setting allows. Returns the candidates read and the rows deleted.
     """
     # The outer predicate is checked again on a row a concurrent count restarted, so its new window stays.
-    return tx.execute(
-        "DELETE FROM prks.login_attempts WHERE key IN ("
-        " SELECT key FROM prks.login_attempts WHERE window_start <= now() - %(max)s"
-        " ORDER BY window_start LIMIT %(batch)s) AND window_start <= now() - %(max)s",
+    row = tx.execute(
+        "WITH candidates AS (SELECT key FROM prks.login_attempts WHERE window_start <= now() - %(max)s"
+        " ORDER BY window_start LIMIT %(batch)s),"
+        " gone AS (DELETE FROM prks.login_attempts WHERE key IN (SELECT key FROM candidates)"
+        " AND window_start <= now() - %(max)s RETURNING 1)"
+        " SELECT (SELECT count(*) FROM candidates) AS candidates, (SELECT count(*) FROM gone) AS deleted",
         {"max": MAX_WINDOW, "batch": batch},
-    ).rowcount
+    ).fetchone()
+    return row["candidates"], row["deleted"]

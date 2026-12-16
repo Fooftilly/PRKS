@@ -19,7 +19,9 @@ from backend.jobs.runner import JobRun
 KIND = "sessions.prune"
 BATCH = 1000
 
-_STEPS: tuple[Callable[[Transaction, int], int], ...] = (
+# Each step returns the candidates it read and the rows it deleted. A concurrent
+# writer can keep a candidate, so only a short read means the step is done.
+_STEPS: tuple[Callable[[Transaction, int], tuple[int, int]], ...] = (
     sessions.prune_sessions,
     login.prune_pending_sign_ins,
     login.prune_device_tokens,
@@ -32,8 +34,8 @@ def prune_identity(run: JobRun) -> None:
     deleted = 0
     for step in _STEPS:
         while True:
-            n = run.command(lambda tx, step=step: step(tx, BATCH))
+            candidates, n = run.command(lambda tx, step=step: step(tx, BATCH))
             deleted += n
             run.heartbeat({"deleted": deleted})
-            if n < BATCH:
+            if candidates < BATCH:
                 break

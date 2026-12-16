@@ -500,7 +500,7 @@ class LoginDeviceTests(IdentityTestCase):
                 self.assertEqual(
                     login_module._known_device(self.db, newer.reveal(), "owner"), newer
                 )
-                self.assertEqual(self.db.command(lambda tx: login_module.prune_device_tokens(tx, 10)), 1)
+                self.assertEqual(self.db.command(lambda tx: login_module.prune_device_tokens(tx, 10)), (1, 1))
         left = self.run_sql("SELECT token_sha256 FROM prks.login_device_tokens")
         self.assertEqual([bytes(row["token_sha256"]) for row in left], [newer.digest])
 
@@ -513,7 +513,7 @@ class LoginDeviceTests(IdentityTestCase):
             "WHERE token_sha256 = %s",
             (old.digest,),
         )
-        self.assertEqual(self.db.command(lambda tx: login_module.prune_device_tokens(tx, 10)), 1)
+        self.assertEqual(self.db.command(lambda tx: login_module.prune_device_tokens(tx, 10)), (1, 1))
         left = self.run_sql("SELECT token_sha256 FROM prks.login_device_tokens")
         self.assertEqual([bytes(row["token_sha256"]) for row in left], [fresh.digest])
 

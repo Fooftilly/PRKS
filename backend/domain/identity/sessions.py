@@ -470,15 +470,24 @@ def end_sessions(db: Database, login_name: Optional[str]) -> Optional[EndedSessi
     return db.command(run)
 
 
-def prune_sessions(tx: Transaction, batch: int) -> int:
-    """Delete up to ``batch`` expired or revoked sessions (the ``sessions.prune`` job)."""
+def prune_sessions(tx: Transaction, batch: int) -> tuple[int, int]:
+    """Delete up to ``batch`` expired or revoked sessions (the ``sessions.prune`` job).
+
+    Returns the candidates read and the rows deleted.
+    """
     with enter_instance_scope(tx, InstanceScope.SESSION):
-        # In id order, like ``lock_unrevoked_sessions``, so it cannot deadlock with a session writer.
-        ids = [row["id"] for row in tx.execute(
+        candidates = [row["id"] for row in tx.execute(
             "SELECT id FROM prks.sessions WHERE expires_at <= now() OR revoked_at IS NOT NULL"
-            " ORDER BY id LIMIT %s FOR UPDATE", (batch,),
+            " ORDER BY id LIMIT %s", (batch,),
         ).fetchall()]
-        if not ids:
-            return 0
-        tx.execute("DELETE FROM prks.sessions WHERE id = ANY(%s)", (ids,))
-    return len(ids)
+        if not candidates:
+            return 0, 0
+        # In id order, like ``lock_unrevoked_sessions``, so it cannot deadlock with a session writer.
+        # The lock rechecks a candidate a concurrent renewal kept alive.
+        ids = [row["id"] for row in tx.execute(
+            "SELECT id FROM prks.sessions WHERE id = ANY(%s) AND (expires_at <= now() OR revoked_at IS NOT NULL)"
+            " ORDER BY id FOR UPDATE", (candidates,),
+        ).fetchall()]
+        if ids:
+            tx.execute("DELETE FROM prks.sessions WHERE id = ANY(%s)", (ids,))
+    return len(candidates), len(ids)

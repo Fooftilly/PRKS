@@ -157,8 +157,8 @@ class CountingTests(IdentityTestCase):
                      " WHERE key IN ('acct:old', 'ip:192.0.2.9')")
         self.run_sql("UPDATE prks.login_attempts SET window_start = now() - interval '23 hours'"
                      " WHERE key = 'acct:in_a_long_window'")
-        self.assertEqual(self.db.command(lambda tx: login_limiter.prune_windows(tx, 1)), 1)
-        self.assertEqual(self.db.command(lambda tx: login_limiter.prune_windows(tx, 10)), 1)
+        self.assertEqual(self.db.command(lambda tx: login_limiter.prune_windows(tx, 1)), (1, 1))
+        self.assertEqual(self.db.command(lambda tx: login_limiter.prune_windows(tx, 10)), (1, 1))
         self.assertEqual(self.attempts(), {"acct:in_a_long_window": 1, "acct:new": 1})
 
     def test_prune_keeps_a_window_a_concurrent_count_restarts(self) -> None:
@@ -188,8 +188,55 @@ class CountingTests(IdentityTestCase):
         release.set()
         counter.join(30)
         pruner.join(30)
-        self.assertEqual(pruned, [0])
+        self.assertEqual(pruned, [(1, 0)])
         self.assertEqual(self.attempts(), {"acct:stale": 1})
+
+    def test_the_prune_job_goes_on_when_a_concurrent_count_shortens_a_batch(self) -> None:
+        from unittest import mock
+
+        from backend.domain.identity import cleanup
+        from backend.jobs import queue
+        from backend.jobs.handlers import HandlerRegistry
+        from backend.jobs.runner import run_job
+
+        keys = [f"acct:stale{n}" for n in range(7)]
+        login_limiter.count_attempt(self.db, keys, LoginLimits())
+        for n, key in enumerate(keys):
+            self.run_sql("UPDATE prks.login_attempts SET attempts = 5,"
+                         " window_start = now() - interval '2 days' - %s * interval '1 minute' WHERE key = %s",
+                         (len(keys) - n, key))
+        db = self.open_db()
+        counted, release = threading.Event(), threading.Event()
+
+        def count(tx: Any) -> None:
+            login_limiter._count_one(tx, keys[0], LoginLimits().window)
+            counted.set()
+            release.wait(30)
+
+        counter = threading.Thread(target=lambda: db.command(count))
+        counter.start()
+        self.assertTrue(counted.wait(30))
+        job_id = self.db.command(lambda tx: queue.enqueue(tx, cleanup.KIND, dedupe_key=cleanup.KIND,
+                                                          singleton_key=cleanup.KIND))
+        job = queue.claim(self.db, "test-worker")
+        assert job is not None and job.id == job_id
+        registry = HandlerRegistry()
+        registry.register(cleanup.KIND, cleanup.prune_identity)
+        outcome: list[str] = []
+        with mock.patch.object(cleanup, "BATCH", 3):
+            pruner = threading.Thread(target=lambda: outcome.append(
+                run_job(db, job, registry=registry, lease=timedelta(minutes=1)).value))
+            pruner.start()
+            deadline = time.monotonic() + 30
+            waiting = ("SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid)"
+                       " WHERE NOT l.granted AND a.datname = current_database()")
+            while not self.run_sql(waiting) and time.monotonic() < deadline:
+                time.sleep(0.01)
+            release.set()
+            counter.join(30)
+            pruner.join(30)
+        self.assertEqual(outcome, ["succeeded"])
+        self.assertEqual(self.attempts(), {keys[0]: 1})
 
     def test_the_schema_refuses_keys_of_another_kind(self) -> None:
         from backend.db.errors import DatabaseError
