@@ -9138,6 +9138,12 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     font-weight: var(--weight-normal);
     color: var(--text-secondary);
 }
+#work-video-playlist-results .prks-file-option__detail {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
 #work-modal #upload-tags-list .work-tag-remove {
     min-width: 32px;
     min-height: 32px;
