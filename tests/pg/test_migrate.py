@@ -430,7 +430,7 @@ class MigrateTests(EmptyDatabaseTestCase):
         self.assert_refused("privileged_role", verify_schema, self.conninfo)
         verify_schema(self.runtime_conninfo)
 
-    def test_a_schema_read_refused_for_privilege_is_one_control_refusal_on_every_start_path(self) -> None:
+    def test_a_schema_check_refused_for_privilege_is_one_control_refusal_on_every_start_path(self) -> None:
         from unittest import mock
 
         import prks_app
@@ -442,7 +442,6 @@ class MigrateTests(EmptyDatabaseTestCase):
         from backend.runtime.security_events import Event, Outcome
 
         migrate(self.conninfo)
-        self.query("REVOKE SELECT ON prks.schema_migrations FROM prks_runtime")
         db = Database(DatabaseConfig(conninfo=self.runtime_conninfo, role="worker", pool_min=0))
         self.addCleanup(db.close)
         web_db = Database(DatabaseConfig(conninfo=self.runtime_conninfo, role="web", pool_min=0))
@@ -451,18 +450,29 @@ class MigrateTests(EmptyDatabaseTestCase):
             ("worker", lambda: worker._check_schema(db, SCHEMA_DIR), worker.StartRefused),
             ("web", lambda: prks_app.schema_on_start(web_db, None), SystemExit),
         )
-        for name, start, refused in starts:
-            with self.subTest(start=name):
-                with mock.patch.object(security_events, "record") as record, self.assertRaises(refused) as caught, \
-                        contextlib.redirect_stderr(io.StringIO()):
-                    start()
-                record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege",
-                                               actor=None, library=None)
-                if isinstance(caught.exception, worker.StartRefused):
-                    self.assertEqual((caught.exception.reason, caught.exception.retryable),
-                                     ("database_unavailable", True))
-                elif isinstance(caught.exception, MigrationError):
-                    self.assertEqual(caught.exception.reason, "database_unavailable")
+        # Each statement of the check in order: the session's role, the ledger, the password expiry.
+        stages = (
+            ("role", "SELECT ON pg_catalog.pg_roles", "PUBLIC"),
+            ("ledger", "SELECT ON prks.schema_migrations", "prks_runtime"),
+            ("expiry", "SELECT ON pg_catalog.pg_database", "PUBLIC"),
+        )
+        for stage, privilege, grantee in stages:
+            self.admin_query(f"REVOKE {privilege} FROM {grantee}")
+            try:
+                for name, start, refused in starts:
+                    with self.subTest(stage=stage, start=name):
+                        with mock.patch.object(security_events, "record") as record, \
+                                self.assertRaises(refused) as caught, contextlib.redirect_stderr(io.StringIO()):
+                            start()
+                        record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED,
+                                                       reason="database_privilege", actor=None, library=None)
+                        if isinstance(caught.exception, worker.StartRefused):
+                            self.assertEqual((caught.exception.reason, caught.exception.retryable),
+                                             ("database_unavailable", True))
+                        elif isinstance(caught.exception, MigrationError):
+                            self.assertEqual(caught.exception.reason, "database_unavailable")
+            finally:
+                self.admin_query(f"GRANT {privilege} TO {grantee}")
 
     def test_migrate_refuses_until_the_runtime_group_exists(self) -> None:
         from unittest import mock
