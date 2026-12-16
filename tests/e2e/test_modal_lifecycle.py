@@ -300,6 +300,14 @@ class ModalLifecycleTests(unittest.TestCase):
         _wait_baseline(page, "role-modal")
         page.locator("#role-work-search").fill("harbour")
         page.locator("#role-work-results .result-item").nth(4).wait_for()
+        clear = page.locator("#role-work-search + button")
+        mark = clear.evaluate("""button => {
+            button.querySelector('svg').outerHTML = '<i data-lucide="x" class="prks-icon prks-icon--sm"></i>';
+            const icon = button.querySelector('i[data-lucide]');
+            return { content: getComputedStyle(icon, '::before').content, width: icon.getBoundingClientRect().width };
+        }""")
+        self.assertEqual(mark["content"], '"×"', "an unrendered Clear icon still shows its mark")
+        self.assertGreater(mark["width"], 0)
         bar = page.locator("#role-modal .role-link-actions")
         for presses in range(1, 6):
             page.keyboard.press("ArrowDown")
