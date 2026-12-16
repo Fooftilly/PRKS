@@ -237,21 +237,30 @@ def prune_restore_copies(root: str) -> int:
     """Delete private restore copies whose restoring process is gone (no one holds their lock)."""
     directory = os.path.join(root, RESTORE_DIRNAME)
     removed = 0
+    failures = staged.SweepFailures("restore_copies")
     names = sorted(os.listdir(directory)) if os.path.isdir(directory) else []
     for name in names:
         if not name.endswith(_COPY_SUFFIX):
             continue
         path = os.path.join(directory, name)
         try:
-            lock = ExclusiveFileLock.acquire(path)
-        except (LockBusy, LockUnavailable):
-            continue  # a live restore holds it, or it is not a regular file
+            lock = ExclusiveFileLock.acquire(path, create=False)
+        except LockBusy:
+            continue  # a live restore holds it
+        except LockUnavailable as exc:
+            if exc.reason != "lock_file_missing":
+                failures.add(exc)
+            continue
         try:
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(path)
-                removed += 1
+            os.unlink(path)
+            removed += 1
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            failures.add(exc)
         finally:
             lock.release()
+    failures.report()
     return removed
 
 
@@ -310,6 +319,7 @@ def published_archive(db: Database, ctx: RequestContext, root: str, run_id: uuid
 def prune_archives(conninfo: str, directory: str) -> int:
     """Delete archive files whose backup run is not ``published`` (failed, crashed or unknown) or is past :data:`ARCHIVE_LIFETIME`."""
     removed = 0
+    failures = staged.SweepFailures("archives")
     names = sorted(os.listdir(directory)) if os.path.isdir(directory) else []
     with maintenance_connection(conninfo) as conn:
         for name in names:
@@ -326,6 +336,9 @@ def prune_archives(conninfo: str, directory: str) -> int:
                 removed += 1
             except FileNotFoundError:
                 pass
+            except OSError as exc:
+                failures.add(exc)
+    failures.report()
     return removed
 
 
@@ -342,7 +355,7 @@ def recover_now(conninfo: str, root: Optional[str] = None) -> restore.Recovered:
 
 
 def _sweep(name: str, prune: Callable[[], int]) -> None:
-    # One directory that refuses a removal must not keep the files of the others.
+    # A directory that cannot be listed must not keep the files of the others.
     try:
         prune()
     except OSError as exc:
