@@ -33,14 +33,18 @@ def _files_text(root: Path) -> str:
 class StartOutputTests(unittest.TestCase):
     """A start that fails on its database URL names the problem, never the password."""
 
+    # (URL, a phrase of the refusal that this URL must reach)
     URLS = {
-        "closed port": f"postgresql://prks:{CANARY}@127.0.0.1:1/prks",
-        "unparsable": f"postgresql://prks:{CANARY}@127.0.0.1:1/prks?sslmode=",
-        "keyword syntax": f"host=127.0.0.1 port=1 user=prks password={CANARY} dbname=prks bogus_option=1",
-        "remote without verify-full": f"postgresql://prks:{CANARY}@db.example.invalid/prks",
+        "closed port": (f"postgresql://prks:{CANARY}@127.0.0.1:1/prks", "Cannot connect to the database."),
+        "unparsable URI": (f"postgresql://prks:{CANARY}@127.0.0.1:1/prks?bogus_option=1",
+                           "The database URL cannot be parsed."),
+        "unparsable keywords": (f"host=127.0.0.1 port=1 user=prks password={CANARY} dbname=prks bogus_option=1",
+                                "The database URL cannot be parsed."),
+        "remote without verify-full": (f"postgresql://prks:{CANARY}@db.example.invalid/prks",
+                                       "names a database host other than db"),
     }
 
-    def run_role(self, role: str, url: str, *, as_file: bool) -> None:
+    def run_role(self, role: str, url: str, refusal: str, *, as_file: bool) -> None:
         with tempfile.TemporaryDirectory() as work:
             env = {"PATH": os.environ.get("PATH", ""), "HOME": work, "PRKS_STORAGE": os.path.join(work, "root")}
             if as_file:
@@ -53,15 +57,18 @@ class StartOutputTests(unittest.TestCase):
                 env["PRKS_DATABASE_URL"] = url
             done = subprocess.run([sys.executable, "prks_app.py", role, "--testing"], cwd=ROOT, env=env,
                                   capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
-            self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
-            self.assertNotIn(CANARY, done.stdout + done.stderr)
+            output = done.stdout + done.stderr
+            self.assertEqual(done.returncode, 2, output)
+            self.assertIn(refusal, output)
+            self.assertNotIn(CANARY, output)
             self.assertNotIn(CANARY, _files_text(Path(work) / "root") if (Path(work) / "root").exists() else "")
 
     def test_no_refused_start_prints_the_password(self) -> None:
-        for (label, url), role in zip(self.URLS.items(), ("migrate", "worker", "migrate", "worker")):
-            for as_file in (True, False):
-                with self.subTest(url=label, role=role, as_file=as_file):
-                    self.run_role(role, url, as_file=as_file)
+        for label, (url, refusal) in self.URLS.items():
+            for role in ("migrate", "worker"):
+                for as_file in (True, False):
+                    with self.subTest(url=label, role=role, as_file=as_file):
+                        self.run_role(role, url, refusal, as_file=as_file)
 
 
 class SettingsViewTests(unittest.TestCase):
