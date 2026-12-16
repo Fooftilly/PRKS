@@ -189,9 +189,42 @@ reads the process output (Docker, systemd) receives them. Filter on the
 lines that start with `{"time":`. The `PRKS_LOG_LEVEL` and
 `PRKS_LOG_FILE_LEVEL` settings do not filter security events.
 
+## Forwarding
+
+The file in the data root is under the control of the PRKS user. A person
+or process with that user's rights can change it or delete it. To keep a
+copy that PRKS cannot change, send the events to a separate log server.
+PRKS has no forwarding code: a standard collector reads stderr and sends it.
+
+**Compose (tested in CI).** `docker-compose.log-forwarding.yml` gives
+`migrate`, `web` and `worker` Docker's syslog log driver. It sends every
+output line as RFC 5424 syslog over TLS (RFC 5425) to
+`PRKS_LOG_FORWARD_ADDRESS` and verifies the server certificate and host name
+with `PRKS_LOG_FORWARD_CA_FILE`, a CA file on the Docker host. The
+acceptance run (`scripts/ci/test_postgres_compose.sh`) checks that a refused
+request reaches a disposable TLS syslog server, and that a server the CA did
+not sign receives nothing and stops the service from starting.
+
+**systemd.** journald holds the stderr of a PRKS unit. Send it on with the
+collector you use, for example `systemd-journal-upload` over HTTPS or
+rsyslog `omfwd` with TLS. This path has no PRKS test.
+
+The operator MUST:
+
+- use TLS and verify the server certificate;
+- keep the log server under other credentials than the PRKS host, with
+  append-only storage or write access for the collector only;
+- give read access only to the people who review the events;
+- set its retention at least as long as `PRKS_SECURITY_LOG_RETENTION_DAYS`;
+- alert on `auth.sign_in` failures, `access.refused`, `request.refused`,
+  `control.refused`, `backup.*` and `log.capacity` as the deployment needs.
+
+The syslog driver keeps up to 4 MiB in memory while the server is slow, then
+drops lines. The file in the data root keeps them. A service does not start
+when the log server is unreachable or untrusted at start.
+
 ## Not recorded yet
 
 Every authorization decision and every read of sensitive data (the Level 3
-condition of ASVS 16.3.2), log forwarding to another host, and notices to
-users are #1787 work. Deployment settings other than the security log
+condition of ASVS 16.3.2) and notices to users are #1787 work. Deployment settings other than the security log
 policy change only with a restart: their change is not an event.

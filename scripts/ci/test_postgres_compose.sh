@@ -7,8 +7,9 @@
 # stack, database copies refused after the original moved on (by migrate, web
 # and worker), a simulated migrate killed between its database bump and its
 # marker write (set with psql: no fault hooks in the image), and a recreated
-# database volume that bootstrap refuses; a runtime password rotation and a
-# verify-full connection to a disposable TLS database. web serves HTTPS from a
+# database volume that bootstrap refuses; a runtime password rotation, a
+# verify-full connection to a disposable TLS database, and security events
+# forwarded to a disposable TLS syslog server. web serves HTTPS from a
 # disposable certificate, as Compose requires; without one it refuses to start.
 #
 # Environment: PRKS_COMPOSE_SKIP_BUILD=1 reuses an existing prks:latest;
@@ -534,6 +535,62 @@ grep -q "migrate: warning: The password of database role prks_owner expires on .
   || fail "migrate did not warn ten days before its role expires: $out"
 wait_settled 24
 pass "rotating passwords: URLs keep verify-full, each is checked in its own service, each renews VALID UNTIL, an expired role is refused at start and renewed, a near expiry warns, the old password is refused"
+# --- forwarding to a separate log server (docker-compose.log-forwarding.yml) ---------
+
+log_sink() {
+  # log_sink DIR PORT OUT: a TLS syslog server with DIR's certificate; it appends what it receives to OUT.
+  python3 - "$@" <<'PY' &
+import socket, ssl, sys, threading
+certs, port, out = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.minimum_version = ssl.TLSVersion.TLSv1_2
+context.load_cert_chain(f"{certs}/cert.pem", f"{certs}/key.pem")
+server = socket.create_server(("127.0.0.1", port))
+lock = threading.Lock()
+
+def serve(conn):
+    try:
+        with context.wrap_socket(conn, server_side=True) as tls:
+            while chunk := tls.recv(65536):
+                with lock, open(out, "ab") as handle:
+                    handle.write(chunk)
+    except (ssl.SSLError, OSError):
+        pass
+
+while True:
+    conn, _ = server.accept()
+    threading.Thread(target=serve, args=(conn,), daemon=True).start()
+PY
+  sink_pid=$!
+}
+sink_port=$((port + 1))
+disposable_tls "$temp/log-sink"
+disposable_tls "$temp/log-sink-other"
+compose_forward=("${compose_ca[@]}" --file "$root/docker-compose.log-forwarding.yml")
+export PRKS_LOG_FORWARD_ADDRESS="127.0.0.1:$sink_port" PRKS_LOG_FORWARD_CA_FILE="$temp/log-sink/cert.pem"
+log_sink "$temp/log-sink" "$sink_port" "$temp/forwarded.log"
+docker compose "${compose_forward[@]}" up --detach --force-recreate --no-deps web worker \
+  || fail "web and worker do not start with log forwarding"
+wait_for 90 "web with log forwarding to be ready" is_ready
+code=$(curl "${https[@]}" --silent --output /dev/null --write-out '%{http_code}' --max-time 5 \
+  --header "Host: attacker.example" "https://127.0.0.1:$port/api/works" || true)
+[[ "$code" == 421 ]] || fail "a request for another host was not refused: $code"
+forwarded() { grep -q 'prks-.*"event":"request.refused","outcome":"refused".*"reason":"untrusted_host"' "$temp/forwarded.log" 2>/dev/null; }
+wait_for 30 "the refused request to reach the log server" forwarded
+kill "$sink_pid"
+# A log server whose certificate the CA did not sign gets nothing: the service does not start.
+log_sink "$temp/log-sink-other" "$sink_port" "$temp/forwarded-other.log"
+if out=$(docker compose "${compose_forward[@]}" up --detach --force-recreate --no-deps web 2>&1); then
+  fail "web started although the log server is not trusted"
+fi
+kill "$sink_pid"
+[[ "$out" == *"logging driver"* ]] || fail "web failed to start for another reason: $out"
+[[ ! -s "$temp/forwarded-other.log" ]] || fail "an untrusted log server received lines"
+unset PRKS_LOG_FORWARD_ADDRESS PRKS_LOG_FORWARD_CA_FILE
+docker compose "${compose_ca[@]}" up --detach --force-recreate --no-deps web \
+  || fail "web does not start again without log forwarding"
+wait_for 90 "web without log forwarding to be ready" is_ready
+pass "log forwarding: security events reach a separate syslog server over verified TLS; an untrusted server gets nothing"
 # The next volume has no server certificate.
 printf 'postgresql://prks:%s@db:5432/prks\n' "$password" > "$temp/database_url"
 printf 'postgresql://prks_owner:%s@db:5432/prks\n' "$owner_password" > "$temp/owner_database_url"

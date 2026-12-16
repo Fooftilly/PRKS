@@ -123,9 +123,9 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 41 | 79 | 28 | 148 |
+| Verified | 41 | 80 | 28 | 149 |
 | Partial | 13 | 38 | 29 | 80 |
-| Missing | 1 | 2 | 14 | 17 |
+| Missing | 1 | 1 | 14 | 16 |
 | N/A | 13 | 62 | 18 | 93 |
 | Not verified | 2 | 1 | 3 | 6 |
 | Planned | 0 | 1 | 0 | 1 |
@@ -133,7 +133,7 @@ the Compose acceptance run checks the deployed roles,
 
 Verified includes 28 rows verified by review only, with no test (5 at
 L1, 13 at L2, 10 at L3; §1.2). Of the 178 applicable Level 1 and 2 rows,
-120 are verified (67%). Of the 74
+121 are verified (68%). Of the 74
 applicable Level 3 rows, 28 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
 stays Partial, Missing or Not verified and carries its disposition.
@@ -571,8 +571,8 @@ added; reassess them then.
 | 16.3.3 | 2 | Partial | Throttled sign-ins and re-authentications are `refused` events. `request.refused` for a request target with NUL, a bad or foreign `Host`, a refused `Origin` or `Sec-Fetch-Site`, plain HTTP where HTTPS is required, and a body no PRKS client sends (media type, length, size, JSON) (`dispatch.py`, `upload_body.body_refused`, `session.refused_request`). Repeats collapse to one `repeated` line in the file (`docs/security-events.md`). `tests/pg/test_security_event_wiring.py`, `tests/test_security_events.py` (`RepeatTests`) | Field and contract validation refusals (400) stay process lines | #1787 |
 | 16.3.4 | 2 | Partial | Unhandled errors logged by type and route. `control.refused` for a provider certificate that fails verification (`lookup_tls`, `oembed_tls`, `image_tls`), a clamd address or TLS refusal (`clamd_address`, `clamd_tls`) and a statement PostgreSQL refuses for privilege (`database_privilege`, SQLSTATE 42501). `tests/test_control_refusals.py`, `tests/pg/test_security_event_wiring.py` | A PostgreSQL TLS failure shows as an unreachable database, not as a control failure | #1787 |
 | 16.4.1 | 2 | Verified | Labels restricted to `[A-Za-z0-9_-]`. `tests/test_logging_privacy.py` | | |
-| 16.4.2 | 2 | Partial | Log file mode 0600 (`log_config.py`). The security log opens only as a regular file with one name that the PRKS user owns, owner-only before any write or rollover (no symlink, hard link, FIFO or other user's file), joins a root only after the start check paired it, and `PRKS_LOG_FILE` cannot name it. One retention and budget policy holds per root: the web service stores it, every writer applies it, and a writer with a conflicting explicit setting records to stderr only. A file kept from a process by a passing failure is tried again on later events, with a growing delay (`tests/test_security_events.py` `DestinationTests`, `PolicyTests`, `RetryTests`, `tests/pg/test_admin_bootstrap.py`, `tests/test_storage_root_binding.py`) | Integrity and access policy | #1787 |
-| 16.4.3 | 2 | Missing | No forwarding | Operator-configured forwarding | #1787 |
+| 16.4.2 | 2 | Partial | Log file mode 0600 (`log_config.py`). The security log opens only as a regular file with one name that the PRKS user owns, owner-only before any write or rollover (no symlink, hard link, FIFO or other user's file), joins a root only after the start check paired it, and `PRKS_LOG_FILE` cannot name it. One retention and budget policy holds per root: the web service stores it, every writer applies it, and a writer with a conflicting explicit setting records to stderr only. A file kept from a process by a passing failure is tried again on later events, with a growing delay (`tests/test_security_events.py` `DestinationTests`, `PolicyTests`, `RetryTests`, `tests/pg/test_admin_bootstrap.py`, `tests/test_storage_root_binding.py`) | A copy the PRKS user cannot change exists only when the operator forwards the events (16.4.3); the file in the data root stays changeable by the PRKS user | #1787 |
+| 16.4.3 | 2 | Verified | Security events go to stderr; `docker-compose.log-forwarding.yml` sends `migrate`, `web` and `worker` output through Docker's syslog driver as RFC 5424 over TLS with a verified server certificate (`docs/security-events.md`, "Forwarding"). `scripts/ci/test_postgres_compose.sh` checks delivery of a `request.refused` event to a disposable TLS syslog server, and that an untrusted server receives nothing | | |
 | 16.5.1 | 2 | Verified | Fixed error bodies with request id. `tests/pg/test_http_route_failures.py` | | |
 | 16.5.2 | 2 | Verified | Provider and image fetch failures answer 404 or an empty lookup; the database being down answers 503 | | |
 | 16.5.3 | 2 | Partial | Fail-closed admission (503 without identity), refusal on parse errors; keyed routes refuse an unclaimed success | One config parse falls back instead of refusing (T-BAK-3) | #1780 |
@@ -776,7 +776,7 @@ implementation work.
 | 5 | Done: account and membership commands, routes and CLI with session revocation (7.4.2), one-time setup codes, owner reset of a forgotten password with the same code (6.4.6 Partial), Settings > Members and the sign-in code form, owner ends a member's sessions (7.4.5). the operator reset prints a one-time code (6.4.6 Partial: the issuer can read it until SMTP), `backup.create` rechecks its originator at start and publish (8.3.3) | 7.4.2, 7.4.5, 6.4.6, 8.3.3 | T-AUTHZ-4, T-AUTHZ-7 | #1791 | P1 |
 | 6 | Done: a passkey after the password for every account, recovery codes, the first passkey only with a one-time code, operator passkey reset, passkey and recovery-code changes in Settings after a step-up (7.5.1, 6.5.6), step-up for backup download, restore and membership changes (7.5.3) | 6.3.3, 6.4.4, 6.5.1 to 6.5.4, 6.5.6, 6.7.1, 6.7.2, 7.5.1, 7.5.3 | T-AUTH-4, T-AUTH-8, T-AUTH-9, T-SES-7 | #1782 | P1 |
 | 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check | 3.2.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
-| 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, membership, refusal, operator, setup, backup and restore events, Host, Origin and body refusals, provider TLS, clamd and database privilege failures, repeat collapsing. Open: field validation refusals, PostgreSQL TLS failures, retention and protection, forwarding, the L3 16.3.2 condition | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
+| 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, membership, refusal, operator, setup, backup and restore events, Host, Origin and body refusals, provider TLS, clamd and database privilege failures, repeat collapsing, server retention per data class, tested TLS forwarding (Compose). Open: field validation refusals, PostgreSQL TLS failures, a local copy the PRKS user cannot change, the L3 16.3.2 condition | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
 | 9 | Offline data protection: trusted and restricted device modes | 14.3.1, 14.3.3, 14.1.2 | T-OFF-1, T-OFF-4 | #1784 | P2 |
 | 10 | oEmbed on the shared outbound client; boundary for Web ingestion | 1.3.6, 12.3.1 (E12), 13.2.4, 15.3.2 | T-OUT-3, T-OUT-4 | #1788 | P2 |
 | 11 | Remediation time frames for vulnerable components | 15.1.1, 15.2.1 | T-SUP-1 | #861 | P3 |

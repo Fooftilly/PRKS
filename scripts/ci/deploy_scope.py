@@ -53,6 +53,7 @@ DEPLOYMENT_FILES = frozenset({
     "Dockerfile",
     "docker-build.sh",
     "docker-compose.yml",
+    "docker-compose.log-forwarding.yml",
     "docker-entrypoint.sh",
     "scripts/ci/check_runtime_smoke.py",
     "scripts/ci/deploy_scope.py",
