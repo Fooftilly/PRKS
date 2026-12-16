@@ -544,8 +544,11 @@ class _FileHandler(logging.Handler):
             # The lines are written or not by now: an error here must not make a caller retry them.
             with contextlib.suppress(OSError):
                 os.utime(fd, (now.timestamp(), now.timestamp()))
-            with contextlib.suppress(OSError):
+            try:
                 os.close(fd)
+            except OSError:
+                # Linux can report a failed write first on close: the lines may be lost.
+                _write_failed()
 
     def _write(self, fd: int, data: bytes, today: str) -> bool:
         size = _end_of_last_line(fd, os.fstat(fd))

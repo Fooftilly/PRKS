@@ -119,10 +119,12 @@ class BackupJobTests(BackupTestCase):
                 self.sql("DELETE FROM prks.jobs")
                 self.assertIsNotNone(backup_jobs.request_backup(self.db, self.actor.context))
                 run = self.claim_backup_job()
+                registry = HandlerRegistry()
+                registry.register(backup_jobs.BACKUP_KIND, self.lane.backup)
                 with mock.patch.object(backup, "write_backup", side_effect=failure), \
                         mock.patch.object(backup_jobs.security_events, "record") as record:
-                    with self.assertRaises(type(failure)):
-                        self.lane.backup(run)
+                    outcome = runner.run_job(self.db, run.job, registry=registry, lease=timedelta(minutes=5))
+                self.assertIsNot(outcome, runner.Outcome.SUCCEEDED)
                 events = [call.args[0] for call in record.call_args_list]
                 self.assertEqual(events.count(Event.BACKUP_CREATE), 1, record.call_args_list)
                 self.assertEqual(events.count(Event.CONTROL_REFUSED), control, record.call_args_list)

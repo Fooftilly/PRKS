@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import io
 import json
 import logging
@@ -1156,6 +1157,37 @@ class RepeatTests(_Isolated):
         self.assertEqual([line["repeated"] for line in self.lines() if "repeated" in line], [3])
         self.assertEqual(security_events._REPEATS._returned, [])
         self.assertFalse(security_events._STATE.write_failed)
+
+    def test_a_close_error_is_reported_once_and_the_batch_is_not_written_again(self) -> None:
+        opened: list[int] = []
+        open_log = security_events._open_owner_only
+        close = os.close
+
+        def tracked_open(path: str, *args: Any) -> int:
+            fd = open_log(path, *args)
+            if os.path.basename(path) == security_events.FILE_NAME and not args:  # the append, not the roll-over
+                opened.append(fd)
+            return fd
+
+        def failing_close(fd: int) -> None:
+            close(fd)
+            if fd in opened:
+                raise OSError(errno.EIO, "I/O error")
+
+        with mock.patch.object(security_events._REPEATS, "_wake_flusher"):
+            self.flood(security_events.REPEAT_BURST + 3)
+        self.now += security_events.REPEAT_WINDOW_SECONDS
+        with mock.patch.object(security_events._REPEATS, "_wake_flusher"), \
+                mock.patch.object(security_events, "_open_owner_only", tracked_open), \
+                mock.patch.object(security_events.os, "close", failing_close), \
+                self.assertLogs("prks.security_events", level="ERROR") as logs:
+            security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-1")
+        self.assertTrue(opened)
+        self.assertEqual(logs.output, ["CRITICAL:prks.security_events:security_event_not_recorded"])
+        self.assertTrue(security_events._STATE.write_failed)
+        security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-2")
+        self.assertEqual([line["repeated"] for line in self.lines() if "repeated" in line], [3])
+        self.assertEqual(security_events._REPEATS._returned, [])
 
     def test_the_timer_waits_before_it_tries_a_returned_batch_again(self) -> None:
         moment = datetime.now(timezone.utc)
