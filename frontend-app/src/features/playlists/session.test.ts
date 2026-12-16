@@ -40,6 +40,8 @@ afterEach(() => {
   delete window.addWorkToPlaylist
   delete window.removeWorkFromPlaylist
   delete window.fetchWorks
+  delete window.prksHydratePendingWorkMetadata
+  delete window.prksEffectiveBrowseRows
   delete window.prksConsumeApiError
   delete window.prksInferWorkSourceKind
   delete window.prksSaveWorkFieldDurably
@@ -614,7 +616,7 @@ describe('Playlists route surface', () => {
     expect(document.activeElement).toBe(input)
     expect(input.value).toBe('coastal')
     expect(el.querySelector('#prks-playlist-add-results')?.classList.contains('hidden')).toBe(true)
-    el.querySelector<HTMLButtonElement>('.prks-playlist-detail__add .prks-icon-btn')!.click()
+    el.querySelector<HTMLButtonElement>('#prks-playlist-add-clear')!.click()
     await nextTick()
     expect(input.value).toBe('')
     expect(buttons()).toHaveLength(30)
@@ -673,6 +675,36 @@ describe('Playlists route surface', () => {
     } finally {
       elsewhere.remove()
     }
+  })
+
+  it('lists videos with their pending local edits applied', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksConsumeApiError = () => null
+    window.prksInferWorkSourceKind = () => 'video'
+    window.fetchWorks = vi.fn(async () => [{ id: 'V1', title: 'Tides', author_text: 'Studio' }])
+    let hydrated = false
+    window.prksHydratePendingWorkMetadata = vi.fn(async () => { hydrated = true })
+    window.prksEffectiveBrowseRows = (rows, projection) => {
+      expect(projection).toBe('works-browse')
+      return hydrated ? rows.map((row) => ({ ...(row as object), author_text: 'Lab' })) : rows
+    }
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    presentPlaylistDetail({ owner: pane, host: el, playlist, editing: true, generation: 1 })
+    const input = el.querySelector<HTMLInputElement>('#prks-playlist-add-search')!
+    input.focus()
+    const button = () => el.querySelector<HTMLButtonElement>('.prks-playlist-add-result button')
+    await vi.waitFor(() => expect(button()).not.toBeNull())
+    input.value = 'lab'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(button()!.getAttribute('aria-label')).toBe('Add Tides (Lab)')
+    input.value = 'studio'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(button()).toBeNull()
   })
 
   it('finds an untitled video by the title it shows', async () => {

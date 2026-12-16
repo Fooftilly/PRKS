@@ -517,6 +517,8 @@ class PlaylistsOfflineTests(unittest.TestCase):
         o._wait_entity_cached(page, 'playlist-edit-base', pid)
         page.locator('#prks-playlist-edit-title').fill('Renamed while disconnected')
         page.locator('#prks-playlist-edit-desc').fill('Changed offline')
+        page.locator('#prks-playlist-add-search').fill('video')
+        self.assertFalse(page.locator('#prks-playlist-add-clear').is_disabled())
 
         self.offline(page, context)
         seen = self.watch(page, ('POST', 'PATCH', 'DELETE'))
@@ -530,8 +532,9 @@ class PlaylistsOfflineTests(unittest.TestCase):
         for selector in ('[data-pl-down]', '[data-pl-remove]',
                          '[data-pl-rename]'):
             self.assertFalse(page.locator(selector).first.is_disabled(), selector)
-        # Only the catalogue search is frozen.
+        # Only the catalogue search and its Clear are frozen.
         self.assertTrue(page.locator('#prks-playlist-add-search').is_disabled())
+        self.assertTrue(page.locator('#prks-playlist-add-clear').is_disabled())
 
         page.locator('#prks-playlist-edit-save').click()
         wait_for_async(
@@ -557,6 +560,8 @@ class PlaylistsOfflineTests(unittest.TestCase):
             page,
             "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
             timeout=30000, message='the field operations never retired')
+        page.wait_for_function("() => !document.getElementById('prks-playlist-add-clear')?.disabled")
+        self.assertEqual(page.locator('#prks-playlist-add-search').input_value(), 'video')
         self.assertEqual(self.playlist(server, pid)['title'],
                          'Renamed while disconnected')
 
