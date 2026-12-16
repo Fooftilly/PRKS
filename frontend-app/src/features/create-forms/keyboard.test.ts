@@ -221,6 +221,29 @@ describe('create form keyboard completion', () => {
     expect(input('group-name').value).toBe('')
   })
 
+  it('puts exact folder names before other title and path hits even after the row limit', async () => {
+    install()
+    const w = stubs()
+    w.fetchFolders = async () => [
+      { id: 'west', title: 'West' },
+      { id: 'nested', title: 'Water', parent_id: 'survey' },
+      ...Array.from({ length: 85 }, (_, i) => ({ id: String(i), title: `Field survey ${i}` })),
+      { id: 'methods', title: 'Survey methods' },
+      { id: 'survey', title: 'Survey', parent_id: 'west' },
+    ]
+    show('folder-modal')
+    const search = input('folder-parent-search')
+    type(search, ' SURVEY ')
+    await flush()
+    const rows = document.querySelectorAll('#folder-parent-results .result-item')
+    expect(rows).toHaveLength(80)
+    expect(rows[0].querySelector('strong')?.textContent).toBe('Survey')
+    expect(rows[0].querySelector('.prks-parent-option__path')?.textContent).toBe('West')
+    expect(rows[1].textContent).toBe('Survey methods')
+    key(search, 'Enter')
+    expect(input('folder-parent-id').value).toBe('survey')
+  })
+
   it('picks a parent folder with ArrowDown and Enter, and refuses an unpicked query (#467)', async () => {
     install()
     const w = stubs()
