@@ -199,6 +199,26 @@ describe('Search route bridge', () => {
     expect(other.querySelector('.search-criteria')).toBeNull()
   })
 
+  it('removes one criterion from a mixed all-fields search and keeps the others', () => {
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    const pane = owner('main')
+    pane.state.generation = 1
+    const el = host()
+    presentSearch({
+      owner: pane,
+      host: el,
+      request: { q: 'cities', any: '1', author: 'Jane', publisher: 'Press' },
+      rows: [],
+      generation: 1,
+    })
+    const chip = (field: string) => el.querySelector<HTMLButtonElement>(`[data-search-remove="${field}"]`)!
+    chip('author').click()
+    expect(navigate).toHaveBeenLastCalledWith('#/search?any=1&q=cities&publisher=Press', { tabId: 'main' })
+    chip('q').click()
+    expect(navigate).toHaveBeenLastCalledWith('#/search?author=Jane&publisher=Press', { tabId: 'main' })
+  })
+
   it('keeps unsent edits when results refresh and resets them for a different search', async () => {
     const pane = owner('main')
     const el = host()
