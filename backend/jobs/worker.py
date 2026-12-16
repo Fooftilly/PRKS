@@ -68,7 +68,7 @@ from backend.db.database import Database
 from backend.db.errors import DatabaseConfigError, DatabaseError, unreachable_reason
 from backend.db.migrate import SCHEMA_DIR, MigrationError, verify_schema
 from backend.db.role_expiry import RoleExpiry, read_role_expiry
-from backend.runtime.credential_expiry import CredentialWatch, certificate_settings, start_notices
+from backend.runtime.credential_expiry import CredentialWatch, process_certificates, start_notices
 from backend.domain.identity import root_pairing
 from backend.domain.identity.errors import RootPairingRefused
 from backend.domain.maintenance import jobs as backup_jobs
@@ -466,7 +466,7 @@ def root_start_check(
         nonlocal reported
         credential = _check_schema(db, schema_dir)
         if not reported:
-            for notice in start_notices(credential, os.environ):
+            for notice in start_notices(credential, process_certificates(os.environ, serves_https=False)):
                 (LOGGER.warning if notice.warning else LOGGER.info)("credential_expiry %s", notice.text)
             reported = True
         lease = root.lease()
@@ -665,7 +665,7 @@ def main(
                 ),
             )
             LOGGER.info("worker_starting name=%s", worker.name)
-            watch = CredentialWatch(lambda: db.query(read_role_expiry), certificate_settings(env))
+            watch = CredentialWatch(lambda: db.query(read_role_expiry), process_certificates(env, serves_https=False))
             watch.start()
             try:
                 run_worker(worker)

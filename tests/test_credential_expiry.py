@@ -25,9 +25,9 @@ from backend.db.migrate import MigrationError, verify_schema
 from backend.db.role_expiry import LOGIN_REFUSED, RoleExpiry, login_refused
 from backend.runtime import credential_expiry
 from backend.runtime.credential_expiry import (
+    Certificates,
     CredentialWatch,
-    certificate_notices,
-    certificate_settings,
+    process_certificates,
     role_notice,
     start_notices,
 )
@@ -75,7 +75,7 @@ class CertificateNoticeTests(unittest.TestCase):
 
     def test_the_earliest_certificate_of_a_file_decides(self) -> None:
         path = self.write(NOW + dt.timedelta(days=300), NOW + dt.timedelta(days=12))
-        (notice,) = certificate_notices([("PRKS_CLAMD_CA_FILE", path)], NOW)
+        (notice,) = Certificates(files=(("PRKS_CLAMD_CA_FILE", path),)).notices(NOW)
         self.assertTrue(notice.warning)
         self.assertIn("PRKS_CLAMD_CA_FILE expires on", notice.text)
         self.assertIn("in 12 days", notice.text)
@@ -84,38 +84,58 @@ class CertificateNoticeTests(unittest.TestCase):
     def test_an_expired_certificate_and_a_distant_one(self) -> None:
         expired = self.write(NOW - dt.timedelta(days=1))
         distant = self.write(NOW + dt.timedelta(days=31))
-        notices = certificate_notices([("PRKS_TLS_CERT_FILE", expired), ("PRKS_CLAMD_CA_FILE", distant)], NOW)
+        notices = Certificates(files=(("PRKS_TLS_CERT_FILE", expired), ("PRKS_CLAMD_CA_FILE", distant))).notices(NOW)
         self.assertEqual(len(notices), 1)
         self.assertIn("PRKS_TLS_CERT_FILE expired on", notices[0].text)
 
     def test_an_unreadable_file_gives_no_notice(self) -> None:
-        self.assertEqual(certificate_notices([("PRKS_TLS_CERT_FILE", "/nonexistent/cert.pem")], NOW), [])
+        self.assertEqual(Certificates(files=(("PRKS_CLAMD_CA_FILE", "/nonexistent/ca.pem"),)).notices(NOW), [])
 
-    def test_the_settings_name_the_files_this_process_uses(self) -> None:
-        env = {"PRKS_TLS_CERT_FILE": " /run/cert.pem ", "PRKS_CLAMD_CA_FILE": "", "PRKS_TLS_KEY_FILE": "/k"}
-        self.assertEqual(certificate_settings(env), [("PRKS_TLS_CERT_FILE", "/run/cert.pem")])
+    def test_the_served_certificate_is_the_one_read_at_start(self) -> None:
+        path = self.write(NOW + dt.timedelta(days=5))
+        certificates = process_certificates({"PRKS_TLS_CERT_FILE": f" {path} ", "PRKS_TLS_KEY_FILE": "/k"},
+                                            serves_https=True)
+        with open(path, "wb") as out:
+            out.write(certificate(NOW + dt.timedelta(days=300)))
+        (notice,) = certificates.notices(NOW)
+        self.assertIn("PRKS_TLS_CERT_FILE expires on", notice.text)
+        self.assertIn("in 5 days", notice.text)
+
+    def test_the_clamd_ca_file_is_read_again_at_each_check(self) -> None:
+        path = self.write(NOW + dt.timedelta(days=5))
+        certificates = process_certificates({"PRKS_CLAMD_CA_FILE": path}, serves_https=False)
+        self.assertEqual(len(certificates.notices(NOW)), 1)
+        with open(path, "wb") as out:
+            out.write(certificate(NOW + dt.timedelta(days=300)))
+        self.assertEqual(certificates.notices(NOW), [])
+
+    def test_a_process_that_serves_no_https_ignores_the_tls_certificate(self) -> None:
+        path = self.write(NOW + dt.timedelta(days=5))
+        env = {"PRKS_TLS_CERT_FILE": path, "PRKS_CLAMD_CA_FILE": ""}
+        self.assertEqual(process_certificates(env, serves_https=False), Certificates())
 
     def test_the_start_reports_the_role_then_the_certificates(self) -> None:
         path = self.write(NOW + dt.timedelta(days=5))
-        notices = start_notices(RoleExpiry("prks", None, NOW), {"PRKS_TLS_CERT_FILE": path}, NOW)
+        certificates = process_certificates({"PRKS_TLS_CERT_FILE": path}, serves_https=True)
+        notices = start_notices(RoleExpiry("prks", None, NOW), certificates, NOW)
         self.assertEqual([n.warning for n in notices], [False, True])
 
 
 class WatchTests(unittest.TestCase):
     def test_a_check_logs_only_warnings(self) -> None:
-        watch = CredentialWatch(lambda: RoleExpiry("prks", NOW + dt.timedelta(days=4), NOW), [], clock=lambda: NOW)
+        watch = CredentialWatch(lambda: RoleExpiry("prks", NOW + dt.timedelta(days=4), NOW), Certificates(), clock=lambda: NOW)
         with self.assertLogs("prks.credentials", "WARNING") as logged:
             notices = watch.check()
         self.assertEqual(len(notices), 1)
         self.assertIn("in 4 days", logged.output[0])
-        quiet = CredentialWatch(lambda: RoleExpiry("prks", None, NOW), [], clock=lambda: NOW)
+        quiet = CredentialWatch(lambda: RoleExpiry("prks", None, NOW), Certificates(), clock=lambda: NOW)
         self.assertEqual(quiet.check(), [])
 
     def test_a_failed_read_is_logged_by_type_and_the_watch_goes_on(self) -> None:
         def fail() -> RoleExpiry:
             raise psycopg.OperationalError("secret detail")
 
-        watch = CredentialWatch(fail, [], clock=lambda: NOW)
+        watch = CredentialWatch(fail, Certificates(), clock=lambda: NOW)
         with self.assertLogs("prks.credentials", "WARNING") as logged:
             self.assertEqual(watch.check(), [])
         self.assertIn("credential_check_failed step=role error=OperationalError", logged.output[0])
@@ -123,7 +143,7 @@ class WatchTests(unittest.TestCase):
 
     def test_the_thread_checks_on_each_interval_and_stops(self) -> None:
         checked = []
-        watch = CredentialWatch(lambda: RoleExpiry("prks", None, NOW), [], every=dt.timedelta(milliseconds=10))
+        watch = CredentialWatch(lambda: RoleExpiry("prks", None, NOW), Certificates(), every=dt.timedelta(milliseconds=10))
         with mock.patch.object(watch, "check", side_effect=lambda: checked.append(1)):
             watch.start()
             deadline = dt.datetime.now() + dt.timedelta(seconds=5)

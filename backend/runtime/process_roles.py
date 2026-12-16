@@ -29,7 +29,7 @@ from backend.db.config import load_database_config
 from backend.db.database import Database
 from backend.db.errors import DatabaseConfigError, DatabaseError, unreachable_reason
 from backend.db.migrate import SCHEMA_DIR, MigrationError, migrate
-from backend.runtime.credential_expiry import print_notices, start_notices
+from backend.runtime.credential_expiry import Certificates, print_notices, start_notices
 from backend.db.testing_guard import TestingDatabaseRefused, prove_owner_session, prove_testing_connection
 from backend.domain.identity import root_pairing
 from backend.domain.identity.errors import RootPairingRefused
@@ -148,7 +148,7 @@ def run_migrate(
             return EXIT_REFUSED
         for filename in result.applied:
             print(f"migrate: applied {filename}", file=out)
-        print_notices(start_notices(result.credential, env), "migrate: ", err)
+        print_notices(start_notices(result.credential, Certificates()), "migrate: ", err)
         if not result.applied:
             print("migrate: schema is up to date", file=out)
         try:

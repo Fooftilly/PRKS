@@ -76,32 +76,49 @@ def certificate_notice(setting: str, not_after: datetime, now: datetime) -> Opti
     return None
 
 
-def certificate_settings(environ: Mapping[str, str]) -> list[tuple[str, str]]:
-    """The certificate files this process uses, by setting; the start already checked each loads."""
-    files = []
-    for setting in ("PRKS_TLS_CERT_FILE", "PRKS_CLAMD_CA_FILE"):
-        path = (environ.get(setting) or "").strip()
-        if path:
-            files.append((setting, path))
-    return files
+@dataclass(frozen=True)
+class Certificates:
+    """The certificates a process uses, by setting.
+
+    ``loaded`` holds the expiry read at start: the HTTPS listener loads its
+    certificate once, so a replaced file does not renew it until a restart.
+    ``files`` are read again at each check: a clamd scan loads its CA file
+    for each connection.
+    """
+
+    loaded: tuple[tuple[str, datetime], ...] = ()
+    files: tuple[tuple[str, str], ...] = ()
+
+    def notices(self, now: datetime) -> list[Notice]:
+        expiries = list(self.loaded)
+        for setting, path in self.files:
+            not_after = earliest_expiry(path)
+            if not_after is not None:
+                expiries.append((setting, not_after))
+        notices = []
+        for setting, not_after in expiries:
+            notice = certificate_notice(setting, not_after, now)
+            if notice is not None:
+                notices.append(notice)
+        return notices
 
 
-def certificate_notices(files: Sequence[tuple[str, str]], now: datetime) -> list[Notice]:
-    notices = []
-    for setting, path in files:
-        not_after = earliest_expiry(path)
-        if not_after is None:
-            continue
-        notice = certificate_notice(setting, not_after, now)
-        if notice is not None:
-            notices.append(notice)
-    return notices
+def process_certificates(environ: Mapping[str, str], *, serves_https: bool) -> Certificates:
+    """The certificates of this process; the start already checked that each loads."""
+    loaded = []
+    tls_cert = (environ.get("PRKS_TLS_CERT_FILE") or "").strip()
+    if serves_https and tls_cert:
+        not_after = earliest_expiry(tls_cert)
+        if not_after is not None:
+            loaded.append(("PRKS_TLS_CERT_FILE", not_after))
+    clamd_ca = (environ.get("PRKS_CLAMD_CA_FILE") or "").strip()
+    return Certificates(tuple(loaded), (("PRKS_CLAMD_CA_FILE", clamd_ca),) if clamd_ca else ())
 
 
-def start_notices(role: Optional[RoleExpiry], environ: Mapping[str, str],
+def start_notices(role: Optional[RoleExpiry], certificates: Certificates,
                   now: Optional[datetime] = None) -> list[Notice]:
     notices = [role_notice(role)] if role is not None else []
-    return notices + certificate_notices(certificate_settings(environ), now or datetime.now(timezone.utc))
+    return notices + certificates.notices(now or datetime.now(timezone.utc))
 
 
 def print_notices(notices: Sequence[Notice], prefix: str, stream: TextIO) -> None:
@@ -119,13 +136,13 @@ class CredentialWatch:
     def __init__(
         self,
         read_role: Callable[[], RoleExpiry],
-        files: Sequence[tuple[str, str]],
+        certificates: Certificates,
         *,
         every: timedelta = CHECK_EVERY,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     ) -> None:
         self._read_role = read_role
-        self._files = tuple(files)
+        self._certificates = certificates
         self._every = every.total_seconds()
         self._clock = clock
         self._stopping = threading.Event()
@@ -148,7 +165,7 @@ class CredentialWatch:
         else:
             if role.warning:
                 notices.append(role)
-        notices += certificate_notices(self._files, self._clock())
+        notices += self._certificates.notices(self._clock())
         for notice in notices:
             LOGGER.warning("credential_expiry %s", notice.text)
         return notices
