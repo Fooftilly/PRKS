@@ -180,7 +180,9 @@ class CountingTests(IdentityTestCase):
             lambda tx: login_limiter.prune_windows(tx, 10))))
         pruner.start()
         deadline = time.monotonic() + 30
-        while not self.run_sql("SELECT 1 FROM pg_locks WHERE NOT granted") and time.monotonic() < deadline:
+        waiting = ("SELECT 1 FROM pg_locks WHERE NOT granted"
+                   " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())")
+        while not self.run_sql(waiting) and time.monotonic() < deadline:
             time.sleep(0.01)
         release.set()
         counter.join(30)
