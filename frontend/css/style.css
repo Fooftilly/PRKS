@@ -16685,6 +16685,17 @@ body.prks-bulk-selection-active #main-content {
     font-size: var(--text-md);
 }
 
+.prks-bulk-choice .prks-bulk-folder-label {
+    font-weight: var(--weight-semibold);
+}
+
+.prks-bulk-choice-detail {
+    display: block;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    font-weight: normal;
+}
+
 .prks-bulk-choice[hidden] {
     display: none;
 }

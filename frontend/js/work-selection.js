@@ -614,10 +614,7 @@
         const sheet = document.getElementById('prks-bulk-sheet');
         const radio = sheet && sheet.querySelector('input[name="prks-bulk-folder"]:checked');
         if (!radio) return '';
-        const lab = radio.closest('label');
-        return lab && lab.querySelector('.prks-bulk-folder-label')
-            ? String(lab.querySelector('.prks-bulk-folder-label').textContent || '').trim()
-            : '';
+        return radio.getAttribute('data-folder-path') || '';
     }
 
     function selectedTagIds() {
@@ -713,8 +710,21 @@
                       return f.title || T('bulk.folder');
                   };
         return rows
-            .map((f) => ({ id: f.id, label: labelFn(f), title: f.title || T('bulk.folder') }))
+            .map(f => ({
+                id: f.id, label: labelFn(f), title: f.title || T('bulk.folder'),
+                parent: byId.has(f.parent_id) ? labelFn(byId.get(f.parent_id)) : '',
+            }))
             .sort((a, b) => String(a.label).localeCompare(String(b.label), undefined, { sensitivity: 'base' }));
+    }
+
+    function choiceKey(text) {
+        return root.prksNormalizeConceptKey ? root.prksNormalizeConceptKey(text) : text.trim().toLowerCase();
+    }
+
+    function nameRank(name, query) {
+        if (name === query) return 0;
+        if (name.startsWith(query)) return 1;
+        return name.includes(query) ? 2 : 3;
     }
 
     function choiceSearch(folders) {
@@ -741,23 +751,40 @@
         const review = body.querySelector('[data-bulk-review]');
         const results = body.querySelector('[data-bulk-results]');
         const list = body.querySelector('.prks-bulk-choice-list');
-        const choices = Array.from(list.querySelectorAll('label'), label => ({
-            label, input: label.querySelector('input'), text: label.textContent.toLocaleLowerCase(),
-        }));
+        const choices = Array.from(list.querySelectorAll('label'), label => {
+            const input = label.querySelector('input');
+            const name = choiceKey(label.querySelector('.prks-bulk-folder-label')?.textContent || label.textContent);
+            const path = choiceKey(input.getAttribute('data-folder-path') || '');
+            return { label, input, name, path };
+        });
         let selectedOnly = false;
 
         function filter() {
-            const query = search.value.trim().toLocaleLowerCase();
+            const query = choiceKey(search.value);
             const hasTags = review && choices.some(choice => choice.input.checked);
             if (!hasTags) selectedOnly = false;
+            const visible = [];
             let matches = 0;
-            for (const { label, input, text } of choices) {
+            for (const choice of choices) {
+                const { label, input, name, path } = choice;
                 const unfile = folders && input.value === '';
-                const shown = selectedOnly ? input.checked : !query || (!unfile && text.includes(query));
+                const rank = query ? nameRank(name, query) : 0;
+                const shown = selectedOnly ? input.checked : !query || (!unfile && (rank < 3 || path.includes(query)));
                 label.hidden = !shown;
                 // A hidden destination must never remain actionable.
                 if (folders && !shown) input.checked = false;
                 if (shown && !unfile) matches++;
+                if (folders && shown) visible.push({ label, rank });
+            }
+            // Keep native radio navigation in the same order as the visible rows.
+            if (folders) {
+                visible.sort((a, b) => a.rank - b.rank);
+                let cursor = list.firstElementChild;
+                for (const { label } of visible) {
+                    while (cursor?.hidden) cursor = cursor.nextElementSibling;
+                    if (label === cursor) cursor = cursor.nextElementSibling;
+                    else list.insertBefore(label, cursor);
+                }
             }
             reset.hidden = !search.value;
             if (review) {
@@ -776,6 +803,13 @@
             filter();
         }
         search.addEventListener('input', showMatches);
+        search.addEventListener('keydown', event => {
+            if (event.key !== 'ArrowDown' || event.isComposing || !search.value.trim()) return;
+            const first = list.querySelector('label:not([hidden]) input');
+            if (!first) return;
+            event.preventDefault();
+            first.focus();
+        });
         reset.addEventListener('click', () => {
             search.value = '';
             showMatches();
@@ -807,9 +841,9 @@
         rows.forEach((f) => {
             html +=
                 '<label class="prks-bulk-choice"><input type="radio" name="prks-bulk-folder" value="' +
-                esc(f.id) +
-                '"><span class="prks-bulk-folder-label">' +
-                esc(f.label) +
+                esc(f.id) + '" data-folder-path="' + esc(f.label) +
+                '"><span><span class="prks-bulk-folder-label">' + esc(f.title) + '</span>' +
+                (f.parent ? '<span class="prks-bulk-choice-detail">' + esc(f.parent) + '</span>' : '') +
                 '</span></label>';
         });
         return (rows.length ? choiceSearch(true) : '') + '<div class="prks-bulk-choice-list">' + html + '</div>';
