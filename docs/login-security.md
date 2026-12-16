@@ -136,10 +136,12 @@ set share an id (`recovery_codes_set` in `GET /api/account/passkeys`), and
 the request names the set it replaces. When the current set is another
 one, the server answers 409 `recovery_codes_changed` and changes nothing,
 so a repeated request never replaces the set it made. The answer names the
-new set. Settings keeps that id with the codes on screen; when a later read
-of the list names another set, it removes the codes and says that they were
-replaced. Each read compares again, also one that names the same set as
-the read before it. When the answer is lost after the request left, Settings says
+new set. Settings keeps that id until a read started after the codes
+arrived names the same set, also after the holder confirms they saved
+them. When that read names another set, Settings removes any codes on
+screen and says that they were replaced. Each read compares again, also
+one that names the same set as the read before it. While a read of the list
+fails, Settings hides the code count and offers no replacement. When the answer is lost after the request left, Settings says
 that the earlier codes may no longer work and that new codes give a set the
 holder can see.
 
@@ -174,7 +176,8 @@ removes them:
 When the answer to an add, a rename or a removal is lost after the request
 left, or does not confirm the change (a removal answers `{"removed": true}`),
 Settings does not say that nothing changed: it reads the list again, keeps
-the controls disabled until that read ends, shows the name the server kept, and asks the holder to check it before a new
+the controls disabled until that read ends (also a read that starts when
+the holder comes back to Account), shows the name the server kept, and asks the holder to check it before a new
 attempt. A pending removal closes when a new read leaves one passkey.
 
 Each challenge is stored in `prks.session_ceremonies`: one row for each

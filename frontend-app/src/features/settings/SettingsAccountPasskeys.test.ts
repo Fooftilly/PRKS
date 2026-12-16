@@ -617,6 +617,100 @@ describe('SettingsAccountPasskeys', () => {
     expect(wrapper.findAll('button').some((button) => button.text() === 'Try again')).toBe(true)
   })
 
+  it('warns that saved codes no longer work when the read after them shows another set', async () => {
+    let read: (response: Response) => void = () => undefined
+    let made = false
+    const other = '9e8d7c6b-5a49-4382-a716-151413121110'
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/api/account/recovery-codes') && init?.method === 'POST') {
+        made = true
+        return new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET }), { status: 200 })
+      }
+      if (made) return new Promise<Response>((resolve) => { read = resolve })
+      return new Response(JSON.stringify({ passkeys: [KEY_A], recovery_codes_left: 10, recovery_codes_set: SET,
+        step_up_seconds_left: 300 }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-recovery-codes-new').trigger('click')
+    await wrapper.get('#prks-recovery-codes-confirm').trigger('click')
+    await flushPromises()
+    await wrapper.get('#prks-recovery-codes-saved').trigger('click')
+    expect(wrapper.find('#prks-account-recovery-codes').exists()).toBe(false)
+    // Another tab replaced the set before the read that follows this replacement.
+    read(new Response(JSON.stringify({ passkeys: [KEY_A], recovery_codes_left: 10, recovery_codes_set: other,
+      step_up_seconds_left: 300 }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    await flushPromises()
+    expect(wrapper.get('#prks-recovery-codes-replaced').text()).toContain('These recovery codes were replaced')
+    expect(wrapper.find('#prks-account-recovery-codes').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('New recovery codes were made.')
+  })
+
+  it('keeps the new codes but hides the old count and blocks a replacement while the list read fails', async () => {
+    let made = false
+    let down = true
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/api/account/recovery-codes') && init?.method === 'POST') {
+        made = true
+        return new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET }), { status: 200 })
+      }
+      if (made && down) return new Response('<html>down</html>', { status: 502 })
+      return new Response(JSON.stringify({ passkeys: [KEY_A], recovery_codes_left: made ? 10 : 0,
+        recovery_codes_set: made ? NEW_SET : null, step_up_seconds_left: 300 }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = await mountPanel()
+    expect(wrapper.get('#prks-recovery-codes-left').text()).toContain('0')
+    await wrapper.get('#prks-recovery-codes-new').trigger('click')
+    await wrapper.get('#prks-recovery-codes-confirm').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Passkeys could not be loaded.')
+    expect(wrapper.findAll('#prks-account-recovery-codes li')).toHaveLength(10)
+    expect(wrapper.find('#prks-recovery-codes-left').exists()).toBe(false)
+    await wrapper.get('#prks-recovery-codes-saved').trigger('click')
+    expect(wrapper.get('#prks-recovery-codes-new').attributes('disabled')).toBeDefined()
+    down = false
+    await wrapper.findAll('button').find((button) => button.text() === 'Try again')?.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('#prks-recovery-codes-left').text()).toContain('10')
+    await wrapper.get('#prks-recovery-codes-new').trigger('click')
+    await wrapper.get('#prks-recovery-codes-confirm').trigger('click')
+    await flushPromises()
+    const posts = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST')
+    expect(JSON.parse(String((posts.at(-1)?.[1] as RequestInit).body))).toEqual({ replaces: NEW_SET })
+  })
+
+  it('keeps a removal locked when its answer is lost outside Account until the read on return ends', async () => {
+    let reply: (error: Error) => void = () => undefined
+    let read: (response: Response) => void = () => undefined
+    let deleted = false
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'DELETE') {
+        deleted = true
+        return new Promise<Response>((_resolve, reject) => { reply = reject })
+      }
+      if (deleted) return new Promise<Response>((resolve) => { read = resolve })
+      return new Response(JSON.stringify({ passkeys: [KEY_A, KEY_B], recovery_codes_left: 10, recovery_codes_set: SET,
+        step_up_seconds_left: 300 }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const wrapper = await mountPanel()
+    await wrapper.get('[aria-label="Remove Laptop"]').trigger('click')
+    await wrapper.get('#prks-passkey-remove-confirm-aaaa').trigger('click')
+    activateSettingsCategory('general')
+    await flushPromises()
+    reply(new TypeError('Failed to fetch'))
+    await flushPromises()
+    activateSettingsCategory('account')
+    await flushPromises()
+    expect(wrapper.get('#prks-account-passkeys-refreshing').text()).toContain('Reading the passkey list again')
+    expect(wrapper.get('#prks-passkey-remove-confirm-aaaa').attributes('disabled')).toBeDefined()
+    read(new Response(JSON.stringify({ passkeys: [KEY_B], recovery_codes_left: 10, recovery_codes_set: SET,
+      step_up_seconds_left: 300 }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    await flushPromises()
+    expect(wrapper.find('[data-passkey-id="aaaa"]').exists()).toBe(false)
+    expect(wrapper.get('#prks-passkey-add').attributes('disabled')).toBeUndefined()
+  })
+
   it('names sign-in, not a password change, when the session ended', async () => {
     server({
       'GET /api/account/passkeys': list([KEY_A, KEY_B], 10, 300),

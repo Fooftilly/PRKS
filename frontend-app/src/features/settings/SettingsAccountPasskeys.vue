@@ -53,6 +53,9 @@ const codesSet = ref<string | null>(null)
 const codesWarning = ref('')
 let codesShownAfter = 0
 const confirmingCodes = ref(false)
+// Until the list is read again, the rows and the recovery-code set may be older than the server.
+const locked = computed(() => busy.value !== null || list.isFetching.value)
+const codesLocked = computed(() => locked.value || list.isError.value)
 
 const emit = defineEmits<{ controlReady: [] }>()
 
@@ -62,6 +65,7 @@ function reset(): void {
   codesSet.value = null
   confirmingCodes.value = false
   confirmingRemove.value = null
+  focusAfterAction = null
   renaming.value = null
   formError.value = ''
   status.value = ''
@@ -78,13 +82,18 @@ watch(settingsOpenCount, () => {
   if (settingsActiveCategory.value === 'account' && readBefore()) void list.refetch()
 })
 
-// Codes on screen that a later replacement made worthless must not be saved. Only a read
-// started after the codes arrived can tell: an earlier one may predate their own set.
+// New codes that a later replacement made worthless must not be trusted, also after the holder
+// saved them. Only a read started after the codes arrived can tell: an earlier one may predate
+// their own set.
 watch(() => list.data.value, (data) => {
-  if (!codes.value || !data || data.started <= codesShownAfter || data.recoveryCodesSet === codesSet.value) return
+  if (!codesSet.value || !data || data.started <= codesShownAfter) return
+  if (data.recoveryCodesSet === codesSet.value) {
+    if (!codes.value) codesSet.value = null
+    return
+  }
+  codesSet.value = null
   const focused = document.activeElement?.id === 'prks-recovery-codes-saved'
   codes.value = null
-  codesSet.value = null
   if (status.value === t('settings.passkeys.codesMade')) status.value = ''
   codesWarning.value = t('settings.passkeys.codesReplaced')
   if (focused) focusSoon('prks-recovery-codes-new')
@@ -102,16 +111,22 @@ let focusAfterAction: string | null = null
 
 /**
  * Focus the control that took the place of the one just used, once it
- * renders. During an action the controls are disabled, so the focus waits
- * for the action to end.
+ * renders. Disabled controls cannot take focus, so the focus waits until
+ * the action and the read after it end.
  */
 function focusSoon(id: string): void {
-  if (busy.value) {
+  if (locked.value) {
     focusAfterAction = id
     return
   }
   void nextTick(() => document.getElementById(id)?.focus())
 }
+watch(locked, (now) => {
+  const focus = focusAfterAction
+  if (now || !focus) return
+  focusAfterAction = null
+  focusSoon(focus)
+})
 
 function openRemove(key: AccountPasskey): void {
   confirmingRemove.value = key.id
@@ -136,7 +151,6 @@ function openCodes(): void {
 
 function closeCodes(): void {
   codes.value = null
-  codesSet.value = null
   confirmingCodes.value = false
   focusSoon('prks-recovery-codes-new')
 }
@@ -150,7 +164,7 @@ function when(value: string | null): string {
  * nothing, so a reopening still hides the recovery codes.
  */
 async function act(key: string, run: (current: () => boolean) => Promise<string>): Promise<void> {
-  if (busy.value) return
+  if (locked.value) return
   busy.value = key
   formError.value = ''
   status.value = ''
@@ -167,9 +181,6 @@ async function act(key: string, run: (current: () => boolean) => Promise<string>
     busy.value = 'refresh'
     await queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.all() })
     busy.value = null
-    const focus = focusAfterAction
-    focusAfterAction = null
-    if (focus && current()) focusSoon(focus)
   }
 }
 
@@ -215,6 +226,7 @@ function remove(key: AccountPasskey): void {
 }
 
 function replaceCodes(): void {
+  if (codesLocked.value) return
   void act('codes', async (current) => {
     const made = await newRecoveryCodes(list.data.value?.recoveryCodesSet ?? null)
     if (current()) {
@@ -239,7 +251,7 @@ function replaceCodes(): void {
     <p v-else-if="list.isPending.value" class="prks-settings-hint" aria-live="polite">{{ t('settings.passkeys.loading') }}</p>
     <template v-else>
       <p class="prks-settings-hint">{{ t('settings.passkeys.hint') }}</p>
-      <p v-if="busy === 'refresh'" id="prks-account-passkeys-refreshing" class="prks-settings-hint" aria-live="polite">
+      <p v-if="busy === 'refresh' || list.isFetching.value" id="prks-account-passkeys-refreshing" class="prks-settings-hint" aria-live="polite">
         {{ t('settings.passkeys.refreshing') }}
       </p>
       <ul id="prks-account-passkeys" class="prks-account-sessions">
@@ -259,7 +271,7 @@ function replaceCodes(): void {
                   :aria-describedby="describedBy"
                   class="prks-input"
                   maxlength="100"
-                  :disabled="busy !== null"
+                  :disabled="locked"
                   :aria-invalid="renameError ? 'true' : 'false'"
                 />
               </template>
@@ -270,11 +282,11 @@ function replaceCodes(): void {
                 variant="primary"
                 :busy="busy === `rename:${key.id}`"
                 :busy-label="t('settings.passkeys.saving')"
-                :disabled="busy !== null"
+                :disabled="locked"
               >
                 {{ t('settings.passkeys.save') }}
               </PrksButton>
-              <PrksButton variant="ghost" :disabled="busy !== null" @click="closeRename(key)">{{ t('settings.passkeys.cancel') }}</PrksButton>
+              <PrksButton variant="ghost" :disabled="locked" @click="closeRename(key)">{{ t('settings.passkeys.cancel') }}</PrksButton>
             </div>
           </form>
           <template v-else>
@@ -290,19 +302,19 @@ function replaceCodes(): void {
                 variant="danger"
                 :busy="busy === `remove:${key.id}`"
                 :busy-label="t('settings.passkeys.removing')"
-                :disabled="busy !== null || onlyOne"
+                :disabled="locked || onlyOne"
                 @click="remove(key)"
               >
                 {{ t('settings.passkeys.remove') }}
               </PrksButton>
-              <PrksButton variant="ghost" :disabled="busy !== null" @click="closeRemove(key)">{{ t('settings.passkeys.cancel') }}</PrksButton>
+              <PrksButton variant="ghost" :disabled="locked" @click="closeRemove(key)">{{ t('settings.passkeys.cancel') }}</PrksButton>
             </div>
             <div v-else class="prks-form-actions">
               <PrksButton
                 :id="`prks-passkey-rename-${key.id}`"
                 variant="secondary"
                 :aria-label="t('settings.passkeys.renameLabel', { name: key.name })"
-                :disabled="busy !== null"
+                :disabled="locked"
                 @click="startRename(key)"
               >
                 {{ t('settings.passkeys.rename') }}
@@ -311,7 +323,7 @@ function replaceCodes(): void {
                 :id="`prks-passkey-remove-${key.id}`"
                 variant="quiet-danger"
                 :aria-label="t('settings.passkeys.removeLabel', { name: key.name })"
-                :disabled="busy !== null || onlyOne"
+                :disabled="locked || onlyOne"
                 @click="openRemove(key)"
               >
                 {{ t('settings.passkeys.remove') }}
@@ -332,12 +344,12 @@ function replaceCodes(): void {
               :aria-describedby="describedBy"
               class="prks-input"
               maxlength="100"
-              :disabled="busy !== null"
+              :disabled="locked"
             />
           </template>
         </PrksField>
         <div class="prks-form-actions">
-          <PrksButton id="prks-passkey-add" type="submit" variant="secondary" :busy="busy === 'add'" :busy-label="t('settings.passkeys.adding')" :disabled="busy !== null">
+          <PrksButton id="prks-passkey-add" type="submit" variant="secondary" :busy="busy === 'add'" :busy-label="t('settings.passkeys.adding')" :disabled="locked">
             {{ t('settings.passkeys.add') }}
           </PrksButton>
         </div>
@@ -347,7 +359,7 @@ function replaceCodes(): void {
   <section v-if="list.data.value" class="prks-settings-section" aria-labelledby="prks-settings-recovery-codes-heading">
     <PrksSectionHeader id="prks-settings-recovery-codes-heading" @vue:mounted="emit('controlReady')">{{ t('settings.passkeys.codesHeading') }}</PrksSectionHeader>
     <PrksInlineMessage v-if="codesWarning" id="prks-recovery-codes-replaced" tone="warning" status>{{ codesWarning }}</PrksInlineMessage>
-    <p id="prks-recovery-codes-left" class="prks-settings-hint">
+    <p v-if="!list.isError.value" id="prks-recovery-codes-left" class="prks-settings-hint">
       {{ t('settings.passkeys.codesLeft', { count: list.data.value.recoveryCodesLeft }) }}
     </p>
     <template v-if="codes">
@@ -366,15 +378,15 @@ function replaceCodes(): void {
         variant="danger"
         :busy="busy === 'codes'"
         :busy-label="t('settings.passkeys.making')"
-        :disabled="busy !== null"
+        :disabled="codesLocked"
         @click="replaceCodes"
       >
         {{ t('settings.passkeys.makeCodes') }}
       </PrksButton>
-      <PrksButton id="prks-recovery-codes-cancel" variant="ghost" :disabled="busy !== null" @click="closeCodes">{{ t('settings.passkeys.cancel') }}</PrksButton>
+      <PrksButton id="prks-recovery-codes-cancel" variant="ghost" :disabled="locked" @click="closeCodes">{{ t('settings.passkeys.cancel') }}</PrksButton>
     </div>
     <div v-else class="prks-form-actions">
-      <PrksButton id="prks-recovery-codes-new" variant="secondary" :disabled="busy !== null" @click="openCodes">
+      <PrksButton id="prks-recovery-codes-new" variant="secondary" :disabled="codesLocked" @click="openCodes">
         {{ t('settings.passkeys.makeCodes') }}
       </PrksButton>
     </div>
