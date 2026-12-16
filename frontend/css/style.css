@@ -6571,9 +6571,6 @@ a.tag {
 .prks-folder-library .prks-folder-tree__icon {
     color: var(--accent-strong);
 }
-.prks-folder-library .prks-folder-tree__meta {
-    font-size: var(--text-sm);
-}
 .prks-folder-library__scroll::-webkit-scrollbar {
     width: 6px;
 }
@@ -6748,18 +6745,88 @@ a.tag {
     --prks-icon-size: 16px;
 }
 
-.prks-folder-tree__title {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+/* The same tree appears in a full library pane and a narrow hierarchy rail. */
+.prks-folder-tree {
+    container: folder-tree / inline-size;
+}
+
+.prks-folder-tree__row {
+    --folder-target: var(--control-height-md);
+    grid-template-columns: var(--folder-target) minmax(0, 1fr);
+    gap: var(--space-xs);
+    padding: 0 var(--space-sm) 0 calc(var(--space-xs) + min(var(--depth, 0) * 16px, 20%));
+}
+
+.prks-folder-tree__row .prks-folder-tree__toggle,
+.prks-folder-tree__toggle-spacer {
+    width: var(--folder-target);
+    height: var(--folder-target);
+}
+
+.prks-folder-tree__toggle {
+    display: inline-grid;
+    place-items: center;
+}
+
+.prks-folder-tree__link {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    min-height: max(40px, var(--folder-target));
+    padding-block: var(--space-xs);
+    overflow-wrap: anywhere;
+}
+
+.prks-folder-tree__link:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
 }
 
 .prks-folder-tree__meta {
-    flex-shrink: 0;
     font-size: var(--text-xs);
     color: var(--text-secondary);
-    white-space: nowrap;
-    padding-left: 8px;
+    font-weight: var(--weight-normal);
+    font-variant-numeric: tabular-nums;
+}
+
+@container folder-tree (max-width: 36rem) {
+    .prks-folder-tree__link {
+        grid-template-columns: auto minmax(0, 1fr);
+        row-gap: var(--space-2xs, 2px);
+        padding-block: var(--space-sm);
+    }
+
+    .prks-folder-tree__meta {
+        grid-column: 2;
+    }
+
+    .prks-folder-tree__icon {
+        align-self: start;
+    }
+}
+
+@container folder-tree (max-width: 16rem) {
+    .prks-folder-tree__row {
+        padding-inline-start: calc(var(--space-xs) + min(var(--depth, 0) * 8px, 12%));
+    }
+
+    .prks-folder-tree__icon {
+        display: none;
+    }
+
+    .prks-folder-tree__link {
+        grid-template-columns: minmax(0, 1fr);
+        font-size: var(--text-sm);
+    }
+
+    .prks-folder-tree__meta {
+        grid-column: 1;
+    }
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .prks-folder-tree__row {
+        --folder-target: 44px;
+    }
 }
 
 /* Put counts inside the link so the entire name and summary open the group. */
@@ -7457,7 +7524,8 @@ button.prks-folder-nav__crumb:focus-visible {
 }
 
 .prks-folder-tree--detail-subfolders .prks-folder-tree__row {
-    --depth: 0;
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: var(--space-sm);
 }
 
 @media (prefers-reduced-motion: reduce) {
