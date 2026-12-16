@@ -279,6 +279,37 @@ class PruneTests(WorkerTestCase):
         self.assertEqual(self.row(job.id)["last_error"], "DATABASE_ERROR")
 
 
+    def test_a_refused_outcome_or_release_names_the_job_account_and_library(self) -> None:
+        import dataclasses
+
+        from backend.db.errors import DatabaseError
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event
+
+        class Refused(Exception):
+            sqlstate = "42501"
+
+        def refused(*args: Any, **kwargs: Any) -> Any:
+            raise DatabaseError("DATABASE_ERROR", "refused", http_status=500) from Refused()
+
+        self.enqueue_instance(kind="test.instance")
+        claimed = self.claim()
+        assert claimed is not None
+        job = dataclasses.replace(claimed, created_by="U-OWNER", library_id="LIB-ONE")
+        worker = Worker(self.db, name="worker", registry=self.registry, settings=WorkerSettings(lease=LEASE))
+        for step, patched in (("outcome", patch.object(worker_module, "run_job", refused)),
+                              ("release", patch.object(queue, "release", refused))):
+            with self.subTest(step=step):
+                with patched, patch.object(security_events, "record") as record, \
+                        self.assertLogs(worker_module.LOGGER, "WARNING"):
+                    if step == "outcome":
+                        worker._run(job)
+                    else:
+                        worker._release(job)
+                self.assertEqual([(call.args[0], call.kwargs) for call in record.call_args_list],
+                                 [(Event.CONTROL_REFUSED,
+                                   {"reason": "database_privilege", "actor": "U-OWNER", "library": "LIB-ONE"})])
+
     def test_a_start_wait_records_a_privilege_refusal_once_per_wait_not_per_poll(self) -> None:
         from backend.domain.identity.authorization import record_privilege_refusal
         from backend.runtime import security_events

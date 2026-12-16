@@ -348,7 +348,7 @@ class Worker:
                 )
                 self.stats.add(_COUNTER[outcome])
             except DatabaseError as exc:  # the outcome could not be recorded; the lease expires
-                self._error("record", exc)
+                self._error("record", exc, job)
             finally:
                 started.set()
                 finished.set()
@@ -378,7 +378,7 @@ class Worker:
         except DatabaseError as exc:
             # The handler may hold the row in its own transaction; the lease
             # then simply expires and the job is reclaimed.
-            self._error("release", exc)
+            self._error("release", exc, job)
             return
         if state is not None:
             self.stats.add("released")
@@ -419,11 +419,11 @@ class Worker:
             return
         self._last_prune = now
 
-    def _error(self, step: str, exc: DatabaseError) -> None:
+    def _error(self, step: str, exc: DatabaseError, job: Optional[ClaimedJob] = None) -> None:
         self.stats.add("errors")
         LOGGER.warning("worker_error step=%s error=%s", step, queue.error_code(exc))
         # run_job records a handler's own refusals; these are the worker's steps.
-        record_privilege_refusal(exc, None, None)
+        record_privilege_refusal(exc, None if job is None else job.created_by, None if job is None else job.library_id)
 
 
 # --- prks worker ----------------------------------------------------------------------

@@ -240,9 +240,10 @@ def _connect(conninfo: str, lock_timeout_ms: int, *, runner: bool) -> psycopg.Co
     except PrivilegedRoleError as exc:
         conn.close()
         raise MigrationError("privileged_role", str(exc)) from None
-    except psycopg.Error:
+    except psycopg.Error as exc:
         conn.close()
-        raise MigrationError("database_unavailable", "Cannot configure the database session.") from None
+        raise MigrationError("database_unavailable", "Cannot configure the database session.",
+                             sqlstate=exc.sqlstate) from None
     return conn
 
 
@@ -427,8 +428,9 @@ def migrate(
 def _credentials(conn: psycopg.Connection[Any]) -> tuple[RoleExpiry, ...]:
     try:
         return read_role_expiries(conn)
-    except psycopg.Error:
-        raise MigrationError("database_unavailable", "Cannot read the password expiry of the database role.") from None
+    except psycopg.Error as exc:
+        raise MigrationError("database_unavailable", "Cannot read the password expiry of the database role.",
+                             sqlstate=exc.sqlstate) from None
 
 
 def verify_schema(conninfo: str, *, directory: str = SCHEMA_DIR) -> tuple[RoleExpiry, ...]:
