@@ -15,16 +15,17 @@
 - :meth:`BackupMaintenance.tick`, the worker's idle task, runs
   :func:`restore.recover` at most once per :data:`RECOVER_EVERY` (expired
   restore and backup runs, stale staging schemas) and deletes archive files
-  whose backup run did not publish them, and private restore copies no live
-  ``prks admin restore`` holds (:func:`private_copy`). The worker runs it
-  once at startup, before its first claim.
+  whose backup run did not publish them, and restore inputs no live restore
+  holds (:func:`private_copy`, :func:`held_staged`). The worker runs it once
+  at startup, before its first claim.
 
 The archive directory is ``<root>/.prks-maintenance/backups``, ``0700``;
 archives are named by their run and created ``0600`` with exclusive create.
-A restore reads its archive from a private copy in
-``<root>/.prks-maintenance/restore``, locked by the restoring process for as
-long as it exists, so a crashed restore's copy is removed by the next pass and
-a live one never is.
+A restore reads its archive from ``<root>/.prks-maintenance/restore``: a
+private copy for ``prks admin restore``, or the staged upload moved there for
+the web restore. The restoring process locks it for as long as it is there,
+so a crashed restore's file is removed by the next pass and a live one never
+is.
 """
 
 from __future__ import annotations
@@ -146,6 +147,40 @@ def private_copy(path: str, root: str) -> Iterator[str]:
         finally:
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(target)
+    finally:
+        lock.release()
+
+
+@contextlib.contextmanager
+def held_staged(path: str, root: str) -> Iterator[str]:
+    """Move the staged archive ``path`` into :func:`restore_dir` for one restore, and back on exit.
+
+    A move is one rename, so even a large archive is ready at once, and a
+    restore refused before its run starts (a step-up that ran out) can be
+    sent again without a new copy. The file is locked before it moves and
+    until it is back, so :func:`prune_restore_copies` leaves it alone and a
+    second restore of the same token is refused. Raises :class:`CopyFailed`
+    when the file cannot be locked or moved; errors from the body pass
+    through unchanged.
+    """
+    try:
+        lock = ExclusiveFileLock.acquire(path, create=False)
+    except (LockBusy, LockUnavailable) as exc:
+        raise CopyFailed(_copy_reason(exc)) from exc
+    try:
+        try:
+            target = os.path.join(restore_dir(root), f"{uuid.uuid4()}{_COPY_SUFFIX}")
+            os.rename(path, target)
+        except OSError as exc:
+            raise CopyFailed(_copy_reason(exc)) from exc
+        try:
+            yield target
+        finally:
+            try:
+                os.rename(target, path)
+            except OSError as exc:
+                # Unlocked below, so the next pass removes it; the holder uploads the archive again.
+                LOGGER.warning("restore_staged_return_failed error_type=%s", type(exc).__name__)
     finally:
         lock.release()
 

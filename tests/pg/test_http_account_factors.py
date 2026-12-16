@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import tempfile
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any, Optional
 from unittest import mock
 
+from backend.domain.maintenance import backup, staged
 from backend.domain.maintenance import jobs as backup_jobs
-from backend.domain.maintenance import staged
+from backend.domain.objects import jobs as object_jobs
 
 from backend.domain.identity.web_start import AuthMode
 from tests.pg.http_fixtures import HttpAuthTestCase
@@ -76,19 +81,50 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
         self.assertEqual(self.send("GET", "/api/backups/download?token=" + "0" * 32).status, 404)
         self.assertEqual(self.send("PATCH", f"{MEMBERS}/{member}", {"role": "reader"}).status, 200)
 
-    def test_a_step_up_that_runs_out_while_the_backup_is_copied_refuses_the_restore(self) -> None:
+    def staged_archive(self) -> tuple[str, str]:
+        """A backup of this Library staged for the owner: ``(token, staged path)``."""
+        root = self._storage.root
+        out = tempfile.mkdtemp(prefix="prks-pg-backup-")
+        self.addCleanup(shutil.rmtree, out, True)
+        storage = object_jobs.root_storage(root)
+        assert storage is not None
+        archive = backup.write_backup(self.db.config.conninfo, storage, self.lib, out,
+                                      prks_version="0.8.0-test", originator=None).path
+        token = uuid.uuid4().hex
+        path = staged.staged_path(root, token, self.owner)
+        shutil.copyfile(archive, path)
+        return token, path
+
+    def test_a_step_up_that_runs_out_before_the_restore_starts_refuses_it_and_keeps_the_upload(self) -> None:
+        token, path = self.staged_archive()
+        upload = os.stat(path).st_ino
+        held = backup_jobs.held_staged
+
         @contextmanager
-        def slow_copy(_archive: Any, _root: str) -> Iterator[str]:
-            self.expire_step_up()
-            yield "unread.prks"
+        def slow(archive: str, root: str) -> Iterator[str]:
+            with held(archive, root) as target:
+                # The restore reads the upload itself, moved: no copy that a retry must make again.
+                self.assertEqual((os.stat(target).st_ino, os.path.exists(path)), (upload, False))
+                self.assertEqual(backup_jobs.prune_restore_copies(root), 0)
+                with self.assertRaises(backup_jobs.CopyFailed), held(archive, root):
+                    pass
+                self.expire_step_up()
+                yield target
 
         epoch = self.library_epoch()
-        with mock.patch.object(staged, "find_staged", return_value=object()), \
-                mock.patch.object(backup_jobs, "private_copy", slow_copy):
-            res = self.send("POST", "/api/backups/restore", {"token": "x", "confirm": "RESTORE"})
+        with mock.patch.object(backup_jobs, "held_staged", slow):
+            res = self.send("POST", "/api/backups/restore", {"token": token, "confirm": "RESTORE"})
         self.assertEqual((res.status, res.body.get("error")), (403, "step_up_required"), res.raw)
         self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.restore_runs")[0]["n"], 0)
         self.assertEqual(self.library_epoch(), epoch)
+        self.assertIn(("access.refused", "refused", "step_up_required"), self.events())
+        self.assertTrue(os.path.isfile(path))
+        self.assertEqual(os.listdir(backup_jobs.restore_dir(self._storage.root)), [])
+        self.assertEqual(self.step_up().status, 200)
+        restored = self.send("POST", "/api/backups/restore", {"token": token, "confirm": "RESTORE"})
+        self.assertEqual((restored.status, restored.body.get("status")), (200, "restored"), restored.raw)
+        self.assertEqual(restored.body["epoch"], epoch + 1)
+        self.assertFalse(os.path.exists(path))
 
     def test_a_member_without_the_capability_is_refused_before_the_step_up(self) -> None:
         self.user("Editor", library=self.lib, role="editor")
@@ -121,9 +157,19 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
         self.assertEqual(self.send("PATCH", f"{PASSKEYS}/{added.body['id']}", {"name": ""}).body,
                          {"error": "invalid_name"})
 
-        codes = self.send("POST", "/api/account/recovery-codes")
+        for bad in ({}, {"replaces": "not-a-set"}, {"replaces": 7}):
+            with self.subTest(body=bad):
+                refused = self.send("POST", "/api/account/recovery-codes", bad)
+                self.assertEqual((refused.status, refused.body), (400, {"error": "invalid_request"}))
+        self.assertIsNone(self.send("GET", PASSKEYS).body["recovery_codes_set"])
+        codes = self.send("POST", "/api/account/recovery-codes", {"replaces": None})
         self.assertEqual((codes.status, len(codes.body["recovery_codes"])), (200, 10))
         self.assertEqual(codes.header("Cache-Control"), ["no-store"])
+        made_set = self.send("GET", PASSKEYS).body["recovery_codes_set"]
+        self.assertIsInstance(made_set, str)
+        repeat = self.send("POST", "/api/account/recovery-codes", {"replaces": None})
+        self.assertEqual((repeat.status, repeat.body), (409, {"error": "recovery_codes_changed"}))
+        self.assertEqual(self.send("GET", PASSKEYS).body["recovery_codes_set"], made_set)
 
         removed = self.send("DELETE", f"{PASSKEYS}/{first_id}")
         self.assertEqual((removed.status, removed.body), (200, {"removed": True}))
@@ -136,7 +182,8 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
                          (["Work phone"], 10))
         events = self.events()
         for event in (("auth.passkey_add", "success", None), ("auth.passkey_remove", "refused", "last_passkey"),
-                      ("auth.recovery_codes", "success", None)):
+                      ("auth.recovery_codes", "success", None),
+                      ("auth.recovery_codes", "refused", "recovery_codes_changed")):
             self.assertIn(event, events)
         for code in codes.body["recovery_codes"]:
             self.assertNotIn(code, self.logs.getvalue())
@@ -144,10 +191,11 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
     def test_changes_need_a_step_up_and_a_rename_does_not(self) -> None:
         self.expire_step_up()
         passkey_id = self.send("GET", PASSKEYS).body["passkeys"][0]["id"]
-        for method, path in (("POST", PASSKEYS + "/options"), ("POST", "/api/account/recovery-codes"),
-                             ("DELETE", f"{PASSKEYS}/{passkey_id}")):
+        for method, path, body in (("POST", PASSKEYS + "/options", None),
+                                   ("POST", "/api/account/recovery-codes", {"replaces": None}),
+                                   ("DELETE", f"{PASSKEYS}/{passkey_id}", None)):
             with self.subTest(method=method, path=path):
-                res = self.send(method, path)
+                res = self.send(method, path, body)
                 self.assertEqual((res.status, res.body), (403, {"error": "step_up_required"}))
         self.assertEqual(self.send("PATCH", f"{PASSKEYS}/{passkey_id}", {"name": "Laptop"}).status, 200)
         encoded = "".join(f"%{ord(c):02X}" for c in passkey_id)

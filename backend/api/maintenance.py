@@ -157,7 +157,7 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
     if storage is None:
         return 409, {"error": "This data root still holds a SQLite catalogue.", "reason": "sqlite_catalogue"}, None
     try:
-        with backup_jobs.private_copy(archive, root) as private:
+        with backup_jobs.held_staged(archive, root) as private:
             result = restore.restore_library(library.database.config.conninfo, storage, private,
                                              ctx.library_id, owner_user_id=ctx.user_id,
                                              staging_dir=backup_jobs.restore_dir(root),
@@ -167,7 +167,7 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
         return 409, {"error": f"Restore failed. Current PRKS data was not changed. {exc.message}",
                      "reason": exc.reason}, None
     except backup_jobs.CopyFailed as exc:
-        return 507, {"error": "The backup could not be copied for the restore; nothing was changed.",
+        return 507, {"error": "The backup could not be prepared for the restore; nothing was changed.",
                      "reason": exc.reason}, None
     try:
         staged.discard(archive)
@@ -337,7 +337,7 @@ ROUTES = (
          400: error("No `confirm: RESTORE` (confirmation_required) or an unknown token (unknown_token).",
                     BackupRefusal),
          409: error("The restore failed and nothing changed (`reason`).", BackupRefusal),
-         507: error("The archive could not be copied for the restore; nothing changed.", BackupRefusal)},
+         507: error("The staged archive could not be prepared for the restore; nothing changed.", BackupRefusal)},
         request=body(RestoreRequest))),
     route("GET", "/api/backups/download", download, step_up=True, contract=Operation(
         "downloadBackup", "Download a published backup archive", _TAG,

@@ -676,8 +676,18 @@
         "tags": [
           "identity"
         ],
-        "description": "A repeat makes another set: only the set of the last answer works.",
+        "description": "A repeat of a request that replaced the set changes nothing and answers 409.",
         "x-prks-outcome": "idempotent",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewRecoveryCodesRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Ten new codes, shown once; every earlier code no longer works.",
@@ -685,6 +695,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body does not name the set it replaces (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
                 }
               }
             }
@@ -718,6 +738,22 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "The current set is not the one the body names (recovery_codes_changed): another request replaced it, or this one already did. Nothing changed; read the set again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "503": {
             "description": "The database is unavailable (unavailable).",
@@ -2657,7 +2693,7 @@
             "$ref": "#/components/responses/UnavailableOrMaintenance"
           },
           "507": {
-            "description": "The archive could not be copied for the restore; nothing changed.",
+            "description": "The staged archive could not be prepared for the restore; nothing changed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17557,6 +17593,18 @@
             "title": "Recovery Codes Left",
             "type": "integer"
           },
+          "recovery_codes_set": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The id of the current set of recovery codes; null when no code is left. POST /api/account/recovery-codes names it.",
+            "title": "Recovery Codes Set"
+          },
           "step_up_seconds_left": {
             "description": "How long this session's last passkey or recovery code still admits a step-up route; 0 when none.",
             "title": "Step Up Seconds Left",
@@ -17566,6 +17614,7 @@
         "required": [
           "passkeys",
           "recovery_codes_left",
+          "recovery_codes_set",
           "step_up_seconds_left"
         ],
         "type": "object"
@@ -23004,6 +23053,26 @@
         },
         "required": [
           "passkey"
+        ],
+        "type": "object"
+      },
+      "NewRecoveryCodesRequest": {
+        "properties": {
+          "replaces": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The recovery_codes_set this replaces, as GET /api/account/passkeys read it; null when no code is left.",
+            "title": "Replaces"
+          }
+        },
+        "required": [
+          "replaces"
         ],
         "type": "object"
       },

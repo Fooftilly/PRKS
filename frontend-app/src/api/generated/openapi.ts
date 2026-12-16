@@ -96,7 +96,7 @@ export interface paths {
         put?: never;
         /**
          * Replace the user's recovery codes
-         * @description A repeat makes another set: only the set of the last answer works.
+         * @description A repeat of a request that replaced the set changes nothing and answers 409.
          */
         post: operations["newRecoveryCodes"];
         delete?: never;
@@ -2926,6 +2926,11 @@ export interface components {
             /** Recovery Codes Left */
             recovery_codes_left: number;
             /**
+             * Recovery Codes Set
+             * @description The id of the current set of recovery codes; null when no code is left. POST /api/account/recovery-codes names it.
+             */
+            recovery_codes_set: string | null;
+            /**
              * Step Up Seconds Left
              * @description How long this session's last passkey or recovery code still admits a step-up route; 0 when none.
              */
@@ -5133,6 +5138,13 @@ export interface components {
         };
         NewPasskeyOptions: {
             passkey: components["schemas"]["PasskeyCreationOptions"];
+        };
+        NewRecoveryCodesRequest: {
+            /**
+             * Replaces
+             * @description The recovery_codes_set this replaces, as GET /api/account/passkeys read it; null when no code is left.
+             */
+            replaces: string | null;
         };
         /** @description ``501 not_ported`` (``backend.web.dispatch.not_ported``): a route PostgreSQL does not serve yet. */
         NotPortedEnvelope: {
@@ -9374,6 +9386,7 @@ export type MergeVersions = components['schemas']['MergeVersions'];
 export type MergeWorkRef = components['schemas']['MergeWorkRef'];
 export type MetadataFieldValue = components['schemas']['MetadataFieldValue'];
 export type NewPasskeyOptions = components['schemas']['NewPasskeyOptions'];
+export type NewRecoveryCodesRequest = components['schemas']['NewRecoveryCodesRequest'];
 export type NotPortedEnvelope = components['schemas']['NotPortedEnvelope'];
 export type PageLabelRange = components['schemas']['PageLabelRange'];
 export type PageLabels = components['schemas']['PageLabels'];
@@ -10025,7 +10038,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewRecoveryCodesRequest"];
+            };
+        };
         responses: {
             /** @description Ten new codes, shown once; every earlier code no longer works. */
             200: {
@@ -10034,6 +10051,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            /** @description The body does not name the set it replaces (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
             /** @description No live session (not_authenticated). */
@@ -10063,6 +10089,17 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
+            /** @description The current set is not the one the body names (recovery_codes_changed): another request replaced it, or this one already did. Nothing changed; read the set again. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
             /** @description The database is unavailable (unavailable). */
             503: {
                 headers: {
@@ -11237,7 +11274,7 @@ export interface operations {
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             503: components["responses"]["UnavailableOrMaintenance"];
-            /** @description The archive could not be copied for the restore; nothing changed. */
+            /** @description The staged archive could not be prepared for the restore; nothing changed. */
             507: {
                 headers: {
                     [name: string]: unknown;

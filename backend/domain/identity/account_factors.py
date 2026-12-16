@@ -57,6 +57,7 @@ class FactorOutcome(Enum):
     LAST_PASSKEY = "last_passkey"
     TOO_MANY_PASSKEYS = "too_many_passkeys"
     INVALID_NAME = "invalid_name"
+    RECOVERY_CODES_CHANGED = "recovery_codes_changed"  # not the set the request names: replaced already
     UNAVAILABLE = "unavailable"
 
 
@@ -71,6 +72,7 @@ _STATUS = {
     FactorOutcome.LAST_PASSKEY: 409,
     FactorOutcome.TOO_MANY_PASSKEYS: 409,
     FactorOutcome.INVALID_NAME: 400,
+    FactorOutcome.RECOVERY_CODES_CHANGED: 409,
     FactorOutcome.UNAVAILABLE: 503,
 }
 
@@ -87,6 +89,7 @@ class PasskeyInfo:
 class Factors:
     passkeys: list[PasskeyInfo]
     recovery_codes_left: int
+    recovery_codes_set: Optional[uuid.UUID]
     step_up_seconds_left: int
 
 
@@ -179,7 +182,8 @@ def factors(db: Database, session: ValidSession, *, lifetime: SessionLifetime = 
         if row is None or not row["live"]:
             return None
         keys = [_info(key) for key in tx.execute(_FACTORS_SQL, (session.user_id,))]
-        return Factors(keys, recovery_codes.count(tx, session.user_id), _seconds_left(row["stepped_up_at"], row["now"]))
+        return Factors(keys, recovery_codes.count(tx, session.user_id), recovery_codes.current_set(tx, session.user_id),
+                       _seconds_left(row["stepped_up_at"], row["now"]))
 
     return db.query(read)
 
@@ -224,7 +228,7 @@ def _record(event: Event, result: FactorResult, session: ValidSession, *, target
                                library=session.library_id)
     else:
         refused = result.outcome in (FactorOutcome.STEP_UP_REQUIRED, FactorOutcome.LAST_PASSKEY,
-                                     FactorOutcome.TOO_MANY_PASSKEYS)
+                                     FactorOutcome.TOO_MANY_PASSKEYS, FactorOutcome.RECOVERY_CODES_CHANGED)
         security_events.record(event, Outcome.REFUSED if refused else Outcome.FAILURE, reason=result.outcome.value,
                                actor=session.user_id, target=target, library=session.library_id)
     return result
@@ -388,12 +392,18 @@ def remove_passkey(db: Database, session: ValidSession, passkey_id: uuid.UUID, *
     return _record(Event.PASSKEY_REMOVE, _run(db, write), session, target=passkey_id)
 
 
-def new_recovery_codes(db: Database, session: ValidSession, *,
+def new_recovery_codes(db: Database, session: ValidSession, replaces: Optional[uuid.UUID], *,
                        lifetime: SessionLifetime = DEFAULT_LIFETIME) -> FactorResult:
-    """Replace every recovery code of the user; the new set, shown once. Needs a step-up."""
+    """Replace the set ``replaces`` (``None``: no code is left); the new set, shown once. Needs a step-up.
+
+    Another current set refuses with ``RECOVERY_CODES_CHANGED``, so a repeated
+    request never replaces the set its first delivery made.
+    """
 
     def write(tx: Transaction) -> FactorResult:
         _lock(tx, session, lifetime, step_up=True)
+        if recovery_codes.current_set(tx, session.user_id) != replaces:
+            return FactorResult(FactorOutcome.RECOVERY_CODES_CHANGED)
         return FactorResult(FactorOutcome.DONE, recovery_codes=tuple(recovery_codes.replace(tx, session.user_id)))
 
     return _record(Event.RECOVERY_CODES, _run(db, write), session)

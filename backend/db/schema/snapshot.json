@@ -4314,6 +4314,11 @@
           "type": "bytea"
         },
         {
+          "name": "set_id",
+          "not_null": true,
+          "type": "uuid"
+        },
+        {
           "default": "now()",
           "name": "created_at",
           "not_null": true,
@@ -4325,6 +4330,7 @@
         "recovery_codes_code_sha256_not_null": "NOT NULL code_sha256",
         "recovery_codes_created_at_not_null": "NOT NULL created_at",
         "recovery_codes_pkey": "PRIMARY KEY (user_id, code_sha256)",
+        "recovery_codes_set_id_not_null": "NOT NULL set_id",
         "recovery_codes_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id) ON DELETE CASCADE",
         "recovery_codes_user_id_not_null": "NOT NULL user_id"
       },

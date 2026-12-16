@@ -149,6 +149,8 @@ CREATE INDEX pending_sign_ins_expires_at ON prks.pending_sign_ins (expires_at);
 CREATE TABLE prks.recovery_codes (
   user_id     text NOT NULL REFERENCES prks.users ON DELETE CASCADE,
   code_sha256 bytea NOT NULL CHECK (octet_length(code_sha256) = 32),
+  -- every code of one set has the same id: a replacement names the set it replaces
+  set_id      uuid NOT NULL,
   created_at  timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, code_sha256)
 );

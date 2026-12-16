@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import uuid
-from typing import Any
+from typing import Any, Optional
 from unittest import mock
 
 from backend.domain.identity import account_factors, credentials, login as login_module, sessions
@@ -200,7 +200,7 @@ class StepUpTests(AccountFactorsTestCase):
                     account_factors.begin_add_passkey(self.db, session, RP),
                     account_factors.rename_passkey(self.db, session, passkey_id, "New"),
                     account_factors.remove_passkey(self.db, session, passkey_id),
-                    account_factors.new_recovery_codes(self.db, session),
+                    account_factors.new_recovery_codes(self.db, session, None),
                 ):
                     self.assertIs(result.outcome, FactorOutcome.NOT_AUTHENTICATED)
                 self.assertEqual(self.factor_state(), before)
@@ -219,7 +219,7 @@ class ChangeTests(AccountFactorsTestCase):
         for result in (
             account_factors.begin_add_passkey(self.db, session, RP),
             account_factors.remove_passkey(self.db, session, passkey_id),
-            account_factors.new_recovery_codes(self.db, session),
+            account_factors.new_recovery_codes(self.db, session, None),
         ):
             self.assertIs(result.outcome, FactorOutcome.STEP_UP_REQUIRED)
         self.assertEqual(self.factor_state(), before)
@@ -362,17 +362,25 @@ class ChangeTests(AccountFactorsTestCase):
         self.assertEqual(results, {"first": FactorOutcome.DONE, "second": FactorOutcome.LAST_PASSKEY})
         self.assertEqual(self.passkey_ids(user_id), [second_key])
 
+    def current_set(self, session: ValidSession) -> Optional[uuid.UUID]:
+        listed = account_factors.factors(self.db, session)
+        assert listed is not None
+        return listed.recovery_codes_set
+
     def test_new_recovery_codes_replace_every_earlier_one(self) -> None:
         self.user("Owner")
         session = self.signed_in()
-        first = account_factors.new_recovery_codes(self.db, session)
-        second = account_factors.new_recovery_codes(self.db, session)
+        self.assertIsNone(self.current_set(session))
+        first = account_factors.new_recovery_codes(self.db, session, None)
+        first_set = self.current_set(session)
+        second = account_factors.new_recovery_codes(self.db, session, first_set)
         assert first.recovery_codes is not None and second.recovery_codes is not None
         self.assertEqual(len(second.recovery_codes), 10)
         self.assertFalse(set(first.recovery_codes) & set(second.recovery_codes))
         listed = account_factors.factors(self.db, session)
         assert listed is not None
         self.assertEqual(listed.recovery_codes_left, 10)
+        self.assertNotIn(listed.recovery_codes_set, (None, first_set))
         for code, outcome in ((first.recovery_codes[0], LoginOutcome.RECOVERY_CODE_INVALID),
                               (second.recovery_codes[0], LoginOutcome.SUCCEEDED)):
             with self.subTest(code=outcome):
@@ -384,6 +392,26 @@ class ChangeTests(AccountFactorsTestCase):
         for code in (*first.recovery_codes, *second.recovery_codes):
             self.assertNotIn(code, self.logs.getvalue())
             self.assertNotIn(code.replace("-", ""), self.everything_stored())
+
+    def test_a_repeated_replacement_keeps_the_set_it_made(self) -> None:
+        self.user("Owner")
+        session = self.signed_in()
+        made = account_factors.new_recovery_codes(self.db, session, None)
+        assert made.recovery_codes is not None
+        made_set = self.current_set(session)
+        state = self.factor_state()
+        # The same request delivered again, and one that read the set before an earlier replacement.
+        for replaces in (None, uuid.uuid4()):
+            with self.subTest(replaces=replaces):
+                again = account_factors.new_recovery_codes(self.db, session, replaces)
+                self.assertEqual((again.outcome, again.recovery_codes), (FactorOutcome.RECOVERY_CODES_CHANGED, None))
+                self.assertEqual((self.factor_state(), self.current_set(session)), (state, made_set))
+        self.assertIn('"outcome":"refused","process":"unknown","reason":"recovery_codes_changed"', self.logs.getvalue())
+        self.run_sql("DELETE FROM prks.login_attempts")
+        pending = self.login_password().pending
+        assert pending is not None
+        self.assertIs(login_module.finish(self.db, pending.token.reveal(), recovery_code=made.recovery_codes[0]).outcome,
+                      LoginOutcome.SUCCEEDED)
 
     def test_a_name_must_be_printable_and_short(self) -> None:
         user_id = self.user("Owner")

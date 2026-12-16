@@ -280,11 +280,19 @@ def _refused(refusal: Refusal) -> Reply:
 _UNAVAILABLE = _error(503, "unavailable")
 
 
-def _access_refused(refusal: Refusal, session: Optional[ValidSession]) -> Reply:
+_EVENT_REFUSALS = (Refusal.FORBIDDEN, Refusal.NOT_AUTHENTICATED, Refusal.STEP_UP_REQUIRED)
+
+
+def _record_refusal(refusal: Refusal, user_id: Optional[str], library_id: Optional[str]) -> None:
     """An authorization refusal of a signed-in user is a security event; epoch and maintenance answers are not."""
-    if session is not None and refusal in (Refusal.FORBIDDEN, Refusal.NOT_AUTHENTICATED, Refusal.STEP_UP_REQUIRED):
+    if refusal in _EVENT_REFUSALS:
         security_events.record(Event.ACCESS_REFUSED, SecurityOutcome.REFUSED, reason=refusal.code,
-                               actor=session.user_id, library=session.library_id)
+                               actor=user_id, library=library_id)
+
+
+def _access_refused(refusal: Refusal, session: Optional[ValidSession]) -> Reply:
+    if session is not None:
+        _record_refusal(refusal, session.user_id, session.library_id)
     return _refused(refusal)
 
 
@@ -856,6 +864,7 @@ def _list_factors(auth: WebAuth, request: HttpRequest) -> Reply:
         return _refused(Refusal.NOT_AUTHENTICATED)
     return Reply(200, {"passkeys": [_passkey_body(key) for key in found.passkeys],
                        "recovery_codes_left": found.recovery_codes_left,
+                       "recovery_codes_set": None if found.recovery_codes_set is None else str(found.recovery_codes_set),
                        "step_up_seconds_left": found.step_up_seconds_left})
 
 
@@ -928,11 +937,31 @@ def _one_passkey(auth: WebAuth, request: HttpRequest, raw_id: str) -> Union[Repl
     return Reply(200, _passkey_body(result.passkey))
 
 
-def _new_recovery_codes(auth: WebAuth, request: HttpRequest) -> Reply:
+_MISSING = object()
+
+
+def _set_id(data: dict[str, Any]) -> Any:
+    """``replaces``: ``None`` or a set id; ``_MISSING`` when the key is absent or not a UUID."""
+    raw = data.get("replaces", _MISSING)
+    if raw is None:
+        return None
+    try:
+        return uuid.UUID(raw) if isinstance(raw, str) else _MISSING
+    except ValueError:
+        return _MISSING
+
+
+def _new_recovery_codes(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
     session = _member_session(auth, request)
     if isinstance(session, Reply):
         return session
-    result = account_factors.new_recovery_codes(auth.db, session, lifetime=auth.settings.lifetime)
+    data = _object_body(request)
+    if not isinstance(data, dict):
+        return data
+    replaces = _set_id(data)
+    if replaces is _MISSING:
+        return _error(400, "invalid_request")
+    result = account_factors.new_recovery_codes(auth.db, session, replaces, lifetime=auth.settings.lifetime)
     if result.outcome is not FactorOutcome.DONE or result.recovery_codes is None:
         return _factor_refusal(result)
     return Reply(200, {"recovery_codes": list(result.recovery_codes)})
@@ -1076,18 +1105,21 @@ def handle(auth: WebAuth, request: HttpRequest) -> Outcome:
     return _admit(auth, request)
 
 
-def route_failure(exc: BaseException) -> Optional[Reply]:
+def route_failure(exc: BaseException, ctx: Optional[RequestContext] = None) -> Optional[Reply]:
     """What an admitted route answers when a PostgreSQL call in it raised ``exc``.
 
     Admission decided in its own transaction; the route's facade calls
     authorize again in theirs (§9.4), so a membership, maintenance flag or
     Library epoch that changed in between refuses there. That
-    :class:`AccessRefused` is answered as admission answers it. A mapped
+    :class:`AccessRefused` is answered as admission answers it, and is the
+    same ``access.refused`` event when ``ctx`` holds a session. A mapped
     :class:`DatabaseError` (§5.4) is its code and status: a registered
     constraint's domain refusal, or a transient 503 with ``Retry-After``.
     ``None`` for anything else, which the server answers as a logged 500.
     """
     if isinstance(exc, AccessRefused):
+        if ctx is not None and ctx.session_id is not None:
+            _record_refusal(exc.refusal, ctx.user_id, ctx.library_id)
         return _refused(exc.refusal)
     if isinstance(exc, TransientDatabaseError) or (isinstance(exc, DatabaseError) and exc.http_status < 500):
         headers = (("Retry-After", str(exc.retry_after)),) if exc.retry_after else ()

@@ -489,7 +489,7 @@ def internal_error(request: Request, exc: Optional[BaseException] = None) -> Res
         if isinstance(exc, ProcessingUnavailable):
             return json_response(request, 503, {"error": "This server cannot read documents.",
                                                 "code": DOCUMENT_PROCESSING_UNAVAILABLE})
-        reply = session_api.route_failure(exc)
+        reply = session_api.route_failure(exc, request.context)
         if reply is not None:
             if isinstance(exc, AccessRefused):
                 # Admission's epoch may be stale by now (a restore since);

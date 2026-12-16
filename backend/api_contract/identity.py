@@ -188,6 +188,9 @@ class AccountFactors(BaseModel):
     model_config = _FORBID
     passkeys: list[AccountPasskey] = Field(description="Oldest first.")
     recovery_codes_left: int
+    recovery_codes_set: Optional[str] = Field(
+        description="The id of the current set of recovery codes; null when no code is left. "
+                    "POST /api/account/recovery-codes names it.")
     step_up_seconds_left: int = Field(
         description="How long this session's last passkey or recovery code still admits a step-up route; 0 when none.")
 
@@ -226,6 +229,12 @@ class RenamePasskeyRequest(BaseModel):
 class PasskeyRemoved(BaseModel):
     model_config = _FORBID
     removed: Literal[True]
+
+
+class NewRecoveryCodesRequest(BaseModel):
+    model_config = _IGNORE
+    replaces: Optional[str] = Field(
+        description="The recovery_codes_set this replaces, as GET /api/account/passkeys read it; null when no code is left.")
 
 
 class RecoveryCodes(BaseModel):
