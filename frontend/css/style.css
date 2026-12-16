@@ -9388,16 +9388,6 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     min-height: var(--control-height-sm);
     padding: 0 var(--space-md);
 }
-@media (max-width: 400px) {
-    #work-modal .prks-create-section__head {
-        flex-wrap: wrap;
-        gap: var(--space-xs);
-    }
-    #work-modal.modal--create-file .prks-kind-toggle--compact .prks-kind-toggle__btn {
-        min-height: 44px;
-        padding-inline: var(--space-sm);
-    }
-}
 .prks-kind-toggle--compact .prks-kind-toggle__label {
     font-size: var(--text-sm);
 }
