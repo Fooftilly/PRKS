@@ -674,7 +674,11 @@ async function prksRestoreBackup(token) {
         body: JSON.stringify({ token, confirm: 'RESTORE' }),
     }));
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || 'Restore failed. Current PRKS data was not changed.');
+    if (!res.ok) {
+        const error = new Error(data.error || 'Restore failed. Current PRKS data was not changed.');
+        error.reason = data.reason;
+        throw error;
+    }
     return data;
 }
 
