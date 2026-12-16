@@ -78,6 +78,29 @@ describe('CitationImport', () => {
     expect(view.get('[data-citation-import-run]').attributes('disabled')).toBeDefined()
   })
 
+  it('filters the preview without changing hidden choices or including duplicates', async () => {
+    const entries = [...PREVIEW.entries, entry(5, 'More', { fields: { title: 'More', author_text: 'Rae Cook', year: '1998' } })]
+    vi.stubGlobal('fetch', vi.fn(async () => answer(200, { ...PREVIEW, entries })))
+    const view = mount(CitationImport)
+    await choose(view)
+    const filter = view.get('input[type="search"]')
+    await filter.setValue('o')
+    expect(view.text()).toContain('1 selected outside this search')
+    await view.get('[data-citation-import-all]').setValue(false)
+    expect(view.get('[data-citation-import-run]').text()).toBe('Import 1 entry')
+    await filter.setValue('  COOK ')
+    expect(view.findAll('[data-citation-import-entry]')).toHaveLength(1)
+    await view.get('[data-citation-only]').trigger('click')
+    await filter.setValue('not here')
+    expect(view.text()).toContain('No results found')
+    await filter.trigger('keydown', { key: 'Escape' })
+    const boxes = view.findAll('[data-citation-import-entry] input')
+    expect(boxes.map(box => (box.element as HTMLInputElement).checked)).toEqual([false, false, false, true])
+    await filter.setValue('1998')
+    await choose(view, 'other.bib')
+    expect((view.get('input[type="search"]').element as HTMLInputElement).value).toBe('')
+  })
+
   it('previews a file, keeps duplicates out, and imports the chosen entries', async () => {
     const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => url === '/api/works/import-preview'
       ? answer(200, PREVIEW)
