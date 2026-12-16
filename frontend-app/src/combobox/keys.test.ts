@@ -158,8 +158,18 @@ describe('shared combobox keys', () => {
     expect(box.results.querySelector('.result-item--active')?.textContent).toBe('Alpha')
     move(12)
     expect(box.results.querySelector('.result-item--active')?.textContent).toBe('Alpine')
+    box.results.classList.remove('is-open')
+    box.results.classList.add('hidden')
+    await flush()
+    box.results.classList.remove('hidden')
+    box.results.classList.add('is-open')
+    await flush()
+    key(box.input, 'ArrowDown')
+    expect(box.results.querySelector('.result-item--active')?.textContent).toBe('Alpha')
+    move(40)
+    expect(box.results.querySelector('.result-item--active')?.textContent).toBe('Alpha')
     key(box.input, 'Enter')
-    expect(box.picked).toEqual(['Alpine'])
+    expect(box.picked).toEqual(['Alpha'])
 
     box.render([{ text: 'Alpha' }])
     await flush()
@@ -170,7 +180,7 @@ describe('shared combobox keys', () => {
     expect(box.input.getAttribute('aria-expanded')).toBe('false')
     expect(box.input.hasAttribute('aria-activedescendant')).toBe(false)
     key(box.input, 'Enter')
-    expect(box.picked).toEqual(['Alpine'])
+    expect(box.picked).toEqual(['Alpha'])
   })
 
   it('ArrowDown opens a closed list and lands on the first real row', async () => {
