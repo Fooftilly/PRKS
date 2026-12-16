@@ -9314,6 +9314,20 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     background: transparent;
     font-size: max(1rem, 16px);
 }
+#work-modal .prks-file-create-folder {
+    justify-content: flex-start;
+    width: 100%;
+    min-height: 44px;
+    padding: var(--space-sm) var(--space-md);
+    border-top: 1px solid var(--border);
+    color: var(--accent-text);
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+#work-modal #work-folder-search:focus {
+    scroll-margin-bottom: 7rem;
+}
 #work-folder-path {
     margin: 0;
     overflow-wrap: anywhere;
