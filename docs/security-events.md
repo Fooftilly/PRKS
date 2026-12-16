@@ -72,11 +72,11 @@ A value that fails it is written as `invalid` (ids) or left out
 | `setup.complete` | `root_pairing.bootstrap`; `admin bootstrap complete` for a token it cannot use (malformed, missing) or a ready instance; browser setup (`POST /api/setup`, `web_setup`) for a malformed or refused token or too many attempts | `success` with the owner as `actor`; `refused` with the setup refusal code, `bootstrap_token_malformed` or `too_many_attempts`; `failure` with `unavailable` when a database call fails (the token check, the claim or the completion) |
 | `setup.choose_folder` | Browser setup (`POST /api/setup/storage`, `web_setup`), choosing the Library folder | `refused` with the token refusal code, `bootstrap_token_malformed` or `too_many_attempts` |
 | `request.refused` | Before any route (`dispatch`): a request target with NUL, a missing, repeated or malformed `Host`, a `Host` PRKS does not serve. Before admission (`session.handle`, setup): a mutation whose `Origin` or `Sec-Fetch-Site` is not allowed, plain HTTP where HTTPS is required. While a route reads its body: a body with a refused media type, a missing or malformed length, a body over the route limit, a JSON body PRKS cannot read | `refused` with `url_nul`, `invalid_host`, `untrusted_host`, `origin_not_allowed`, `https_required`, `unsupported_media_type`, `length_required`, `invalid_content_length`, `request_too_large` or `invalid_json`. Before admission there is no `actor`: the request was not admitted. A body refusal names the admitted `actor` and `library` |
-| `backup.create` | The `backup.create` job (`worker`, or the web process's embedded worker) | `success` with the account that asked for it as `actor`, and `library`; `refused` with `originator_refused` when that account no longer administers the Library; `failure` with the backup's refusal code, `unavailable` or `internal_error`. A job that is tried again records each attempt |
-| `backup.download` | `GET /api/backups/download` | `success` when the archive starts to stream; `failure` with `unknown_token` |
+| `backup.create` | The `backup.create` job (`worker`, or the web process's embedded worker); `admin backup` | `success` with the account that asked for it as `actor` (none from `admin backup`), and `library`; `refused` with `invalid_library` when `admin backup` gets a value that is not a Library id; `refused` with `originator_refused` when that account no longer administers the Library; `failure` with the backup's refusal code, `unavailable` or `internal_error`. A job that is tried again records each attempt |
+| `backup.download` | `GET /api/backups/download` | `success` after the first bytes of the archive are sent; `failure` with `unknown_token`, `file_unavailable` (the archive could not be opened) or `transfer_failed` (no byte was sent). A later disconnect records nothing more |
 | `backup.upload` | `POST /api/backups/stage` | `success` when the archive is kept for a restore; `refused` with the archive's refusal code; `failure` with the upload's code, `upload_timeout`, `unavailable` or `internal_error` |
-| `backup.restore` | `POST /api/backups/restore` | `success` after the restore commits; `refused` with `confirmation_required`, `unknown_token` or `sqlite_catalogue`; `failure` with the restore's refusal code, the copy's code, `staged_lost`, `unavailable` or `internal_error`. A refused step-up records `access.refused` instead |
-| `control.refused` | A security control that refused a connection or a statement | `refused` with `lookup_tls` (a DOI or ISBN service), `oembed_tls`, `image_tls` (a Person portrait or a remote image) or `clamd_tls` when the server certificate failed verification; `clamd_address` when a `tcp://` clamd name resolves off this host; `database_privilege` when PostgreSQL refused a statement of a route for a missing grant or a row-level security policy (SQLSTATE 42501), with the session's `actor` and `library` |
+| `backup.restore` | `POST /api/backups/restore`; `admin restore` (no `actor`) | `success` after the restore commits; `refused` with `confirmation_required`, `unknown_token`, `sqlite_catalogue`, or `no_account` (`admin restore --owner` names no account); `failure` with the restore's refusal code, the copy's code, `staged_lost`, `unavailable` or `internal_error`. A refused step-up records `access.refused` instead |
+| `control.refused` | A security control that refused a connection or a statement | `refused` with `lookup_tls` (a DOI or ISBN service), `oembed_tls`, `image_tls` (a Person portrait or a remote image) or `clamd_tls` when the server certificate failed verification; `clamd_address` when a `tcp://` clamd name resolves off this host; `database_privilege` when PostgreSQL refused a statement of a route for a missing grant or a row-level security policy (SQLSTATE 42501), with the session's `actor` and `library`. A route that answers such a refusal itself (one item of a batch import, a restore) records it once too |
 | `config.change` | The web service, when it stores a security log policy that differs from the stored one | `success` with `security_log_policy` |
 | `log.capacity` | The security log file | `failure` with `daily_share_full` (the day's share is used) or `budget_full` (the files kept use the whole budget): the last line of that day's file |
 
@@ -173,14 +173,24 @@ old copies yourself. A collector that reads stderr keeps every event.
 
 ## Repeated events
 
-The file takes at most 20 events with the same `event`, `outcome`,
-`reason`, `actor`, `target` and `library` in 60 seconds per process. The
-rest of those 60 seconds becomes one line with `repeated` (how many it left
-out) and `since` (the first one left out), written when the 60 seconds end,
-or with the next event when that comes first, or at process exit. So a flood
-of one refused request cannot use up the day's share and close the file for
-the events after it. stderr keeps every event. A process tracks at most 4096
-such groups; past that, every event reaches the file.
+Collapsing is a rate limit per group. The file takes at most 20 events
+with the same `event`, `outcome`, `reason`, `actor`, `target` and
+`library` in 60 seconds per process. The rest of those 60 seconds becomes
+one line with `repeated` (how many it left out) and `since` (the first one
+left out). That line is written when the 60 seconds end, with the next
+event when that comes first, or at process exit. stderr keeps every event.
+A process tracks at most 4096 such groups; past that, every event reaches
+the file.
+
+The limit does not reserve space for other events. One group that stays
+active all day can write about 28,800 lines, near 7 MB with an actor and
+a Library. That is more than the minimum daily share of 1 MiB. When the
+share is full, the file closes for all events until the next day, and
+stderr keeps them. Size the share for the floods you expect: set
+`PRKS_SECURITY_LOG_MAX_BYTES` to at least the expected daily volume
+multiplied by `PRKS_SECURITY_LOG_RETENTION_DAYS` + 1. The default
+(1 GiB over 91 days) gives each day about 11 MiB. Forward the events
+to a collector to keep them when the local share fills.
 
 ## Collecting events
 

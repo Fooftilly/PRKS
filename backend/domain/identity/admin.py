@@ -102,7 +102,7 @@ from typing import Optional, TextIO
 
 from backend.db.config import load_database_config
 from backend.db.database import Database
-from backend.db.errors import DatabaseConfigError, DatabaseError
+from backend.db.errors import DatabaseConfigError, DatabaseError, failure_reason
 from backend.db.migrate import MigrationError, verify_schema
 from backend.domain.identity import (
     bootstrap_tokens,
@@ -979,11 +979,18 @@ def _backup(args: argparse.Namespace, db: Database, io: _Io) -> int:
             result = backup.write_backup(db.config.conninfo, storage, args.library, out, prks_version=PRKS_VERSION,
                                          originator=None)
         except ValueError:
+            security_events.record(Event.BACKUP_CREATE, Outcome.REFUSED, reason="invalid_library")
             io.refuse("That is not a Library id.")
             return EXIT_REFUSED
         except backup.BackupFailed as exc:
+            security_events.record(Event.BACKUP_CREATE, Outcome.FAILURE, reason=exc.reason, library=args.library)
             io.refuse(exc.message)
             return EXIT_REFUSED
+        except Exception as exc:
+            security_events.record(Event.BACKUP_CREATE, Outcome.FAILURE, reason=failure_reason(exc),
+                                   library=args.library)
+            raise
+        security_events.record(Event.BACKUP_CREATE, Outcome.SUCCESS, library=args.library)
         io.say(f"Wrote {os.path.basename(result.path)} ({result.size} bytes, sha256 {result.sha256}).")
         return EXIT_OK
 
@@ -1011,9 +1018,11 @@ def _restore(args: argparse.Namespace, db: Database, io: _Io) -> int:
         except UnsupportedTextError:
             rows = []
         except DatabaseError:
+            security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason="unavailable", library=args.library)
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
         if not rows:
+            security_events.record(Event.BACKUP_RESTORE, Outcome.REFUSED, reason="no_account", library=args.library)
             io.refuse("No account has that login.")
             return EXIT_REFUSED
         try:
@@ -1022,11 +1031,18 @@ def _restore(args: argparse.Namespace, db: Database, io: _Io) -> int:
                                                  owner_user_id=rows[0]["id"],
                                                  staging_dir=backup_jobs.restore_dir(root))
         except restore.RestoreFailed as exc:
+            security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason=exc.reason, library=args.library)
             io.refuse(f"The restore failed ({exc.reason}): {exc.message}")
             return EXIT_REFUSED
         except backup_jobs.CopyFailed as exc:
+            security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason=exc.reason, library=args.library)
             io.refuse(f"The archive could not be copied into the data root ({exc.reason}); nothing was changed.")
             return EXIT_REFUSED
+        except Exception as exc:
+            security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason=failure_reason(exc),
+                                   library=args.library)
+            raise
+        security_events.record(Event.BACKUP_RESTORE, Outcome.SUCCESS, library=args.library)
         io.say(f"Restored the Library (epoch {result.epoch}); {result.objects_held} replaced file(s) are held. "
                "The worker rebuilds search.")
         return EXIT_OK

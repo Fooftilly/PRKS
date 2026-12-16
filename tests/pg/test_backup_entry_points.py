@@ -70,6 +70,24 @@ class BackupJobTests(BackupTestCase):
         progress = self.sql("SELECT progress FROM prks.jobs WHERE id = %s", (first,))[0]["progress"]
         self.assertEqual(progress["backup_run"], str(published["id"]))
 
+    def test_a_final_heartbeat_failure_after_publication_keeps_the_success_event(self) -> None:
+        self.assertIsNotNone(backup_jobs.request_backup(self.db, self.actor.context))
+        run = self.claim_backup_job()
+        lost = DatabaseError("UNAVAILABLE", "lost", http_status=503)
+
+        def beat(progress: Any = None) -> None:
+            if progress is not None:
+                raise lost
+
+        with mock.patch.object(run, "heartbeat", side_effect=beat), \
+                mock.patch.object(backup_jobs.security_events, "record") as record:
+            with self.assertRaises(DatabaseError) as caught:
+                self.lane.backup(run)
+        self.assertIs(caught.exception, lost)
+        record.assert_called_once_with(Event.BACKUP_CREATE, SecurityOutcome.SUCCESS, actor=self.actor.context.user_id,
+                                       library=self.actor.library_id)
+        self.assertEqual([r["state"] for r in self.runs()], ["published"])
+
     def assert_refused_with_no_archive(self, run: JobRun) -> None:
         with self.assertRaises(backup.BackupFailed) as caught:
             self.lane.backup(run)
@@ -322,8 +340,12 @@ class AdminBackupRestoreTests(RootPairingTestCase):
 
     def run_cli(self, *argv: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
-        code = admin.main([*argv, "--root", self.root, "--testing"], environ={}, stdout=out, stderr=err,
-                          open_database=lambda _env: self.open_db())
+        with mock.patch.object(admin.security_events, "record", wraps=admin.security_events.record) as record:
+            code = admin.main([*argv, "--root", self.root, "--testing"], environ={}, stdout=out, stderr=err,
+                              open_database=lambda _env: self.open_db())
+        self.events = [(call.args[0], call.args[1], call.kwargs.get("reason"), call.kwargs.get("library"),
+                        call.kwargs.get("actor")) for call in record.call_args_list
+                       if call.args[0] in (Event.BACKUP_CREATE, Event.BACKUP_RESTORE)]
         return code, out.getvalue(), err.getvalue()
 
     def sql(self, statement: str, params: Any = None) -> list[Any]:
@@ -336,12 +358,16 @@ class AdminBackupRestoreTests(RootPairingTestCase):
                  (self.boot.library_id,))
         code, out, err = self.run_cli("backup", "--library", self.boot.library_id, "--out", self.out)
         self.assertEqual((code, err), (admin.EXIT_OK, ""), err)
+        self.assertEqual(self.events, [(Event.BACKUP_CREATE, SecurityOutcome.SUCCESS, None, self.boot.library_id,
+                                        None)])
         (archive,) = os.listdir(self.out)
         self.assertIn(archive, out)
         self.sql("UPDATE prks.library_settings SET value = 'After'")
         code, out, err = self.run_cli("restore", "--library", self.boot.library_id,
                                       "--archive", os.path.join(self.out, archive), "--owner", OWNER.login_name)
         self.assertEqual((code, err), (admin.EXIT_OK, ""), err)
+        self.assertEqual(self.events, [(Event.BACKUP_RESTORE, SecurityOutcome.SUCCESS, None, self.boot.library_id,
+                                        None)])
         self.assertIn("epoch 2", out)
         self.assertEqual(self.sql("SELECT value FROM prks.library_settings"), [("Before",)])
         # The private copy is gone; nothing is left in the restore staging directory.
@@ -389,17 +415,23 @@ class AdminBackupRestoreTests(RootPairingTestCase):
                                        "--owner", "nobody")
         self.assertEqual(code, admin.EXIT_REFUSED)
         self.assertIn("No account has that login.", err)
+        self.assertEqual(self.events, [(Event.BACKUP_RESTORE, SecurityOutcome.REFUSED, "no_account",
+                                        self.boot.library_id, None)])
         # A database failure in the owner lookup is not a missing login.
         with mock.patch.object(admin, "_OWNER_ID_SQL", "SELECT missing_column FROM prks.users WHERE %s IS NULL"):
             code, _out, err = self.run_cli("restore", "--library", self.boot.library_id, "--archive", path,
                                            "--owner", OWNER.login_name)
         self.assertEqual(code, admin.EXIT_REFUSED)
         self.assertIn("The database could not be reached", err)
+        self.assertEqual(self.events, [(Event.BACKUP_RESTORE, SecurityOutcome.FAILURE, "unavailable",
+                                        self.boot.library_id, None)])
         self.sql("UPDATE prks.libraries SET maintenance = 'rebuild', maintenance_run = gen_random_uuid()")
         code, _out, err = self.run_cli("restore", "--library", self.boot.library_id, "--archive", path,
                                        "--owner", OWNER.login_name)
         self.assertEqual(code, admin.EXIT_REFUSED)
         self.assertIn("(MAINTENANCE)", err)
+        self.assertEqual(self.events, [(Event.BACKUP_RESTORE, SecurityOutcome.FAILURE, "MAINTENANCE",
+                                        self.boot.library_id, None)])
         code, _out, err = self.run_cli("restore", "--library", self.boot.library_id,
                                        "--archive", os.path.join(self.out, "missing"), "--owner", OWNER.login_name)
         self.assertEqual(code, admin.EXIT_USAGE)
@@ -417,6 +449,8 @@ class AdminBackupRestoreTests(RootPairingTestCase):
                                            "--archive", os.path.join(self.out, archive), "--owner", OWNER.login_name)
         self.assertEqual(code, admin.EXIT_REFUSED)
         self.assertIn("could not be copied into the data root (ENOSPC)", err)
+        self.assertEqual(self.events, [(Event.BACKUP_RESTORE, SecurityOutcome.FAILURE, "ENOSPC",
+                                        self.boot.library_id, None)])
         self.assertNotIn("/secret/path", err)
         self.assertEqual(os.listdir(backup_jobs.restore_dir(self.root)), [])
         self.assertEqual(self.sql("SELECT count(*) FROM prks.restore_runs")[0][0], 0)
@@ -428,3 +462,10 @@ class AdminBackupRestoreTests(RootPairingTestCase):
         code, _out, err = self.run_cli("backup", "--library", "LIB-" + "0" * 32, "--out", self.out)
         self.assertEqual(code, admin.EXIT_REFUSED)
         self.assertIn("does not exist", err)
+        ((event, outcome, _reason, library, actor),) = self.events
+        self.assertEqual((event, outcome, library, actor),
+                         (Event.BACKUP_CREATE, SecurityOutcome.FAILURE, "LIB-" + "0" * 32, None))
+        code, _out, err = self.run_cli("backup", "--library", "not-a-library", "--out", self.out)
+        self.assertEqual(code, admin.EXIT_REFUSED)
+        self.assertIn("That is not a Library id.", err)
+        self.assertEqual(self.events, [(Event.BACKUP_CREATE, SecurityOutcome.REFUSED, "invalid_library", None, None)])

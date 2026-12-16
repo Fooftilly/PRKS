@@ -65,12 +65,12 @@ def _record(event: Event, outcome: EventOutcome, ctx: Any, reason: Optional[str]
 
 
 def _failure_reason(exc: BaseException) -> str:
-    from backend.db.errors import DatabaseError
+    from backend.db.errors import failure_reason
     from backend.web.upload_body import UploadTimedOut
 
     if isinstance(exc, UploadTimedOut):
         return "upload_timeout"
-    return "unavailable" if isinstance(exc, DatabaseError) else "internal_error"
+    return failure_reason(exc)
 
 
 # -- backup -----------------------------------------------------------------------------
@@ -167,7 +167,7 @@ def stage_upload(library: Any, ctx: Any, root: str, receive: Callable[[str], Non
 def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> tuple[int, dict[str, Any], Optional[int]]:
     """Restore a staged archive over the actor's Library: ``(status, body, new epoch or None)``."""
     from backend.api.session import record_route_refusal
-    from backend.domain.identity.authorization import AccessRefused
+    from backend.domain.identity.authorization import AccessRefused, record_privilege_refusal
     from backend.domain.maintenance import jobs as backup_jobs
     from backend.domain.maintenance import restore, staged
     from backend.domain.objects.jobs import root_storage
@@ -194,6 +194,7 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
                                              step_up_session=ctx.session_id if ctx.step_up else None)
     except restore.RestoreFailed as exc:
         _record(Event.BACKUP_RESTORE, EventOutcome.FAILURE, ctx, exc.reason)
+        record_privilege_refusal(exc, ctx.user_id, ctx.library_id)
         return 409, {"error": f"Restore failed. Current PRKS data was not changed. {exc.message}",
                      "reason": exc.reason}, None
     except backup_jobs.CopyFailed as exc:
@@ -234,6 +235,8 @@ def ndjson(payload: dict[str, Any]) -> bytes:
 
 def progress(req: Request) -> Response:
     """``POST /api/backups/progress``: NDJSON progress lines until the backup job ends."""
+    from backend.api.session import record_route_refusal
+    from backend.domain.identity.authorization import AccessRefused
     from backend.domain.maintenance import jobs as backup_jobs
 
     library, ctx = req.library, req.ctx
@@ -251,6 +254,8 @@ def progress(req: Request) -> Response:
         except (BrokenPipeError, ConnectionResetError):
             return
         except Exception as exc:
+            if isinstance(exc, AccessRefused):
+                record_route_refusal(exc, ctx)
             LOGGER.error("backup_progress_failed error_type=%s request_id=%s",
                          safe_error_type(exc), safe_log_id(req.request_id))
             write_line({"phase": "failed", "percent": 0, "error": "Backup could not be created."})
@@ -334,21 +339,33 @@ def download(req: Request) -> Response:
         _record(Event.BACKUP_DOWNLOAD, EventOutcome.FAILURE, req.ctx, "unknown_token")
         return json_response(req, 404, {"error": "Backup is not available.", "reason": "unknown_token",
                                         "request_id": req.request_id})
-    handle = open(path, "rb")
+    try:
+        handle = open(path, "rb")
+    except OSError:
+        _record(Event.BACKUP_DOWNLOAD, EventOutcome.FAILURE, req.ctx, "file_unavailable")
+        raise
     try:
         size = os.fstat(handle.fileno()).st_size
     except BaseException:
         handle.close()
+        _record(Event.BACKUP_DOWNLOAD, EventOutcome.FAILURE, req.ctx, "file_unavailable")
         raise
 
-    _record(Event.BACKUP_DOWNLOAD, EventOutcome.SUCCESS, req.ctx)
-
     def stream(write: Write) -> None:
-        while True:
-            chunk = handle.read(65536)
-            if not chunk:
-                return
-            write(chunk)
+        # One outcome per download: a disconnect after the first bytes is not a second one.
+        sent = False
+        try:
+            while chunk := handle.read(65536):
+                write(chunk)
+                if not sent:
+                    sent = True
+                    _record(Event.BACKUP_DOWNLOAD, EventOutcome.SUCCESS, req.ctx)
+        except BaseException:
+            if not sent:
+                _record(Event.BACKUP_DOWNLOAD, EventOutcome.FAILURE, req.ctx, "transfer_failed")
+            raise
+        if not sent:
+            _record(Event.BACKUP_DOWNLOAD, EventOutcome.SUCCESS, req.ctx)
 
     return Response(200, [
         ("Content-Type", "application/octet-stream"),

@@ -530,13 +530,14 @@ def _session_payload(auth: WebAuth, session: ValidSession) -> tuple[dict[str, An
 
 
 def _get_session(auth: WebAuth, request: HttpRequest) -> Reply:
+    session: Optional[ValidSession] = None
     try:
         session = _principal(auth, request)
         if session is None:
             return _refused(Refusal.NOT_AUTHENTICATED)
         body, epoch = _session_payload(auth, session)
     except AccessRefused as exc:
-        return _refused(exc.refusal)
+        return _access_refused(exc.refusal, session)
     except DatabaseError:
         return _UNAVAILABLE
     return Reply(200, body, ((EPOCH_HEADER, str(epoch)),))

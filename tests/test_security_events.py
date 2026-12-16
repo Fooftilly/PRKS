@@ -789,6 +789,31 @@ class RetryTests(_Isolated):
             self.assertEqual(older.stored_policy(), security_events.Policy(90, 1 << 30))
             self.assertEqual(_events(path), ["config.change", "auth.sign_in"])
 
+    def test_a_policy_change_is_recorded_once_when_the_file_fails_to_open_after_the_store(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            older = security_events._FileHandler(path, days=1, budget=1)
+            older.store_policy(security_events.Policy(365, 1 << 30))
+            real_open = security_events._open_owner_only
+            failures = [OSError("the disk is full")]
+
+            def open_once_failing(target: str, flags: int = security_events._OPEN_FLAGS) -> int:
+                if target == path and failures:
+                    raise failures.pop()
+                return real_open(target, flags)
+
+            self.stderr = io.StringIO()
+            with mock.patch("sys.stderr", self.stderr):
+                security_events.configure("web", sets_log_policy=True)
+                with mock.patch.object(security_events, "_open_owner_only", open_once_failing), \
+                        self.assertLogs("prks.security_events", level="WARNING"):
+                    self.assertFalse(security_events.attach_file(root, {}))
+                self.assertEqual(older.stored_policy(), security_events.Policy(90, 1 << 30))
+                self.now += security_events._RETRY_FIRST_SECONDS
+                security_events.record(Event.SIGN_IN, Outcome.SUCCESS, actor="U-1")
+            self.assertEqual(self.stderr.getvalue().count('"event":"config.change"'), 1)
+            self.assertEqual(_events(path), ["auth.sign_in"])
+
     def test_other_events_reach_stderr_while_a_retry_waits_for_the_lock(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             self.assertFalse(self.start_web(root, {}))
@@ -890,6 +915,29 @@ class RepeatTests(_Isolated):
         self.flood(security_events.REPEAT_BURST + 3)
         security_events.flush_repeats()
         self.assertEqual(self.lines()[-1]["repeated"], 3)
+
+    def test_the_exit_flush_waits_for_a_batch_the_flusher_took(self) -> None:
+        taken, release = threading.Event(), threading.Event()
+        write = security_events._write_repeats
+
+        def paused(due: "list[security_events._Due]") -> None:
+            if due and threading.current_thread().name == "prks-security-repeats":
+                taken.set()
+                release.wait(10)
+            write(due)
+
+        with mock.patch.object(security_events, "_write_repeats", paused):
+            self.flood(security_events.REPEAT_BURST + 3)
+            self.now += security_events.REPEAT_WINDOW_SECONDS
+            self.assertTrue(taken.wait(10))
+            exiting = threading.Thread(target=security_events.flush_repeats)
+            exiting.start()
+            exiting.join(0.2)
+            self.assertTrue(exiting.is_alive())
+            release.set()
+            exiting.join(10)
+        self.assertEqual([line.get("repeated") for line in self.lines()][-1:], [3])
+        self.assertEqual(sum(1 for line in self.lines() if "repeated" in line), 1)
 
     def test_the_repeat_line_is_written_when_the_window_ends_without_another_event(self) -> None:
         self.flood(security_events.REPEAT_BURST + 2)

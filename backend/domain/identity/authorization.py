@@ -41,6 +41,7 @@ from types import MappingProxyType
 from typing import LiteralString, Optional
 
 from backend.db.database import Transaction
+from backend.db.errors import privilege_refused
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity.request_context import RequestContext, Source
 from backend.domain.identity.sessions import STEP_UP_WINDOW
@@ -141,6 +142,13 @@ def record_refusal(refusal: Refusal, user_id: Optional[str], library_id: Optiona
     """An authorization refusal of a signed-in user is an ``access.refused`` event; epoch and maintenance answers are not."""
     if refusal in _EVENT_REFUSALS:
         security_events.record(Event.ACCESS_REFUSED, Outcome.REFUSED, reason=refusal.code,
+                               actor=user_id, library=library_id)
+
+
+def record_privilege_refusal(exc: BaseException, user_id: Optional[str], library_id: Optional[str]) -> None:
+    """A statement PostgreSQL refused for a grant or a row policy is a ``control.refused`` event."""
+    if privilege_refused(exc):
+        security_events.record(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege",
                                actor=user_id, library=library_id)
 
 

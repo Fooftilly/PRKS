@@ -204,6 +204,56 @@ class SecurityEventWiringTests(HttpAuthTestCase):
                       epoch=self.library_epoch())
         self.assertEqual(self.taken("control.refused"), [])
 
+    def test_a_batch_item_postgresql_refuses_for_privilege_is_one_control_refusal(self) -> None:
+        import psycopg
+
+        from backend.db.errors import map_database_error
+
+        cookies = self.session_cookie()
+        self.events.lines.clear()
+        cause = psycopg.errors.InsufficientPrivilege()
+
+        def refused(*_args: Any) -> None:
+            raise map_database_error(cause) from cause
+
+        with mock.patch("backend.domain.processing.commands.import_one", side_effect=refused):
+            res = self.call("POST", "/api/processing-items/import", body={"item_ids": ["PI-1"]}, cookies=cookies,
+                            epoch=self.library_epoch())
+        self.assertEqual(res.status, 200, res.raw)
+        self.assertFalse(res.body["results"][0]["ok"])
+        self.assert_one("control.refused", outcome="refused", reason="database_privilege", actor=self.owner,
+                        library=self.lib)
+
+    def test_a_session_ended_while_the_session_is_read_is_an_access_refusal(self) -> None:
+        from backend.api import session as session_api
+
+        cookies = self.session_cookie()
+        self.events.lines.clear()
+        real = session_api._session_payload
+
+        def ended_meanwhile(auth: Any, session: Any) -> Any:
+            self.run_sql("UPDATE prks.sessions SET revoked_at = now()")
+            return real(auth, session)
+
+        with mock.patch.object(session_api, "_session_payload", ended_meanwhile):
+            res = self.call("GET", "/api/session", cookies=cookies)
+        self.assertEqual(res.status, 401, res.raw)
+        self.assert_one("access.refused", outcome="refused", reason="not_authenticated", actor=self.owner,
+                        library=self.lib)
+        self.assertEqual(self.call("GET", "/api/session", cookies=cookies).status, 401)
+        self.assertEqual(self.taken("access.refused"), [])
+
+    def test_a_backup_progress_refused_after_its_stream_starts_is_an_access_refusal(self) -> None:
+        from backend.domain.identity.authorization import AccessRefused, Refusal
+
+        cookies = self.session_cookie()
+        self.events.lines.clear()
+        with mock.patch("backend.api.maintenance.stream_backup", side_effect=AccessRefused(Refusal.FORBIDDEN)):
+            res = self.call("POST", "/api/backups/progress", body={}, cookies=cookies, epoch=self.library_epoch())
+        self.assertEqual(res.status, 200, res.raw)
+        self.assertIn(b'"phase":"failed"', res.raw)
+        self.assert_one("access.refused", outcome="refused", reason="forbidden", actor=self.owner, library=self.lib)
+
     def test_revoke_session_reports_whose_session_ended(self) -> None:
         cookies = self.session_cookie()
         revoked = sessions.revoke_session(self.db, cookies["prks_session"])
