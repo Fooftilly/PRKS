@@ -5858,43 +5858,61 @@ function prksTagAliasesList(tag) {
     return Array.isArray(tag.aliases) ? tag.aliases : [];
 }
 
-function prksTagMatchesQuery(tag, valLower) {
-    if (!valLower) return true;
-    const n = (tag.name || '').toLowerCase();
-    if (n.includes(valLower)) return true;
-    return prksTagAliasesList(tag).some((a) => String(a || '').toLowerCase().includes(valLower));
+// The research markup helper implements the same NFC, whitespace and case
+// folding rules as prks.identity_key. Classic scripts load before first use.
+function prksTagKey(value) {
+    return typeof prksNormalizeConceptKey === 'function'
+        ? prksNormalizeConceptKey(value)
+        : String(value || '').trim().toLowerCase();
 }
 
-function prksTagExactMatch(tag, valLower) {
-    if (!valLower) return false;
-    if ((tag.name || '').trim().toLowerCase() === valLower) return true;
-    return prksTagAliasesList(tag).some((a) => String(a || '').trim().toLowerCase() === valLower);
+function prksTagMatchesQuery(tag, query) {
+    const key = prksTagKey(query);
+    return !key || prksTagKey(tag.name).includes(key) ||
+        prksTagAliasesList(tag).some(alias => prksTagKey(alias).includes(key));
 }
 
-/** Dropdown label: highlight alias → canonical when the query matches an alias. */
-function prksTagComboboxLabel(tag, valLower) {
+function prksTagExactMatch(tag, query) {
+    const key = prksTagKey(query);
+    return !!key && (prksTagKey(tag.name) === key ||
+        prksTagAliasesList(tag).some(alias => prksTagKey(alias) === key));
+}
+
+/** Show the matching alias alongside the canonical name. */
+function prksTagComboboxLabel(tag, query) {
     const name = tag.name || '';
-    if (!valLower) return name;
-    const hit = prksTagAliasesList(tag).find((a) => String(a || '').toLowerCase().includes(valLower));
-    if (hit) return String(hit) + ' → ' + name;
-    return name;
+    const key = prksTagKey(query);
+    if (!key || prksTagKey(name) === key) return name;
+    const aliases = prksTagAliasesList(tag);
+    const hit = aliases.find(alias => prksTagKey(alias) === key) ||
+        aliases.find(alias => prksTagKey(alias).includes(key));
+    return hit ? String(hit) + ' → ' + name : name;
 }
 
-/** Work and folder pickers receive the current owner's effective catalogue.
- * Resolve exact names and aliases before applying the result limit. */
-function prksPanelTagMatches(available, query) {
-    if (!query) return available.slice(0, 40);
+/** Rank the owner's effective catalogue before applying the display limit.
+ * An already assigned exact name also rules out creating a duplicate. */
+function prksPanelTagChoices(catalog, assigned, query) {
+    const key = prksTagKey(query);
     const groups = [[], [], [], [], []];
-    for (const tag of available) {
-        if (!prksTagMatchesQuery(tag, query)) continue;
-        const name = String(tag.name || '').trim().toLowerCase();
-        if (name === query) groups[0].push(tag);
-        else if (prksTagExactMatch(tag, query)) groups[1].push(tag);
-        else if (name.startsWith(query)) groups[2].push(tag);
-        else if (name.includes(query)) groups[3].push(tag);
-        else groups[4].push(tag);
+    let create = !!key;
+    for (const tag of catalog) {
+        if (!key) {
+            if (!assigned.has(tag.id)) groups[0].push(tag);
+            if (groups[0].length === 40) break;
+            continue;
+        }
+        const name = prksTagKey(tag.name);
+        const aliases = prksTagAliasesList(tag).map(prksTagKey);
+        const exactAlias = aliases.includes(key);
+        if (name === key || exactAlias) create = false;
+        if (assigned.has(tag.id)) continue;
+        if (name === key) groups[0].push(tag);
+        else if (exactAlias) groups[1].push(tag);
+        else if (name.startsWith(key)) groups[2].push(tag);
+        else if (name.includes(key)) groups[3].push(tag);
+        else if (aliases.some(alias => alias.includes(key))) groups[4].push(tag);
     }
-    return groups.flat().slice(0, 40);
+    return { matches: groups.flat().slice(0, 40), create };
 }
 
 function prksBindPanelTagPicker(input, results, owner) {
@@ -5911,14 +5929,12 @@ function prksBindPanelTagPicker(input, results, owner) {
         const ticket = ++request;
         if (!owner.active() || input.disabled) return;
         const value = input.value.trim();
-        const query = value.toLowerCase();
         const current = () => ticket === request && owner.active() && !input.disabled && input.value.trim() === value;
         const data = await owner.choices();
         if (!current() || !data) return;
         const { catalog, assigned } = data;
-        const matches = prksPanelTagMatches(catalog.filter(tag => !assigned.has(tag.id)), query);
-        const create = value && !catalog.some(tag => prksTagExactMatch(tag, query));
-        const first = query && matches.find(tag => !owner.blocked(tag.id));
+        const { matches, create } = prksPanelTagChoices(catalog, assigned, value);
+        const first = value && matches.find(tag => !owner.blocked(tag.id));
         results.replaceChildren();
         function item(text, action, disabled, isCreate, enter) {
             const div = document.createElement('div');
@@ -5943,7 +5959,7 @@ function prksBindPanelTagPicker(input, results, owner) {
             item(prksI18n.t('sync.tagEditor.create', { name: value }), () => owner.create(value), false, true, !first);
         }
         for (const tag of matches) {
-            item(prksTagComboboxLabel(tag, query), () => owner.pick(tag.id), owner.blocked(tag.id), false, tag === first);
+            item(prksTagComboboxLabel(tag, value), () => owner.pick(tag.id), owner.blocked(tag.id), false, tag === first);
         }
         if (results.childElementCount) {
             if (typeof prksRefreshIcons === 'function') prksRefreshIcons(results);
