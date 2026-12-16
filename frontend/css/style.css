@@ -4065,6 +4065,10 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
         min-height: 44px;
     }
 
+    :is(#person-merge-modal, #work-merge-modal) .tag-add-shell__input {
+        font-size: max(16px, var(--text-md));
+    }
+
     :is(#person-merge-modal, #work-merge-modal) .close-btn {
         min-width: 44px;
         min-height: 44px;
