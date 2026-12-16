@@ -135,7 +135,7 @@ const matches = computed(() => {
     if (rank === 3) {
       // A category can qualify a field, but searching for a category alone
       // should not return every control inside it.
-      const context = searchKey(choice.category)
+      const context = searchKey(choice.category + ' ' + choice.section)
       if (!terms.some(term => fields.some(text => text.includes(term)))) return []
       if (!terms.every(term => context.includes(term) || fields.some(text => text.includes(term)))) return []
     }
