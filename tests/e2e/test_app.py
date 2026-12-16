@@ -1315,6 +1315,13 @@ class WorkDetailsPolishTests(_BrowserE2E):
         search.press("Enter")
         page.locator("#folder-panel-tags-list .work-tag-chip", has_text="Wetlands").wait_for()
 
+        search.fill("marsh habitat")
+        results.first.and_(page.locator('[aria-disabled="true"]')).wait_for()
+        search.press("Enter")
+        search.press("ArrowDown")
+        page.locator("#folder-tag-search-results .result-item--active", has_text="Annual marsh habitat survey").wait_for()
+        self.assertEqual(page.locator("#folder-panel-tags-list .work-tag-chip").count(), 1)
+
     def test_work_tags_enter_prefers_exact_name(self):
         _server, page, _collector = self._start_app(seed_fn=self._seed_similar_tags)
         _open_work_from_home(page, WORK_A_TITLE)
