@@ -159,6 +159,7 @@ describe('Search route bridge', () => {
     expect([...el.querySelectorAll('[data-search-remove]')].map((b) => b.getAttribute('data-search-remove')))
       .toEqual(['q', 'author', 'publisher'])
     expect(chip('publisher')!.getAttribute('aria-label')).toBe('Remove Publisher filter for Vintage')
+    expect(el.querySelector('.prks-page-title')?.classList.contains('prks-sr-only')).toBe(true)
     chip('publisher')!.click()
     expect(navigate).toHaveBeenLastCalledWith('#/search?q=cities&author=Jacobs', { tabId: 'main' })
 
@@ -189,6 +190,7 @@ describe('Search route bridge', () => {
     presentSearch({ owner: pane, host: el, request: { q: 'parks', any: 'yes' }, rows: [], generation: 1 })
     const chip = el.querySelector<HTMLButtonElement>('[data-search-remove="q"]')!
     expect(chip.getAttribute('aria-label')).toBe('Remove Search all fields filter for parks')
+    expect(el.querySelector('.prks-page-title')?.classList.contains('prks-sr-only')).toBe(false)
     chip.click()
     expect(navigate).toHaveBeenCalledWith('#/search', { tabId: 'main' })
 
