@@ -179,6 +179,33 @@ class ModalLifecycleTests(unittest.TestCase):
             "Escape should return focus to New Person",
         )
 
+    def test_new_person_keeps_the_tabbed_links_field_clear_of_create(self):
+        page = self._start()
+        for width, height in ((390, 460), (320, 568), (390, 844)):
+            with self.subTest(viewport=(width, height)):
+                page.set_viewport_size({"width": width, "height": height})
+                page.evaluate("() => { window.openModal('person-modal'); }")
+                _wait_baseline(page, "person-modal")
+                for _ in range(20):
+                    if page.evaluate("document.activeElement.tagName") == "SUMMARY":
+                        break
+                    page.keyboard.press("Tab")
+                page.keyboard.press("Enter")
+                for _ in range(10):
+                    if page.evaluate("document.activeElement.id") == "person-links-other":
+                        break
+                    page.keyboard.press("Tab")
+                self.assertEqual(page.evaluate("document.activeElement.id"), "person-links-other")
+                page.keyboard.type("https://example.org/a")
+                hit = page.evaluate("""() => {
+                    const field = document.activeElement.getBoundingClientRect();
+                    const el = document.elementFromPoint(field.left + field.width / 2, field.top + 12);
+                    return el && el.id;
+                }""")
+                self.assertEqual(hit, "person-links-other")
+                page.evaluate("() => { window.closeModals(); }")
+                page.locator("#person-modal").wait_for(state="hidden")
+
     def test_creation_dialogs_reopen_at_first_field_in_landscape(self):
         page = self._start()
         page.set_viewport_size({"width": 670, "height": 312})
