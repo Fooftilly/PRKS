@@ -67,6 +67,7 @@ from backend.storage.objects import StorageBackend
 
 BACKUP_KIND = "backup.create"
 RECOVER_EVERY = timedelta(minutes=1)
+ARCHIVE_LIFETIME = timedelta(hours=24)
 ARCHIVE_DIRNAME = os.path.join(".prks-maintenance", "backups")
 RESTORE_DIRNAME = os.path.join(".prks-maintenance", "restore")
 _COPY_SUFFIX = ".upload"
@@ -76,7 +77,10 @@ LOGGER = logging.getLogger("prks.maintenance")
 
 _ARCHIVE_NAME_RE = re.compile(r"^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
                               + re.escape(BACKUP_EXTENSION) + r"$")
-_RUN_STATE_SQL: LiteralString = "SELECT state FROM prks.backup_runs WHERE id = %s"
+_RUN_STATE_SQL: LiteralString = (
+    "SELECT state, finished_at <= now() - make_interval(secs => %(lifetime)s) AS expired"
+    " FROM prks.backup_runs WHERE id = %(run_id)s"
+)
 _REQUEST_LOCK_SQL: LiteralString = "SELECT pg_advisory_xact_lock(hashtextextended('prks.backup_request:' || %s, 0))"
 _ACTIVE_BACKUP_SQL: LiteralString = (
     "SELECT 1 FROM prks.jobs WHERE library_id = %(library_id)s AND kind = %(kind)s"
@@ -90,7 +94,8 @@ _JOB_STATUS_SQL: LiteralString = (
     "SELECT state, progress FROM prks.jobs WHERE library_id = %(library_id)s AND id = %(job_id)s"
 )
 _LIBRARY_RUN_STATE_SQL: LiteralString = (
-    "SELECT state FROM prks.backup_runs WHERE library_id = %(library_id)s AND id = %(run_id)s"
+    "SELECT state, finished_at <= now() - make_interval(secs => %(lifetime)s) AS expired"
+    " FROM prks.backup_runs WHERE library_id = %(library_id)s AND id = %(run_id)s"
 )
 
 
@@ -278,17 +283,18 @@ def backup_job_status(db: Database, ctx: RequestContext,
 
 
 def published_archive(db: Database, ctx: RequestContext, root: str, run_id: uuid.UUID) -> Optional[str]:
-    """The archive of a ``published`` backup run of the actor's Library, or None."""
+    """The archive of a ``published`` backup run of the actor's Library younger than :data:`ARCHIVE_LIFETIME`, or None."""
     row = library_query(db, ctx, lambda scope: scope.execute(
-        _LIBRARY_RUN_STATE_SQL, {"run_id": run_id}).fetchone(), capability=Capability.ADMIN_LIBRARY)
-    if row is None or row["state"] != "published":
+        _LIBRARY_RUN_STATE_SQL, {"run_id": run_id, "lifetime": ARCHIVE_LIFETIME.total_seconds()}).fetchone(),
+        capability=Capability.ADMIN_LIBRARY)
+    if row is None or row["state"] != "published" or row["expired"]:
         return None
     path = os.path.join(archive_dir(root), f"{run_id}{BACKUP_EXTENSION}")
     return path if os.path.isfile(path) else None
 
 
 def prune_archives(conninfo: str, directory: str) -> int:
-    """Delete archive files whose backup run is not ``published`` (failed, crashed or unknown)."""
+    """Delete archive files whose backup run is not ``published`` (failed, crashed or unknown) or is past :data:`ARCHIVE_LIFETIME`."""
     removed = 0
     names = sorted(os.listdir(directory)) if os.path.isdir(directory) else []
     with maintenance_connection(conninfo) as conn:
@@ -297,8 +303,9 @@ def prune_archives(conninfo: str, directory: str) -> int:
             if match is None:
                 continue
             with conn.transaction(), enter_instance_scope(conn, InstanceScope.BACKUP):
-                row = conn.execute(_RUN_STATE_SQL, (uuid.UUID(match.group(1)),)).fetchone()
-            if row is not None and row[0] in ("running", "published"):
+                row = conn.execute(_RUN_STATE_SQL, {"run_id": uuid.UUID(match.group(1)),
+                                                    "lifetime": ARCHIVE_LIFETIME.total_seconds()}).fetchone()
+            if row is not None and (row[0] == "running" or (row[0] == "published" and not row[1])):
                 continue
             try:
                 os.unlink(os.path.join(directory, name))

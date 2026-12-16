@@ -145,7 +145,7 @@ deletes it. The other data has a fixed end.
 | Finished jobs | S4 | `succeeded` and `cancelled`: 7 days. `failed`: until dismissed | `jobs.prune` job |
 | Staged restore uploads | S2 | 1 hour | Worker maintenance pass, and the next upload |
 | Private restore copies | S2 | Until the restoring process ends | Worker maintenance pass |
-| Backup archives made in Settings | S2 | Published: no limit yet. Failed or unknown: removed | Worker maintenance pass |
+| Backup archives made in Settings | S2 | Published: 24 hours, then the download is refused. Failed or unknown: removed | Worker maintenance pass |
 | Security event log | S3, S4 | `PRKS_SECURITY_LOG_RETENTION_DAYS` (default 90) within `PRKS_SECURITY_LOG_MAX_BYTES` | The writer at each write (`docs/security-events.md`) |
 | Error log | S4 | `PRKS_LOG_RETENTION_DAYS` (default 7) | Daily rollover |
 | Process log, forwarded events | S4 | The operator's policy | The operator's supervisor or collector |

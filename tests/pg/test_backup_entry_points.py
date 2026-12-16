@@ -280,6 +280,28 @@ class BackupJobTests(BackupTestCase):
         self.assertEqual(states[crashed], "failed")
 
 
+    def test_a_published_archive_is_offered_and_kept_for_its_lifetime_only(self) -> None:
+        directory = backup_jobs.archive_dir(self.storage.root)
+        published = self.backup(library_id=None)
+        kept = os.path.join(directory, os.path.basename(published.path))
+        os.replace(published.path, kept)
+        run_id = uuid.UUID(os.path.basename(kept).split(".")[0])
+        self.assertEqual(backup_jobs.published_archive(self.db, self.actor.context, self.storage.root, run_id), kept)
+        self.lane.tick(self.db)
+        self.assertTrue(os.path.exists(kept))
+        lifetime = int(backup_jobs.ARCHIVE_LIFETIME.total_seconds())
+        self.sql("UPDATE prks.backup_runs SET finished_at = now() - make_interval(secs => %s) + interval '1 minute'"
+                 " WHERE id = %s", (lifetime, run_id))
+        self.lane.tick(self.db)
+        self.assertTrue(os.path.exists(kept))
+        self.sql("UPDATE prks.backup_runs SET finished_at = now() - make_interval(secs => %s) WHERE id = %s",
+                 (lifetime, run_id))
+        self.assertIsNone(backup_jobs.published_archive(self.db, self.actor.context, self.storage.root, run_id))
+        self.lane.tick(self.db)
+        self.assertFalse(os.path.exists(kept))
+        self.assertEqual({row["id"]: row["state"] for row in self.runs()}[run_id], "published")
+
+
 class RestoreCopyTests(BackupTestCase):
     def test_a_live_copy_is_kept_and_a_dead_ones_copy_is_removed(self) -> None:
         source = os.path.join(self.staging_root(), "archive.prks-backup")

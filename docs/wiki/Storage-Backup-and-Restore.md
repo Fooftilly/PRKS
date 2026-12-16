@@ -16,6 +16,8 @@ For the full path/environment-variable reference, see [Configuration and Operati
 
 Use **Settings → Backup → Download backup**. That is the supported way to preserve a PRKS library.
 
+PRKS keeps the archive it made in the data root for 24 hours. After that it refuses the download and deletes the file, so the data root does not collect full copies of the Library. Download the archive in that time, or make a new backup.
+
 A verified `.prks-backup` archive (format 2) holds one Library:
 
 - a consistent snapshot of the Library's rows in the database (works, people, roles, tags, folders, playlists, annotations, relationships, research, Files for Processing items, and the Library's settings), one CSV file per table
