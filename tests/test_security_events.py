@@ -710,12 +710,12 @@ class ContentionTests(_Isolated):
 class OverlappingAttachTests(_Isolated):
     """Of two overlapping attachments for one root, only the newest publishes a handler."""
 
-    def test_an_attempt_overtaken_after_its_check_publishes_nothing(self) -> None:
+    def test_an_attempt_overtaken_before_it_publishes_publishes_nothing(self) -> None:
         paused, go = threading.Event(), threading.Event()
         real = security_events._LOCK
 
         class PauseAfterCheck:
-            """Holds the first attempt after its second release of ``_LOCK``: the end of the check."""
+            """Holds the first attempt after its first release of ``_LOCK``: numbered, the file not opened yet."""
 
             def __init__(self) -> None:
                 self.releases = 0
@@ -729,7 +729,7 @@ class OverlappingAttachTests(_Isolated):
                 if threading.get_ident() != self.first:
                     return
                 self.releases += 1
-                if self.releases == 2:
+                if self.releases == 1:
                     paused.set()
                     go.wait(10)
 
@@ -750,6 +750,7 @@ class OverlappingAttachTests(_Isolated):
                 self.assertTrue(security_events.attach_file(root, {}))
                 go.set()
                 older.join(10)
+            self.assertEqual(results, [False])
             handlers = [h for h in security_events._LOGGER.handlers
                         if isinstance(h, security_events._FileHandler)]
             self.assertEqual(len(handlers), 1)
@@ -1227,6 +1228,42 @@ class PolicyTests(_Isolated):
             self.assertIn('"event":"auth.login_unlock"', self.stderr.getvalue())
             self.assertTrue(os.path.exists(copy))
             self.assertEqual(_events(path), [])
+
+    def test_the_worker_follows_the_stored_policy_whatever_its_environment_says(self) -> None:
+        import prks_app
+
+        days = {self.DAYS: "30"}
+        for stored_first, environ in ((True, days), (False, days), (True, {self.DAYS: "not a number"})):
+            with self.subTest(stored_first=stored_first, environ=environ), tempfile.TemporaryDirectory() as root:
+                security_events.detach()
+                path = os.path.join(root, security_events.FILE_NAME)
+                peer = security_events._FileHandler(path, days=1, budget=1)
+                if stored_first:
+                    peer.store_policy(security_events.Policy(90, 1 << 30))
+
+                later = security_events.Policy(30 if stored_first else 90, 1 << 30)
+
+                def run_worker(peer: security_events._FileHandler = peer, later: security_events.Policy = later,
+                               root: str = root, **kwargs: object) -> int:
+                    attach = kwargs["attach_security_log"]
+                    assert callable(attach)
+                    self.assertTrue(attach(root))
+                    peer.store_policy(later)
+                    security_events.record(Event.BACKUP_CREATE, Outcome.SUCCESS, library="L-1")
+                    return 0
+
+                env = {k: v for k, v in os.environ.items() if not k.startswith("PRKS_")}
+                with mock.patch.dict(os.environ, {**env, **environ}, clear=True), \
+                        mock.patch("backend.runtime.dependency_check.ensure_runtime_or_exit"), \
+                        mock.patch.object(prks_app, "refuse_source_checkout"), \
+                        mock.patch.object(prks_app, "refuse_untested_database", return_value=None), \
+                        mock.patch.object(prks_app, "configure_malware_scan"), \
+                        mock.patch("logging.basicConfig"), \
+                        mock.patch("backend.db.config.testing_owner_conninfo", return_value=None), \
+                        mock.patch("backend.runtime.process_roles.run_worker", side_effect=run_worker), \
+                        mock.patch("sys.stderr", io.StringIO()):
+                    self.assertEqual(prks_app.run_role("worker", ["--testing", "--storage-root", root]), 0)
+                self.assertEqual(_events(path), ["backup.create"])
 
     def test_an_attached_writer_without_settings_follows_a_policy_stored_later(self) -> None:
         with tempfile.TemporaryDirectory() as root:
