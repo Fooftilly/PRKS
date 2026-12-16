@@ -69,6 +69,7 @@ from backend.domain.identity.bootstrap_tokens import (
     consumed_token,
     record_setup_refusal,
 )
+from backend.domain.identity.authorization import record_privilege_refusal
 from backend.domain.identity.errors import RootPairingRefused
 from backend.runtime import security_events
 from backend.runtime.security_events import Event, Outcome
@@ -520,7 +521,8 @@ def _take_start_key(conn: psycopg.Connection[Any]) -> None:
             "Another PRKS process of this database is still starting; try again.",
             retryable=True,
         ) from None
-    except psycopg.Error:
+    except psycopg.Error as exc:
+        record_privilege_refusal(exc, None, None)
         raise RootPairingRefused(
             "database_unavailable",
             "Lost the database connection while waiting for the start lock.",
@@ -575,7 +577,8 @@ def _read_instance(conn: psycopg.Connection[Any]) -> Optional[dict[str, Any]]:
                 "start_token, prev_start_token FROM prks.instance"
             )
             return cursor.fetchone()
-    except psycopg.Error:
+    except psycopg.Error as exc:
+        record_privilege_refusal(exc, None, None)
         raise RootPairingRefused(
             "database_unavailable", "Cannot read the instance row.", retryable=True
         ) from None
@@ -695,7 +698,8 @@ def _bump_database(
                 "WHERE id = %s AND start_generation = %s AND start_token = %s RETURNING id",
                 (after.generation, after.token, instance_id, database.generation, database.token),
             ).fetchone()
-    except psycopg.Error:
+    except psycopg.Error as exc:
+        record_privilege_refusal(exc, None, None)
         raise RootPairingRefused(
             "database_unavailable", "Cannot record the start generation.", retryable=True
         ) from None

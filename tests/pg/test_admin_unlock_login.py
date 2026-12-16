@@ -285,6 +285,21 @@ class UnlockLoginTests(RootPairingTestCase):
                         self.assertIsNone(call.kwargs["actor"])
                         self.assertEqual(call.kwargs["library"], named)
 
+    def test_a_start_postgresql_refuses_for_privilege_is_one_control_refusal(self) -> None:
+        from backend.runtime.security_events import Event
+
+        with psycopg.connect(self.harness.fixture_conninfo(self.name), autocommit=True) as conn:
+            conn.execute("REVOKE UPDATE ON prks.instance FROM prks_runtime")
+        before = self.generation(self.name)
+        with mock.patch.object(security_events, "record", wraps=security_events.record) as record:
+            code, _out, err = self.run_cli("Straße Owner")
+        self.assertEqual(code, admin.EXIT_REFUSED, err)
+        self.assertIn("Cannot record the start generation", err)
+        self.assertEqual([(call.args[0], call.kwargs) for call in record.call_args_list],
+                         [(Event.CONTROL_REFUSED, {"reason": "database_privilege", "actor": None, "library": None})])
+        self.assertEqual(self.generation(self.name), before)
+        self.assertEqual(self.attempts(self.name)[ACCT], 6)
+
     def test_usage_errors(self) -> None:
         for argv in (["unlock-login"], ["unlock-login", "Straße Owner"]):  # login, then --root missing
             with self.subTest(argv=argv):
