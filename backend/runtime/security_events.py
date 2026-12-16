@@ -541,9 +541,10 @@ class _FileHandler(logging.Handler):
         try:
             return self._write(fd, data, today)
         finally:
-            try:
+            # The lines are written or not by now: an error here must not make a caller retry them.
+            with contextlib.suppress(OSError):
                 os.utime(fd, (now.timestamp(), now.timestamp()))
-            finally:
+            with contextlib.suppress(OSError):
                 os.close(fd)
 
     def _write(self, fd: int, data: bytes, today: str) -> bool:
