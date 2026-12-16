@@ -350,12 +350,10 @@ function byline(entry: ImportEntry): string {
   height: 1rem;
   margin: 0;
   accent-color: var(--accent);
-  scroll-margin-block: 5rem;
+  scroll-margin-block: var(--space-xs);
 }
 
 .prks-citation-import__actions {
-  position: sticky;
-  bottom: 0;
   margin: 0;
   padding-block: var(--space-sm);
   background: var(--surface);
@@ -370,16 +368,20 @@ function byline(entry: ImportEntry): string {
   height: auto;
 }
 
-@media (max-height: 340px) {
-  .prks-citation-import__actions { position: static; }
-}
-
 .prks-citation-import__errors,
 .prks-citation-import__entries,
 .prks-citation-import__created {
   list-style: none;
   margin: 0 0 var(--space-sm);
   padding: 0;
+}
+
+.prks-citation-import__entries {
+  max-height: clamp(10rem, 46dvh, 34rem);
+  overflow-y: auto;
+  scroll-padding-block: var(--space-xs);
+  margin-bottom: 0;
+  padding-inline: var(--space-xs);
 }
 
 .prks-citation-import__entry {
