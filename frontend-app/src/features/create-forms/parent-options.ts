@@ -14,6 +14,7 @@ export function parentOptions<T extends HierarchyRow>(
   rows: readonly T[],
   query: string,
   nameOf: (row: T) => string,
+  limit = 80,
 ): ParentOption<T>[] {
   const needle = query.trim().toLowerCase()
   const byId = new Map(rows.map(row => [row.id, row]))
@@ -37,7 +38,7 @@ export function parentOptions<T extends HierarchyRow>(
     else if (key.startsWith(needle)) tiers[1].push(option)
     else if (key.includes(needle)) tiers[2].push(option)
     else if (path && `${name} (${path} → ${name})`.toLowerCase().includes(needle)) tiers[3].push(option)
-    if (tiers[0].length === 80) break
+    if (tiers[0].length === limit) break
   }
-  return tiers.flat().slice(0, 80)
+  return tiers.flat().slice(0, limit)
 }

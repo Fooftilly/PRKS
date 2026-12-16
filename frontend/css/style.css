@@ -10423,7 +10423,8 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     align-items: end;
 }
 .modal--create-record .form-grid-2 > .prks-field__help { grid-column: 1 / -1; }
-.modal--create-record .result-item:has(.prks-parent-option) {
+.modal--create-record .result-item:has(.prks-parent-option),
+#folder-results .result-item:has(.prks-parent-option) {
     display: flex;
     align-items: center;
     min-height: 44px;
