@@ -1612,6 +1612,8 @@ export interface MessageParams {
   'playlists.delete.title': never
   'playlists.delete.withItems': { count: number; title: string | number }
   'playlists.detail.add': never
+  'playlists.detail.addNamed': { title: string | number }
+  'playlists.detail.addNamedDetails': { details: string | number; title: string | number }
   'playlists.detail.addVideo': never
   'playlists.detail.added': never
   'playlists.detail.all': never

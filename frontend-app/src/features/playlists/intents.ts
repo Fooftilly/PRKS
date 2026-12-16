@@ -52,6 +52,8 @@ export interface PlaylistSaveResult {
 export interface PlaylistVideoChoice {
   id: string
   title: string
+  channel: string
+  publishedDate: string
 }
 
 /** Ready may be empty. Unavailable is not an empty catalogue. Stale must not paint. */
@@ -400,7 +402,7 @@ export function browserPlaylistIntents(
       if (typeof fetchWorks !== 'function') return { status: 'unavailable' }
       const signal = owner?.abortController?.signal
       const errorOwner = {}
-      let works: Array<{ id?: string; title?: string }> = []
+      let works: Array<{ id?: string; title?: string; author_text?: string; published_date?: string }> = []
       try {
         works =
           (await fetchWorks({
@@ -421,7 +423,12 @@ export function browserPlaylistIntents(
           if (typeof infer !== 'function') return true
           return infer(work) === 'video'
         })
-        .map((work) => ({ id: String(work.id), title: String(work.title || '').trim() }))
+        .map((work) => ({
+          id: String(work.id),
+          title: String(work.title || '').trim(),
+          channel: String(work.author_text || '').trim(),
+          publishedDate: String(work.published_date || '').trim(),
+        }))
         .sort((a, b) => workTitleText(a.title).localeCompare(workTitleText(b.title), undefined, { sensitivity: 'base' }))
       return { status: 'ready', choices }
     },

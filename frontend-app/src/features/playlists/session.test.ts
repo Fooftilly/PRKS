@@ -1,5 +1,6 @@
 import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
+import { formatters } from '../../i18n'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dismissRouteSurface, readRouteSurface } from '../../route-surface/lifecycle'
 import {
@@ -530,6 +531,80 @@ describe('Playlists route surface', () => {
     await nextTick()
     expect(results()?.classList.contains('is-open')).toBe(false)
     expect(results()?.classList.contains('hidden')).toBe(true)
+  })
+
+  it('keeps exact matches above the cutoff and supports channel lookup and keyboard return', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksConsumeApiError = () => null
+    window.prksInferWorkSourceKind = () => 'video'
+    window.fetchWorks = vi.fn(async () => [
+      ...Array.from({ length: 32 }, (_, i) => ({ id: 'V' + i, title: 'Early Tides ' + i })),
+      { id: 'V99', title: 'Tides', author_text: 'Coastal survey', published_date: '2021-03-04' },
+    ])
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    presentPlaylistDetail({ owner: pane, host: el, playlist, editing: true, generation: 1 })
+    const input = el.querySelector<HTMLInputElement>('#prks-playlist-add-search')!
+    input.focus()
+    const buttons = () => el.querySelectorAll<HTMLButtonElement>('.prks-playlist-add-result button')
+    await vi.waitFor(() => expect(buttons()).toHaveLength(30))
+    for (const query of ['TIDES', 'coastal']) {
+      input.value = query
+      input.dispatchEvent(new Event('input'))
+      await nextTick()
+      expect(buttons()[0].getAttribute('aria-label')).toContain('Add Tides (Coastal survey')
+    }
+    expect(buttons()).toHaveLength(1)
+    const expectDate = () => {
+      const date = formatters().date(new Date(2021, 2, 4, 12))
+      expect(buttons()[0].getAttribute('aria-label')).toContain(' Tides (Coastal survey · ' + date + ')')
+      expect(el.querySelector('.prks-playlist-add-result__label')?.textContent).toContain(date)
+    }
+    expectDate()
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      await nextTick()
+      expectDate()
+    } finally {
+      window.prksI18n!.setPreference('en')
+      await nextTick()
+    }
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    expect(document.activeElement).toBe(buttons()[0])
+    buttons()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await nextTick()
+    expect(document.activeElement).toBe(input)
+    expect(input.value).toBe('coastal')
+    expect(el.querySelector('#prks-playlist-add-results')?.classList.contains('hidden')).toBe(true)
+    el.querySelector<HTMLButtonElement>('.prks-playlist-detail__add .prks-icon-btn')!.click()
+    await nextTick()
+    expect(input.value).toBe('')
+    expect(buttons()).toHaveLength(30)
+  })
+
+  it('returns keyboard focus to the search field after adding a video', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksConsumeApiError = () => null
+    window.prksInferWorkSourceKind = () => 'video'
+    window.fetchWorks = vi.fn(async () => [{ id: 'V1', title: 'Tides' }])
+    window.addWorkToPlaylist = vi.fn(async () => null)
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    presentPlaylistDetail({ owner: pane, host: el, playlist, editing: true, generation: 1 })
+    const input = el.querySelector<HTMLInputElement>('#prks-playlist-add-search')!
+    input.focus()
+    const button = () => el.querySelector<HTMLButtonElement>('.prks-playlist-add-result button')
+    await vi.waitFor(() => expect(button()).not.toBeNull())
+    expect(button()!.getAttribute('aria-label')).toBe('Add Tides')
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    expect(document.activeElement).toBe(button())
+    button()!.click()
+    await vi.waitFor(() => expect(el.querySelector('#prks-playlist-add-status')?.textContent).toBe('Added.'))
+    await vi.waitFor(() => expect(document.activeElement).toBe(input))
   })
 
   it('finds an untitled video by the title it shows', async () => {
