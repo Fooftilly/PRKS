@@ -124,8 +124,10 @@
         bar.setAttribute('role', 'toolbar');
         bar.setAttribute('aria-label', T('bulk.toolbar'));
         bar.innerHTML =
-            '<span class="prks-bulk-toolbar__count"><span data-bulk-count></span>' +
-            '<span data-bulk-number aria-hidden="true"></span></span>' +
+            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm prks-bulk-toolbar__count" ' +
+            'data-bulk-open="review" aria-haspopup="dialog">' +
+            '<span data-bulk-count></span><span data-bulk-number aria-hidden="true"></span>' +
+            (root.prksIcon?.('chevronUp', { size: 'sm' }) || '') + '</button>' +
             '<div class="prks-bulk-toolbar__actions">' +
             selectionAction('data-bulk-open="status"', 'circle-check', T('bulk.status')) +
             selectionAction('data-bulk-open="folder"', 'folder', T('bulk.folder')) +
@@ -203,6 +205,11 @@
         }
         const bar = els.bar;
         if (bar) {
+            const review = bar.querySelector('[data-bulk-open="review"]');
+            if (review) {
+                review.title = T('bulk.review', { files: filesText(n) });
+                review.setAttribute('aria-label', review.title);
+            }
             const selectAll = bar.querySelector('[data-bulk-select-all]');
             const clear = bar.querySelector('[data-bulk-clear]');
             if (selectAll) selectAll.disabled = state.submitting;
@@ -380,7 +387,8 @@
             '#prks-bulk-toolbar [data-bulk-open="' + cssEscape(state.sheetKind) + '"]'
         );
         closeSheet();
-        if (opener) opener.focus();
+        if (opener?.disabled) document.querySelector('#prks-bulk-toolbar [data-bulk-select-all]')?.focus();
+        else if (opener) opener.focus();
     }
 
     function closeSheet() {
@@ -632,6 +640,7 @@
 
     function canApplySheet() {
         if (state.ids.size === 0 || searchRefreshPending()) return false;
+        if (state.sheetKind === 'review') return true;
         if (state.sheetKind === 'status') return !!selectedStatus();
         if (state.sheetKind === 'folder') {
             return state.catalogueReady && selectedFolderId() !== undefined;
@@ -728,7 +737,11 @@
     }
 
     function choiceSearch(folders) {
-        const label = esc(T(folders ? 'folders.library.searchFolders' : 'tags.searchTags'));
+        return choiceSearchField(T(folders ? 'folders.library.searchFolders' : 'tags.searchTags'), !folders);
+    }
+
+    function choiceSearchField(placeholder, reviewTags = false) {
+        const label = esc(placeholder);
         const icon = typeof root.prksTagSearchIconHtml === 'function' ? root.prksTagSearchIconHtml() : '';
         return '<div class="tag-add-shell tag-add-shell--flush prks-bulk-search">' +
             '<div class="tag-add-shell__field">' + icon +
@@ -737,7 +750,7 @@
             '<button type="button" class="tag-add-shell__clear" aria-label="' + esc(T('common.clearSearch')) +
             '" data-bulk-reset hidden>&times;</button></div></div>' +
             '<div class="prks-bulk-results"><span role="status" data-bulk-results></span>' +
-            (folders ? '' : '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-review></button>') +
+            (!reviewTags ? '' : '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-review></button>') +
             '</div>';
     }
 
@@ -956,6 +969,59 @@
         }
     }
 
+    // Review a snapshot without mutating the live selection until the user confirms.
+    // Read the existing card text so this works offline and across all browse routes.
+    function renderSelectionReview(parts) {
+        const cards = new Map(workCards(true).map(card => [card.getAttribute('data-work-id'), card]));
+        const rows = selectedIds().map(id => {
+            const card = cards.get(id);
+            const title = card ? cardTitle(card) : id;
+            const meta = card?.querySelector('.work-card__meta')?.textContent.trim();
+            const note = !card ? T('bulk.unavailableFile') : !isCardVisible(card) ? T('bulk.hiddenFile') : '';
+            return '<label class="prks-bulk-choice prks-bulk-file">' +
+                '<input type="checkbox" name="prks-bulk-file" value="' + esc(id) + '" checked>' +
+                '<span><span class="prks-bulk-file__name">' + esc(title) + '</span>' +
+                (meta ? '<span class="prks-bulk-file__meta">' + esc(meta) + '</span>' : '') +
+                (note ? '<span class="prks-bulk-file__note">' + esc(note) + '</span>' : '') +
+                '</span></label>';
+        });
+        parts.title.textContent = T('bulk.selectedFiles');
+        parts.body.innerHTML = (rows.length > 5 ? choiceSearchField(T('bulk.findFiles')) : '') +
+            '<div class="prks-bulk-choice-list prks-bulk-files">' + rows.join('') + '</div>';
+        const search = parts.body.querySelector('[data-bulk-search]');
+        if (!search) return;
+        const reset = parts.body.querySelector('[data-bulk-reset]');
+        const results = parts.body.querySelector('[data-bulk-results]');
+        const list = parts.body.querySelector('.prks-bulk-files');
+        const key = text => text.normalize('NFC').trim().toLowerCase();
+        const choices = Array.from(list.children, label => ({
+            label, text: key(Array.from(label.querySelectorAll('.prks-bulk-file__name, .prks-bulk-file__meta'),
+                el => el.textContent).join(' ')),
+        }));
+        function filter() {
+            const query = key(search.value);
+            let matches = 0;
+            for (const { label, text } of choices) {
+                label.hidden = !text.includes(query);
+                if (!label.hidden) matches++;
+            }
+            list.scrollTop = 0;
+            results.textContent = matches ? filesText(matches) : T('folders.recent.noMatch');
+            reset.hidden = !search.value;
+        }
+        search.addEventListener('input', filter);
+        reset.addEventListener('click', () => {
+            search.value = '';
+            filter();
+            search.focus();
+        });
+        filter();
+    }
+
+    function reviewExclusions() {
+        return document.querySelectorAll('#prks-bulk-sheet input[name="prks-bulk-file"]:not(:checked)');
+    }
+
     async function openSheet(kind) {
         if (searchRefreshPending()) return;
         if (!state.active) return;
@@ -977,7 +1043,10 @@
             return;
         }
         if (parts.apply) parts.apply.hidden = false;
-        if (kind === 'status') {
+        if (kind === 'review') {
+            renderSelectionReview(parts);
+            if (parts.title.focus) parts.title.focus();
+        } else if (kind === 'status') {
             parts.title.textContent = T('bulk.setProgress');
             parts.body.innerHTML = renderStatusBody();
             if (parts.title.focus) parts.title.focus();
@@ -1077,7 +1146,7 @@
         if (!state.sheetKind) return;
         const t = e.target;
         if (!t) return;
-        if (t.name === 'prks-bulk-folder') updateSheetConfirm();
+        if (t.name === 'prks-bulk-folder' || t.name === 'prks-bulk-file') updateSheetConfirm();
     }
 
     function buildPayload() {
@@ -1096,6 +1165,10 @@
     }
 
     function applyIdleLabel() {
+        if (state.sheetKind === 'review') {
+            const kept = state.ids.size - reviewExclusions().length;
+            return kept > 0 ? T('bulk.keepFiles', { files: filesText(kept) }) : T('bulk.clearSelection');
+        }
         if (state.sheetKind === 'status') {
             const n = state.ids.size;
             const status = selectedStatus();
@@ -1183,6 +1256,14 @@
 
     async function submitSheet() {
         if (state.submitting || !canApplySheet()) return;
+        if (state.sheetKind === 'review') {
+            // Only subtract. A route refresh can prune IDs while the dialog is open.
+            reviewExclusions().forEach(input => state.ids.delete(input.value));
+            decorateAll();
+            syncCountUi();
+            dismissSheet();
+            return;
+        }
         const payload = buildPayload();
         if (!payload) return;
         return runBulkPayload(payload);
@@ -1206,10 +1287,14 @@
             if (route.name === 'search' && contentDiv === (root.prksGetMainTabContext?.()?.root || pageContent())) {
                 const current = new Set(Array.from(contentDiv.querySelectorAll('.project-card--work-card[data-work-id]'),
                     (card) => card.getAttribute('data-work-id')));
+                const previousSize = state.ids.size;
                 for (const id of state.ids) {
                     if (!current.has(id)) state.ids.delete(id);
                 }
-                updateSheetConfirm();
+                if (state.sheetKind === 'review' && previousSize !== state.ids.size) {
+                    syncCountUi();
+                    dismissSheet();
+                } else updateSheetConfirm();
             }
             decorateAll();
             setToolbarVisible(true);
