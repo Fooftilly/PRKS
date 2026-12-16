@@ -9,6 +9,7 @@ a header other than its own ``Set-Cookie``, or a log line.
 
 from __future__ import annotations
 
+import functools
 import threading
 from datetime import timedelta
 from typing import Any
@@ -40,7 +41,7 @@ class SessionFlowTests(HttpAuthTestCase):
         session = self.assert_cookie(res, "prks_session", "/")
         device = self.assert_cookie(res, "prks_login_device", "/")
         self.assertEqual(int(device["max-age"]), 365 * 24 * 3600)
-        self.assertEqual(int(session["max-age"]), 30 * 24 * 3600)
+        self.assertEqual(int(session["max-age"]), 24 * 3600)
         self.assertEqual(res.header("Cache-Control"), ["no-store"])
         body = res.body
         self.assertTrue(body["signed_in"])
@@ -75,13 +76,13 @@ class SessionFlowTests(HttpAuthTestCase):
     def test_renewal_moves_the_expiry_and_never_sets_the_cookie(self) -> None:
         cookies = self.session_cookie()
         self.run_sql(
-            "UPDATE prks.sessions SET last_used_at = now() - interval '2 days', "
-            "expires_at = now() + interval '1 day'"
+            "UPDATE prks.sessions SET last_used_at = now() - interval '30 minutes', "
+            "expires_at = now() + interval '30 minutes'"
         )
         res = self.call("GET", "/api/session", cookies=cookies)
         self.assertEqual(res.status, 200)
         left = self.run_sql("SELECT expires_at - now() AS left FROM prks.sessions")[0]["left"]
-        self.assertGreater(left, timedelta(days=6, hours=23))
+        self.assertGreater(left, timedelta(minutes=59))
         self.assertNotIn("prks_session", res.cookies)  # a late answer cannot put back an ended token
 
     def test_each_login_rotates_the_device_token(self) -> None:
@@ -240,6 +241,11 @@ class DeviceTokenConcurrencyTests(HttpAuthTestCase):
         self.run_sql("DELETE FROM prks.sessions")
 
     def test_two_logins_with_one_device_token_sign_in_once(self) -> None:
+        # A synced passkey always sends counter 0, so both passkey answers pass and the token decides.
+        self.run_sql("UPDATE prks.passkeys SET sign_count = 0")
+        for authenticator in self.authenticators.values():
+            authenticator.counter = 0
+            authenticator.get = functools.partial(authenticator.get, counter_step=0)  # type: ignore[method-assign]
         # Both logins finish their password check before either commits.
         barrier = threading.Barrier(2, timeout=30)
         self.hasher.on_verify = barrier.wait
@@ -258,7 +264,7 @@ class DeviceTokenConcurrencyTests(HttpAuthTestCase):
             thread.join(60)
         self.assertEqual(sorted(r.status for r in results), [200, 401])
         refused = next(r for r in results if r.status == 401)
-        self.assertEqual((refused.body, refused.cookies), (INVALID, {}))
+        self.assertEqual((refused.body, self.set_cookies(refused)), (INVALID, {}))
         self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.sessions"), [{"n": 1}])
         self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.login_device_tokens"), [{"n": 1}])
 
@@ -269,7 +275,7 @@ class DeviceTokenConcurrencyTests(HttpAuthTestCase):
 
         self.hasher.on_verify = revoke
         res = self.sign_in(cookies={"prks_login_device": self.device})
-        self.assertEqual((res.status, res.body, res.cookies), (401, INVALID, {}))
+        self.assertEqual((res.status, res.body, self.set_cookies(res)), (401, INVALID, {}))
         self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.sessions"), [{"n": 0}])
         # Signing in again is a new browser: it works and gets a new token.
         again = self.sign_in(cookies={"prks_login_device": self.device})
