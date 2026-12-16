@@ -270,7 +270,18 @@
         "tags": [
           "identity"
         ],
+        "description": "The name is checked here and again at registration, so a refused name stops before the browser asks the authenticator.",
         "x-prks-outcome": "idempotent",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPasskeyOptionsRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Creation options for navigator.credentials.create, valid five minutes; the user's passkeys are excluded.",
@@ -278,6 +289,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/NewPasskeyOptions"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not an object (invalid_request), or the name is longer than 100 characters or not printable (invalid_name). Nothing is started. Also: The body is not one JSON object, or not JSON (invalid_request).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
                 }
               }
             }
@@ -321,6 +342,12 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "503": {
             "description": "The database is unavailable (unavailable).",
@@ -23056,6 +23083,24 @@
         ],
         "type": "object"
       },
+      "NewPasskeyOptionsRequest": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The name the registration will send, checked now.",
+            "title": "Name"
+          }
+        },
+        "type": "object"
+      },
       "NewRecoveryCodesRequest": {
         "properties": {
           "replaces": {
@@ -29946,10 +29991,16 @@
             },
             "title": "Recovery Codes",
             "type": "array"
+          },
+          "recovery_codes_set": {
+            "description": "The id of the new set. A later GET /api/account/passkeys that names another set means these codes were replaced.",
+            "title": "Recovery Codes Set",
+            "type": "string"
           }
         },
         "required": [
-          "recovery_codes"
+          "recovery_codes",
+          "recovery_codes_set"
         ],
         "type": "object"
       },

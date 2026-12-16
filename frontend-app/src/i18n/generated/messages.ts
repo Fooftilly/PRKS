@@ -2300,6 +2300,7 @@ export interface MessageParams {
   'settings.offlineCache.unavailable': never
   'settings.offlineCache.unsynchronized': { conflicts: string | number; pending: string | number; syncing: string | number; total: string | number }
   'settings.passkeys.add': never
+  'settings.passkeys.addLost': never
   'settings.passkeys.added': { name: string | number }
   'settings.passkeys.addedAt': { time: string | number }
   'settings.passkeys.adding': never
@@ -2310,6 +2311,7 @@ export interface MessageParams {
   'settings.passkeys.codesLeft': { count: number }
   'settings.passkeys.codesLost': never
   'settings.passkeys.codesMade': never
+  'settings.passkeys.codesReplaced': never
   'settings.passkeys.codesSaved': never
   'settings.passkeys.codesShownOnce': never
   'settings.passkeys.enterName': never
@@ -2336,10 +2338,12 @@ export interface MessageParams {
   'settings.passkeys.remove': never
   'settings.passkeys.removeConfirm': { name: string | number }
   'settings.passkeys.removeLabel': { name: string | number }
+  'settings.passkeys.removeLost': never
   'settings.passkeys.removed': { name: string | number }
   'settings.passkeys.removing': never
   'settings.passkeys.rename': never
   'settings.passkeys.renameLabel': { name: string | number }
+  'settings.passkeys.renameLost': never
   'settings.passkeys.renamed': { name: string | number }
   'settings.passkeys.save': never
   'settings.passkeys.saving': never

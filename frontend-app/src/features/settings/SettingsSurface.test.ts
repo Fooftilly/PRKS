@@ -169,6 +169,55 @@ describe('Settings surface', () => {
     expect(settingsActiveCategory.value).toBe('account')
   })
 
+  it('finds the passkey and recovery-code sections before the first visit, once each after it', async () => {
+    installMatchMedia(false)
+    let finish!: (response: Response) => void
+    const factors = new Promise<Response>((resolve) => { finish = resolve })
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).endsWith('/api/session')) return Response.json({ auth_mode: 'session' })
+      if (String(url).endsWith('/api/account/sessions')) return Response.json({ sessions: [] })
+      if (String(url).endsWith('/api/account/passkeys')) return factors
+      throw new Error('Unexpected request')
+    }))
+    mountSurface()
+    await nextTick()
+    expect(document.getElementById('prks-settings-recovery-codes-heading')).toBeNull()
+    const search = document.querySelector<HTMLInputElement>('.prks-settings-search input')!
+    const results = async (query: string) => {
+      search.value = query
+      search.dispatchEvent(new Event('input'))
+      await nextTick()
+      return Array.from(document.querySelectorAll<HTMLButtonElement>('.prks-settings-results button'))
+    }
+    expect((await results('new passkey')).map((el) => el.textContent)).toEqual([expect.stringContaining('New passkey name')])
+    const found = await results('recovery codes')
+    expect(found).toHaveLength(1)
+    found[0].click()
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe('prks-settings-panel-account'))
+    finish(Response.json({ passkeys: [], recovery_codes_left: 0, recovery_codes_set: null, step_up_seconds_left: 0 }))
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe('prks-settings-recovery-codes-heading'))
+    for (const query of ['Passkeys', 'Recovery codes', 'New passkey name']) {
+      expect(await results(query), query).toHaveLength(1)
+    }
+  })
+
+  it('offers no passkey result when this instance has no sign-in', async () => {
+    installMatchMedia(false)
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).endsWith('/api/session')) return Response.json({ auth_mode: 'loopback-owner' })
+      throw new Error('Unexpected request')
+    }))
+    mountSurface()
+    await nextTick()
+    activateSettingsCategory('account')
+    await vi.waitFor(() => expect(document.getElementById('prks-account-loopback')).not.toBeNull())
+    const search = document.querySelector<HTMLInputElement>('.prks-settings-search input')!
+    search.value = 'passkey'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(document.querySelectorAll('.prks-settings-results button')).toHaveLength(0)
+  })
+
   it.each(['Language', 'Display language', 'English'])('finds %s once and focuses the current language', async (query) => {
     installMatchMedia(true)
     mountSurface()

@@ -62,14 +62,35 @@ function count(value: unknown): number {
   return value
 }
 
+export type UnconfirmedChange = 'add' | 'rename' | 'remove' | 'recovery_codes'
+
 /**
- * A recovery-code replacement was sent and its answer did not arrive, or was
- * not readable: the server may have replaced the codes.
+ * A change was sent and its answer did not arrive, or was not readable: the
+ * server may have made it. The list must be read again before a retry.
  */
-export class RecoveryCodesLost extends Error {
-  constructor() {
-    super('recovery_codes_lost')
-    this.name = 'RecoveryCodesLost'
+export class ChangeUnconfirmed extends Error {
+  readonly change: UnconfirmedChange
+
+  constructor(change: UnconfirmedChange) {
+    super('change_unconfirmed')
+    this.name = 'ChangeUnconfirmed'
+    this.change = change
+  }
+}
+
+/** Send a change and read its answer; anything but a PRKS refusal or a readable answer is unconfirmed. */
+async function settled<T>(change: UnconfirmedChange, send: () => Promise<unknown>, read: (answer: unknown) => T): Promise<T> {
+  let answer: unknown
+  try {
+    answer = await send()
+  } catch (error) {
+    if (error instanceof PrksApiError && !error.local && error.status < 500) throw error
+    throw new ChangeUnconfirmed(change)
+  }
+  try {
+    return read(answer)
+  } catch {
+    throw new ChangeUnconfirmed(change)
   }
 }
 
@@ -133,41 +154,64 @@ export async function withStepUp<T>(action: () => Promise<T>): Promise<T> {
   return action()
 }
 
+/** Seconds left of this session's step-up; null without sign-in (loopback-owner mode), where nothing is proved. */
+async function stepUpSecondsLeft(signal?: AbortSignal): Promise<number | null> {
+  try {
+    return (await listFactors(signal)).stepUpSecondsLeft
+  } catch (error) {
+    if (error instanceof PrksApiError && !error.local && error.status === 404) return null
+    throw error
+  }
+}
+
 /**
  * Step up unless the session's step-up holds at least `seconds` more, for a
  * request that cannot be sent again (a download link) or that waits on the
- * browser. Without sign-in (loopback-owner mode) there is nothing to prove.
+ * browser.
  */
 export async function ensureSteppedUp(seconds: number, signal?: AbortSignal): Promise<void> {
-  let left: number
-  try {
-    left = (await listFactors(signal)).stepUpSecondsLeft
-  } catch (error) {
-    if (error instanceof PrksApiError && !error.local && error.status === 404) return
-    throw error
-  }
-  if (left < seconds) await stepUp(signal)
+  const left = await stepUpSecondsLeft(signal)
+  if (left !== null && left < seconds) await stepUp(signal)
 }
 
 // The browser's create prompt can take a while; the registration's last request must still find the step-up.
 const STEP_UP_FOR_ADD_SECONDS = 120
 
 async function registerOnce(name: string): Promise<AccountPasskey> {
-  const options = record(await prksApiRequest('/api/account/passkeys/options', { method: 'POST' })).passkey
-  const credential = await ceremony(window.prksCreatePasskey, options)
-  return passkey(await prksApiRequest('/api/account/passkeys', {
+  const sent = name.trim() || null
+  const options = record(await prksApiRequest('/api/account/passkeys/options', {
     method: 'POST',
-    body: JSON.stringify({ credential, name: name.trim() || null }),
-  }))
+    body: JSON.stringify({ name: sent }),
+  })).passkey
+  const credential = await ceremony(window.prksCreatePasskey, options)
+  return settled('add', () => prksApiRequest('/api/account/passkeys', {
+    method: 'POST',
+    body: JSON.stringify({ credential, name: sent }),
+  }), passkey)
+}
+
+/** Renew a step-up that still holds; a holder who cannot present an earlier passkey keeps the time left. */
+async function renewStepUp(): Promise<void> {
+  try {
+    await stepUp()
+  } catch (error) {
+    if (error instanceof PasskeyCeremonyError) return
+    if (error instanceof PrksApiError && !error.local && error.message === 'no_passkey') return
+    throw error
+  }
 }
 
 /**
- * Register another passkey. The step-up must hold for the browser prompt;
- * when it still runs out first, the person proves a passkey again and the
- * registration starts over, because the server spent the first challenge.
+ * Register another passkey. With less than two minutes of step-up left, the
+ * person proves a passkey first so the proof outlasts the browser prompt.
+ * When the proof still runs out first, the person proves a passkey again
+ * and the registration starts over, because the server spent the first
+ * challenge.
  */
 export async function addPasskey(name: string): Promise<AccountPasskey> {
-  await ensureSteppedUp(STEP_UP_FOR_ADD_SECONDS)
+  const left = await stepUpSecondsLeft()
+  if (left === 0) await stepUp()
+  else if (left !== null && left < STEP_UP_FOR_ADD_SECONDS) await renewStepUp()
   try {
     return await registerOnce(name)
   } catch (error) {
@@ -178,40 +222,47 @@ export async function addPasskey(name: string): Promise<AccountPasskey> {
 }
 
 export async function renamePasskey(id: string, name: string): Promise<AccountPasskey> {
-  return passkey(await prksApiRequest(`/api/account/passkeys/${encodeURIComponent(id)}`, {
+  return settled('rename', () => prksApiRequest(`/api/account/passkeys/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify({ name }),
-  }))
+  }), passkey)
 }
 
 export async function removePasskey(id: string): Promise<void> {
-  await withStepUp(() => prksApiRequest(`/api/account/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' }))
+  await withStepUp(() => settled('remove', () => prksApiRequest(`/api/account/passkeys/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  }), () => undefined))
 }
 
-async function replaceCodesOnce(replaces: string | null): Promise<string[]> {
-  let answer: unknown
-  try {
-    answer = await prksApiRequest('/api/account/recovery-codes', {
-      method: 'POST',
-      body: JSON.stringify({ replaces }),
-    })
-  } catch (error) {
-    // Only a PRKS refusal says nothing changed; anything else may follow a committed replacement.
-    if (error instanceof PrksApiError && !error.local && error.status < 500) throw error
-    throw new RecoveryCodesLost()
-  }
-  const codes = answer !== null && typeof answer === 'object' ? (answer as Record<string, unknown>).recovery_codes : null
-  if (!Array.isArray(codes) || !codes.every((code) => typeof code === 'string')) throw new RecoveryCodesLost()
-  return codes as string[]
+export interface NewRecoveryCodes {
+  codes: string[]
+  /** The id of the new set; a later list read that names another set means these codes were replaced. */
+  set: string
+}
+
+function newCodes(value: unknown): NewRecoveryCodes {
+  const { recovery_codes: codes, recovery_codes_set: set } = record(value)
+  if (!Array.isArray(codes) || !codes.every((code) => typeof code === 'string') || typeof set !== 'string') throw invalid()
+  return { codes: codes as string[], set }
 }
 
 /**
  * Replace the set `replaces` (as the list read it); the new codes, to show
- * once. Throws {@link RecoveryCodesLost} when the answer did not arrive.
+ * once. Throws {@link ChangeUnconfirmed} when the answer did not arrive.
  */
-export async function newRecoveryCodes(replaces: string | null): Promise<string[]> {
-  return withStepUp(() => replaceCodesOnce(replaces))
+export async function newRecoveryCodes(replaces: string | null): Promise<NewRecoveryCodes> {
+  return withStepUp(() => settled('recovery_codes', () => prksApiRequest('/api/account/recovery-codes', {
+    method: 'POST',
+    body: JSON.stringify({ replaces }),
+  }), newCodes))
 }
+
+const UNCONFIRMED = {
+  add: 'settings.passkeys.addLost',
+  rename: 'settings.passkeys.renameLost',
+  remove: 'settings.passkeys.removeLost',
+  recovery_codes: 'settings.passkeys.codesLost',
+} as const
 
 const REFUSALS = {
   passkey_refused: 'settings.passkeys.refused',
@@ -227,7 +278,7 @@ const REFUSALS = {
 
 /** The message for a refused passkey, recovery-code or step-up action. */
 export function factorErrorMessage(error: unknown): string {
-  if (error instanceof RecoveryCodesLost) return t('settings.passkeys.codesLost')
+  if (error instanceof ChangeUnconfirmed) return t(UNCONFIRMED[error.change])
   if (error instanceof PasskeyCeremonyError) {
     if (error.code === 'passkey_exists') return t('settings.passkeys.exists')
     return t(error.code === 'passkey_unsupported' ? 'settings.stepUp.unsupported' : 'settings.stepUp.cancelled')

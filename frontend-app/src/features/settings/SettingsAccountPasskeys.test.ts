@@ -41,6 +41,7 @@ function sent(fetchMock: ReturnType<typeof vi.fn>): string[] {
 }
 
 const SET = '0b3c1c3e-4b7f-4c46-9a43-1d1c1f2e3a4b'
+const NEW_SET = '5d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6'
 const list = (keys: unknown[], left = 10, stepUpLeft = 0): Route => () => ({
   status: 200,
   body: { passkeys: keys, recovery_codes_left: left, recovery_codes_set: left ? SET : null,
@@ -117,7 +118,7 @@ describe('SettingsAccountPasskeys', () => {
   it('shows new recovery codes once and forgets them when Settings reopens', async () => {
     server({
       'GET /api/account/passkeys': list([KEY_A]),
-      'POST /api/account/recovery-codes': ok({ recovery_codes: CODES }),
+      'POST /api/account/recovery-codes': ok({ recovery_codes: CODES, recovery_codes_set: NEW_SET }),
     })
     const wrapper = await mountPanel()
     await wrapper.get('#prks-recovery-codes-new').trigger('click')
@@ -182,7 +183,7 @@ describe('SettingsAccountPasskeys', () => {
       '[aria-label="Rename Laptop"]', '[aria-label="Remove Phone"]']) {
       expect(wrapper.get(selector).attributes('disabled'), selector).toBeDefined()
     }
-    answer(new Response(JSON.stringify({ recovery_codes: CODES }),
+    answer(new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET }),
       { status: 200, headers: { 'Content-Type': 'application/json' } }))
     await flushPromises()
     expect(wrapper.get('#prks-account-recovery-codes').findAll('li')).toHaveLength(10)
@@ -205,7 +206,7 @@ describe('SettingsAccountPasskeys', () => {
     await flushPromises()
     settingsOpenCount.value += 1
     await flushPromises()
-    answer(new Response(JSON.stringify({ recovery_codes: CODES }),
+    answer(new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET }),
       { status: 200, headers: { 'Content-Type': 'application/json' } }))
     await flushPromises()
     expect(wrapper.find('#prks-account-recovery-codes').exists()).toBe(false)
@@ -215,7 +216,7 @@ describe('SettingsAccountPasskeys', () => {
   it('keeps keyboard focus on the control that takes the place of the one used', async () => {
     server({
       'GET /api/account/passkeys': list([KEY_A, KEY_B]),
-      'POST /api/account/recovery-codes': ok({ recovery_codes: CODES }),
+      'POST /api/account/recovery-codes': ok({ recovery_codes: CODES, recovery_codes_set: NEW_SET }),
     })
     const wrapper = await mountPanel()
     const focused = () => document.activeElement?.id
@@ -255,9 +256,10 @@ describe('SettingsAccountPasskeys', () => {
     await wrapper.get('#prks-passkey-new-name').setValue('  Security key ')
     await wrapper.get('#prks-passkey-add-form').trigger('submit')
     await flushPromises()
-    const add = fetchMock.mock.calls.find(([url, init]) =>
-      String(url).endsWith('/api/account/passkeys') && (init as RequestInit).method === 'POST')
-    expect(JSON.parse(String((add?.[1] as RequestInit).body))).toEqual({ credential: created, name: 'Security key' })
+    const body = (path: string) => JSON.parse(String((fetchMock.mock.calls.find(([url, init]) =>
+      String(url).endsWith(path) && (init as RequestInit).method === 'POST')?.[1] as RequestInit).body)) as unknown
+    expect(body('/api/account/passkeys/options')).toEqual({ name: 'Security key' })
+    expect(body('/api/account/passkeys')).toEqual({ credential: created, name: 'Security key' })
     expect(wrapper.text()).toContain('Security key was added.')
     await wrapper.get('[aria-label="Rename Laptop"]').trigger('click')
     await wrapper.get('#prks-passkey-name-aaaa').setValue('Desk')
@@ -304,5 +306,133 @@ describe('SettingsAccountPasskeys', () => {
     await flushPromises()
     expect(sent(fetchMock)).not.toContain('POST /api/account/passkeys')
     expect(wrapper.text()).toContain('This device or security key already holds a passkey for this account.')
+  })
+
+  it.each([
+    ['cannot present an earlier passkey', ok({ passkey: { challenge: 's' } })],
+    ['signed in with a recovery code and has no passkey left', () => ({ status: 409, body: { error: 'no_passkey' } })],
+  ])('adds a passkey in minute four on the step-up that still holds when the person %s', async (_case, options) => {
+    window.prksGetPasskey = vi.fn(async () => { throw new DOMException('none', 'NotAllowedError') })
+    window.prksPasskeyFailure = () => 'passkey_cancelled'
+    const createPasskey = vi.fn(async () => ({ id: 'n', rawId: 'n', type: 'public-key' }))
+    window.prksCreatePasskey = createPasskey
+    const fetchMock = server({
+      'GET /api/account/passkeys': list([KEY_A], 10, 60),
+      'POST /api/account/step-up/options': options,
+      'POST /api/account/passkeys/options': ok({ passkey: { challenge: 'c' } }),
+      'POST /api/account/passkeys': ok({ ...KEY_B, id: 'cccc', name: 'Key' }),
+    })
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-passkey-add-form').trigger('submit')
+    await flushPromises()
+    expect(sent(fetchMock)).toContain('POST /api/account/step-up/options')
+    expect(sent(fetchMock)).not.toContain('POST /api/account/step-up')
+    expect(createPasskey).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('Key was added.')
+  })
+
+  it('adds no passkey when the step-up ran out and the person proves none', async () => {
+    window.prksGetPasskey = vi.fn(async () => { throw new DOMException('none', 'NotAllowedError') })
+    window.prksPasskeyFailure = () => 'passkey_cancelled'
+    const createPasskey = vi.fn()
+    window.prksCreatePasskey = createPasskey
+    const fetchMock = server({
+      'GET /api/account/passkeys': list([KEY_A], 10, 0),
+      'POST /api/account/step-up/options': ok({ passkey: { challenge: 's' } }),
+    })
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-passkey-add-form').trigger('submit')
+    await flushPromises()
+    expect(createPasskey).not.toHaveBeenCalled()
+    expect(sent(fetchMock)).not.toContain('POST /api/account/passkeys/options')
+    expect(wrapper.text()).toContain('No passkey was used, so nothing changed.')
+  })
+
+  it('refuses a name before the browser asks the authenticator', async () => {
+    const createPasskey = vi.fn()
+    window.prksCreatePasskey = createPasskey
+    server({
+      'GET /api/account/passkeys': list([KEY_A], 10, 300),
+      'POST /api/account/passkeys/options': () => ({ status: 400, body: { error: 'invalid_name' } }),
+    })
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-passkey-new-name').setValue('Desk\u00a0key')
+    await wrapper.get('#prks-passkey-add-form').trigger('submit')
+    await flushPromises()
+    expect(createPasskey).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Tabs, line breaks and special spaces are not allowed.')
+  })
+
+  it.each([
+    ['add', 'POST /api/account/passkeys', 'PRKS did not confirm whether the passkey was added.'],
+    ['rename', 'PATCH /api/account/passkeys/aaaa', 'PRKS did not confirm the new name.'],
+    ['remove', 'DELETE /api/account/passkeys/aaaa', 'PRKS did not confirm whether the passkey was removed.'],
+  ])('asks to check the list when the answer to %s is lost', async (change, route, message) => {
+    window.prksCreatePasskey = vi.fn(async () => ({ id: 'n', rawId: 'n', type: 'public-key' }))
+    const reads: number[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const key = `${init?.method ?? 'GET'} ${new URL(String(url), location.origin).pathname}`
+      if (key === route) throw new TypeError('Failed to fetch')
+      if (key === 'POST /api/account/passkeys/options') {
+        return new Response(JSON.stringify({ passkey: { challenge: 'c' } }), { status: 200 })
+      }
+      reads.push(reads.length)
+      return new Response(JSON.stringify({ passkeys: [KEY_A, KEY_B], recovery_codes_left: 10, recovery_codes_set: SET,
+        step_up_seconds_left: 300 }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const wrapper = await mountPanel()
+    const before = reads.length
+    if (change === 'add') {
+      await wrapper.get('#prks-passkey-add-form').trigger('submit')
+    } else if (change === 'rename') {
+      await wrapper.get('[aria-label="Rename Laptop"]').trigger('click')
+      await wrapper.get('#prks-passkey-name-aaaa').setValue('Desk')
+      await wrapper.get('#prks-passkey-name-aaaa').element.closest('form')?.dispatchEvent(new Event('submit'))
+    } else {
+      await wrapper.get('[aria-label="Remove Laptop"]').trigger('click')
+      await wrapper.get('#prks-passkey-remove-confirm-aaaa').trigger('click')
+    }
+    await flushPromises()
+    expect(wrapper.text()).toContain(message)
+    expect(wrapper.text()).toContain('Check the list before you')
+    expect(wrapper.text()).not.toContain('The change could not be made')
+    expect(reads.length).toBeGreaterThan(before)
+  })
+
+  it('discards the codes on screen when a later read shows another set replaced them', async () => {
+    const replaced = ok({ passkeys: [KEY_A], recovery_codes_left: 10,
+      recovery_codes_set: '9e8d7c6b-5a49-4382-a716-151413121110', step_up_seconds_left: 300 })
+    server({
+      'GET /api/account/passkeys': [list([KEY_A]), ok({ passkeys: [KEY_A], recovery_codes_left: 10,
+        recovery_codes_set: NEW_SET, step_up_seconds_left: 300 }), replaced, replaced],
+      'POST /api/account/recovery-codes': ok({ recovery_codes: CODES, recovery_codes_set: NEW_SET }),
+    })
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-recovery-codes-new').trigger('click')
+    await wrapper.get('#prks-recovery-codes-confirm').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('#prks-account-recovery-codes').findAll('li')).toHaveLength(10)
+    expect(document.activeElement?.id).toBe('prks-recovery-codes-saved')
+    activateSettingsCategory('general')
+    await flushPromises()
+    activateSettingsCategory('account')
+    await flushPromises()
+    expect(wrapper.find('#prks-account-recovery-codes').exists()).toBe(false)
+    expect(wrapper.text()).toContain('These recovery codes were replaced in another tab or window')
+    expect(document.activeElement?.id).toBe('prks-recovery-codes-new')
+  })
+
+  it('returns focus to Rename after a saved name', async () => {
+    server({
+      'GET /api/account/passkeys': list([KEY_A, KEY_B]),
+      'PATCH /api/account/passkeys/aaaa': ok({ ...KEY_A, name: 'Desk' }),
+    })
+    const wrapper = await mountPanel()
+    await wrapper.get('[aria-label="Rename Laptop"]').trigger('click')
+    await wrapper.get('#prks-passkey-name-aaaa').setValue('Desk')
+    await wrapper.get('#prks-passkey-name-aaaa').element.closest('form')?.dispatchEvent(new Event('submit'))
+    await flushPromises()
+    expect(wrapper.text()).toContain('Renamed to Desk.')
+    expect(document.activeElement?.id).toBe('prks-passkey-rename-aaaa')
   })
 })

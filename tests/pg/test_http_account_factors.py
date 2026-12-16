@@ -111,10 +111,20 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
                 self.expire_step_up()
                 yield target
 
+        synced: list[tuple[tuple[str, ...], bool]] = []
+        sync = backup_jobs.fsync_directories
+
+        def recorded(*paths: str) -> bool:
+            synced.append((paths, os.path.exists(path)))
+            return sync(*paths)
+
         epoch = self.library_epoch()
-        with mock.patch.object(backup_jobs, "held_staged", slow):
+        with mock.patch.object(backup_jobs, "held_staged", slow), \
+                mock.patch.object(backup_jobs, "fsync_directories", side_effect=recorded):
             res = self.send("POST", "/api/backups/restore", {"token": token, "confirm": "RESTORE"})
         self.assertEqual((res.status, res.body.get("error")), (403, "step_up_required"), res.raw)
+        directories = (os.path.dirname(path), backup_jobs.restore_dir(self._storage.root))
+        self.assertEqual(synced, [(directories, False), (directories, True)])
         self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.restore_runs")[0]["n"], 0)
         self.assertEqual(self.library_epoch(), epoch)
         self.assertIn(("access.refused", "refused", "step_up_required"), self.events())
@@ -142,7 +152,12 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
         self.assertTrue(0 < listed.body["step_up_seconds_left"] <= 300)
         first_id = listed.body["passkeys"][0]["id"]
 
-        options = self.send("POST", PASSKEYS + "/options")
+        for bad in ({"name": "Tab\there"}, {"name": "x" * 101}, {"name": 7}):
+            with self.subTest(name=bad):
+                refused = self.send("POST", PASSKEYS + "/options", bad)
+                self.assertEqual((refused.status, refused.body), (400, {"error": "invalid_name"}))
+                self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.session_ceremonies")[0]["n"], 0)
+        options = self.send("POST", PASSKEYS + "/options", {"name": "Phone"})
         self.assertEqual(options.status, 200, options.raw)
         authenticator = SoftwareAuthenticator(self.origin)
         credential = authenticator.create(options.body["passkey"])
@@ -167,6 +182,7 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
         self.assertEqual(codes.header("Cache-Control"), ["no-store"])
         made_set = self.send("GET", PASSKEYS).body["recovery_codes_set"]
         self.assertIsInstance(made_set, str)
+        self.assertEqual(codes.body["recovery_codes_set"], made_set)
         repeat = self.send("POST", "/api/account/recovery-codes", {"replaces": None})
         self.assertEqual((repeat.status, repeat.body), (409, {"error": "recovery_codes_changed"}))
         self.assertEqual(self.send("GET", PASSKEYS).body["recovery_codes_set"], made_set)
@@ -191,7 +207,7 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
     def test_changes_need_a_step_up_and_a_rename_does_not(self) -> None:
         self.expire_step_up()
         passkey_id = self.send("GET", PASSKEYS).body["passkeys"][0]["id"]
-        for method, path, body in (("POST", PASSKEYS + "/options", None),
+        for method, path, body in (("POST", PASSKEYS + "/options", {"name": None}),
                                    ("POST", "/api/account/recovery-codes", {"replaces": None}),
                                    ("DELETE", f"{PASSKEYS}/{passkey_id}", None)):
             with self.subTest(method=method, path=path):

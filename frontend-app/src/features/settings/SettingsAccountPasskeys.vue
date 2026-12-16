@@ -43,10 +43,14 @@ const renameText = ref('')
 const renameError = ref('')
 const confirmingRemove = ref<string | null>(null)
 const codes = ref<string[] | null>(null)
+const codesSet = ref<string | null>(null)
 const confirmingCodes = ref(false)
+
+const emit = defineEmits<{ controlReady: [] }>()
 
 function reset(): void {
   codes.value = null
+  codesSet.value = null
   confirmingCodes.value = false
   confirmingRemove.value = null
   renaming.value = null
@@ -65,11 +69,32 @@ watch(settingsOpenCount, () => {
   if (settingsActiveCategory.value === 'account' && readBefore()) void list.refetch()
 })
 
+// Codes on screen that a later replacement made worthless must not be saved.
+watch(() => list.data.value?.recoveryCodesSet, (set) => {
+  if (!codes.value || set === undefined || set === codesSet.value) return
+  const focused = document.activeElement?.id === 'prks-recovery-codes-saved'
+  codes.value = null
+  codesSet.value = null
+  status.value = ''
+  formError.value = t('settings.passkeys.codesReplaced')
+  if (focused) focusSoon('prks-recovery-codes-new')
+})
+
 const passkeys = computed<AccountPasskey[]>(() => list.data.value?.passkeys ?? [])
 const onlyOne = computed(() => passkeys.value.length <= 1)
 
-/** Focus the control that took the place of the one just used, once it renders. */
+let focusAfterAction: string | null = null
+
+/**
+ * Focus the control that took the place of the one just used, once it
+ * renders. During an action the controls are disabled, so the focus waits
+ * for the action to end.
+ */
 function focusSoon(id: string): void {
+  if (busy.value) {
+    focusAfterAction = id
+    return
+  }
   void nextTick(() => document.getElementById(id)?.focus())
 }
 
@@ -95,6 +120,7 @@ function openCodes(): void {
 
 function closeCodes(): void {
   codes.value = null
+  codesSet.value = null
   confirmingCodes.value = false
   focusSoon('prks-recovery-codes-new')
 }
@@ -121,6 +147,9 @@ async function act(key: string, run: (current: () => boolean) => Promise<string>
     if (current()) formError.value = factorErrorMessage(error)
   } finally {
     busy.value = null
+    const focus = focusAfterAction
+    focusAfterAction = null
+    if (focus && current()) focusSoon(focus)
     await queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.passkeys() })
   }
 }
@@ -165,7 +194,8 @@ function replaceCodes(): void {
   void act('codes', async (current) => {
     const made = await newRecoveryCodes(list.data.value?.recoveryCodesSet ?? null)
     if (current()) {
-      codes.value = made
+      codes.value = made.codes
+      codesSet.value = made.set
       confirmingCodes.value = false
       focusSoon('prks-recovery-codes-saved')
     }
@@ -269,6 +299,7 @@ function replaceCodes(): void {
             <input
               id="prks-passkey-new-name"
               v-model="newName"
+              @vue:mounted="emit('controlReady')"
               :aria-labelledby="labelledBy"
               :aria-describedby="describedBy"
               class="prks-input"
@@ -285,8 +316,8 @@ function replaceCodes(): void {
       </form>
     </template>
   </section>
-  <section v-if="list.data.value" class="prks-settings-section" aria-labelledby="prks-settings-recovery-heading">
-    <PrksSectionHeader id="prks-settings-recovery-heading">{{ t('settings.passkeys.codesHeading') }}</PrksSectionHeader>
+  <section v-if="list.data.value" class="prks-settings-section" aria-labelledby="prks-settings-recovery-codes-heading">
+    <PrksSectionHeader id="prks-settings-recovery-codes-heading" @vue:mounted="emit('controlReady')">{{ t('settings.passkeys.codesHeading') }}</PrksSectionHeader>
     <p id="prks-recovery-codes-left" class="prks-settings-hint">
       {{ t('settings.passkeys.codesLeft', { count: list.data.value.recoveryCodesLeft }) }}
     </p>

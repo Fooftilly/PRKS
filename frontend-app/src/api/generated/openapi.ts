@@ -60,7 +60,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start registering another passkey */
+        /**
+         * Start registering another passkey
+         * @description The name is checked here and again at registration, so a refused name stops before the browser asks the authenticator.
+         */
         post: operations["newPasskeyOptions"];
         delete?: never;
         options?: never;
@@ -5139,6 +5142,14 @@ export interface components {
         NewPasskeyOptions: {
             passkey: components["schemas"]["PasskeyCreationOptions"];
         };
+        NewPasskeyOptionsRequest: {
+            /**
+             * Name
+             * @description The name the registration will send, checked now.
+             * @default null
+             */
+            name?: string | null;
+        };
         NewRecoveryCodesRequest: {
             /**
              * Replaces
@@ -7493,6 +7504,11 @@ export interface components {
              * @description The new codes, shown once; every earlier code no longer works.
              */
             recovery_codes: string[];
+            /**
+             * Recovery Codes Set
+             * @description The id of the new set. A later GET /api/account/passkeys that names another set means these codes were replaced.
+             */
+            recovery_codes_set: string;
         };
         RecoverySignInRequest: {
             /**
@@ -9386,6 +9402,7 @@ export type MergeVersions = components['schemas']['MergeVersions'];
 export type MergeWorkRef = components['schemas']['MergeWorkRef'];
 export type MetadataFieldValue = components['schemas']['MetadataFieldValue'];
 export type NewPasskeyOptions = components['schemas']['NewPasskeyOptions'];
+export type NewPasskeyOptionsRequest = components['schemas']['NewPasskeyOptionsRequest'];
 export type NewRecoveryCodesRequest = components['schemas']['NewRecoveryCodesRequest'];
 export type NotPortedEnvelope = components['schemas']['NotPortedEnvelope'];
 export type PageLabelRange = components['schemas']['PageLabelRange'];
@@ -9880,7 +9897,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPasskeyOptionsRequest"];
+            };
+        };
         responses: {
             /** @description Creation options for navigator.credentials.create, valid five minutes; the user's passkeys are excluded. */
             200: {
@@ -9889,6 +9910,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NewPasskeyOptions"];
+                };
+            };
+            /** @description The body is not an object (invalid_request), or the name is longer than 100 characters or not printable (invalid_name). Nothing is started. Also: The body is not one JSON object, or not JSON (invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
             /** @description No live session (not_authenticated). */
@@ -9927,6 +9957,8 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
             /** @description The database is unavailable (unavailable). */
             503: {
                 headers: {

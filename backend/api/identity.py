@@ -21,6 +21,7 @@ from backend.api_contract.identity import (
     MemberSessions,
     MemberSessionsEnded,
     NewPasskeyOptions,
+    NewPasskeyOptionsRequest,
     PasskeyOptions,
     PasskeyRemoved,
     PasswordChanged,
@@ -269,14 +270,18 @@ IDENTITY_ROUTES = (
          409: _CEREMONY_EXPIRED, 503: _UNAVAILABLE},
         request=body(StepUpRequest), session="required",
         description="The first answer ends the ceremony, right or wrong.")),
-    route("POST", "/api/account/passkeys/options", _answered_by_admission, Body.NONE, outcome=Outcome.IDEMPOTENT,
+    route("POST", "/api/account/passkeys/options", _answered_by_admission, outcome=Outcome.IDEMPOTENT,
           contract=Operation(
         "newPasskeyOptions", "Start registering another passkey", _TAG,
         {200: ok(NewPasskeyOptions, "Creation options for navigator.credentials.create, valid five minutes; "
                                     "the user's passkeys are excluded."),
+         400: error("The body is not an object (invalid_request), or the name is longer than 100 characters "
+                    "or not printable (invalid_name). Nothing is started."),
          401: _SIGNED_OUT, 403: _STEP_UP_OR_ORIGIN, 404: _LOOPBACK,
          409: error("The account has 20 passkeys (too_many_passkeys)."), 503: _UNAVAILABLE},
-        session="required")),
+        request=body(NewPasskeyOptionsRequest), session="required",
+        description="The name is checked here and again at registration, so a refused name stops before the "
+                    "browser asks the authenticator.")),
     route("POST", "/api/account/passkeys", _answered_by_admission, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "addPasskey", "Register another passkey", _TAG,
         {201: ok(AccountPasskey, "Registered."),

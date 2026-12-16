@@ -373,6 +373,7 @@ class ChangeTests(AccountFactorsTestCase):
         self.assertIsNone(self.current_set(session))
         first = account_factors.new_recovery_codes(self.db, session, None)
         first_set = self.current_set(session)
+        self.assertEqual(first.recovery_codes_set, first_set)
         second = account_factors.new_recovery_codes(self.db, session, first_set)
         assert first.recovery_codes is not None and second.recovery_codes is not None
         self.assertEqual(len(second.recovery_codes), 10)
@@ -423,3 +424,10 @@ class ChangeTests(AccountFactorsTestCase):
                               FactorOutcome.INVALID_NAME)
         self.assertEqual(self.run_sql("SELECT name FROM prks.passkeys WHERE id = %s", (passkey_id,))[0]["name"],
                          "Test")
+        with self.subTest(case="a refused name starts no registration"):
+            for name in ("x" * 101, "tab\there", "line\nbreak", "no\u00a0break", 5):
+                self.assertIs(account_factors.begin_add_passkey(self.db, session, RP, name).outcome,
+                              FactorOutcome.INVALID_NAME)
+            self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.session_ceremonies")[0]["n"], 0)
+            self.assertIs(account_factors.begin_add_passkey(self.db, session, RP, "  Phone ").outcome,
+                          FactorOutcome.DONE)

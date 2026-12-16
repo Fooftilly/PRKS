@@ -135,31 +135,44 @@ the same transaction, and the new codes are shown once. All codes of one
 set share an id (`recovery_codes_set` in `GET /api/account/passkeys`), and
 the request names the set it replaces. When the current set is another
 one, the server answers 409 `recovery_codes_changed` and changes nothing,
-so a repeated request never replaces the set it made. When the answer is
-lost after the request left, Settings says that the earlier codes may no
-longer work and that new codes give a set the holder can see.
+so a repeated request never replaces the set it made. The answer names the
+new set. Settings keeps that id with the codes on screen; when a later read
+of the list names another set, it removes the codes and says that they were
+replaced. When the answer is lost after the request left, Settings says
+that the earlier codes may no longer work and that new codes give a set the
+holder can see.
 
 **Managing passkeys.** **Settings > Account > Passkeys** lists the
 account's passkeys (`GET /api/account/passkeys`) and adds, renames and
 removes them:
 
 - **Add.** `POST /api/account/passkeys/options` needs a step-up and gives
-  the creation options. They list the account's passkeys as
+  the creation options. It checks the name first (400 `invalid_name`), so
+  a refused name stops before the browser asks the authenticator. The
+  options list the account's passkeys as
   `excludeCredentials`, so an authenticator that already holds one of them
   refuses to make another, and Settings says so. `POST /api/account/passkeys`
-  verifies the answer and stores the passkey. Settings first makes sure that
-  at least two minutes of the step-up are left for the browser prompt. When
-  the step-up still runs out first, the last request answers
+  verifies the answer and stores the passkey. With less than two minutes of
+  step-up left, Settings first asks for a passkey, so the proof outlasts
+  the browser prompt. When that proof is not possible (the earlier passkey
+  is not at hand, or a recovery-code sign-in left no passkey) and the
+  step-up still holds, the registration goes on with the time left; with no
+  step-up left, nothing is added. When the step-up runs out during the
+  prompt, the last request answers
   `step_up_required`; Settings asks for a passkey again and starts a new
   registration, because the first challenge is spent. An account holds at most 20
   passkeys (409 `too_many_passkeys`).
 - **Rename.** `PATCH /api/account/passkeys/{id}` changes only the label
-  and needs no step-up. A name has at most 100 characters and no control
-  characters (400 `invalid_name`).
+  and needs no step-up. A name has at most 100 printable characters after
+  trimming: no tabs, line breaks or special spaces (400 `invalid_name`).
 - **Remove.** `DELETE /api/account/passkeys/{id}` needs a step-up. The last
   passkey cannot be removed (409 `last_passkey`): every account keeps one.
   Removing a passkey does not end the sessions it signed in; **Sign out
   other sessions** below does.
+
+When the answer to an add, a rename or a removal is lost after the request
+left, Settings does not say that nothing changed: it reads the list again
+and asks the holder to check it before a new attempt.
 
 Each challenge is stored in `prks.session_ceremonies`: one row for each
 session, with its purpose (`step_up` or `add_passkey`), for five minutes.
@@ -193,7 +206,8 @@ without the right gets `forbidden` first, and checks it again in the
 transaction that does the work, with the clock read after the lock waits.
 A restore checks it once more when its run starts, under the Library row
 lock. The restore moves the staged upload in one rename, so it starts at
-once; after a refusal the upload goes back, and the same token restores
+once, and syncs both directories under the file lock; after a refusal the
+upload goes back the same way, and the same token restores
 after a new step-up. Settings then asks the browser for a passkey and
 sends the same request again, with the same request key.
 

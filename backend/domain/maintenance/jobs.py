@@ -59,6 +59,7 @@ from backend.jobs import queue
 from backend.jobs.handlers import HandlerRegistry
 from backend.jobs.runner import JobRun
 from backend.storage.file_lock import ExclusiveFileLock, LockBusy, LockUnavailable
+from backend.storage.fs_durability import fsync_directories
 from backend.storage.objects import StorageBackend
 
 BACKUP_KIND = "backup.create"
@@ -168,11 +169,13 @@ def held_staged(path: str, root: str) -> Iterator[str]:
     except (LockBusy, LockUnavailable) as exc:
         raise CopyFailed(_copy_reason(exc)) from exc
     try:
+        directories = (os.path.dirname(path), restore_dir(root))
         try:
-            target = os.path.join(restore_dir(root), f"{uuid.uuid4()}{_COPY_SUFFIX}")
+            target = os.path.join(directories[1], f"{uuid.uuid4()}{_COPY_SUFFIX}")
             os.rename(path, target)
         except OSError as exc:
             raise CopyFailed(_copy_reason(exc)) from exc
+        _sync_move(directories)
         try:
             yield target
         finally:
@@ -181,8 +184,16 @@ def held_staged(path: str, root: str) -> Iterator[str]:
             except OSError as exc:
                 # Unlocked below, so the next pass removes it; the holder uploads the archive again.
                 LOGGER.warning("restore_staged_return_failed error_type=%s", type(exc).__name__)
+            else:
+                _sync_move(directories)
     finally:
         lock.release()
+
+
+def _sync_move(directories: tuple[str, str]) -> None:
+    # The lock holds until the move is durable; a failed sync weakens it but never fails the restore.
+    if not fsync_directories(*directories):
+        LOGGER.warning("restore_staged_sync_failed")
 
 
 def prune_restore_copies(root: str) -> int:

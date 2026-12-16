@@ -99,6 +99,7 @@ class FactorResult:
     options: Optional[dict[str, Any]] = None  # a ceremony's options for the browser
     passkey: Optional[PasskeyInfo] = None  # the added or renamed passkey
     recovery_codes: Optional[tuple[str, ...]] = None  # a new set, shown once
+    recovery_codes_set: Optional[uuid.UUID] = None  # the id of that set
     step_up_seconds_left: Optional[int] = None
 
     @property
@@ -282,9 +283,15 @@ def _step_up(db: Database, session: ValidSession, rp: RelyingParty, answer: obje
     return _run(db, write)
 
 
-def begin_add_passkey(db: Database, session: ValidSession, rp: RelyingParty, *,
+def begin_add_passkey(db: Database, session: ValidSession, rp: RelyingParty, name: object = None, *,
                       lifetime: SessionLifetime = DEFAULT_LIFETIME) -> FactorResult:
-    """The creation options of another passkey for ``navigator.credentials.create``; needs a step-up."""
+    """The creation options of another passkey for ``navigator.credentials.create``; needs a step-up.
+
+    ``name`` is checked here too, so a refused name stops the registration
+    before the authenticator makes a credential.
+    """
+    if _name(name) is None:
+        return FactorResult(FactorOutcome.INVALID_NAME)
 
     def write(tx: Transaction) -> FactorResult:
         user = _lock(tx, session, lifetime, step_up=True)
@@ -404,6 +411,8 @@ def new_recovery_codes(db: Database, session: ValidSession, replaces: Optional[u
         _lock(tx, session, lifetime, step_up=True)
         if recovery_codes.current_set(tx, session.user_id) != replaces:
             return FactorResult(FactorOutcome.RECOVERY_CODES_CHANGED)
-        return FactorResult(FactorOutcome.DONE, recovery_codes=tuple(recovery_codes.replace(tx, session.user_id)))
+        codes = tuple(recovery_codes.replace(tx, session.user_id))
+        return FactorResult(FactorOutcome.DONE, recovery_codes=codes,
+                            recovery_codes_set=recovery_codes.current_set(tx, session.user_id))
 
     return _record(Event.RECOVERY_CODES, _run(db, write), session)

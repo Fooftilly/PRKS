@@ -868,15 +868,29 @@ def _list_factors(auth: WebAuth, request: HttpRequest) -> Reply:
                        "step_up_seconds_left": found.step_up_seconds_left})
 
 
-def _ceremony_options(auth: WebAuth, request: HttpRequest, *, add: bool) -> Reply:
-    session = _member_session(auth, request)
-    if isinstance(session, Reply):
-        return session
-    begin = account_factors.begin_add_passkey if add else account_factors.begin_step_up
-    result = begin(auth.db, session, relying_party(request, auth), lifetime=auth.settings.lifetime)
+def _options_reply(result: FactorResult) -> Reply:
     if result.outcome is not FactorOutcome.DONE:
         return _factor_refusal(result)
     return Reply(200, {"passkey": result.options})
+
+
+def _add_passkey_options(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
+    session = _member_session(auth, request)
+    if isinstance(session, Reply):
+        return session
+    data = _object_body(request)
+    if not isinstance(data, dict):
+        return data
+    return _options_reply(account_factors.begin_add_passkey(
+        auth.db, session, relying_party(request, auth), data.get("name"), lifetime=auth.settings.lifetime))
+
+
+def _step_up_options(auth: WebAuth, request: HttpRequest) -> Reply:
+    session = _member_session(auth, request)
+    if isinstance(session, Reply):
+        return session
+    return _options_reply(account_factors.begin_step_up(
+        auth.db, session, relying_party(request, auth), lifetime=auth.settings.lifetime))
 
 
 def _object_body(request: HttpRequest) -> Union[dict[str, Any], Reply, _Answered]:
@@ -964,15 +978,16 @@ def _new_recovery_codes(auth: WebAuth, request: HttpRequest) -> Union[Reply, _An
     result = account_factors.new_recovery_codes(auth.db, session, replaces, lifetime=auth.settings.lifetime)
     if result.outcome is not FactorOutcome.DONE or result.recovery_codes is None:
         return _factor_refusal(result)
-    return Reply(200, {"recovery_codes": list(result.recovery_codes)})
+    return Reply(200, {"recovery_codes": list(result.recovery_codes),
+                       "recovery_codes_set": str(result.recovery_codes_set)})
 
 
 _ONE_PASSKEY = re.compile(r"^/api/account/passkeys/([^/]+)$")
 _FACTOR_ROUTES: dict[str, tuple[str, Callable[[WebAuth, HttpRequest], Union[Reply, _Answered]]]] = {
     PASSKEYS_PATH: ("GET, POST", lambda auth, request: (
         _list_factors(auth, request) if request.method == "GET" else _add_passkey(auth, request))),
-    PASSKEY_OPTIONS_PATH: ("POST", lambda auth, request: _ceremony_options(auth, request, add=True)),
-    STEP_UP_OPTIONS_PATH: ("POST", lambda auth, request: _ceremony_options(auth, request, add=False)),
+    PASSKEY_OPTIONS_PATH: ("POST", _add_passkey_options),
+    STEP_UP_OPTIONS_PATH: ("POST", _step_up_options),
     STEP_UP_PATH: ("POST", _step_up),
     RECOVERY_CODES_PATH: ("POST", _new_recovery_codes),
 }

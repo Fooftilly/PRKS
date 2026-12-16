@@ -215,6 +215,11 @@ class SteppedUp(BaseModel):
     step_up_seconds_left: int
 
 
+class NewPasskeyOptionsRequest(BaseModel):
+    model_config = _IGNORE
+    name: Optional[str] = Field(default=None, description="The name the registration will send, checked now.")
+
+
 class AddPasskeyRequest(BaseModel):
     model_config = _IGNORE
     credential: PasskeyCredential
@@ -240,6 +245,9 @@ class NewRecoveryCodesRequest(BaseModel):
 class RecoveryCodes(BaseModel):
     model_config = _FORBID
     recovery_codes: list[str] = Field(description="The new codes, shown once; every earlier code no longer works.")
+    recovery_codes_set: str = Field(
+        description="The id of the new set. A later GET /api/account/passkeys that names another set means "
+                    "these codes were replaced.")
 
 
 class MemberSession(BaseModel):
