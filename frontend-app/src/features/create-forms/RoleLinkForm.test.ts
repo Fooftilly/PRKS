@@ -1,6 +1,6 @@
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import RoleLinkForm from './RoleLinkForm.vue'
 
 type Form = InstanceType<typeof RoleLinkForm>
@@ -73,6 +73,15 @@ async function flush(): Promise<void> {
     await nextTick()
   }
 }
+
+beforeAll(async () => {
+  // The shared combobox keyboard model the classic page loads before Vue.
+  const nodeModule = 'node:module'
+  const { createRequire } = (await import(/* @vite-ignore */ nodeModule)) as {
+    createRequire: (url: string) => (id: string) => unknown
+  }
+  createRequire(import.meta.url)('../../../../frontend/js/combobox-keys.js')
+})
 
 beforeEach(() => {
   document.body.innerHTML = '<div id="role-modal" class="modal"><div id="role-modal-vue"></div></div>'
@@ -295,6 +304,37 @@ describe('Link Person to Work form', () => {
     expect(value('role-work-id')).toBe('')
     expect(value('role-work-search')).toBe('')
     expect(document.activeElement?.id).toBe('role-work-search')
+  })
+
+  it('keeps the announced row and the Enter pick the same when an exact match moves first', async () => {
+    stubs().prksOfflineWorksBrowseFetch = async () => ({ value: [
+      { id: 'W5', title: 'Advanced Compilers' },
+      WORK_B,
+    ] })
+    stubs().prksOfflinePeopleFetch = async () => ({ value: [{ ...ADA, id: 'P3', last_name: 'Lovelace Lane' }, ADA] })
+    await form().prepare(() => true)
+    for (const [kind, narrow, broad, idField] of [
+      ['work', 'Advanced Compilers', 'Compilers', 'role-work-id'],
+      ['person', 'Ada Lovelace Lane', 'Ada Lovelace', 'role-person-id'],
+    ]) {
+      const field = document.getElementById(`role-${kind}-search`) as HTMLInputElement
+      field.focus()
+      for (const query of [narrow, broad]) {
+        field.value = query
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+        await flush()
+      }
+      const ids = [...document.querySelectorAll(`#role-${kind}-results .result-item`)].map((row) => row.id)
+      expect(new Set(ids).size).toBe(ids.length)
+      for (let i = 0; i < 2; i++) {
+        field.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+      }
+      const announced = document.getElementById(field.getAttribute('aria-activedescendant') ?? '')
+      expect(announced?.textContent).toContain(narrow)
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+      await flush()
+      expect(value(idField)).toBe(kind === 'work' ? 'W5' : 'P3')
+    }
   })
 
   it('lists files with their pending local edits applied', async () => {
