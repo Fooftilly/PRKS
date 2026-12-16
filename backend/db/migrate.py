@@ -77,10 +77,12 @@ _RECREATE_HINT = (
 class MigrationError(Exception):
     """The runner refused or failed; ``reason`` is stable, ``message`` fixed text."""
 
-    def __init__(self, reason: str, message: str) -> None:
+    def __init__(self, reason: str, message: str, *, sqlstate: str | None = None) -> None:
         super().__init__(message)
         self.reason = reason
         self.message = message
+        # The driver error is dropped; its SQLSTATE stays for the caller's control event.
+        self.sqlstate = sqlstate
 
 
 @dataclass(frozen=True)
@@ -442,8 +444,9 @@ def verify_schema(conninfo: str, *, directory: str = SCHEMA_DIR) -> tuple[RoleEx
     try:
         try:
             applied = _applied(conn)
-        except psycopg.Error:
-            raise MigrationError("database_unavailable", "Cannot read the schema version.") from None
+        except psycopg.Error as exc:
+            raise MigrationError("database_unavailable", "Cannot read the schema version.",
+                                 sqlstate=exc.sqlstate) from None
         credentials = _credentials(conn)
     finally:
         conn.close()
