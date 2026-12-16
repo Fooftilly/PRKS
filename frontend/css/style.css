@@ -10484,6 +10484,14 @@ textarea[data-prks-autosize="1"] {
     margin-bottom: var(--space-2xl);
 }
 
+.work-status-shortcut {
+    padding-inline: var(--space-xs);
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .work-status-shortcut { min-height: 44px; }
+}
+
 .prks-work-folder-card--compact {
     padding: var(--space-sm) var(--space-md);
 }
