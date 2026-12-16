@@ -312,8 +312,10 @@ async function onAdd(workId: string): Promise<void> {
   })
   if (!fromResults || !viewStill(identity)) return
   await nextTick()
+  const active = document.activeElement
+  const inResults = !!results?.contains(active)
   // The busy button was disabled and a success hides the results, so focus would drop to the page.
-  if (!addOpen.value || !results?.contains(document.activeElement)) addSearch.value?.focus()
+  if ((!active || active === document.body) || (inResults && !addOpen.value)) addSearch.value?.focus()
 }
 
 async function onBeginRename(item: PlaylistWorkItem): Promise<void> {
