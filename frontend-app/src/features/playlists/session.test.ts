@@ -707,6 +707,41 @@ describe('Playlists route surface', () => {
     expect(button()).toBeNull()
   })
 
+  it('moves the next keyboard add past a video it just added while the catalogue reloads', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksConsumeApiError = () => null
+    window.prksInferWorkSourceKind = () => 'video'
+    const catalogue = [{ id: 'VA', title: 'Alpha' }, { id: 'VB', title: 'Bravo' }]
+    let hold = false
+    window.fetchWorks = vi.fn(() => (hold ? new Promise<typeof catalogue>(() => {}) : Promise.resolve(catalogue)))
+    window.addWorkToPlaylist = vi.fn(async () => null)
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    presentPlaylistDetail({ owner: pane, host: el, playlist, editing: true, generation: 1 })
+    const input = el.querySelector<HTMLInputElement>('#prks-playlist-add-search')!
+    input.focus()
+    const labels = () => [...el.querySelectorAll('.prks-playlist-add-result button')].map((b) => b.getAttribute('aria-label'))
+    await vi.waitFor(() => expect(labels()).toEqual(['Add Alpha', 'Add Bravo']))
+    hold = true
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    ;(document.activeElement as HTMLButtonElement).click()
+    await vi.waitFor(() => expect(document.activeElement).toBe(input))
+    expect(labels()).toEqual(['Add Bravo'])
+    presentPlaylistDetail({
+      owner: pane,
+      host: el,
+      playlist: { ...playlist, items: [...playlist.items, { id: 'VA', title: 'Alpha', author_text: '', published_date: '' }] },
+      editing: true,
+      generation: 1,
+    })
+    await nextTick()
+    expect(labels()).toEqual(['Add Bravo'])
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Add Bravo')
+  })
+
   it('finds an untitled video by the title it shows', async () => {
     window.prksTabContextOwnsEntityRoute = () => true
     window.prksOfflineRuntimeState = () => 'online'
@@ -933,8 +968,8 @@ describe('Playlists route surface', () => {
     expect(addBtn?.textContent).toContain('Adding…')
     releaseAdd(null)
     await flushView()
-    expect(addBtn?.getAttribute('aria-busy')).toBeNull()
-    expect(addBtn?.textContent).toContain('Add')
+    expect(addBtn?.isConnected).toBe(false)
+    expect(el.querySelector('#prks-playlist-add-status')?.textContent).toBe('Added.')
 
     el.querySelector<HTMLButtonElement>('[data-pl-remove="W2"]')?.click()
     await nextTick()
