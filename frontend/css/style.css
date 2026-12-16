@@ -4106,6 +4106,27 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     filter: brightness(1.05);
 }
 
+.modal .form-pane.prks-work-merge {
+    overflow: visible;
+    max-height: none;
+    padding: 0;
+    overflow-wrap: anywhere;
+}
+
+.prks-work-merge .result-item .prks-work-merge__detail {
+    display: block;
+}
+
+.prks-work-merge .modal-helper {
+    margin: 0;
+}
+
+@media (any-pointer: coarse), (max-width: 900px) {
+    :is(#person-merge-modal, #work-merge-modal) :is(.prks-btn, .result-item, .tag-add-shell__input) {
+        min-height: 44px;
+    }
+}
+
 /* Tag aliases editor: opened from Tags page (⋯); fixed overlay so large tag clouds need no scroll */
 .tags-page-alias-modal.modal {
     width: min(420px, 92vw);
