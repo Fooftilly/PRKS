@@ -295,15 +295,15 @@ def prune_device_tokens(tx: Transaction, batch: int) -> tuple[int, int]:
 
     Returns the candidates read and the rows deleted; a sign-in may spend a candidate first.
     """
-    row = tx.execute(
+    return login_limiter.prune_counts(
+        tx,
         "WITH candidates AS (SELECT token_sha256 FROM prks.login_device_tokens"
         " WHERE created_at <= now() - make_interval(secs => %s) ORDER BY created_at LIMIT %s),"
         " gone AS (DELETE FROM prks.login_device_tokens"
         " WHERE token_sha256 IN (SELECT token_sha256 FROM candidates) RETURNING 1)"
         " SELECT (SELECT count(*) FROM candidates) AS candidates, (SELECT count(*) FROM gone) AS deleted",
         (DEVICE_TOKEN_LIFETIME.total_seconds(), batch),
-    ).fetchone()
-    return row["candidates"], row["deleted"]
+    )
 
 
 # --- login -----------------------------------------------------------------------------
@@ -779,12 +779,12 @@ def prune_pending_sign_ins(tx: Transaction, batch: int) -> tuple[int, int]:
 
     Returns the candidates read and the rows deleted; a second step may end a candidate first.
     """
-    row = tx.execute(
+    return login_limiter.prune_counts(
+        tx,
         "WITH candidates AS (SELECT token_sha256 FROM prks.pending_sign_ins"
         " WHERE expires_at <= now() ORDER BY expires_at LIMIT %s),"
         " gone AS (DELETE FROM prks.pending_sign_ins"
         " WHERE token_sha256 IN (SELECT token_sha256 FROM candidates) RETURNING 1)"
         " SELECT (SELECT count(*) FROM candidates) AS candidates, (SELECT count(*) FROM gone) AS deleted",
         (batch,),
-    ).fetchone()
-    return row["candidates"], row["deleted"]
+    )

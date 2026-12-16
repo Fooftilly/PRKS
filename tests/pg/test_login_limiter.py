@@ -166,7 +166,7 @@ class CountingTests(IdentityTestCase):
         self.run_sql("UPDATE prks.login_attempts SET attempts = 5, window_start = now() - interval '1 day 1 second'")
         db = self.open_db()
         counted, release = threading.Event(), threading.Event()
-        pruned: list[int] = []
+        pruned: list[tuple[int, int]] = []
 
         def count(tx: Any) -> None:
             login_limiter._count_one(tx, "acct:stale", LoginLimits().window)
