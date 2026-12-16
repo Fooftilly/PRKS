@@ -136,6 +136,29 @@ describe('Person merge dialog', () => {
     expect(rows[0]!.textContent).toContain('Aliases: Kant · Roles: Author')
   })
 
+  it('puts exact names and individual aliases ahead of partial names before limiting', async () => {
+    const partials = Array.from({ length: 55 }, (_, i) => ({
+      id: 'partial-' + i, first_name: 'Immanuel', last_name: 'Kant ' + i,
+    }))
+    const alias = { id: 'alias', first_name: 'Emmanuel', last_name: 'K.', aliases: 'E. K., Immanuel Kant' }
+    stubs().prksOfflinePeopleFetch = async () => ({ value: [SOURCE, ...partials, alias, TARGET] })
+    await open()
+    const input = document.getElementById('person-merge-target-search') as HTMLInputElement
+    const search = async (text: string) => {
+      input.value = text
+      input.dispatchEvent(new Event('input'))
+      await flush()
+      return Array.from(document.querySelectorAll('[data-person-id]'), row => row.getAttribute('data-person-id'))
+    }
+    const ids = await search('  IMMANUEL kant ')
+    expect(ids).toHaveLength(50)
+    expect(ids.slice(0, 4)).toEqual([TARGET.id, alias.id, 'partial-0', 'partial-1'])
+    expect(await search(SOURCE.id)).toEqual([])
+    expect(await search(TARGET.id)).toEqual([TARGET.id])
+    expect((await search(''))[0]).toBe('partial-0')
+    expect(confirm().disabled).toBe(true)
+  })
+
   it('previews, merges with the token, then opens the Person kept', async () => {
     await open({ tabId: 'tab-2', owns: () => true })
     expect(confirm().disabled).toBe(true)
