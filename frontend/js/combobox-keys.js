@@ -100,7 +100,6 @@
         const hideList = () => {
             highlightOnRender = false;
             active = -1;
-            pointer = '';
             if (typeof onEscape === 'function') onEscape();
             else if (typeof root.prksHideInlineComboboxResults === 'function') {
                 root.prksHideInlineComboboxResults(results);
@@ -127,6 +126,7 @@
             const open = prksComboboxPanelIsOpen(results);
             input.setAttribute('aria-expanded', open ? 'true' : 'false');
             if (!open) {
+                pointer = '';
                 if (active !== -1) {
                     active = -1;
                     paint();
