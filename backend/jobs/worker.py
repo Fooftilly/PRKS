@@ -71,7 +71,7 @@ from backend.db.role_expiry import LOGIN_HINTS, RoleExpiry, read_role_expiries
 from backend.runtime.credential_expiry import CredentialWatch, process_certificates
 from backend.domain.identity import cleanup as identity_cleanup  # importing it registers sessions.prune
 from backend.domain.identity import root_pairing
-from backend.domain.identity.authorization import record_privilege_refusal
+from backend.domain.identity.authorization import privilege_refusals_once, record_privilege_refusal
 from backend.domain.identity.errors import RootPairingRefused
 from backend.domain.maintenance import jobs as backup_jobs
 from backend.domain.objects import jobs as object_jobs
@@ -285,12 +285,16 @@ class Worker:
         poll = self.settings.poll.total_seconds()
         waiting_for: Optional[str] = None
         hinted: Optional[str] = None
+        refusals: set[tuple[Optional[str], Optional[str]]] = set()
         while not self._stop.is_set():
             if self._start_check is None:
                 return True
             hint = None
+            before = set(refusals)
             try:
-                if self._start_check():
+                with privilege_refusals_once(refusals):
+                    started = self._start_check()
+                if started:
                     self.waiting_for = None
                     return True
                 reason = "setup_pending"
@@ -303,6 +307,7 @@ class Worker:
                 LOGGER.warning("worker_waiting reason=%s", reason)
                 waiting_for = reason
                 self.waiting_for = reason
+                refusals -= before  # a new wait keeps only what this poll recorded
             if hint != hinted:  # a login the server may have refused, once until the wait changes
                 if hint is not None:
                     LOGGER.warning("worker_waiting %s", hint)
