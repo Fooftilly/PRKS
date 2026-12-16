@@ -181,6 +181,34 @@ class CertificateNoticeTests(unittest.TestCase):
         self.write_pair(directory, 300)  # replaced while that listener serves the 7-day chain
         self.assertEqual(len(certificates.notices(dt.datetime.now(dt.timezone.utc))), 1)
 
+    def test_a_commented_certificate_after_the_served_leaf_keeps_both_warnings(self) -> None:
+        self.addCleanup(setattr, SERVED_CERTIFICATE, "_not_after", None)
+        certificates = process_certificates({}, serves_https=True)
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory)
+        cert_file, key_file = self.write_pair(directory, 7)
+        unused = certificate(dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=2))
+        with open(cert_file, "ab") as out:
+            out.write(b"".join(b"# " + line + b"\n" for line in unused.splitlines()))
+        with self.assertLogs("prks.credentials", "WARNING") as logged:
+            self.listen(cert_file, key_file)
+        (warning,) = logged.output
+        self.assertIn("PRKS_TLS_CERT_FILE expires on", warning)
+        self.assertIn("in 7 days", warning)
+        (notice,) = certificates.notices(dt.datetime.now(dt.timezone.utc))
+        self.assertIn("in 7 days", notice.text)
+
+    def test_a_served_chain_read_without_a_certificate_warns_that_its_expiry_is_unknown(self) -> None:
+        served = credential_expiry.ServedCertificate()
+        for chain in (b"", b"-----BEGIN CERTIFICATE-----\n!!\n-----END CERTIFICATE-----\n"):
+            with self.subTest(chain=chain):
+                self.assertIs(credential_expiry.chain_expiry(chain), UNKNOWN_EXPIRY)
+                with self.assertLogs("prks.credentials", "WARNING") as logged:
+                    served.loaded(chain, NOW)
+                self.assertIn("PRKS cannot tell when each certificate in PRKS_TLS_CERT_FILE expires", logged.output[0])
+                (notice,) = Certificates(served=served).notices(NOW)
+                self.assertTrue(notice.warning)
+
     def test_the_clamd_ca_file_is_read_again_at_each_check(self) -> None:
         path = self.write(NOW + dt.timedelta(days=5))
         certificates = process_certificates({"PRKS_CLAMD_CA_FILE": path}, serves_https=False)

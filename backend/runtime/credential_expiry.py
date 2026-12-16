@@ -55,17 +55,6 @@ def role_notice(expiry: RoleExpiry) -> Notice:
                          f"in {_days(left)} days.")
 
 
-def earliest_not_after(data: bytes) -> Optional[datetime]:
-    """The earliest ``notAfter`` of the PEM certificates in ``data``; None when it holds none."""
-    from cryptography import x509
-
-    try:
-        certificates = x509.load_pem_x509_certificates(data)
-    except ValueError:
-        return None
-    return min(certificate.not_valid_after_utc for certificate in certificates)
-
-
 # The PEM names OpenSSL takes certificates from in a CA file. A TRUSTED
 # CERTIFICATE block is the certificate's DER followed by OpenSSL's trust settings.
 _CERTIFICATE_NAMES = (b"CERTIFICATE", b"X509 CERTIFICATE", b"TRUSTED CERTIFICATE")
@@ -118,6 +107,21 @@ def _pem_certificates(data: bytes) -> list[bytes]:
     return found
 
 
+def chain_expiry(chain: bytes) -> datetime | _Unknown:
+    """The earliest ``notAfter`` of the certificate blocks in a served chain.
+
+    The listener loaded ``chain``, so a chain read here with no certificate
+    gives :data:`UNKNOWN_EXPIRY`.
+    """
+    from cryptography import x509
+
+    try:
+        certificates = [x509.load_der_x509_certificate(der) for der in _pem_certificates(chain)]
+    except ValueError:
+        return UNKNOWN_EXPIRY
+    return min((c.not_valid_after_utc for c in certificates), default=UNKNOWN_EXPIRY)
+
+
 def ca_file_expiry(path: str) -> datetime | _Unknown | None:
     """The earliest ``notAfter`` of the certificates the clamd TLS client loads from ``path``.
 
@@ -145,7 +149,10 @@ def ca_file_expiry(path: str) -> datetime | _Unknown | None:
     return min(c.not_valid_after_utc for c in certificates.values())
 
 
-def certificate_notice(setting: str, not_after: datetime, now: datetime) -> Optional[Notice]:
+def certificate_notice(setting: str, not_after: datetime | _Unknown, now: datetime) -> Optional[Notice]:
+    if isinstance(not_after, _Unknown):
+        return Notice(True, f"PRKS cannot tell when each certificate in {setting} expires. Write each "
+                            f"certificate as a plain PEM block: see {ROTATING}.")
     left = (not_after - now).total_seconds()
     date = not_after.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     if left <= 0:
@@ -165,19 +172,18 @@ class ServedCertificate:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._not_after: Optional[datetime] = None
+        self._not_after: datetime | _Unknown | None = None
 
     def loaded(self, chain: bytes, now: Optional[datetime] = None) -> None:
         """Record a chain a listener now serves, and warn at once when it expires soon."""
-        not_after = earliest_not_after(chain)
+        not_after = chain_expiry(chain)
         with self._lock:
             self._not_after = not_after
-        if not_after is not None:
-            notice = certificate_notice(SERVED_SETTING, not_after, now or datetime.now(timezone.utc))
-            if notice is not None:
-                LOGGER.warning("credential_expiry %s", notice.text)
+        notice = certificate_notice(SERVED_SETTING, not_after, now or datetime.now(timezone.utc))
+        if notice is not None:
+            LOGGER.warning("credential_expiry %s", notice.text)
 
-    def expiries(self) -> list[tuple[str, datetime]]:
+    def expiries(self) -> list[tuple[str, datetime | _Unknown]]:
         with self._lock:
             return [] if self._not_after is None else [(SERVED_SETTING, self._not_after)]
 
@@ -203,12 +209,8 @@ class Certificates:
         notices = []
         for setting, path in self.files:
             not_after = ca_file_expiry(path)
-            if isinstance(not_after, datetime):
+            if not_after is not None:
                 expiries.append((setting, not_after))
-            elif not_after is UNKNOWN_EXPIRY:
-                notices.append(Notice(True, f"PRKS cannot tell when each certificate in {setting} expires, "
-                                            f"because it reads the file in another way than the TLS client. "
-                                            f"Write each certificate as a plain PEM block: see {ROTATING}."))
         for setting, not_after in expiries:
             notice = certificate_notice(setting, not_after, now)
             if notice is not None:
