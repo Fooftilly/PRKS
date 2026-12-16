@@ -187,6 +187,52 @@ class BrowseOfflineTests(unittest.TestCase):
 
     # ---- cached rendering ---------------------------------------------------
 
+    def test_bulk_tags_fit_above_a_panned_keyboard(self):
+        from backend.domain.organization import tag_commands
+        from backend.storage.config import StorageConfig
+        from tests.acting_context import current_context
+
+        def seed(root):
+            ids = _seed_bulk_selection(root)
+            db = open_library(StorageConfig.for_testing(root))
+            for index in range(12):
+                tag_commands.create(db.database, current_context(), f"Habitat {index}", "#4868a0")
+            return ids
+
+        _, page, _, _ = self.start(seed)
+        page.set_viewport_size({"width": 320, "height": 720})
+        self.progress(page)
+        page.locator(".prks-work-select-btn:visible").first.click()
+        page.locator(".work-card__checkbox:visible").first.check()
+        page.locator('[data-bulk-open="tags"]').click()
+        panel = page.locator(".prks-bulk-sheet__panel")
+        panel.get_by_role("checkbox").first.check()
+        panel.get_by_role("searchbox").fill("habitat")
+        self.assertTrue(panel.evaluate("""panel => {
+            const viewport = window.visualViewport;
+            try {
+                Object.defineProperty(viewport, 'height', {value: 380, configurable: true});
+                viewport.dispatchEvent(new Event('resize'));
+                Object.defineProperty(viewport, 'offsetTop', {value: 48, configurable: true});
+                viewport.dispatchEvent(new Event('scroll'));
+                const list = panel.querySelector('.prks-bulk-choice-list');
+                list.scrollTop = list.scrollHeight;
+                const visible = el => {
+                    const rect = el.getBoundingClientRect();
+                    return rect.top >= 48 && rect.bottom <= 428;
+                };
+                return list.scrollTop > 0 && list.clientHeight >= 44 && visible(list.lastElementChild)
+                    && visible(panel.querySelector('[data-bulk-search]'))
+                    && visible(panel.querySelector('[data-bulk-apply]'))
+                    && panel.scrollHeight <= panel.clientHeight;
+            } finally {
+                delete viewport.height;
+                delete viewport.offsetTop;
+                viewport.dispatchEvent(new Event('resize'));
+            }
+        }"""))
+        self.assertTrue(panel.locator("[data-bulk-apply]").is_enabled())
+
     def test_bulk_controls_keep_local_digits_and_tablet_touch_targets(self):
         server = AppServer(seed_fn=_seed_bulk_selection)
         self.addCleanup(server.stop_later)
