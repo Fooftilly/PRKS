@@ -52,6 +52,14 @@ class SecurityEventWiringTests(HttpAuthTestCase):
             self.assertEqual(found[0].get(key), value, (key, found[0]))
         return found[0]
 
+    def assert_only(self, event: str, **expected: Any) -> None:
+        """The request recorded this one event and nothing else."""
+        lines = list(self.events.lines)
+        self.events.lines.clear()
+        self.assertEqual([line["event"] for line in lines], [event], lines)
+        for key, value in expected.items():
+            self.assertEqual(lines[0].get(key), value, (key, lines[0]))
+
     def test_sign_in_outcomes(self) -> None:
         self.assertEqual(self.sign_in("Nobody").status, 401)
         self.assert_one("auth.sign_in", outcome="failure", reason="invalid_credentials", actor=None)
@@ -156,14 +164,13 @@ class SecurityEventWiringTests(HttpAuthTestCase):
         cookies = self.session_cookie()
         self.events.lines.clear()
         self.assertEqual(self.call("GET", "/api/works", cookies=cookies, host="attacker.example").status, 421)
-        self.assert_one("request.refused", outcome="refused", reason="untrusted_host", actor=None)
+        self.assert_only("request.refused", outcome="refused", reason="untrusted_host", actor=None)
         self.assertEqual(self.call("GET", "/api/works", cookies=cookies, host="bad host").status, 400)
-        self.assert_one("request.refused", outcome="refused", reason="invalid_host")
+        self.assert_only("request.refused", outcome="refused", reason="invalid_host", actor=None)
         self.assertEqual(self.call("GET", "/api/works%00", cookies=cookies).status, 400)
-        self.assert_one("request.refused", outcome="refused", reason="url_nul")
+        self.assert_only("request.refused", outcome="refused", reason="url_nul", actor=None)
         self.assertEqual(self.add_tag(cookies, origin="https://attacker.example").status, 403)
-        self.assert_one("request.refused", outcome="refused", reason="origin_not_allowed", actor=None)
-        self.assertEqual(self.taken("access.refused"), [])
+        self.assert_only("request.refused", outcome="refused", reason="origin_not_allowed", actor=None)
         self.assertIn(self.add_tag(cookies).status, (200, 201))
         self.assertEqual(self.taken("request.refused"), [])
 
@@ -179,6 +186,20 @@ class SecurityEventWiringTests(HttpAuthTestCase):
                         epoch=self.library_epoch())
         self.assertEqual(res.status, 200, res.raw)
         self.assertEqual(self.taken("request.refused"), [])
+
+    def test_a_body_an_identity_route_refuses_names_the_session_it_resolved(self) -> None:
+        cookies = self.session_cookie()
+        self.events.lines.clear()
+        for path in ("/api/account/password", "/api/account/sessions/end", "/api/account/passkeys/options",
+                     "/api/account/recovery-codes"):
+            with self.subTest(path=path):
+                res = self.call("POST", path, body=b'{"current_password": "x"}', cookies=cookies)
+                self.assertEqual(res.status, 415, res.raw)
+                self.assert_only("request.refused", outcome="refused", reason="unsupported_media_type",
+                                 actor=self.owner, library=self.lib)
+        res = self.call("POST", "/api/login", body=b'{"login": "x"}')
+        self.assertEqual(res.status, 415, res.raw)
+        self.assert_only("request.refused", reason="unsupported_media_type", actor=None, library=None)
 
     def test_a_statement_postgresql_refuses_for_privilege_is_a_control_refusal(self) -> None:
         import psycopg
@@ -242,6 +263,68 @@ class SecurityEventWiringTests(HttpAuthTestCase):
                         library=self.lib)
         self.assertEqual(self.call("GET", "/api/session", cookies=cookies).status, 401)
         self.assertEqual(self.taken("access.refused"), [])
+
+    def test_a_session_ended_while_the_factors_are_read_is_an_access_refusal(self) -> None:
+        from backend.domain.identity import account_factors
+
+        cookies = self.session_cookie()
+        self.events.lines.clear()
+        real = account_factors.factors
+
+        def ended_meanwhile(*args: Any, **kwargs: Any) -> Any:
+            self.run_sql("UPDATE prks.sessions SET revoked_at = now()")
+            return real(*args, **kwargs)
+
+        with mock.patch.object(account_factors, "factors", ended_meanwhile):
+            res = self.call("GET", "/api/account/passkeys", cookies=cookies)
+        self.assertEqual(res.status, 401, res.raw)
+        self.assert_only("access.refused", outcome="refused", reason="not_authenticated", actor=self.owner,
+                         library=self.lib)
+
+    def test_a_privilege_refusal_a_factor_command_answers_itself_is_a_control_refusal(self) -> None:
+        import psycopg
+
+        from backend.db.errors import map_database_error
+        from backend.domain.identity import account_factors
+
+        cookies = self.session_cookie()
+        passkey_id = self.call("GET", "/api/account/passkeys", cookies=cookies).body["passkeys"][0]["id"]
+        cause = psycopg.errors.InsufficientPrivilege()
+
+        def refused(*_args: Any, **_kwargs: Any) -> None:
+            raise map_database_error(cause) from cause
+
+        for failure, control in ((refused, 1), (DatabaseUnavailableError(sqlstate="57P01"), 0)):
+            with self.subTest(control=control):
+                self.events.lines.clear()
+                with mock.patch.object(account_factors, "_lock", side_effect=failure):
+                    res = self.call("DELETE", f"/api/account/passkeys/{passkey_id}", cookies=cookies)
+                self.assertEqual(res.status, 503, res.raw)
+                events = [(line["event"], line.get("reason"), line.get("actor"), line.get("library"))
+                          for line in self.events.lines]
+                self.assertEqual(events.count(("auth.passkey_remove", "unavailable", self.owner, self.lib)), 1)
+                self.assertEqual(events.count(("control.refused", "database_privilege", self.owner, self.lib)),
+                                 control)
+
+    def test_a_privilege_refusal_a_password_change_answers_itself_is_a_control_refusal(self) -> None:
+        import psycopg
+
+        from backend.db.errors import map_database_error
+        from backend.domain.identity import credentials
+
+        cookies = self.session_cookie()
+        self.events.lines.clear()
+        cause = psycopg.errors.InsufficientPrivilege()
+
+        def refused(*_args: Any, **_kwargs: Any) -> None:
+            raise map_database_error(cause) from cause
+
+        with mock.patch.object(credentials, "_lock_sessions", side_effect=refused):
+            res = self.call("POST", "/api/account/password", cookies=cookies,
+                            body={"current_password": PASSWORD, "new_password": "a new long passphrase 42"})
+        self.assertEqual(res.status, 503, res.raw)
+        self.assert_one("control.refused", outcome="refused", reason="database_privilege", actor=self.owner,
+                        library=self.lib)
 
     def test_a_backup_progress_refused_after_its_stream_starts_is_an_access_refusal(self) -> None:
         from backend.domain.identity.authorization import AccessRefused, Refusal

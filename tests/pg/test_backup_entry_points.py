@@ -41,6 +41,16 @@ from tests.pg.test_backup_export import BackupTestCase
 from tests.pg.test_root_pairing import OWNER, RootPairingTestCase
 
 
+def _privilege_refused_restore() -> restore.RestoreFailed:
+    class Refused(Exception):
+        sqlstate = "42501"
+
+    try:
+        raise restore.RestoreFailed("restore_failed", "refused") from Refused()
+    except restore.RestoreFailed as failed:
+        return failed
+
+
 class BackupJobTests(BackupTestCase):
     def setUp(self) -> None:
         super().setUp()
@@ -379,7 +389,7 @@ class AdminBackupRestoreTests(RootPairingTestCase):
                               open_database=lambda _env: self.open_db())
         self.events = [(call.args[0], call.args[1], call.kwargs.get("reason"), call.kwargs.get("library"),
                         call.kwargs.get("actor")) for call in record.call_args_list
-                       if call.args[0] in (Event.BACKUP_CREATE, Event.BACKUP_RESTORE)]
+                       if call.args[0] in (Event.BACKUP_CREATE, Event.BACKUP_RESTORE, Event.CONTROL_REFUSED)]
         return code, out.getvalue(), err.getvalue()
 
     def sql(self, statement: str, params: Any = None) -> list[Any]:
@@ -461,8 +471,15 @@ class AdminBackupRestoreTests(RootPairingTestCase):
                                            "--owner", OWNER.login_name)
         self.assertEqual(code, admin.EXIT_REFUSED)
         self.assertIn("The database could not be reached", err)
-        self.assertEqual(self.events, [(Event.BACKUP_RESTORE, SecurityOutcome.FAILURE, "unavailable",
+        self.assertEqual(self.events, [(Event.BACKUP_RESTORE, SecurityOutcome.FAILURE, "internal_error",
                                         self.boot.library_id, None)])
+        with mock.patch.object(restore, "restore_library", side_effect=_privilege_refused_restore()):
+            code, _out, err = self.run_cli("restore", "--library", self.boot.library_id, "--archive", path,
+                                           "--owner", OWNER.login_name)
+        self.assertEqual(code, admin.EXIT_REFUSED)
+        self.assertEqual(self.events, [
+            (Event.BACKUP_RESTORE, SecurityOutcome.FAILURE, "restore_failed", self.boot.library_id, None),
+            (Event.CONTROL_REFUSED, SecurityOutcome.REFUSED, "database_privilege", self.boot.library_id, None)])
         self.sql("UPDATE prks.libraries SET maintenance = 'rebuild', maintenance_run = gen_random_uuid()")
         code, _out, err = self.run_cli("restore", "--library", self.boot.library_id, "--archive", path,
                                        "--owner", OWNER.login_name)

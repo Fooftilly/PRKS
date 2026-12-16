@@ -77,3 +77,80 @@ class DownloadEventTests(unittest.TestCase):
         with self.assertRaises(OSError):
             self.download(self.path + ".gone")
         self.assertEqual(self.outcomes(), [(Event.BACKUP_DOWNLOAD, Outcome.FAILURE, "file_unavailable")])
+
+    def test_an_empty_archive_is_a_failed_transfer(self) -> None:
+        with open(self.path, "wb"):
+            pass
+        response = self.download()
+        sent: list[bytes] = []
+        try:
+            response.stream(sent.append)
+        finally:
+            response.cleanup()
+        self.assertEqual(sent, [])
+        self.assertEqual(self.outcomes(), [(Event.BACKUP_DOWNLOAD, Outcome.FAILURE, "transfer_failed")])
+
+    def test_an_archive_directory_that_cannot_be_read_is_a_failure_and_raises(self) -> None:
+        with mock.patch.object(maintenance, "archive_for_download", side_effect=PermissionError("denied")), \
+                self.assertRaises(PermissionError):
+            maintenance.download(self.req)  # type: ignore[arg-type]
+        self.assertEqual(self.outcomes(), [(Event.BACKUP_DOWNLOAD, Outcome.FAILURE, "file_unavailable")])
+
+    def test_a_refused_lookup_records_no_download_outcome(self) -> None:
+        from backend.domain.identity.authorization import AccessRefused, Refusal
+
+        refused = AccessRefused(Refusal.FORBIDDEN)
+        with mock.patch.object(maintenance, "archive_for_download", side_effect=refused), \
+                self.assertRaises(AccessRefused):
+            maintenance.download(self.req)  # type: ignore[arg-type]
+        self.assertEqual(self.outcomes(), [])
+
+
+class RestoreLookupEventTests(unittest.TestCase):
+    def test_a_staging_directory_that_cannot_be_read_is_a_failure_and_raises(self) -> None:
+        from backend.domain.maintenance import jobs as backup_jobs
+        from backend.domain.maintenance import staged
+
+        ctx = SimpleNamespace(user_id="U-1", library_id="LIB-1")
+        with mock.patch.object(maintenance, "_record") as record, \
+                mock.patch.object(backup_jobs, "authorize_admin"), \
+                mock.patch.object(staged, "find_staged", side_effect=PermissionError("denied")), \
+                self.assertRaises(PermissionError):
+            maintenance.restore_staged(SimpleNamespace(database=None), ctx, "/nonexistent",
+                                       {"token": "t", "confirm": maintenance.CONFIRM})
+        self.assertEqual([call.args[:2] + call.args[3:] for call in record.call_args_list],
+                         [(Event.BACKUP_RESTORE, Outcome.FAILURE, "file_unavailable")])
+
+    def test_a_refused_statement_under_a_lost_upload_is_still_a_control_refusal(self) -> None:
+        from contextlib import contextmanager
+
+        from backend.domain.maintenance import jobs as backup_jobs
+        from backend.domain.maintenance import restore, staged
+        from backend.domain.objects import jobs as object_jobs
+        from backend.runtime import security_events
+
+        class Refused(Exception):
+            sqlstate = "42501"
+
+        @contextmanager
+        def lost(_archive: str, _root: str) -> Any:
+            try:
+                raise restore.RestoreFailed("restore_failed", "refused") from Refused()
+            except restore.RestoreFailed as failed:
+                raise backup_jobs.StagedLost() from failed
+            yield ""
+
+        ctx = SimpleNamespace(user_id="U-1", library_id="LIB-1", step_up=False, session_id=None, epoch=1)
+        with mock.patch.object(maintenance, "_record") as record, \
+                mock.patch.object(security_events, "record") as event, \
+                mock.patch.object(backup_jobs, "authorize_admin"), \
+                mock.patch.object(staged, "find_staged", return_value="/staged/archive"), \
+                mock.patch.object(object_jobs, "root_storage", return_value=object()), \
+                mock.patch.object(backup_jobs, "held_staged", lost):
+            status, body, _epoch = maintenance.restore_staged(
+                SimpleNamespace(database=None), ctx, "/nonexistent", {"token": "t", "confirm": maintenance.CONFIRM})
+        self.assertEqual((status, body["reason"]), (507, "staged_lost"))
+        self.assertEqual([call.args[:2] + call.args[3:] for call in record.call_args_list],
+                         [(Event.BACKUP_RESTORE, Outcome.FAILURE, "staged_lost")])
+        event.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege",
+                                      actor="U-1", library="LIB-1")

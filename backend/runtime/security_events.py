@@ -331,6 +331,14 @@ def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class _NotDurable(OSError):
+    """The policy file was replaced, but its directory sync failed."""
+
+    def __init__(self, replaced: Optional[Policy]) -> None:
+        super().__init__("the security event log policy is not durable")
+        self.replaced = replaced
+
+
 class _FileHandler(logging.Handler):
     """``prks-security.log`` in one storage root, shared by every PRKS process of that root.
 
@@ -357,6 +365,7 @@ class _FileHandler(logging.Handler):
         self._explicit: tuple[Optional[int], Optional[int]] = (None, None)
         # This writer stored a policy that differs from the one it found.
         self.replaced_policy = False
+        self.policy_durable = True
         self.addFilter(_RepeatFilter())
 
     def _apply(self, policy: Policy) -> None:
@@ -397,7 +406,7 @@ class _FileHandler(logging.Handler):
         if stored != policy:
             data = json.dumps({"retention_days": policy.days, "max_bytes": policy.budget}).encode("ascii")
             if not replace_file_atomically(self.policy_path, data):
-                raise OSError("the security event log policy is not durable")
+                raise _NotDurable(stored)
         return stored
 
     def open_with_policy(
@@ -422,13 +431,13 @@ class _FileHandler(logging.Handler):
                     if current is not None and current.policy != own and (
                             not isinstance(replaces, _Revision) or current.identity != replaces.identity):
                         return current.policy
-                replaced = self.store_policy(own)
-                if replaced is not None and replaced != own:
-                    self.replaced_policy = True
-                    _ERRORS.warning(
-                        "security_event_log_policy_changed days=%s->%s bytes=%s->%s",
-                        replaced.days, own.days, replaced.budget, own.budget,
-                    )
+                try:
+                    replaced = self.store_policy(own)
+                except _NotDurable as exc:
+                    # The new policy is in place; only its directory entry may not survive a crash.
+                    self._note_replaced(exc.replaced, own, durable=False)
+                    raise
+                self._note_replaced(replaced, own, durable=True)
             else:
                 self._explicit = (days, budget)
                 stored = self.stored_policy()
@@ -443,6 +452,18 @@ class _FileHandler(logging.Handler):
                     self._apply(stored)
             os.close(_open_owner_only(self.path))
         return conflict
+
+    def _note_replaced(self, replaced: Optional[Policy], own: Policy, *, durable: bool) -> None:
+        if replaced is None or replaced == own:
+            return
+        self.replaced_policy = True
+        self.policy_durable = durable
+        _ERRORS.warning(
+            "security_event_log_policy_changed days=%s->%s bytes=%s->%s",
+            replaced.days, own.days, replaced.budget, own.budget,
+        )
+        if not durable:
+            _ERRORS.warning("security_event_log_policy_not_durable")
 
     def _locked(self, deadline: Optional[float] = None) -> ExclusiveFileLock:
         wait = _LOCK_WAIT_SECONDS if deadline is None else max(0.0, deadline - time.monotonic())
@@ -477,6 +498,12 @@ class _FileHandler(logging.Handler):
         self._emit_until(record, time.monotonic() + _LOCK_WAIT_SECONDS)
 
     def _emit_until(self, record: logging.LogRecord, deadline: float) -> None:
+        token = getattr(record, "repeat_token", None)
+        if token is not None:
+            lines = _repeat_lines(_REPEATS.claim(token)) + ([str(record.msg)] if record.msg else [])
+            if not lines:
+                return
+            record = logging.makeLogRecord({**record.__dict__, "msg": "\n".join(lines), "repeat_token": None})
         try:
             data = (self.format(record) + "\n").encode("utf-8")
             with self._locked(deadline):
@@ -525,14 +552,20 @@ class _FileHandler(logging.Handler):
         total = size + sum(length for _path, _day, length in kept)
         room_today = self.daily_bytes - _CAPACITY_RESERVE - today_bytes
         room_total = self.budget - _CAPACITY_RESERVE - total
-        if len(data) <= min(room_today, room_total):
+        room = min(room_today, room_total)
+        if len(data) <= room:
             full = False
         else:
             reason = "daily_share_full" if room_total >= len(data) else "budget_full"
-            data = (line(Event.LOG_CAPACITY, Outcome.FAILURE, reason=reason) + "\n").encode("utf-8")
+            marker = (line(Event.LOG_CAPACITY, Outcome.FAILURE, reason=reason) + "\n").encode("utf-8")
+            # A batch of repeat lines keeps the whole lines that fit before the marker.
+            cut = data.rfind(b"\n", 0, max(room, 0))
+            data = data[:cut + 1] + marker
             full = True
             if len(data) > self.budget - total:
-                return True
+                data = marker
+                if len(data) > self.budget - total:
+                    return True
         try:
             _write_all(fd, data)
         except BaseException:
@@ -711,34 +744,46 @@ def _attach(root: str, settings: Mapping[str, str], *, replaces: object = _ANY_P
         attached = conflict is None
     with _LOCK:
         superseded = attempt != _STATE.attempt
+        if not superseded:
+            _publish(handler, path, root, settings, baseline, attached=attached, passing=passing)
     if superseded:
         handler.close()
-        if handler.replaced_policy:
-            record(Event.CONFIG_CHANGE, Outcome.SUCCESS, reason="security_log_policy")
+        _record_policy_change(handler)
         return False
-    with _LOCK:
-        if attached:
-            _STATE.file = handler
-            _STATE.file_path = path
-            _add(handler)
-        if passing:
-            again = _STATE.pending is not None and _STATE.pending[0] == root
-            delay = _STATE.retry_delay if again else _RETRY_FIRST_SECONDS
-            first = _STATE.pending[2] if _STATE.pending is not None and again else baseline
-            _STATE.pending = (root, settings, first)
-            _STATE.retry_at = _monotonic() + delay
-            _STATE.retry_delay = min(delay * 2, _RETRY_MAX_SECONDS)
-        else:
-            _STATE.pending = None
-            _STATE.retry_delay = _RETRY_FIRST_SECONDS
     if conflict is not None:
         _policy_conflict(conflict)
     elif not attached:
         _write_failed()
     # The policy is stored before the file opens: a failed open still changed it.
-    if handler.replaced_policy:
-        record(Event.CONFIG_CHANGE, Outcome.SUCCESS, reason="security_log_policy")
+    _record_policy_change(handler)
     return attached
+
+
+def _record_policy_change(handler: _FileHandler) -> None:
+    if handler.replaced_policy:
+        reason = "security_log_policy" if handler.policy_durable else "security_log_policy_not_durable"
+        record(Event.CONFIG_CHANGE, Outcome.SUCCESS, reason=reason)
+
+
+def _publish(
+    handler: _FileHandler, path: str, root: str, settings: Mapping[str, str], baseline: object,
+    *, attached: bool, passing: bool,
+) -> None:
+    """Install the newest attempt's handler and retry state. The caller holds ``_LOCK``."""
+    if attached:
+        _STATE.file = handler
+        _STATE.file_path = path
+        _add(handler)
+    if passing:
+        again = _STATE.pending is not None and _STATE.pending[0] == root
+        delay = _STATE.retry_delay if again else _RETRY_FIRST_SECONDS
+        first = _STATE.pending[2] if _STATE.pending is not None and again else baseline
+        _STATE.pending = (root, settings, first)
+        _STATE.retry_at = _monotonic() + delay
+        _STATE.retry_delay = min(delay * 2, _RETRY_MAX_SECONDS)
+    else:
+        _STATE.pending = None
+        _STATE.retry_delay = _RETRY_FIRST_SECONDS
 
 
 def _retry_attach() -> None:
@@ -874,34 +919,56 @@ class _Repeats:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._windows: dict[_Key, _Window] = {}
+        # Batches an event's writer took and has not written yet; the exit flush writes those left.
+        self._taken: dict[int, list[_Due]] = {}
+        self._next_token = 0
         self._flusher: Optional[threading.Thread] = None
         self._closed = False
         # A batch is taken and written under this lock, so the exit flush cannot pass one in flight.
         self._writing = threading.Lock()
 
-    def admit(self, key: _Key, now: datetime) -> tuple[bool, list[_Due]]:
-        """Whether to write this event now, and the repeat lines that are due first."""
+    def admit(self, key: _Key, now: datetime) -> tuple[bool, Optional[int]]:
+        """Whether to write this event now, and the token of the repeat lines due first (see ``claim``)."""
         with self._lock:
             mono = _monotonic()
-            due = self._due(mono)
+            token = self._hold(self._due(mono))
             window = self._windows.get(key)
             if window is None:
                 if len(self._windows) >= REPEAT_KEYS_MAX:
-                    return True, due
+                    return True, token
                 window = self._windows[key] = _Window(mono)
             if window.written < REPEAT_BURST:
                 window.written += 1
-                return True, due
-            if window.left_out == 0:
-                window.first = now
+                return True, token
+            # Writers can arrive out of time order.
+            window.first = now if window.first is None else min(window.first, now)
+            window.last = now if window.last is None else max(window.last, now)
             window.left_out += 1
-            window.last = now
             self._wake_flusher()
-            return False, due
+            return False, token
+
+    def _hold(self, due: list[_Due]) -> Optional[int]:
+        if not due:
+            return None
+        self._next_token += 1
+        self._taken[self._next_token] = due
+        return self._next_token
+
+    def claim(self, token: Optional[int]) -> list[_Due]:
+        """The batch ``admit`` held under ``token``; empty when the exit flush wrote it already."""
+        if token is None:
+            return []
+        with self._lock:
+            return self._taken.pop(token, [])
 
     def take(self, *, everything: bool = False) -> list[_Due]:
         with self._lock:
-            return self._due(float("inf") if everything else _monotonic())
+            due: list[_Due] = []
+            if everything:
+                for batch in self._taken.values():
+                    due.extend(batch)
+                self._taken.clear()
+            return due + self._due(float("inf") if everything else _monotonic())
 
     def flush(self, *, everything: bool = False, wait: float = -1) -> None:
         """Write the ended windows (all with ``everything``); waits at most ``wait`` seconds for a batch in flight."""
@@ -930,10 +997,15 @@ class _Repeats:
         return due
 
     def _wake_flusher(self) -> None:
+        """Start the timer that writes ended windows. The caller holds ``_lock``."""
         if self._flusher is None and not self._closed:
-            self._flusher = threading.Thread(target=self._flush_until_idle, name="prks-security-repeats",
-                                             daemon=True)
-            self._flusher.start()
+            flusher = threading.Thread(target=self._flush_until_idle, name="prks-security-repeats", daemon=True)
+            try:
+                flusher.start()
+            except RuntimeError:
+                # The next repeat tries again; the exit flush writes what is left meanwhile.
+                return
+            self._flusher = flusher
 
     def _next_end(self) -> Optional[float]:
         ends = [w.started + REPEAT_WINDOW_SECONDS for w in self._windows.values() if w.left_out]
@@ -989,16 +1061,15 @@ class _RepeatFilter(logging.Filter):
         key = getattr(record, "security_key", None)
         if key is None:
             return True
-        write, due = _REPEATS.admit(key, datetime.fromtimestamp(record.created, timezone.utc))
-        lines = _repeat_lines(due) + ([str(record.msg)] if write else [])
-        if not lines:
-            return False
-        if not due:
-            return record
-        joined = logging.makeLogRecord(record.__dict__)
-        joined.msg = "\n".join(lines)
-        joined.args = None
-        return joined
+        write, token = _REPEATS.admit(key, datetime.fromtimestamp(record.created, timezone.utc))
+        if token is None:
+            return record if write else False
+        # The handler claims the batch when it writes, so the exit flush can write a batch never claimed.
+        held = logging.makeLogRecord(record.__dict__)
+        held.msg = str(record.msg) if write else ""
+        held.args = None
+        held.repeat_token = token
+        return held
 
 
 def record(

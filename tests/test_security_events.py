@@ -510,6 +510,23 @@ class BudgetTests(_Isolated):
             self.assertEqual(sum(line["event"] == "log.capacity" for line in lines), 1)
             self.assertEqual(len(stream.getvalue().splitlines()), events)
 
+    def test_a_batch_that_partly_fits_keeps_its_whole_lines_before_the_capacity_line(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            handler = _handler(path, days=1, budget=8 << 10, today="2026-12-12")  # 4 KiB a day
+            batch = [json.dumps({"event": "request.refused", "repeated": 2, "n": n, "pad": "x" * 200})
+                     for n in range(20)]
+            with self.assertLogs("prks.security_events", level="CRITICAL"):
+                handler.handle(logging.makeLogRecord({"msg": "\n".join(batch), "levelno": logging.INFO}))
+            with open(path, encoding="utf-8") as handle:
+                lines = [json.loads(line) for line in handle]
+            kept = [line for line in lines if line["event"] == "request.refused"]
+            self.assertGreater(len(kept), 0)
+            self.assertLess(len(kept), len(batch))
+            self.assertEqual([line["n"] for line in kept], list(range(len(kept))))
+            self.assertEqual(lines[-1]["event"], "log.capacity")
+            self.assertLessEqual(os.path.getsize(path), handler.daily_bytes)
+
     def test_the_capacity_line_latches_the_day_across_writes_and_restarts(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             path = os.path.join(root, security_events.FILE_NAME)
@@ -690,6 +707,57 @@ class ContentionTests(_Isolated):
             self.assertEqual(_events(path), ["auth.sign_out"])
 
 
+class OverlappingAttachTests(_Isolated):
+    """Of two overlapping attachments for one root, only the newest publishes a handler."""
+
+    def test_an_attempt_overtaken_after_its_check_publishes_nothing(self) -> None:
+        paused, go = threading.Event(), threading.Event()
+        real = security_events._LOCK
+
+        class PauseAfterCheck:
+            """Holds the first attempt after its second release of ``_LOCK``: the end of the check."""
+
+            def __init__(self) -> None:
+                self.releases = 0
+                self.first: "int | None" = None
+
+            def __enter__(self) -> None:
+                real.acquire()
+
+            def __exit__(self, *exc: object) -> None:
+                real.release()
+                if threading.get_ident() != self.first:
+                    return
+                self.releases += 1
+                if self.releases == 2:
+                    paused.set()
+                    go.wait(10)
+
+        lock = PauseAfterCheck()
+        with tempfile.TemporaryDirectory() as root, mock.patch("sys.stderr", io.StringIO()):
+            path = os.path.join(root, security_events.FILE_NAME)
+            security_events.configure("web", sets_log_policy=True)
+            results: list[bool] = []
+
+            def first() -> None:
+                lock.first = threading.get_ident()
+                results.append(security_events.attach_file(root, {}))
+
+            with mock.patch.object(security_events, "_LOCK", lock):
+                older = threading.Thread(target=first)
+                older.start()
+                self.assertTrue(paused.wait(10))
+                self.assertTrue(security_events.attach_file(root, {}))
+                go.set()
+                older.join(10)
+            handlers = [h for h in security_events._LOGGER.handlers
+                        if isinstance(h, security_events._FileHandler)]
+            self.assertEqual(len(handlers), 1)
+            self.assertIs(handlers[0], security_events._STATE.file)
+            security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-1")
+            self.assertEqual(_events(path), ["auth.sign_out"])
+
+
 class RetryTests(_Isolated):
     """A file kept from a process by a passing failure is attached on a later event."""
 
@@ -812,6 +880,27 @@ class RetryTests(_Isolated):
                 self.now += security_events._RETRY_FIRST_SECONDS
                 security_events.record(Event.SIGN_IN, Outcome.SUCCESS, actor="U-1")
             self.assertEqual(self.stderr.getvalue().count('"event":"config.change"'), 1)
+            self.assertEqual(_events(path), ["auth.sign_in"])
+
+    def test_a_replaced_policy_whose_directory_sync_fails_is_recorded_once(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            older = security_events._FileHandler(path, days=1, budget=1)
+            older.store_policy(security_events.Policy(90, 1 << 30))
+            self.stderr = io.StringIO()
+            with mock.patch("sys.stderr", self.stderr):
+                security_events.configure("web", sets_log_policy=True)
+                with mock.patch("backend.storage.fs_durability.fsync_directory", return_value=False), \
+                        self.assertLogs("prks.security_events", level="WARNING") as logs:
+                    self.assertFalse(security_events.attach_file(root, {security_events.ENV_RETENTION_DAYS: "76"}))
+                self.assertIn("WARNING:prks.security_events:security_event_log_policy_not_durable", logs.output)
+                self.assertEqual(older.stored_policy(), security_events.Policy(76, 1 << 30))
+                self.now += security_events._RETRY_FIRST_SECONDS
+                security_events.record(Event.SIGN_IN, Outcome.SUCCESS, actor="U-1")
+            changes = [json.loads(line) for line in self.stderr.getvalue().splitlines()
+                       if '"event":"config.change"' in line]
+            self.assertEqual([(c["outcome"], c["reason"]) for c in changes],
+                             [("success", "security_log_policy_not_durable")])
             self.assertEqual(_events(path), ["auth.sign_in"])
 
     def test_other_events_reach_stderr_while_a_retry_waits_for_the_lock(self) -> None:
@@ -938,6 +1027,68 @@ class RepeatTests(_Isolated):
             exiting.join(10)
         self.assertEqual([line.get("repeated") for line in self.lines()][-1:], [3])
         self.assertEqual(sum(1 for line in self.lines() if "repeated" in line), 1)
+
+    def test_the_exit_flush_writes_a_batch_an_event_writer_took_but_has_not_written(self) -> None:
+        held, release = threading.Event(), threading.Event()
+        admit = security_events._REPEATS.admit
+
+        def paused(key: "security_events._Key", now: datetime) -> "tuple[bool, int | None]":
+            answer = admit(key, now)
+            if answer[1] is not None:
+                held.set()
+                release.wait(10)
+            return answer
+
+        # No flusher: only the event writer may take the ended window.
+        with mock.patch.object(security_events._REPEATS, "admit", paused), \
+                mock.patch.object(security_events._REPEATS, "_wake_flusher"):
+            self.flood(security_events.REPEAT_BURST + 3)
+            self.now += security_events.REPEAT_WINDOW_SECONDS
+            writer = threading.Thread(target=security_events.record, args=(Event.SIGN_OUT, Outcome.SUCCESS),
+                                      kwargs={"actor": "U-1"}, daemon=True)
+            writer.start()
+            self.assertTrue(held.wait(10))
+            started = time.monotonic()
+            security_events.flush_repeats()
+            self.assertLess(time.monotonic() - started, security_events._EXIT_WAIT_SECONDS + 1)
+            self.assertEqual(self.lines()[-1]["repeated"], 3)
+            release.set()
+            writer.join(10)
+        self.assertEqual(sum(1 for line in self.lines() if "repeated" in line), 1)
+        self.assertEqual(self.lines()[-1]["event"], "auth.sign_out")
+
+    def test_a_failed_timer_start_is_tried_again_on_the_next_repeat(self) -> None:
+        start = threading.Thread.start
+        failures = [RuntimeError("can't start new thread")]
+
+        def start_once_failing(thread: threading.Thread) -> None:
+            if thread.name == "prks-security-repeats" and failures:
+                raise failures.pop()
+            start(thread)
+
+        with mock.patch.object(threading.Thread, "start", start_once_failing):
+            self.flood(security_events.REPEAT_BURST + 1)
+            self.assertIsNone(security_events._REPEATS._flusher)
+            self.flood(1)
+        self.now += security_events.REPEAT_WINDOW_SECONDS
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and "repeated" not in self.lines()[-1]:
+            time.sleep(0.05)
+        self.assertEqual(self.lines()[-1]["repeated"], 2)
+        security_events.flush_repeats()
+        self.assertEqual(sum(1 for line in self.lines() if "repeated" in line), 1)
+
+    def test_out_of_order_writers_keep_since_before_time(self) -> None:
+        key = security_events._key(Event.REQUEST_REFUSED, Outcome.REFUSED, "untrusted_host", None, None, None)
+        early = datetime(2026, 12, 16, 16, 29, 24, 76000, tzinfo=timezone.utc)
+        for _ in range(security_events.REPEAT_BURST):
+            security_events._REPEATS.admit(key, early)
+        for moment in (early + timedelta(milliseconds=5), early, early + timedelta(milliseconds=2)):
+            self.assertEqual(security_events._REPEATS.admit(key, moment), (False, None))
+        security_events.flush_repeats()
+        repeat = self.lines()[-1]
+        self.assertEqual(repeat["repeated"], 3)
+        self.assertEqual((repeat["since"], repeat["time"]), ("2026-12-16T16:29:24.076Z", "2026-12-16T16:29:24.081Z"))
 
     def test_the_repeat_line_is_written_when_the_window_ends_without_another_event(self) -> None:
         self.flood(security_events.REPEAT_BURST + 2)
