@@ -153,8 +153,10 @@ describe('Merge dialog', () => {
 
   it('previews, waits for every answer, merges with the token, then opens the file kept', async () => {
     await open()
+    expect(confirm().style.display).toBe('none')
     answers.push({ status: 200, body: previewPayload() })
     await pick(TARGET.id)
+    expect(confirm().style.display).not.toBe('none')
     expect(document.querySelector('[data-prks-role="work-merge-summary"]')?.textContent).toContain('move to “Ethics”')
     expect(confirm().disabled).toBe(true)
     await choose('folder', 'target')

@@ -1564,6 +1564,7 @@ export interface MessageParams {
   'personMerge.noName': never
   'personMerge.offlineCopy': never
   'personMerge.openProject': never
+  'personMerge.pickSource': { person: string | number }
   'personMerge.quoted': { value: string | number }
   'personMerge.reading': never
   'personMerge.refusal.closed': never
@@ -3208,6 +3209,7 @@ export interface MessageParams {
   'workMerge.notesOf': { title: string | number }
   'workMerge.offlineCopy': never
   'workMerge.openProject': never
+  'workMerge.pickSource': { file: string | number }
   'workMerge.quoted': { value: string | number }
   'workMerge.reading': never
   'workMerge.refusal.blocked': never

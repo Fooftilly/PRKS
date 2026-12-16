@@ -317,7 +317,7 @@ defineExpose({ openFor, prepare, loadPreview })
 
 <template>
   <div class="form-pane prks-work-merge">
-    <I18nText tag="p" class="modal-helper" keypath="personMerge.intro">
+    <I18nText tag="p" class="modal-helper" :keypath="preview ? 'personMerge.intro' : 'personMerge.pickSource'">
       <template #person><strong>{{ source?.name || preview?.source.name || t('personMerge.thisPerson') }}</strong></template>
     </I18nText>
     <label for="person-merge-target-search">{{ t('personMerge.keep') }}</label>
@@ -395,6 +395,7 @@ defineExpose({ openFor, prepare, loadPreview })
       @click="openBlockingProject"
     >{{ t('personMerge.openProject') }}</PrksButton>
     <PrksButton
+      v-show="preview"
       id="person-merge-confirm-btn"
       variant="danger"
       :busy="busy"
