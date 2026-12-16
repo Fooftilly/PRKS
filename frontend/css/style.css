@@ -2710,17 +2710,8 @@ body.prks-workspace-dragging * {
 }
 
 .prks-quick-nav .quick-new[aria-expanded="true"] {
-    position: relative;
     background: var(--surface-selected);
     color: var(--text-primary);
-}
-
-.prks-quick-nav .quick-new[aria-expanded="true"]::after {
-    content: "";
-    position: absolute;
-    inset: 0 0 auto;
-    height: 2px;
-    background: var(--accent);
 }
 
 .prks-quick-nav :focus-visible {
