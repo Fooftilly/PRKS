@@ -15153,6 +15153,26 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         self.assertEqual(work["folder_id"], folder_id)
         self.assertEqual(work.get("roles") or [], [])
 
+    def test_new_file_status_labels_fit_on_a_small_phone(self):
+        _server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 320, "height": 720})
+        self._open_new_file_ready(page)
+        self._open_disclosure(page, "work-upload-more-details")
+        buttons = page.locator("#work-modal .prks-segmented--status button")
+        self.assertEqual(buttons.count(), 5)
+        for button in buttons.all():
+            button.click()
+            self.assertEqual(button.get_attribute("aria-checked"), "true")
+            self.assertEqual(page.locator("#work-status").input_value(), button.get_attribute("data-value"))
+            self.assertTrue(button.evaluate("""button => {
+                const label = button.querySelector('.prks-segmented__btn-label');
+                const range = document.createRange();
+                range.selectNodeContents(label);
+                return button.getBoundingClientRect().height >= 44
+                    && button.scrollWidth <= button.clientWidth + 1
+                    && range.getClientRects().length === 1;
+            }"""), button.inner_text())
+
     def test_enriched_creation_people_roles_credit_and_details(self):
         server, page, _collector = self._start_app()
         ada_id = self._create_person_via_api(page, "Ada", "Lovelace", "A. A. Lovelace, Augusta King")
