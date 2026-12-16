@@ -835,7 +835,7 @@ def _membership(args: argparse.Namespace, db: Database, io: _Io) -> int:
             io.refuse(_MEMBER_REFUSALS.get(exc.code, f"Refused ({exc.code}); nothing was changed."))
             return EXIT_REFUSED
         except DatabaseError as exc:
-            record_privilege_refusal(exc, None, getattr(args, "library", None))
+            record_privilege_refusal(exc, None, _library_id(getattr(args, "library", None)))
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
         return EXIT_OK
@@ -849,6 +849,13 @@ def _membership(args: argparse.Namespace, db: Database, io: _Io) -> int:
     for line in said:
         io.say(line)
     return code
+
+
+def _library_id(value: Optional[str]) -> Optional[str]:
+    """``value`` when it is a Library id: an event never names operator text that is not one."""
+    from backend.domain.maintenance.format import is_library_id
+
+    return value if value is not None and is_library_id(value) else None
 
 
 def _sessions(n: int) -> str:
@@ -870,7 +877,7 @@ def _rebuild_derived(args: argparse.Namespace, db: Database, io: _Io) -> int:
             libraries = [library_id for library_id in rebuild.library_ids(db)
                          if args.library is None or library_id == args.library]
         except DatabaseError as exc:
-            record_privilege_refusal(exc, None, args.library)
+            record_privilege_refusal(exc, None, _library_id(args.library))
             io.refuse("The database could not be reached; nothing was queued.")
             return EXIT_REFUSED
         if not libraries:
@@ -918,7 +925,7 @@ def _check_consistency(args: argparse.Namespace, db: Database, io: _Io) -> int:
             libraries = [library_id for library_id in rebuild.library_ids(db)
                          if args.library is None or library_id == args.library]
         except DatabaseError as exc:
-            record_privilege_refusal(exc, None, args.library)
+            record_privilege_refusal(exc, None, _library_id(args.library))
             io.refuse("The database could not be reached; nothing was checked.")
             return EXIT_REFUSED
         if not libraries:
@@ -984,6 +991,8 @@ def _backup(args: argparse.Namespace, db: Database, io: _Io) -> int:
         io.refuse("The --out directory does not exist.")
         return EXIT_USAGE
 
+    library = _library_id(args.library)
+
     def run() -> int:
         root = _real_root(args.root)
         managed = os.path.join(root, backup_jobs.MAINTENANCE_DIRNAME)
@@ -1000,16 +1009,16 @@ def _backup(args: argparse.Namespace, db: Database, io: _Io) -> int:
             io.refuse("That is not a Library id.")
             return EXIT_REFUSED
         except backup.BackupFailed as exc:
-            security_events.record(Event.BACKUP_CREATE, Outcome.FAILURE, reason=exc.reason, library=args.library)
-            record_privilege_refusal(exc, None, args.library)
+            security_events.record(Event.BACKUP_CREATE, Outcome.FAILURE, reason=exc.reason, library=library)
+            record_privilege_refusal(exc, None, library)
             io.refuse(exc.message)
             return EXIT_REFUSED
         except Exception as exc:
             security_events.record(Event.BACKUP_CREATE, Outcome.FAILURE, reason=failure_reason(exc),
-                                   library=args.library)
-            record_privilege_refusal(exc, None, args.library)
+                                   library=library)
+            record_privilege_refusal(exc, None, library)
             raise
-        security_events.record(Event.BACKUP_CREATE, Outcome.SUCCESS, library=args.library)
+        security_events.record(Event.BACKUP_CREATE, Outcome.SUCCESS, library=library)
         io.say(f"Wrote {os.path.basename(result.path)} ({result.size} bytes, sha256 {result.sha256}).")
         return EXIT_OK
 
@@ -1023,14 +1032,13 @@ def _restore(args: argparse.Namespace, db: Database, io: _Io) -> int:
     """Restore ``--archive`` over ``--library`` as ``--owner`` (§11.4), from a private copy."""
     from backend.domain.maintenance import jobs as backup_jobs
     from backend.domain.maintenance import restore
-    from backend.domain.maintenance.format import is_library_id
 
     if not os.path.isfile(args.archive):
         io.refuse("The --archive file does not exist.")
         return EXIT_USAGE
 
     # Text that is not a Library id stays out of the security log.
-    library = args.library if is_library_id(args.library) else None
+    library = _library_id(args.library)
 
     def run() -> int:
         root = _real_root(args.root)

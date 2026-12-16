@@ -255,18 +255,23 @@ class UnlockLoginTests(RootPairingTestCase):
             except Exception as exc:  # the cause chain is what the check walks
                 return exc
 
-        commands = (
-            (["unlock-login", "Straße Owner"], "backend.domain.identity.login_limiter.unlock_account"),
-            (["end-sessions", "Straße Owner"], "backend.domain.identity.sessions.end_sessions"),
-            (["reset-password", "Straße Owner"], "backend.domain.identity.members.operator_issue_code"),
-            (["set-role", "Straße Owner", "--library", library, "--role", "editor"],
-             "backend.domain.identity.members.operator_set_role"),
-            (["rebuild-derived"], "backend.domain.search.rebuild.library_ids"),
-            (["check-consistency"], "backend.domain.search.rebuild.library_ids"),
-        )
-        for argv, target in commands:
+        commands = [
+            (["unlock-login", "Straße Owner"], "backend.domain.identity.login_limiter.unlock_account", None),
+            (["end-sessions", "Straße Owner"], "backend.domain.identity.sessions.end_sessions", None),
+            (["reset-password", "Straße Owner"], "backend.domain.identity.members.operator_issue_code", None),
+            (["rebuild-derived"], "backend.domain.search.rebuild.library_ids", None),
+            (["check-consistency"], "backend.domain.search.rebuild.library_ids", None),
+        ]
+        for given, named in ((library, library), ("SampleLibrary", None)):  # operator text is not an id
+            commands += [
+                (["set-role", "Straße Owner", "--library", given, "--role", "editor"],
+                 "backend.domain.identity.members.operator_set_role", named),
+                (["rebuild-derived", "--library", given], "backend.domain.search.rebuild.library_ids", named),
+                (["check-consistency", "--library", given], "backend.domain.search.rebuild.library_ids", named),
+            ]
+        for argv, target, named in commands:
             for failure, control in ((privilege, 1), (DatabaseUnavailableError, 0)):
-                with self.subTest(command=argv[0], control=control):
+                with self.subTest(argv=argv, control=control):
                     with mock.patch(target, side_effect=failure()), \
                             mock.patch.object(security_events, "record", wraps=security_events.record) as record:
                         code = admin.main([*argv, "--root", self.root, "--testing"], environ={},
@@ -278,6 +283,7 @@ class UnlockLoginTests(RootPairingTestCase):
                     for call in controls:
                         self.assertEqual(call.kwargs["reason"], "database_privilege")
                         self.assertIsNone(call.kwargs["actor"])
+                        self.assertEqual(call.kwargs["library"], named)
 
     def test_usage_errors(self) -> None:
         for argv in (["unlock-login"], ["unlock-login", "Straße Owner"]):  # login, then --root missing
