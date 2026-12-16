@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import ModalDialog from './ModalDialog.vue'
 import {
@@ -82,6 +82,39 @@ describe('ModalDialog', () => {
     restoreDialog('a-modal')
     expect(a.classList.contains('hidden')).toBe(false)
     expect(a.dataset.prksOpenGeneration).toBe('2')
+  })
+
+  it('reveals an active input on keyboard resize only while its dialog is open', () => {
+    let resize = () => {}
+    const disconnect = vi.fn()
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { resize = callback }
+      observe() {}
+      disconnect = disconnect
+    })
+    try {
+      const wrapper = mount(ModalDialog, {
+        props: { id: 'fit-modal', title: 'Test', fitViewport: true },
+        slots: { default: () => h('input') },
+        attachTo: document.body,
+      })
+      showDialog('fit-modal')
+      const field = wrapper.get('input').element
+      const reveal = vi.fn()
+      field.scrollIntoView = reveal
+      field.focus()
+      expect(reveal).not.toHaveBeenCalled()
+      vi.spyOn(field, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 200, 80, 44))
+      resize()
+      expect(reveal).toHaveBeenCalledTimes(1)
+      hideDialogs()
+      resize()
+      expect(reveal).toHaveBeenCalledTimes(1)
+      wrapper.unmount()
+      expect(disconnect).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('asks the classic close path from its close button', () => {

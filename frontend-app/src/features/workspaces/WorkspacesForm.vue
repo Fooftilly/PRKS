@@ -242,7 +242,20 @@ useDialogLifecycle({
     listError.value = ''
     refresh()
   },
-  focusInitial: () => focusField(NAME_ID),
+  focusInitial: () => {
+    // On touch screens, browsing saved layouts should not summon a keyboard.
+    const modal = document.getElementById(MODAL_ID)
+    const body = modal?.querySelector('.modal-body')
+    if (body) body.scrollTop = 0
+    if (items.value.length && window.matchMedia?.('(pointer: coarse)').matches) {
+      const first = modal?.querySelector<HTMLElement>('button.prks-workspaces__open, .prks-workspaces__archived summary')
+      if (first) {
+        first.focus({ preventScroll: true })
+        return
+      }
+    }
+    focusField(NAME_ID)
+  },
 })
 </script>
 
