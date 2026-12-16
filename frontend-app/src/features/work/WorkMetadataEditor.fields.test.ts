@@ -12,6 +12,39 @@ function group(fields: readonly string[], disabled: string): WorkMetadataGroupCh
 }
 
 describe('WorkMetadataEditor field inputs', () => {
+  it('names the current progress and moves one keyboard stop through the status buttons', async () => {
+    const draft = { ...blankWorkMetaDraft(), status: 'In Progress' }
+    const chrome: WorkMetadataChrome = {
+      fieldError: null,
+      groups: {
+        identity: group(['title', 'doc_type'], ''),
+        status: group(['status'], ''),
+        bib: group([], ''),
+      },
+    }
+    const wrapper = mount(WorkMetadataEditor, {
+      attachTo: document.body,
+      props: { workId: 'W-1', sourceKind: 'pdf', draft, chrome },
+    })
+    try {
+      const radios = wrapper.findAll('[role="radio"]')
+      expect(radios.map(r => r.attributes('tabindex'))).toEqual(['-1', '-1', '0', '-1', '-1'])
+      expect(wrapper.get('.work-meta-editor__progress span').text()).toBe(radios[2].attributes('aria-label'))
+      await radios[2].trigger('keydown', { key: 'ArrowRight' })
+      expect(document.activeElement).toBe(radios[3].element)
+      expect(wrapper.emitted('updateField')).toEqual([['status', 'Completed']])
+      await wrapper.setProps({ draft: { ...draft, status: 'Completed' } })
+      expect(radios[3].attributes('tabindex')).toBe('0')
+      expect(wrapper.get('.work-meta-editor__progress span').text()).toBe(radios[3].attributes('aria-label'))
+      await radios[3].trigger('keydown', { key: 'Home' })
+      await radios[0].trigger('keydown', { key: 'ArrowLeft' })
+      expect(document.activeElement).toBe(radios[4].element)
+      expect(wrapper.emitted('updateField')?.slice(-2)).toEqual([['status', 'Not Started'], ['status', 'Paused']])
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('disables only the input of the field the editor holds off', () => {
     const groups = {
       identity: workMetaGroupFields('identity', 'pdf'),

@@ -5,7 +5,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
-import { WORK_STATUSES } from '../../domain/work-status'
+import { isWorkStatus, WORK_STATUSES } from '../../domain/work-status'
 import { LOOKUP_FIELDS, type LookupField } from '../../api/metadata-lookup'
 import MetadataLookup from './MetadataLookup.vue'
 import { CITATION_STYLES, citationStyleLabel, importedStyles, isCitationStyle, libraryCitationStyle, loadImportedStyles } from '../citations/styles'
@@ -120,6 +120,27 @@ const unlistedStyle = computed(() => {
 function chooseStatus(value: string): void {
   if (fieldOff('status')) return
   setField('status', value)
+}
+
+const statusTabStop = computed(() => isWorkStatus(props.draft.status) ? props.draft.status : WORK_STATUSES[0])
+
+function moveStatus(event: KeyboardEvent, index: number): void {
+  if (event.altKey || event.ctrlKey || event.metaKey || fieldOff('status')) return
+  const count = WORK_STATUSES.length
+  let next: number
+  switch (event.key) {
+    case 'ArrowLeft':
+    case 'ArrowUp': next = (index + count - 1) % count; break
+    case 'ArrowRight':
+    case 'ArrowDown': next = (index + 1) % count; break
+    case 'Home': next = 0; break
+    case 'End': next = count - 1; break
+    default: return
+  }
+  event.preventDefault()
+  const button = event.currentTarget as HTMLButtonElement
+  button.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus()
+  chooseStatus(WORK_STATUSES[next])
 }
 
 function statusIcon(label: string): string {
@@ -269,14 +290,16 @@ watch(() => props.draft.doc_type, () => {
     </section>
 
     <section class="work-meta-editor__section" data-prks-role="work-status-editor">
-      <h4>{{ t('work.meta.progress') }}</h4>
+      <div class="work-meta-editor__progress">
+        <h4>{{ t('work.meta.progress') }}</h4>
+        <span v-if="isWorkStatus(draft.status)">{{ workStatusLabel(draft.status) }}</span>
+      </div>
       <div class="prks-work-upload-status-field">
-        <label for="meta-status">{{ t('work.meta.status') }}</label>
         <div class="prks-segmented-wrap prks-segmented-wrap--status-row">
           <input id="meta-status" type="hidden" data-prks-work-field="status" :value="draft.status">
           <div class="prks-segmented prks-segmented--status prks-segmented--single-row" role="radiogroup" :aria-label="t('work.meta.status')">
             <button
-              v-for="label in WORK_STATUSES"
+              v-for="(label, index) in WORK_STATUSES"
               :key="label"
               type="button"
               class="prks-segmented__btn"
@@ -287,6 +310,8 @@ watch(() => props.draft.doc_type, () => {
               :aria-label="workStatusLabel(label)"
               :title="workStatusLabel(label)"
               :disabled="fieldOff('status')"
+              :tabindex="statusTabStop === label ? 0 : -1"
+              @keydown="moveStatus($event, index)"
               @click="chooseStatus(label)"
             >
               <span class="prks-segmented__btn-icon" v-html="statusIcon(label)"></span>
