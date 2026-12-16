@@ -221,8 +221,9 @@ onBeforeUnmount(() => {
 }
 .research-graph__toolbar .prks-input { min-width: min(100%, 9rem); }
 .research-graph__toolbar { container: graph-toolbar / inline-size; }
+/* Wait for Lucide so an unavailable icon leaves a usable text action. */
 @container graph-toolbar (max-width: 36rem) {
-  .research-graph__tool-label {
+  button:has(svg) .research-graph__tool-label {
     position: absolute;
     width: 1px;
     height: 1px;
