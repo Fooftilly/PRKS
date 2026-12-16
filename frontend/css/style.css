@@ -9307,7 +9307,8 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     /* A stable height: a YouTube preview, a People row or an opened
        disclosure scrolls the body instead of moving Create under the pointer. */
     height: min(95vh, 48rem);
-    max-height: 95vh;
+    top: calc(var(--prks-dialog-top, 0px) + var(--prks-dialog-height, 100dvh) / 2);
+    max-height: min(95vh, var(--prks-dialog-height, 100dvh) - 2 * var(--space-sm));
     overflow: hidden;
 }
 #work-modal.modal--create-file:not(.hidden) {
@@ -9331,6 +9332,9 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     max-height: none;
     padding-right: 0;
     gap: var(--space-sm);
+}
+#work-modal.modal--create-file .combobox-container input:focus {
+    scroll-margin-bottom: min(8rem, var(--prks-dialog-height, 100dvh) / 3);
 }
 #work-modal.modal--create-file .upload-grid {
     gap: var(--space-md);
@@ -9383,6 +9387,16 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     flex: 0 0 auto;
     min-height: var(--control-height-sm);
     padding: 0 var(--space-md);
+}
+@media (max-width: 400px) {
+    #work-modal .prks-create-section__head {
+        flex-wrap: wrap;
+        gap: var(--space-xs);
+    }
+    #work-modal.modal--create-file .prks-kind-toggle--compact .prks-kind-toggle__btn {
+        min-height: 44px;
+        padding-inline: var(--space-sm);
+    }
 }
 .prks-kind-toggle--compact .prks-kind-toggle__label {
     font-size: var(--text-sm);
