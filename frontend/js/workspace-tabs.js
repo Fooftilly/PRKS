@@ -2798,7 +2798,8 @@
             syncTrailingTabStops();
             const target = event.target;
             // The browser does not scroll a partly visible control into view.
-            if (!target || !target.closest || target.classList.contains('prks-workspace-tab__activate')) return;
+            if (!target || !target.closest) return;
+            if (target.classList.contains('prks-workspace-tab__activate') && !target.matches(':focus-visible')) return;
             const tab = target.closest('[data-tab-id]');
             if (tab) revealWorkspaceTab(tab.getAttribute('data-tab-id'));
         });

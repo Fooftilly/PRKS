@@ -10272,6 +10272,8 @@ class WorkspaceTilingTests(_BrowserE2E):
                 }""")
                 page.keyboard.press("Tab")
                 self.assertTrue(page.evaluate(close_in_view))
+                page.keyboard.press("Shift+Tab")
+                self.assertGreaterEqual(page.evaluate(title_in_view), 20)
         page.set_viewport_size({"width": 320, "height": 720})
         work.locator(".prks-workspace-tab__activate").focus()
         page.keyboard.press("Tab")
@@ -10293,6 +10295,23 @@ class WorkspaceTilingTests(_BrowserE2E):
         work.locator(".prks-workspace-tab__activate").focus()
         page.keyboard.press("ArrowRight")
         self.assertGreaterEqual(page.evaluate(title_in_view), 20)
+        # Shift+Tab back from Split and Close of a parked tab shows its title again.
+        main_tab = work.locator("xpath=preceding-sibling::*[@data-tab-id][1]")
+        main_tab.locator(".prks-workspace-tab__activate").click()
+        page.wait_for_function("() => !location.hash.startsWith('#/works/')")
+        self.assertIn("is-parked", work.get_attribute("class"))
+        for width in range(320, 441, 10):
+            with self.subTest(width=width, path="Tab and Shift+Tab across a parked tab"):
+                page.set_viewport_size({"width": width, "height": 720})
+                main_tab.locator(".prks-workspace-tab__activate").focus()
+                page.keyboard.press("ArrowRight")
+                for key in ("Tab", "Tab", "Shift+Tab", "Shift+Tab"):
+                    page.keyboard.press(key)
+                self.assertTrue(work.locator(".prks-workspace-tab__activate").evaluate("el => el === document.activeElement"))
+                self.assertGreaterEqual(page.evaluate(title_in_view), 20)
+        work.locator(".prks-workspace-tab__activate").click()
+        page.wait_for_function("() => location.hash.startsWith('#/works/')")
+        page.set_viewport_size({"width": 320, "height": 720})
         page.evaluate("""id => {
             window.prksHasPendingWorkAnnotationSync = () => true;
             window.prksWorkspaceRefreshTabStatus(id);
