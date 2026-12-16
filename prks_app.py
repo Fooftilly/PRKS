@@ -524,6 +524,9 @@ def schema_on_start(db, owner_conninfo, *, testing=False):
         print(f"PRKS refuses to start: {exc.message}", file=sys.stderr)
         raise SystemExit(2) from None
     except MigrationError as exc:
+        from backend.domain.identity.authorization import record_privilege_refusal
+
+        record_privilege_refusal(exc, None, None)
         db.close()
         message = exc.message
         reason = exc.reason

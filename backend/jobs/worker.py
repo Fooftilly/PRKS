@@ -443,6 +443,7 @@ def _check_schema(db: Database, schema_dir: str) -> tuple[RoleExpiry, ...]:
     try:
         return verify_schema(db.config.conninfo, directory=schema_dir)
     except MigrationError as exc:
+        record_privilege_refusal(exc, None, None)
         raise StartRefused(exc.reason, exc.message, retryable=exc.reason in _SCHEMA_WAIT) from None
 
 
