@@ -330,6 +330,21 @@ describe('Settings surface', () => {
     expect(commit).not.toHaveBeenCalled()
   })
 
+  it('disambiguates repeated setting names by the displayed subsection or category', async () => {
+    installMatchMedia(true)
+    const wrapper = mountSurface()
+    await nextTick()
+    const input = wrapper.get('.prks-settings-search input')
+    await input.setValue('current password')
+    expect(wrapper.findAll('.prks-settings-results button')).toHaveLength(2)
+    await input.setValue('sessions password')
+    const results = wrapper.findAll('.prks-settings-results button')
+    expect(results).toHaveLength(1)
+    expect(results[0].get('.prks-settings-result__section').text()).toBe('Signed-in sessions')
+    await input.setValue('account current')
+    expect(wrapper.findAll('.prks-settings-results button')).toHaveLength(2)
+  })
+
   it('combines category and setting terms and targets the preference without toggling it', async () => {
     installMatchMedia(true)
     const wrapper = mountSurface()
