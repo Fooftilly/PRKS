@@ -15048,11 +15048,13 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         rows.first.wait_for()
         self.assertEqual(page.locator("#upload-role-row-0").input_value(), "Author")
         self.assertEqual(page.locator("#upload-person-search").input_value(), "")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "upload-person-search")
 
         # Pointer pick adds a second person immediately.
         page.fill("#upload-person-search", "Lovel")
         page.locator("#person-results .result-item--person-pick", has_text="Ada Lovelace").click()
         page.wait_for_function("() => document.querySelectorAll('#upload-roles-list li').length === 2")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "upload-person-search")
         page.select_option("#upload-role-row-1", "Translator")
 
         # The same person again takes the next free role, and a duplicate
