@@ -14785,6 +14785,25 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         work_id = unquote(page.evaluate("() => location.hash")).split("/")[-1]
         self.assertEqual(self._work_folder_title(page, work_id), "Uncategorized")
 
+    def test_new_file_folder_results_span_the_input_and_create_action(self):
+        _server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 320, "height": 720})
+        folder_id = self._create_folder_via_api(page, "Survey methods")
+        page.locator("#prks-ribbon-new-file").click()
+        self._wait_work_modal_uncategorized(page)
+        search = page.locator("#work-folder-search")
+        search.fill("survey")
+        row = page.locator("#folder-results.is-open .result-item", has_text="Survey methods")
+        row.wait_for()
+        action = page.locator("#work-modal .prks-file-create-folder")
+        action.wait_for()
+        # A permanent action column cost every result 36 px on small phones.
+        right = action.evaluate("el => el.getBoundingClientRect().right")
+        self.assertGreaterEqual(row.evaluate("el => el.getBoundingClientRect().right"), right - 1)
+        search.press("Enter")
+        self._wait_work_modal_folder(page, folder_id, "Survey methods")
+        self.assertFalse(action.is_visible())
+
     def test_typed_unselected_folder_blocks_submit_then_selection_succeeds(self):
         _server, page, _collector = self._start_app()
         philosophy_id = self._create_folder_via_api(page, "Philosophy")

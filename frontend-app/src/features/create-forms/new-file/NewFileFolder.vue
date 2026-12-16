@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { t } from '../../../i18n'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import PrksButton from '../../../components/PrksButton.vue'
+import { folderTitleConflicts } from '../folder-rules'
 import PrksIcon from '../../../components/PrksIcon.vue'
 import ParentOptionLabel from '../ParentOptionLabel.vue'
 import { ancestorPath, parentOptions, type ParentOption } from '../parent-options'
@@ -15,6 +17,12 @@ const state = useNewFileState()
 const rows = ref<ParentOption<FolderRow>[]>([])
 
 const selectedPath = ref('')
+const typedTitle = ref('')
+const canCreate = computed(() => {
+  const title = typedTitle.value
+  return !!title && title.toLowerCase() !== t('createForms.newFile.uncategorized').toLowerCase()
+    && !folderTitleConflicts(title, state.folders.value, '')
+})
 const currentRow = ref<string | null>(null)
 
 function folderName(folder: FolderRow): string {
@@ -43,6 +51,7 @@ function render(): void {
 const combobox = useInlineCombobox('work-folder-search', 'folder-results', { onOpen: render })
 
 function choose(id: string, label: string, isDefault: boolean, path = ''): void {
+  typedTitle.value = ''
   selectedPath.value = path
   setFieldValue('work-folder-id', id)
   setFieldValue('work-folder-search', label)
@@ -68,6 +77,7 @@ function onFocus(event: FocusEvent): void {
 }
 
 function onInput(): void {
+  typedTitle.value = fieldValue('work-folder-search').trim()
   selectedPath.value = ''
   // Free text is a query, never a choice.
   setFieldValue('work-folder-id', '')
@@ -90,12 +100,13 @@ function validate(): void {
 const actionRow = ref<HTMLElement | null>(null)
 
 function onBlur(): void {
+  const opening = state.currentOpening()
   combobox.onBlur()
   // Let a row pick or the quick-create button commit first.
   window.setTimeout(() => {
     const row = actionRow.value
     if (row && row.contains(document.activeElement)) return
-    if (state.isOpening(state.currentOpening())) validate()
+    if (state.isOpening(opening)) validate()
   }, 250)
 }
 
@@ -112,12 +123,8 @@ function applyFolder(folderId: string): void {
 const creating = ref(false)
 
 async function quickCreate(): Promise<void> {
-  const title = fieldValue('work-folder-search').trim()
-  if (!title) {
-    await alertMessage(t('createForms.newFile.folderTitleFirst'), t('common.dialogTitle.validation'))
-    return
-  }
-  if (creating.value) return
+  if (creating.value || !canCreate.value) return
+  const title = typedTitle.value
   creating.value = true
   const w = runtime()
   // A create that outlives its opening must never touch the next form.
@@ -140,6 +147,11 @@ async function quickCreate(): Promise<void> {
       const folders = await loadList(w.fetchFolders)
       if (!stillApplies()) return
       state.folders.value = folders
+      // The user may have moved on to another query or picked a destination.
+      if (typedTitle.value !== title || isCommitted()) {
+        if (combobox.open.value && document.activeElement === document.getElementById('work-folder-search')) render()
+        return
+      }
       choose(newId, title, false)
       combobox.hide()
     } finally {
@@ -155,6 +167,7 @@ async function quickCreate(): Promise<void> {
 
 /** Opening reset: a create from the last opening no longer holds the button. */
 function reset(): void {
+  typedTitle.value = ''
   creating.value = false
   combobox.hideNow()
 }
@@ -165,54 +178,55 @@ defineExpose({ applyFolder, isCommitted, reset, close: combobox.close })
 <template>
   <div class="prks-field">
     <label for="work-folder-search">{{ t('createForms.newFile.folder') }} <span class="prks-field__required" aria-hidden="true">{{ t('common.required') }}</span></label>
-    <div ref="actionRow" class="prks-combobox-with-action">
-      <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
-        <div class="tag-add-shell__field">
-          <span class="tag-add-shell__icon"><i data-lucide="search" class="prks-icon" aria-hidden="true"></i></span>
-          <input
-            id="work-folder-search"
-            type="text"
-            class="tag-add-shell__input"
-            :placeholder="t('createForms.newFile.uncategorized')"
-            autocomplete="off"
-            aria-required="true"
-            aria-describedby="work-folder-error work-folder-path"
-            :aria-invalid="state.errors.folder ? 'true' : undefined"
-            :data-prks-folder-default="state.folderDefault.value ? '1' : undefined"
-            @focus="onFocus"
-            @click="!combobox.open.value && render()"
-            @input="onInput"
-            @blur="onBlur"
-          >
-        </div>
-        <input id="work-folder-id" type="hidden">
-        <div
-          id="folder-results"
-          class="combobox-results combobox-results--tag-panel"
-          :class="{ hidden: combobox.hidden.value, 'is-open': combobox.open.value }"
+    <div ref="actionRow" class="prks-file-destination tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
+      <div class="tag-add-shell__field">
+        <span class="tag-add-shell__icon"><i data-lucide="search" class="prks-icon" aria-hidden="true"></i></span>
+        <input
+          id="work-folder-search"
+          type="text"
+          class="tag-add-shell__input"
+          :placeholder="t('createForms.newFile.uncategorized')"
+          autocomplete="off"
+          aria-required="true"
+          aria-describedby="work-folder-error work-folder-path"
+          :aria-invalid="state.errors.folder ? 'true' : undefined"
+          :data-prks-folder-default="state.folderDefault.value ? '1' : undefined"
+          @focus="onFocus"
+          @click="!combobox.open.value && render()"
+          @input="onInput"
+          @blur="onBlur"
         >
-          <div v-if="rows.length === 0" class="result-item no-results">{{ t('common.noResults') }}</div>
-          <div
-            v-for="row in rows"
-            :key="row.item.id"
-            class="result-item"
-            :aria-current="row.item.id === currentRow ? 'true' : undefined"
-            @mousedown.prevent="pick(row)"
-          >
-            <ParentOptionLabel :name="row.name" :path="row.path" icon="folder" />
-            <PrksIcon v-if="row.item.id === currentRow" name="check" size="nav" />
-          </div>
+      </div>
+      <input id="work-folder-id" type="hidden">
+      <PrksButton
+        v-if="canCreate"
+        class="prks-file-create-folder"
+        :compact-label="rows.length ? t('createForms.newFile.createFolderNamed', { title: typedTitle }) : undefined"
+        variant="ghost"
+        icon="folder-plus"
+        :busy="creating"
+        :busy-label="rows.length ? undefined : t('createForms.folder.creating')"
+        @mousedown.prevent
+        @click="quickCreate"
+        @blur="onBlur"
+      ><span>{{ t('createForms.newFile.createFolderNamed', { title: typedTitle }) }}</span></PrksButton>
+      <div
+        id="folder-results"
+        class="combobox-results combobox-results--tag-panel"
+        :class="{ hidden: combobox.hidden.value, 'is-open': combobox.open.value }"
+      >
+        <div v-if="rows.length === 0 && !canCreate" class="result-item no-results">{{ t('common.noResults') }}</div>
+        <div
+          v-for="row in rows"
+          :key="row.item.id"
+          class="result-item"
+          :aria-current="row.item.id === currentRow ? 'true' : undefined"
+          @mousedown.prevent="pick(row)"
+        >
+          <ParentOptionLabel :name="row.name" :path="row.path" icon="folder" />
+          <PrksIcon v-if="row.item.id === currentRow" name="check" size="nav" />
         </div>
       </div>
-      <button
-        type="button"
-        class="prks-btn prks-btn--secondary prks-btn--sm"
-        :title="t('createForms.newFile.newFolder')"
-        :aria-label="t('createForms.newFile.newFolder')"
-        :disabled="creating"
-        :aria-busy="creating ? 'true' : undefined"
-        @click="quickCreate"
-      ><span class="ribbon-btn__icon"><i data-lucide="plus" class="prks-icon prks-icon--sm" aria-hidden="true"></i></span></button>
     </div>
     <p id="work-folder-path" class="prks-field__help" :class="{ hidden: !selectedPath }">{{ selectedPath }}</p>
     <p

@@ -1,5 +1,5 @@
-import { mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createNewFileState, NEW_FILE_STATE } from './state'
 import NewFileFolder from './NewFileFolder.vue'
 import type { FolderRow } from './runtime'
@@ -27,7 +27,10 @@ function setup(folders: FolderRow[]) {
   return { wrapper, state, search, id, results }
 }
 
-afterEach(() => unmount?.())
+afterEach(() => {
+  unmount?.()
+  vi.unstubAllGlobals()
+})
 
 describe('New File destination', () => {
   it('ranks by name before ancestors, retaining the full catalogue and the nested ID', async () => {
@@ -68,6 +71,47 @@ describe('New File destination', () => {
     expect(results()[0].get('strong').text()).toBe('Uncategorized')
     await search.setValue('Coa')
     expect(results().some(row => row.attributes('aria-current'))).toBe(false)
+  })
+
+  it('only offers creation for a typed, available root name and commits the returned ID', async () => {
+    const create = vi.fn().mockResolvedValue('new')
+    vi.stubGlobal('createFolder', create)
+    vi.stubGlobal('fetchFolders', async () => [{ id: 'new', title: 'Shore' }])
+    const { wrapper, search, id } = setup([{ id: 'coast', title: 'Coast' }])
+    const button = () => wrapper.find('.prks-file-create-folder')
+    expect(button().exists()).toBe(false)
+    for (const title of ['  ', 'uncategorized', ' COAST ']) {
+      await search.setValue(title)
+      expect(button().exists()).toBe(false)
+    }
+    await search.setValue('Coa')
+    expect(button().attributes('title')).toContain('Coa')
+    expect(button().classes()).toContain('prks-btn--compact')
+    await search.setValue(' Shore ')
+    expect(button().classes()).not.toContain('prks-btn--compact')
+    expect(button().text()).toContain('Shore')
+    await button().trigger('click')
+    await flushPromises()
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(id.element.value).toBe('new')
+    expect(search.element.value).toBe('Shore')
+    expect(button().exists()).toBe(false)
+  })
+
+  it('does not let a pending folder create replace a newer choice', async () => {
+    let finish!: (id: string) => void
+    vi.stubGlobal('createFolder', () => new Promise<string>(resolve => { finish = resolve }))
+    const coast = { id: 'coast', title: 'Coast' }
+    vi.stubGlobal('fetchFolders', async () => [coast, { id: 'new', title: 'Shore' }])
+    const { wrapper, search, id, results } = setup([coast])
+    await search.setValue('Shore')
+    await wrapper.get('.prks-file-create-folder').trigger('click')
+    await search.setValue('Coast')
+    await results()[0].trigger('mousedown')
+    finish('new')
+    await flushPromises()
+    expect(id.element.value).toBe('coast')
+    expect(search.element.value).toBe('Coast')
   })
 
   it.each(['', 'real'])('offers exactly one default destination for ID "%s"', async real => {

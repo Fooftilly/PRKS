@@ -9865,6 +9865,38 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     background: transparent;
     font-size: max(1rem, 16px);
 }
+/* Only the input row shares space with the compact action. */
+#work-modal .prks-file-destination {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+}
+#work-modal .prks-file-destination > :is(#folder-results, .prks-file-create-folder:not(.prks-btn--compact)) {
+    grid-column: 1 / -1;
+}
+#work-modal .prks-file-create-folder.prks-btn--compact {
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+    color: var(--accent-text);
+    background: var(--surface-muted);
+}
+#work-modal .prks-file-create-folder.prks-btn--compact:is(:hover, :focus-visible) {
+    background: var(--surface-selected);
+}
+#work-modal .prks-file-create-folder:not(.prks-btn--compact) {
+    justify-content: flex-start;
+    width: 100%;
+    min-height: 44px;
+    padding: var(--space-sm) var(--space-md);
+    border-top: 1px solid var(--border);
+    color: var(--accent-text);
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+#work-modal #work-folder-search:focus {
+    scroll-margin-bottom: 7rem;
+}
 #work-folder-path {
     margin: 0;
     overflow-wrap: anywhere;
